@@ -682,6 +682,7 @@ def run_mutmut_from_stats(
                     # The pool exists before the first worker is forked.
                     fixture_errors=pools[-1].fixture_errors if pools else None,
                     call_failures=pools[-1].call_failures if pools else None,
+                    confirm_kills=confirm_pg_kills,
                 )
             else:
                 result = int(
@@ -689,7 +690,7 @@ def run_mutmut_from_stats(
                 )
         except BaseException as primary:
             if os.getpid() != parent_pid:
-                if pools and mutant_name:
+                if confirm_pg_kills and pools and mutant_name:
                     pools[-1].fixture_errors.discard(mutant_name)
                     pools[-1].call_failures.discard(mutant_name)
                 try:
@@ -709,7 +710,7 @@ def run_mutmut_from_stats(
                 try:
                     _cleanup_mutation_child_resources(database_dir)
                 except BaseException as cleanup:
-                    if pools and mutant_name:
+                    if confirm_pg_kills and pools and mutant_name:
                         pools[-1].fixture_errors.discard(mutant_name)
                         pools[-1].call_failures.discard(mutant_name)
                     if not hasattr(runner, "execute_pytest"):

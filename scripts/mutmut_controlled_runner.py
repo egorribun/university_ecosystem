@@ -9,6 +9,9 @@ that verdict honest:
 * a worker reports a kill only for a test that failed. A fixture error is
   repeated once, alone, after the other workers finished: it is a kill only if
   the unmutated control passes alone and the mutant raises the same errors again;
+* the PostgreSQL pass (``confirm_kills``) is stricter, see
+  ``ConfirmingWorkerVerdict``: doubt is no verdict, and a failed test is a kill
+  only if it fails the same way alone and the control passes again;
 * with a confirmation box, a mutant is started only if its estimated test set
   still fits the rest of the box. The others end without a verdict. A worker
   that hangs is ended by mutmut's wall limit, as a timeout, soon after the box;
@@ -48,6 +51,8 @@ KILLED_EXIT_CODE = 1
 # kill, and the score gate rejects it.
 UNJUDGED_EXIT_CODE = 35
 _SURVIVED_EXIT_CODE = 0
+# pytest's codes that the primary run records as they are (5 is "no tests").
+_PYTEST_PASSED_EXIT_CODES = frozenset({_SURVIVED_EXIT_CODE, 5})
 _NON_EVIDENCE_MUTMUT_CODES = frozenset({3, 37})
 _PYTEST_USAGE_ERROR_EXIT_CODE = 4
 # No trampoline matches a name without a dot, so such a worker runs original code.
@@ -400,8 +405,8 @@ def _is_single_exception_infra(exc: BaseException) -> bool:
     return False
 
 
-def _is_infrastructure_exception(exc: BaseException) -> bool:
-    """Classify infrastructure failures by type, structured code, and frame only."""
+def _related_exceptions(exc: BaseException) -> Iterator[BaseException]:
+    """Yield an exception, its group members and everything it was raised from."""
 
     seen: set[int] = set()
     stack: list[BaseException] = [exc]
@@ -411,8 +416,7 @@ def _is_infrastructure_exception(exc: BaseException) -> bool:
         if identity in seen:
             continue
         seen.add(identity)
-        if _is_single_exception_infra(current):
-            return True
+        yield current
         if isinstance(current, BaseExceptionGroup):
             stack.extend(current.exceptions)
         orig = getattr(current, "orig", None)
@@ -423,7 +427,26 @@ def _is_infrastructure_exception(exc: BaseException) -> bool:
         # Always walk __context__ because raise ... from None hides it on OwnedPostgresError / LiveRenderError / InventoryAccessError.
         if current.__context__ is not None:
             stack.append(current.__context__)
-    return False
+
+
+def _is_infrastructure_exception(exc: BaseException) -> bool:
+    """Classify infrastructure failures by type, structured code, and frame only."""
+
+    return any(_is_single_exception_infra(item) for item in _related_exceptions(exc))
+
+
+def _is_doubtful_exception(exc: BaseException, *, when: str) -> bool:
+    """Tell whether a failure of one test phase says nothing about the mutant.
+
+    A wait that runs out in a fixture may as well be a slow server. In the call
+    phase the wait is the test's own claim that the code finishes in time.
+    """
+
+    if _is_infrastructure_exception(exc):
+        return True
+    return when != "call" and any(
+        isinstance(item, TimeoutError) for item in _related_exceptions(exc)
+    )
 
 
 def _extract_exception_signature(
@@ -475,13 +498,54 @@ def _has_owned_place(signature: ExceptionSignature) -> bool:
 
 
 class WorkerVerdict:
-    """Pytest plugin of one mutation worker: did a test itself fail?"""
+    """Pytest plugin of one mutation worker: did a test itself fail?
 
-    def __init__(self, expected_tests: Sequence[str] = ()) -> None:
+    These are the rules of the primary run and of the full-map confirmation: a
+    skipped test is no concern of theirs, and a test that pytest-timeout ends
+    has failed.
+    """
+
+    # Only the rules of the PostgreSQL pass ever set these two.
+    infra_failure = False
+    call_failure: CallFailure | None = None
+
+    def __init__(self) -> None:
         self.failed_test = False
-        self.infra_failure = False
-        self.call_failure: CallFailure | None = None
         self.fixture_errors: list[FixtureError] = []
+        self._session: Any = None
+
+    def pytest_sessionstart(self, session: Any) -> None:
+        self._session = session
+
+    def pytest_runtest_logreport(self, report: Any) -> None:
+        if not report.failed:
+            return
+        if report.when == "call":
+            self.failed_test = True
+            self._session.shouldfail = "stopping at the first failed test"
+        else:
+            self.fixture_errors.append(_fixture_error(report))
+
+    def exit_code(self, pytest_exit_code: int) -> int:
+        """Translate pytest's exit code into the verdict mutmut records."""
+
+        if self.failed_test:
+            return KILLED_EXIT_CODE
+        if pytest_exit_code in _PYTEST_PASSED_EXIT_CODES:
+            return pytest_exit_code
+        return UNJUDGED_EXIT_CODE
+
+
+class ConfirmingWorkerVerdict(WorkerVerdict):
+    """The stricter rules of the PostgreSQL pass (``confirm_kills``).
+
+    Its tests depend on a server, so doubt is never a verdict: every expected
+    test has to run and pass for a survivor, and a failure of the
+    infrastructure is neither a kill nor evidence.
+    """
+
+    def __init__(self, expected_tests: Sequence[str]) -> None:
+        super().__init__()
         self.expected_tests = tuple(_normalize_nodeid(test) for test in expected_tests)
         self.skipped_tests: list[str] = []
         self.deselected_count = 0
@@ -491,10 +555,6 @@ class WorkerVerdict:
         self._captured_errors: dict[
             tuple[str, str], tuple[bool, ExceptionSignature | None]
         ] = {}
-        self._session: Any = None
-
-    def pytest_sessionstart(self, session: Any) -> None:
-        self._session = session
 
     def pytest_collection_finish(self, session: Any) -> None:
         self._collection_finished = True
@@ -516,7 +576,7 @@ class WorkerVerdict:
         excinfo = getattr(call, "excinfo", None)
         if report.failed and excinfo is not None:
             exc = excinfo.value
-            if _is_infrastructure_exception(exc):
+            if _is_doubtful_exception(exc, when=report.when):
                 self._captured_errors[(report.nodeid, report.when)] = (True, None)
             else:
                 self._captured_errors[(report.nodeid, report.when)] = (
@@ -556,8 +616,7 @@ class WorkerVerdict:
 
     def _passed_cleanly(self, pytest_exit_code: int) -> bool:
         if (
-            self.infra_failure
-            or pytest_exit_code != _SURVIVED_EXIT_CODE
+            pytest_exit_code != _SURVIVED_EXIT_CODE
             or self.fixture_errors
             or self.skipped_tests
             or self.deselected_count > 0
@@ -660,6 +719,7 @@ def run_judged_tests(
     tests: Sequence[str],
     fixture_errors: FixtureErrors | None = None,
     call_failures: CallFailures | None = None,
+    confirm_kills: bool = False,
 ) -> int:
     """Run a worker's tests and report a kill only for a test that failed."""
 
@@ -674,7 +734,7 @@ def run_judged_tests(
             else None
         )
     )
-    verdict = WorkerVerdict(expected_tests=tests)
+    verdict = ConfirmingWorkerVerdict(tests) if confirm_kills else WorkerVerdict()
 
     def execute_with_verdict(params: list[str], **kwargs: Any) -> int:
         try:
@@ -695,7 +755,6 @@ def run_judged_tests(
         )
         if (
             exit_code == KILLED_EXIT_CODE
-            and not verdict.infra_failure
             and verdict.call_failure is not None
             and resolved_call_failures is not None
             and mutant_name
@@ -1148,7 +1207,7 @@ class ControlledRunner:
                 self._ready.append(
                     Verdict(job.mutant_name, UNJUDGED_EXIT_CODE, result.duration)
                 )
-        elif result.exit_code in _NON_EVIDENCE_MUTMUT_CODES:
+        elif self._confirm_kills and result.exit_code in _NON_EVIDENCE_MUTMUT_CODES:
             self._ready.append(
                 Verdict(job.mutant_name, UNJUDGED_EXIT_CODE, result.duration)
             )
@@ -1264,7 +1323,6 @@ class ControlledRunner:
                 if (
                     control.mutant_name == control_name
                     and control.exit_code == _SURVIVED_EXIT_CODE
-                    and self._fits(job, runs=1)
                 ):
                     self._start(job.mutant_name, job)
                     second = self.inner.wait_for_result()

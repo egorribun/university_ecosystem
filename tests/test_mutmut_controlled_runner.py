@@ -17,6 +17,7 @@ from scripts.mutmut_controlled_runner import (
     KILLED_EXIT_CODE,
     UNJUDGED_EXIT_CODE,
     ConfirmationSelection,
+    ConfirmingWorkerVerdict,
     ControlFailed,
     ControlledRunner,
     FixtureErrors,
@@ -369,6 +370,26 @@ def test_a_long_form_report_is_identified_by_its_last_line() -> None:
     assert verdict.fixture_errors == [
         ("tests/test_a.py::test_fast", "teardown", "OSError: # left open")
     ]
+
+
+def test_the_primary_verdict_kills_for_a_failed_call_and_keeps_pytests_codes() -> None:
+    session = SimpleNamespace(shouldfail=False)
+    verdict = WorkerVerdict()
+    verdict.pytest_sessionstart(session)
+    verdict.pytest_runtest_logreport(_report("call", None, failed=False))
+
+    assert [verdict.exit_code(code) for code in (0, 5, 1, 2)] == [
+        0,
+        5,
+        UNJUDGED_EXIT_CODE,
+        UNJUDGED_EXIT_CODE,
+    ]
+    assert session.shouldfail is False
+
+    verdict.pytest_runtest_logreport(_report("call", "assert False"))
+
+    assert session.shouldfail
+    assert verdict.exit_code(1) == KILLED_EXIT_CODE
 
 
 def test_estimates_sum_the_full_map_of_each_mutant() -> None:
@@ -852,7 +873,7 @@ def _lifecycle_report(
 )
 def test_a_skipped_test_in_any_phase_never_counts_as_passed(phase: str) -> None:
     nodeid = "tests/test_pg.py::test_lock"
-    verdict = WorkerVerdict(expected_tests=[nodeid])
+    verdict = ConfirmingWorkerVerdict(expected_tests=[nodeid])
     verdict.pytest_collection_finish(
         SimpleNamespace(items=[SimpleNamespace(nodeid=nodeid)])
     )
@@ -879,7 +900,7 @@ def test_xfail_and_xpass_never_count_as_passed(
     outcome_kwargs: dict[str, bool], reason: str
 ) -> None:
     nodeid = "tests/test_pg.py::test_lock"
-    verdict = WorkerVerdict(expected_tests=[nodeid])
+    verdict = ConfirmingWorkerVerdict(expected_tests=[nodeid])
     verdict.pytest_collection_finish(
         SimpleNamespace(items=[SimpleNamespace(nodeid=nodeid)])
     )
@@ -896,22 +917,22 @@ def test_module_skip_exit_five_deselection_and_unrun_tests_never_count_as_passed
     first = "tests/test_a.py::test_one"
     second = "tests/test_b.py::test_two"
 
-    verdict = WorkerVerdict(expected_tests=[first])
+    verdict = ConfirmingWorkerVerdict(expected_tests=[first])
     verdict.pytest_collectreport(
         SimpleNamespace(nodeid="tests/test_b.py", skipped=True)
     )
     verdict.pytest_runtest_logreport(_lifecycle_report("call", first, passed=True))
     assert verdict.exit_code(0) == UNJUDGED_EXIT_CODE
 
-    empty = WorkerVerdict(expected_tests=[first])
+    empty = ConfirmingWorkerVerdict(expected_tests=[first])
     assert empty.exit_code(5) == UNJUDGED_EXIT_CODE
 
-    deselected = WorkerVerdict(expected_tests=[first])
+    deselected = ConfirmingWorkerVerdict(expected_tests=[first])
     deselected.pytest_deselected([SimpleNamespace(nodeid=second)])
     deselected.pytest_runtest_logreport(_lifecycle_report("call", first, passed=True))
     assert deselected.exit_code(0) == UNJUDGED_EXIT_CODE
 
-    early = WorkerVerdict(expected_tests=[first, second])
+    early = ConfirmingWorkerVerdict(expected_tests=[first, second])
     early.pytest_collection_finish(
         SimpleNamespace(
             items=[SimpleNamespace(nodeid=first), SimpleNamespace(nodeid=second)]
@@ -920,7 +941,7 @@ def test_module_skip_exit_five_deselection_and_unrun_tests_never_count_as_passed
     early.pytest_runtest_logreport(_lifecycle_report("call", first, passed=True))
     assert early.exit_code(0) == UNJUDGED_EXIT_CODE
 
-    missing = WorkerVerdict(
+    missing = ConfirmingWorkerVerdict(
         expected_tests=["mutants/tests/test_a.py::test_one", second]
     )
     missing.pytest_collection_finish(
@@ -931,7 +952,9 @@ def test_module_skip_exit_five_deselection_and_unrun_tests_never_count_as_passed
     )
     assert missing.exit_code(0) == UNJUDGED_EXIT_CODE
 
-    clean = WorkerVerdict(expected_tests=["mutants/tests/test_a.py::test_one"])
+    clean = ConfirmingWorkerVerdict(
+        expected_tests=["mutants/tests/test_a.py::test_one"]
+    )
     clean.pytest_collection_finish(
         SimpleNamespace(items=[SimpleNamespace(nodeid="tests/test_a.py::test_one")])
     )
@@ -1111,6 +1134,7 @@ def _judge_skip_scenarios(directory: str) -> None:
             mutant_name=name,
             tests=tests,
             fixture_errors=FixtureErrors(Path(directory)),
+            confirm_kills=True,
         )
     Path("skip-verdicts.json").write_text(json.dumps(results), encoding="utf-8")
 
@@ -1180,8 +1204,8 @@ def _make_call_failure_verdict(
     *,
     nodeid: str = "tests/test_pg.py::test_lock",
     when: str = "call",
-) -> WorkerVerdict:
-    verdict = WorkerVerdict(expected_tests=[nodeid])
+) -> ConfirmingWorkerVerdict:
+    verdict = ConfirmingWorkerVerdict(expected_tests=[nodeid])
     verdict.pytest_sessionstart(SimpleNamespace(shouldfail=False))
     call = SimpleNamespace(excinfo=SimpleNamespace(value=exc))
     report = SimpleNamespace(
@@ -1590,7 +1614,7 @@ def test_unauthenticated_exit_code_one_and_non_evidence_codes_stay_unjudged(
     # Exit codes 3 and 37 never pass through as killed or type-checked.
     for code in (3, 37):
         inner = _Inner(1, {broken: [code]})
-        pool = _pool(inner, tmp_path)
+        pool = _pool(inner, tmp_path, confirm_kills=True)
         assert _drive(pool, [(broken, FAST, 1.0)]) == {broken: UNJUDGED_EXIT_CODE}
 
 
@@ -1876,6 +1900,7 @@ def _judge_real_infra_scenarios(directory: str) -> None:
             tests=[target],
             fixture_errors=fixture_store,
             call_failures=call_store,
+            confirm_kills=True,
         )
         restored = (
             runner.execute_pytest == orig_execute
@@ -1917,6 +1942,171 @@ def test_real_pytest_worker_records_call_failure_and_rejects_infra(
             assert "secret message text" not in json.dumps(row["call_failure"])
         else:
             assert row["call_failure"] is None, name
+
+
+_FIXTURE_WAIT = (
+    "import asyncio\nfrom pytest import fixture\n"
+    "def wait():\n    asyncio.run(asyncio.wait_for(asyncio.sleep(30), 0.01))\n"
+)
+# One real pytest session each, with the verdict of the primary run (and of the
+# full-map confirmation) and the one of the PostgreSQL pass.
+_MODE_SCENARIOS = {
+    "skip_beside_a_pass": (
+        "from pytest import mark\ndef test_ok():\n    pass\n"
+        "@mark.skip('needs a server')\ndef test_server():\n    pass\n",
+        0,
+        UNJUDGED_EXIT_CODE,
+    ),
+    "only_skipped": (
+        "from pytest import mark\n@mark.skip('off')\ndef test_s():\n    pass\n",
+        0,
+        UNJUDGED_EXIT_CODE,
+    ),
+    "expected_failure": (
+        "from pytest import mark\n@mark.xfail(reason='bug')\n"
+        "def test_x():\n    assert False\n",
+        0,
+        UNJUDGED_EXIT_CODE,
+    ),
+    "nothing_collected": ("VALUE = 1\n", 5, UNJUDGED_EXIT_CODE),
+    "ended_by_pytest_timeout": (
+        _REAL_INFRA_SCENARIOS["pytest_timeout_frame"][0],
+        KILLED_EXIT_CODE,
+        UNJUDGED_EXIT_CODE,
+    ),
+    "full_disk": (
+        _REAL_INFRA_SCENARIOS["enospc"][0],
+        KILLED_EXIT_CODE,
+        UNJUDGED_EXIT_CODE,
+    ),
+    "wait_of_the_test": (
+        _FIXTURE_WAIT + "def test_in_time():\n    wait()\n",
+        KILLED_EXIT_CODE,
+        KILLED_EXIT_CODE,
+    ),
+    "wait_in_setup": (
+        _FIXTURE_WAIT + "@fixture\ndef server():\n    wait()\n"
+        "def test_needs(server):\n    pass\n",
+        UNJUDGED_EXIT_CODE,
+        UNJUDGED_EXIT_CODE,
+    ),
+    "wait_in_teardown": (
+        _FIXTURE_WAIT + "@fixture\ndef server():\n    yield\n    wait()\n"
+        "def test_needs(server):\n    pass\n",
+        UNJUDGED_EXIT_CODE,
+        UNJUDGED_EXIT_CODE,
+    ),
+    "wait_reported_by_a_fixture": (
+        _FIXTURE_WAIT + "@fixture\ndef server():\n    try:\n        wait()\n"
+        "    except TimeoutError:\n        raise AssertionError('not started')\n"
+        "def test_needs(server):\n    pass\n",
+        UNJUDGED_EXIT_CODE,
+        UNJUDGED_EXIT_CODE,
+    ),
+}
+
+
+def _judge_both_modes(directory: str) -> None:
+    """Run in a fresh process: each scenario in the primary and the PG rules."""
+
+    os.chdir(directory)
+    results: dict[str, Any] = {}
+    for name, (source, _primary, _strict) in _MODE_SCENARIOS.items():
+        target = f"test_{name}.py"
+        Path(target).write_text(source, encoding="utf-8")
+        for mode, confirm_kills in (("primary", False), ("postgres", True)):
+            store = Path(directory) / mode
+            store.mkdir(exist_ok=True)
+            fixture_errors = FixtureErrors(store)
+            call_failures = pool_module.CallFailures(store)
+            code = run_judged_tests(
+                _run_named_tests,
+                _PytestRunner(),
+                mutant_name=name,
+                tests=[target],
+                fixture_errors=fixture_errors,
+                call_failures=call_failures,
+                confirm_kills=confirm_kills,
+            )
+            results[f"{mode}:{name}"] = {
+                "code": code,
+                "repeatable": fixture_errors.read(name) is not None,
+                "call_failure": call_failures.read(name) is not None,
+            }
+    Path("modes.json").write_text(json.dumps(results), encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def both_modes(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    directory = tmp_path_factory.mktemp("modes")
+    (directory / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    process = multiprocessing.get_context("spawn").Process(
+        target=_judge_both_modes, args=(str(directory),)
+    )
+    process.start()
+    process.join(timeout=180)
+
+    assert process.exitcode == 0
+    return json.loads((directory / "modes.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("name", sorted(_MODE_SCENARIOS))
+def test_the_primary_run_keeps_its_rules(both_modes: dict[str, Any], name: str) -> None:
+    """A skip is no failed control, and a hang that pytest-timeout ends is a kill."""
+
+    row = both_modes[f"primary:{name}"]
+
+    assert row["code"] == _MODE_SCENARIOS[name][1]
+    # Only the PostgreSQL pass repeats a failed call, and every fixture error of
+    # the primary run is repeated alone, a wait that ran out included.
+    assert row["call_failure"] is False
+    assert row["repeatable"] is (
+        name in {"wait_in_setup", "wait_in_teardown", "wait_reported_by_a_fixture"}
+    )
+
+
+@pytest.mark.parametrize("name", sorted(_MODE_SCENARIOS))
+def test_the_postgres_pass_judges_only_what_is_beyond_doubt(
+    both_modes: dict[str, Any], name: str
+) -> None:
+    """A wait that runs out in a fixture is never repeated into a kill."""
+
+    row = both_modes[f"postgres:{name}"]
+
+    assert row["code"] == _MODE_SCENARIOS[name][2]
+    assert row["repeatable"] is False
+    assert row["call_failure"] is (_MODE_SCENARIOS[name][2] == KILLED_EXIT_CODE)
+
+
+@pytest.mark.parametrize("code", [3, 37])
+def test_the_primary_run_records_mutmuts_own_codes(tmp_path: Path, code: int) -> None:
+    broken = "app.a__mutmut_1"
+    pool = _pool(_Inner(1, {broken: [code]}), tmp_path)
+
+    assert _drive(pool, [(broken, FAST, 1.0)]) == {broken: code}
+
+
+def test_a_boxed_run_without_confirm_kills_repeats_a_fixture_error_as_before(
+    tmp_path: Path,
+) -> None:
+    """The second run follows a passed control, however long that control took."""
+
+    now = [0.0]
+    broken = "app.a__mutmut_1"
+    inner = _Inner(1, {broken: [UNJUDGED_EXIT_CODE, UNJUDGED_EXIT_CODE]})
+    _record_errors(inner, tmp_path, broken, ["OSError: no table", "OSError: no table"])
+    orig_wait = inner.wait_for_result
+
+    def wait_for_result(timeout=None) -> SimpleNamespace:
+        result = orig_wait(timeout)
+        if result.mutant_name == f"{CONTROL_NAME_PREFIX}2":
+            now[0] += 30.0
+        return result
+
+    inner.wait_for_result = wait_for_result
+    pool = _pool(inner, tmp_path, deadline=25.0, clock=lambda: now[0])
+
+    assert _drive(pool, [(broken, FAST, 1.0)]) == {broken: KILLED_EXIT_CODE}
 
 
 def test_controlled_runner_helper_edge_branches(
@@ -2043,7 +2233,7 @@ def test_controlled_runner_helper_edge_branches(
     # WorkerVerdict edge hooks: non-skipped collectreport, non-failed makereport,
     # infra failure with session=None, second failure ignored after infra_failure,
     # and call failure without live signature rejected.
-    verdict = WorkerVerdict(expected_tests=["tests/test_a.py::t"])
+    verdict = ConfirmingWorkerVerdict(expected_tests=["tests/test_a.py::t"])
     verdict.pytest_collectreport(
         SimpleNamespace(nodeid="tests/test_a.py", skipped=False)
     )
@@ -2070,7 +2260,7 @@ def test_controlled_runner_helper_edge_branches(
     assert verdict.failed_test is False
     assert verdict.exit_code(1) == UNJUDGED_EXIT_CODE
 
-    infra_verdict = WorkerVerdict(expected_tests=["tests/test_a.py::t"])
+    infra_verdict = ConfirmingWorkerVerdict(expected_tests=["tests/test_a.py::t"])
     infra_exc = _exc_from_module("docker.errors", "APIError")
     infra_report = SimpleNamespace(
         nodeid="tests/test_a.py::t",
@@ -2191,6 +2381,7 @@ def test_controlled_runner_helper_edge_branches(
             tests=["tests/test_a.py::test_fast"],
             fixture_errors=fixture_store,
             call_failures=call_store,
+            confirm_kills=True,
         )
         == KILLED_EXIT_CODE
     )
@@ -2202,6 +2393,7 @@ def test_controlled_runner_helper_edge_branches(
             mutant_name="m_setup",
             tests=["tests/test_a.py::test_fast"],
             fixture_errors=fixture_store,
+            confirm_kills=True,
         )
         == UNJUDGED_EXIT_CODE
     )

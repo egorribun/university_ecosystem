@@ -4,12 +4,13 @@ The mutation run uses SQLite and deselects every ``integration`` test, so code
 that only PostgreSQL runs (row locks, row level security, advisory locks, server
 side SQL) survives although a test of the repository would fail on it. This pass
 takes the survivors of the functions listed in ``POSTGRES_TESTS`` and runs them
-again in an ordinary controlled mutmut run: the same unmutated control, the same
-kill rules and a share of the same time box, but with a migrated PostgreSQL
-database and those tests as the map. Every worker gets its own copy of the
-database. What the pass does not kill goes on to the full-map confirmation as
-before. A server that does not start fails the shard: its survivors would
-otherwise look measured.
+again in a controlled mutmut run: the same unmutated control and a share of the
+same time box, but with a migrated PostgreSQL database, those tests as the map
+and stricter kill rules (``confirm_kills``): a kill has to repeat alone, and
+what may be a fault of the server is no verdict. Every worker gets its own copy
+of the database. What the pass does not kill goes on to the full-map
+confirmation as before. A server that does not start fails the shard: its
+survivors would otherwise look measured.
 """
 
 from __future__ import annotations
@@ -67,8 +68,6 @@ _TEST_SECONDS = {
     "tests/integration/test_mfa_email_otp_postgres.py::test_postgres_baseline_two_connection_security_races": 13.0,
     "tests/integration/test_news_media_claim_postgres.py::test_two_concurrent_news_claims_serialize_on_one_asset": 8.1,
     "tests/integration/test_notification_outbox_postgres.py::test_scheduler_ticks_commit_one_campus_reminder_and_outbox": 5.6,
-    "tests/integration/test_pgvector_startup_postgres.py::test_disabled_search_recovers_after_real_postgres_extension_error": 1.2,
-    "tests/integration/test_pgvector_startup_postgres.py::test_enabled_search_fails_closed_on_real_postgres_extension_error": 1.2,
     "tests/integration/test_push_subscription_ownership_postgres.py::test_concurrent_claims_leave_the_row_bound_to_its_final_owner": 1.4,
     "tests/integration/test_quarantine_reservations_postgres.py::test_independent_workers_cannot_overbook_one_storage_scope": 5.2,
     "tests/integration/test_quarantine_reservations_postgres.py::test_inventory_never_drops_a_charge_over_a_repeated_reservation_id": 5.1,
@@ -82,7 +81,6 @@ _TEST_SECONDS = {
     "tests/integration/test_tenant_rls_postgres.py::test_event_image_cleanup_retains_rls_hidden_legacy_reference": 12.2,
     "tests/integration/test_tenant_rls_postgres.py::test_weekly_cleanup_preserves_rls_hidden_subscriptions[normal-empty]": 10.4,
     "tests/integration/test_tenant_rls_postgres.py::test_weekly_cleanup_schema_drift_rejects_before_stale_delete[missing-fk]": 10.3,
-    "tests/integration/test_vector_service_postgres.py::test_vector_service_filters_nan_before_limit[fills-limit]": 1.2,
     "tests/security/test_mfa_race.py::test_mfa_challenge_race_condition": 2.6,
     "tests/test_durable_replay_postgres.py::test_committed_send_replays_after_pending_state_loss[deleted]": 1.4,
     "tests/test_outbox_ordering_postgres.py::test_batch_orders_nullable_sequence_keys_and_scopes_aggregate_type": 1.2,
@@ -127,10 +125,6 @@ _FUNCTION_TESTS: dict[str, tuple[str, ...]] = {
     ),
     "app.core.db.schema_drift.x__is_validated_not_null_check": (
         "tests/integration/test_schema_agreement_postgres.py::test_models_and_migrations_produce_the_same_schema",
-    ),
-    "app.core.lifespan.x__handle_schema_and_extensions": (
-        "tests/integration/test_pgvector_startup_postgres.py::test_disabled_search_recovers_after_real_postgres_extension_error",
-        "tests/integration/test_pgvector_startup_postgres.py::test_enabled_search_fails_closed_on_real_postgres_extension_error",
     ),
     "app.management.weekly_cleanup.x__delete_orphaned_subscriptions": (
         "tests/integration/test_tenant_rls_postgres.py::test_weekly_cleanup_preserves_rls_hidden_subscriptions[normal-empty]",
@@ -215,9 +209,6 @@ _FUNCTION_TESTS: dict[str, tuple[str, ...]] = {
     ),
     "app.services.schedule_teacher_links.x_require_teacher_account": (
         "tests/integration/test_schedule_teacher_account_postgres.py::test_a_teacher_of_another_tenant_is_neither_listed_nor_linked",
-    ),
-    "app.services.vector_service.x\u01c1VectorService\u01c1search_similar_with_scores": (
-        "tests/integration/test_vector_service_postgres.py::test_vector_service_filters_nan_before_limit[fills-limit]",
     ),
     "app.workers.dead_letter_queue.x\u01c1DeadLetterQueue\u01c1get_jobs_ready_for_retry": (
         "tests/integration/test_dlq_retry_postgres.py::test_retry_completed_job_waits_for_worker_and_preserves_state",

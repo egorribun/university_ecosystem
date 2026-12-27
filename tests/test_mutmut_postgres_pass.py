@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import math
+import multiprocessing
+import os
 import re
 import secrets
 import signal
@@ -152,6 +155,45 @@ def test_every_listed_entry_names_real_code_and_real_tests() -> None:
             assert (class_name, test_name.partition("[")[0]) in _functions(test_path), (
                 node
             )
+
+
+def _collect_in_this_process(tests: list[str], report: str) -> None:
+    """Run in a fresh process, without this run's database, worker and mutant."""
+    for name in list(os.environ):
+        if name.startswith(("PYTEST_", "COV_CORE_", "UNIVERSITY_ECOSYSTEM_")):
+            del os.environ[name]
+    for name in ("DATABASE_URL", "MUTANT_UNDER_TEST", "USE_TESTCONTAINERS_POSTGRES"):
+        os.environ.pop(name, None)
+    os.chdir(PROJECT_ROOT)
+    options = ["--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:randomly"]
+    with (
+        Path(report).open("w", encoding="utf-8") as output,
+        contextlib.redirect_stdout(output),
+        contextlib.redirect_stderr(output),
+    ):
+        code = pytest.main([*options, *tests])
+    raise SystemExit(int(code))
+
+
+def _collect_listed_tests(tests: list[str], report: Path) -> tuple[int | None, str]:
+    process = multiprocessing.get_context("spawn").Process(
+        target=_collect_in_this_process, args=(tests, str(report))
+    )
+    process.start()
+    process.join(timeout=110)
+    if process.is_alive():
+        process.kill()
+        process.join()
+    return process.exitcode, report.read_text(encoding="utf-8", errors="replace")
+
+
+def test_pytest_collects_every_listed_test(tmp_path: Path) -> None:
+    """Reading the source cannot tell that a parametrize id is gone; pytest can."""
+    exit_code, output = _collect_listed_tests(
+        list(_LISTED_SECONDS), tmp_path / "collected.txt"
+    )
+
+    assert exit_code == 0, output[-4000:]
 
 
 def test_listed_tests_do_not_freeze_database_url_at_import_time() -> None:

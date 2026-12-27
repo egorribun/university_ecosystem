@@ -1427,10 +1427,13 @@ def test_run_mutmut_from_stats_enables_confirm_kills_and_zero_late_window(
     assert pool._late_worker_seconds == 0.0
 
 
+@pytest.mark.parametrize("confirm_kills", [False, True])
 @pytest.mark.parametrize("raise_in_test", [False, True])
 def test_cleanup_failure_discards_verdict_files_and_tolerates_broken_stderr(
-    tmp_path, monkeypatch, raise_in_test: bool
+    tmp_path, monkeypatch, raise_in_test: bool, confirm_kills: bool
 ) -> None:
+    """Only the PostgreSQL pass drops them: the primary run still repeats a
+    recorded fixture error alone."""
     from scripts.mutmut_controlled_runner import CallFailure, ExceptionSignature
 
     _write_complete_stats(tmp_path)
@@ -1438,6 +1441,7 @@ def test_cleanup_failure_discards_verdict_files_and_tolerates_broken_stderr(
     monkeypatch.delenv(run_module._AUTO_DATABASE_URL_ENV, raising=False)
     monkeypatch.delenv(run_module._AUTO_DATABASE_DIR_ENV, raising=False)
     monkeypatch.delenv(run_module._DATABASE_MODE_ENV, raising=False)
+    monkeypatch.delenv(run_module.mutmut_postgres_pass.TEMPLATE_ENV, raising=False)
     parent_pid = os.getpid()
     results: list[int] = []
     seen_stores: dict[str, Any] = {}
@@ -1457,6 +1461,7 @@ def test_cleanup_failure_discards_verdict_files_and_tolerates_broken_stderr(
     monkeypatch.setattr(run_module, "_cleanup_mutation_child_resources", fail_cleanup)
 
     def fake_judged(run_tests, runner, **kwargs) -> int:
+        seen_stores["mode"] = kwargs["confirm_kills"]
         fixture_store = kwargs["fixture_errors"]
         call_store = kwargs["call_failures"]
         seen_stores["fixture"] = fixture_store
@@ -1516,12 +1521,16 @@ def test_cleanup_failure_discards_verdict_files_and_tolerates_broken_stderr(
     )
 
     run_mutmut_from_stats(
-        mutant_names=("app.fn__mutmut_1",), max_children=1, mutmut_cli=cli
+        mutant_names=("app.fn__mutmut_1",),
+        max_children=1,
+        mutmut_cli=cli,
+        confirm_kills=confirm_kills,
     )
 
     assert results == [UNJUDGED_EXIT_CODE]
-    assert seen_stores["fixture_after"] is None
-    assert seen_stores["call_after"] is None
+    assert seen_stores["mode"] is confirm_kills
+    assert (seen_stores["fixture_after"] is None) is confirm_kills
+    assert (seen_stores["call_after"] is None) is confirm_kills
 
 
 def test_a_postgres_worker_is_rebound_to_its_copy_and_drops_it(monkeypatch) -> None:
