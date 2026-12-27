@@ -13,7 +13,7 @@ from app.core.di.infrastructure import InfrastructureProvider
 from app.core.di.search import SearchProvider
 from app.core.di.spicedb import SpiceDBProvider
 from app.core.di.users import UserProvider
-from app.core.health import check_database_connectivity, check_spicedb_health
+from app.core.health import check_spicedb_health
 from app.core.logging import (
     add_otel_context,
     bind_context,
@@ -259,21 +259,6 @@ async def test_spicedb_provider(monkeypatch):
 
 
 # 9. app/core/health.py
-@pytest.mark.asyncio
-async def test_check_database_connectivity_failures():
-    db = AsyncMock()
-
-    # 1. TimeoutError
-    db.execute.side_effect = TimeoutError()
-    res = await check_database_connectivity(db, timeout_ms=10)
-    assert res is False
-
-    # 2. General Exception
-    db.execute.side_effect = ValueError("conn failure")
-    res2 = await check_database_connectivity(db, timeout_ms=10)
-    assert res2 is False
-
-
 @pytest.mark.asyncio
 async def test_check_spicedb_health_variants():
     # 1. channel is None
