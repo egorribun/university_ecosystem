@@ -55,124 +55,11 @@ if (fs.existsSync(TOKENS_DIR)) {
 // This mapping defines which CSS variables go into which TS export object
 const GROUPS = [
   {
-    name: "spacingScale",
-    pattern: /^space-/,
-    transformKey: (k) => {
-      // Map --space-1 to "2xs", etc. based on known mapping or keep raw if custom
-      // For strict sync, we use the numeric suffix as key unless mapped manually
-      const suffix = k.replace("space-", "")
-      const manualMap = {
-        1: "2xs",
-        2: "xs",
-        3: "sm",
-        4: "md",
-        6: "lg",
-        8: "xl",
-        12: "2xl",
-        16: "3xl",
-        32: "4xl",
-      }
-      return manualMap[suffix] || suffix
-    },
-    valueTransform: (k) => `var(--${k})`,
-    // Also generate numeric keys for standard Tailwind spacing (e.g. "4": "var(--space-4)")
-    extraKeysGenerator: (k) => {
-      const suffix = k.replace("space-", "")
-      // If suffix is numeric (including floating point like 0.5 -> 05 in name but 0.5 in tw),
-      // we map it. Our tokens are named space-05, space-1, etc.
-      // We want strict mapping: space-1 -> "1", space-05 -> "0.5"?
-      // Actually, Tailwind uses "0.5", "1.5". Our vars are "05", "15".
-      // Let's just map the exact suffix as a string key if it's numeric-ish.
-      if (/^\d+(\.\d+)?$/.test(suffix) || /^\d+$/.test(suffix)) {
-        return { key: suffix, value: `var(--${k})` }
-      }
-      return null
-    },
-  },
-  {
-    name: "radiusScale",
-    pattern: /^radius-/,
-    transformKey: (k) => {
-      const suffix = k.replace("radius-", "")
-      if (suffix === "full") return "pill"
-      return suffix
-    },
-    valueTransform: (k) => `var(--${k})`,
-  },
-  {
     name: "breakpoints",
     pattern: /^breakpoint-/, // Not currently in theme.css, handled below manually or via naming convention if added
     // If usage strictly follows manual breakpoints in tokens.ts, we might need to preserve them or add them to CSS.
     // Current CSS doesn't have --breakpoint-*. We will stick to the manual definition for now or generated if found.
     isManual: true,
-  },
-  {
-    name: "zIndexTokens",
-    pattern: /^z-/,
-    transformKey: (k) => k.replace("z-", ""),
-    valueTransform: (k) => `var(--${k})`,
-  },
-  {
-    // Legacy --shadow-focus naming was never populated; new
-    // --focus-ring-* primitives (default/thick/isolated) live in primitives.css.
-    name: "focusRing",
-    pattern: /^focus-ring-/,
-    transformKey: (k) => k.replace("focus-ring-", ""),
-    valueTransform: (k) => `var(--${k})`,
-  },
-  {
-    name: "fluidTypography",
-    pattern: /^fs-fluid-(display|h1|h2|h3)$/,
-    transformKey: (k) => k.replace("fs-fluid-", ""),
-    valueTransform: (k) => `var(--${k})`,
-  },
-  {
-    name: "dimensions",
-    pattern: /^(h-hero|size-avatar|w-card|h-screen-offset)/,
-    transformKey: (k) => {
-      // Map to camelCase
-      const parts = k.split("-")
-      // e.g. h-hero-lg -> heroLg
-      // e.g. h-screen-offset -> screenOffset
-      // e.g. size-avatar-xl -> avatarXl
-      // e.g. w-card-sm -> cardSm
-
-      if (k.startsWith("h-hero")) {
-        // Fix for h-hero-max-portrait etc.
-        // parts: [h, hero, max, portrait] -> want heroMaxPortrait
-        if (parts.length > 3) {
-          return (
-            "hero" +
-            parts
-              .slice(2)
-              .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-              .join("")
-          )
-        }
-        return "hero" + parts[2].charAt(0).toUpperCase() + parts[2].slice(1)
-      }
-      if (k === "h-screen-offset") return "screenOffset"
-      if (k.startsWith("size-avatar"))
-        return "avatar" + parts[2].charAt(0).toUpperCase() + parts[2].slice(1)
-      if (k.startsWith("w-card"))
-        return "card" + parts[2].charAt(0).toUpperCase() + parts[2].slice(1)
-      return k
-    },
-    valueTransform: (k) => `var(--${k})`,
-  },
-  {
-    name: "opacity",
-    pattern: /^opacity-/,
-    transformKey: (k) => k.replace("opacity-", ""),
-    valueTransform: (k) => `var(--${k})`,
-  },
-  {
-    name: "scale",
-    pattern: /^scale-hover$/,
-    transformKey: () => "hover",
-    valueTransform: (k) => `var(--${k})`,
-    // 'active' is statically defined in tokens.ts as 0.98 usually
-    extraKeys: { active: "0.98" },
   },
   {
     name: "motion",
@@ -199,18 +86,6 @@ const GROUPS = [
     },
     // We want raw values, not var(--...) wrappers for these numbers
     raw: true,
-  },
-  {
-    name: "icon",
-    pattern: /^size-icon-/,
-    transformKey: (k) => k.replace("size-icon-", ""),
-    valueTransform: (k) => `var(--${k})`,
-  },
-  {
-    name: "letterSpacing",
-    pattern: /^tracking-/,
-    transformKey: (k) => k.replace("tracking-", ""),
-    valueTransform: (k) => `var(--${k})`,
   },
 ]
 
@@ -263,30 +138,6 @@ GROUPS.forEach((group) => {
         // Check if key already exists to prevent duplicates
         if (!entries.some((e) => e.key === jsKey)) {
           entries.push({ key: jsKey, value: jsValue })
-        }
-      }
-    }
-  }
-
-  // Add extras
-  if (group.extraKeys) {
-    Object.entries(group.extraKeys).forEach(([k, v]) => {
-      if (!entries.some((e) => e.key === k)) {
-        entries.push({ key: k, value: v })
-      }
-    })
-  }
-
-  // Add generated extra keys (new feature)
-  if (group.extraKeysGenerator) {
-    for (const [key] of themeVars.entries()) {
-      if (group.pattern.test(key)) {
-        const extra = group.extraKeysGenerator(key)
-        if (extra) {
-          // Only add if not already present
-          if (!entries.some((e) => e.key === extra.key)) {
-            entries.push(extra)
-          }
         }
       }
     }
