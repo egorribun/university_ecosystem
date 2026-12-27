@@ -808,63 +808,24 @@ async def test_record_db_metrics_records_success_and_failure() -> None:
     assert record_operation.call_args.kwargs["success"] is False
 
 
-def test_load_gputil_handles_missing_loader_and_loaded_module() -> None:
-    from app.core import metrics
-
-    with patch.object(metrics.importlib.util, "find_spec", return_value=None):
-        assert metrics._load_gputil() is None
-
-    with (
-        patch.object(
-            metrics.importlib.util,
-            "find_spec",
-            return_value=SimpleNamespace(name="GPUtil", loader=None),
-        ),
-        patch.object(
-            metrics.importlib.util,
-            "module_from_spec",
-            return_value=SimpleNamespace(),
-        ),
-    ):
-        assert metrics._load_gputil() is None
-
-    module = SimpleNamespace()
-    loader = MagicMock()
-    spec = SimpleNamespace(loader=loader)
-    with (
-        patch.object(metrics.importlib.util, "find_spec", return_value=spec),
-        patch.object(metrics.importlib.util, "module_from_spec", return_value=module),
-    ):
-        assert metrics._load_gputil() is module
-    loader.exec_module.assert_called_once_with(module)
-
-
-def test_record_system_metrics_covers_cpu_gpu_and_missing_gpu() -> None:
+def test_record_system_metrics_covers_cpu_and_missing_cpu() -> None:
     from app.core import metrics
 
     cpu = MagicMock()
-    gpu = MagicMock()
-    gpu.getGPUs.return_value = [SimpleNamespace(id=1, name="gpu", load=0.5)]
     with (
         patch.object(metrics, "_CPU_LOAD", cpu),
-        patch.object(metrics, "_GPU_LOAD", gpu),
         patch.object(metrics, "psutil") as psutil,
-        patch.object(metrics, "_load_gputil", return_value=gpu),
     ):
         psutil.cpu_percent.return_value = 10.0
         metrics._record_system_metrics()
     cpu.set.assert_called_once_with(10.0)
-    gpu.labels.assert_called_once_with(index="1", name="gpu")
-    gpu.labels.return_value.set.assert_called_once_with(50.0)
-    gpu.clear.assert_called_once_with()
 
     with (
         patch.object(metrics, "_CPU_LOAD", None),
-        patch.object(metrics, "_GPU_LOAD", gpu),
-        patch.object(metrics, "_load_gputil", return_value=None),
+        patch.object(metrics, "psutil") as psutil,
     ):
         metrics._record_system_metrics()
-    assert gpu.clear.call_count == 2
+    psutil.cpu_percent.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -1156,7 +1117,6 @@ async def test_db_system_and_registry_guard_branches(monkeypatch) -> None:
     cpu = MagicMock()
     with (
         patch.object(metrics, "_CPU_LOAD", cpu),
-        patch.object(metrics, "_GPU_LOAD", None),
         patch.object(metrics, "psutil") as psutil,
     ):
         psutil.cpu_percent.return_value = 1.0
@@ -1403,7 +1363,6 @@ def registry(monkeypatch: pytest.MonkeyPatch) -> CollectorRegistry:
     collector("_CACHE_HITS", Counter, "hits", "backend")
     collector("_CACHE_MISSES", Counter, "misses", "backend")
     collector("_CIRCUIT_BREAKER_STATE", Gauge, "breaker", "service")
-    collector("_GPU_LOAD", Gauge, "gpu", "index", "name")
     return fresh
 
 
@@ -1865,30 +1824,6 @@ def test_a_missing_otel_bridge_keeps_the_endpoint(
 
     assert events == [event]
     assert _metrics_routes(app) == 1
-
-
-def test_gputil_is_loaded_from_the_installed_package(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "GPUtil.py").write_text("SOURCE = 'stand-in'\n", encoding="utf-8")
-    monkeypatch.syspath_prepend(str(tmp_path))
-
-    assert metrics_module._load_gputil().SOURCE == "stand-in"
-
-
-def test_a_gpu_that_reports_no_load_reads_as_idle(
-    registry, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    gpu = SimpleNamespace(id=0, name="card")
-    monkeypatch.setattr(
-        metrics_module,
-        "_load_gputil",
-        lambda: SimpleNamespace(getGPUs=lambda: [gpu]),
-    )
-
-    metrics_module._record_system_metrics()
-
-    assert registry.get_sample_value("gpu", {"index": "0", "name": "card"}) == 0
 
 
 @pytest.mark.parametrize(

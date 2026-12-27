@@ -101,17 +101,6 @@
         }
       ],
       "datasource": "Prometheus"
-    },
-    {
-      "type": "graph",
-      "title": "GPU Load",
-      "targets": [
-        {
-          "expr": "gpu_load_percent",
-          "legendFormat": "GPU {{index}}"
-        }
-      ],
-      "datasource": "Prometheus"
     }
   ]
 }

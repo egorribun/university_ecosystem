@@ -22,10 +22,7 @@ adopting it.
 ## Metric notes
 
 The dashboard queries backend metrics defined in
-[metrics.py](../../app/core/metrics.py). GPU collection uses the optional
-`GPUtil` package, so `gpu_load_percent` can be absent when that package or a
-supported GPU is unavailable. An empty GPU panel alone does not establish a
-scrape failure.
+[metrics.py](../../app/core/metrics.py).
 
 The CSP example uses
 `sum(rate(csp_reports_total{outcome="accepted"}[5m])) > 20`: more than 20 accepted

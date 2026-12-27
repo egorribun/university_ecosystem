@@ -89,11 +89,10 @@ async def test_cache_metrics_records_failure_without_optional_health_gauge() -> 
     record_command.assert_called_once_with("ping", 0.0, success=False)
 
 
-def test_system_metrics_tolerates_independent_cpu_and_gpu_failures() -> None:
+def test_system_metrics_tolerates_cpu_failure() -> None:
     cpu_metric = MagicMock()
     with (
         patch.object(metrics, "_CPU_LOAD", cpu_metric),
-        patch.object(metrics, "_GPU_LOAD", None),
         patch.object(metrics.psutil, "cpu_percent", side_effect=OSError("cpu")),
         patch.object(metrics.logger, "debug") as debug,
     ):
@@ -101,18 +100,6 @@ def test_system_metrics_tolerates_independent_cpu_and_gpu_failures() -> None:
 
     cpu_metric.set.assert_not_called()
     debug.assert_called_once_with("Failed to collect CPU metrics", exc_info=True)
-
-    gpu_metric = MagicMock()
-    with (
-        patch.object(metrics, "_CPU_LOAD", None),
-        patch.object(metrics, "_GPU_LOAD", gpu_metric),
-        patch.object(metrics, "_load_gputil", side_effect=RuntimeError("gpu")),
-        patch.object(metrics.logger, "debug") as debug,
-    ):
-        assert (metrics._record_system_metrics()) is None
-
-    gpu_metric.labels.assert_not_called()
-    debug.assert_called_once_with("Failed to collect GPU metrics", exc_info=True)
 
 
 def test_notification_metrics_registry_tolerates_observability_import_failure() -> None:

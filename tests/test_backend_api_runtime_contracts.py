@@ -1013,24 +1013,10 @@ def test_record_pool_metrics():
 def test_record_system_metrics():
     with (
         patch("app.core.metrics._CPU_LOAD") as mock_cpu,
-        patch("app.core.metrics._GPU_LOAD") as mock_gpu,
-        patch("app.core.metrics._load_gputil") as mock_load_gputil,
         patch("psutil.cpu_percent", return_value=45.5),
     ):
-        mock_gpu_module = MagicMock()
-        mock_gpu_obj = MagicMock()
-        mock_gpu_obj.load = 0.2
-        mock_gpu_module.getGPUs.return_value = [mock_gpu_obj]
-        mock_load_gputil.return_value = mock_gpu_module
-
         metrics_core._record_system_metrics()
         mock_cpu.set.assert_called_with(45.5)
-        mock_gpu.labels.return_value.set.assert_called_with(20.0)
-
-
-def test_load_gputil():
-    with patch("importlib.util.find_spec", return_value=None):
-        assert metrics_core._load_gputil() is None
 
 
 # =========================================================================

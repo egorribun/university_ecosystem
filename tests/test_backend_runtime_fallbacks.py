@@ -434,28 +434,6 @@ async def test_request_metrics_middleware_exception():
             await middleware(scope, receive, send)
 
 
-def test_record_system_metrics_gputil():
-    gpu_metric = MagicMock()
-    with (
-        patch.object(metrics_core, "_CPU_LOAD", None),
-        patch.object(metrics_core, "_GPU_LOAD", gpu_metric),
-        patch("app.core.metrics._load_gputil") as mock_gputil,
-    ):
-        gpu = MagicMock()
-        gpu.id = 0
-        gpu.name = "Tesla V100"
-        gpu.load = 0.5
-        mock_gputil.return_value.getGPUs.return_value = [gpu]
-
-        assert (metrics_core._record_system_metrics()) is None
-
-    mock_gputil.assert_called_once_with()
-    mock_gputil.return_value.getGPUs.assert_called_once_with()
-    gpu_metric.clear.assert_called_once_with()
-    gpu_metric.labels.assert_called_once_with(index="0", name="Tesla V100")
-    gpu_metric.labels.return_value.set.assert_called_once_with(50.0)
-
-
 # ----------------------------------------------------
 # 6. app/core/observability.py
 # ----------------------------------------------------

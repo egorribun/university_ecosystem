@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import hmac
-import importlib.util
 import time
 from ipaddress import ip_address, ip_network
 from typing import TYPE_CHECKING, Any
@@ -259,13 +258,6 @@ NATS_JETSTREAM_NAKS_TOTAL = _get_or_create_metric(
     "nats_jetstream_naks_total",
     "Total NATS JetStream message NAKs",
     labelnames=["stream", "consumer"],
-)
-
-_GPU_LOAD = _get_or_create_metric(
-    Gauge,
-    "gpu_load_percent",
-    "GPU load percentage",
-    labelnames=("index", "name"),
 )
 
 # Business metrics for product analytics
@@ -906,18 +898,6 @@ async def _record_db_metrics() -> None:
             _DB_HEALTH.set(1 if success else 0)
 
 
-def _load_gputil() -> Any:
-    spec = importlib.util.find_spec("GPUtil")
-    if spec is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    loader = spec.loader
-    if loader is None:
-        return None
-    loader.exec_module(module)
-    return module
-
-
 def _record_system_metrics() -> None:
     if _CPU_LOAD is not None:
         try:
@@ -926,20 +906,6 @@ def _record_system_metrics() -> None:
             _CPU_LOAD.set(float(psutil.cpu_percent(interval=None)))
         except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
             logger.debug("Failed to collect CPU metrics", exc_info=True)
-    if _GPU_LOAD is not None:
-        try:
-            module = _load_gputil()
-            if module is None:
-                _GPU_LOAD.clear()
-                return
-            gpus = module.getGPUs()
-            _GPU_LOAD.clear()
-            for gpu in gpus:
-                _GPU_LOAD.labels(index=str(gpu.id), name=str(gpu.name)).set(
-                    float(getattr(gpu, "load", 0.0)) * 100.0
-                )
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
-            logger.debug("Failed to collect GPU metrics", exc_info=True)
 
 
 async def refresh_runtime_metrics() -> None:
