@@ -1,4 +1,4 @@
-import type { ImgHTMLAttributes } from "react"
+import { useLayoutEffect, type ImgHTMLAttributes, type ReactNode } from "react"
 import { act, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -74,7 +74,50 @@ afterEach(() => {
 const CREATED = "2026-01-15T10:00:00.000Z"
 const LATER = "2026-02-20T08:30:00.000Z"
 
+function LayoutProbe({ onCommit, children }: { onCommit: () => void; children: ReactNode }) {
+  useLayoutEffect(() => {
+    onCommit()
+  })
+  return children
+}
+
 describe("NewsCardHero lifecycle", () => {
+  it("sets initial shimmer visibility from image_url before effects flush", () => {
+    const withImageSnapshots: Array<{ pulse: boolean; hidden: boolean }> = []
+    const withImageView = render(
+      <LayoutProbe
+        onCommit={() => {
+          const shimmer = screen.getByTestId("card-hero-shimmer")
+          withImageSnapshots.push({
+            pulse: shimmer.classList.contains("animate-pulse"),
+            hidden: shimmer.classList.contains("opacity-0"),
+          })
+        }}
+      >
+        <NewsCardHero image_url="https://example.test/a.png" created_at={CREATED} />
+      </LayoutProbe>
+    )
+    withImageView.unmount()
+
+    const withoutImageSnapshots: Array<{ pulse: boolean; hidden: boolean }> = []
+    const withoutImageView = render(
+      <LayoutProbe
+        onCommit={() => {
+          const shimmer = screen.getByTestId("card-hero-shimmer")
+          withoutImageSnapshots.push({
+            pulse: shimmer.classList.contains("animate-pulse"),
+            hidden: shimmer.classList.contains("opacity-0"),
+          })
+        }}
+      >
+        <NewsCardHero image_url="" created_at={CREATED} />
+      </LayoutProbe>
+    )
+    withoutImageView.unmount()
+
+    expect(withImageSnapshots[0]).toEqual({ pulse: true, hidden: false })
+    expect(withoutImageSnapshots[0]).toEqual({ pulse: false, hidden: true })
+  })
   it("loads the news and common namespaces", () => {
     render(<NewsCardHero created_at={CREATED} />)
     expect(mocks.namespaces.at(-1)).toEqual(["news", "common"])
