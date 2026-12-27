@@ -15,10 +15,13 @@ otherwise look measured.
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import json
 import math
 import os
+import re
 import secrets
+import signal
 import sys
 import time
 import traceback
@@ -44,6 +47,12 @@ _OUTCOMES_FILENAME = "postgres-pass.json"
 _ROUNDS_FILENAME = "postgres-pass-rounds.json"
 _KILLED = 1
 _SURVIVED = 0
+_AMBIENT_ENV_UNSET = (
+    "DATABASE_URL_FILE",
+    "USE_TESTCONTAINERS_POSTGRES",
+    "PYTEST_XDIST_WORKER",
+)
+_DATABASE_NAME_RE = re.compile(r"[a-z0-9_]{1,63}\Z", re.ASCII)
 
 # The PostgreSQL tests of the functions below, with their usual seconds (a module
 # fixture included, because every mutant process builds it again).
@@ -283,11 +292,41 @@ def _wait_for_server(server_url: str) -> None:
             time.sleep(1)
 
 
+def _validated_database_name(name: str) -> str:
+    if _DATABASE_NAME_RE.fullmatch(name) is None:
+        raise ValueError(f"invalid PostgreSQL database name: {name!r}")
+    return name
+
+
+def _validate_server_url(server_url: str) -> None:
+    from sqlalchemy.engine import make_url
+
+    parsed = make_url(server_url)
+    try:
+        loopback = ipaddress.ip_address(parsed.host or "").is_loopback
+    except ValueError:
+        loopback = False
+    if (
+        not loopback
+        or parsed.username != "test"
+        or not parsed.password
+        or parsed.port is None
+        or not 1 <= parsed.port <= 65535
+        or parsed.port == 5432
+        or bool(parsed.query)
+    ):
+        raise ValueError(
+            f"{SERVER_URL_ENV} must target a loopback PostgreSQL server as user 'test' "
+            "with a password, a non-5432 port, and no query parameters."
+        )
+
+
 @contextlib.contextmanager
 def server() -> Iterator[str]:
     """Yield the URL of a server the pass may create databases on."""
     configured = os.environ.get(SERVER_URL_ENV)
     if configured:
+        _validate_server_url(configured)
         _wait_for_server(configured)
         yield configured
         return
@@ -306,7 +345,12 @@ def server() -> Iterator[str]:
         )
         try:
             container.reload()
-            port = container.ports["5432/tcp"][0]["HostPort"]
+            bindings = container.ports.get("5432/tcp") or ()
+            port = bindings[0]["HostPort"] if bindings else ""
+            if not port or port == "5432":
+                raise RuntimeError(
+                    "the PostgreSQL container published no usable loopback port"
+                )
             url = f"postgresql://test:{password}@127.0.0.1:{port}/postgres"
             _wait_for_server(url)
             yield url
@@ -319,22 +363,40 @@ def server() -> Iterator[str]:
 def _run_in_child(run: Callable[[], object], environment: dict[str, str]) -> None:
     """Run in a fork, so that the parent imports neither the app nor its settings."""
     for stream in (sys.stdout, sys.stderr):
-        stream.flush()
+        with contextlib.suppress(OSError, ValueError):
+            stream.flush()
     pid = os.fork()
     if pid == 0:
         code = 1
         try:
+            for key in _AMBIENT_ENV_UNSET:
+                os.environ.pop(key, None)
             os.environ.update(environment)
             run()
             code = 0
+        except SystemExit as exc:
+            if isinstance(exc.code, int):
+                code = exc.code
+            else:
+                code = 0 if exc.code is None else 1
+            if code != 0:
+                traceback.print_exc()
         except BaseException:
             traceback.print_exc()
         finally:
             # ``os._exit`` drops buffered output.
             for stream in (sys.stdout, sys.stderr):
-                stream.flush()
+                with contextlib.suppress(OSError, ValueError):
+                    stream.flush()
             os._exit(code)
-    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    try:
+        code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGTERM)
+        with contextlib.suppress(OSError):
+            os.waitpid(pid, 0)
+        raise
     if code != 0:
         raise RuntimeError(f"the PostgreSQL pass failed in a child (exit code {code})")
 
@@ -348,21 +410,26 @@ def _migrate() -> None:
 def prepare_databases(server_url: str) -> dict[str, str]:
     """Migrate the template and return the environment of the PostgreSQL run."""
     run_id = secrets.token_hex(6)
-    template = f"test_mutmut_{run_id}_template"
+    template = _validated_database_name(f"test_mutmut_{run_id}_template")
     # The one name shape a listed test accepts for a server it did not start.
-    parent = f"test_{secrets.token_hex(10)}"
+    parent = _validated_database_name(f"test_{secrets.token_hex(10)}")
     _execute(server_url, f'CREATE DATABASE "{template}"')
-    _run_in_child(
-        _migrate,
-        {
-            "DATABASE_URL": _database_url(
-                server_url, template, driver="postgresql+asyncpg"
-            ),
-            "ENVIRONMENT": "testing",
-            "SECRET_KEY": secrets.token_urlsafe(48),
-        },
-    )
-    _execute(server_url, f'CREATE DATABASE "{parent}" TEMPLATE "{template}"')
+    try:
+        _run_in_child(
+            _migrate,
+            {
+                "DATABASE_URL": _database_url(
+                    server_url, template, driver="postgresql+asyncpg"
+                ),
+                "ENVIRONMENT": "testing",
+                "SECRET_KEY": secrets.token_urlsafe(48),
+            },
+        )
+        _execute(server_url, f'CREATE DATABASE "{parent}" TEMPLATE "{template}"')
+    except BaseException:
+        with contextlib.suppress(Exception):
+            _execute(server_url, f'DROP DATABASE IF EXISTS "{template}" WITH (FORCE)')
+        raise
     parent_url = _database_url(server_url, parent, driver="postgresql+asyncpg")
     return {
         SERVER_URL_ENV: server_url,
@@ -378,11 +445,31 @@ def prepare_databases(server_url: str) -> dict[str, str]:
     }
 
 
+def drop_databases(server_url: str, environment: Mapping[str, str]) -> None:
+    """Drop the parent and template databases created for one pass."""
+    from sqlalchemy.engine import make_url
+
+    names = [
+        name
+        for name in (
+            make_url(environment["DATABASE_URL"]).database
+            if "DATABASE_URL" in environment
+            else None,
+            environment.get(TEMPLATE_ENV),
+        )
+        if name
+    ]
+    for name in names:
+        validated = _validated_database_name(name)
+        _execute(server_url, f'DROP DATABASE IF EXISTS "{validated}" WITH (FORCE)')
+
+
 def worker_database_url() -> str | None:
     """Copy the template for this worker; ``None`` outside a PostgreSQL run."""
     template = os.environ.get(TEMPLATE_ENV)
     if not template:
         return None
+    template = _validated_database_name(template)
     server_url = os.environ[SERVER_URL_ENV]
     database = _worker_database()
     _execute(server_url, f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)')
@@ -399,7 +486,8 @@ def drop_worker_database() -> None:
 
 
 def _worker_database() -> str:
-    return f"{os.environ[TEMPLATE_ENV]}_{os.getpid()}"
+    template = _validated_database_name(os.environ[TEMPLATE_ENV])
+    return _validated_database_name(f"{template}_{os.getpid()}")
 
 
 def _verdicts(cli: Any, mutant_names: Sequence[str]) -> list[tuple[Any, str, Any]]:
@@ -522,16 +610,31 @@ def run_postgres_pass(
     pg_report.unlink(missing_ok=True)
     with server() as server_url:
         environment = prepare_databases(server_url)
-        remaining = max(1, int(deadline - time.monotonic()))
-        _STATS_PATH.write_text(json.dumps(postgres_stats(selected)), encoding="utf-8")
+        failed = False
         try:
-            _run_in_child(lambda: confirm(selected, remaining, pg_report), environment)
-            # Read the PostgreSQL pass's own rounds before deleting its report.
-            rounds = json.loads(pg_report.read_text(encoding="utf-8"))["rounds"]
+            remaining = max(1, int(deadline - time.monotonic()))
+            _STATS_PATH.write_text(
+                json.dumps(postgres_stats(selected)), encoding="utf-8"
+            )
+            try:
+                _run_in_child(
+                    lambda: confirm(selected, remaining, pg_report), environment
+                )
+                # Read the PostgreSQL pass's own rounds before deleting its report.
+                rounds = json.loads(pg_report.read_text(encoding="utf-8"))["rounds"]
+            finally:
+                pg_report.unlink(missing_ok=True)
+                _STATS_PATH.write_bytes(full_stats)
+            outcomes = _restore_survivors(cli, selected)
+        except BaseException:
+            failed = True
+            raise
         finally:
-            pg_report.unlink(missing_ok=True)
-            _STATS_PATH.write_bytes(full_stats)
-        outcomes = _restore_survivors(cli, selected)
+            if failed:
+                with contextlib.suppress(Exception):
+                    drop_databases(server_url, environment)
+            else:
+                drop_databases(server_url, environment)
     print(
         f"    PostgreSQL tests: {len(selected)} survivors asked, "
         f"{len(outcomes['killed'])} killed, {len(outcomes['survived'])} survived, "

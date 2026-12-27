@@ -1411,11 +1411,14 @@ def test_a_copy_that_cannot_be_dropped_fails_the_worker(monkeypatch) -> None:
         run_module._cleanup_mutation_child_resources(None)
 
 
-def test_rebinding_a_worker_names_one_database_and_no_replica(monkeypatch) -> None:
+def test_rebinding_a_worker_names_one_database_and_no_replica(
+    tmp_path, monkeypatch
+) -> None:
     from app.core.config import settings
 
     url = "postgresql+asyncpg://test@127.0.0.1:1/test_copy"
     monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:///before.db")
+    monkeypatch.setenv("DATABASE_URL_FILE", str(tmp_path / "ambient-url-file"))
     monkeypatch.setattr(settings, "database_url", "sqlite+aiosqlite:///before.db")
     monkeypatch.setattr(
         settings, "database_read_replica_url", "sqlite+aiosqlite:///replica.db"
@@ -1424,7 +1427,124 @@ def test_rebinding_a_worker_names_one_database_and_no_replica(monkeypatch) -> No
     run_module._rebind_child_database(url)
 
     assert (os.environ["DATABASE_URL"], settings.database_url) == (url, url)
+    assert "DATABASE_URL_FILE" not in os.environ
     assert settings.database_read_replica_url is None
+
+
+def test_parent_child_path_cleans_up_when_prepare_runner_fails(
+    tmp_path, monkeypatch
+) -> None:
+    _write_complete_stats(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    parent_pid = os.getpid()
+    current_pid = [parent_pid]
+    events: list[str] = []
+
+    class _FakeTrampoline:
+        @staticmethod
+        def set_mutant_under_test(name: str) -> None:
+            events.append(f"mutant:{name}")
+
+    fake_mutmut = SimpleNamespace(mutation=SimpleNamespace(trampoline=_FakeTrampoline))
+    monkeypatch.setitem(sys.modules, "mutmut", fake_mutmut)
+    monkeypatch.setitem(sys.modules, "mutmut.mutation", fake_mutmut.mutation)
+    monkeypatch.setitem(sys.modules, "mutmut.mutation.trampoline", _FakeTrampoline)
+    monkeypatch.setattr(run_module.os, "fork", lambda: 0, raising=False)
+    monkeypatch.setattr(run_module.os, "getpid", lambda: current_pid[0])
+    monkeypatch.setattr(
+        run_module.mutmut_postgres_pass,
+        "worker_database_url",
+        lambda: f"postgresql+asyncpg://test:{parent_pid}@127.0.0.1:55432/test_worker",
+    )
+    monkeypatch.setattr(
+        run_module,
+        "_dispose_inherited_database",
+        lambda: (_ for _ in ()).throw(RuntimeError("prepare boom")),
+    )
+    monkeypatch.setattr(
+        run_module,
+        "_cleanup_mutation_child_resources",
+        lambda database_dir: events.append(f"cleanup:{database_dir}"),
+    )
+
+    def run_inline(fn):
+        current_pid[0] = parent_pid + 1
+        try:
+            return fn()
+        finally:
+            current_pid[0] = parent_pid
+
+    monkeypatch.setattr(run_module, "_run_tests_in_child", run_inline)
+
+    class _Runner:
+        def __init__(self) -> None:
+            self._pytest_add_cli_args: list[str] = []
+
+        def list_all_tests(self) -> None:
+            return None
+
+        def run_forced_fail(self) -> int:
+            return 1
+
+        def execute_pytest(self, _params) -> int:
+            return 0
+
+        def run_tests(self, *, mutant_name, tests) -> int:
+            return 0
+
+    cli = SimpleNamespace(
+        PytestRunner=_Runner,
+        config=lambda: SimpleNamespace(
+            process_isolation="fork", timeout_constant=6.0, timeout_multiplier=15.0
+        ),
+        _run=lambda _names, max_children: _Runner().run_tests(
+            mutant_name=None, tests=["tests/test_fn.py::test_fn"]
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="prepare boom"):
+        run_mutmut_from_stats(
+            mutant_names=("app.fn__mutmut_1",), max_children=1, mutmut_cli=cli
+        )
+
+    assert events == ["mutant:", "cleanup:None"]
+
+
+def test_run_tests_in_child_exits_even_when_stream_flush_raises(monkeypatch) -> None:
+    class _Exit(BaseException):
+        pass
+
+    class _BrokenStream:
+        def flush(self) -> None:
+            raise BrokenPipeError("closed")
+
+        def write(self, _text: str) -> int:
+            return 0
+
+    exits: list[int] = []
+
+    def leave(code: int) -> None:
+        exits.append(code)
+        raise _Exit
+
+    monkeypatch.setitem(
+        sys.modules,
+        "mutmut.core",
+        SimpleNamespace(
+            MutmutProgrammaticFailException=type("ForceFail", (Exception,), {})
+        ),
+    )
+    monkeypatch.setattr(run_module.os, "fork", lambda: 0, raising=False)
+    monkeypatch.setattr(run_module.os, "_exit", leave)
+    monkeypatch.setattr(run_module.sys, "stdout", _BrokenStream())
+    monkeypatch.setattr(run_module.sys, "stderr", _BrokenStream())
+    monkeypatch.setattr(run_module.sys, "__stdout__", _BrokenStream())
+    monkeypatch.setattr(run_module.sys, "__stderr__", _BrokenStream())
+
+    with pytest.raises(_Exit):
+        run_module._run_tests_in_child(lambda: 0)
+
+    assert exits == [0]
 
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="mutmut forks its workers")

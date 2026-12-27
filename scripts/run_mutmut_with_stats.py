@@ -36,7 +36,7 @@ import time
 import traceback
 import weakref
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -264,6 +264,7 @@ def _rebind_child_database(database_url: str) -> None:
     # settings and the engine name one database. A worker that rebinds only the
     # settings fails every test during setup, which mutmut records as a kill.
     os.environ["DATABASE_URL"] = database_url
+    os.environ.pop("DATABASE_URL_FILE", None)
     # A worker database never has a read replica.  Clearing this prevents an
     # inherited replica engine from reintroducing a shared path.
     settings.database_read_replica_url = None
@@ -470,7 +471,8 @@ def _run_tests_in_child(run_tests: Callable[[], int]) -> int:
     from mutmut.core import MutmutProgrammaticFailException
 
     for stream in (sys.stdout, sys.stderr):
-        stream.flush()
+        with suppress(OSError, ValueError):
+            stream.flush()
     pid = os.fork()
     if pid == 0:
         code = _UNFINISHED_CHILD_EXIT_CODE
@@ -487,7 +489,8 @@ def _run_tests_in_child(run_tests: Callable[[], int]) -> int:
         finally:
             # ``os._exit`` drops buffered output.
             for stream in (sys.stdout, sys.stderr):
-                stream.flush()
+                with suppress(OSError, ValueError):
+                    stream.flush()
             os._exit(code)
     code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
     if code < 0 or code == _UNFINISHED_CHILD_EXIT_CODE:
@@ -643,8 +646,9 @@ def run_mutmut_from_stats(
         if os.getpid() == parent_pid and _runs_in_a_child(runner):
 
             def run_tests() -> int:
-                database_dir = _prepare_runner_process(runner)
+                database_dir: Path | None = None
                 try:
+                    database_dir = _prepare_runner_process(runner)
                     return int(
                         original_run_tests(runner, mutant_name=mutant_name, tests=tests)
                     )

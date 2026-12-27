@@ -7,6 +7,7 @@ import json
 import math
 import re
 import secrets
+import signal
 import sys
 import tomllib
 from pathlib import Path
@@ -401,6 +402,228 @@ def test_a_child_runs_with_its_environment_and_reports_its_outcome(
 
     assert seen == ["b"]
     assert exits == [0 if error is None else 1]
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_code"),
+    [
+        (None, 0),
+        (SystemExit(0), 0),
+        (SystemExit(None), 0),
+        (SystemExit(1), 1),
+        (SystemExit("boom"), 1),
+        (RuntimeError("boom"), 1),
+    ],
+)
+def test_a_child_clears_ambient_database_overrides_and_handles_system_exit(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    error: BaseException | None,
+    expected_code: int,
+) -> None:
+    exits = _fake_fork(monkeypatch, pid=0, status=0)
+    monkeypatch.setattr(
+        pg.os,
+        "environ",
+        {
+            "DATABASE_URL_FILE": str(tmp_path / "override.url"),
+            "USE_TESTCONTAINERS_POSTGRES": "1",
+            "PYTEST_XDIST_WORKER": "gw0",
+        },
+    )
+
+    class _BrokenStream:
+        def flush(self) -> None:
+            raise BrokenPipeError("closed")
+
+        def write(self, _text: str) -> int:
+            return 0
+
+    monkeypatch.setattr(pg.sys, "stdout", _BrokenStream())
+    monkeypatch.setattr(pg.sys, "stderr", _BrokenStream())
+    seen: dict[str, str] = {}
+
+    def run() -> None:
+        seen.update(pg.os.environ)
+        if error is not None:
+            raise error
+
+    with pytest.raises(_Exit):
+        pg._run_in_child(run, {"A": "b"})
+
+    assert seen == {"A": "b"}
+    assert exits == [expected_code]
+
+
+def test_an_interrupted_parent_terminates_and_reaps_the_child(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits = 0
+    killed: list[tuple[int, int]] = []
+
+    def waitpid(child: int, _flags: int) -> tuple[int, int]:
+        nonlocal waits
+        waits += 1
+        if waits == 1:
+            raise KeyboardInterrupt
+        return (child, 0)
+
+    monkeypatch.setattr(pg.os, "fork", lambda: 42, raising=False)
+    monkeypatch.setattr(pg.os, "waitpid", waitpid)
+    monkeypatch.setattr(
+        pg.os, "kill", lambda pid, sig: killed.append((pid, sig)), raising=False
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        pg._run_in_child(lambda: pytest.fail("parent"), {})
+
+    assert killed == [(42, signal.SIGTERM)]
+    assert waits == 2
+
+
+def test_operator_server_databases_are_dropped_on_success_and_on_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    executed: list[str] = []
+    monkeypatch.setattr(pg, "_execute", lambda _url, sql: executed.append(sql))
+
+    def fail_migrate(_run: Any, _env: dict[str, str]) -> None:
+        raise RuntimeError("migration failed")
+
+    monkeypatch.setattr(pg, "_run_in_child", fail_migrate)
+    with pytest.raises(RuntimeError, match="migration failed"):
+        pg.prepare_databases(_SERVER)
+    assert len(executed) == 2
+    assert executed[0].startswith('CREATE DATABASE "test_mutmut_')
+    template = executed[0].split('"')[1]
+    assert executed[1] == f'DROP DATABASE IF EXISTS "{template}" WITH (FORCE)'
+
+    executed.clear()
+    pg.drop_databases(
+        _SERVER,
+        {
+            "DATABASE_URL": pg._database_url(
+                _SERVER, "test_parent", driver="postgresql+asyncpg"
+            ),
+            pg.TEMPLATE_ENV: "test_template",
+        },
+    )
+    assert executed == [
+        'DROP DATABASE IF EXISTS "test_parent" WITH (FORCE)',
+        'DROP DATABASE IF EXISTS "test_template" WITH (FORCE)',
+    ]
+    executed.clear()
+    pg.drop_databases(_SERVER, {})
+    assert executed == []
+
+    data = _Data([_KILLED_NAME])
+    dropped: list[tuple[str, dict[str, str]]] = []
+    confirm, _ = _arrange_pass(monkeypatch, tmp_path, data)
+    monkeypatch.setattr(
+        pg, "drop_databases", lambda url, env: dropped.append((url, dict(env)))
+    )
+    pg.run_postgres_pass(
+        [_KILLED_NAME],
+        cli=_Cli(data),
+        confirm=confirm,
+        box_seconds=600,
+        report_path=tmp_path / "confirmation.json",
+    )
+    assert dropped == [(_SERVER, {"A": "b"})]
+
+    def fail_drop(_url: str, _env: dict[str, str]) -> None:
+        raise OSError("drop failed")
+
+    fail_dir = tmp_path / "fail"
+    fail_dir.mkdir()
+    fail_confirm, _ = _arrange_pass(
+        monkeypatch, fail_dir, data, run_error=RuntimeError("control")
+    )
+    monkeypatch.setattr(pg, "drop_databases", fail_drop)
+    with pytest.raises(RuntimeError, match="control"):
+        pg.run_postgres_pass(
+            [_KILLED_NAME],
+            cli=_Cli(data),
+            confirm=fail_confirm,
+            box_seconds=600,
+            report_path=fail_dir / "confirmation.json",
+        )
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        f"postgresql://test:{_PASSWORD}@10.0.0.1:55432/postgres",
+        f"postgresql://test:{_PASSWORD}@localhost:55432/postgres",
+        f"postgresql://test:{_PASSWORD}@127.0.0.1:5432/postgres",
+        f"postgresql://test:{_PASSWORD}@127.0.0.1/postgres",
+        f"postgresql://admin:{_PASSWORD}@127.0.0.1:55432/postgres",
+        "postgresql://test@127.0.0.1:55432/postgres",
+        f"postgresql://test:{_PASSWORD}@127.0.0.1:55432/postgres?sslmode=disable",
+    ],
+)
+def test_invalid_operator_server_url_is_rejected_before_waiting(
+    monkeypatch: pytest.MonkeyPatch, bad_url: str
+) -> None:
+    monkeypatch.setenv(pg.SERVER_URL_ENV, bad_url)
+    monkeypatch.setattr(
+        pg, "_wait_for_server", lambda _url: pytest.fail("should not wait")
+    )
+
+    with pytest.raises(ValueError, match="MUTMUT_POSTGRES_SERVER_URL"):
+        with pg.server():
+            pytest.fail("invalid server URL must not yield")
+
+
+@pytest.mark.parametrize(
+    "ports",
+    [
+        {},
+        {"5432/tcp": []},
+        {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "5432"}]},
+    ],
+)
+def test_docker_container_without_usable_port_is_removed(
+    monkeypatch: pytest.MonkeyPatch, ports: dict[str, Any]
+) -> None:
+    events: list[Any] = []
+
+    class _Container:
+        def __init__(self) -> None:
+            self.ports = ports
+
+        def reload(self) -> None:
+            events.append("reload")
+
+        def remove(self, **options: bool) -> None:
+            events.append(("remove", options))
+
+    client = SimpleNamespace(
+        containers=SimpleNamespace(run=lambda *_a, **_k: _Container()),
+        close=lambda: events.append("close"),
+    )
+    monkeypatch.setitem(sys.modules, "docker", SimpleNamespace(from_env=lambda: client))
+
+    with pytest.raises(RuntimeError, match="no usable loopback port"):
+        with pg.server():
+            pytest.fail("unusable container port must not yield")
+
+    assert events == ["reload", ("remove", {"force": True, "v": True}), "close"]
+
+
+@pytest.mark.parametrize("template", ['bad"name', "test_" + "a" * 58])
+def test_invalid_or_overlong_template_name_is_refused(
+    monkeypatch: pytest.MonkeyPatch, template: str
+) -> None:
+    monkeypatch.setenv(pg.SERVER_URL_ENV, _SERVER)
+    monkeypatch.setenv(pg.TEMPLATE_ENV, template)
+    monkeypatch.setattr(pg.os, "getpid", lambda: 77)
+    monkeypatch.setattr(pg, "_execute", lambda *_a: pytest.fail("must not execute SQL"))
+
+    with pytest.raises(ValueError, match="database name"):
+        pg.worker_database_url()
+    with pytest.raises(ValueError, match="database name"):
+        pg.drop_worker_database()
 
 
 @pytest.mark.parametrize("status", [0, 1])
