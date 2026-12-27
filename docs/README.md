@@ -26,7 +26,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
   - The later owner-approved additions are recorded in [ADR-047](adr/ADR-047-risk-based-quality-policy.md) and in the [audit index](audits/INDEX.md).
   - Every addition originally expired on 2027-01-10 (five on 2027-01-09). The owner renewed all 524 records once, to review day 2026-12-15 and expiry 2027-03-15 ([ADR-047](adr/ADR-047-risk-based-quality-policy.md#expiry-renewal-disposition-ledger-verifier-and-dated-scanner-exceptions-owner-approved-2026-12-06)).
 - The inventory is not evidence of a passing scan or required checks; each source SHA requires its own validation.
-- All 78 required context/app pairs, blocking CodeQL, hooks and quality floors remain in force.
+- All 74 required context/app pairs, blocking CodeQL, hooks and quality floors remain in force.
 
 ## Start here
 
