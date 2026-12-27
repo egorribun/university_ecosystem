@@ -204,7 +204,6 @@ class TestConnectionManager:
             user_a.id,
             True,
             last_seen,
-            source="ping",
             force=True,
             publish=False,
         )
@@ -219,7 +218,7 @@ class TestConnectionManager:
             "app.api.ws.presence._get_presence_audience", incorrect_audience
         )
         await connection_manager.broadcast_presence(
-            user_a.id, True, last_seen, source="ping", force=True, publish=False
+            user_a.id, True, last_seen, force=True, publish=False
         )
         # Negative control: the nonparticipant socket must be capable of
         # receiving if an incorrect audience selects it.
@@ -247,14 +246,12 @@ class TestConnectionManager:
             curr_user_id,
             True,
             last_seen,
-            source="ping",
             publish=False,
         )
         await connection_manager.broadcast_presence(
             curr_user_id,
             True,
             last_seen,
-            source="ping",
             publish=False,
         )
 

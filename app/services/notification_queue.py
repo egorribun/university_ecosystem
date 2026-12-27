@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, func, select, true, update
 from sqlalchemy.orm import aliased
@@ -20,9 +20,6 @@ if TYPE_CHECKING:
     from app.services.audit_service import SecureAuditService
 
 logger = get_logger(__name__)
-
-# Global metrics instance for testing/monitoring
-_queue_metrics: Any | None = None
 
 
 class StaleDeadLetterSelectionError(ValueError):
@@ -228,10 +225,3 @@ async def report_enqueue_failure(
     metrics.record_notification_failed(
         notification_type=notification_type, reason="enqueue_failure"
     )
-    if _queue_metrics:
-        try:
-            _queue_metrics.enqueue_failures_total.labels(kind=notification_type).inc()
-        except (
-            Exception
-        ):  # RZ-22-01-JUSTIFIED: metrics guard — best-effort metric recording
-            logger.warning("Failed to record metric for enqueue failure", exc_info=True)

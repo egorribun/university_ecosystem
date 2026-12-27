@@ -393,7 +393,6 @@ def collaborators():
             f"{_SERVICE}.events_cache_version",
             new=MagicMock(increment=AsyncMock()),
         ),
-        patch(f"{_SERVICE}.record_event_registration"),
         patch(
             f"{_SERVICE}.attendance_tokens.issue_token",
             side_effect=lambda attendance: f"proof-{attendance.id}",

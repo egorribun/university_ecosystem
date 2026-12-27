@@ -1,11 +1,10 @@
-# Observability JSON examples
+# Observability boards and examples
 
-The [Grafana dashboard](grafana-dashboard.json),
-[ws-hub dashboard](ws-hub-dashboard.json), and
-[Prometheus alerts](prometheus-alerts.json) are portable reference examples.
-The current Compose stack does not load or provision them. Their thresholds are
-not production SLOs or release gates; review and adapt an example before
-adopting it.
+Compose Grafana loads the [platform dashboard](grafana-dashboard.json) and the
+[ws-hub dashboard](ws-hub-dashboard.json) into the folder "University
+Ecosystem". They are read-only in the UI: change the JSON here.
+[Prometheus alerts](prometheus-alerts.json) is a portable reference example that
+nothing loads; its thresholds are not production SLOs or release gates.
 
 ## Active configuration
 
@@ -16,13 +15,32 @@ adopting it.
   and [ws-hub.yaml](../../infrastructure/observability/alerts/ws-hub.yaml).
 - Kubernetes rules are maintained separately in
   [prometheus-rules.yaml](../../k8s/monitoring/prometheus-rules.yaml).
-- Compose Grafana provisions [datasources](../../infrastructure/observability/grafana/provisioning/datasources/datasources.yaml).
-  It does not provision dashboards from this directory.
+- Compose Grafana provisions [datasources](../../infrastructure/observability/grafana/provisioning/datasources/datasources.yaml)
+  and, through [dashboards.yaml](../../infrastructure/observability/grafana/provisioning/dashboards/dashboards.yaml),
+  the two dashboards of this directory.
+- The Helm chart ships neither Prometheus nor Grafana. Import the two JSON files
+  into the cluster's own Grafana.
+
+## What the panels can show
+
+- The chart annotates the gateway and ws-hub for scraping. It neither enables
+  the backend `/metrics` endpoint nor deploys the notifications worker, so their
+  panels stay empty in Kubernetes unless the operator adds both.
+- The backend runs several worker processes without Prometheus multiprocess
+  mode. One scrape reads the counters of one process.
+- The notifications worker exports its scheduler metrics only. Notification
+  delivery counters come from the backend process alone.
+- The outbox worker has no metrics listener: nothing scrapes its
+  `outbox_events_processed_total`, `outbox_event_processing_duration_seconds` and
+  `outbox_dlq_events_total`.
+- A counter with labels has no series before its first event, so its panel
+  starts empty.
 
 ## Metric notes
 
-The dashboard queries backend metrics defined in
-[metrics.py](../../app/core/metrics.py). GPU collection uses the optional
+The platform dashboard queries the backend, gateway and notifications-worker
+metrics. A test fails when a panel names a series that nothing exports.
+GPU collection uses the optional
 `GPUtil` package, so `gpu_load_percent` can be absent when that package or a
 supported GPU is unavailable. An empty GPU panel alone does not establish a
 scrape failure.

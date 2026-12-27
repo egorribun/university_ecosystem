@@ -74,7 +74,6 @@ async def _invalidate_for_update(
     2. Evict matching entries from local _permission_cache.
     3. Invalidate Redis authorization cache keys ('auth:perms:<user_id>*').
     4. Publish HMAC-signed disconnect event to NATS subject 'ws_hub.control' via WsHubClient.
-    5. Record metrics (spicedb_watch_events_total, ws_hub_sessions_revoked_total).
     """
     try:
         rel = update.relationship  # type: ignore[attr-defined]
@@ -148,19 +147,6 @@ async def _invalidate_for_update(
                 "SpiceDB Watch: failed to publish NATS control disconnect event",
                 error_type=type(exc).__name__,
             )
-
-    # 4. Metrics recording
-    try:
-        from app.core.metrics import (
-            record_spicedb_watch_event,
-            record_ws_hub_session_revoked,
-        )
-
-        record_spicedb_watch_event(event_type="update")
-        if is_user_revocation:
-            record_ws_hub_session_revoked(reason="access_revoked")
-    except Exception:  # RZ-22-01-JUSTIFIED: defensive metrics guard
-        logger.debug("SpiceDB Watch: failed to record metrics", exc_info=True)
 
 
 async def start_permission_watch() -> None:

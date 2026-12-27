@@ -101,14 +101,12 @@ async def test_cleanup_dead_lettered_jobs_owns_session_and_validates_retention()
 
 
 @pytest.mark.asyncio
-async def test_report_failure_updates_queue_metrics():
+async def test_report_failure_is_logged_and_counted():
     record_id = uuid.uuid4()
     error = RuntimeError("queue full")
-    metric = MagicMock()
 
     with (
         patch.object(queue.metrics, "record_notification_failed") as record_metric,
-        patch.object(queue, "_queue_metrics", metric),
         patch.object(queue.logger, "error") as error_log,
     ):
         await queue.report_enqueue_failure(
@@ -125,48 +123,6 @@ async def test_report_failure_updates_queue_metrics():
         "test",
         error,
     )
-    record_metric.assert_called_once_with(
-        notification_type="event", reason="enqueue_failure"
-    )
-    metric.enqueue_failures_total.labels.assert_called_once_with(kind="event")
-    metric.enqueue_failures_total.labels.return_value.inc.assert_called_once_with()
-
-
-@pytest.mark.asyncio
-async def test_report_failure_survives_optional_metric_errors():
-    broken_metric = MagicMock()
-    broken_metric.enqueue_failures_total.labels.side_effect = RuntimeError("metrics")
-
-    with (
-        patch.object(queue.metrics, "record_notification_failed"),
-        patch.object(queue, "_queue_metrics", broken_metric),
-        patch.object(queue.logger, "warning") as warning,
-    ):
-        await queue.report_enqueue_failure(
-            notification_type="news",
-            record_id=uuid.uuid4(),
-            error=OSError("disk"),
-            source="test",
-        )
-
-    warning.assert_called_once_with(
-        "Failed to record metric for enqueue failure", exc_info=True
-    )
-
-
-@pytest.mark.asyncio
-async def test_record_failure_without_optional_queue_metrics():
-    with (
-        patch.object(queue.metrics, "record_notification_failed") as record_metric,
-        patch.object(queue, "_queue_metrics", None),
-    ):
-        await queue.report_enqueue_failure(
-            notification_type="event",
-            record_id=uuid.uuid4(),
-            error=RuntimeError("offline"),
-            source="test",
-        )
-
     record_metric.assert_called_once_with(
         notification_type="event", reason="enqueue_failure"
     )

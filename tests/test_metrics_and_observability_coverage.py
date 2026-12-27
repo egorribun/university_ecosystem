@@ -76,73 +76,11 @@ def test_record_notification_failed():
     assert val >= 1.0
 
 
-def test_record_event_registration():
-    before = REGISTRY.get_sample_value("event_registrations_total") or 0.0
-    m.record_event_registration()
-    after = REGISTRY.get_sample_value("event_registrations_total") or 0.0
-    assert after == before + 1.0
-
-
-def test_set_active_users():
-    m.set_active_users(42, "daily")
-    val = REGISTRY.get_sample_value("active_users_count", {"period": "daily"})
-    assert val == 42.0
-
-
-def test_set_mfa_adoption():
-    m.set_mfa_adoption(100)
-    val = REGISTRY.get_sample_value("mfa_enabled_users_total")
-    assert val == 100.0
-
-
-def test_record_presence_event():
-    m.record_presence_event("online", "web")
-    val = REGISTRY.get_sample_value(
-        "websocket_presence_events_total", {"state": "online", "source": "web"}
-    )
-    assert val is not None
-    assert val >= 1.0
-
-
-def test_record_presence_throttled():
-    m.record_presence_throttled("away", "mobile")
-    val = REGISTRY.get_sample_value(
-        "websocket_presence_throttled_total", {"state": "away", "source": "mobile"}
-    )
-    assert val is not None
-    assert val >= 1.0
-
-
 def test_record_csp_report():
     m.record_csp_report("enforced")
     val = REGISTRY.get_sample_value("csp_reports_total", {"outcome": "enforced"})
     assert val is not None
     assert val >= 1.0
-
-
-def test_record_chat_message():
-    m.record_chat_message("direct")
-    val = REGISTRY.get_sample_value("chat_messages_total", {"channel": "direct"})
-    assert val is not None
-    assert val >= 1.0
-
-
-def test_websocket_connections():
-    m.set_ws_connections_active("/ws/chat", 5)
-    assert (
-        REGISTRY.get_sample_value("websocket_connections_active", {"path": "/ws/chat"})
-        == 5.0
-    )
-    m.inc_ws_connections("/ws/chat")
-    assert (
-        REGISTRY.get_sample_value("websocket_connections_active", {"path": "/ws/chat"})
-        == 6.0
-    )
-    m.dec_ws_connections("/ws/chat")
-    assert (
-        REGISTRY.get_sample_value("websocket_connections_active", {"path": "/ws/chat"})
-        == 5.0
-    )
 
 
 def test_record_cache_hits_misses():

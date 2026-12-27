@@ -397,7 +397,7 @@ async def test_presence_is_published_to_the_other_instances() -> None:
             new=AsyncMock(return_value=[]),
         ),
     ):
-        await manager.broadcast_presence(user_id, True, None, source="test")
+        await manager.broadcast_presence(user_id, True, None)
 
     publish.assert_awaited_once_with(
         {"type": "presence", "user_id": user_id, "active": True, "last_seen": None}

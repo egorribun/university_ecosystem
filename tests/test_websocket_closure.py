@@ -73,8 +73,6 @@ async def test_websocket_chat_returns_when_connection_limit_rejects_user():
             "app.api.websocket._resolve_user_from_ids",
             AsyncMock(return_value=(user, "jti")),
         ),
-        patch("app.api.websocket.metrics.inc_ws_connections") as inc_connections,
-        patch("app.api.websocket.metrics.dec_ws_connections") as dec_connections,
         patch(
             "app.api.websocket._update_last_seen", new=AsyncMock()
         ) as update_last_seen,
@@ -85,8 +83,6 @@ async def test_websocket_chat_returns_when_connection_limit_rejects_user():
     manager.disconnect.assert_not_awaited()
     manager.broadcast_presence.assert_not_awaited()
     update_last_seen.assert_not_awaited()
-    inc_connections.assert_not_called()
-    dec_connections.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -109,8 +105,6 @@ async def test_websocket_chat_dispatches_messages_and_handles_disconnect():
             "app.api.websocket._resolve_user_from_ids",
             AsyncMock(return_value=(user, "jti")),
         ),
-        patch("app.api.websocket.metrics.inc_ws_connections"),
-        patch("app.api.websocket.metrics.dec_ws_connections"),
         patch(
             "app.api.ws.dispatcher.MessageDispatcher",
             return_value=SimpleNamespace(dispatch=AsyncMock()),
@@ -151,8 +145,6 @@ async def test_websocket_chat_allows_message_limit_with_json_overhead():
             "app.api.websocket._resolve_user_from_ids",
             AsyncMock(return_value=(user, "jti")),
         ),
-        patch("app.api.websocket.metrics.inc_ws_connections"),
-        patch("app.api.websocket.metrics.dec_ws_connections"),
         patch(
             "app.api.ws.dispatcher.MessageDispatcher",
             return_value=SimpleNamespace(dispatch=AsyncMock()),
@@ -189,8 +181,6 @@ async def test_websocket_chat_closes_when_message_content_exceeds_limit():
             "app.api.websocket._resolve_user_from_ids",
             AsyncMock(return_value=(user, "jti")),
         ),
-        patch("app.api.websocket.metrics.inc_ws_connections"),
-        patch("app.api.websocket.metrics.dec_ws_connections"),
         patch(
             "app.api.ws.dispatcher.MessageDispatcher",
             return_value=SimpleNamespace(dispatch=AsyncMock()),
@@ -223,8 +213,6 @@ async def test_websocket_chat_rejects_non_object_json_without_dispatching():
             "app.api.websocket._resolve_user_from_ids",
             AsyncMock(return_value=(user, "jti")),
         ),
-        patch("app.api.websocket.metrics.inc_ws_connections"),
-        patch("app.api.websocket.metrics.dec_ws_connections"),
         patch(
             "app.api.ws.dispatcher.MessageDispatcher",
             return_value=SimpleNamespace(dispatch=AsyncMock()),
@@ -256,8 +244,6 @@ async def test_websocket_chat_uses_fallback_timestamp_when_last_seen_update_fail
             AsyncMock(return_value=(user, "jti", None)),
         ),
         patch("app.api.websocket.manager", manager),
-        patch("app.api.websocket.metrics.inc_ws_connections") as inc_connections,
-        patch("app.api.websocket.metrics.dec_ws_connections") as dec_connections,
         patch("app.api.websocket._update_last_seen", update_last_seen),
     ):
         await websocket_chat(websocket)
@@ -268,14 +254,12 @@ async def test_websocket_chat_uses_fallback_timestamp_when_last_seen_update_fail
     offline_presence = manager.broadcast_presence.await_args_list[-1]
     assert offline_presence.args[0] == user.id
     assert offline_presence.args[1] is False
-    assert offline_presence.kwargs == {"source": "disconnect", "force": True}
+    assert offline_presence.kwargs == {"force": True}
     fallback_timestamp = offline_presence.args[2]
     assert isinstance(fallback_timestamp, datetime)
     assert fallback_timestamp.tzinfo is UTC
     assert started <= fallback_timestamp <= completed
     manager.disconnect.assert_awaited_once_with(websocket)
-    inc_connections.assert_called_once_with(path="/ws/chat")
-    dec_connections.assert_called_once_with(path="/ws/chat")
 
 
 @pytest.fixture
@@ -302,8 +286,6 @@ def websocket_lifecycle() -> Iterator[SimpleNamespace]:
             "app.api.ws.dispatcher.MessageDispatcher",
             return_value=SimpleNamespace(dispatch=AsyncMock()),
         ),
-        patch("app.api.websocket.metrics.inc_ws_connections") as inc_connections,
-        patch("app.api.websocket.metrics.dec_ws_connections") as dec_connections,
     ):
         yield SimpleNamespace(
             websocket=websocket,
@@ -312,8 +294,6 @@ def websocket_lifecycle() -> Iterator[SimpleNamespace]:
             presence=presence,
             last_seen=last_seen,
             update_last_seen=update_last_seen,
-            inc_connections=inc_connections,
-            dec_connections=dec_connections,
         )
 
 
@@ -322,8 +302,6 @@ def _assert_websocket_released(lifecycle: SimpleNamespace) -> None:
     assert not lifecycle.manager.active_connections
     assert not lifecycle.manager.connection_users
     assert not lifecycle.manager.rate_limiters
-    lifecycle.inc_connections.assert_called_once_with(path="/ws/chat")
-    lifecycle.dec_connections.assert_called_once_with(path="/ws/chat")
 
 
 @pytest.mark.asyncio
@@ -344,7 +322,6 @@ async def test_websocket_chat_cleans_up_when_initial_last_seen_update_fails(
         lifecycle.user.id,
         False,
         lifecycle.last_seen,
-        source="disconnect",
         force=True,
     )
 
@@ -369,7 +346,6 @@ async def test_websocket_chat_cleans_up_when_online_presence_broadcast_fails(
     ]
     assert lifecycle.presence.await_args.args[1] is False
     assert lifecycle.presence.await_args.kwargs == {
-        "source": "disconnect",
         "force": True,
     }
 
@@ -396,7 +372,7 @@ async def test_websocket_chat_uses_fallback_timestamp_when_cleanup_sqlalchemy_er
     offline_presence = lifecycle.presence.await_args
     assert offline_presence.args[0] == lifecycle.user.id
     assert offline_presence.args[1] is False
-    assert offline_presence.kwargs == {"source": "disconnect", "force": True}
+    assert offline_presence.kwargs == {"force": True}
     fallback_timestamp = offline_presence.args[2]
     assert isinstance(fallback_timestamp, datetime)
     assert fallback_timestamp.tzinfo is UTC
@@ -454,7 +430,6 @@ async def test_websocket_chat_balances_gauge_when_cleanup_is_interrupted(
         lifecycle.user.id,
         True,
         lifecycle.last_seen,
-        source="connect",
         force=True,
     )
 
@@ -484,13 +459,10 @@ async def test_websocket_chat_keeps_other_socket_online_after_cleanup_db_failure
             other_socket: lifecycle.user.id,
         }
         assert set(lifecycle.manager.rate_limiters) == {other_socket}
-        lifecycle.inc_connections.assert_called_once_with(path="/ws/chat")
-        lifecycle.dec_connections.assert_called_once_with(path="/ws/chat")
         lifecycle.presence.assert_awaited_once_with(
             lifecycle.user.id,
             True,
             lifecycle.last_seen,
-            source="connect",
             force=True,
         )
     finally:
