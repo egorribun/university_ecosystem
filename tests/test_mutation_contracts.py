@@ -166,10 +166,10 @@ async def test_news_notification_forwards_rendered_body_to_delivery(
 
     assert create.await_args is not None
     assert create.await_args.args[0] is db
-    assert create.await_args.kwargs["title"] == "Новая новость: Заголовок"
+    assert create.await_args.kwargs["title"] == "Новость: Заголовок"
     assert create.await_args.kwargs["body"] == "Содержимое новости"
     assert create.await_args.kwargs["title_translations"] == {
-        "ru": "Новая новость: Заголовок",
+        "ru": "Новость: Заголовок",
         "en": "New article: Headline",
     }
     assert create.await_args.kwargs["body_translations"] == {

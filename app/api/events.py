@@ -285,7 +285,10 @@ async def all_events(
             order=order,
         )
     except InvalidCursorError as exc:
-        raise HTTPException(status_code=400, detail="Invalid events cursor") from exc
+        raise HTTPException(
+            status_code=400,
+            detail=translate("errors.events.invalid_cursor", locale=locale),
+        ) from exc
 
     # Delegated all ETag formatting, 304 Not Modified
     # logic, Redis version checking, and serialization to `deps.etag.cached_endpoint`.
@@ -401,9 +404,15 @@ async def my_events_page(
             upcoming_after=upcoming_after,
         )
     except InvalidMyEventsQuery as exc:
-        raise HTTPException(status_code=422, detail="Invalid My-events query") from exc
+        raise HTTPException(
+            status_code=422,
+            detail=translate("errors.events.invalid_my_query", locale=locale),
+        ) from exc
     except InvalidMyEventsCursor as exc:
-        raise HTTPException(status_code=422, detail="Invalid cursor") from exc
+        raise HTTPException(
+            status_code=422,
+            detail=translate("errors.notifications.bad_cursor", locale=locale),
+        ) from exc
     return payload
 
 

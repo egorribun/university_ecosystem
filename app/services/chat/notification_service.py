@@ -43,6 +43,7 @@ from app.core.chat_notification_keys import (
     chat_notification_url,
     chat_reply_dedupe_key,
 )
+from app.core.localization import SUPPORTED_LOCALES, translate
 from app.models import Notification
 from app.services.notifications import create_notifications_for_users
 from app.services.notifications.dedupe import lock_notification_dedupe
@@ -165,7 +166,7 @@ class ChatNotificationService:
             if not other_participants and not send_reply:
                 return
 
-            sender_name = (sender.profile and sender.profile.full_name) or "User"
+            stored_name = sender.profile and sender.profile.full_name
             content = message.content or ""
             body_preview = content[:100] + "..." if len(content) > 100 else content
 
@@ -174,20 +175,36 @@ class ChatNotificationService:
             # titles by name + prefixes the body with the sender. The empty-body
             # guard avoids a dangling "Alice: " when an attachment-only message
             # has no text.
-            if chat_type == "group":
-                notif_title = chat_name or "Group"
-                notif_body = (
-                    f"{sender_name}: {body_preview}" if body_preview else sender_name
+            def _render(locale: str) -> tuple[str, str]:
+                sender_name = stored_name or translate(
+                    "notifications.chat.unnamed_sender", locale=locale
                 )
-            else:
-                notif_title = sender_name
-                notif_body = body_preview
+                if chat_type != "group":
+                    return sender_name, body_preview
+                title = chat_name or translate(
+                    "notifications.chat.unnamed_group", locale=locale
+                )
+                if body_preview:
+                    return title, f"{sender_name}: {body_preview}"
+                return title, sender_name
+
+            notif_title, notif_body = _render("en")
+            # Stored names read the same in every language; only the stand-ins
+            # for a missing one have to be written per language.
+            translations: dict[str, Any] = {}
+            if not stored_name or (chat_type == "group" and not chat_name):
+                rendered = {code: _render(code) for code in SUPPORTED_LOCALES}
+                translations = {
+                    "title_translations": {k: v[0] for k, v in rendered.items()},
+                    "body_translations": {k: v[1] for k, v in rendered.items()},
+                }
 
             if other_participants:
                 await create_notifications_for_users(
                     self.session,
                     title=notif_title,
                     body=notif_body,
+                    **translations,
                     type=CHAT_MESSAGE_NOTIFICATION_TYPE,
                     url=chat_notification_url(message.chat_id),
                     tag=f"chat:{message.chat_id}",
@@ -214,6 +231,7 @@ class ChatNotificationService:
                     self.session,
                     title=notif_title,
                     body=notif_body,
+                    **translations,
                     type=CHAT_REPLY_NOTIFICATION_TYPE,
                     url=chat_notification_url(message.chat_id),
                     tag=f"chat-reply:{replied.id}",

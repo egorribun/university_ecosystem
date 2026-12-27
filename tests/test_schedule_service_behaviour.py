@@ -130,9 +130,9 @@ async def test_create_schedule_conflict_uses_default_en_and_explicit_ru_locale()
     with pytest.raises(BusinessRuleViolation) as ru_exc:
         await service.create_schedule(data, locale="ru")
 
-    assert en_exc.value.message == "Schedule entry conflicts with an existing event"
+    assert en_exc.value.message == "Schedule entry conflicts with an existing lesson"
     assert (
-        ru_exc.value.message == "Запись расписания конфликтует с существующим событием"
+        ru_exc.value.message == "Запись расписания конфликтует с существующим занятием"
     )
 
 
@@ -467,7 +467,7 @@ async def test_update_schedule_forwards_candidate_room_teacher_and_exact_conflic
             teacher="Dr. Hopper",
         )
     ]
-    assert exc_info.value.message == "Schedule entry conflicts with an existing event"
+    assert exc_info.value.message == "Schedule entry conflicts with an existing lesson"
 
 
 @pytest.mark.asyncio

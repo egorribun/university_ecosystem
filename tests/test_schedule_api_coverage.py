@@ -232,10 +232,10 @@ async def test_schedule_api_coverage(
 @pytest.mark.parametrize(
     ("locale", "expected_detail", "expected_title"),
     [
-        ("en", "Schedule entry conflicts with an existing event", "Resource Conflict"),
+        ("en", "Schedule entry conflicts with an existing lesson", "Resource Conflict"),
         (
             "ru",
-            "Запись расписания конфликтует с существующим событием",
+            "Запись расписания конфликтует с существующим занятием",
             "Конфликт ресурсов",
         ),
     ],

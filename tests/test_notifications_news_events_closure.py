@@ -362,10 +362,10 @@ async def test_a_news_item_is_sent_with_both_languages(outbox, template) -> None
     assert await news_events.notify_about_news(None, _full_news(), locale="ru") == 1
 
     assert outbox.sent == {
-        "title": "Новая новость: Заголовок",
+        "title": "Новость: Заголовок",
         "body": "Текст",
         "title_translations": {
-            "ru": "Новая новость: Заголовок",
+            "ru": "Новость: Заголовок",
             "en": "New article: Headline",
         },
         "body_translations": {"ru": "Текст", "en": "Text"},
@@ -451,7 +451,7 @@ async def test_a_missing_language_of_a_news_item_falls_back_to_the_other(
     await news_events.notify_about_news(None, _full_news(**overrides), locale="ru")
 
     assert outbox.sent["title_translations"] == {
-        "ru": f"Новая новость: {ru}",
+        "ru": f"Новость: {ru}",
         "en": f"New article: {en}",
     }
     body = "Текст" if ru == "Заголовок" else "Text"
@@ -469,7 +469,7 @@ async def test_a_news_item_without_texts_or_id_uses_the_generic_wording(
     await news_events.notify_about_news(None, empty, locale="ru")
 
     assert outbox.sent["title_translations"] == {
-        "ru": "Новая новость",
+        "ru": "Новая публикация",
         "en": "New article",
     }
     assert outbox.sent["body_translations"] == {

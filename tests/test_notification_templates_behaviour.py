@@ -400,7 +400,7 @@ def test_schedule_reminder_resolves_identifier_aliases(key: str) -> None:
 def test_news_full_empty_and_truncation_payloads() -> None:
     empty = _render_required("news.new", {}, locale="ru")
     assert empty == {
-        "title": "Новая новость",
+        "title": "Новая публикация",
         "body": "Откройте новость, чтобы узнать подробности.",
         "icon": "/maskable-icon-192.png",
         "badge": "/maskable-icon-192.png",
@@ -424,7 +424,7 @@ def test_news_full_empty_and_truncation_payloads() -> None:
         locale="ru",
     )
     assert full == {
-        "title": "Новая новость: Открытие",
+        "title": "Новость: Открытие",
         "body": "Новый корпус\nПресс-служба",
         "icon": "/maskable-icon-192.png",
         "badge": "/maskable-icon-192.png",
@@ -452,9 +452,9 @@ def test_news_full_empty_and_truncation_payloads() -> None:
 @pytest.mark.parametrize(
     ("key", "value", "expected_title", "expected_body", "expected_data_key"),
     [
-        ("title", "Анонс", "Новая новость: Анонс", None, "headline"),
-        ("subject", "Событие", "Новая новость: Событие", None, "headline"),
-        ("name", "Выпуск", "Новая новость: Выпуск", None, "headline"),
+        ("title", "Анонс", "Новость: Анонс", None, "headline"),
+        ("subject", "Событие", "Новость: Событие", None, "headline"),
+        ("name", "Выпуск", "Новость: Выпуск", None, "headline"),
         ("body", "Текст новости", None, "Текст новости", "summary"),
         ("excerpt", "Кратко", None, "Кратко", "summary"),
         ("description", "Описание", None, "Описание", "summary"),

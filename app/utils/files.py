@@ -373,11 +373,8 @@ async def save_image(
             ) from exc
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail=(
-                str(exc)
-                if str(exc)
-                else translate("errors.files.unsupported_type", locale=locale)
-            ),
+            # The decoder's own message is English: answer in the caller's language.
+            detail=translate("errors.files.unsupported_type", locale=locale),
         ) from None
 
     ext = _PREFERRED_EXTENSIONS.get(optimized_type) or _ext_from_mime(optimized_type)

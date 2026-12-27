@@ -374,6 +374,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         limit: int = 50,
         offset: int = 0,
         cursor: tuple[datetime, uuid.UUID] | None = None,
+        unnamed_user: str = "User",
     ) -> NewsInteractionsDTO:
         """Get likes count, current user's like status, and comments for a news item."""
         likes_stmt = select(func.count(models.NewsLike.id)).where(
@@ -385,7 +386,8 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
                 models.NewsComment.content,
                 models.NewsComment.user_id,
                 func.coalesce(
-                    func.nullif(func.trim(models.UserProfile.full_name), ""), "User"
+                    func.nullif(func.trim(models.UserProfile.full_name), ""),
+                    unnamed_user,
                 ),
                 models.NewsComment.created_at,
             )

@@ -1322,6 +1322,8 @@ async def test_api_diff_coverage_edge_paths(
             user=cast(Any, SimpleNamespace(id=uuid.uuid4(), preferred_locale="en")),
         )
     assert exc_u.value.status_code == 400
+    # The message is whole: no "{reason}" left for the person to read.
+    assert exc_u.value.detail == "Failed to create user"
 
     # 3. ws/auth tenant mismatch returns (None, None) on both token & ticket paths
     configured_tenant = uuid.uuid4()

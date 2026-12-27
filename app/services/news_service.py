@@ -261,6 +261,7 @@ class NewsService:
         limit: int = 50,
         offset: int = 0,
         cursor: tuple[datetime, uuid.UUID] | None = None,
+        unnamed_user: str = "User",
     ) -> NewsInteractionsDTO:
         return await self.repo.get_interactions(
             news_id,
@@ -268,6 +269,7 @@ class NewsService:
             limit=limit,
             offset=offset,
             cursor=cursor,
+            unnamed_user=unnamed_user,
         )
 
     def serialize_news(

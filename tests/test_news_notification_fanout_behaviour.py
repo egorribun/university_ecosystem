@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -142,7 +143,7 @@ async def test_news_notification_deduplicates_per_key_and_persists_outbox(
     created_rows = [row for row in rows if row.user_id != existing_user.id]
     assert {row.user_id for row in created_rows} == {other_key_user.id, fresh_user.id}
     for row in created_rows:
-        assert row.title == "Новая новость: Заголовок"
+        assert row.title == "Новость: Заголовок"
         assert row.title_en == "New article: Headline"
         assert row.body == "Текст"
         assert row.body_en == "Text"
@@ -227,7 +228,7 @@ async def test_news_notification_handles_missing_attributes_and_whitespace_title
     ).scalar_one()
     assert first_row.url == "/news"
     assert first_row.dedupe_key is None
-    assert first_row.title == "Новая новость"
+    assert first_row.title == "Новая публикация"
     assert first_row.title_en == "New article"
     assert first_row.body == "Summary text"
     assert first_row.body_en == "Summary text"
@@ -368,7 +369,7 @@ async def test_event_notification_missing_attributes_uses_generic_defaults(
     start_text = payload_data["startText"]
     assert isinstance(start_text, str)
     assert " · " in start_text
-    assert len(start_text) == 13
+    assert re.fullmatch(r"[A-Z][a-z]{2} \d{1,2} · \d\d:\d\d", start_text)
 
 
 async def test_event_notification_whitespace_title_fallback(
@@ -462,7 +463,7 @@ async def test_event_notification_uses_localized_about_when_description_absent(
         )
     ).scalar_one()
     assert row.body == "О встрече на русском\n01.06 · 12:30"
-    assert row.body_en == "About meetup in English\n01.06 · 12:30"
+    assert row.body_en == "About meetup in English\nJun 1 · 12:30"
 
     outbox = await _outbox_payload_for(db_session, row.id)
     assert isinstance(outbox["payload_data"], dict)
@@ -514,7 +515,7 @@ async def test_event_notification_truncates_summary_at_220_characters_without_te
     ).scalar_one()
     expected_summary = " ".join(["word"] * 43) + "…"
     assert len(expected_summary) == 215
-    assert row.body_en == f"{expected_summary}\n01.06 · 12:30"
+    assert row.body_en == f"{expected_summary}\nJun 1 · 12:30"
 
     outbox = await _outbox_payload_for(db_session, row.id)
     payload_data = outbox["payload_data"]
@@ -655,6 +656,9 @@ async def test_comment_notification_author_name_precedence_and_profile_guard(
             )
         ).scalar_one()
         assert row.body_en == f"Body {index}\nComment from {expected_name}"
+        # Russian completes "от" with the genitive of the stand-in.
+        russian_name = "пользователя" if expected_name == "User" else expected_name
+        assert row.body == f"Body {index}\nКомментарий от {russian_name}"
 
 
 async def test_comment_notification_missing_and_whitespace_titles_and_no_template(

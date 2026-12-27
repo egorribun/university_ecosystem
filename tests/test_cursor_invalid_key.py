@@ -95,6 +95,15 @@ async def test_news_list_reads_a_cursor_with_a_relevance_score_by_time_and_id(
     assert refused.status_code == 400
     assert refused.json()["detail"] == "Invalid pagination cursor"
 
+    # The interactions route words its own refusal in the caller's language.
+    russian = await async_client.get(
+        f"/news/{anchor.id}/interactions",
+        params={"cursor": "1:abc"},
+        headers={"Accept-Language": "ru"},
+    )
+    assert russian.status_code == 422, russian.text
+    assert russian.json()["detail"] == "Некорректный курсор пагинации"
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cursor", ["1:abc", "r1:null:1:abc"])
@@ -129,14 +138,21 @@ async def test_news_list_route_still_serves_a_wellformed_cursor(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "detail"),
+    [
+        ("en", "Invalid events cursor"),
+        ("ru", "Некорректный курсор списка мероприятий"),
+    ],
+)
 async def test_events_list_route_answers_400_for_a_repository_cursor_error(
-    async_client: AsyncClient,
+    async_client: AsyncClient, locale: str, detail: str
 ) -> None:
     from app.api.deps import get_current_user
 
     user = MagicMock(spec=models.User)
     user.id = uuid.uuid4()
-    user.preferred_locale = "en"
+    user.preferred_locale = locale
     service = AsyncMock()
     service.get_events.side_effect = InvalidCursorError("Invalid pagination cursor")
     install_dishka_override(app, EventService=service)
@@ -145,4 +161,4 @@ async def test_events_list_route_answers_400_for_a_repository_cursor_error(
     response = await async_client.get("/events", params={"cursor": "1:abc"})
 
     assert response.status_code == 400, response.text
-    assert response.json()["detail"] == "Invalid events cursor"
+    assert response.json()["detail"] == detail
