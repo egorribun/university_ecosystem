@@ -57,11 +57,15 @@ type Config struct {
 	// enable RS256 support without a round-trip to the Python JWKS endpoint at startup.
 	JWKSPublicKeyPEM  string
 	FileProcessorAddr string
-	RateLimitRPS      int
-	RateLimitBurst    int
-	AllowedOrigins    []string
-	SentryDSN         string
-	Environment       string
+	// FileProcessingDisabled is set by FILE_PROCESSING_ENABLED=false for a
+	// deployment that runs no file processor (it needs Temporal): nothing is
+	// dialled, readiness does not wait for it and the sync route refuses.
+	FileProcessingDisabled bool
+	RateLimitRPS           int
+	RateLimitBurst         int
+	AllowedOrigins         []string
+	SentryDSN              string
+	Environment            string
 	// Externalize hardcoded telemetry endpoints.
 	OtelEndpoint string
 	AppVersion   string
@@ -184,13 +188,15 @@ func loadFromEnvironmentChecked() (*Config, error) {
 		jwtIssuerExplicit:  issuerSet,
 		JWKSPublicKeyPEM:   os.Getenv("JWKS_PUBLIC_KEY_PEM"), // Optional RS256 public key
 		FileProcessorAddr:  getEnv("FILE_PROCESSOR_ADDR", "file-processor:50051"),
-		RateLimitRPS:       getEnvInt("RATE_LIMIT_RPS", 100),
-		RateLimitBurst:     getEnvInt("RATE_LIMIT_BURST", 200),
-		AllowedOrigins:     getEnvSlice("ALLOWED_ORIGINS", []string{"http://localhost:3000", "http://localhost:5173"}),
-		SentryDSN:          getEnv("SENTRY_DSN", ""),
-		Environment:        environment,
-		OtelEndpoint:       getEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "tempo:4317"),
-		AppVersion:         getEnv("APP_VERSION", "unknown"),
+		// Enabled unless a deployment says otherwise.
+		FileProcessingDisabled: !getEnvBool("FILE_PROCESSING_ENABLED", true),
+		RateLimitRPS:           getEnvInt("RATE_LIMIT_RPS", 100),
+		RateLimitBurst:         getEnvInt("RATE_LIMIT_BURST", 200),
+		AllowedOrigins:         getEnvSlice("ALLOWED_ORIGINS", []string{"http://localhost:3000", "http://localhost:5173"}),
+		SentryDSN:              getEnv("SENTRY_DSN", ""),
+		Environment:            environment,
+		OtelEndpoint:           getEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "tempo:4317"),
+		AppVersion:             getEnv("APP_VERSION", "unknown"),
 		// Fail-closed — TLS on by default. Set GRPC_USE_TLS=false
 		// ONLY for local dev (docker-compose.yml). Production/K8s inherit TLS=true.
 		GrpcUseTLS:            os.Getenv("GRPC_USE_TLS") != "false",

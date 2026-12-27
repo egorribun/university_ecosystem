@@ -3807,3 +3807,68 @@ if (($summary -join "`n").Contains($privateMarker)) { throw "Docker scanner reco
     assert exit_code == 0, stderr
     assert stdout.strip() == "synthetic diagnostic checks passed"
     assert stderr == ""
+
+
+@pytest.mark.parametrize(
+    ("compose_name", "on_request"),
+    [
+        (
+            "docker-compose.yml",
+            {
+                "temporal",
+                "temporal-admin-tools",
+                "temporal-jwks-ca",
+                "temporal-namespace-init",
+                "temporal-ui",
+            },
+        ),
+        (
+            "docker-compose.full.yml",
+            {
+                "file-processor",
+                "temporal",
+                "temporal-admin-tools",
+                "temporal-jwks-ca",
+                "temporal-namespace-init",
+            },
+        ),
+        ("docker-compose.go.yml", {"file-processor"}),
+    ],
+)
+def test_temporal_and_the_file_processor_start_only_on_request(
+    compose_name: str, on_request: set[str]
+) -> None:
+    services = _compose(compose_name)["services"]
+    profiled = {
+        name
+        for name, service in services.items()
+        if service.get("profiles") == ["temporal"]
+    }
+
+    assert profiled == on_request
+    # Nothing that starts by default may wait for a service that is not started.
+    for name, service in services.items():
+        if name not in profiled:
+            assert not profiled.intersection(service.get("depends_on", ())), name
+    assert (
+        services["gateway"]["environment"]["FILE_PROCESSING_ENABLED"]
+        == "${FILE_PROCESSING_ENABLED:-false}"
+    )
+
+
+def test_launcher_and_chart_start_the_file_processor_only_on_request() -> None:
+    script = _read("start-docker.ps1")
+    assert "if ($Temporal -or $Down -or $Logs) {" in script
+    assert '$ComposeArgs += @("--profile", "temporal")' in script
+    assert (
+        '$env:FILE_PROCESSING_ENABLED = if ($Temporal) { "true" } else { "false" }'
+        in script
+    )
+    assert 'foreach ($name in @("temporal", "fileprocessor")) {' in script
+
+    chart = "charts/university-ecosystem"
+    values = yaml.safe_load(_read(f"{chart}/values.yaml"))
+    assert values["fileProcessor"]["enabled"] is False
+    assert "value: {{ .Values.fileProcessor.enabled | quote }}" in _read(
+        f"{chart}/templates/gateway-deployment.yaml"
+    )

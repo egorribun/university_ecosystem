@@ -684,6 +684,7 @@ def _staging_args() -> list[str]:
     args.extend(
         ("--set", "cwv.deploymentRunID=123", "--set", "cwv.deploymentRunAttempt=1")
     )
+    args.extend(("--set", "fileProcessor.enabled=true"))
     return args
 
 
@@ -691,6 +692,8 @@ _DEV_OVERRIDES = [
     value
     for pair in (
         ("--set", "global.imageTag=contract-sha"),
+        # Off by default; the contract renders keep covering its templates.
+        ("--set", "fileProcessor.enabled=true"),
         ("--set", "gateway.config.jwtSecret=ci-placeholder"),
         ("--set", "backend.config.jwtPrivateKeyPEM=ci-placeholder"),
         ("--set", "backend.config.internalHMACSecret=ci-placeholder"),

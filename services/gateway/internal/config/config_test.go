@@ -768,3 +768,18 @@ func TestValidateConfigRequiresFileProcessingCapabilitySecretInRelease(t *testin
 	assert.NoError(t, validateConfig(&base))
 	assert.Equal(t, fileProcessingValue, base.FileProcessingCapabilitySecret)
 }
+
+func TestLoad_FileProcessingIsEnabledUnlessSwitchedOff(t *testing.T) {
+	for value, disabled := range map[string]bool{"": false, "true": false, "false": true} {
+		t.Run("value="+value, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", "required-secret")
+			t.Setenv("VITE_ENVIRONMENT", "development")
+			t.Setenv("FILE_PROCESSING_ENABLED", value)
+
+			cfg, err := Load()
+
+			require.NoError(t, err)
+			assert.Equal(t, disabled, cfg.FileProcessingDisabled)
+		})
+	}
+}

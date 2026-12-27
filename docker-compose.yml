@@ -213,6 +213,9 @@ services:
       GATEWAY_H3_ENABLED: "false"
       VITE_ENVIRONMENT: "${ENVIRONMENT:-development}"
       GRPC_USE_TLS: "false"
+      # The file processor needs Temporal; without the temporal profile the gateway
+      # is ready without it and refuses /api/v1/files/process/sync.
+      FILE_PROCESSING_ENABLED: "${FILE_PROCESSING_ENABLED:-false}"
       # Comma-delimited exact proxy IPs/CIDRs. Empty fails closed and uses the
       # immediate peer; never set this to a broad RFC1918 or cluster range.
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES:-}"
@@ -715,6 +718,8 @@ services:
   # proceeds. (Ported from docker-compose.full.yml; networks adapted to the
   # db_net/service_net topology of this compose.)
   temporal-admin-tools:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
     environment:
       SQL_PLUGIN: postgres12
@@ -750,6 +755,8 @@ services:
           memory: 512M
 
   temporal:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     # PostgreSQL-backed server. Plain temporalio/server does
     # NOT do env-var substitution in its YAML config, so the custom entrypoint
     # sed-renders the PostgreSQL credentials and JWKS URL before exec'ing
@@ -827,6 +834,8 @@ services:
   # that Temporal mounts read-only. Temporal never mounts caddy_data, which also
   # stores the CA private key. The copy runs once Caddy has issued its root.
   temporal-jwks-ca:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
     network_mode: none
     # Caddy stores the public root under owner-only PKI directories. This
@@ -871,6 +880,8 @@ services:
   # profile and worker token mounts. Direct Compose startup without them fails
   # closed; no unauthenticated CLI path is available on the public frontend.
   temporal-namespace-init:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
     user: "1000:1000"
     read_only: true
@@ -912,6 +923,8 @@ services:
           memory: 128M
 
   temporal-ui:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/ui:2.55.0@sha256:3899d5cf749b5555c9f798d46f2423b1d6190ea391ca713db5d1bba961759e58
     ports:
       # Temporal UI is admin-only. Expose on localhost only to prevent

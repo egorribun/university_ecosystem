@@ -25,6 +25,9 @@ services:
       # This local overlay pairs the processor's plaintext gRPC listener.
       # Release-mode gateway validation still requires TLS and rejects this.
       GRPC_USE_TLS: "false"
+      # The file processor needs Temporal; without the temporal profile the gateway
+      # is ready without it and refuses /api/v1/files/process/sync.
+      FILE_PROCESSING_ENABLED: "${FILE_PROCESSING_ENABLED:-false}"
       # Comma-delimited exact proxy IPs/CIDRs. Empty fails closed and uses the
       # immediate peer; never set this to a broad RFC1918 or cluster range.
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES:-}"
@@ -106,6 +109,8 @@ services:
 
   # File Processor - Image processing worker
   file-processor:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     build:
       context: .
       dockerfile: services/file-processor/Dockerfile

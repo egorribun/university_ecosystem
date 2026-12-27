@@ -38,7 +38,7 @@
 - 📅 **Dynamic Academic Engine** – Real-time scheduling powered by a **Rust (PyO3)** native extension using Rayon parallel threads for timetable conflict resolution.
 - 💬 **Real-Time Hub** – WebSockets via **Go + NATS**, featuring JWKS hot-reloading, a 60 KB frame cap, and a max-client pre-check.
 - 🔒 **Relationship-Based Auth (ReBAC)** – Granular, Zanzibar-inspired permission management powered by **SpiceDB** alongside **OpenFeature** + **flagd** feature flags.
-- 🖼️ **Media Intelligence & Workflows** – Asynchronous background processing and image optimization via **Go file-processor**, **Temporal.io**, and S3-compatible **SeaweedFS** storage; the backend can enforce malware scanning through a configured `clamd` service.
+- 🖼️ **Media Intelligence & Workflows** – Asynchronous background processing and image optimization via **Go file-processor** and **Temporal.io** (both started on request, `-Temporal`), and S3-compatible **SeaweedFS** storage; the backend can enforce malware scanning through a configured `clamd` service.
 - ⚡ **Gateway Session-Revocation Cache** – The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.
 - 🗺️ **Vectorized Search & Navigation** – Context-aware semantic search and campus routing leveraging **pgvector** and OpenAI/custom embedding providers.
 - 📊 **Full-Spectrum Observability** – End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), and centralized logs (**Grafana Loki + Alloy**).

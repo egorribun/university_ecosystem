@@ -22,6 +22,10 @@
     .\start-docker.ps1 -Down      # Stop all containers
     .\start-docker.ps1 -Logs                  # Follow all logs
     .\start-docker.ps1 -Logs -LogService backend  # Follow one service
+    .\start-docker.ps1 -Temporal               # Also start Temporal and the file processor
+
+    Temporal and the file processor (server-side image resize) start only with
+    -Temporal. Without it the gateway is ready and the resize route answers 503.
 
     The full production-like local stack remains the default.  -Core (also
     available as -Lean) is an explicit local-development opt-in: it stops any
@@ -53,6 +57,7 @@ param(
     [string]$TrustedProxyPeersJson = "",
     [Alias("Lean")]
     [switch]$Core,
+    [switch]$Temporal,
     [string[]]$ExtraCompose = @(),
     [string]$LogService = ""
 )
@@ -1069,12 +1074,12 @@ if ($LiveStateMode) {
     $StateRoot = Resolve-OwnedLiveStandStateRoot -Path $LiveStandStateRoot
     $inPlaceBootstrapOwner = $script:LiveStandOwner.version -eq 7 -or
         [string]$script:LiveStandOwner.stack -ceq 'full'
-    if ($inPlaceBootstrapOwner -and -not $Down -and -not $Logs -and -not $Core -and -not $RefreshTrustedProxyPeers) {
+    if ($Temporal -and $inPlaceBootstrapOwner -and -not $Down -and -not $Logs -and -not $Core -and -not $RefreshTrustedProxyPeers) {
         $script:TemporalBootstrapRequested = $true
         Assert-InPlaceTemporalBootstrapSource -SourceSha ([string]$script:LiveStandOwner.source_sha) -Repository $ProjectRoot
         . (Join-Path $ProjectRoot 'scripts/temporal/bootstrap-functions.ps1')
     }
-} elseif (-not $Down -and -not $Logs -and -not $Core -and -not $RefreshTrustedProxyPeers) {
+} elseif ($Temporal -and -not $Down -and -not $Logs -and -not $Core -and -not $RefreshTrustedProxyPeers) {
     $prepareManagedFull = $false
     if ($PrepareOnly -and @($ExtraCompose).Count -eq 1 -and
         $ExtraCompose[0] -ceq 'docker-compose.live.yml' -and
@@ -1118,6 +1123,16 @@ foreach ($extra in $ExtraCompose) {
 if ($LiveStateMode) {
     $ComposeArgs += @("-f", (Join-Path $StateRoot "docker-compose.live-state.yml"))
 }
+if ($Core -and $Temporal) {
+    throw "Core mode does not run Temporal; use -Temporal without -Core."
+}
+# Temporal and the file processor carry the "temporal" profile. -Down and -Logs
+# always select it, so that nothing started with -Temporal is left behind.
+if ($Temporal -or $Down -or $Logs) {
+    $ComposeArgs += @("--profile", "temporal")
+}
+# The gateway depends on the file processor only when it is started.
+$env:FILE_PROCESSING_ENABLED = if ($Temporal) { "true" } else { "false" }
 $ComposeCommand = "docker compose $($ComposeArgs -join ' ') --env-file .env.docker"
 
 $liveSelectionArgumentsPresent = (
@@ -3750,6 +3765,11 @@ if ($script:LiveAcceptanceCore) {
         -Core:$Core `
         -FullReadiness $fullReadiness
 }
+if (-not $Temporal) {
+    foreach ($name in @("temporal", "fileprocessor")) {
+        $services.Remove($name)
+    }
+}
 
 if ($Core) {
     Write-Status "Core mode readiness excludes search, Temporal, and observability probes."
@@ -3897,6 +3917,10 @@ if ($script:LiveAcceptanceCore) {
     Write-Host "  Prometheus:           $prometheusUrl" -ForegroundColor DarkYellow
     Write-Host "  Alloy:                $alloyUrl" -ForegroundColor DarkYellow
 }
+if (-not $Temporal -and -not $Core -and -not $script:LiveAcceptanceCore) {
+    Write-Host ""
+    Write-Host "  Temporal and the file processor are off (server-side image resize answers 503); add -Temporal to start them." -ForegroundColor DarkGray
+}
 Write-Host ""
 Write-Host "Demo seeding and optional live E2E stand (separate from this stack):" -ForegroundColor Cyan
 Write-Host "  Use the owner-checked stand for synthetic demo data; direct seeding into this Compose database is disabled."
@@ -3914,3 +3938,4 @@ Write-Host "  Build:     .\start-docker.ps1 -Build"
 Write-Host "  Rebuild:   .\start-docker.ps1 -Rebuild   (no cache)"
 Write-Host "  Core:      .\start-docker.ps1 -Core     (resource-conscious app stack)"
 Write-Host "  Lean:      .\start-docker.ps1 -Lean     (alias for -Core)"
+Write-Host "  Temporal:  .\start-docker.ps1 -Temporal (also Temporal and the file processor)"

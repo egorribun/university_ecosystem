@@ -186,7 +186,7 @@
         },
         {
           "path": "scripts/live_stand.py",
-          "sha256": "9f6bd6d466ab59d43eaf282c2d976dea482df0b18b88e2cba7f40d3c5586c51d"
+          "sha256": "df827110e6e159a34fa282124e061a8b53548742165e038b921b96fb764ad960"
         },
         {
           "path": "tests/test_owned_nats_process.py",

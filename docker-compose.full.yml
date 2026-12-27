@@ -884,6 +884,9 @@ services:
       OTEL_SERVICE_NAME: "gateway"
       # explicit opt-out for local dev — production K8s must NOT set this
       GRPC_USE_TLS: "false"
+      # The file processor needs Temporal; without the temporal profile the gateway
+      # is ready without it and refuses /api/v1/files/process/sync.
+      FILE_PROCESSING_ENABLED: "${FILE_PROCESSING_ENABLED:-false}"
     depends_on:
       backend:
         condition: service_healthy
@@ -968,6 +971,8 @@ services:
     restart: unless-stopped
 
   file-processor:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     build:
       context: .
       dockerfile: services/file-processor/Dockerfile
@@ -1196,6 +1201,8 @@ services:
   # `depends_on: temporal-admin-tools: service_completed_successfully` waits
   # for clean exit before starting.
   temporal-admin-tools:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
     environment:
       SQL_PLUGIN: postgres12
@@ -1248,6 +1255,8 @@ services:
   #   4. Temporal JWKS cache refresh timing
   #   5. Audience claim validation (aud="temporal")
   temporal:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/server:1.30.7@sha256:dc8dc6fffa29de3bad7f5c39cb406db3104053fbb0c2494e7c76016211bc99b0
     labels:
       com.university-ecosystem.config-revision: "${DOCKER_CONFIG_REVISION:-unmanaged}"
@@ -1330,6 +1339,8 @@ services:
   # that Temporal mounts read-only. Temporal never mounts caddy-data, which also
   # stores the CA private key. The copy runs once Caddy has issued its root.
   temporal-jwks-ca:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
     network_mode: none
     # Caddy stores the public root under owner-only PKI directories. This
@@ -1374,6 +1385,8 @@ services:
   # initializer only after inspecting its exact read-only mounts and image.
   # Direct Compose startup without those private files fails closed.
   temporal-namespace-init:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
     user: "1000:1000"
     read_only: true

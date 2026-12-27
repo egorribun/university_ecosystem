@@ -326,14 +326,23 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
 
 ### Start and check
 
+Temporal and the file processor, which only it uses, start on request: add
+`--profile temporal` to the command (and to every later `ps` and `down`) and set
+`FILE_PROCESSING_ENABLED=true` in `.env`. Without them the stack is complete and
+healthy; server-side image resizing (`POST /api/v1/files/process/sync`, used by no
+page of the site) answers `503 {"error":"file_processing_disabled"}`. After an
+upgrade from a release that started them by default, the old containers keep
+running until you stop them with
+`docker compose --profile temporal <the same files> stop file-processor temporal temporal-admin-tools`.
+
 Create the internal TLS files first (step 1 of
 [Internal TLS for production Compose](#internal-tls-for-production-compose)) and
-point `INTERNAL_TLS_SOURCE_DIR` at them. Generate `profile.toml` in `.temporal-bootstrap/`
-(the last block of the script) right before the first start: its token lives five
-minutes, and an expired one makes `temporal-namespace-init` fail, which in turn holds
-back the file processor. Then run the command above, wait for the `migrations` and
-`temporal-namespace-init` containers to exit with status 0 and for the other services
-to report healthy
+point `INTERNAL_TLS_SOURCE_DIR` at them. With Temporal, generate `profile.toml` in
+`.temporal-bootstrap/` (the last block of the script) right before the first start: its
+token lives five minutes, and an expired one makes `temporal-namespace-init` fail, which
+in turn holds back the file processor. Then run the command above, wait for the
+`migrations` (with Temporal also `temporal-namespace-init`) containers to exit with
+status 0 and for the other services to report healthy
 (`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps`),
 and check `https://<PUBLIC_HOSTNAME>/healthz` through Caddy. The first PostgreSQL start
 runs `initdb` and can take a while on a slow disk; the healthcheck allows two minutes
@@ -391,7 +400,8 @@ restore-drill check:
 ## Local Docker resource modes
 
 The ordinary `./start-docker.ps1` (and `-Build`/`-Rebuild`) remains the full
-production-like stand and starts every service from `docker-compose.full.yml`.
+production-like stand and starts every service from `docker-compose.full.yml`
+except Temporal and the file processor, which `-Temporal` adds.
 For a laptop or a resource-constrained Docker Desktop, opt in explicitly:
 
 ```powershell
@@ -402,8 +412,8 @@ For a laptop or a resource-constrained Docker Desktop, opt in explicitly:
 Core mode uses the same reviewed Compose file but scopes startup to the
 application and required dependencies: PostgreSQL, Valkey, NATS, SeaweedFS
 object storage, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers, and
-Caddy. File processing and Temporal-backed attachment workflows are intentionally
-unavailable because `file-processor` is omitted. It stops already-running search, Temporal, and observability containers
+Caddy. Temporal and the file processor are not part of it (`-Core` and `-Temporal`
+exclude each other). It stops already-running search, Temporal, and observability containers
 (`redis-exporter`, Elasticsearch, Grafana, Prometheus, Tempo, Loki, Alloy,
 and their probe sidecars) without deleting images or named volumes,
 so switching back to the full mode is lossless. Health checks and Prometheus

@@ -322,13 +322,24 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
 
 ### Запуск и проверка
 
+Temporal и file-processor, единственный его пользователь, запускаются по запросу:
+добавьте к команде `--profile temporal` (и ко всем следующим `ps` и `down`) и
+задайте в `.env` `FILE_PROCESSING_ENABLED=true`. Без них стек полный и здоровый;
+серверное изменение размера изображений (`POST /api/v1/files/process/sync`, ни
+одна страница сайта им не пользуется) отвечает
+`503 {"error":"file_processing_disabled"}`. После обновления с выпуска, где они
+стартовали по умолчанию, старые контейнеры продолжают работать, пока вы их не
+остановите:
+`docker compose --profile temporal <те же файлы> stop file-processor temporal temporal-admin-tools`.
+
 Сначала создайте файлы внутреннего TLS (шаг 1 раздела
-[Внутренний TLS для production Compose](#внутренний-tls-для-production-compose)) и укажите их каталог в `INTERNAL_TLS_SOURCE_DIR`. Создайте
-`profile.toml` in `.temporal-bootstrap/` (последний блок скрипта) прямо перед первым
+[Внутренний TLS для production Compose](#внутренний-tls-для-production-compose)) и укажите их каталог в `INTERNAL_TLS_SOURCE_DIR`. Если нужен Temporal, создайте
+`profile.toml` в `.temporal-bootstrap/` (последний блок скрипта) прямо перед первым
 запуском: токен живёт пять минут, а просроченный заставляет
 `temporal-namespace-init` завершиться ошибкой, из-за чего file-processor не
-стартует. Затем выполните команду выше, дождитесь завершения `migrations` и
-`temporal-namespace-init` со статусом 0 и состояния healthy у остальных сервисов
+стартует. Затем выполните команду выше, дождитесь завершения `migrations` (с
+Temporal также `temporal-namespace-init`) со статусом 0 и состояния healthy у
+остальных сервисов
 (`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps`)
 и проверьте `https://<PUBLIC_HOSTNAME>/healthz` через Caddy. Первый запуск PostgreSQL
 выполняет `initdb` и на медленном диске может занять время: healthcheck даёт две
@@ -390,8 +401,9 @@ restore drill:
 ## Локальный Docker: режимы ресурсов
 
 Обычный `.\start-docker.ps1` (и `-Build`/`-Rebuild`) остаётся полным production-like
-стендом и запускает весь `docker-compose.full.yml`. Для ноутбука или ограниченного
-Docker Desktop используйте явный opt-in режим:
+стендом и запускает весь `docker-compose.full.yml`, кроме Temporal и
+file-processor: их добавляет `-Temporal`. Для ноутбука или ограниченного Docker
+Desktop используйте явный opt-in режим:
 
 ```powershell
 .\start-docker.ps1 -Core        # или -Lean
@@ -401,8 +413,8 @@ Docker Desktop используйте явный opt-in режим:
 Core-режим использует тот же проверенный Compose-файл, но запускает только
 приложение и необходимые зависимости: PostgreSQL, Valkey, NATS, объектное
 хранилище SeaweedFS, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers и Caddy.
-Обработка файлов и зависящие от Temporal сценарии вложений намеренно недоступны:
-`file-processor` исключён из core-топологии. Он останавливает уже работающие контейнеры поиска, Temporal и observability
+Temporal и file-processor в него не входят (`-Core` и `-Temporal` исключают друг
+друга). Он останавливает уже работающие контейнеры поиска, Temporal и observability
 (`redis-exporter`, Elasticsearch, Grafana, Prometheus, Tempo, Loki, Alloy
 и их probe-контейнеры) без удаления образов или именованных томов,
 поэтому возврат к полному режиму безопасен. Health-check и Prometheus target
