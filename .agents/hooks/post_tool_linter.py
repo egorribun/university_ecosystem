@@ -133,6 +133,32 @@ def _write_gate_state_atomically(state_path: Path, state: dict[str, Any]) -> Non
                 pass
 
 
+def _append_result(state: dict[str, Any], result: dict[str, Any]) -> None:
+    """Make one check result the newest one of the in-memory gate state."""
+    state["history"] = [*state["history"], result][-GATE_STATE_HISTORY_LIMIT:]
+    state["latest_by_file"][result["file"]] = result
+    state["last_status"] = result
+
+
+def record_cleared_failures(
+    state_path: Path,
+    seen_history: list[dict[str, Any]],
+    cleared: list[dict[str, Any]],
+) -> None:
+    """Record the passing re-runs of failed checks in one locked write.
+
+    Nothing is written when any check was recorded since ``seen_history`` was
+    read: that newer result may belong to an edit which the re-run never saw.
+    """
+    with gate_state_lock(state_path):
+        state = load_gate_state(state_path, acquire_lock=False, require_existing=True)
+        if state["history"] != seen_history:
+            return
+        for result in cleared:
+            _append_result(state, result)
+        _write_gate_state_atomically(state_path, state)
+
+
 def update_gate_state(file_path: str, linter: str, passed: bool, output: str) -> None:
     """Record linter and syntax audit results to persistent gate state."""
     state_path = get_gate_state_path()
@@ -163,12 +189,7 @@ def update_gate_state(file_path: str, linter: str, passed: bool, output: str) ->
                 "passed": passed,
                 "output": output.strip()[:1000],
             }
-            state["history"] = [
-                *state["history"],
-                result,
-            ][-GATE_STATE_HISTORY_LIMIT:]
-            state["latest_by_file"][file_path] = result
-            state["last_status"] = result
+            _append_result(state, result)
             if not marker_exists:
                 _write_gate_state_initialization_marker_atomically(state_path)
             _write_gate_state_atomically(state_path, state)

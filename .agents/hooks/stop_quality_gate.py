@@ -2,6 +2,8 @@
 
 Checks recorded edit results, Python Ruff, frontend TypeScript, and Go vet.
 Python type checking and tests are separate checks and are not run here.
+A recorded failure is run again on the current sources before it blocks: it is
+cleared only by a run that passes now.
 
 Returns:
 - {"decision": "continue", "reason": "<diagnostics>"} if any checks fail.
@@ -14,6 +16,7 @@ import concurrent.futures
 import os
 import sys
 from concurrent.futures import FIRST_COMPLETED, Future, wait
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -34,6 +37,7 @@ try:
     from .post_tool_linter import (
         ensure_gate_state_initialization_marker,
         has_gate_state_initialization_marker,
+        record_cleared_failures,
     )
 except (ImportError, ValueError):
     from common import (
@@ -47,6 +51,7 @@ except (ImportError, ValueError):
     from post_tool_linter import (
         ensure_gate_state_initialization_marker,
         has_gate_state_initialization_marker,
+        record_cleared_failures,
     )
 
 
@@ -60,6 +65,11 @@ GO_VET_MAX_WORKERS = 2
 GO_VET_TOTAL_BUDGET_SECONDS = 95
 GO_VET_MODULE_TIMEOUT_SECONDS = 90
 GO_VET_MIN_START_BUDGET_SECONDS = 1
+
+# .agents/hooks.json stops the Stop hook after 120 seconds. The rest is for the
+# interpreter, the clean-up of a timed-out command and the answer.
+STOP_GATE_DEADLINE_SECONDS = 105
+RECHECKABLE_LINTERS = ("tsc", "ruff/py_compile", "gofmt/govet")
 
 
 def check_python_subsystem(repo_root: Path) -> tuple[bool, str]:
@@ -113,34 +123,36 @@ def check_frontend_subsystem(repo_root: Path) -> tuple[bool, str]:
     return True, ""
 
 
+def _go_vet_env(mod_dir: Path, repo_root: Path) -> dict[str, str] | None:
+    """Return the environment that lets go vet see a module outside go.work."""
+    go_work_path = repo_root / "go.work"
+    if go_work_path.is_file():
+        rel_path = mod_dir.relative_to(repo_root).as_posix()
+        if f"./{rel_path}" not in go_work_path.read_text(encoding="utf-8"):
+            return {"GOWORK": "off"}
+    return None
+
+
 def _check_single_go_module(
     mod_dir: Path, repo_root: Path, *, deadline: float | None = None
 ) -> str | None:
     """Run go vet for a single Go module directory."""
+    rel_path = mod_dir.relative_to(repo_root).as_posix()
     timeout = GO_VET_MODULE_TIMEOUT_SECONDS
     if deadline is not None:
         remaining = deadline - monotonic()
         if remaining < GO_VET_MIN_START_BUDGET_SECONDS:
-            rel_path = mod_dir.relative_to(repo_root).as_posix()
             return (
                 f"Go Vet Not Run for '{rel_path}': shared stop-gate deadline "
                 "expired before this module could start."
             )
         timeout = min(timeout, int(remaining))
 
-    rel_path = mod_dir.relative_to(repo_root).as_posix()
-    go_work_path = repo_root / "go.work"
-    env: dict[str, str] | None = None
-    if go_work_path.is_file():
-        go_work_text = go_work_path.read_text(encoding="utf-8")
-        if f"./{rel_path}" not in go_work_text:
-            env = {"GOWORK": "off"}
-
     code, stdout, stderr = run_process(
         ["go", "vet", "./..."],
         cwd=mod_dir,
         timeout=timeout,
-        env=env,
+        env=_go_vet_env(mod_dir, repo_root),
     )
     if deadline is not None and monotonic() >= deadline:
         return (
@@ -153,8 +165,13 @@ def _check_single_go_module(
     return None
 
 
-def check_services_subsystem(repo_root: Path) -> tuple[bool, str]:
-    """Run go vet across all Go microservices in services/ concurrently."""
+def check_services_subsystem(
+    repo_root: Path, *, not_after: float | None = None
+) -> tuple[bool, str]:
+    """Run go vet across all Go microservices in services/ concurrently.
+
+    ``not_after`` shortens the budget when the gate has already spent time.
+    """
     services_dir = repo_root / "services"
     if not services_dir.is_dir():
         return False, "Services directory is missing or is not a directory."
@@ -174,6 +191,8 @@ def check_services_subsystem(repo_root: Path) -> tuple[bool, str]:
 
     errors: list[tuple[str, str]] = []
     deadline = monotonic() + GO_VET_TOTAL_BUDGET_SECONDS
+    if not_after is not None:
+        deadline = min(deadline, not_after)
     max_workers = min(len(go_mod_dirs), GO_VET_MAX_WORKERS)
     next_module = 0
     pending: dict[Future[str | None], Path] = {}
@@ -298,6 +317,130 @@ def check_gate_state_errors() -> tuple[bool, str]:
     return True, ""
 
 
+def _recorded_failures(
+    repo_root: Path,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return the gate history and the failed entries that can be run again.
+
+    An unusable state yields nothing: check_gate_state_errors reports it.
+    """
+    try:
+        state = load_gate_state(get_gate_state_path(), require_existing=True)
+    except (OSError, RuntimeError, UnicodeError, RecursionError):
+        return [], []
+    root = repo_root.resolve()
+    failures = [
+        entry
+        for _, entry in sorted(state["latest_by_file"].items())
+        if not entry["passed"]
+        and entry["linter"] in RECHECKABLE_LINTERS
+        and Path(entry["file"]).is_absolute()
+        and Path(entry["file"]).resolve().is_relative_to(root)
+    ]
+    return state["history"], failures
+
+
+def _run_checks(
+    commands: list[list[str]],
+    *,
+    cwd: Path,
+    deadline: float,
+    env: dict[str, str] | None = None,
+) -> tuple[bool, str]:
+    """Run commands in order until one fails or the gate's time is used up."""
+    for command in commands:
+        remaining = int(deadline - monotonic())
+        if remaining < 1:
+            return False, "Not run: the stop gate's time budget is used up."
+        code, stdout, stderr = run_process(
+            command, cwd=cwd, timeout=min(90, remaining), env=env
+        )
+        # gofmt -l exits 0 and names the files it would change.
+        if code != 0 or (command[0] == "gofmt" and stdout.strip()):
+            return False, stdout.strip() or stderr.strip()
+    return True, ""
+
+
+def _existing_directory(path: Path) -> Path:
+    """Return the nearest directory above a path that still exists."""
+    return next(parent for parent in path.parents if parent.is_dir())
+
+
+def _recheck_python(path: Path, repo_root: Path, deadline: float) -> tuple[bool, str]:
+    """Repeat the edit check of one Python file without rewriting it."""
+    ruff_cmd = ["uv", "run", "ruff"] if find_executable("uv") else ["ruff"]
+    if path.is_file():
+        commands = [
+            [sys.executable, "-m", "py_compile", str(path)],
+            [*ruff_cmd, "check", str(path)],
+            [*ruff_cmd, "format", "--check", str(path)],
+        ]
+    else:
+        # Deleted or renamed: lint what is left in the place where it was.
+        commands = [[*ruff_cmd, "check", str(_existing_directory(path))]]
+    return _run_checks(commands, cwd=repo_root, deadline=deadline)
+
+
+def _recheck_go(path: Path, repo_root: Path, deadline: float) -> tuple[bool, str]:
+    """Repeat the edit check of one Go file without rewriting it."""
+    directory = _existing_directory(path)
+    module_dir = next(
+        (
+            candidate
+            for candidate in (directory, *directory.parents)
+            if (candidate / "go.mod").is_file()
+        ),
+        repo_root,
+    )
+    env = _go_vet_env(module_dir, repo_root)
+    if path.is_file():
+        commands = [["gofmt", "-l", str(path)], ["go", "vet", "."]]
+        return _run_checks(commands, cwd=path.parent, deadline=deadline, env=env)
+    # Deleted or renamed: vet the whole module that held it.
+    return _run_checks(
+        [["go", "vet", "./..."]], cwd=module_dir, deadline=deadline, env=env
+    )
+
+
+def recheck_recorded_failures(repo_root: Path, deadline: float) -> tuple[bool, str]:
+    """Run the checks of recorded failures again on the current sources.
+
+    A recorded failure says what one edit looked like. The same check can pass
+    later: tsc and go vet see the whole project, and a file can be repaired,
+    renamed or deleted without an edit hook. Only a run that passes now clears an
+    entry; everything else stays recorded as failed.
+
+    Returns whether the frontend type check ran and passed, and what the runs
+    that did not pass said.
+    """
+    history, failures = _recorded_failures(repo_root)
+    type_check: tuple[bool, str] | None = None
+    cleared: list[dict[str, Any]] = []
+    problems: list[str] = []
+    for entry in failures:
+        path = Path(entry["file"]).resolve()
+        if entry["linter"] == "tsc":
+            # One project-wide run answers for every file.
+            if type_check is None:
+                type_check = check_frontend_subsystem(repo_root)
+                if not type_check[0]:
+                    problems.append(type_check[1])
+            passed = type_check[0]
+        else:
+            recheck = (
+                _recheck_go if entry["linter"] == "gofmt/govet" else _recheck_python
+            )
+            passed, output = recheck(path, repo_root, deadline)
+            if not passed:
+                problems.append(f"'{entry['file']}':\n{output[:1000]}")
+        if passed:
+            cleared.append({**entry, "passed": True, "output": ""})
+
+    if cleared:
+        record_cleared_failures(get_gate_state_path(), history, cleared)
+    return type_check is not None and type_check[0], "\n\n".join(problems)
+
+
 NON_BLOCKING_TERMINATION_REASONS = frozenset(
     {
         "USER_CANCELED",
@@ -371,8 +514,18 @@ def evaluate_stop(payload: dict[str, Any]) -> dict[str, Any]:
             "reason": f"Stop gate skipped for termination reason '{termination_reason}'.",
         }
 
-    # 1. Fail-Fast: Check recent gate state errors first (<1ms)
+    # 1. Fail-Fast: Check recent gate state errors first (<1ms). A recorded
+    # failure is run again before it blocks.
+    deadline = monotonic() + STOP_GATE_DEADLINE_SECONDS
+    type_check_passed = False
+    rechecked = False
     state_ok, state_err = check_gate_state_errors()
+    if not state_ok:
+        rechecked = True
+        type_check_passed, problems = recheck_recorded_failures(repo_root, deadline)
+        state_ok, state_err = check_gate_state_errors()
+        if not state_ok and problems:
+            state_err += f"\n\nChecked again now:\n\n{problems}"
     if not state_ok:
         return {
             "decision": "continue",
@@ -396,11 +549,21 @@ def evaluate_stop(payload: dict[str, Any]) -> dict[str, Any]:
                 }
             check_functions = scoped
 
+    if rechecked:
+        if type_check_passed:
+            check_functions = [
+                fn for fn in check_functions if fn is not check_frontend_subsystem
+            ]
+        check_functions = [
+            partial(fn, not_after=deadline) if fn is check_services_subsystem else fn
+            for fn in check_functions
+        ]
+
     # 3. Parallel evaluation of selected subsystems
     failures: list[str] = []
 
     with concurrent.futures.ThreadPoolExecutor(
-        max_workers=len(check_functions)
+        max_workers=max(1, len(check_functions))
     ) as executor:
         future_to_fn = {executor.submit(fn, repo_root): fn for fn in check_functions}
         for future in concurrent.futures.as_completed(future_to_fn):
