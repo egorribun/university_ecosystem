@@ -465,7 +465,7 @@ describe("EventDetailEditDialog upload cancellation", () => {
           [copy.titleField]: copy.updatedTitle,
           image_url: "https://cdn.example/retry.png",
         },
-        { headers: { "If-Match": '"v1"' } }
+        { headers: { "If-Match": '"v1"' }, params: { lang: language } }
       )
       expect(onError).not.toHaveBeenCalled()
       expect(onClose).toHaveBeenCalledOnce()
