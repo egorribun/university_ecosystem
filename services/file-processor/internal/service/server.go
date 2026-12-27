@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strings"
+	"syscall"
 	"time"
 
 	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
@@ -13,6 +15,7 @@ import (
 	"github.com/university-ecosystem/file-processor/internal/objectkey"
 	"github.com/university-ecosystem/file-processor/internal/workflow"
 	enumspb "go.temporal.io/api/enums/v1"
+	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 	"google.golang.org/grpc/codes"
@@ -246,10 +249,7 @@ func (s *Server) ProcessFile(ctx context.Context, req *pb.ProcessFileRequest) (*
 				DurationMs: 0,
 			}, nil
 		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, status.Error(codes.DeadlineExceeded, "temporal unavailable: workflow start timed out")
-		}
-		return nil, fmt.Errorf("failed to start workflow: %w", err)
+		return nil, mapWorkflowStartError(startCtx, err)
 	}
 	if we == nil {
 		return nil, fmt.Errorf("temporal client returned nil workflow run without error")
@@ -283,6 +283,69 @@ func (s *Server) ProcessFile(ctx context.Context, req *pb.ProcessFileRequest) (*
 		Error:      "",
 		DurationMs: 0,
 	}, nil
+}
+
+// mapWorkflowStartError maps transient Temporal start failures to semantic gRPC
+// status codes with fixed messages so internal dial details are not leaked, and
+// logs each of them as an error.
+func mapWorkflowStartError(startCtx context.Context, err error) error {
+	grpcCode := status.Convert(err).Code()
+
+	var deadlineErr *serviceerror.DeadlineExceeded
+	if errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(startCtx.Err(), context.DeadlineExceeded) ||
+		errors.As(err, &deadlineErr) ||
+		grpcCode == codes.DeadlineExceeded {
+		return temporalOutage(startCtx, err, codes.DeadlineExceeded, "temporal unavailable: workflow start timed out")
+	}
+
+	var resourceExhaustedErr *serviceerror.ResourceExhausted
+	if errors.As(err, &resourceExhaustedErr) || grpcCode == codes.ResourceExhausted {
+		return temporalOutage(startCtx, err, codes.ResourceExhausted, "temporal resource exhausted")
+	}
+
+	if isTemporalUnavailableError(err, grpcCode) {
+		return temporalOutage(startCtx, err, codes.Unavailable, "temporal unavailable")
+	}
+
+	return fmt.Errorf("failed to start workflow: %w", err)
+}
+
+// temporalOutage logs an outage and returns the fixed status of the client. The
+// text of the error can quote the workflow input or an address, so the log names
+// the cause by its type and class only.
+func temporalOutage(ctx context.Context, err error, code codes.Code, message string) error {
+	slog.Default().ErrorContext(ctx, "temporal workflow start failed",
+		"grpc_code", code.String(),
+		"error_type", fmt.Sprintf("%T", err),
+		"error_reason", outageReason(err, code))
+	return status.Error(code, message)
+}
+
+func outageReason(err error, code codes.Code) string {
+	var dnsError *net.DNSError
+	var operationError *net.OpError
+	switch {
+	case code == codes.DeadlineExceeded:
+		return "timeout"
+	case code == codes.ResourceExhausted:
+		return "resource_exhausted"
+	case errors.As(err, &dnsError):
+		return "dns"
+	case errors.Is(err, syscall.ECONNREFUSED), errors.As(err, &operationError) && operationError.Op == "dial":
+		return "connect"
+	default:
+		return "unavailable"
+	}
+}
+
+func isTemporalUnavailableError(err error, grpcCode codes.Code) bool {
+	var unavailableErr *serviceerror.Unavailable
+	if errors.As(err, &unavailableErr) || grpcCode == codes.Unavailable || errors.Is(err, syscall.ECONNREFUSED) {
+		return true
+	}
+	var netOpErr *net.OpError
+	return errors.As(err, &netOpErr) && netOpErr.Op == "dial" && !errors.Is(err, context.Canceled)
 }
 
 func nowUTC(now func() time.Time) time.Time {

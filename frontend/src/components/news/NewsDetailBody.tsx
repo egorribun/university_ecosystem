@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react"
-import { Marked, type Token, type Tokens } from "marked"
+import type { Token, Tokens } from "marked"
 import { useTranslation } from "react-i18next"
 import {
   articleFragmentToReactNodes,
@@ -17,6 +17,8 @@ import {
   sanitizeArticleFragment,
   sanitizeArticleUrl,
 } from "@/utils/sanitizeArticleHtml"
+import { lexArticle } from "@/utils/articleLexer"
+import { escapeTextAngles } from "@/utils/htmlTags"
 import { ensureWasmSanitizerInitialized } from "@/utils/wasmSanitizer"
 import { NewsTableOfContents } from "./NewsTableOfContents"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -168,11 +170,7 @@ function renderPlainText(content: string): ReactNode[] {
  * surface out of HTML sinks and gives SSR and the client the same safe tree.
  */
 function renderArticleMarkdown(content: string): RenderedArticle {
-  const markdown = new Marked({
-    gfm: true,
-    breaks: false,
-  })
-  return { tokens: markdown.lexer(content) }
+  return { tokens: lexArticle(content) }
 }
 
 function getInlineText(tokens: readonly Token[]): string {
@@ -522,7 +520,10 @@ function renderBlockTokens(
       case "html":
         {
           const html = token as Tokens.HTML | Tokens.Tag
-          parts.push(<SanitizedRawHtml key={`${key}-${html.raw}`} source={html.text} />)
+          // The sanitizer would drop an element with its content: escape each
+          // "<" of the block that is text, as in "<p>Write to <name@host></p>".
+          const source = escapeTextAngles(html.text)
+          parts.push(<SanitizedRawHtml key={`${key}-${html.raw}`} source={source} />)
         }
         break
       case "text": {

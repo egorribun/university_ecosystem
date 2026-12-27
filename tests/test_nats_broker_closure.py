@@ -1751,7 +1751,12 @@ async def test_refused_auth_task_stays_queued_while_its_row_cannot_be_quarantine
         assert await NatsTaskBroker()._dead_letter(task, "boom", 5) is False
 
 
-@pytest.mark.parametrize("stage", ["dead_letter", "quarantine"])
+# The ids are explicit: a case id "quarantine" matches the flaky marker and is skipped.
+@pytest.mark.parametrize(
+    "stage",
+    ["dead_letter", "quarantine"],
+    ids=["dead-letter-row", "auth-quarantine-row"],
+)
 async def test_database_outage_while_parking_is_reported_by_task(stage: str) -> None:
     task, _job_hash = _auth_task()
     failure = OSError("database unavailable")

@@ -3,6 +3,8 @@
 The Go ws-hub calls this endpoint before permitting a user to join a chat
 room over WebSocket.  The check is intentionally simple and read-only —
 it only answers "is user X a participant of chat Y?", returning 200 or 403.
+The hub caches a 403 as a denial, so a caller without the internal token is
+answered 401 before it reaches this route.
 No session creation or mutation takes place here.
 """
 

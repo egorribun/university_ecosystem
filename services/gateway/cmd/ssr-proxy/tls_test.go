@@ -376,6 +376,44 @@ func TestProxyTLSActiveGenerationCancellation(t *testing.T) {
 	}
 }
 
+// A backend can finish its answer because the proxy is closing the connection:
+// that end must not reach the client as a complete answer.
+func TestProxyTLSAnswerEndingAfterTheRequestWasGivenUpIsNotComplete(t *testing.T) {
+	now := time.Now()
+	ca := tlsFixtureCA(t, "university.ecosystem", now.Add(-time.Hour), now.Add(time.Hour))
+	self := tlsFixtureSVID(t, ca, "spiffe://university.ecosystem/frontend", now.Add(-time.Hour), now.Add(time.Hour))
+	peer := tlsFixtureSVID(t, ca, "spiffe://university.ecosystem/backend", now.Add(-time.Hour), now.Add(time.Hour))
+	backend := tlsFixtureServer(t, peer, ca, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// A declared trailer makes the answer chunked and sends it in one piece,
+		// so its end has arrived before the request is given up.
+		w.Header().Set("Trailer", "X-End")
+		_, _ = w.Write([]byte("chunk-1"))
+	}))
+	x509Ctx := tlsFixtureContext(self, ca.bundle())
+	transport := liveTransport{
+		cfg: testProxyConfig(t, backend.URL, defaultListenAddress),
+		fetch: func(context.Context) (*workloadapi.X509Context, error) {
+			return x509Ctx, nil
+		},
+	}
+	reqCtx, giveUp := context.WithCancel(t.Context())
+	defer giveUp()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, backend.URL+"/stream", nil)
+	require.NoError(t, err)
+	resp, err := transport.RoundTrip(req)
+	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, resp.Body.Close())
+	}()
+
+	giveUp()
+	body, err := io.ReadAll(resp.Body)
+
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, "chunk-1", string(body))
+}
+
 func TestProxyTLSPeerExpiryBeforeHeaders(t *testing.T) {
 	now := time.Now()
 	ca := tlsFixtureCA(t, "university.ecosystem", now.Add(-time.Hour), now.Add(time.Hour))

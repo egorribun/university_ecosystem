@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import func, select, update
 
 from app.models import Notification
-from app.models.chat import Chat, ChatReadReceipt, chat_participants
+from app.models.chat import Chat, ChatReadReceipt, Message, chat_participants
 from app.repositories.chat_repository import ChatRepository
 
 
@@ -359,3 +359,89 @@ async def test_rows_backfilled_from_the_chat_creation_time_order_by_user_id(
         await repo.select_group_heir(dto.id, members[0].id),
         await repo.select_group_heir(dto.id, creator.id),
     }
+
+
+@pytest.mark.asyncio
+async def test_removed_member_starts_with_zero_unread_when_readded_and_leaves_receipts(
+    db_session, user_factory
+):
+    creator = await user_factory()
+    member = await user_factory()
+    other = await user_factory()
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(creator, "Team", [member, other])
+    t0 = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    t1 = t0 + timedelta(minutes=1)
+    t2 = t0 + timedelta(minutes=2)
+    t3 = t0 + timedelta(minutes=3)
+    t4 = t0 + timedelta(minutes=4)
+
+    db_session.add(
+        Message(
+            chat_id=dto.id,
+            sender_id=creator.id,
+            content="before leave",
+            created_at=t0,
+        )
+    )
+    await db_session.flush()
+    await repo.seed_read_receipt(dto.id, member.id, t1)
+    await repo.seed_read_receipt(dto.id, other.id, t1)
+    assert {uid for uid, _ in await repo.get_read_receipts(dto.id)} == {
+        member.id,
+        other.id,
+    }
+
+    assert await repo.remove_participant(dto.id, member.id) == 1
+    assert {uid for uid, _ in await repo.get_read_receipts(dto.id)} == {other.id}
+    assert await _receipt_times(db_session, dto.id, member.id) == []
+    assert len(await _receipt_times(db_session, dto.id, other.id)) == 1
+
+    db_session.add(
+        Message(
+            chat_id=dto.id,
+            sender_id=creator.id,
+            content="while absent",
+            created_at=t2,
+        )
+    )
+    await db_session.flush()
+    assert await repo.add_participant(dto.id, member.id) is True
+    await repo.seed_read_receipt(dto.id, member.id, t3)
+    assert await repo.get_unread_count(dto.id, member.id, "group") == 0
+
+    db_session.add(
+        Message(
+            chat_id=dto.id,
+            sender_id=creator.id,
+            content="after return",
+            created_at=t4,
+        )
+    )
+    await db_session.flush()
+    assert await repo.get_unread_count(dto.id, member.id, "group") == 1
+
+
+@pytest.mark.asyncio
+async def test_get_read_receipts_excludes_preexisting_orphan_receipt(
+    db_session, user_factory
+):
+    creator = await user_factory()
+    member = await user_factory()
+    former = await user_factory()
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(creator, "Team", [member, former])
+    assert await repo.remove_participant(dto.id, former.id) == 1
+
+    t1 = datetime(2026, 12, 10, 12, 1, tzinfo=UTC)
+    db_session.add_all(
+        [
+            ChatReadReceipt(chat_id=dto.id, user_id=former.id, last_read_at=t1),
+            ChatReadReceipt(chat_id=dto.id, user_id=member.id, last_read_at=t1),
+        ]
+    )
+    await db_session.flush()
+    await repo.create_group(creator, "Other", [former])
+
+    assert {uid for uid, _ in await repo.get_read_receipts(dto.id)} == {member.id}
+    assert await repo.remove_participant(dto.id, former.id) == 0

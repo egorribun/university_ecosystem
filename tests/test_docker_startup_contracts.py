@@ -536,9 +536,17 @@ def test_backend_disables_uvicorn_access_logging_with_query_strings(
     from app.server.spiffe_worker import BackendWorker
 
     access = logging.getLogger("uvicorn.access")
-    error = logging.getLogger("uvicorn.error")
-    for logger in (access, error):
-        monkeypatch.setattr(logger, "handlers", list(logger.handlers))
+    # gunicorn's Logger and the worker change these loggers and leave gunicorn's
+    # non-propagating, where pytest then attaches its capture handlers. Start
+    # without handlers, as the server process does, and restore them afterwards.
+    for name in (
+        "gunicorn.access",
+        "gunicorn.error",
+        "uvicorn.access",
+        "uvicorn.error",
+    ):
+        logger = logging.getLogger(name)
+        monkeypatch.setattr(logger, "handlers", [])
         monkeypatch.setattr(logger, "propagate", logger.propagate)
         monkeypatch.setattr(logger, "level", logger.level)
 

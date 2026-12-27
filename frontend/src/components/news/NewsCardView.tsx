@@ -45,6 +45,7 @@ export interface NewsCardViewProps {
     title_en: string
     content_en: string
     image_url: string
+    version?: string | null
   }
   onToggleLike: () => void
   onToggleBookmark: () => void

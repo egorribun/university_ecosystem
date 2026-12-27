@@ -13,6 +13,9 @@ import (
 // DefaultWSUpgradeRatePerMinute is the per-client-IP budget outside explicit configuration.
 const DefaultWSUpgradeRatePerMinute = 120
 
+// DefaultMaxConnectionsPerUser is the default per-user WebSocket connection cap.
+const DefaultMaxConnectionsPerUser = 20
+
 // Config holds application configuration.
 type Config struct {
 	Port string
@@ -82,6 +85,9 @@ type Config struct {
 	// Without a cap, Hub.Clients grows without bound
 	// allowing a single source to exhaust file descriptors and goroutine stacks.
 	MaxClients int
+	// MaxConnectionsPerUser caps concurrently connected WebSocket clients per user.
+	// 0 means unlimited.
+	MaxConnectionsPerUser int
 	// Configurable per-client message rate limit (previously hardcoded 10/s, burst 20).
 	ClientMsgRateLimit float64
 	ClientMsgRateBurst int
@@ -323,6 +329,7 @@ func LoadConfig() (*Config, error) {
 		InternalSecret:          internalSecret, // no default — empty secret allows HMAC forgery
 		InternalAuthToken:       internalAuthToken,
 		MaxClients:              getEnvInt("WS_HUB_MAX_CLIENTS", 10000),
+		MaxConnectionsPerUser:   getEnvInt("WS_HUB_MAX_CONNECTIONS_PER_USER", DefaultMaxConnectionsPerUser),
 		WSUpgradeRatePerMinute:  getEnvInt("WS_UPGRADE_RATE_PER_MINUTE", DefaultWSUpgradeRatePerMinute),
 		ClientMsgRateLimit:      getEnvFloat("WS_CLIENT_MSG_RATE_LIMIT", 10),
 		ClientMsgRateBurst:      getEnvInt("WS_CLIENT_MSG_BURST", 20),

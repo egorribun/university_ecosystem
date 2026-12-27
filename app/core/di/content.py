@@ -64,12 +64,8 @@ class ContentProvider(Provider):
     def news_service(
         self,
         uow: UnitOfWork,
-        vector: VectorService,
     ) -> NewsService:
-        return NewsService(
-            uow=uow,
-            vector_service=vector,
-        )
+        return NewsService(uow=uow)
 
     @provide(scope=Scope.REQUEST)
     def schedule_service(

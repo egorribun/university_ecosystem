@@ -53,8 +53,9 @@ func selectsIntrospection(query string) bool {
 	return introspectionFieldPattern.MatchString(executableText(query))
 }
 
-// executableText blanks string literals, block strings and # comments so the
-// remaining text holds only names and punctuation.
+// executableText replaces string literals, block strings and # comments with a
+// single space so the remaining text holds only names and punctuation without
+// fusing adjacent tokens.
 func executableText(query string) string {
 	var code strings.Builder
 	code.Grow(len(query))
@@ -66,13 +67,22 @@ func executableText(query string) string {
 			i++
 		case inComment:
 			inComment = query[i] != '\n' && query[i] != '\r'
+			if !inComment {
+				code.WriteByte(' ')
+			}
 			i++
 		case inBlockString:
 			var next int
 			next, inBlockString = advanceBlockString(query, i)
+			if !inBlockString {
+				code.WriteByte(' ')
+			}
 			i = next
 		case inString:
 			escaped, inString = advanceQuotedString(query[i])
+			if !inString {
+				code.WriteByte(' ')
+			}
 			i++
 		case query[i] == '#':
 			inComment = true

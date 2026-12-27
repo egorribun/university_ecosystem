@@ -380,12 +380,31 @@ async def test_unread_and_last_message_paths() -> None:
         assert await repo.get_unread_count(CHAT_ID, USER_ID, "dm") == 4
         assert await repo.get_unread_count(CHAT_ID, USER_ID, "group") == 4
 
-    with patch.object(chat_module, "MessageDTO", _FakeMessageDTO):
-        db.execute.return_value = _result(scalar_one_or_none=None)
-        assert await repo.get_last_message(CHAT_ID) is None
-        message = SimpleNamespace(id=OTHER_ID)
-        db.execute.return_value = _result(scalar_one_or_none=message)
-        assert await repo.get_last_message(CHAT_ID) == ("message-dto", message)
+    db.execute.return_value = _result(scalar_one_or_none=None)
+    assert await repo.get_last_message(CHAT_ID) is None
+    message = MessageDTO(
+        id=OTHER_ID,
+        chat_id=CHAT_ID,
+        sender_id=USER_ID,
+        content="Last",
+        created_at=NOW,
+    )
+    db.execute.side_effect = [
+        _result(scalar_one_or_none=message),
+        _result(rows=[(USER_ID, True, "Alice")]),
+    ]
+    result = await repo.get_last_message(CHAT_ID)
+    assert result == message.model_copy(
+        update={
+            "sender": ChatParticipantDTO(
+                id=USER_ID,
+                is_active=True,
+                full_name="Alice",
+            )
+        }
+    )
+    assert message.sender is None
+    db.execute.side_effect = None
 
 
 async def test_get_messages_covers_rls_cursor_and_next_cursor() -> None:

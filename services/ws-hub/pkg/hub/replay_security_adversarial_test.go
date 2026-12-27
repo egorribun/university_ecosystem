@@ -447,7 +447,7 @@ func TestReplayCancellationAdaptersAndConnectionFailurePaths(t *testing.T) {
 	t.Cleanup(cancelEmptyRoom)
 	emptyRoomClient := &Client{ctx: emptyRoomCtx, cancel: cancelEmptyRoom}
 	h.Rooms[""] = map[*Client]bool{emptyRoomClient: true}
-	h.failRoomClients("")
+	h.scheduleFailRoomClients("")
 	assert.NoError(t, emptyRoomCtx.Err(), "empty room identifiers must not disconnect clients")
 
 	client.replays = map[string]*roomReplayState{"one": newReplayState(), "two": newReplayState()}

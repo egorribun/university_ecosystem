@@ -116,6 +116,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Не найдено",
         "en": "Not found",
     },
+    "errors.edit_conflict": {
+        "ru": "Запись изменили, пока вы её редактировали. Ничего не сохранено",
+        "en": "This was changed while you were editing it. Nothing was saved",
+    },
     "errors.unauthorized": {
         "ru": "Требуется авторизация",
         "en": "Authentication required",
@@ -139,6 +143,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "titles.conflict": {
         "ru": "Конфликт ресурсов",
         "en": "Resource Conflict",
+    },
+    "titles.edit_conflict": {
+        "ru": "Запись изменили",
+        "en": "Edit Conflict",
     },
     "titles.method_not_allowed": {
         "ru": "Метод не поддерживается",
@@ -1028,6 +1036,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "errors.dlq.not_replayable": {
         "ru": "Событие нельзя повторить: его одноразовые данные уже уничтожены",
         "en": "This event cannot be replayed: its one-time data was already destroyed",
+    },
+    "errors.dlq.publish_failed": {
+        "ru": "Не удалось отправить задание из очереди повторно",
+        "en": "Failed to publish the dead letter job for retry",
     },
     "success.dlq.retry_queued": {
         "ru": "Задание {job_id} поставлено в очередь на повтор",

@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.config import settings
 from app.core.localization import SUPPORTED_LOCALES, translate
+from app.utils.sanitization import escape_text_angles
 
 _DEFAULT_ICON = "/maskable-icon-192.png"
 _DEFAULT_BADGE = _DEFAULT_ICON
@@ -50,7 +51,7 @@ def _clean_text(value: Any, *, limit: int | None = None) -> str | None:
     text = str(value).strip()
     if not text:
         return None
-    text = unescape(_TAG_RE.sub(" ", text))
+    text = unescape(_TAG_RE.sub(" ", escape_text_angles(text)))
     text = _SPACE_RE.sub(" ", text).strip()
     if not text:
         return None

@@ -99,6 +99,8 @@ function renderDialog(
 describe("NewsFormDialog edge behaviors", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // The real upload always answers with a promise; no address leaves the image out.
+    apiMocks.uploadNewsImage.mockResolvedValue(undefined)
     resetEtagCache()
   })
 

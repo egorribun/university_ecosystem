@@ -337,6 +337,7 @@ async def change_password(
 
 @users_router.post(
     "/me/export",
+    deprecated=True,
     response_model=schemas.DataExportOut,
     dependencies=[Depends(sensitive_route_limit())],
     responses=combine(
@@ -359,6 +360,7 @@ async def export_current_user_data(
 
 @users_router.post(
     "/me/delete",
+    deprecated=True,
     response_model=schemas.DataDeletionOut,
     dependencies=[Depends(sensitive_route_limit())],
 )
@@ -397,6 +399,7 @@ async def upload_avatar(
 
 @users_router.post(
     "/me/cover",
+    deprecated=True,
     response_model=schemas.UserOut,
     dependencies=[
         Depends(sensitive_route_limit(limit_value=settings.rate_limit_users_avatar))
@@ -438,6 +441,7 @@ async def delete_avatar(
 
 @users_router.delete(
     "/me/cover",
+    deprecated=True,
     response_model=schemas.UserOut,
     dependencies=[
         Depends(sensitive_route_limit(limit_value=settings.rate_limit_users_avatar))
@@ -549,6 +553,7 @@ async def get_users(
 
 @users_router.get(
     "/audit/export",
+    deprecated=True,
     # Rate-limit this endpoint — it triggers a
     # potentially large DB query and CPU-intensive CSV serialization per call.
     # A compromised admin token could otherwise hammer this indefinitely.

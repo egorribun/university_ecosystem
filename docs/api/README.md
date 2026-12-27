@@ -70,6 +70,13 @@ models.
 
 The three listed admin GET/read routes appear under both the unversioned root and `/api/v1`. The feature-flags PATCH route at `/admin/feature-flags/{name}` (also `/api/v1/admin/feature-flags/{name}`) is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend GraphQL endpoint is not mounted in the MVP; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
 
+## Personal data export
+
+`POST /api/v1/users/me/export` lists, among the account's data, the access-log
+events in which it is the actor or the subject. `ip_address`, `user_agent` and
+`context` are filled only for the account's own actions. Where somebody else
+acted, for example by finding the person in the member search, they are `null`.
+
 ## Teacher accounts on lessons
 
 A lesson may name its teacher's account (`teacher_id`, optional). The link only
@@ -88,6 +95,27 @@ no right to create, edit, delete or read anything else.
   because there is no bulk undo (each lesson is then edited on its own).
 - Deleting or anonymising an account clears its links. An account that is no
   longer an active teacher gets no lessons from `GET /schedule/mine`.
+
+## Edits of news and events made at the same time
+
+Every news item and event carries `version`, a value that changes when one of
+the fields an editor can change changes. Likes, comments, registrations,
+attached files and background processing leave it alone, and every language of
+one record has the same value.
+
+`PATCH /api/v1/news/{id}` and `PATCH /api/v1/events/{event_id}` accept it back
+as a precondition: `If-Match: "<version>"`, the `version` member of the response
+body, not the `ETag` header of a `GET`.
+
+- The version is compared with the row locked for the update, so of two saves
+  made from one version exactly one is applied.
+- The other one answers `412 Precondition Failed` with a problem body of type
+  `https://api.university.edu/probs/edit-conflict`; nothing is changed. Read
+  the record again before deciding what to send.
+- A save that is sent again after its answer was lost answers 200 and writes
+  nothing when the record already holds every value it asks for.
+- Without `If-Match` the update is applied as before, so earlier clients keep
+  working.
 
 ## Request examples
 

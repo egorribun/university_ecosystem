@@ -64,9 +64,25 @@
       "description": "You have unsaved changes. Do you want to discard them?"
     }
   },
+  "editConflict": {
+    "title": "This was changed while you were editing",
+    "message": "Nothing was saved. What you typed is still in the form.",
+    "show": "Show the new version",
+    "loadFailed": "The new version could not be loaded. Check your connection and try again.",
+    "latestTitle": "The new version",
+    "changedMark": "changed",
+    "unchanged": "The fields shown here are the same: another field was changed.",
+    "empty": "Empty",
+    "saveHint": "Saving your changes writes only what you changed over the new version.",
+    "useLatest": "Discard my changes and use the new version",
+    "saveAnyway": "Save my changes anyway",
+    "replaced": "The form now holds the new version.",
+    "imageAlt": "Image of the new version"
+  },
   "buttons": {
     "save": "Save",
     "cancel": "Cancel",
+    "cancelUpload": "Cancel upload",
     "keepEditing": "Keep editing",
     "discardChanges": "Discard changes",
     "confirm": "Confirm",

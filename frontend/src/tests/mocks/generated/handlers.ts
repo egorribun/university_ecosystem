@@ -7782,12 +7782,17 @@ export function getAllEventsApiV1EventsGet200Response() {
         ]),
         location: faker.helpers.arrayElement([faker.lorem.words(), null]),
         location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+        location_original: faker.helpers.arrayElement([
+          faker.lorem.words(),
+          null,
+        ]),
         my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
         participant_count: faker.number.int(),
         speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
         starts_at: faker.date.anytime().toISOString(),
         title: faker.lorem.words(),
         title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+        version: faker.helpers.arrayElement([faker.lorem.words(), null]),
       }));
     })(),
     limit: faker.number.int(),
@@ -7867,12 +7872,14 @@ export function getCreateEventApiV1EventsPost200Response() {
     is_registered: faker.helpers.arrayElement([faker.datatype.boolean(), null]),
     location: faker.helpers.arrayElement([faker.lorem.words(), null]),
     location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    location_original: faker.helpers.arrayElement([faker.lorem.words(), null]),
     my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
     participant_count: faker.number.int(),
     speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
     starts_at: faker.date.anytime().toISOString(),
     title: faker.lorem.words(),
     title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    version: faker.helpers.arrayElement([faker.lorem.words(), null]),
   };
 }
 
@@ -8079,12 +8086,17 @@ export function getMyEventsApiV1EventsMyGet200Response() {
       ]),
       location: faker.helpers.arrayElement([faker.lorem.words(), null]),
       location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      location_original: faker.helpers.arrayElement([
+        faker.lorem.words(),
+        null,
+      ]),
       my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
       participant_count: faker.number.int(),
       speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
       starts_at: faker.date.anytime().toISOString(),
       title: faker.lorem.words(),
       title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      version: faker.helpers.arrayElement([faker.lorem.words(), null]),
     }));
   })();
 }
@@ -8181,12 +8193,17 @@ export function getMyEventsPageApiV1EventsMyPageGet200Response() {
         ]),
         location: faker.helpers.arrayElement([faker.lorem.words(), null]),
         location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+        location_original: faker.helpers.arrayElement([
+          faker.lorem.words(),
+          null,
+        ]),
         my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
         participant_count: faker.number.int(),
         speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
         starts_at: faker.date.anytime().toISOString(),
         title: faker.lorem.words(),
         title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+        version: faker.helpers.arrayElement([faker.lorem.words(), null]),
       }));
     })(),
     limit: faker.number.int(),
@@ -8277,12 +8294,17 @@ export function getSemanticSearchApiV1EventsSearchSemanticGet200Response() {
       ]),
       location: faker.helpers.arrayElement([faker.lorem.words(), null]),
       location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      location_original: faker.helpers.arrayElement([
+        faker.lorem.words(),
+        null,
+      ]),
       my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
       participant_count: faker.number.int(),
       speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
       starts_at: faker.date.anytime().toISOString(),
       title: faker.lorem.words(),
       title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      version: faker.helpers.arrayElement([faker.lorem.words(), null]),
     }));
   })();
 }
@@ -8434,12 +8456,14 @@ export function getGetEventApiV1EventsEventIdGet200Response() {
     is_registered: faker.helpers.arrayElement([faker.datatype.boolean(), null]),
     location: faker.helpers.arrayElement([faker.lorem.words(), null]),
     location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    location_original: faker.helpers.arrayElement([faker.lorem.words(), null]),
     my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
     participant_count: faker.number.int(),
     speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
     starts_at: faker.date.anytime().toISOString(),
     title: faker.lorem.words(),
     title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    version: faker.helpers.arrayElement([faker.lorem.words(), null]),
   };
 }
 
@@ -8514,12 +8538,14 @@ export function getUpdateEventApiV1EventsEventIdPatch200Response() {
     is_registered: faker.helpers.arrayElement([faker.datatype.boolean(), null]),
     location: faker.helpers.arrayElement([faker.lorem.words(), null]),
     location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    location_original: faker.helpers.arrayElement([faker.lorem.words(), null]),
     my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
     participant_count: faker.number.int(),
     speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
     starts_at: faker.date.anytime().toISOString(),
     title: faker.lorem.words(),
     title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    version: faker.helpers.arrayElement([faker.lorem.words(), null]),
   };
 }
 
@@ -8913,6 +8939,7 @@ export function getNewsListApiV1NewsGet200Response() {
         likes_count: faker.number.int(),
         title: faker.lorem.words(),
         title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+        version: faker.helpers.arrayElement([faker.lorem.words(), null]),
       }));
     })(),
     next_cursor: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -8968,6 +8995,7 @@ export function getCreateNewsApiV1NewsPost200Response() {
     likes_count: faker.number.int(),
     title: faker.lorem.words(),
     title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    version: faker.helpers.arrayElement([faker.lorem.words(), null]),
   };
 }
 
@@ -9108,6 +9136,7 @@ export function getSemanticSearchApiV1NewsSearchSemanticGet200Response() {
       likes_count: faker.number.int(),
       title: faker.lorem.words(),
       title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      version: faker.helpers.arrayElement([faker.lorem.words(), null]),
     }));
   })();
 }
@@ -9237,6 +9266,7 @@ export function getGetNewsApiV1NewsIdGet200Response() {
     likes_count: faker.number.int(),
     title: faker.lorem.words(),
     title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    version: faker.helpers.arrayElement([faker.lorem.words(), null]),
   };
 }
 
@@ -9289,6 +9319,7 @@ export function getUpdateNewsApiV1NewsIdPatch200Response() {
     likes_count: faker.number.int(),
     title: faker.lorem.words(),
     title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    version: faker.helpers.arrayElement([faker.lorem.words(), null]),
   };
 }
 

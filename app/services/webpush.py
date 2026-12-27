@@ -950,8 +950,9 @@ def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
         _reject_non_global_resolved_addresses(resolved_addresses)
         error_stage = "pinned_session_creation"
         session = _create_pinned_webpush_session(endpoint, resolved_addresses[0])
-        # The lookup above spent a part of the same limit.
-        session.ends_at = started + _PUSH_SEND_DEADLINE_SECONDS
+        if session is not None:
+            # The lookup above spent a part of the same limit.
+            session.ends_at = started + _PUSH_SEND_DEADLINE_SECONDS
         error_stage = "webpush_request"
         response = webpush(
             subscription_info=subscription_info,

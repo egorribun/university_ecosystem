@@ -380,6 +380,31 @@ class TestMemorySlidingWindowStrategy:
         assert info.allowed is True
         assert info.retry_after == 0
 
+    @pytest.mark.asyncio
+    async def test_looking_spends_no_slot_and_leaves_no_window(self):
+        strategy = MemorySlidingWindowStrategy(namespace="look")
+
+        for _ in range(5):
+            info = await strategy.check("user6", 2, 60, record=False)
+            assert info.allowed is True
+            assert info.remaining == 2
+
+        assert _memory_windows == {}
+
+    @pytest.mark.asyncio
+    async def test_looking_at_a_spent_budget_is_refused(self):
+        strategy = MemorySlidingWindowStrategy(namespace="look")
+        await strategy.check("user7", 2, 60)
+        first = await strategy.check("user7", 2, 60, record=False)
+        await strategy.check("user7", 2, 60)
+
+        second = await strategy.check("user7", 2, 60, record=False)
+
+        assert (first.allowed, first.remaining) == (True, 1)
+        assert second.allowed is False
+        assert second.retry_after > 0
+        assert [len(window) for window in _memory_windows.values()] == [2]
+
 
 class TestClearMemoryState:
     """Tests for clear_memory_state."""

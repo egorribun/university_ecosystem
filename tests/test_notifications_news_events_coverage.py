@@ -144,13 +144,11 @@ async def test_notify_about_comment_no_template_returns_zero(
 async def test_notify_about_comment_localizes_title_en(
     fake_create, admin_ids, monkeypatch
 ):
-    """English locale resolves the localized news title for the template payload."""
-    captured: dict = {}
+    """Both locales resolve the localized news title for the template payload."""
+    captured_by_locale: dict[str | None, tuple[str, dict]] = {}
 
     def _capture_template(name, payload, *, locale=None):
-        captured["name"] = name
-        captured["payload"] = dict(payload)
-        captured["locale"] = locale
+        captured_by_locale[locale] = (name, dict(payload))
         return {
             "title": "t",
             "body": "b",
@@ -165,9 +163,14 @@ async def test_notify_about_comment_localizes_title_en(
         AsyncMock(), news, _make_comment("c"), _make_author(), locale="en"
     )
 
-    assert captured["name"] == "news.comment"
-    assert captured["payload"]["news_title"] == "English title"
-    assert captured["payload"]["news_id"] == news.id
+    en_name, en_payload = captured_by_locale["en"]
+    assert en_name == "news.comment"
+    assert en_payload["news_title"] == "English title"
+    assert en_payload["news_id"] == news.id
+    ru_name, ru_payload = captured_by_locale["ru"]
+    assert ru_name == "news.comment"
+    assert ru_payload["news_title"] == "Русский заголовок"
+    assert ru_payload["news_id"] == news.id
     kwargs = fake_create.await_args.kwargs
     assert kwargs["payload_data"] == {"k": "v"}
 

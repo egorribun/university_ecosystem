@@ -17,6 +17,7 @@ from app.services.event_image_cleanup import (
     cleanup_orphan_event_images,
 )
 from app.services.storage import StoredObject
+from tests.helpers.log_events import captured_log_events
 
 NOW = datetime(2030, 1, 10, 12, 0, tzinfo=UTC)
 OLD = NOW - timedelta(hours=30)
@@ -47,6 +48,15 @@ def _event(image_url: str | None) -> Event:
         ends_at=NOW + timedelta(days=3, hours=1),
         image_url=image_url,
     )
+
+
+def _visible_session(execute: AsyncMock) -> MagicMock:
+    """A SQLite-like session double in which one event is visible."""
+    session = MagicMock()
+    session.execute = execute
+    session.get_bind.return_value.dialect.name = "sqlite"
+    session.scalar = AsyncMock(return_value=uuid.uuid4())
+    return session
 
 
 @pytest.mark.asyncio
@@ -127,6 +137,8 @@ async def test_default_retention_comes_from_settings(
     key = _key()
     backend = _Backend([StoredObject(key, NOW - timedelta(hours=5))])
     monkeypatch.setattr(settings, "event_image_orphan_retention_hours", 4)
+    db_session.add(_event(None))
+    await db_session.commit()
 
     deleted = await cleanup_orphan_event_images(
         db=db_session, backend=backend, now=NOW.replace(tzinfo=None)
@@ -143,6 +155,8 @@ async def test_current_time_and_configured_backend_are_the_defaults(
     key = _key()
     backend = _Backend([StoredObject(key, datetime.now(UTC) - timedelta(days=3))])
     monkeypatch.setattr(event_image_cleanup, "_get_storage_backend", lambda: backend)
+    db_session.add(_event(None))
+    await db_session.commit()
 
     deleted = await cleanup_orphan_event_images(db=db_session)
 
@@ -156,12 +170,13 @@ async def test_owned_session_binds_the_tenant_or_bypass_for_the_scan(
     tenant: uuid.UUID | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[tuple[str, bool]] = []
-    session = MagicMock()
-    session.execute = AsyncMock(
-        side_effect=lambda *_a, **_k: seen.append(
-            (get_current_tenant(), get_bypass_rls())
+    session = _visible_session(
+        AsyncMock(
+            side_effect=lambda *_a, **_k: seen.append(
+                (get_current_tenant(), get_bypass_rls())
+            )
+            or MagicMock(scalars=MagicMock(return_value=[]))
         )
-        or MagicMock(scalars=MagicMock(return_value=[]))
     )
     backend = _Backend([StoredObject(_key(), OLD)])
     monkeypatch.setattr(settings, "mvp_tenant_id", tenant)
@@ -187,9 +202,8 @@ async def test_existing_tenant_context_is_left_untouched(
     tenant = uuid.uuid4()
     token = set_current_tenant(tenant)
     try:
-        session = MagicMock()
-        session.execute = AsyncMock(
-            return_value=MagicMock(scalars=MagicMock(return_value=[]))
+        session = _visible_session(
+            AsyncMock(return_value=MagicMock(scalars=MagicMock(return_value=[])))
         )
         with patch.object(event_image_cleanup, "async_session") as factory:
             factory.return_value.__aenter__.return_value = session
@@ -215,3 +229,70 @@ async def test_scheduled_task_honours_the_enable_switch(
     await cleanups.cleanup_event_images_task()
 
     assert cleanup.await_count == int(enabled)
+
+
+def _errors_counted() -> float:
+    return event_image_cleanup._METRICS.errors_total._value.get()
+
+
+async def _refused_run(db: object) -> tuple[list[str], list[dict[str, object]]]:
+    backend = _Backend([StoredObject(_key(), OLD), StoredObject(_key(), OLD)])
+    before = _errors_counted()
+    with captured_log_events(event_image_cleanup) as events:
+        deleted = await cleanup_orphan_event_images(
+            db=db, backend=backend, now=NOW, retention=timedelta(hours=24)
+        )
+    assert deleted == 0
+    assert _errors_counted() == before + 1
+    return backend.deleted, events
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_deleted_while_no_event_is_visible(db_session) -> None:
+    deleted, events = await _refused_run(db_session)
+
+    assert deleted == []
+    assert [
+        (e["event"], e["log_level"], e["reason"], e["candidates"]) for e in events
+    ] == [("event_image_cleanup_refused", "warning", "no_visible_events", 2)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("dialect", "row_security", "reason"),
+    (
+        ("postgresql", True, "row_security_active"),
+        ("postgresql", None, "row_security_active"),
+        ("mysql", False, "unsupported_dialect"),
+    ),
+)
+async def test_nothing_is_deleted_without_proof_of_complete_visibility(
+    dialect: str, row_security: bool | None, reason: str
+) -> None:
+    session = _visible_session(AsyncMock())
+    session.get_bind.return_value.dialect.name = dialect
+    session.scalar = AsyncMock(return_value=row_security)
+
+    deleted, events = await _refused_run(session)
+
+    assert deleted == []
+    assert [e["reason"] for e in events] == [reason]
+    session.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_unfiltered_postgresql_session_still_reclaims() -> None:
+    session = _visible_session(
+        AsyncMock(return_value=MagicMock(scalars=MagicMock(return_value=[])))
+    )
+    session.get_bind.return_value.dialect.name = "postgresql"
+    session.scalar = AsyncMock(side_effect=[False, uuid.uuid4()])
+    key = _key()
+    backend = _Backend([StoredObject(key, OLD)])
+
+    deleted = await cleanup_orphan_event_images(
+        db=session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 1
+    assert backend.deleted == [key]

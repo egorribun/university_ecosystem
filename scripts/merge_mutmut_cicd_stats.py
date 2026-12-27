@@ -98,6 +98,29 @@ def _non_negative_int(payload: Mapping[str, Any], field: str, path: Path) -> int
     return value
 
 
+def _cut_survivors(report_path: Path, statuses: Mapping[str, str]) -> list[str]:
+    """Name the survivors whose whole map did not run in the confirmation.
+
+    A shard with a survivor but no confirmation report is refused: without it
+    nothing says how much of the map ran.
+    """
+
+    survivors = [name for name, status in statuses.items() if status == "survived"]
+    if not report_path.is_file():
+        if survivors:
+            raise ValueError(
+                f"{report_path}: missing, but {len(survivors)} mutants survived"
+            )
+        return []
+    rounds = _read_json(report_path).get("rounds", {})
+    return [
+        name
+        for name in survivors
+        if name not in rounds
+        or rounds[name]["run_tests"] < rounds[name]["mapped_tests"]
+    ]
+
+
 def _validate_shard(
     stats_path: Path,
 ) -> tuple[list[str], dict[str, int], str, int, dict[str, str]]:
@@ -193,6 +216,8 @@ def _validate_shard(
         raise ValueError(f"{stats_path}: status counts do not match exact results")
 
     statuses = {record["mutant_name"]: record["status"] for record in result_records}
+    for name in _cut_survivors(evidence_dir / "confirmation.json", statuses):
+        statuses[name] = _equivalents().CUT_SURVIVOR_STATUS
     return names, counts, universe_digest, universe_count, statuses
 
 

@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -45,6 +46,18 @@ var (
 	initialismBoundaryPattern = regexp.MustCompile(`([A-Z]+)([A-Z][a-z])`)
 	embeddedURLPattern        = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s<>"]+`)
 )
+
+// PanicSummary names a recovered panic without its words, which can quote a
+// request: a header, a search text, an object key. The messages of the Go
+// runtime hold only numbers and type names, so those are kept.
+func PanicSummary(recovered any) string {
+	if fault, ok := recovered.(runtime.Error); ok {
+		if value := reflect.ValueOf(fault); value.Kind() != reflect.Pointer || !value.IsNil() {
+			return fault.Error()
+		}
+	}
+	return fmt.Sprintf("%T", recovered)
+}
 
 // NewJSONHandler returns a JSON slog handler with timestamp normalization and
 // recursive PII/credential redaction. The supplied options are copied, so the
@@ -354,7 +367,8 @@ func isSensitiveQueryKey(key string) bool {
 		return true
 	}
 	switch normalized {
-	case "code", "ticket", "ott", "signature", "sig", "nonce", "otp":
+	case "code", "ticket", "ott", "signature", "sig", "nonce", "otp",
+		"capability", "x-amz-credential", "x-amz-signature", "x-goog-signature":
 		return true
 	default:
 		return false

@@ -26,7 +26,7 @@ from tests.test_helm_staging_contract import _render_staging
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_REVISION = "202611020000"
-CURRENT_HEAD = "202612220005"
+CURRENT_HEAD = "202612220006"
 
 _RUN = os.getenv("RUN_INTEGRATION_TESTS") == "1"
 
@@ -203,6 +203,14 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
             )
 
         command.upgrade(config, "head")
+        # The sign-in link goes and comes back without touching the rows.
+        command.downgrade(config, "202612220005")
+        with inspection_engine.connect() as connection:
+            assert "session_id" not in {
+                column["name"]
+                for column in sa.inspect(connection).get_columns("push_subscriptions")
+            }
+        command.upgrade(config, "head")
         new_subscription_id = uuid4()
         with inspection_engine.begin() as connection:
             assert (
@@ -217,10 +225,18 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
             assert isinstance(column["type"], sa.BigInteger)
             assert column["nullable"] is True
             assert column["default"] is None
+            sign_in = next(
+                column
+                for column in sa.inspect(connection).get_columns("push_subscriptions")
+                if column["name"] == "session_id"
+            )
+            assert isinstance(sign_in["type"], sa.Uuid)
+            assert sign_in["nullable"] is True
+            assert sign_in["default"] is None
             old_row = connection.execute(
                 sa.text(
-                    "SELECT user_id, endpoint, p256dh, auth, binding_version "
-                    "FROM push_subscriptions WHERE id = :id"
+                    "SELECT user_id, endpoint, p256dh, auth, binding_version, "
+                    "session_id FROM push_subscriptions WHERE id = :id"
                 ).bindparams(sa.bindparam("id", type_=sa.Uuid())),
                 {"id": subscription_id},
             ).one()
@@ -229,6 +245,7 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
                 endpoint,
                 "fixture-key",
                 "fixture-auth",
+                None,
                 None,
             )
             connection.execute(
@@ -283,6 +300,7 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
                 for column in sa.inspect(connection).get_columns("push_subscriptions")
             }
             assert "binding_version" not in columns
+            assert "session_id" not in columns
             restored = connection.execute(
                 sa.text(
                     "SELECT user_id, endpoint, p256dh, auth "

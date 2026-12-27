@@ -116,7 +116,10 @@ export const ScheduleCard = memo(function ScheduleCard({
     [dashboardScheduleQuery.data]
   )
   const loadingSched = shouldLoadSchedule
-    ? dashboardScheduleQuery.isLoading && schedule.length === 0
+    ? Boolean(
+        (dashboardScheduleQuery.isLoading || dashboardScheduleQuery.isPlaceholderData) &&
+        schedule.length === 0
+      )
     : false
   const scheduleQueryFailed = shouldLoadSchedule && dashboardScheduleQuery.isError
 

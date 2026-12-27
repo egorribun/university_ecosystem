@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import { useTranslation } from "react-i18next"
 import {
   useQuery,
   useQueryClient,
@@ -6,12 +7,27 @@ import {
   type QueryFunction,
 } from "@tanstack/react-query"
 
-import { fetchStories } from "@/api/stories"
+import api, { type ApiRequestConfig } from "@/api/client"
+import { resolveLang, type ResolvedLang } from "@/ssrTheme"
+import { resolveLoaderLang } from "@/utils/loaderLang"
 import type { StoryItem } from "@/types/Story"
 
 export const dashboardStoriesQueryKey = ["dashboard", "stories"] as const
 
-type DashboardStoriesQueryKey = typeof dashboardStoriesQueryKey
+const DASHBOARD_STORIES_QUERY_KEYS: Record<
+  ResolvedLang,
+  readonly ["dashboard", "stories", ResolvedLang]
+> = {
+  ru: ["dashboard", "stories", "ru"],
+  en: ["dashboard", "stories", "en"],
+}
+
+export type DashboardStoriesQueryKey = (typeof DASHBOARD_STORIES_QUERY_KEYS)[ResolvedLang]
+
+export const createDashboardStoriesQueryKey = (language: ResolvedLang): DashboardStoriesQueryKey =>
+  DASHBOARD_STORIES_QUERY_KEYS[language]
+
+const createDashboardStoriesEtagKey = (language: ResolvedLang) => `dashboard:stories:${language}`
 
 export type DashboardStory = Pick<
   StoryItem,
@@ -89,31 +105,44 @@ export function projectDashboardStories(value: unknown): DashboardStory[] | unde
 }
 
 const createStoriesQueryFn = (
-  queryClient: QueryClient
+  queryClient: QueryClient,
+  language: ResolvedLang
 ): QueryFunction<DashboardStory[], DashboardStoriesQueryKey> => {
+  const queryKey = createDashboardStoriesQueryKey(language)
+  const etagKey = createDashboardStoriesEtagKey(language)
   return async ({ signal }) => {
     try {
-      const response = await fetchStories(signal)
+      const config: ApiRequestConfig = {
+        params: { lang: language },
+        signal,
+        validateStatus: (status: number) => status === 304 || (status >= 200 && status < 300),
+        etagCacheKey: etagKey,
+      }
+      const response = await api.get<StoryItem[]>("/api/v1/stories", config)
 
       if (response.status === 304) {
-        return projectDashboardStories(queryClient.getQueryData(dashboardStoriesQueryKey)) ?? []
+        return projectDashboardStories(queryClient.getQueryData(queryKey)) ?? []
       }
 
       return projectDashboardStories(response.data) ?? []
     } catch (error) {
       if (signal.aborted) throw error
-      const fallback = projectDashboardStories(queryClient.getQueryData(dashboardStoriesQueryKey))
+      const fallback = projectDashboardStories(queryClient.getQueryData(queryKey))
       if (fallback) return fallback
       throw error
     }
   }
 }
 
-export const createDashboardStoriesQueryOptions = (queryClient: QueryClient) => {
-  const queryFn = createStoriesQueryFn(queryClient)
+export const createDashboardStoriesQueryOptions = (
+  queryClient: QueryClient,
+  language: ResolvedLang = resolveLoaderLang()
+) => {
+  const queryKey = createDashboardStoriesQueryKey(language)
+  const queryFn = createStoriesQueryFn(queryClient, language)
 
   return {
-    queryKey: dashboardStoriesQueryKey,
+    queryKey,
     queryFn,
     placeholderData: (previous: DashboardStory[] | undefined) => previous ?? [],
     staleTime: 2 * 60_000,
@@ -121,13 +150,21 @@ export const createDashboardStoriesQueryOptions = (queryClient: QueryClient) => 
   } as const
 }
 
-export const useDashboardStories = () => {
+export const useDashboardStories = (language?: ResolvedLang) => {
   const queryClient = useQueryClient()
+  const { i18n: activeI18n } = useTranslation()
+  const resolvedLanguage =
+    language ??
+    globalThis.__ssrLangGetter__?.() ??
+    (activeI18n?.language ? resolveLang(activeI18n.language) : resolveLoaderLang())
 
-  const queryOptions = useMemo(() => createDashboardStoriesQueryOptions(queryClient), [queryClient])
+  const queryOptions = useMemo(
+    () => createDashboardStoriesQueryOptions(queryClient, resolvedLanguage),
+    [queryClient, resolvedLanguage]
+  )
 
   return useQuery(queryOptions)
 }
 
-export const prefetchDashboardStories = (queryClient: QueryClient) =>
-  queryClient.prefetchQuery(createDashboardStoriesQueryOptions(queryClient))
+export const prefetchDashboardStories = (queryClient: QueryClient, language?: ResolvedLang) =>
+  queryClient.prefetchQuery(createDashboardStoriesQueryOptions(queryClient, language))

@@ -328,7 +328,7 @@ describe("GroupInfoPanel branch coverage", () => {
   })
 
   it("rename input Enter saves the trimmed name (178)", () => {
-    const onRename = vi.fn()
+    const onRename = vi.fn<(name: string, onRenamed: () => void) => void>()
     render(
       <GroupInfoPanel
         {...baseProps}
@@ -342,8 +342,12 @@ describe("GroupInfoPanel branch coverage", () => {
     const input = screen.getByRole("textbox", { name: "messenger:groupName" })
     fireEvent.change(input, { target: { value: "  Via Enter  " } })
     fireEvent.keyDown(input, { key: "Enter" })
-    expect(onRename).toHaveBeenCalledWith("Via Enter")
-    // Editing closes after a save.
+    expect(onRename).toHaveBeenCalledWith("Via Enter", expect.any(Function))
+    // Editing stays open until the rename succeeds.
+    expect(screen.getByRole("textbox", { name: "messenger:groupName" })).toHaveValue(
+      "  Via Enter  "
+    )
+    act(() => onRename.mock.calls[0]![1]())
     expect(screen.queryByRole("textbox", { name: "messenger:groupName" })).toBeNull()
   })
 
@@ -961,7 +965,7 @@ describe("GroupInfoPanel branch coverage", () => {
   })
 
   it("retains pending rename drafts and submits once after settling", () => {
-    const onRename = vi.fn()
+    const onRename = vi.fn<(name: string, onRenamed: () => void) => void>()
     const props = {
       ...baseProps,
       chat: groupChat(OWNER),
@@ -993,12 +997,17 @@ describe("GroupInfoPanel branch coverage", () => {
     fireEvent.keyDown(settledEditor, { key: "Enter" })
 
     expect(onRename).toHaveBeenCalledTimes(1)
-    expect(onRename).toHaveBeenCalledWith("Pending draft")
+    expect(onRename).toHaveBeenCalledWith("Pending draft", expect.any(Function))
+    // Editing stays open until the rename succeeds.
+    expect(screen.getByRole("textbox", { name: "messenger:groupName" })).toHaveValue(
+      "  Pending draft  "
+    )
+    act(() => onRename.mock.calls[0]![1]())
     expect(screen.queryByRole("textbox", { name: "messenger:groupName" })).toBeNull()
   })
 
   it("blocks submission after reopening a pending rename", () => {
-    const onRename = vi.fn()
+    const onRename = vi.fn<(name: string, onRenamed: () => void) => void>()
     const props = {
       ...baseProps,
       chat: groupChat(OWNER),
@@ -1015,7 +1024,12 @@ describe("GroupInfoPanel branch coverage", () => {
       key: "Enter",
     })
     expect(onRename).toHaveBeenCalledTimes(1)
-    expect(onRename).toHaveBeenCalledWith("First submission")
+    expect(onRename).toHaveBeenCalledWith("First submission", expect.any(Function))
+    // Editing stays open until the rename succeeds.
+    expect(screen.getByRole("textbox", { name: "messenger:groupName" })).toHaveValue(
+      "  First submission  "
+    )
+    act(() => onRename.mock.calls[0]![1]())
     expect(screen.queryByRole("textbox", { name: "messenger:groupName" })).toBeNull()
 
     rerender(<GroupInfoPanel {...props} isRenaming />)

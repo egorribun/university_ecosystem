@@ -13,10 +13,7 @@ from app.schemas.dtos import (
     NewsListingDTO,
 )
 from app.services.news_media import canonical_news_image_key
-from app.services.vector_service import (
-    SemanticSearchUnavailableError,
-    VectorService,
-)
+from app.utils.edit_version import edit_needs_write, edit_version
 
 logger = get_logger(__name__)
 
@@ -26,10 +23,9 @@ class NewsImageOwnershipError(PermissionError):
 
 
 class NewsService:
-    def __init__(self, uow: UnitOfWork, vector_service: VectorService):
+    def __init__(self, uow: UnitOfWork):
         self.uow = uow
         self.repo = uow.news
-        self.vector_service = vector_service
 
     async def list_news(
         self,
@@ -37,39 +33,29 @@ class NewsService:
         limit: int = 20,
         cursor: str | None = None,
         current_user_id: uuid.UUID | None = None,
-        search: str | None = None,
         locale: str = "ru",
     ) -> schemas.PaginatedNews:
-        query_embedding = None
-        if search:
-            try:
-                query_embedding = await self.vector_service.get_embedding(search)
-            except SemanticSearchUnavailableError:
-                query_embedding = None
-
         from app.utils.pagination import (
             decode_datetime_cursor,
             decode_ranked_datetime_cursor,
             encode_datetime_cursor,
-            encode_ranked_datetime_cursor,
         )
 
-        decoded_cursor: tuple[datetime, str] | tuple[datetime, str, float | None] | None
-        decoded_cursor = decode_ranked_datetime_cursor(cursor)
-        if decoded_cursor is None:
-            decoded = decode_datetime_cursor(cursor)
-            if decoded:
-                with contextlib.suppress(ValueError, TypeError):
-                    dt, id_str = decoded
-                    decoded_cursor = (dt, id_str)
+        # A cursor with a relevance score (``r1:``) names a time and an id too;
+        # this list is ordered by those alone.
+        ranked = decode_ranked_datetime_cursor(cursor)
+        decoded = ranked[:2] if ranked else decode_datetime_cursor(cursor)
+        decoded_cursor: tuple[datetime, str] | None = None
+        if decoded:
+            with contextlib.suppress(ValueError, TypeError):
+                dt, id_str = decoded
+                decoded_cursor = (dt, id_str)
 
         # Fetch limit + 1 to determine has_more
         results = await self.repo.list_news(
             limit=limit + 1,
             cursor=decoded_cursor,
             current_user_id=current_user_id,
-            search_query=search,
-            query_embedding=query_embedding,
         )
 
         has_more = len(results) > limit
@@ -83,16 +69,9 @@ class NewsService:
         next_cursor = None
         if has_more and items_to_process:
             last_item = items_to_process[-1]
-            if last_item.ranked:
-                next_cursor = encode_ranked_datetime_cursor(
-                    last_item.news.created_at,
-                    str(last_item.news.id),
-                    last_item.distance,
-                )
-            else:
-                next_cursor = encode_datetime_cursor(
-                    last_item.news.created_at, str(last_item.news.id)
-                )
+            next_cursor = encode_datetime_cursor(
+                last_item.news.created_at, str(last_item.news.id)
+            )
 
         return schemas.PaginatedNews(
             items=output,
@@ -172,6 +151,7 @@ class NewsService:
         data: schemas.NewsUpdate,
         *,
         owner_user_id: uuid.UUID | None = None,
+        if_match: str | None = None,
     ) -> NewsDTO:
         async with self.uow:
             news = await self.repo.get_orm_for_update(news_id)
@@ -179,6 +159,13 @@ class NewsService:
                 raise ValueError("news_not_found")
 
             updates = data.model_dump(exclude_unset=True)
+            if not edit_needs_write(
+                news, schemas.NewsUpdate.model_fields, updates, if_match
+            ):
+                stored = NewsDTO.model_validate(news)
+                await self.uow.commit()  # Release the row lock.
+                return stored
+
             requested_image_url = updates.get("image_url")
             image_changed = (
                 "image_url" in updates and requested_image_url != news.image_url
@@ -295,15 +282,25 @@ class NewsService:
             else schemas.NewsOut.model_validate(record)
         )
         data = model_out.model_dump()
+        # An already serialized record holds localized text: keep its version.
+        data["version"] = model_out.version or edit_version(
+            model_out, schemas.NewsUpdate.model_fields
+        )
         normalized_locale = normalize_locale(locale)
 
-        data["title"] = localized_text(
-            normalized_locale, ru=data.get("title"), en=data.get("title_en")
-        ) or (data.get("title") or "")
+        data["title"] = (
+            localized_text(
+                normalized_locale, ru=data.get("title"), en=data.get("title_en")
+            )
+            or ""
+        )
 
-        data["content"] = localized_text(
-            normalized_locale, ru=data.get("content"), en=data.get("content_en")
-        ) or (data.get("content") or "")
+        data["content"] = (
+            localized_text(
+                normalized_locale, ru=data.get("content"), en=data.get("content_en")
+            )
+            or ""
+        )
 
         data["likes_count"] = getattr(record, "likes_count", 0)
         data["comments_count"] = getattr(record, "comments_count", 0)
@@ -316,16 +313,24 @@ class NewsService:
     ) -> schemas.NewsOut:
         from app.core.localization import localized_text, normalize_locale
 
-        data = schemas.NewsOut.model_validate(listing.news).model_dump()
+        model_out = schemas.NewsOut.model_validate(listing.news)
+        data = model_out.model_dump()
+        data["version"] = edit_version(model_out, schemas.NewsUpdate.model_fields)
         normalized_locale = normalize_locale(locale)
 
-        data["title"] = localized_text(
-            normalized_locale, ru=data.get("title"), en=data.get("title_en")
-        ) or (data.get("title") or "")
+        data["title"] = (
+            localized_text(
+                normalized_locale, ru=data.get("title"), en=data.get("title_en")
+            )
+            or ""
+        )
 
-        data["content"] = localized_text(
-            normalized_locale, ru=data.get("content"), en=data.get("content_en")
-        ) or (data.get("content") or "")
+        data["content"] = (
+            localized_text(
+                normalized_locale, ru=data.get("content"), en=data.get("content_en")
+            )
+            or ""
+        )
 
         data["likes_count"] = listing.likes_count
         data["comments_count"] = listing.comments_count

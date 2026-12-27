@@ -21,6 +21,8 @@ from app.api.deps import (
     get_current_user_from_dishka,
 )
 from app.api.openapi_responses import RATE_LIMITED, UNAUTHENTICATED
+from app.api.validation import raise_unauthorized
+from app.auth.mfa import current_sign_in_id
 from app.core.config import settings
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
@@ -33,7 +35,7 @@ from app.core.ratelimit import (
     resolve_client_ip,
 )
 from app.core.ssrf import validate_public_https_url
-from app.models import PushSubscription, User, UserPushTopic
+from app.models import ActiveSession, PushSubscription, User, UserPushTopic
 from app.schemas.notifications import (
     AdminUserTopicsResponse,
     AdminUserTopicsUpdate,
@@ -138,11 +140,14 @@ def _mark_announcement(message: dict[str, Any]) -> None:
 async def _lock_subscription_owners(db: AsyncSession, user_ids: set[uuid.UUID]) -> None:
     # All preference writers acquire owner locks before any device rows. A
     # transfer locks both owners in UUID order to avoid opposing-transfer cycles.
+    # Without autoflush: a pending change to the caller's session row must not
+    # lock that row ahead of the owners (a sign-out locks them the other way).
     await db.execute(
         select(User.id)
         .where(User.id.in_(sorted(user_ids)))
         .order_by(User.id)
         .with_for_update()
+        .execution_options(autoflush=False)
     )
 
 
@@ -151,9 +156,9 @@ async def _locked_subscription_for_binding(
 ) -> PushSubscription | None:
     observed_owner = (
         await db.execute(
-            select(PushSubscription.user_id).where(
-                PushSubscription.endpoint == endpoint
-            )
+            select(PushSubscription.user_id)
+            .where(PushSubscription.endpoint == endpoint)
+            .execution_options(autoflush=False)
         )
     ).scalar_one_or_none()
     owners = {user_id}
@@ -171,6 +176,29 @@ async def _locked_subscription_for_binding(
     if subscription is not None and subscription.user_id not in owners:
         raise _SubscriptionOwnerChanged
     return subscription
+
+
+async def _require_live_sign_in(
+    db: AsyncSession, session_id: uuid.UUID | None, *, locale: str
+) -> None:
+    """Refuse a registration whose sign-in ended while the request ran.
+
+    Call under the owner lock. Whatever ends a sign-in for security takes that
+    lock before it deletes the subscriptions, so a revoked session cannot store
+    one after them.
+    """
+    if session_id is None:
+        return
+    live = (
+        await db.execute(
+            select(ActiveSession.id).where(
+                ActiveSession.id == session_id,
+                ActiveSession.revoked_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if live is None:
+        raise_unauthorized(locale, "errors.auth.credentials_invalid")
 
 
 async def _commit_subscription_snapshot(
@@ -195,6 +223,7 @@ async def _bind_subscription_to_user(
     now: datetime,
     requested_topics: list[str] | None,
     is_existing: bool = False,
+    session_id: uuid.UUID | None = None,
 ) -> None:
     """Bind an endpoint to the caller and mirror the caller's preference.
 
@@ -219,6 +248,7 @@ async def _bind_subscription_to_user(
     subscription.p256dh = p256dh
     subscription.auth = auth
     subscription.user_id = user_id
+    subscription.session_id = session_id
     subscription.user_agent = user_agent or None
     subscription.last_seen_at = now
     # Flush first so an explicit update mirrors to this row as the caller's.
@@ -323,6 +353,7 @@ async def subscribe(
     user: Annotated[User, Depends(get_current_user_from_dishka)],
 ) -> PushSubscriptionOut:
     caller_id = user.id
+    sign_in_id = current_sign_in_id(request)
     locale = resolve_locale(request=request, user=user)
     client_host = resolve_client_ip(request) if request.client else None
     try:
@@ -381,6 +412,7 @@ async def subscribe(
             existing = await _locked_subscription_for_binding(
                 db, endpoint=endpoint, user_id=caller_id
             )
+            await _require_live_sign_in(db, sign_in_id, locale=locale)
 
             logger.debug(
                 "push.subscribe.attempt",
@@ -409,6 +441,7 @@ async def subscribe(
                 now=now,
                 requested_topics=payload.topics,
                 is_existing=existing is not None,
+                session_id=sign_in_id,
             )
             snapshot = await _commit_subscription_snapshot(db, subscription)
             logger.info(
@@ -439,6 +472,7 @@ async def subscribe(
                 existing = await _locked_subscription_for_binding(
                     db, endpoint=endpoint, user_id=caller_id
                 )
+                await _require_live_sign_in(db, sign_in_id, locale=locale)
                 if existing:
                     await _bind_subscription_to_user(
                         db,
@@ -450,6 +484,7 @@ async def subscribe(
                         now=now,
                         requested_topics=payload.topics,
                         is_existing=True,
+                        session_id=sign_in_id,
                     )
                     snapshot = await _commit_subscription_snapshot(db, existing)
                     logger.info(
@@ -941,7 +976,7 @@ async def admin_update_user_topics(
     )
 
 
-@router.post("/admin/disable-user")
+@router.post("/admin/disable-user", deprecated=True)
 @inject
 async def disable_user_push(
     payload: DisableUserPushRequest,
@@ -1039,7 +1074,7 @@ async def announce_platform_release(
     )
 
 
-@router.post("/broadcast", response_model=SendTestResponse)
+@router.post("/broadcast", deprecated=True, response_model=SendTestResponse)
 @inject
 async def broadcast(
     data: NotifyBody,

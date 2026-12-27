@@ -32,7 +32,7 @@ import app.services.push_service as push_service
 import app.services.webpush as webpush
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
 _PROVIDER_HOST = "push.example.test"
@@ -68,7 +68,11 @@ def _read_request(connection: socket.socket) -> None:
 
 @contextmanager
 def _provider(
-    prompt: bytes, dripped: bytes, *, tls: ssl.SSLContext | None = None
+    prompt: bytes,
+    dripped: bytes,
+    *,
+    tls: ssl.SSLContext | None = None,
+    before_response: Callable[[], None] | None = None,
 ) -> Iterator[_Provider]:
     """Answer one request: ``prompt`` at once, ``dripped`` one byte at a time.
 
@@ -90,6 +94,8 @@ def _provider(
                 connection = tls.wrap_socket(connection, server_side=True)
             with connection:
                 _read_request(connection)
+                if before_response is not None:
+                    before_response()
                 connection.sendall(prompt)
                 for byte in dripped:
                     if provider.stop.wait(_PAUSE_SECONDS):
@@ -356,32 +362,97 @@ def test_an_address_lookup_that_used_the_whole_time_sends_nothing(
     assert not result.outcome_unknown
 
 
-async def test_stuck_pushes_leave_the_threads_of_other_work_free(
+def test_a_connection_drop_before_the_deadline_is_not_masked_as_a_deadline() -> None:
+    with (
+        _provider(b"", b"") as provider,
+        webpush._NoRedirectWebPushSession() as session,
+    ):
+        with pytest.raises(requests.exceptions.ConnectionError) as exc_info:
+            session.post(provider.url, data=b"message", timeout=30)
+
+        assert not isinstance(exc_info.value, webpush.PushDeadlineExceeded)
+
+
+def test_a_connection_drop_after_the_deadline_is_reported_as_deadline_exceeded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    elapsed = [0.0]
+    monkeypatch.setattr(
+        webpush,
+        "time",
+        SimpleNamespace(monotonic=lambda: elapsed[0]),
+    )
+
+    def expire() -> None:
+        elapsed[0] = 3600.0
+
+    with (
+        _provider(b"", b"", before_response=expire) as provider,
+        webpush._NoRedirectWebPushSession() as session,
+    ):
+        with pytest.raises(webpush.PushDeadlineExceeded) as exc_info:
+            session.post(provider.url, data=b"message", timeout=30)
+
+        assert exc_info.value.request_sent is True
+
+
+def test_exhausting_the_deadline_between_header_reads_cuts_the_exchange(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    elapsed = [0.0]
+    monkeypatch.setattr(
+        webpush,
+        "time",
+        SimpleNamespace(monotonic=lambda: elapsed[0]),
+    )
+
+    def expire() -> None:
+        elapsed[0] = 3600.0
+
+    with (
+        _provider(
+            b"HTTP/1.1 201 Created\r\n",
+            b"X-Filler: a\r\n\r\n",
+            before_response=expire,
+        ) as provider,
+        webpush._NoRedirectWebPushSession() as session,
+    ):
+        with pytest.raises(webpush.PushDeadlineExceeded) as exc_info:
+            session.post(provider.url, data=b"message", timeout=30)
+
+        assert exc_info.value.request_sent is True
+        assert not provider.completed.is_set()
+
+
+def test_stuck_pushes_leave_the_threads_of_other_work_free(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     release = threading.Event()
-    loop = asyncio.get_running_loop()
-    under_way = asyncio.Event()
 
-    def stuck(device: SimpleNamespace, _payload: object) -> webpush.WebPushResult:
-        loop.call_soon_threadsafe(under_way.set)
-        release.wait()
-        return _sent(device)
+    async def exercise() -> str:
+        loop = asyncio.get_running_loop()
+        under_way = asyncio.Event()
 
-    monkeypatch.setattr(webpush, "send_web_push", stuck)
-    loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
-    pushes = [
-        asyncio.create_task(webpush._send_push_async(_device(), {})) for _ in range(3)
-    ]
-    try:
-        async with asyncio.timeout(5):
-            await under_way.wait()
-            other_work = await asyncio.to_thread(str, "done")
-    finally:
-        release.set()
-        await asyncio.gather(*pushes)
+        def stuck(device: SimpleNamespace, _payload: object) -> webpush.WebPushResult:
+            loop.call_soon_threadsafe(under_way.set)
+            release.wait()
+            return _sent(device)
 
-    assert other_work == "done"
+        monkeypatch.setattr(webpush, "send_web_push", stuck)
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+        pushes = [
+            asyncio.create_task(webpush._send_push_async(_device(), {}))
+            for _ in range(3)
+        ]
+        try:
+            async with asyncio.timeout(5):
+                await under_way.wait()
+                return await asyncio.to_thread(str, "done")
+        finally:
+            release.set()
+            await asyncio.gather(*pushes)
+
+    assert asyncio.run(exercise()) == "done"
 
 
 async def test_a_broadcast_send_runs_on_the_push_threads(

@@ -57,19 +57,24 @@ const draft: EventEditDraft = {
   image_url: "https://cdn.example/event.png",
 }
 
-const createProps = (overrides: Partial<ComponentProps<typeof EventEditDialog>> = {}) => ({
-  open: true,
-  onClose: vi.fn(),
-  draft,
-  setDraft: vi.fn(),
-  onSave: vi.fn(),
-  loading: false,
-  imageLoading: false,
-  newImage: null,
-  setNewImage: vi.fn(),
-  previewUrl: null,
-  ...overrides,
-})
+const createProps = (overrides: Partial<ComponentProps<typeof EventEditDialog>> = {}) => {
+  const { draft: draftOverride, openedDraft: openedDraftOverride, ...rest } = overrides
+  const currentDraft = draftOverride ?? draft
+  return {
+    open: true,
+    onClose: vi.fn(),
+    setDraft: vi.fn(),
+    onSave: vi.fn(),
+    loading: false,
+    imageLoading: false,
+    newImage: null,
+    setNewImage: vi.fn(),
+    previewUrl: null,
+    ...rest,
+    draft: currentDraft,
+    openedDraft: openedDraftOverride ?? currentDraft,
+  }
+}
 
 const StatefulEventEditDialog = (props: ComponentProps<typeof EventEditDialog>) => {
   const [currentDraft, setCurrentDraft] = useState(props.draft)
@@ -483,5 +488,60 @@ describe("EventEditDialog", () => {
       "events:form.errors.campusTimezoneUnavailable"
     )
     expect(saveButton()).toBeDisabled()
+  })
+
+  it("disables save anyway when invalid and describes fields in regional English and Russian", () => {
+    const conflict = {
+      state: {
+        status: "shown" as const,
+        latest: { ...draft, title: "Новое", title_en: "Their title", version: "v2" },
+      },
+      onShow: vi.fn(),
+      onUseLatest: vi.fn(),
+      onSaveAnyway: vi.fn(),
+    }
+    language.current = "en-US"
+    const view = render(
+      <EventEditDialog
+        {...createProps({
+          draft: { ...draft, title: "", title_en: "" },
+          conflict,
+        })}
+      />
+    )
+    const notice = screen.getByRole("region", { name: "editConflict.title" })
+    expect(within(notice).getByText("events:form.title_en")).toBeInTheDocument()
+    expect(within(notice).getByText("Their title")).toBeInTheDocument()
+    expect(within(notice).getByRole("button", { name: "editConflict.saveAnyway" })).toBeDisabled()
+
+    language.current = "ru"
+    view.rerender(
+      <EventEditDialog
+        {...createProps({
+          openedDraft: { ...draft, speaker: undefined },
+          conflict: {
+            ...conflict,
+            state: {
+              status: "shown",
+              latest: {
+                title: "Новое",
+                event_type: "Лекция",
+                description: "Новое описание",
+                location: "Кабинет 2",
+                speaker: undefined,
+                starts_at: "2026-06-15T14:00",
+                ends_at: "2026-06-15T16:00",
+                version: "v2",
+              },
+            },
+          },
+        })}
+      />
+    )
+    const ruNotice = screen.getByRole("region", { name: "editConflict.title" })
+    expect(within(ruNotice).getByText("events:form.title")).toBeInTheDocument()
+    expect(within(ruNotice).getByText("events:form.type")).toBeInTheDocument()
+    expect(within(ruNotice).getByText("events:form.description")).toBeInTheDocument()
+    expect(within(ruNotice).getByText("events:form.location")).toBeInTheDocument()
   })
 })

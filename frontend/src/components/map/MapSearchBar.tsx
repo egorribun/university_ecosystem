@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next"
 import { Search, X } from "lucide-react"
 import { cn } from "@/utils/cn"
 import type { CampusBuilding, BuildingId } from "@/data/campusBuildings"
+import enMapData from "@/i18n/locales/en/map.json"
+import ruMapData from "@/i18n/locales/ru/map.json"
 
 type SearchResult =
   | {
@@ -108,6 +110,8 @@ export function MapSearchBar({
   const { t } = useTranslation("map")
   const baseId = useId()
   const listboxId = `${baseId}-listbox`
+  const buildingsLabelId = `${baseId}-group-buildings`
+  const roomsLabelId = `${baseId}-group-rooms`
   const inputRef = useRef<HTMLInputElement>(null)
 
   const [query, setQuery] = useState("")
@@ -139,12 +143,23 @@ export function MapSearchBar({
     const q = query.trim().toLowerCase()
     if (!q) return []
 
+    const hasDigit = /\d/.test(q)
     const items: SearchResult[] = []
+    // Found by their structure number alone: they take only the places that
+    // names, letters and rooms leave free.
+    const byStructureNumber: SearchResult[] = []
 
     for (const bldg of buildings) {
-      // Match building name
-      if (bldg.name.toLowerCase().includes(q) || bldg.letter.toLowerCase() === q) {
-        items.push({
+      const matchesStructureNumber =
+        hasDigit &&
+        (ruMapData.buildings[bldg.letter].structureId.toLowerCase().includes(q) ||
+          enMapData.buildings[bldg.letter].structureId.toLowerCase().includes(q))
+
+      // Match building name, letter, or Russian/English structure number
+      const matchesName = bldg.name.toLowerCase().includes(q) || bldg.letter.toLowerCase() === q
+      if (matchesName || matchesStructureNumber) {
+        const hits = matchesName ? items : byStructureNumber
+        hits.push({
           type: "building",
           buildingLetter: bldg.letter,
           label: bldg.name,
@@ -170,7 +185,7 @@ export function MapSearchBar({
       }
     }
 
-    return items.slice(0, 12)
+    return [...items, ...byStructureNumber].slice(0, 12)
   }, [query, buildings, t])
 
   const handleSelect = useCallback(
@@ -182,7 +197,6 @@ export function MapSearchBar({
           blurTimeoutRef.current = null
         }
         setQuery("")
-        setActiveIdx(null)
         skipNextBlurCloseRef.current = true
         blurSearchInput(inputRef.current)
       })
@@ -206,7 +220,6 @@ export function MapSearchBar({
         if (e.key === "Escape" && query) {
           e.preventDefault()
           setQuery("")
-          setActiveIdx(null)
         }
         return
       }
@@ -234,7 +247,6 @@ export function MapSearchBar({
         case "Escape":
           e.preventDefault()
           setQuery("")
-          setActiveIdx(null)
           break
       }
     },
@@ -300,7 +312,6 @@ export function MapSearchBar({
                 blurTimeoutRef.current = null
               }
               setQuery("")
-              setActiveIdx(null)
               focusSearchInput(inputRef.current)
             }}
             className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full hover:bg-[var(--bg-surface-hover)]"
@@ -326,75 +337,90 @@ export function MapSearchBar({
         <div
           id={listboxId}
           role="listbox"
+          aria-label={t("search.ariaLabel")}
           className="absolute top-full left-0 right-0 z-20 mt-1 max-h-[min(16rem,calc(100dvh-200px))] overflow-y-auto rounded-xl border border-border-subtle bg-surface shadow-xs"
         >
           {buildingResults.length > 0 && (
-            <div className="px-3 pt-2 pb-1">
-              <p className="text-xs font-medium text-text-secondary">
-                {t("search.groupBuildings")}
-              </p>
+            <div role="group" aria-labelledby={buildingsLabelId}>
+              <div role="presentation" className="px-3 pt-2 pb-1">
+                <p
+                  id={buildingsLabelId}
+                  role="presentation"
+                  className="text-xs font-medium text-text-secondary"
+                >
+                  {t("search.groupBuildings")}
+                </p>
+              </div>
+              {buildingResults.map((r, i) => {
+                const globalIdx = i
+                return (
+                  <button
+                    key={r.buildingLetter}
+                    id={`${baseId}-opt-${globalIdx}`}
+                    role="option"
+                    aria-selected={activeIdx === globalIdx}
+                    type="button"
+                    tabIndex={-1}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleSelect(r)}
+                    onPointerEnter={() => setActiveIdx(globalIdx)}
+                    className="w-full min-h-11 flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--map-accent-icon)] focus-visible:outline-none"
+                    style={
+                      activeIdx === globalIdx
+                        ? { backgroundColor: "var(--bg-surface-hover)" }
+                        : undefined
+                    }
+                  >
+                    <span className="font-medium">{r.label}</span>
+                    {r.sublabel && (
+                      <span className="text-xs text-[var(--text-tertiary)]">{r.sublabel}</span>
+                    )}
+                  </button>
+                )
+              })}
             </div>
           )}
-          {buildingResults.map((r, i) => {
-            const globalIdx = i
-            return (
-              <button
-                key={r.buildingLetter}
-                id={`${baseId}-opt-${globalIdx}`}
-                role="option"
-                aria-selected={activeIdx === globalIdx}
-                type="button"
-                tabIndex={-1}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleSelect(r)}
-                onPointerEnter={() => setActiveIdx(globalIdx)}
-                className="w-full min-h-11 flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--map-accent-icon)] focus-visible:outline-none"
-                style={
-                  activeIdx === globalIdx
-                    ? { backgroundColor: "var(--bg-surface-hover)" }
-                    : undefined
-                }
-              >
-                <span className="font-medium">{r.label}</span>
-                {r.sublabel && (
-                  <span className="text-xs text-[var(--text-tertiary)]">{r.sublabel}</span>
-                )}
-              </button>
-            )
-          })}
 
           {roomResults.length > 0 && (
-            <div className="px-3 pt-2 pb-1">
-              <p className="text-xs font-medium text-text-secondary">{t("search.groupRooms")}</p>
+            <div role="group" aria-labelledby={roomsLabelId}>
+              <div role="presentation" className="px-3 pt-2 pb-1">
+                <p
+                  id={roomsLabelId}
+                  role="presentation"
+                  className="text-xs font-medium text-text-secondary"
+                >
+                  {t("search.groupRooms")}
+                </p>
+              </div>
+              {roomResults.map((r, i) => {
+                const globalIdx = buildingResults.length + i
+                return (
+                  <button
+                    key={r.roomId}
+                    id={`${baseId}-opt-${globalIdx}`}
+                    role="option"
+                    aria-selected={activeIdx === globalIdx}
+                    type="button"
+                    tabIndex={-1}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleSelect(r)}
+                    onPointerEnter={() => setActiveIdx(globalIdx)}
+                    className="w-full min-h-11 flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--map-accent-icon)] focus-visible:outline-none"
+                    style={
+                      activeIdx === globalIdx
+                        ? { backgroundColor: "var(--bg-surface-hover)" }
+                        : undefined
+                    }
+                  >
+                    <span className="font-medium">{r.label}</span>
+                    {r.sublabel && (
+                      <span className="text-xs text-[var(--text-tertiary)]">{r.sublabel}</span>
+                    )}
+                  </button>
+                )
+              })}
             </div>
           )}
-          {roomResults.map((r, i) => {
-            const globalIdx = buildingResults.length + i
-            return (
-              <button
-                key={r.roomId}
-                id={`${baseId}-opt-${globalIdx}`}
-                role="option"
-                aria-selected={activeIdx === globalIdx}
-                type="button"
-                tabIndex={-1}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleSelect(r)}
-                onPointerEnter={() => setActiveIdx(globalIdx)}
-                className="w-full min-h-11 flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--map-accent-icon)] focus-visible:outline-none"
-                style={
-                  activeIdx === globalIdx
-                    ? { backgroundColor: "var(--bg-surface-hover)" }
-                    : undefined
-                }
-              >
-                <span className="font-medium">{r.label}</span>
-                {r.sublabel && (
-                  <span className="text-xs text-[var(--text-tertiary)]">{r.sublabel}</span>
-                )}
-              </button>
-            )
-          })}
         </div>
       )}
     </div>

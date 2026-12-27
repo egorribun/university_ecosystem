@@ -752,6 +752,197 @@ async def test_access_logs_cover_both_roles_newest_first_with_keyset_pages(
 
 
 @pytest.mark.asyncio
+async def test_access_logs_strip_other_actor_traces_without_changing_stored_rows(
+    db_session, user_factory
+):
+    person = await user_factory()
+    other = await user_factory()
+    moment = datetime.now(UTC).replace(microsecond=0)
+
+    own_self = DataAccessLog(
+        id=_repository_test_uuid(4),
+        created_at=moment + timedelta(seconds=3),
+        actor_user_id=person.id,
+        subject_user_id=person.id,
+        resource_type="profile",
+        resource_id=str(person.id),
+        action="read",
+        ip_address="198.51.100.10",
+        user_agent="OwnBrowser/1.0",
+        context={"source": "self"},
+        signature="sig-own-self",
+    )
+    other_actor = DataAccessLog(
+        id=_repository_test_uuid(3),
+        created_at=moment + timedelta(seconds=2),
+        actor_user_id=other.id,
+        subject_user_id=person.id,
+        resource_type="profile",
+        resource_id=str(person.id),
+        action="read",
+        ip_address="198.51.100.20",
+        user_agent="OtherBrowser/9.0",
+        context={"operator": "other"},
+        signature="sig-other",
+    )
+    own_other = DataAccessLog(
+        id=_repository_test_uuid(2),
+        created_at=moment + timedelta(seconds=1),
+        actor_user_id=person.id,
+        subject_user_id=other.id,
+        resource_type="profile",
+        resource_id=str(other.id),
+        action="read",
+        ip_address="198.51.100.11",
+        user_agent="OwnBrowser/2.0",
+        context={"source": "search"},
+        signature="sig-own-other",
+    )
+    removed_actor = DataAccessLog(
+        id=_repository_test_uuid(1),
+        created_at=moment,
+        actor_user_id=None,
+        subject_user_id=person.id,
+        resource_type="profile",
+        resource_id=str(person.id),
+        action="export",
+        ip_address="198.51.100.30",
+        user_agent="GoneBrowser/1.0",
+        context={"operator": "gone"},
+        signature="sig-gone",
+    )
+    db_session.add_all([own_self, other_actor, own_other, removed_actor])
+    await db_session.commit()
+    expected_ids = [_repository_test_uuid(number) for number in (4, 3, 2, 1)]
+    repo = UserRepository(db_session)
+
+    for caller_id in (person.id, str(person.id)):
+        rows = await repo.get_user_access_logs(caller_id)
+        assert [row.id for row in rows] == expected_ids
+
+        row_self, row_other, row_own_other, row_removed = rows
+
+        assert row_self.actor_user_id == person.id
+        assert row_self.subject_user_id == person.id
+        assert row_self.ip_address == "198.51.100.10"
+        assert row_self.user_agent == "OwnBrowser/1.0"
+        assert row_self.context == {"source": "self"}
+        assert row_self.signature == "sig-own-self"
+
+        assert row_other.actor_user_id is None
+        assert row_other.subject_user_id == person.id
+        assert row_other.resource_type == "profile"
+        assert row_other.resource_id == str(person.id)
+        assert row_other.action == "read"
+        assert row_other.ip_address is None
+        assert row_other.user_agent is None
+        assert row_other.context is None
+        assert row_other.signature is None
+
+        assert row_own_other.actor_user_id == person.id
+        assert row_own_other.subject_user_id == other.id
+        assert row_own_other.ip_address == "198.51.100.11"
+        assert row_own_other.user_agent == "OwnBrowser/2.0"
+        assert row_own_other.context == {"source": "search"}
+        assert row_own_other.signature == "sig-own-other"
+
+        assert row_removed.actor_user_id is None
+        assert row_removed.subject_user_id == person.id
+        assert row_removed.resource_type == "profile"
+        assert row_removed.resource_id == str(person.id)
+        assert row_removed.action == "export"
+        assert row_removed.ip_address is None
+        assert row_removed.user_agent is None
+        assert row_removed.context is None
+        assert row_removed.signature is None
+
+    first_page = await repo.get_user_access_logs(person.id, limit=2)
+    assert [row.id for row in first_page] == expected_ids[:2]
+    assert first_page[-1].actor_user_id is None
+    assert first_page[-1].ip_address is None
+
+    second_page = await repo.get_user_access_logs(
+        person.id,
+        limit=2,
+        before_dt=first_page[-1].created_at,
+        after_id=first_page[-1].id,
+    )
+    assert [row.id for row in second_page] == expected_ids[2:]
+    assert second_page[0].actor_user_id == person.id
+    assert second_page[0].context == {"source": "search"}
+    assert second_page[1].actor_user_id is None
+    assert second_page[1].context is None
+
+    third_page = await repo.get_user_access_logs(
+        person.id,
+        limit=2,
+        before_dt=second_page[-1].created_at,
+        after_id=second_page[-1].id,
+    )
+    assert third_page == []
+
+    assert not db_session.dirty
+    await db_session.commit()
+    db_session.expunge_all()
+
+    stored = (
+        (
+            await db_session.execute(
+                select(DataAccessLog).order_by(
+                    DataAccessLog.created_at.desc(), DataAccessLog.id.desc()
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [
+        (
+            row.actor_user_id,
+            row.subject_user_id,
+            row.ip_address,
+            row.user_agent,
+            row.context,
+            row.signature,
+        )
+        for row in stored
+    ] == [
+        (
+            person.id,
+            person.id,
+            "198.51.100.10",
+            "OwnBrowser/1.0",
+            {"source": "self"},
+            "sig-own-self",
+        ),
+        (
+            other.id,
+            person.id,
+            "198.51.100.20",
+            "OtherBrowser/9.0",
+            {"operator": "other"},
+            "sig-other",
+        ),
+        (
+            person.id,
+            other.id,
+            "198.51.100.11",
+            "OwnBrowser/2.0",
+            {"source": "search"},
+            "sig-own-other",
+        ),
+        (
+            None,
+            person.id,
+            "198.51.100.30",
+            "GoneBrowser/1.0",
+            {"operator": "gone"},
+            "sig-gone",
+        ),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_access_logs_never_exceed_two_hundred(db_session, user_factory):
     person = await user_factory()
     db_session.add_all(

@@ -132,3 +132,90 @@ describe("useSwipe boundary and update behavior", () => {
     expect(secondRight).toHaveBeenCalledOnce()
   })
 })
+
+function FieldSurface(props: SurfaceProps) {
+  const handlers = useSwipe(props)
+  return createElement(
+    "div",
+    handlers,
+    createElement("input", { "data-testid": "input" }),
+    createElement("textarea", { "data-testid": "textarea" }),
+    createElement("select", { "data-testid": "select" }),
+    createElement(
+      "div",
+      { contentEditable: true, suppressContentEditableWarning: true },
+      createElement("p", null, createElement("b", { "data-testid": "rich-editor-word" }, "word")),
+      createElement("span", { contentEditable: false, "data-testid": "rich-editor-chip" }, "chip")
+    ),
+    createElement("div", { "data-testid": "bare-attribute", contentEditable: "" as never }),
+    createElement("div", { "data-testid": "plaintext", contentEditable: "plaintext-only" }),
+    createElement("div", { "data-testid": "not-editable", contentEditable: false }, "read only"),
+    createElement("p", { "data-testid": "text" }, "page text"),
+    createElement("div", { "data-testid": "shadow-host" })
+  )
+}
+
+describe("useSwipe and text fields", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-05-15T00:00:00Z"))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const drag = (element: HTMLElement) => {
+    dispatchPointer(element, "pointerDown", 200, 20)
+    vi.advanceTimersByTime(50)
+    dispatchPointer(element, "pointerUp", 320, 22)
+  }
+
+  const insideShadowRoot = (tag: "textarea" | "p") => {
+    const root = screen.getByTestId("shadow-host").attachShadow({ mode: "open" })
+    const element = document.createElement(tag)
+    root.append(element)
+    return element
+  }
+
+  it.each([
+    ["an input", () => screen.getByTestId("input")],
+    ["a textarea", () => screen.getByTestId("textarea")],
+    ["a select", () => screen.getByTestId("select")],
+    ["an element nested in a rich editor", () => screen.getByTestId("rich-editor-word")],
+    ["a locked element inside a rich editor", () => screen.getByTestId("rich-editor-chip")],
+    ["an element with a bare contenteditable", () => screen.getByTestId("bare-attribute")],
+    ["a plain text editor", () => screen.getByTestId("plaintext")],
+    ["a textarea inside a shadow root", () => insideShadowRoot("textarea")],
+  ])("ignores a drag that starts in %s", (_, target) => {
+    const onSwipeRight = vi.fn()
+    render(createElement(FieldSurface, { onSwipeRight }))
+
+    drag(target())
+
+    expect(onSwipeRight).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["page text", () => screen.getByTestId("text")],
+    ["an element that is not editable", () => screen.getByTestId("not-editable")],
+    ["text inside a shadow root", () => insideShadowRoot("p")],
+  ])("still swipes from %s", (_, target) => {
+    const onSwipeRight = vi.fn()
+    render(createElement(FieldSurface, { onSwipeRight }))
+
+    drag(target())
+
+    expect(onSwipeRight).toHaveBeenCalledOnce()
+  })
+
+  it("swipes again after a drag that started in a field", () => {
+    const onSwipeRight = vi.fn()
+    render(createElement(FieldSurface, { onSwipeRight }))
+
+    drag(screen.getByTestId("textarea"))
+    drag(screen.getByTestId("text"))
+
+    expect(onSwipeRight).toHaveBeenCalledOnce()
+  })
+})

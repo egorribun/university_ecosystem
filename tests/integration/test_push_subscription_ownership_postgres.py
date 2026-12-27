@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
-from sqlalchemy import select
+from fastapi import HTTPException, status
+from sqlalchemy import select, text, update
 
 import app.core.database as database
-from app.models import PushSubscription, UserPushTopic
+from app.models import ActiveSession, PushSubscription, User, UserPushTopic
 from app.routers import notifications
 from app.schemas.notifications import PushSubscriptionIn
 from app.services.push_topics import (
@@ -20,6 +21,7 @@ from app.services.push_topics import (
     synchronize_user_topics,
 )
 from tests.conftest import call_injected
+from tests.fixtures.auth.auth_fixtures import create_access_token
 
 pytestmark = pytest.mark.integration
 
@@ -119,3 +121,56 @@ async def test_explicit_opt_out_is_stored_as_an_empty_json_list(user_factory) ->
             )
             == []
         )
+
+
+_ROW_WAITING_SQL = text(
+    "SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted"
+)
+
+
+async def test_a_registration_waiting_behind_a_sign_out_is_refused(
+    async_client, db_session, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sign-in is checked after the account lock, not before it."""
+    _require_postgres()
+    monkeypatch.setattr(notifications, "_validate_public_endpoint_dns", AsyncMock())
+    user_id = (await user_factory()).id
+    token, session = await create_access_token(str(user_id), db_session)
+    session_id = session.id
+    endpoint = f"https://push.example.test/{uuid.uuid4().hex}"
+
+    async with database.async_session() as sign_out:
+        await sign_out.execute(
+            select(User.id).where(User.id == user_id).with_for_update()
+        )
+        claim = asyncio.create_task(
+            async_client.post(
+                "/push/subscribe",
+                json={
+                    "endpoint": endpoint,
+                    "keys": {"p256dh": "p256dh", "auth": "auth"},
+                },
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        )
+        async with asyncio.timeout(30):
+            waiting = 0
+            while not waiting and not claim.done():
+                async with database.async_session() as watcher:
+                    waiting = await watcher.scalar(_ROW_WAITING_SQL)
+        assert not claim.done()
+        await sign_out.execute(
+            update(ActiveSession)
+            .where(ActiveSession.id == session_id)
+            .values(revoked_at=datetime.now(UTC))
+        )
+        await sign_out.commit()
+
+    refused = await claim
+
+    assert refused.status_code == status.HTTP_401_UNAUTHORIZED, refused.text
+    async with database.async_session() as reader:
+        stored = await reader.scalar(
+            select(PushSubscription.id).where(PushSubscription.endpoint == endpoint)
+        )
+    assert stored is None

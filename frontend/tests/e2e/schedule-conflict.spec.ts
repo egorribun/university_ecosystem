@@ -15,6 +15,8 @@ const COPY = {
     genericError: "Couldn't save changes",
     problemTitle: "Resource Conflict",
     problemDetail: "Schedule entry conflicts with an existing event",
+    discardTitle: "Discard your changes?",
+    discardChanges: "Discard changes",
   },
   ru: {
     schedule: "Расписание",
@@ -29,6 +31,8 @@ const COPY = {
     genericError: "Не удалось сохранить изменения",
     problemTitle: "Конфликт ресурсов",
     problemDetail: "Запись расписания конфликтует с существующим событием",
+    discardTitle: "Отменить изменения?",
+    discardChanges: "Отменить изменения",
   },
 } as const
 
@@ -198,6 +202,12 @@ for (const language of ["ru", "en"] as const) {
           "Updated subject"
         )
         await page.keyboard.press("Escape")
+        const discardDialog = page.getByRole("alertdialog", {
+          name: copy.discardTitle,
+          exact: true,
+        })
+        await expect(discardDialog).toBeVisible()
+        await discardDialog.getByRole("button", { name: copy.discardChanges, exact: true }).click()
         await expect(page.getByRole("dialog", { name: copy.editTitle, exact: true })).toHaveCount(0)
         await expect(card.getByRole("heading", { name: "Математика" })).toBeVisible()
       } finally {
