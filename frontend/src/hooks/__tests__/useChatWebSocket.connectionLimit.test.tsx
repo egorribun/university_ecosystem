@@ -332,6 +332,25 @@ describe("per-user connection limit handling", () => {
     expect(ScriptedWebSocket.instances).toHaveLength(2)
   })
 
+  it.each([401, 403])(
+    "leaves a ticket refused with %s to the sign-in handling, not to the tabs message",
+    async (status) => {
+      const { result } = await turnedAway()
+      mocks.apiPost.mockRejectedValueOnce({ response: { status } })
+
+      await nextAttempt()
+
+      expect(result.current.tooManyTabs).toBe(false)
+      expect(mocks.logError).toHaveBeenLastCalledWith(
+        "[WebSocket] Session invalid (status %s); aborting connection.",
+        status
+      )
+      await nextAttempt()
+      expect(mocks.apiPost).toHaveBeenCalledTimes(2)
+      expect(ScriptedWebSocket.instances).toHaveLength(1)
+    }
+  )
+
   it("says nothing about tabs once the browser is offline", async () => {
     const { result } = await turnedAway()
 

@@ -877,6 +877,8 @@ export function useChatWebSocket({
         if (!ownsSession() || ticketRequestRef.current !== ticketController) return
         const axiosErr = e as { response?: { status: number } }
         const status = axiosErr?.response?.status
+        // Whatever stopped this attempt, it was not the connection limit.
+        noteRefusal(false)
         if (status === 401 || status === 403) {
           // Session expired or revoked — do not attempt to connect.
           logError("[WebSocket] Session invalid (status %s); aborting connection.", status)
@@ -884,7 +886,6 @@ export function useChatWebSocket({
         } else {
           // Transient server/network error — schedule backoff reconnect.
           if (navigator.onLine === false) return
-          noteRefusal(false)
           if (reconnectAttemptRef.current >= MAX_RECONNECT_ATTEMPTS) {
             logError("[WebSocket] Ticket retry limit reached.", {
               attempts: reconnectAttemptRef.current,
