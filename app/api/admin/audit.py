@@ -181,7 +181,7 @@ async def list_audit_logs(
     return schemas.AuditLogListOut(items=items, total=total)
 
 
-@router.get("/time-travel", response_model=schemas.TimeTravelResponse)
+@router.get("/time-travel", deprecated=True, response_model=schemas.TimeTravelResponse)
 @inject
 async def get_time_travel_state(
     db: FromDishka[AsyncDatabaseSession],

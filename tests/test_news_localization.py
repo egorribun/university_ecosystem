@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -15,14 +15,7 @@ from app.utils.files import _get_storage_backend
 
 @pytest.fixture
 def news_service(db_session):
-    uow = uow_from_session(db_session)
-    vector = MagicMock()
-
-    async def _embed(*args, **kwargs):
-        return [0.1] * 1536
-
-    vector.get_embedding.side_effect = _embed
-    return NewsService(uow, vector)
+    return NewsService(uow_from_session(db_session))
 
 
 def _generated_news_image_url() -> str:

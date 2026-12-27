@@ -304,10 +304,13 @@ async def test_summary_service_rejects_unknown_kind_and_skips_empty_request():
 @pytest.mark.parametrize(
     "field", ["user_id", "period_key", "period_days", "locale", "skip_cache"]
 )
-async def test_summary_handler_rejects_different_scope_before_database_access(field):
+@pytest.mark.parametrize("position", [0, 1, 2])
+async def test_summary_handler_rejects_different_scope_before_database_access(
+    field, position
+):
     handler, repo = make_handler(MemoryCache(default_ttl=300))
     user_id = uuid4()
-    attendance, grades, participation = (query(user_id, kind) for kind in KINDS)
+    queries = [query(user_id, kind) for kind in KINDS]
     changes = {
         "user_id": uuid4(),
         "period_key": "90d",
@@ -315,10 +318,11 @@ async def test_summary_handler_rejects_different_scope_before_database_access(fi
         "locale": "ru",
         "skip_cache": False,
     }
-    with pytest.raises(ValueError, match="must share user and representation scope"):
-        await handler.handle_summary(
-            (attendance, replace(grades, **{field: changes[field]}), participation)
-        )
+    queries[position] = replace(queries[position], **{field: changes[field]})
+    with pytest.raises(
+        ValueError, match=r"^Summary queries must share user and representation scope$"
+    ):
+        await handler.handle_summary(tuple(queries))
     assert repo.batch_calls == []
 
 
@@ -330,3 +334,103 @@ async def test_summary_handler_rejects_wrong_kind_order_before_database_access()
     with pytest.raises(ValueError, match="Invalid summary kinds"):
         await handler.handle_summary((grades, attendance, participation))
     assert repo.batch_calls == []
+
+
+def month_queries(user_id):
+    return tuple(
+        replace(query(user_id, kind), period_key="month", skip_cache=False)
+        for kind in KINDS
+    )
+
+
+async def seed(cache, kind, user_id, period_key, payload):
+    await cache.set(
+        stats_cache.make_stats_cache_key(kind, user_id, period_key), payload
+    )
+
+
+async def cached_payload(cache, kind, user_id, period_key):
+    entry = await stats_cache.get_cached_stats(
+        cache=cache, kind=kind, user_id=user_id, period_key=period_key
+    )
+    return None if entry is None else entry.payload
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("position", [0, 1, 2])
+async def test_each_summary_section_answers_its_own_validator(fixed_clock, position):
+    handler, _ = make_handler(MemoryCache(default_ttl=300))
+    queries = list(month_queries(uuid4()))
+    first = await handler.handle_summary(tuple(queries))
+    queries[position] = replace(queries[position], if_none_match=first[position].etag)
+
+    again = await handler.handle_summary(tuple(queries))
+
+    assert [result.not_modified for result in again] == [
+        index == position for index in range(3)
+    ]
+    assert [result.etag for result in again] == [result.etag for result in first]
+
+
+@pytest.mark.asyncio
+async def test_summary_prefers_the_requested_period_over_the_default_entry(
+    fixed_clock,
+):
+    cache = MemoryCache(default_ttl=300)
+    handler, _ = make_handler(cache)
+    user_id = uuid4()
+    for kind in KINDS:
+        await seed(cache, kind, user_id, "month", {"marker": "requested"})
+        await seed(cache, kind, user_id, "default", {"marker": "default"})
+
+    results = await handler.handle_summary(month_queries(user_id))
+
+    assert [result.payload["marker"] for result in results] == ["requested"] * 3
+
+
+@pytest.mark.asyncio
+async def test_summary_computes_and_stores_under_the_requested_period(fixed_clock):
+    cache = MemoryCache(default_ttl=300)
+    handler, repo = make_handler(cache)
+    user_id = uuid4()
+    # Entries of another period must not answer this request.
+    for kind in KINDS:
+        await seed(cache, kind, user_id, "30d", {"marker": "other period"})
+
+    results = await handler.handle_summary(month_queries(user_id))
+
+    assert repo.batch_calls == [(user_id, frozenset(KINDS))]
+    for kind, result in zip(KINDS, results, strict=True):
+        assert result.payload["period_key"] == "month"
+        assert "marker" not in result.payload
+        stored = await cached_payload(cache, kind, user_id, "month")
+        assert stored["period_key"] == "month"
+    await handler.handle_summary(month_queries(user_id))
+    assert len(repo.batch_calls) == 1
+
+
+class LosingFence:
+    """Another request stores its result first, so this fill is refused."""
+
+    supported = True
+
+    def __init__(self, cache):
+        self.cache = cache
+
+    async def reserve(self, key, token, ttl):
+        return True
+
+    async def complete(self, key, token, payload, ttl):
+        await self.cache.set(key, {"marker": "winner"})
+        return False
+
+
+@pytest.mark.asyncio
+async def test_summary_serves_the_entry_that_won_the_fill(fixed_clock):
+    cache = MemoryCache(default_ttl=300)
+    handler, _ = make_handler(cache)
+    handler.fill_fence = LosingFence(cache)
+
+    results = await handler.handle_summary(month_queries(uuid4()))
+
+    assert [result.payload["marker"] for result in results] == ["winner"] * 3

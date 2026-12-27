@@ -21,6 +21,7 @@ from app.api.validation import (
     raise_validation_error,
     require_teacher_or_admin,
 )
+from app.core.localization import translate
 from app.models.enums import UserRole
 
 
@@ -538,3 +539,11 @@ def test_ensure_exists_none_always_raises_404(resource_key: str, locale: str) ->
 def test_ensure_exists_distinguishes_none_from_falsy(falsy: object) -> None:
     """Falsy values are not treated as 'missing'; only ``None`` raises."""
     assert ensure_exists(falsy, "news", "en") is falsy
+
+
+@pytest.mark.parametrize("locale", ["en", "ru"])
+def test_not_found_detail_is_the_message_of_the_resource(locale: str) -> None:
+    with pytest.raises(HTTPException) as refused:
+        raise_not_found("News", locale)
+
+    assert refused.value.detail == translate("errors.news.not_found", locale=locale)

@@ -862,3 +862,76 @@ async def test_redis_complete_logs_warning_and_records_failure_metrics(
             ]
     finally:
         await client.aclose()
+
+
+class _SelfCausedError(RuntimeError):
+    """An error that is its own cause and fails if the chain is followed for ever."""
+
+    reads = 0
+
+    @property
+    def __cause__(self) -> BaseException:
+        self.reads += 1
+        if self.reads > 20:
+            raise AssertionError("the exception chain was followed for ever")
+        return self
+
+
+@pytest.mark.asyncio
+async def test_watch_conflict_with_a_circular_cause_is_followed_once() -> None:
+    client = FakeRedis(decode_responses=True)
+    cache = RedisCache("unused", 120)
+    cache._client = client
+    conflict = WatchError("contended")
+    conflict.__cause__ = _SelfCausedError("circular")
+
+    def contended(*, transaction: bool = True) -> object:
+        del transaction
+        raise conflict
+
+    try:
+        with patch.object(client, "pipeline", side_effect=contended):
+            assert await StatsFillFence(cache).complete(KEY, A, {"v": 1}, 60) is False
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_completion_leaves_an_entry_without_expiry_in_place() -> None:
+    cache = MemoryCache(default_ttl=120)
+    fence = StatsFillFence(cache)
+    assert await fence.reserve(KEY, A, 10) is True
+    marker, _ = cache._entries[KEY]
+    cache._entries[KEY] = (marker, 0)
+
+    assert await fence.complete(KEY, A, {"v": 1}, 60) is False
+
+    assert cache._entries[KEY] == (marker, 0)
+
+
+@pytest.mark.asyncio
+async def test_unexpected_reservation_error_is_raised_and_counted_as_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = FakeRedis(decode_responses=True)
+    cache = RedisCache("unused", 120)
+    cache._client = client
+    outcomes: list[object] = []
+
+    def record(command: str, elapsed_seconds: float, *, success: bool) -> None:
+        del command, elapsed_seconds
+        outcomes.append(success)
+
+    monkeypatch.setattr(stats_fill_fence, "record_redis_command", record)
+
+    async def broken_set(*args: object, **kwargs: object) -> object:
+        raise ValueError("unexpected reply")
+
+    try:
+        with patch.object(client, "set", side_effect=broken_set):
+            with pytest.raises(ValueError, match="unexpected reply"):
+                await StatsFillFence(cache).reserve(KEY, A, 10)
+    finally:
+        await client.aclose()
+
+    assert outcomes == [False]

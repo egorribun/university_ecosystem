@@ -87,7 +87,7 @@ function LessonList({
 
     return (
       <div key={lesson.id}>
-        {idx > 0 && gap > 0 && (
+        {gap > 0 && (
           <div className="mb-2.5 flex items-center gap-2 px-1">
             <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-border-strong" />
             <div className="h-px flex-1 bg-border-subtle" />

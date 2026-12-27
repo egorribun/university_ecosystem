@@ -275,3 +275,24 @@ func TestListenForRevocations_ProcessesThenReconnectsOnDisconnect(t *testing.T) 
 	cancel()
 	time.Sleep(150 * time.Millisecond) // allow the goroutine to observe cancel + return
 }
+
+// A panic of the listener may quote the notice it was reading.
+func TestListenForRevocations_LogsAPanicWithoutItsWords(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	m := NewJWTMiddlewareWithConfig(testSecret, "", client, DefaultL1CacheConfig())
+	m.listenOnceFunc = func(context.Context) { panic("bad notice zz-session") }
+
+	m.ListenForRevocations(t.Context())
+	m.Wait()
+
+	logged := logs.String()
+	require.Contains(t, logged, `"event":"revocation_listener_panic"`)
+	require.Contains(t, logged, `"panic":"string"`)
+	require.NotContains(t, logged, "zz-session")
+}

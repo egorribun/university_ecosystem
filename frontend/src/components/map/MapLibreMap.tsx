@@ -416,7 +416,6 @@ export function MapLibreMapComponent({
       }
 
       applied = true
-      cancelAnimationFrame(raf)
       if (subscribedMap && loadHandler && typeof subscribedMap.off === "function") {
         subscribedMap.off("load", loadHandler)
         subscribedMap = null

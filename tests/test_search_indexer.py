@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import elasticsearch
@@ -14,7 +15,9 @@ from typer.testing import CliRunner
 
 import app.models as models
 from app.cli import search as search_cli
+from app.core.tenant import tenant_id_ctx
 from app.services import event_handlers, search_indexer
+from tests.helpers.log_events import captured_log_events
 from tests.helpers.search_rebuild import RebuildProgress, provision_search_tenant
 from tests.helpers.synthetic_credentials import make_test_password
 
@@ -335,3 +338,156 @@ def test_cli_reindex_reports_counts():
     assert "news: 3 documents indexed" in result.output
     assert "events: 2 documents indexed" in result.output
     reindex.assert_awaited_once_with(batch_size=50)
+
+
+def test_documents_carry_exactly_the_fields_of_their_rows() -> None:
+    row_id = uuid.uuid4()
+    start = datetime(2026, 9, 1, 9, 0, tzinfo=UTC)
+    news = SimpleNamespace(
+        id=row_id,
+        title="t",
+        title_en="t-en",
+        content="c",
+        content_en="c-en",
+        created_at=None,
+    )
+    event = SimpleNamespace(
+        id=row_id,
+        title="t",
+        title_en="t-en",
+        description="d",
+        description_en="d-en",
+        location="hall",
+        event_type="hackathon",
+        starts_at=start,
+        ends_at=None,
+    )
+
+    assert search_indexer.news_document(news) == {
+        "id": str(row_id),
+        "title": "t",
+        "title_en": "t-en",
+        "content": "c",
+        "content_en": "c-en",
+        "created_at": None,
+    }
+    assert search_indexer.event_document(event) == {
+        "id": str(row_id),
+        "title": "t",
+        "title_en": "t-en",
+        "description": "d",
+        "description_en": "d-en",
+        "location": "hall",
+        "category": "hackathon",
+        "start_time": start.isoformat(),
+        "end_time": None,
+    }
+
+
+async def test_search_outage_is_reported_under_a_stable_event_name(service) -> None:
+    service.delete_document.side_effect = OSError("down")
+
+    with captured_log_events(search_indexer) as events:
+        await search_indexer.remove_document("news", "1")
+
+    assert events == [
+        {
+            "event": "search_index_unavailable",
+            "error_type": "OSError",
+            "http_status": None,
+            "log_level": "warning",
+        }
+    ]
+
+
+async def test_rebuild_visits_every_row_in_key_order(session, service, user_factory):
+    user = await user_factory()
+    ids = [uuid.UUID(int=(0x018F << 112) + number) for number in (3, 2, 1)]
+    for row_id in ids:
+        await _news(session, user, id=row_id)
+
+    counts = await search_indexer.reindex_all(batch_size=1)
+
+    assert counts["news"] == 3
+    assert [c.args[1][0]["id"] for c in service.bulk_index.await_args_list] == [
+        str(row_id) for row_id in sorted(ids)
+    ]
+
+
+async def test_rebuild_reads_two_hundred_rows_at_a_time_by_default(
+    session, service, user_factory
+):
+    user = await user_factory()
+    for _ in range(201):
+        await _news(session, user)
+
+    assert (await search_indexer.reindex_all())["news"] == 201
+
+    assert [len(c.args[1]) for c in service.bulk_index.await_args_list] == [200, 1]
+
+
+async def test_abandoned_replacements_that_cannot_be_removed_are_named(
+    session, service
+):
+    service.ensure_index.side_effect = elasticsearch.ConnectionError("down")
+    service.delete_index.side_effect = OSError("cleanup unavailable")
+
+    with captured_log_events(search_indexer) as events:
+        with pytest.raises(elasticsearch.ConnectionError):
+            await search_indexer.reindex_all()
+
+    removed = [c.args[0] for c in service.delete_index.await_args_list]
+    assert [name.split("-rebuild-")[0] for name in removed] == ["news", "events"]
+    assert events == [
+        {
+            "event": "Unable to clean failed search rebuild %s",
+            "positional_args": (name,),
+            "log_level": "warning",
+        }
+        for name in removed
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tenant", "scope", "message"),
+    [
+        (None, "", "MVP_TENANT_ID is required to rebuild search indices"),
+        (
+            uuid.UUID(int=1),
+            str(uuid.UUID(int=2)),
+            "Search rebuild requires the configured tenant scope",
+        ),
+    ],
+    ids=["no_tenant", "foreign_scope"],
+)
+async def test_rebuild_refusal_says_what_is_wrong(
+    monkeypatch: pytest.MonkeyPatch, tenant, scope: str, message: str
+) -> None:
+    monkeypatch.setattr(search_indexer.settings, "mvp_tenant_id", tenant)
+    token = tenant_id_ctx.set(scope)
+    try:
+        with pytest.raises(ValueError) as raised:
+            await search_indexer.reindex_all()
+    finally:
+        tenant_id_ctx.reset(token)
+
+    assert str(raised.value) == message
+
+
+async def test_rebuild_refusal_names_the_batch_size() -> None:
+    with pytest.raises(ValueError) as raised:
+        await search_indexer.reindex_all(batch_size=0)
+
+    assert str(raised.value) == "batch_size must be positive"
+
+
+async def test_rebuild_pages_events_by_the_requested_batch_size(
+    session, service, user_factory
+):
+    user = await user_factory()
+    for _ in range(3):
+        await _event(session, user)
+
+    assert (await search_indexer.reindex_all(batch_size=2))["events"] == 3
+
+    assert [len(c.args[1]) for c in service.bulk_index.await_args_list] == [2, 1]

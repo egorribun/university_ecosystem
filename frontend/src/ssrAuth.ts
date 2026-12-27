@@ -156,10 +156,11 @@ function normalizeJwtIssuer(value: string): string | null {
   const characters = Array.from(value)
   let start = 0
   let end = characters.length
-  while (start < end && PYTHON_STRIP_EDGE_WHITESPACE.has(characters[start]!)) start++
-  while (end > start && PYTHON_STRIP_EDGE_WHITESPACE.has(characters[end - 1]!)) end--
+  // Outside the array the lookup finds nothing, which ends both scans; a blank
+  // value becomes "", which callers refuse like null.
+  while (PYTHON_STRIP_EDGE_WHITESPACE.has(characters[start]!)) start++
+  while (PYTHON_STRIP_EDGE_WHITESPACE.has(characters[end - 1]!)) end--
 
-  if (start === end) return null
   const normalizedCharacters = characters.slice(start, end)
   if (normalizedCharacters.length > 512) return null
   if (normalizedCharacters.some((character) => character.charCodeAt(0) < 0x20)) return null

@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.services.notifications import core
+from tests.helpers.log_events import captured_log_events
 
 # ---------------------------------------------------------------------------
 # _current_local_time
@@ -243,16 +244,18 @@ async def test_fetch_active_user_ids_filters_and_excludes(db_session, user_facto
 
 @pytest.mark.asyncio
 async def test_fetch_active_user_ids_warns_at_safety_limit(
-    db_session, user_factory, monkeypatch, caplog
+    db_session, user_factory, monkeypatch
 ):
     await user_factory()
     await user_factory()
     monkeypatch.setattr(core, "_MAX_BROADCAST_RECIPIENTS", 1)
 
-    with caplog.at_level("WARNING"):
+    with captured_log_events(core) as events:
         ids = await core._fetch_active_user_ids(db_session)
     assert len(ids) == 1
-    assert any("PERF-20-01" in rec.getMessage() for rec in caplog.records)
+    assert [(e["event"], e["log_level"], e["limit"]) for e in events] == [
+        ("broadcast_recipient_limit_reached", "warning", 1)
+    ]
 
 
 @pytest.mark.asyncio
@@ -265,3 +268,52 @@ async def test_fetch_admin_ids_only_active_admins(db_session, user_factory):
     assert admin.id in ids
     assert inactive_admin.id not in ids
     assert student.id not in ids
+
+
+def test_normalize_translation_map_goes_on_after_each_skipped_entry():
+    result = core._normalize_translation_map(
+        {"ru": None, "de": "Hallo", "en": "   ", " RU ": "Привет", "En": "Hi"}
+    )
+
+    assert result == {"ru": "Привет", "en": "Hi"}
+
+
+def test_delivery_row_names_every_column_and_stamps_an_aware_time():
+    notification = uuid.UUID(int=1)
+    created = dt.datetime(2030, 1, 1, tzinfo=UTC)
+    started = dt.datetime.now(UTC)
+
+    row = core._build_delivery_row(notification, created, status="skipped")
+
+    stamp = row.pop("attempted_at")
+    assert stamp.utcoffset() == dt.timedelta(0)
+    assert started <= stamp <= dt.datetime.now(UTC)
+    assert row == {
+        "notification_id": notification,
+        "notification_created_at": created,
+        "channel": "webpush",
+        "subscription_id": None,
+        "status": "skipped",
+        "delivered_at": None,
+        "status_code": None,
+        "detail": None,
+    }
+
+
+def test_room_labels_of_every_locale_are_recognised_with_and_without_dot():
+    assert core._room_label_prefixes() == {"room", "aud", "ауд.", "ауд"}
+
+
+@pytest.mark.parametrize(
+    "user",
+    [
+        None,
+        SimpleNamespace(),
+        SimpleNamespace(preferences=None),
+        SimpleNamespace(preferences=SimpleNamespace()),
+    ],
+)
+def test_user_without_a_stored_zone_is_on_campus_time(user, monkeypatch):
+    monkeypatch.setattr(core.settings, "campus_timezone", "Europe/Moscow")
+
+    assert core._user_timezone(user).key == "Europe/Moscow"

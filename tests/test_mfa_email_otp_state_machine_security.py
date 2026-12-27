@@ -69,9 +69,13 @@ async def test_email_otp_rate_limit_uses_independent_user_and_ip_buckets() -> No
 
     with (
         patch("app.core.ratelimit.enforce_rate_limit", enforce_rate_limit),
-        patch("app.core.ratelimit.get_default_strategy", return_value=strategy),
+        patch(
+            "app.core.ratelimit.get_default_strategy", return_value=strategy
+        ) as default_strategy,
     ):
         await service._rate_limit(action="verify", user_id=user_id, client_ip=CLIENT_IP)
+
+    assert default_strategy.call_args_list == [call("mfa"), call("mfa")]
 
     expected_limits = {
         "limit": OTP_MAX_FAILED_ATTEMPTS,

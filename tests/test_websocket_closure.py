@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.websockets import WebSocketDisconnect
 
+from app.api import websocket as websocket_api
 from app.api.websocket import _get_websocket_audit_context, websocket_chat
 from app.api.ws.connection_manager import ConnectionManager
 
@@ -846,3 +847,32 @@ async def test_notify_new_message_includes_real_sender_presence(
         }
     finally:
         await manager.disconnect(sender_socket)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"type": "message", "content": "hi"},
+        {"type": "message", "payload": {"content": "hi"}},
+        {"type": "message", "payload": {"message": {"content": "hi"}}},
+    ],
+    ids=["top-level", "envelope", "nested-envelope"],
+)
+def test_message_content_is_found_in_every_wire_shape(payload) -> None:
+    assert websocket_api._message_content_from_payload(payload) == (True, "hi")
+
+
+async def test_online_users_come_from_the_callers_own_audience() -> None:
+    caller, online, away = uuid4(), uuid4(), uuid4()
+    with (
+        patch(
+            "app.api.ws.presence._get_presence_audience",
+            AsyncMock(return_value=[online, away]),
+        ) as audience,
+        patch.object(
+            websocket_api.manager, "is_online", side_effect=lambda uid: uid == online
+        ),
+    ):
+        assert await websocket_api._get_online_users_for_user(caller) == [online]
+
+    audience.assert_awaited_once_with(caller)

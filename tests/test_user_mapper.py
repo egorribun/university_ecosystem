@@ -420,3 +420,181 @@ def test_map_user_orm_to_public_dict_defaults_missing_relations() -> None:
         "institute": None,
         "course": None,
     }
+
+
+_ACCOUNT = {
+    "id": 7,
+    "role": "teacher",
+    "group_id": 3,
+    "is_active": True,
+}
+_PRIVATE_ACCOUNT = _ACCOUNT | {
+    "email": "teacher@example.com",
+    "mfa_required": True,
+    "mfa_default_method": "totp",
+    "mfa_last_verified_at": datetime(2026, 1, 2, tzinfo=UTC),
+}
+_PROFILE = {
+    "full_name": "Anna Petrova",
+    "avatar_url": "/static/avatar.png",
+    "cover_url": "/static/cover.png",
+    "about": "Lecturer",
+    "telegram": "@anna",
+    "status": "busy",
+    "achievements": "olympiad",
+    "department": "Mathematics",
+    "position": "docent",
+}
+_EDUCATION = {
+    "institute": "Informatics",
+    "course": 2,
+    "education_level": "bachelor",
+    "track": "applied",
+    "program": "Data",
+    "record_book_number": "RB-5",
+}
+_PUBLIC_PROFILE_KEYS = {
+    "full_name": "full_name",
+    "avatar_url": "avatar_url",
+    "cover_url": "cover_url",
+    "about": "about",
+    "profile_status": "status",
+    "profile_department": "department",
+    "position": "position",
+}
+
+
+def _full_user(preferences: SimpleNamespace) -> SimpleNamespace:
+    return SimpleNamespace(
+        **_PRIVATE_ACCOUNT,
+        created_at=datetime(2025, 9, 1, tzinfo=UTC),
+        email_verified_at=datetime(2025, 9, 2, tzinfo=UTC),
+        email_mfa_enabled_at=datetime(2025, 9, 3, tzinfo=UTC),
+        profile=SimpleNamespace(**_PROFILE),
+        education_path=SimpleNamespace(**_EDUCATION),
+        preferences=preferences,
+        totp_enrollments=["enrollment"],
+        pending_email="next@example.com",
+        recovery_codes=["first", "second", "third"],
+    )
+
+
+def test_private_mapping_flattens_every_related_value() -> None:
+    preferences = SimpleNamespace(
+        dnd_enabled=True, dnd_start="22:00", dnd_end="07:00", timezone="Europe/Moscow"
+    )
+    flat_profile = {
+        "full_name": "Anna Petrova",
+        "avatar_url": "/static/avatar.png",
+        "cover_url": "/static/cover.png",
+        "about": "Lecturer",
+        "telegram": "@anna",
+        "profile_status": "busy",
+        "achievements": "olympiad",
+        "profile_department": "Mathematics",
+        "position": "docent",
+    }
+
+    assert map_user_orm_to_dict(_full_user(preferences)) == {
+        **_PRIVATE_ACCOUNT,
+        **flat_profile,
+        **_EDUCATION,
+        "created_at": datetime(2025, 9, 1, tzinfo=UTC),
+        "email_verified_at": datetime(2025, 9, 2, tzinfo=UTC),
+        "email_mfa_enabled_at": datetime(2025, 9, 3, tzinfo=UTC),
+        "profile_detail": {
+            key: _PROFILE[key]
+            for key in (
+                "about",
+                "telegram",
+                "status",
+                "achievements",
+                "department",
+                "position",
+            )
+        },
+        "education_path": _EDUCATION,
+        "preferences": preferences,
+        "dnd_enabled": True,
+        "dnd_start": "22:00",
+        "dnd_end": "07:00",
+        "timezone": "Europe/Moscow",
+        "totp_enrollments": ["enrollment"],
+        "pending_email": "next@example.com",
+        "recovery_codes_left": 3,
+    }
+
+
+def test_private_mapping_of_an_account_without_related_records() -> None:
+    profile_keys = (
+        "full_name",
+        "avatar_url",
+        "cover_url",
+        "about",
+        "telegram",
+        "profile_status",
+        "achievements",
+        "profile_department",
+        "position",
+    )
+
+    assert map_user_orm_to_dict(SimpleNamespace(**_PRIVATE_ACCOUNT)) == {
+        **_PRIVATE_ACCOUNT,
+        **dict.fromkeys(profile_keys),
+        **dict.fromkeys(_EDUCATION),
+        "created_at": None,
+        "email_verified_at": None,
+        "email_mfa_enabled_at": None,
+        "profile_detail": None,
+        "education_path": None,
+        "preferences": None,
+        "dnd_enabled": False,
+        "dnd_start": None,
+        "dnd_end": None,
+        "timezone": None,
+        "totp_enrollments": [],
+        "pending_email": None,
+        "recovery_codes_left": 0,
+    }
+
+
+def test_private_mapping_of_related_records_that_lack_the_values() -> None:
+    user = SimpleNamespace(
+        **_PRIVATE_ACCOUNT,
+        profile=SimpleNamespace(),
+        education_path=SimpleNamespace(),
+        preferences=SimpleNamespace(),
+    )
+
+    mapped = map_user_orm_to_dict(user)
+
+    assert mapped["profile_detail"] == dict.fromkeys(
+        ("about", "telegram", "status", "achievements", "department", "position")
+    )
+    assert mapped["education_path"] == dict.fromkeys(_EDUCATION)
+    assert mapped["dnd_enabled"] is False
+    assert [mapped[key] for key in ("dnd_start", "dnd_end", "timezone")] == [
+        None,
+        None,
+        None,
+    ]
+
+
+def test_public_mapping_carries_only_the_public_values() -> None:
+    preferences = SimpleNamespace(dnd_enabled=True)
+
+    assert map_user_orm_to_public_dict(_full_user(preferences)) == {
+        **_ACCOUNT,
+        **{out: _PROFILE[source] for out, source in _PUBLIC_PROFILE_KEYS.items()},
+        "institute": "Informatics",
+        "course": 2,
+    }
+
+
+def test_public_mapping_of_an_account_without_related_records() -> None:
+    assert map_user_orm_to_public_dict(SimpleNamespace(**_ACCOUNT)) == {
+        **_ACCOUNT,
+        **dict.fromkeys(_PUBLIC_PROFILE_KEYS),
+        "institute": None,
+        "course": None,
+    }

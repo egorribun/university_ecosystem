@@ -167,9 +167,12 @@ class LoginSessionManager:
         if isinstance(signing_key, str) and signing_key:
             session_payload = SessionSigningKeyOut(signing_key=signing_key)
 
+        # The nested profile is read from the object itself: a dump narrowed to
+        # UserOut's fields would drop it, and the client would save the blanks
+        # back. A transfer object without one still carries its name flat.
         public_user_input: Any = user
         model_dump = getattr(user, "model_dump", None)
-        if model_dump is not None:
+        if model_dump is not None and getattr(user, "profile", None) is None:
             public_user_input = model_dump(include=set(UserOut.model_fields))
 
         # Recovery codes are never loaded for a response; one COUNT reports the

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -284,3 +285,32 @@ async def test_delete_user_data_revokes_sessions_via_redis(db_session, user_fact
 
     revoked_jtis = {call.args[0] for call in mock_backend.revoke_session.call_args_list}
     assert target_jti in revoked_jtis, "user session JTI not revoked via Redis"
+
+
+@pytest.mark.asyncio
+async def test_only_the_live_sessions_of_that_account_are_revoked(
+    db_session, user_factory
+):
+    from app.services.user.compliance_service import UserComplianceService
+
+    target = await user_factory()
+    bystander = await user_factory()
+    live = await _create_active_session(db_session, target.id, ip_octet=1)
+    ended = await _create_active_session(db_session, target.id, ip_octet=2)
+    other = await _create_active_session(db_session, bystander.id, ip_octet=3)
+    ended.revoked_at = datetime(2026, 1, 1, tzinfo=UTC)
+    await db_session.commit()
+    service = UserComplianceService(
+        SimpleNamespace(users=SimpleNamespace(db=db_session)), audit=None
+    )
+    backend = AsyncMock()
+
+    with patch(
+        "app.services.session_cleanup.get_session_backend", return_value=backend
+    ):
+        assert await service._revoke_user_sessions(target.id) == 1
+
+    backend.revoke_session.assert_awaited_once_with(
+        live.jti, expires_at=live.expires_at
+    )
+    assert other.revoked_at is None

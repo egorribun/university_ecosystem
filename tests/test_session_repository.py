@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ActiveSession
+from app.repositories import session_repository
 from app.repositories.session_repository import (
     SessionRepository,
     get_session_repository,
@@ -66,6 +67,7 @@ async def _add(
 async def test_get_session_repository_factory_returns_instance(db_session):
     built = get_session_repository(db_session)
     assert isinstance(built, SessionRepository)
+    assert built.db is db_session
     assert built.model is ActiveSession
     assert built.dto_class.__name__ == "ActiveSessionDTO"
 
@@ -249,3 +251,101 @@ async def test_revoke_all_for_user_preserves_other_users_and_existing_timestamp(
         assert after[sessions[name].id] == before[sessions[name].id]
     assert await repo.revoke_all_for_user(owner.id) == 0
     assert await _revocation_times(db_session) == after
+
+
+_FROZEN_NOW = datetime(2026, 9, 30, 12, tzinfo=UTC)
+
+
+class _FrozenClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        # A caller that asks for local time gets a clock that is a day ahead.
+        if tz is UTC:
+            return _FROZEN_NOW
+        return _FROZEN_NOW.replace(tzinfo=None) + timedelta(days=1)
+
+
+def _naive(moment):
+    return moment.replace(tzinfo=None)
+
+
+@pytest.mark.asyncio
+async def test_last_seen_map_holds_the_newest_live_moment_of_each_asked_user(
+    repo, db_session, user_factory
+):
+    first, second, unasked = [await user_factory() for _ in range(3)]
+    now = _FROZEN_NOW
+    for jti, user, last_seen, revoked_at in [
+        ("a-old", first, now - timedelta(minutes=10), None),
+        ("a-new", first, now - timedelta(minutes=2), None),
+        ("a-revoked", first, now, now),
+        ("b", second, now - timedelta(minutes=5), None),
+        ("c", unasked, now - timedelta(minutes=1), None),
+    ]:
+        await _add(
+            db_session,
+            user.id,
+            jti=jti,
+            created_at=now - timedelta(days=1),
+            expires_at=now + timedelta(hours=1),
+            last_seen_at=last_seen,
+            revoked_at=revoked_at,
+        )
+
+    result = await repo.get_last_seen_map([first.id, second.id])
+
+    assert {user_id: _naive(seen) for user_id, seen in result.items()} == {
+        first.id: _naive(now - timedelta(minutes=2)),
+        second.id: _naive(now - timedelta(minutes=5)),
+    }
+
+
+@pytest.mark.asyncio
+async def test_revocations_and_touches_are_stamped_in_utc(
+    repo, db_session, user_factory, monkeypatch
+):
+    monkeypatch.setattr(session_repository, "datetime", _FrozenClock)
+    users = [await user_factory() for _ in range(3)]
+    before = _FROZEN_NOW - timedelta(days=1)
+    rows = {}
+    for jti, user in zip(("one", "except", "all"), users, strict=True):
+        rows[jti] = await _add(
+            db_session,
+            user.id,
+            jti=jti,
+            created_at=before,
+            expires_at=_FROZEN_NOW + timedelta(hours=1),
+        )
+
+    await repo.touch_by_jti("one")
+    touched = await db_session.execute(
+        select(ActiveSession.last_seen_at).where(ActiveSession.jti == "one")
+    )
+    assert _naive(touched.scalar_one()) == _naive(_FROZEN_NOW)
+
+    assert await repo.revoke(rows["one"].id, users[0].id) is True
+    assert await repo.revoke_all_except(users[1].id, uuid.uuid4()) == 1
+    assert await repo.revoke_all_for_user(users[2].id) == 1
+    revoked = await _revocation_times(db_session)
+    assert {_naive(moment) for moment in revoked.values()} == {_naive(_FROZEN_NOW)}
+
+
+class _ResultWithoutRowCount:
+    pass
+
+
+class _FlushingDatabase:
+    async def execute(self, statement):
+        return _ResultWithoutRowCount()
+
+    async def flush(self):
+        return None
+
+
+@pytest.mark.asyncio
+async def test_a_driver_that_reports_no_row_count_revokes_nothing():
+    repo = SessionRepository(_FlushingDatabase())
+
+    assert await repo.revoke(uuid.uuid4(), uuid.uuid4()) is False
+    assert await repo.revoke_all_except(uuid.uuid4(), uuid.uuid4()) == 0
+    assert await repo.revoke_all_for_user(uuid.uuid4()) == 0

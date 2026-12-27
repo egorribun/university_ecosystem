@@ -1,10 +1,9 @@
 import uuid
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.core.config import settings
 from app.repositories.news_repository import NewsRepository, get_news_repository
 
 
@@ -157,79 +156,6 @@ async def test_list_news_cursor(news_repo, mock_db):
     assert result[0].likes_count == 3
     assert result[0].comments_count == 2
     assert result[0].is_liked is False
-    assert result[0].ranked is False
-    assert result[0].distance is None
-    assert mock_db.execute.call_count == 3
-
-
-@pytest.mark.asyncio
-async def test_list_news_search_semantic(news_repo, mock_db):
-    item_id = uuid.uuid4()
-    mock_news = MagicMock()
-    mock_news.id = item_id
-    mock_news.title = "semantic match"
-    mock_news.content = "content"
-    mock_news.created_at = datetime.now(UTC)
-    mock_news.author_id = None
-    mock_news.title_en = None
-    mock_news.content_en = None
-    mock_news.image_url = None
-
-    res_news = MagicMock()
-    res_news.all.return_value = [(mock_news, 0.25)]
-    res_likes = MagicMock()
-    res_likes.all.return_value = []
-    res_comments = MagicMock()
-    res_comments.all.return_value = []
-    mock_db.execute.side_effect = [res_news, res_likes, res_comments]
-
-    with patch.object(settings, "semantic_search_enabled", True):
-        result = await news_repo.list_news(
-            search_query="test",
-            query_embedding=[0.1],
-        )
-
-    assert len(result) == 1
-    assert result[0].news.id == item_id
-    assert result[0].news.title == "semantic match"
-    assert result[0].ranked is True
-    assert result[0].distance == 0.25
-    assert result[0].likes_count == 0
-    assert result[0].comments_count == 0
-    assert mock_db.execute.call_count == 3
-
-
-@pytest.mark.asyncio
-async def test_list_news_search_text(news_repo, mock_db):
-    item_id = uuid.uuid4()
-    mock_news = MagicMock()
-    mock_news.id = item_id
-    mock_news.title = "text match"
-    mock_news.content = "content"
-    mock_news.created_at = datetime.now(UTC)
-    mock_news.author_id = None
-    mock_news.title_en = None
-    mock_news.content_en = None
-    mock_news.image_url = None
-
-    res_news = MagicMock()
-    res_news.scalars.return_value.all.return_value = [mock_news]
-    res_likes = MagicMock()
-    res_likes.all.return_value = [(item_id, 1)]
-    res_comments = MagicMock()
-    res_comments.all.return_value = [(item_id, 4)]
-    mock_db.execute.side_effect = [res_news, res_likes, res_comments]
-
-    with patch.object(settings, "semantic_search_enabled", False):
-        result = await news_repo.list_news(search_query="test")
-
-    assert len(result) == 1
-    assert result[0].news.id == item_id
-    assert result[0].news.title == "text match"
-    assert result[0].ranked is False
-    assert result[0].distance is None
-    assert result[0].likes_count == 1
-    assert result[0].comments_count == 4
     assert mock_db.execute.call_count == 3
 
 

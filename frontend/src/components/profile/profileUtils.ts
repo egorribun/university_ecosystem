@@ -45,8 +45,9 @@ function sanitizeAchievementUrl(value: string | undefined): string | undefined {
     }
     return value
   } catch {
-    return undefined
+    // Not a URL at all.
   }
+  return undefined
 }
 
 /**
@@ -87,8 +88,9 @@ export function parseAchievementDrafts(
   achievementsStr: string | null | undefined
 ): AchievementDraft[] {
   return splitAchievementRecords(achievementsStr).map((raw) => {
-    const [name = "", issuer = "", date = "", url = ""] = raw.split("|").map((s) => s.trim())
-    return { name, issuer, date, url }
+    const [name, issuer = "", date = "", url = ""] = raw.split("|").map((s) => s.trim())
+    // Splitting always yields a first field.
+    return { name: name!, issuer, date, url }
   })
 }
 
@@ -107,10 +109,7 @@ export function serializeAchievementDrafts(drafts: readonly AchievementDraft[]):
       )
     )
     .filter((fields) => fields.some(Boolean))
-    .map((fields) => {
-      while (fields.length > 1 && fields.at(-1) === "") fields.pop()
-      return fields.join("|")
-    })
+    .map((fields) => fields.join("|").replace(/\|+$/u, ""))
   const [only, ...rest] = lines
   if (only === undefined) return ""
   return rest.length === 0 && /[,;]/.test(only) ? `${only}\n` : lines.join("\n")
@@ -146,8 +145,9 @@ export function formatAchievementDate(
   const day = DAY_VALUE.exec(raw)
   if (day) {
     const instant = new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3])))
-    // Date.UTC rolls overflowing fields over; such a value is not a real day.
-    if (instant.getUTCMonth() !== Number(day[2]) - 1 || instant.getUTCDate() !== Number(day[3])) {
+    // Date.UTC rolls overflowing fields over; such a value is not a real day. Two
+    // digits of days never roll a whole year, so the month alone shows it.
+    if (instant.getUTCMonth() !== Number(day[2]) - 1) {
       return raw
     }
     return new Intl.DateTimeFormat(locale, {

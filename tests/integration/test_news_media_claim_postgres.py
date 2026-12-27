@@ -560,8 +560,6 @@ async def test_concurrent_news_image_swaps_reject_without_lock_deadlock(
 ):
     assert db_session.bind.dialect.name == "postgresql"
 
-    from unittest.mock import AsyncMock
-
     from app.repositories.unit_of_work import uow_from_session
     from app.schemas import schemas
     from app.services.news_service import NewsImageOwnershipError, NewsService
@@ -594,7 +592,7 @@ async def test_concurrent_news_image_swaps_reject_without_lock_deadlock(
         async with session_factory() as session:
             await session.execute(sa.text("SET LOCAL statement_timeout = '5s'"))
             await start_updates.wait()
-            service = NewsService(uow_from_session(session), AsyncMock())
+            service = NewsService(uow_from_session(session))
             return await service.update_news(
                 news_id,
                 schemas.NewsUpdate(image_url=requested_image_url),

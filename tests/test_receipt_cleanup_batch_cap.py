@@ -94,7 +94,7 @@ async def test_receipt_cleanup_rejects_nonpositive_batch_limits() -> None:
     )
     repository = ChatRepository(session)
 
-    with pytest.raises(ValueError, match="limit must be positive"):
+    with pytest.raises(ValueError, match=r"^Receipt cleanup limit must be positive$"):
         await repository.prune_expired_send_receipts(
             uuid.UUID(int=10), uuid.UUID(int=20), limit=0
         )

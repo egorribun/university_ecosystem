@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.utils import migrations
 
@@ -56,7 +59,7 @@ async def test_migrations_are_current_uses_engine_when_connection_is_missing():
 async def test_migrations_are_current_requires_connection_or_engine():
     migrations.reset_migration_cache()
 
-    with pytest.raises(ValueError, match="Either conn or engine"):
+    with pytest.raises(ValueError, match=r"^Either conn or engine must be provided$"):
         await migrations.migrations_are_current()
 
 
@@ -71,3 +74,41 @@ def test_get_alembic_script_is_cached_and_reset_clears_status():
     migrations._migration_cache["result"] = (True, {"head"}, {"head"})
     migrations.reset_migration_cache()
     assert migrations._migration_cache == {"expires_at": 0.0, "result": ()}
+
+
+@pytest.mark.asyncio
+async def test_migration_status_reads_the_version_table_and_expires_after_a_minute(
+    monkeypatch,
+):
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(
+        migrations, "time", SimpleNamespace(monotonic=lambda: clock.now)
+    )
+    script = MagicMock()
+    script.get_heads.return_value = ["b2"]
+    monkeypatch.setattr(migrations, "get_alembic_script", lambda: script)
+    engine = create_async_engine("sqlite+aiosqlite://")
+    migrations.reset_migration_cache()
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(
+                text("CREATE TABLE alembic_version (version_num VARCHAR(32))")
+            )
+            await connection.execute(text("INSERT INTO alembic_version VALUES ('a1')"))
+            stale = (False, {"a1"}, {"b2"})
+            assert await migrations.migrations_are_current(conn=connection) == stale
+
+            await connection.execute(
+                text("UPDATE alembic_version SET version_num='b2'")
+            )
+            clock.now = 1059.999
+            assert await migrations.migrations_are_current(conn=connection) == stale
+            clock.now = 1060.0
+            assert await migrations.migrations_are_current(conn=connection) == (
+                True,
+                {"b2"},
+                {"b2"},
+            )
+    finally:
+        migrations.reset_migration_cache()
+        await engine.dispose()

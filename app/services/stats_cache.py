@@ -77,23 +77,14 @@ async def invalidate_user_stats_cache(
     unique_users = {str(uid) for uid in user_ids if uid is not None}
     if not unique_users:
         return
-    selected_kinds = tuple(
-        {kind.strip().lower() for kind in (kinds or _STATS_KNOWN_KINDS) if kind}
-    )
-    if not selected_kinds:
-        return
-    normalized_periods = {
-        _normalize_period_key(period)
-        for period in (period_keys if period_keys else _DEFAULT_PERIOD_KEYS)
+    selected_kinds = tuple(kind for kind in (kinds or _STATS_KNOWN_KINDS) if kind)
+    periods = (*(period_keys or _DEFAULT_PERIOD_KEYS), "default")
+    # The key builder normalizes both parts, so equal spellings share one key.
+    keys = {
+        make_stats_cache_key(kind, user_id, period)
+        for user_id in unique_users
+        for kind in selected_kinds
+        for period in periods
     }
-    normalized_periods.add("default")
-    chosen_periods = tuple(normalized_periods)
-    keys: list[str] = []
-    for user_id in unique_users:
-        for kind in selected_kinds:
-            for period in chosen_periods:
-                keys.append(make_stats_cache_key(kind, user_id, period))
-    if (
-        keys
-    ):  # pragma: no branch - user/kind/default period invariants make this non-empty
+    if keys:
         await backend.invalidate(*keys)

@@ -35,12 +35,61 @@ func TestSelectsIntrospection(t *testing.T) {
 		{name: "escaped block string terminator", query: "{ health(note: \"\"\" \\\"\"\" __type \"\"\") }", want: false},
 		{name: "line comment", query: "{ health # __type\n }", want: false},
 		{name: "comment ends at carriage return", query: "{ health # note\r__schema }", want: true},
+		{name: "comment separates adjacent names", query: "{health#c\n__schema{types{name}}}", want: true},
+		{name: "carriage return comment separates adjacent names", query: "{health#c\r__type(name:\"Query\"){name}}", want: true},
+		{name: "crlf comment separates adjacent names", query: "{health#c\r\n__schema{types{name}}}", want: true},
+		{name: "quoted string separates adjacent names", query: `{health"x"__schema{types{name}}}`, want: true},
+		{name: "block string separates adjacent names", query: `{health"""x"""__schema{types{name}}}`, want: true},
+		{name: "comment does not merge split words", query: "{__schem#c\na}", want: false},
+		{name: "string does not merge split words", query: `{__schem"x"a}`, want: false},
+		{name: "block string does not merge split words", query: `{__ty"""x"""pe}`, want: false},
+		{name: "comment at end of query", query: `{health#__schema`, want: false},
+		{name: "typename after adjacent comment stays allowed", query: "{health#c\n__typename}", want: false},
 		{name: "code after a string", query: `{ health(note: "x") __schema { queryType { name } } }`, want: true},
 		{name: "empty", query: ``, want: false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, selectsIntrospection(tc.query))
+		})
+	}
+}
+
+func TestExecutableText(t *testing.T) {
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{
+			name:  "comment ending with newline emits one space",
+			query: "{health#c\n__schema{types{name}}}",
+			want:  "{health __schema{types{name}}}",
+		},
+		{
+			name:  "comment ending with carriage return emits one space",
+			query: "{health#c\r__schema}",
+			want:  "{health __schema}",
+		},
+		{
+			name:  "quoted string emits one space when it ends",
+			query: `{health"x"__schema}`,
+			want:  `{health __schema}`,
+		},
+		{
+			name:  "block string emits one space when it ends",
+			query: `{health"""x"""__schema}`,
+			want:  `{health __schema}`,
+		},
+		{
+			name:  "escaped quotes keep string and block string open",
+			query: `{a"\"__schema"b"""\"""__type"""c}`,
+			want:  `{a b c}`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, executableText(tc.query))
 		})
 	}
 }
@@ -72,6 +121,34 @@ func TestRejectIntrospectionMiddleware(t *testing.T) {
 		assert.Equal(t, "application/json", recorder.Header().Get("Content-Type"))
 		assert.JSONEq(t, `{"errors":[{"message":"GraphQL introspection is disabled"}]}`, recorder.Body.String())
 		assert.Empty(t, forwarded, "the query must not reach the executor")
+	})
+
+	t.Run("introspection after adjacent comment is rejected", func(t *testing.T) {
+		forwarded = ""
+		recorder := postGraphQL(t, handler, strings.NewReader(`{"query":"{health#c\n__schema{types{name}}}"}`))
+
+		assert.Equal(t, http.StatusBadRequest, recorder.Code)
+		assert.Equal(t, "application/json", recorder.Header().Get("Content-Type"))
+		assert.JSONEq(t, `{"errors":[{"message":"GraphQL introspection is disabled"}]}`, recorder.Body.String())
+		assert.Empty(t, forwarded, "the query must not reach the executor")
+	})
+
+	t.Run("typename after adjacent comment passes through", func(t *testing.T) {
+		const body = `{"query":"{health#c\n__typename}"}`
+		forwarded = ""
+		recorder := postGraphQL(t, handler, strings.NewReader(body))
+
+		assert.Equal(t, http.StatusOK, recorder.Code)
+		assert.Equal(t, body, forwarded)
+	})
+
+	t.Run("introspection words inside strings and comments pass through", func(t *testing.T) {
+		const body = `{"query":"{ health(note: \"__schema\") # __type\n }"}`
+		forwarded = ""
+		recorder := postGraphQL(t, handler, strings.NewReader(body))
+
+		assert.Equal(t, http.StatusOK, recorder.Code)
+		assert.Equal(t, body, forwarded)
 	})
 
 	t.Run("an ordinary query passes with its body intact", func(t *testing.T) {

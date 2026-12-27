@@ -1198,3 +1198,9 @@ async def test_a_dependency_without_an_off_switch_value_stays_off(monkeypatch):
     assert response.status_code == 200
     assert body["cache"] == "disabled"
     assert body["file_scanner"] == "disabled"
+
+
+async def test_an_existing_local_directory_reads_as_ok(tmp_path) -> None:
+    backend = StaticFSStorage(base_dir=tmp_path)
+
+    assert await _lightweight_storage_probe(backend) == "ok"

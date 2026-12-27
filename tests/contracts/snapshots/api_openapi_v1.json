@@ -1585,6 +1585,17 @@
             ],
             "title": "Location En"
           },
+          "location_original": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Original"
+          },
           "my_qr_token": {
             "anyOf": [
               {
@@ -7090,6 +7101,7 @@
     },
     "/admin/audit/time-travel": {
       "get": {
+        "deprecated": true,
         "description": "Reconstruct state of an aggregate entity at a target timestamp in history.",
         "operationId": "get_time_travel_state_admin_audit_time_travel_get",
         "parameters": [
@@ -7203,6 +7215,7 @@
     },
     "/admin/feature-flags": {
       "get": {
+        "deprecated": true,
         "description": "List registered flags and their effective read-only evaluations.",
         "operationId": "list_feature_flags_admin_feature_flags_get",
         "responses": {
@@ -7370,6 +7383,7 @@
     },
     "/api/v1/admin/audit/time-travel": {
       "get": {
+        "deprecated": true,
         "description": "Reconstruct state of an aggregate entity at a target timestamp in history.",
         "operationId": "get_time_travel_state_api_v1_admin_audit_time_travel_get",
         "parameters": [
@@ -7483,6 +7497,7 @@
     },
     "/api/v1/admin/feature-flags": {
       "get": {
+        "deprecated": true,
         "description": "List registered flags and their effective read-only evaluations.",
         "operationId": "list_feature_flags_api_v1_admin_feature_flags_get",
         "responses": {
@@ -9696,6 +9711,7 @@
     },
     "/api/v1/cwv/envelope": {
       "post": {
+        "deprecated": true,
         "description": "Create Cwv Envelope",
         "operationId": "create_cwv_envelope_api_v1_cwv_envelope_post",
         "requestBody": {
@@ -9743,6 +9759,7 @@
     },
     "/api/v1/cwv/observations": {
       "post": {
+        "deprecated": true,
         "description": "Ingest Cwv Observation",
         "operationId": "ingest_cwv_observation_api_v1_cwv_observations_post",
         "requestBody": {
@@ -10468,6 +10485,7 @@
     },
     "/api/v1/events/search/semantic": {
       "get": {
+        "deprecated": true,
         "description": "Semantic search for events using embeddings.",
         "operationId": "semantic_search_api_v1_events_search_semantic_get",
         "parameters": [
@@ -11534,6 +11552,7 @@
     },
     "/api/v1/news/search/semantic": {
       "get": {
+        "deprecated": true,
         "description": "Semantic search for news articles using embeddings.",
         "operationId": "semantic_search_api_v1_news_search_semantic_get",
         "parameters": [
@@ -12626,6 +12645,7 @@
     },
     "/api/v1/push/admin/disable-user": {
       "post": {
+        "deprecated": true,
         "description": "Disable User Push",
         "operationId": "disable_user_push_api_v1_push_admin_disable_user_post",
         "requestBody": {
@@ -12837,6 +12857,7 @@
     },
     "/api/v1/push/broadcast": {
       "post": {
+        "deprecated": true,
         "description": "Broadcast",
         "operationId": "broadcast_api_v1_push_broadcast_post",
         "requestBody": {
@@ -13196,6 +13217,7 @@
     },
     "/api/v1/schedule/ics": {
       "get": {
+        "deprecated": true,
         "description": "Download Schedule Ics",
         "operationId": "download_schedule_ics_api_v1_schedule_ics_get",
         "parameters": [
@@ -14457,6 +14479,7 @@
     },
     "/api/v1/users/audit/export": {
       "get": {
+        "deprecated": true,
         "description": "Export Access Audit",
         "operationId": "export_access_audit_api_v1_users_audit_export_get",
         "parameters": [
@@ -14684,6 +14707,7 @@
     },
     "/api/v1/users/me/cover": {
       "delete": {
+        "deprecated": true,
         "description": "Delete Cover",
         "operationId": "delete_cover_api_v1_users_me_cover_delete",
         "responses": {
@@ -14718,6 +14742,7 @@
         ]
       },
       "post": {
+        "deprecated": true,
         "description": "Upload Cover",
         "operationId": "upload_cover_api_v1_users_me_cover_post",
         "requestBody": {
@@ -14765,6 +14790,7 @@
     },
     "/api/v1/users/me/delete": {
       "post": {
+        "deprecated": true,
         "description": "Delete Current User Account",
         "operationId": "delete_current_user_account_api_v1_users_me_delete_post",
         "requestBody": {
@@ -14906,6 +14932,7 @@
     },
     "/api/v1/users/me/export": {
       "post": {
+        "deprecated": true,
         "description": "Export Current User Data",
         "operationId": "export_current_user_data_api_v1_users_me_export_post",
         "responses": {

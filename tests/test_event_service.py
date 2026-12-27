@@ -643,7 +643,9 @@ async def test_get_event_detail_refreshes_secret_material(
         out = await event_service.get_event_detail(event_id, user_id)
 
     # Explicit repairs are persisted before token issuance.
-    mock_repo.update_attendance.assert_awaited_once()
+    mock_repo.update_attendance.assert_awaited_once_with(
+        event_id, user_id, {"qr_secret": "secret", "qr_hmac": "repaired"}
+    )
     mock_uow.commit.assert_awaited_once()
     assert out is not None
     assert out.my_qr_token == "tok"

@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
+from app.core.localization import translate
+from app.models import PushSubscription, UserPushTopic
 from app.routers import notifications
 from app.schemas.notifications import PushSubscriptionIn
 from tests.conftest import call_injected
+from tests.helpers.log_events import captured_log_events
 
 
 def _empty_subscription_result() -> MagicMock:
@@ -243,3 +248,293 @@ async def test_push_subscribe_ip_limit_keys_on_trusted_gateway_client(
 
     assert "ip:203.0.113.8" in identifiers
     assert "ip:10.0.0.5" not in identifiers
+
+
+def _missing(field: str, key: str, locale: str) -> dict[str, str]:
+    return {"field": field, "message": f"{key} [{locale}]"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("locale", ["en", "ru"])
+async def test_every_rejected_subscription_field_is_listed_in_the_caller_locale(
+    monkeypatch: pytest.MonkeyPatch, locale: str
+) -> None:
+    monkeypatch.setattr(
+        notifications, "translate", lambda key, *, locale: f"{key} [{locale}]"
+    )
+    payload = PushSubscriptionIn.model_construct(
+        endpoint="  ", keys=SimpleNamespace(p256dh=" ", auth=""), topics=None
+    )
+
+    with pytest.raises(HTTPException) as caught:
+        await notifications._validate_subscription_payload(payload, locale=locale)
+
+    prefix = "notifications.push.validation."
+    assert caught.value.status_code == 400
+    assert caught.value.detail == {
+        "error": "invalid_subscription",
+        "message": f"errors.push.subscription_validation_failed [{locale}]",
+        "fields": [
+            _missing("endpoint", prefix + "endpoint_required", locale),
+            _missing("keys.p256dh", prefix + "keys_p256dh_required", locale),
+            _missing("keys.auth", prefix + "keys_auth_required", locale),
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_refused_endpoint_is_reported_as_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        notifications, "translate", lambda key, *, locale: f"{key} [{locale}]"
+    )
+    payload = PushSubscriptionIn.model_construct(
+        endpoint="http://push.example.test/plain",
+        keys=SimpleNamespace(p256dh="synthetic-p256dh", auth="synthetic-auth"),
+        topics=None,
+    )
+
+    with pytest.raises(HTTPException) as caught:
+        await notifications._validate_subscription_payload(payload, locale="en")
+
+    assert caught.value.detail["fields"] == [
+        _missing("endpoint", "notifications.push.validation.endpoint_invalid", "en")
+    ]
+
+
+def _device_record(**overrides: object) -> SimpleNamespace:
+    values: dict[str, object] = {
+        "id": uuid.uuid4(),
+        "user_id": uuid.uuid4(),
+        "endpoint": "https://push.example.test/device",
+        "p256dh": "synthetic-p256dh",
+        "auth": "synthetic-auth",
+        "user_agent": None,
+        "last_seen_at": datetime(2026, 1, 6, tzinfo=UTC),
+        "topics": None,
+    }
+    return SimpleNamespace(**(values | overrides))
+
+
+def test_a_missing_creation_time_falls_back_to_the_last_seen_time() -> None:
+    result = notifications._serialize_subscription(_device_record())
+
+    assert result.created_at == datetime(2026, 1, 6, tzinfo=UTC)
+
+
+def test_a_record_without_any_time_is_stamped_with_an_aware_now(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = MagicMock()
+    clock.now.return_value = datetime(2026, 2, 1, tzinfo=UTC)
+    monkeypatch.setattr(notifications, "datetime", clock)
+
+    result = notifications._serialize_subscription(_device_record(last_seen_at=None))
+
+    assert result.created_at == datetime(2026, 2, 1, tzinfo=UTC)
+    clock.now.assert_called_once_with(UTC)
+
+
+def test_the_stored_creation_time_wins_over_the_last_seen_time() -> None:
+    record = _device_record(created_at=datetime(2025, 12, 1, tzinfo=UTC))
+
+    result = notifications._serialize_subscription(record)
+
+    assert result.created_at == datetime(2025, 12, 1, tzinfo=UTC)
+    assert result.updated_at == datetime(2026, 1, 6, tzinfo=UTC)
+
+
+def _refused_field(field: str, message_key: str) -> dict[str, str]:
+    return {"field": field, "message": translate(message_key, locale="ru")}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("endpoint", "endpoint_problem"),
+    [
+        (" ", "endpoint_required"),
+        ("http://push.example.com/plain", "endpoint_invalid"),
+    ],
+    ids=["blank", "not-https"],
+)
+async def test_every_refused_field_is_named_in_the_callers_language(
+    endpoint: str, endpoint_problem: str
+) -> None:
+    payload = PushSubscriptionIn(endpoint=endpoint, keys={"p256dh": " ", "auth": " "})
+
+    with pytest.raises(HTTPException) as refused:
+        await notifications._validate_subscription_payload(payload, locale="ru")
+
+    prefix = "notifications.push.validation."
+    assert refused.value.status_code == 400
+    assert refused.value.detail == {
+        "error": "invalid_subscription",
+        "message": translate("errors.push.subscription_validation_failed", locale="ru"),
+        "fields": [
+            _refused_field("endpoint", prefix + endpoint_problem),
+            _refused_field("keys.p256dh", prefix + "keys_p256dh_required"),
+            _refused_field("keys.auth", prefix + "keys_auth_required"),
+        ],
+    }
+
+
+_CREATED = datetime(2026, 1, 2, tzinfo=UTC)
+
+
+_SEEN = datetime(2026, 3, 4, tzinfo=UTC)
+
+
+def _row(**fields: object) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        user_id=uuid.uuid4(),
+        endpoint="https://push.example.com/device",
+        p256dh="synthetic-p256dh",
+        auth="synthetic-auth",
+        user_agent=None,
+        topics=[],
+        **fields,
+    )
+
+
+@pytest.mark.parametrize(
+    ("row", "created"),
+    [
+        (_row(created_at=_CREATED, last_seen_at=_SEEN), _CREATED),
+        (_row(created_at=None, last_seen_at=_SEEN), _SEEN),
+        (_row(last_seen_at=_SEEN), _SEEN),
+    ],
+    ids=["stored", "empty", "absent"],
+)
+def test_a_device_is_dated_by_its_creation_or_else_its_last_visit(
+    row: SimpleNamespace, created: datetime
+) -> None:
+    assert notifications._serialize_subscription(row).created_at == created
+
+
+def test_a_device_with_no_date_at_all_is_dated_in_utc() -> None:
+    result = notifications._serialize_subscription(_row(last_seen_at=None))
+
+    assert result.created_at.utcoffset() == timedelta(0)
+
+
+async def _device(db_session, user_id: uuid.UUID, **fields) -> PushSubscription:
+    device = PushSubscription(
+        user_id=user_id,
+        endpoint=f"https://push.example.com/{uuid.uuid4().hex}",
+        p256dh="synthetic-p256dh",
+        auth="synthetic-auth",
+        **fields,
+    )
+    db_session.add(device)
+    await db_session.commit()
+    return device
+
+
+async def _bind(db_session, device, user_id: uuid.UUID, **options) -> None:
+    await notifications._bind_subscription_to_user(
+        db_session,
+        device,
+        user_id=user_id,
+        p256dh="new-p256dh",
+        auth="new-auth",
+        user_agent="browser",
+        now=_SEEN,
+        requested_topics=None,
+        **options,
+    )
+    await db_session.commit()
+    await db_session.refresh(device)
+
+
+@pytest.mark.asyncio
+async def test_a_device_that_changes_hands_is_reported_and_counted(
+    db_session, user_factory
+) -> None:
+    previous, caller = await user_factory(), await user_factory()
+    device = await _device(db_session, previous.id, binding_version=3)
+
+    with captured_log_events(notifications) as events:
+        await _bind(db_session, device, caller.id, is_existing=True)
+
+    assert device.binding_version == 4
+    assert device.user_id == caller.id
+    fingerprint = sha256(device.endpoint.encode()).hexdigest()[:12]
+    assert events == [
+        {
+            "event": "push.subscribe.owner_changed",
+            "log_level": "info",
+            "extra": {
+                "subscription_id": device.id,
+                "endpoint_fingerprint": fingerprint,
+            },
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_first_binding_does_not_advance_the_generation(
+    db_session, user_factory
+) -> None:
+    caller = await user_factory()
+    device = await _device(db_session, caller.id)
+
+    await _bind(db_session, device, caller.id)
+
+    assert device.binding_version is None
+
+
+@pytest.mark.asyncio
+async def test_the_saved_preference_is_read_from_the_row_not_from_memory(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    db_session.add(UserPushTopic(user_id=user.id, topics=["news.published"]))
+    await db_session.commit()
+    held = await notifications._load_topic_preferences(db_session, user.id)
+    await db_session.execute(
+        update(UserPushTopic)
+        .where(UserPushTopic.user_id == user.id)
+        .values(topics=["system.release"])
+        .execution_options(synchronize_session=False)
+    )
+
+    read = await notifications._load_topic_preferences(db_session, user.id)
+
+    assert read is held
+    assert read.topics == ["system.release"]
+
+
+@pytest.mark.asyncio
+async def test_the_locked_device_is_the_stored_one_not_the_remembered_one(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    device = await _device(db_session, user.id, user_agent="old")
+    await db_session.refresh(device)
+    await db_session.execute(
+        update(PushSubscription)
+        .where(PushSubscription.id == device.id)
+        .values(user_agent="new")
+        .execution_options(synchronize_session=False)
+    )
+
+    locked = await notifications._locked_subscription_for_binding(
+        db_session, endpoint=device.endpoint, user_id=user.id
+    )
+
+    assert locked is device
+    assert locked.user_agent == "new"
+
+
+@pytest.mark.asyncio
+async def test_binding_a_device_again_leaves_the_initial_generation(
+    db_session, user_factory
+) -> None:
+    caller = await user_factory()
+    device = await _device(db_session, caller.id)
+
+    await _bind(db_session, device, caller.id, is_existing=True)
+
+    assert device.binding_version == 1

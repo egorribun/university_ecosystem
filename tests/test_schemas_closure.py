@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from app.models import User
 from app.models.enums import UserRole
 from app.schemas import schemas
+from app.schemas.schedule import ScheduleCreate
 
 USER_ID = uuid.UUID("019c1468-f495-7980-9ad0-d8f31705df79")
 NOW = datetime(2026, 7, 23, 9, 0, tzinfo=UTC)
@@ -182,3 +183,60 @@ def test_dead_letter_job_ids_are_unique_and_non_empty() -> None:
 
     with pytest.raises(ValueError, match="at least 1"):
         schemas.NotificationDeadLetterReplayIn(job_ids=[])
+
+
+def _lesson(**changes):
+    start = datetime(2026, 3, 2, 9, 0, tzinfo=UTC)
+    values = {
+        "group_id": uuid.UUID(int=1),
+        "subject": "Physics",
+        "weekday": "monday",
+        "start_time": start,
+        "end_time": start + timedelta(minutes=90),
+    }
+    return ScheduleCreate(**(values | changes))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"subject": "s"},
+        {"subject": "s" * 512},
+        {"teacher": "", "room": "r" * 128, "lesson_type": "l" * 50},
+    ],
+)
+def test_lesson_text_is_accepted_up_to_its_limit(changes):
+    lesson = _lesson(**changes)
+
+    assert {name: getattr(lesson, name) for name in changes} == changes
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"subject": ""}, "subject must not be empty"),
+        ({"subject": "s" * 513}, "subject must be at most 512 characters"),
+        ({"teacher": "t" * 513}, "teacher must be at most 512 characters"),
+        ({"room": "r" * 129}, "room must be at most 128 characters"),
+        ({"lesson_type": "l" * 51}, "lesson_type must be at most 50 characters"),
+        (
+            {"weekday": "Monday"},
+            "weekday must be one of ['friday', 'monday', 'saturday', 'sunday', "
+            "'thursday', 'tuesday', 'wednesday']",
+        ),
+        ({"parity": "weekly"}, "parity must be one of ['both', 'even', 'odd']"),
+        (
+            {"end_time": datetime(2026, 3, 2, 9, 0, tzinfo=UTC)},
+            "end_time must be strictly after start_time",
+        ),
+        (
+            {"end_time": datetime(2026, 3, 2, 10, 0)},
+            "start_time and end_time must both be timezone-aware or both be naive",
+        ),
+    ],
+)
+def test_a_refused_lesson_names_the_broken_rule(changes, message):
+    with pytest.raises(ValidationError) as error:
+        _lesson(**changes)
+
+    assert [item["msg"] for item in error.value.errors()] == [f"Value error, {message}"]

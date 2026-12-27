@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, renderHook } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
+import { I18nextProvider } from "react-i18next"
 
+import { createI18nInstance } from "@/i18n/config"
 import { useMapEvents } from "./useMapEvents"
 import * as campusData from "@/data/campusBuildings"
 
@@ -27,6 +29,17 @@ function newClient(): QueryClient {
 function wrapper(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  }
+}
+
+function wrapperWithLanguage(client: QueryClient, language: "en" | "ru") {
+  const i18n = createI18nInstance(language)
+  return function WrapperWithLanguage({ children }: { children: ReactNode }) {
+    return (
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      </I18nextProvider>
+    )
   }
 }
 
@@ -318,5 +331,115 @@ describe("useMapEvents — building resolution", () => {
     })
     const ids = result.current.events.map((e) => e.id)
     expect(ids).toEqual(["ok-1", "ok-2"])
+  })
+
+  it("resolves a building from location_original and displays the English location", () => {
+    stubEventsHook([
+      {
+        id: "translated-en",
+        title: "Open Lecture",
+        starts_at: "2026-05-15T10:00:00Z",
+        ends_at: "2026-05-15T12:00:00Z",
+        location: "Main Building 305",
+        location_en: "Main Building 305",
+        location_original: "ГУК-305",
+        participant_count: 18,
+      },
+    ])
+    const client = newClient()
+    const { result } = renderHook(() => useMapEvents(), {
+      wrapper: wrapperWithLanguage(client, "en"),
+    })
+    expect(result.current.events).toHaveLength(1)
+    const ev = result.current.events[0]!
+    expect(ev.id).toBe("translated-en")
+    expect(ev.buildingId).toBe("ГУК")
+    expect(ev.geoCoords).toEqual(campusData.getBuildingById("ГУК", "en")!.geoCoords)
+    expect(ev.location).toBe("Main Building 305")
+  })
+
+  it("keeps events whose text names no campus building off the map in English", () => {
+    stubEventsHook([
+      {
+        id: "off-campus-original",
+        title: "Conference",
+        starts_at: "2026-05-15T10:00:00Z",
+        ends_at: "2026-05-15T12:00:00Z",
+        location: "City Convention Center",
+        location_en: "City Convention Center",
+        location_original: "Городской центр",
+      },
+      {
+        id: "translated-without-original",
+        title: "Seminar",
+        starts_at: "2026-05-15T13:00:00Z",
+        ends_at: "2026-05-15T15:00:00Z",
+        location: "Main Building 305",
+        location_en: "Main Building 305",
+        location_original: null,
+      },
+    ])
+    const client = newClient()
+    const { result } = renderHook(() => useMapEvents(), {
+      wrapper: wrapperWithLanguage(client, "en"),
+    })
+    expect(result.current.events).toEqual([])
+  })
+
+  it("falls back to displaying location_original when location and location_en are null", () => {
+    stubEventsHook([
+      {
+        id: "original-only",
+        title: "Workshop",
+        starts_at: "2026-05-15T10:00:00Z",
+        ends_at: "2026-05-15T12:00:00Z",
+        location: null,
+        location_en: null,
+        location_original: "ГУК-305",
+      },
+    ])
+    const client = newClient()
+    const { result } = renderHook(() => useMapEvents(), {
+      wrapper: wrapperWithLanguage(client, "en"),
+    })
+    expect(result.current.events).toHaveLength(1)
+    const ev = result.current.events[0]!
+    expect(ev.buildingId).toBe("ГУК")
+    expect(ev.geoCoords).toEqual(campusData.getBuildingById("ГУК", "en")!.geoCoords)
+    expect(ev.location).toBe("ГУК-305")
+  })
+
+  it.each(["", "   "])("treats a %j event location as absent", (blank) => {
+    const event = {
+      title: "Workshop",
+      starts_at: "2026-05-15T10:00:00Z",
+      ends_at: "2026-05-15T12:00:00Z",
+    }
+    stubEventsHook([
+      // Only the translation was filled in; the untranslated text stays blank.
+      {
+        ...event,
+        id: "blank-original",
+        location: blank,
+        location_en: "ПА-201",
+        location_original: blank,
+      },
+      {
+        ...event,
+        id: "blank-localized",
+        location: blank,
+        location_en: "Main Building 305",
+        location_original: "ГУК-305",
+      },
+      { ...event, id: "blank-everywhere", location: blank, location_en: blank },
+    ])
+    const client = newClient()
+    const { result } = renderHook(() => useMapEvents(), {
+      wrapper: wrapperWithLanguage(client, "en"),
+    })
+    expect(result.current.events.map(({ id, location }) => [id, location])).toEqual([
+      ["blank-original", "ПА-201"],
+      ["blank-localized", "Main Building 305"],
+    ])
   })
 })

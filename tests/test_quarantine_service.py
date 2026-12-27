@@ -1,16 +1,23 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import os
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, update
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.core.config import settings
 from app.models.quarantine import QuarantineReservation, QuarantineStorageScope
 from app.services.quarantine import (
     QuarantineInventoryIncomplete,
@@ -24,6 +31,7 @@ from app.services.storage import (
     QuarantineStoragePage,
     S3Storage,
     StaticFSStorage,
+    UnsafeQuarantineInventoryKey,
 )
 
 
@@ -561,7 +569,9 @@ async def test_unsupported_database_dialect_fails_before_inventory(
         StaticFSStorage(tmp_path), session_factory=_EmptySessionFactory("mysql")
     )
 
-    with pytest.raises(RuntimeError, match="require PostgreSQL or SQLite"):
+    with pytest.raises(
+        RuntimeError, match=r"^Quarantine reservations require PostgreSQL or SQLite$"
+    ):
         await service.ensure_inventory_complete()
 
 
@@ -775,7 +785,9 @@ async def test_inventory_refuses_dialect_change_before_import_commit(
         explicit_scope_id="dialect-change-test",
     )
 
-    with pytest.raises(RuntimeError, match="require PostgreSQL or SQLite"):
+    with pytest.raises(
+        RuntimeError, match=r"^Quarantine reservations require PostgreSQL or SQLite$"
+    ):
         await service.ensure_inventory_complete()
 
     async with ledger_factory() as session:
@@ -814,6 +826,543 @@ async def test_sweep_counts_only_the_worker_that_releases_the_reservation(
         await session.commit()
 
     assert await service.sweep_once() == 0
+    assert await _reservations(ledger_factory) == []
+
+
+def _digest(*parts: str) -> str:
+    """The documented identifier: SHA-256 of the NUL separated storage identity."""
+    return hashlib.sha256("\x00".join(parts).encode()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "identity"),
+    [
+        (None, "aws"),
+        ("", "aws"),
+        ("HTTPS://Storage.Example/", "https://storage.example"),
+        ("https://storage.example/BoxX", "https://storage.example/boxx"),
+    ],
+)
+def test_s3_scope_identifier_names_endpoint_and_bucket(endpoint, identity) -> None:
+    backend = S3Storage(bucket="Files", endpoint_url=endpoint, client=object())
+
+    assert storage_scope_identifier(backend) == _digest("s3", identity, "Files")
+
+
+def test_filesystem_and_override_scope_identifiers(tmp_path: Path) -> None:
+    backend = StaticFSStorage(tmp_path)
+    root = os.path.normcase(str(backend.base_dir.resolve()))
+
+    assert storage_scope_identifier(backend) == _digest("filesystem", root)
+    assert storage_scope_identifier(backend, "  shared ") == _digest(
+        "override", "shared"
+    )
+    with pytest.raises(TypeError, match=r"^Unsupported quarantine storage backend$"):
+        storage_scope_identifier(object())
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"), [(None, "from-settings"), ("given", "given"), ("", None)]
+)
+def test_service_takes_the_given_scope_before_the_configured_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given, expected
+) -> None:
+    monkeypatch.setattr(settings, "storage_quarantine_scope_id", "from-settings")
+    backend = StaticFSStorage(tmp_path)
+
+    service = QuarantineService(backend, explicit_scope_id=given)
+
+    assert service.scope_id == (
+        storage_scope_identifier(backend)
+        if expected is None
+        else _digest("override", expected)
+    )
+
+
+class _Recorder:
+    """Keeps what the service hands to the database, on top of a real session."""
+
+    def __init__(self, factory: async_sessionmaker[AsyncSession]) -> None:
+        self.factory = factory
+        self.added: list[Any] = []
+        self.loaded: list[Any] = []
+        self.statements: list[Any] = []
+
+    def __call__(self) -> Any:
+        recorder = self
+        real = self.factory()
+
+        class _Session:
+            async def __aenter__(self) -> _Session:
+                await real.__aenter__()
+                return self
+
+            async def __aexit__(self, *args: Any) -> Any:
+                return await real.__aexit__(*args)
+
+            def add(self, row: Any) -> None:
+                recorder.added.append(row)
+                real.add(row)
+
+            async def scalar(self, statement: Any) -> Any:
+                recorder.statements.append(statement)
+                row = await real.scalar(statement)
+                recorder.loaded.append(row)
+                return row
+
+            async def scalars(self, statement: Any) -> Any:
+                recorder.statements.append(statement)
+                return await real.scalars(statement)
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(real, name)
+
+        return _Session()
+
+
+async def test_reservation_and_retention_times_carry_the_time_zone(
+    tmp_path: Path, ledger_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    recorder = _Recorder(ledger_factory)
+    service = _service(StaticFSStorage(tmp_path), recorder, retention_days=3)
+    started = datetime.now(UTC)
+
+    await service.store("quarantine/timed.bin", b"x")
+    finished = datetime.now(UTC)
+
+    (reserved,) = recorder.added
+    stored = recorder.loaded[-1]
+    assert stored.expires_at.utcoffset() == timedelta(0)
+    assert started + timedelta(days=3) <= stored.expires_at
+    assert stored.expires_at <= finished + timedelta(days=3)
+    assert stored.status == "stored"
+    assert reserved.object_key == "quarantine/timed.bin"
+
+
+async def test_pending_reservation_leases_fifteen_minutes(
+    tmp_path: Path, ledger_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    recorder = _Recorder(ledger_factory)
+    service = _service(StaticFSStorage(tmp_path), recorder)
+    await service.ensure_inventory_complete()
+    started = datetime.now(UTC)
+
+    await service._reserve("quarantine/leased.bin", 1)
+    finished = datetime.now(UTC)
+
+    (row,) = recorder.added
+    assert row.expires_at.utcoffset() == timedelta(0)
+    assert started + timedelta(minutes=15) <= row.expires_at
+    assert row.expires_at <= finished + timedelta(minutes=15)
+    assert [item.status for item in await _reservations(ledger_factory)] == ["pending"]
+
+
+async def test_refusals_say_what_is_wrong(
+    tmp_path: Path, ledger_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    service = _service(StaticFSStorage(tmp_path), ledger_factory, quota_bytes=1)
+
+    with pytest.raises(
+        QuarantineInventoryIncomplete,
+        match=r"^Quarantine storage inventory is incomplete$",
+    ):
+        await service._reserve("quarantine/early.bin", 1)
+    await service.ensure_inventory_complete()
+    with pytest.raises(
+        QuarantineQuotaExceeded, match=r"^Quarantine storage quota is exhausted$"
+    ):
+        await service._reserve("quarantine/big.bin", 2)
+    with pytest.raises(
+        RuntimeError, match=r"^Pending quarantine reservation disappeared$"
+    ):
+        await service._mark_stored(uuid.uuid4())
+    with pytest.raises(
+        ValueError, match=r"^Quarantine cleanup limit is outside its bound$"
+    ):
+        await service.sweep_once(limit=0)
+
+
+async def test_upload_is_stored_as_private_opaque_bytes(
+    tmp_path: Path, ledger_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    writes: list[tuple[str, bytes, dict[str, Any]]] = []
+
+    class RecordingStorage(StaticFSStorage):
+        async def save_file(
+            self, relative_path: str, data: bytes, **kwargs: Any
+        ) -> str:
+            writes.append((relative_path, data, kwargs))
+            return "stored-at"
+
+    service = _service(RecordingStorage(tmp_path), ledger_factory)
+
+    assert await service.store("quarantine/name with space.bin", b"x") == "stored-at"
+    assert writes == [
+        (
+            "quarantine/name with space.bin",
+            b"x",
+            {
+                "content_type": "application/octet-stream",
+                "cache_control": "private, no-store",
+            },
+        )
+    ]
+
+
+async def test_failed_write_and_blocked_inventory_name_their_outcome(
+    tmp_path: Path,
+    ledger_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    class FailingStorage(StaticFSStorage):
+        async def save_file(
+            self, relative_path: str, data: bytes, **kwargs: Any
+        ) -> str:
+            raise OSError("disk full")
+
+    class UnsafeStorage(StaticFSStorage):
+        async def list_quarantine_page(
+            self, cursor: str | None, *, limit: int
+        ) -> QuarantineStoragePage:
+            raise UnsafeQuarantineInventoryKey("unmanaged")
+
+    failing = _service(FailingStorage(tmp_path), ledger_factory)
+    with pytest.raises(
+        QuarantineStoreUnavailable,
+        match=r"^Rejected payload could not be durably quarantined$",
+    ):
+        await failing.store("quarantine/lost.bin", b"x")
+
+    unsafe = QuarantineService(
+        UnsafeStorage(tmp_path),
+        session_factory=ledger_factory,
+        explicit_scope_id="unsafe",
+    )
+    assert await unsafe.ensure_inventory_complete() is False
+    with pytest.raises(
+        QuarantineInventoryIncomplete,
+        match=r"^Quarantine storage inventory is incomplete$",
+    ):
+        await unsafe.store("quarantine/blocked.bin", b"x")
+
+
+@pytest.mark.parametrize(
+    ("key", "valid"),
+    [
+        ("quarantine/with space.bin", True),
+        ("quarantine/a\\b.bin", False),
+        ("quarantine/a\x1fb.bin", False),
+        ("quarantine/a\x7fb.bin", False),
+    ],
+)
+def test_object_key_forbids_backslash_and_control_characters(key, valid) -> None:
+    if valid:
+        QuarantineService._validate_object_key(key)
+        return
+    with pytest.raises(ValueError, match=r"^Quarantine object key is invalid$"):
+        QuarantineService._validate_object_key(key)
+
+
+async def test_inventory_cursor_may_use_the_whole_ledger_column(
+    tmp_path: Path,
+    ledger_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    class PagedStorage(StaticFSStorage):
+        first = "c" * 4096
+
+        async def list_quarantine_page(
+            self, cursor: str | None, *, limit: int
+        ) -> QuarantineStoragePage:
+            return QuarantineStoragePage((), self.first if cursor is None else None)
+
+    service = _service(PagedStorage(tmp_path), ledger_factory)
+
+    assert await service.ensure_inventory_complete() is True
+
+    PagedStorage.first = "c" * 4097
+    other = QuarantineService(
+        PagedStorage(tmp_path),
+        session_factory=ledger_factory,
+        explicit_scope_id="too-long",
+    )
+    with pytest.raises(
+        RuntimeError, match=r"^Quarantine cursor exceeds the ledger bound$"
+    ):
+        await other.ensure_inventory_complete()
+
+
+async def test_inventory_refusals_say_what_is_wrong(
+    tmp_path: Path, ledger_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    class StuckStorage(StaticFSStorage):
+        async def list_quarantine_page(
+            self, cursor: str | None, *, limit: int
+        ) -> QuarantineStoragePage:
+            return QuarantineStoragePage((), "same")
+
+    with pytest.raises(
+        RuntimeError, match=r"^Quarantine inventory cursor did not advance$"
+    ):
+        await _service(
+            StuckStorage(tmp_path), ledger_factory
+        ).ensure_inventory_complete()
+    for dialect, message in (
+        ("sqlite", r"^Quarantine storage scope disappeared$"),
+        ("mysql", r"^Quarantine reservations require PostgreSQL or SQLite$"),
+    ):
+        service = QuarantineService(
+            StaticFSStorage(tmp_path), session_factory=_EmptySessionFactory(dialect)
+        )
+        with pytest.raises(RuntimeError, match=message):
+            await service.ensure_inventory_complete()
+
+
+async def test_imported_objects_never_date_from_the_future(
+    tmp_path: Path, ledger_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    old = datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+    class DatedStorage(StaticFSStorage):
+        async def list_quarantine_page(
+            self, cursor: str | None, *, limit: int
+        ) -> QuarantineStoragePage:
+            return QuarantineStoragePage(
+                (
+                    QuarantineObject("quarantine/old", 1, old),
+                    QuarantineObject("quarantine/naive", 1, old.replace(tzinfo=None)),
+                    QuarantineObject("quarantine/future", 1, old.replace(year=9000)),
+                    QuarantineObject("quarantine/unknown", 1, None),
+                ),
+                None,
+            )
+
+    service = _service(DatedStorage(tmp_path), ledger_factory, retention_days=2)
+    started = datetime.now(UTC).replace(tzinfo=None)
+
+    await service.ensure_inventory_complete()
+    finished = datetime.now(UTC).replace(tzinfo=None)
+
+    rows = {row.object_key: row for row in await _reservations(ledger_factory)}
+    for name in ("quarantine/old", "quarantine/naive"):
+        assert rows[name].created_at == old.replace(tzinfo=None)
+        assert rows[name].expires_at == datetime(2020, 1, 4, 3, 4, 5)
+    for name in ("quarantine/future", "quarantine/unknown"):
+        assert started <= rows[name].created_at <= finished
+        assert rows[name].expires_at == rows[name].created_at + timedelta(days=2)
+
+
+_NOW = datetime(2030, 1, 1, 12, tzinfo=UTC)
+_SECOND = timedelta(seconds=1)
+_LEASE = timedelta(minutes=15)
+
+
+def _row(scope_id: str, name: str, status: str, **times: Any) -> Any:
+    return QuarantineReservation(
+        scope_id=scope_id,
+        object_key=f"quarantine/{name}",
+        size_bytes=1,
+        status=status,
+        **times,
+    )
+
+
+async def _ready_service(
+    tmp_path: Path, factory: Any, *rows: tuple[str, str, dict[str, Any]]
+) -> QuarantineService:
+    service = _service(StaticFSStorage(tmp_path), factory)
+    await service.ensure_inventory_complete()
+    ledger = factory.factory if isinstance(factory, _Recorder) else factory
+    async with ledger() as session, session.begin():
+        for name, status, times in rows:
+            session.add(_row(service.scope_id, name, status, **times))
+    return service
+
+
+async def test_sweep_selects_only_due_rows_of_its_own_scope(
+    tmp_path: Path, ledger_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    service = await _ready_service(
+        tmp_path,
+        ledger_factory,
+        ("retry", "deleting", {"expires_at": _NOW + _SECOND}),
+        ("stored-due", "stored", {"expires_at": _NOW}),
+        ("stored-early", "stored", {"expires_at": _NOW + _SECOND}),
+        ("pending-due", "pending", {"expires_at": _NOW}),
+        ("pending-early", "pending", {"expires_at": _NOW + _SECOND}),
+        ("orphan-due", "pending", {"created_at": _NOW - _LEASE}),
+        ("orphan-early", "pending", {"created_at": _NOW - _LEASE + _SECOND}),
+    )
+    async with ledger_factory() as session, session.begin():
+        session.add(QuarantineStorageScope(scope_id="foreign"))
+        await session.flush()
+        session.add(_row("foreign", "foreign-due", "stored", expires_at=_NOW))
+
+    selected = await service._mark_deleting_batch(1000, _NOW)
+
+    due = {
+        f"quarantine/{name}"
+        for name in ("retry", "stored-due", "pending-due", "orphan-due")
+    }
+    assert {key for _, key in selected} == due
+    rows = await _reservations(ledger_factory)
+    assert {row.object_key for row in rows if row.status == "deleting"} == due
+
+
+@pytest.mark.parametrize(
+    ("rows", "first"),
+    [
+        (
+            (
+                (
+                    "a",
+                    "stored",
+                    {"created_at": _NOW - 9 * _LEASE, "expires_at": _NOW - _SECOND},
+                ),
+                (
+                    "b",
+                    "stored",
+                    {"created_at": _NOW - 2 * _LEASE, "expires_at": _NOW - 2 * _SECOND},
+                ),
+            ),
+            "b",
+        ),
+        (
+            (
+                ("a", "pending", {"created_at": _NOW - 2 * _LEASE}),
+                ("b", "stored", {"created_at": _NOW, "expires_at": _NOW - 3 * _LEASE}),
+            ),
+            "b",
+        ),
+        (
+            (
+                (
+                    "a",
+                    "stored",
+                    {"created_at": _NOW - 9 * _LEASE, "expires_at": _NOW - _SECOND},
+                ),
+                ("b", "pending", {"created_at": _NOW - 3 * _LEASE}),
+            ),
+            "b",
+        ),
+    ],
+)
+async def test_sweep_takes_the_longest_overdue_rows_first_and_skips_locked_ones(
+    tmp_path: Path,
+    ledger_factory: async_sessionmaker[AsyncSession],
+    rows: Any,
+    first: str,
+) -> None:
+    recorder = _Recorder(ledger_factory)
+    service = await _ready_service(tmp_path, recorder, *rows)
+
+    selected = await service._mark_deleting_batch(1, _NOW)
+
+    assert [key for _, key in selected] == [f"quarantine/{first}"]
+    selection = recorder.statements[-1]
+    assert selection.compare(selection.with_for_update(skip_locked=True))
+
+
+async def test_sweep_compares_expiry_in_utc(
+    tmp_path: Path, ledger_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    recorder = _Recorder(ledger_factory)
+    service = await _ready_service(tmp_path, recorder)
+
+    assert await service.sweep_once() == 0
+
+    bound = recorder.statements[-1].compile(dialect=postgresql.dialect()).params
+    times = [value for value in bound.values() if isinstance(value, datetime)]
+    assert times
+    assert {value.utcoffset() for value in times} == {timedelta(0)}
+
+
+async def test_state_changes_touch_only_the_named_reservation(
+    tmp_path: Path, ledger_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    service = await _ready_service(
+        tmp_path,
+        ledger_factory,
+        ("first", "pending", {}),
+        ("second", "pending", {}),
+        ("third", "deleting", {}),
+        ("fourth", "deleting", {}),
+    )
+    ids = {row.object_key[11:]: row.id for row in await _reservations(ledger_factory)}
+
+    async def statuses() -> dict[str, str]:
+        return {
+            row.object_key[11:]: row.status
+            for row in await _reservations(ledger_factory)
+        }
+
+    await service._mark_stored(ids["second"])
+    with pytest.raises(RuntimeError, match="reservation disappeared"):
+        await service._mark_stored(ids["third"])
+    assert await service._release_verified_absence(ids["first"]) is False
+    assert await service._release_verified_absence(ids["fourth"]) is True
+
+    assert await statuses() == {
+        "first": "pending",
+        "second": "stored",
+        "third": "deleting",
+    }
+
+
+async def test_one_sweep_releases_at_most_a_hundred_reservations_by_default(
+    tmp_path: Path,
+    ledger_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    service = _service(StaticFSStorage(tmp_path), ledger_factory)
+    for number in range(101):
+        await service.store(f"quarantine/expired-{number}.bin", b"x")
+    async with ledger_factory() as session:
+        await session.execute(
+            update(QuarantineReservation).values(
+                expires_at=datetime.now(UTC) - timedelta(seconds=1)
+            )
+        )
+        await session.commit()
+
+    assert await service.sweep_once() == 100
+    assert await service.sweep_once() == 1
+
+
+async def test_inventory_never_drops_a_charge_over_a_repeated_reservation_id(
+    tmp_path: Path,
+    ledger_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = StaticFSStorage(tmp_path)
+    for key in ("quarantine/first.bin", "quarantine/second.bin"):
+        await backend.save_file(key, b"data")
+    repeated = uuid4()
+    monkeypatch.setattr("app.services.quarantine.generate_uuid7", lambda: repeated)
+
+    with pytest.raises(IntegrityError):
+        await _service(backend, ledger_factory).ensure_inventory_complete()
+
+    assert await _reservations(ledger_factory) == []
+
+
+async def test_the_postgresql_insert_also_refuses_a_repeated_reservation_id(
+    tmp_path: Path,
+    ledger_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.services.quarantine.postgresql_insert", sqlite_insert)
+    backend = StaticFSStorage(tmp_path)
+    for key in ("quarantine/first.bin", "quarantine/second.bin"):
+        await backend.save_file(key, b"data")
+    repeated = uuid4()
+    monkeypatch.setattr("app.services.quarantine.generate_uuid7", lambda: repeated)
+    service = QuarantineService(
+        backend,
+        session_factory=_DialectProxyFactory(ledger_factory, "postgresql"),
+        explicit_scope_id="postgres-repeated-id",
+    )
+
+    with pytest.raises(IntegrityError):
+        await service.ensure_inventory_complete()
+
     assert await _reservations(ledger_factory) == []
 
 

@@ -145,7 +145,10 @@ def _enforce_profile_cache_integrity(request: Request) -> None:
     ).digest()
     expected_signature = base64.b64encode(digest).decode("ascii")
 
-    if not hmac.compare_digest(signature, expected_signature):
+    # A JSON string may hold any code point, lone surrogates included.
+    if not hmac.compare_digest(
+        signature.encode(errors="surrogatepass"), expected_signature.encode()
+    ):
         raise_validation_error("errors.profile_cache.invalid_signature", locale)
 
     # Validate temporal bounds after HMAC so forged cache hints still fail
@@ -334,6 +337,7 @@ async def change_password(
 
 @users_router.post(
     "/me/export",
+    deprecated=True,
     response_model=schemas.DataExportOut,
     dependencies=[Depends(sensitive_route_limit())],
     responses=combine(
@@ -356,6 +360,7 @@ async def export_current_user_data(
 
 @users_router.post(
     "/me/delete",
+    deprecated=True,
     response_model=schemas.DataDeletionOut,
     dependencies=[Depends(sensitive_route_limit())],
 )
@@ -394,6 +399,7 @@ async def upload_avatar(
 
 @users_router.post(
     "/me/cover",
+    deprecated=True,
     response_model=schemas.UserOut,
     dependencies=[
         Depends(sensitive_route_limit(limit_value=settings.rate_limit_users_avatar))
@@ -435,6 +441,7 @@ async def delete_avatar(
 
 @users_router.delete(
     "/me/cover",
+    deprecated=True,
     response_model=schemas.UserOut,
     dependencies=[
         Depends(sensitive_route_limit(limit_value=settings.rate_limit_users_avatar))
@@ -546,6 +553,7 @@ async def get_users(
 
 @users_router.get(
     "/audit/export",
+    deprecated=True,
     # Rate-limit this endpoint — it triggers a
     # potentially large DB query and CPU-intensive CSV serialization per call.
     # A compromised admin token could otherwise hammer this indefinitely.

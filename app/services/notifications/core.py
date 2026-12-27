@@ -41,8 +41,8 @@ def _user_timezone(user: User | None) -> dt.tzinfo:
     stored value is no longer a valid IANA key) is treated as being on campus,
     not in UTC, so default quiet hours still land on the campus wall clock.
     """
-    preferences = getattr(user, "preferences", None) if user is not None else None
-    raw = getattr(preferences, "timezone", None) if preferences else None
+    preferences = getattr(user, "preferences", None)
+    raw = getattr(preferences, "timezone", None)
     if isinstance(raw, str):
         candidate = raw.strip()
         if candidate:
@@ -186,13 +186,9 @@ async def _fetch_active_user_ids(
     rows = await db.execute(stmt)
     result = list(rows.scalars().all())
     if len(result) >= _MAX_BROADCAST_RECIPIENTS:
-        from app.core.logging import get_logger
-
-        get_logger(__name__).warning(
-            "PERF-20-01: _fetch_active_user_ids hit safety limit of %d — "
-            "implement chunked broadcast for %d+ user campuses",
-            _MAX_BROADCAST_RECIPIENTS,
-            _MAX_BROADCAST_RECIPIENTS,
+        # Larger campuses need a chunked broadcast.
+        logger.warning(
+            "broadcast_recipient_limit_reached", limit=_MAX_BROADCAST_RECIPIENTS
         )
     return result
 

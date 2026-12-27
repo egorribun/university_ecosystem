@@ -282,3 +282,15 @@ async def test_suggest_sends_exact_default_body() -> None:
             }
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_removing_a_rebuild_index_tolerates_its_absence() -> None:
+    service = SearchService()
+    service._client = client = AsyncMock()
+
+    await service.delete_index("news-rebuild-1")
+
+    client.indices.delete.assert_awaited_once_with(
+        index="news-rebuild-1", ignore_unavailable=True
+    )

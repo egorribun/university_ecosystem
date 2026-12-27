@@ -180,4 +180,98 @@ describe("notification-helpers edge cases", () => {
     })
     expect(withFallbackUrl.data.url).toBe("/messenger/42?tab=inbox")
   })
+
+  it("falls back to sanitized data.actionUrls for declared safe actions without action.url", () => {
+    const payload = parsePushEventData({
+      json: () => ({
+        title: "Campus update",
+        options: {
+          actions: [
+            { action: "open-event", title: "Open event" },
+            { action: "open-map", title: "Open map", url: "/map" },
+          ],
+        },
+        data: {
+          url: "/events",
+          actionUrls: {
+            "open-event": "/events/42",
+            "open-map": "/ignored-fallback",
+            undeclared: "/secret",
+            "bad-url": "https://evil.example/phish",
+            prototype: "/proto",
+          },
+        },
+      }),
+      text: () => "",
+    })
+
+    const result = buildNotificationDetails(payload)
+
+    expect(result.options.actions).toStrictEqual([
+      { action: "open-event", title: "Open event" },
+      { action: "open-map", title: "Open map" },
+    ])
+    expect(result.data.actionUrls).toBeDefined()
+    expect({ ...result.data.actionUrls }).toStrictEqual({
+      "open-event": "/events/42",
+      "open-map": "/map",
+    })
+  })
+
+  it("rejects unsafe, inherited, or malformed data.actionUrls fallback values", () => {
+    const unsafeUrlsResult = buildNotificationDetails({
+      actions: [
+        { action: "evil", title: "Evil" },
+        { action: "script", title: "Script" },
+      ],
+      data: {
+        actionUrls: {
+          evil: "https://evil.example/x",
+          script: "javascript:alert(1)",
+        },
+      },
+    })
+    expect(unsafeUrlsResult.data.actionUrls).toBeUndefined()
+
+    const inheritedActionUrls: Record<string, string> = {}
+    Object.setPrototypeOf(inheritedActionUrls, { open: "/inherited" })
+    // The action "0" names a property that a string and an array really own, so
+    // only the type guard keeps their values out; the plain object is the control.
+    const actions = [
+      { action: "open", title: "Open" },
+      { action: "0", title: "Zero" },
+    ]
+    const plain = buildNotificationDetails({ actions, data: { actionUrls: { "0": "/events/1" } } })
+    expect({ ...plain.data.actionUrls }).toStrictEqual({ "0": "/events/1" })
+
+    const callable = Object.assign(() => undefined, { open: "/fn" })
+    for (const actionUrls of ["/events/1", ["/events/1"], callable, inheritedActionUrls]) {
+      const malformedResult = buildNotificationDetails({ actions, data: { actionUrls } })
+      expect(malformedResult.data.actionUrls).toBeUndefined()
+    }
+
+    const prototypeActionUrls: Record<string, string> = {}
+    const prototypeEntries: Array<[string, string]> = [
+      ["constructor", "/ctor"],
+      ["__proto__", "/proto-dunder"],
+      ["prototype", "/proto"],
+    ]
+    for (const [key, value] of prototypeEntries) {
+      Object.defineProperty(prototypeActionUrls, key, {
+        value,
+        enumerable: true,
+        configurable: true,
+      })
+    }
+    const prototypeKeysResult = buildNotificationDetails({
+      actions: [
+        { action: "constructor", title: "Constructor" },
+        { action: "__proto__", title: "Proto" },
+        { action: "prototype", title: "Prototype" },
+      ],
+      data: { actionUrls: prototypeActionUrls },
+    })
+    expect(prototypeKeysResult.options.actions).toBeUndefined()
+    expect(prototypeKeysResult.data.actionUrls).toBeUndefined()
+  })
 })

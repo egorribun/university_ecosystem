@@ -188,6 +188,63 @@ async def test_start_notifications_scheduler_delegates_to_worker():
         assert result is mock_cancel_fn
 
 
+@pytest.mark.asyncio
+async def test_start_notifications_scheduler_defaults_to_half_minute_polls():
+    from app.services.notifications.scheduler import start_notifications_scheduler
+
+    with patch(
+        "app.workers.notifications.start_notifications_scheduler", new=AsyncMock()
+    ) as mock_start:
+        await start_notifications_scheduler()
+
+    mock_start.assert_awaited_once_with(
+        poll_seconds=30, window_minutes=6, max_backoff_seconds=300
+    )
+
+
+@pytest.mark.asyncio
+async def test_compatibility_loop_runs_the_worker_and_then_restores_it(monkeypatch):
+    import asyncio
+
+    from app.services.notifications import scheduler
+    from app.workers import notifications as worker_module
+
+    seen = {}
+
+    class _Scheduler:
+        def __init__(self, **settings):
+            seen["settings"] = settings
+
+        async def run_forever(self):
+            seen["sleep"] = worker_module.asyncio.sleep
+            seen["session"] = worker_module.async_session
+            raise asyncio.CancelledError
+
+    def _sleep(_seconds):
+        raise AssertionError("the loop is not meant to wait")
+
+    loop_session, worker_session = object(), object()
+    monkeypatch.setattr(asyncio, "sleep", _sleep)
+    monkeypatch.setattr(scheduler, "async_session", loop_session)
+    monkeypatch.setattr(worker_module, "async_session", worker_session)
+    monkeypatch.setattr(worker_module, "NotificationsScheduler", _Scheduler)
+
+    await scheduler._scheduler_loop()
+
+    assert seen == {
+        "settings": {
+            "poll_seconds": 30,
+            "window_minutes": 6,
+            "max_backoff_seconds": 300,
+            "metrics": None,
+        },
+        "sleep": _sleep,
+        "session": loop_session,
+    }
+    assert worker_module.asyncio.sleep is _sleep
+    assert worker_module.async_session is worker_session
+
+
 # ===========================================================================
 # stats.py
 # ===========================================================================

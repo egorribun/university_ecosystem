@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
+import pyotp
 import pytest
 from fastapi import HTTPException, Request
 from sqlalchemy import inspect, select
@@ -19,6 +20,7 @@ from app.models import (
     ActiveSession,
     EmailChangeToken,
     MfaChallenge,
+    MfaTotpEnrollment,
     TrustedDevice,
     User,
 )
@@ -145,9 +147,46 @@ async def test_confirmation_moves_the_address_and_ends_email_based_trust(
     assert result.pending_email is None
     assert not set(USER_MFA_RELATIONSHIP_NAMES) & inspect(result).unloaded
     assert await _used_flags(db_session, user_id) == [True, True]
+    assert request.state.rotate_csrf is True
     service.audit.log.assert_called_once_with(
         "users.email.changed", request, user_id=user_id, reason="confirmed"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("authenticator", "expected"), [(True, (True, "totp")), (False, (False, None))]
+)
+async def test_only_a_factor_independent_of_the_old_address_stays_required(
+    db_session,
+    test_user,
+    mock_global_redis,
+    authenticator: bool,
+    expected: tuple[bool, str | None],
+) -> None:
+    test_user.mfa_required = True
+    test_user.mfa_default_method = MFA_METHOD_EMAIL_OTP
+    test_user.email_mfa_enabled_at = datetime.now(UTC)
+    if authenticator:
+        db_session.add(
+            MfaTotpEnrollment(
+                user_id=test_user.id,
+                secret=pyotp.random_base32(),
+                is_active=True,
+                confirmed_at=datetime.now(UTC),
+            )
+        )
+    user_id = test_user.id
+    token = await _link(db_session, user_id)
+
+    await email_change.confirm_email_change_locked(
+        _service(db_session), test_user, token, _request()
+    )
+
+    stored = await db_session.execute(
+        select(User.mfa_required, User.mfa_default_method).where(User.id == user_id)
+    )
+    assert stored.tuples().one() == expected
 
 
 @pytest.mark.asyncio

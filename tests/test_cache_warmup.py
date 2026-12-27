@@ -1,14 +1,16 @@
 import asyncio
 import time
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 
 from app.api.deps.etag import generate_cache_key
-from app.deps.cache import CacheEntry
+from app.deps.cache import CacheEntry, MemoryCache
 from app.schemas import schemas
-from app.services import cache_warmup
+from app.services import cache_warmup, stats_cache
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.mark.asyncio
@@ -131,7 +133,6 @@ async def test_warm_news():
             "app.api.news._get_news_list_version",
             AsyncMock(return_value="v1"),
         ),
-        patch("app.services.vector_service.VectorService") as MockVectorService,
         patch("app.repositories.unit_of_work.uow_from_session") as mock_uow_factory,
         patch("app.repositories.news_repository.NewsRepository"),
         patch("app.services.news_service.NewsService") as MockNewsService,
@@ -163,10 +164,7 @@ async def test_warm_news():
 
         # Warm-up owns its session, so every collaborator is built over it.
         mock_uow_factory.assert_called_once_with(mock_db)
-        MockVectorService.assert_called_once_with(db=mock_db)
-        MockNewsService.assert_called_once_with(
-            mock_uow_factory.return_value, MockVectorService.return_value
-        )
+        MockNewsService.assert_called_once_with(mock_uow_factory.return_value)
         assert mock_service.list_news.await_args_list == [
             call(limit=20, cursor=None, locale="ru"),
             call(limit=20, cursor=None, locale="en"),
@@ -299,3 +297,128 @@ async def test_warm_cache_swallows_connection_errors():
     db.rollback.assert_not_awaited()
     log_exception.assert_called_once_with("Cache warmup failed")
     msess.return_value.__aexit__.assert_awaited_once_with(None, None, None)
+
+
+class _Analytics:
+    """Records what the warm-up asks the analytics service for."""
+
+    def __init__(self, db: object, *, failing: str = "") -> None:
+        self.db = db
+        self.failing = failing
+        self.calls: list[tuple[str, object, dict[str, object]]] = []
+
+    def __getattr__(self, name: str):
+        async def stats(**kwargs: object) -> None:
+            self.calls.append((name, self.db, kwargs))
+            if name == self.failing:
+                raise OSError("unavailable")
+
+        return stats
+
+
+async def _warm_one_user(
+    cache: MemoryCache, period: str, *, failing: str = "", **options: bool
+) -> list[tuple[str, object, dict[str, object]]]:
+    built: list[_Analytics] = []
+
+    def build(db: object) -> _Analytics:
+        built.append(_Analytics(db, failing=failing))
+        return built[-1]
+
+    with patch("app.services.user.analytics_service.UserAnalyticsService", build):
+        await cache_warmup._warm_stats_for_user(cache, "db", "u1", period, **options)
+    return [call_ for service in built for call_ in service.calls]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("period", "key", "days"),
+    [
+        ("7d", "7d", 7),
+        (" 90D ", "90d", 90),
+        ("semester", "semester", 30),
+        ("", "default", 30),
+    ],
+)
+async def test_warmup_asks_for_all_three_statistics_of_the_period(period, key, days):
+    cache = MemoryCache()
+
+    calls = await _warm_one_user(cache, period)
+
+    expected = {
+        "user_id": "u1",
+        "period_days": days,
+        "period_key": key,
+        "cache": cache,
+        "skip_cache": False,
+    }
+    assert calls == [
+        ("get_attendance_stats", "db", expected),
+        ("get_grade_stats", "db", expected),
+        ("get_participation_stats", "db", expected),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("skip_cache", [False, True])
+async def test_warmup_leaves_fresh_statistics_of_the_given_cache_alone(skip_cache):
+    cache = MemoryCache()
+    await cache.set(
+        stats_cache.make_stats_cache_key("attendance", "u1", "30d"), {"total": 1}
+    )
+
+    calls = await _warm_one_user(cache, "30d", skip_cache=skip_cache)
+
+    assert [name for name, _, _ in calls] == (
+        ["get_attendance_stats", "get_grade_stats", "get_participation_stats"]
+        if skip_cache
+        else []
+    )
+    assert [kwargs["skip_cache"] for _, _, kwargs in calls] == [True] * len(calls)
+
+
+@pytest.mark.asyncio
+async def test_a_failing_statistic_does_not_stop_the_other_ones():
+    calls = await _warm_one_user(MemoryCache(), "30d", failing="get_attendance_stats")
+
+    assert [name for name, _, _ in calls] == [
+        "get_attendance_stats",
+        "get_grade_stats",
+        "get_participation_stats",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("max_age", "age", "fresh"),
+    [
+        (0, 10_000.0, True),
+        (1, 1.0, True),
+        (1, 1.5, False),
+        (60, 60.0, True),
+        (60, 60.5, False),
+    ],
+)
+def test_an_entry_is_fresh_up_to_the_configured_age(monkeypatch, max_age, age, fresh):
+    monkeypatch.setattr(cache_warmup, "time", SimpleNamespace(time=lambda: 1000.0))
+    monkeypatch.setattr(cache_warmup.settings, "cache_warmup_max_age_seconds", max_age)
+    entry = CacheEntry(payload={}, stored_at=1000.0 - age, etag="x")
+
+    assert cache_warmup._is_entry_fresh(entry) is fresh
+
+
+@pytest.mark.asyncio
+async def test_a_disabled_cache_backend_is_reported(monkeypatch):
+    monkeypatch.setattr(cache_warmup.settings, "cache_warmup_enabled", True)
+    monkeypatch.setattr(
+        cache_warmup, "get_cache", lambda: SimpleNamespace(enabled=False)
+    )
+
+    with captured_log_events(cache_warmup) as events:
+        await cache_warmup.warm_cache()
+
+    assert events == [
+        {
+            "event": "Cache warmup requested but cache backend is disabled",
+            "log_level": "info",
+        }
+    ]

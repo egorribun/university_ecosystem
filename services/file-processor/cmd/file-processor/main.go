@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/graph-gophers/graphql-go"
+	graphqllog "github.com/graph-gophers/graphql-go/log"
 	"github.com/graph-gophers/graphql-go/relay"
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/auth"
 	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
@@ -204,17 +206,16 @@ func runMain(ctx context.Context) error {
 	defer w.Stop()
 	logger.InfoContext(ctx, "Temporal Worker started", "queue", "FILE_PROCESSING_TASK_QUEUE")
 
-	stopNats, err := startNatsSubscriberFunc(ctx, cfg, c, logger, replayGuard)
+	drainNats, err := startDrainable(ctx, func(ctx context.Context) (func(), error) {
+		return startNatsSubscriberFunc(ctx, cfg, c, logger, replayGuard)
+	})
 	if err != nil {
 		logger.ErrorContext(ctx, "Failed to start NATS subscriber", "err", err)
 		return err
 	}
-	// Cancel background workers and drain NATS subscriptions synchronously before
-	// closing Temporal and Redis clients during shutdown.
-	defer func() {
-		cancel()
-		stopNats()
-	}()
+	// Drain NATS deliveries with a live subscriber context before canceling it
+	// or closing Temporal and Redis clients during shutdown.
+	defer drainNats()
 
 	spiffeClient, err := initSpiffeClientFunc(ctx, cfg, logger)
 	if err != nil {
@@ -234,7 +235,23 @@ func runMain(ctx context.Context) error {
 		return err
 	}
 
-	return runServersFunc(ctx, grpcSrv, graphqlSrv, cfg, logger)
+	serverCtx, cancelServers := context.WithCancel(context.WithoutCancel(ctx))
+	shutdownDone := make(chan struct{})
+	go func() {
+		defer close(shutdownDone)
+		select {
+		case <-ctx.Done():
+			drainNats()
+			cancelServers()
+		case <-serverCtx.Done():
+		}
+	}()
+	defer func() {
+		cancelServers()
+		<-shutdownDone
+	}()
+
+	return runServersFunc(serverCtx, grpcSrv, graphqlSrv, cfg, logger)
 }
 
 // initRevocationAndReplay wires the optional shared Redis authority used for
@@ -275,6 +292,22 @@ func logCloseError(ctx context.Context, logger *slog.Logger, msg string, closeFn
 	if err := closeFn(); err != nil {
 		logger.WarnContext(ctx, msg, "err", err)
 	}
+}
+
+// startDrainable runs start with a context that outlives the shutdown signal of
+// parent. The returned drain stops the subscriber and only then ends that
+// context; further calls do nothing.
+func startDrainable(parent context.Context, start func(context.Context) (func(), error)) (func(), error) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
+	stop, err := start(ctx)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	return sync.OnceFunc(func() {
+		stop()
+		cancel()
+	}), nil
 }
 
 // closeSpiffeClientOnExit is deferred by runMain. A nil client means the
@@ -468,7 +501,9 @@ func connectTemporal(ctx context.Context, cfg *config.Config, logger *slog.Logge
 }
 
 const (
-	defaultMaxConcurrentActivities    = 16
+	// One image at a time: see maxCatmullRomBufferPixels in internal/workflow
+	// for what one job holds.
+	defaultMaxConcurrentActivities    = 1
 	defaultMaxConcurrentWorkflowTasks = 32
 )
 
@@ -504,9 +539,10 @@ func setupTemporalWorker(ctx context.Context, c client.Client, cfg *config.Confi
 }
 
 const (
-	fileProcessSubject      = "files.process"
-	fileProcessConsumer     = "file-processors-temporal"
-	fileProcessMaxDeliver   = 5
+	fileProcessSubject    = "files.process"
+	fileProcessConsumer   = "file-processors-temporal"
+	fileProcessMaxDeliver = 5
+	// fileProcessNakDelay is the wait before the first redelivery; see nakDelay.
 	fileProcessNakDelay     = 5 * time.Second
 	fileProcessWorkflowTTL  = 30 * time.Minute
 	fileProcessStartTimeout = 5 * time.Second
@@ -542,6 +578,8 @@ type processDeliveryMessage interface {
 	Ack() error
 	NakWithDelay(time.Duration) error
 	Term() error
+	// Deliveries counts how often the message was handed out, this time included.
+	Deliveries() uint64
 }
 
 type natsProcessDeliveryMessage struct{ msg *nats.Msg }
@@ -552,6 +590,15 @@ func (m natsProcessDeliveryMessage) NakWithDelay(d time.Duration) error {
 	return m.msg.NakWithDelay(d)
 }
 func (m natsProcessDeliveryMessage) Term() error { return m.msg.Term() }
+
+// Deliveries takes a message without JetStream metadata for a new one.
+func (m natsProcessDeliveryMessage) Deliveries() uint64 {
+	metadata, err := m.msg.Metadata()
+	if err != nil {
+		return 1
+	}
+	return metadata.NumDelivered
+}
 
 func startNatsSubscriber(ctx context.Context, cfg *config.Config, c client.Client, logger *slog.Logger, options ...any) (func(), error) {
 	var replayGuard pb.CapabilityReplayGuard
@@ -849,8 +896,19 @@ func terminateWithFallback(ctx context.Context, msg processDeliveryMessage, logg
 	}
 }
 
+// nakDelay grows with the delivery count (5 s, 20 s, 80 s, 320 s), so that the
+// deliveries span about seven minutes: long enough for a restart of Temporal or
+// a deploy, and within the 15 minutes a processing capability lives.
+func nakDelay(deliveries uint64) time.Duration {
+	delay := fileProcessNakDelay
+	for delivery := uint64(1); delivery < min(deliveries, fileProcessMaxDeliver-1); delivery++ {
+		delay *= 4
+	}
+	return delay
+}
+
 func nakWithDelay(ctx context.Context, msg processDeliveryMessage, logger *slog.Logger, reason string) {
-	if err := msg.NakWithDelay(fileProcessNakDelay); err != nil {
+	if err := msg.NakWithDelay(nakDelay(msg.Deliveries())); err != nil {
 		logger.ErrorContext(ctx, "Failed to delay NATS file-process message",
 			"reason", reason, "nak_error", true, "consumer", fileProcessConsumer)
 	}
@@ -1180,7 +1238,7 @@ func setupGraphQLServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Pub
 
 	// Enforce expanded field depth in the AST validator: lexical brace counts
 	// in the HTTP middleware cannot account for named fragment spreads.
-	schemaOpts := []graphql.SchemaOpt{graphql.MaxDepth(10)}
+	schemaOpts := []graphql.SchemaOpt{graphql.MaxDepth(10), graphql.Logger(graphQLPanicLog(logger))}
 	// Introspection is a development convenience only. Every other accepted
 	// environment, test and testing included, withholds the schema (here) and
 	// rejects the query outright (HTTP layer below), so a deployment can never
@@ -1221,6 +1279,16 @@ func setupGraphQLServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Pub
 
 func denyGraphQLIntrospection(context.Context) bool { return false }
 
+// graphQLPanicLog records a panic that graphql-go recovered in a resolver. The
+// library's own logger prints the panic's words and every string of the request
+// context, the signed-in user among them.
+func graphQLPanicLog(logger *slog.Logger) graphqllog.LoggerFunc {
+	return func(ctx context.Context, recovered any) {
+		logger.ErrorContext(ctx, "Panic recovered",
+			"panic", logging.PanicSummary(recovered), "stack", string(debug.Stack()))
+	}
+}
+
 // grpcStopTimeout bounds how long shutdown waits for in-flight gRPC calls.
 // Health.Watch streams stay open until their client disconnects, so an
 // unbounded GracefulStop can block the process indefinitely.
@@ -1253,6 +1321,10 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, graphqlSrv *http.Serv
 		logger.ErrorContext(ctx, "Failed to listen for gRPC", "err", err)
 		return err
 	}
+
+	baseCtx, cancelBase := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelBase()
+	graphqlSrv.BaseContext = func(net.Listener) context.Context { return baseCtx }
 
 	errChan := make(chan error, 2)
 	var serveWg sync.WaitGroup
@@ -1292,6 +1364,8 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, graphqlSrv *http.Serv
 	defer cancel()
 	if err := graphqlShutdownFunc(graphqlSrv, shutdownCtx); err != nil { //nolint:contextcheck // uses fresh context because parent is cancelled
 		logger.ErrorContext(ctx, "HTTP Server forced to shutdown", "err", err)
+		logCloseError(ctx, logger, "Failed to close HTTP server", graphqlSrv.Close)
+		cancelBase()
 	}
 	serveWg.Wait()
 

@@ -15,7 +15,6 @@ import {
 
 const toStructuralShape = (building: {
   letter: string
-  structureId: string
   tags: readonly string[]
   geoCoords: readonly [number, number]
   floors: ReadonlyArray<{
@@ -29,7 +28,6 @@ const toStructuralShape = (building: {
   }>
 }) => ({
   letter: building.letter,
-  structureId: building.structureId,
   tags: [...building.tags],
   geoCoords: [...building.geoCoords],
   floors: building.floors.map((floor) => ({
@@ -112,6 +110,12 @@ describe("campus building data helpers", () => {
     expect(structuralData.map((building) => building.letter)).toEqual(BUILDING_IDS)
     expect(getCampusBuildings("en").map(toStructuralShape)).toEqual(
       structuralData.map(toStructuralShape)
+    )
+    expect(getCampusBuildings("ru").map((building) => building.structureId)).toEqual(
+      structuralData.map((building) => building.structureId)
+    )
+    expect(getCampusBuildings("en").map((building) => building.structureId)).toEqual(
+      structuralData.map((building) => building.structureId.replace(/^(?:стр|к)\.\s+/u, "bldg. "))
     )
   })
 

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { createInstance } from "i18next"
 import { I18nextProvider } from "react-i18next"
@@ -335,8 +335,13 @@ describe("InstallPrompt user behavior", () => {
     const event = offerInstall()
     expect(event.defaultPrevented).toBe(true)
     expect(event.prompt).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole("button", { name: "Install" }))
-    await waitFor(() => expect(screen.queryByRole("heading")).not.toBeInTheDocument())
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Install" }))
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument()
     expect(event.prompt).toHaveBeenCalledExactlyOnceWith()
   })
 
@@ -348,8 +353,13 @@ describe("InstallPrompt user behavior", () => {
       if (dismissal === "prompt rejection") first.prompt.mockRejectedValue(new Error("unavailable"))
       const button =
         dismissal === "dismissed" || dismissal === "prompt rejection" ? "Install" : dismissal
-      fireEvent.click(screen.getByRole("button", { name: button }))
-      await waitFor(() => expect(screen.queryByRole("heading")).not.toBeInTheDocument())
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: button }))
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(screen.queryByRole("heading")).not.toBeInTheDocument()
       expect(localStorage.getItem(INSTALL_DISMISS_KEY)).toBe(String(NOW))
       localStorage.removeItem(INSTALL_DISMISS_KEY)
 

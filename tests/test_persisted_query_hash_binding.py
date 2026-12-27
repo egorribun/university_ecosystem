@@ -1,12 +1,12 @@
 """Persisted-query membership must bind to the actual submitted operation."""
 
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from graphql import GraphQLError
 
 from app.graphql import extensions
+from tests.helpers.graphql_context import execution_context
 
 
 @pytest.mark.asyncio
@@ -21,9 +21,8 @@ async def test_production_rejects_another_operations_allowlisted_hash(
     if submitted_is_allowed:
         manifest[extensions._hash_query(submitted)] = submitted
     extension = extensions.PersistedQueryExtension()
-    extension.execution_context = SimpleNamespace(
-        query=submitted,
-        extensions={"persistedQuery": {"sha256Hash": approved_hash}},
+    extension.execution_context = execution_context(
+        submitted, {"persistedQuery": {"sha256Hash": approved_hash}}
     )
     with (
         patch("app.core.config.settings.environment", "production"),
@@ -40,9 +39,8 @@ async def test_production_accepts_matching_hash_with_normalized_query() -> None:
     approved_hash = extensions._hash_query(approved)
     submitted_query = f"  {approved}\n"
     extension = extensions.PersistedQueryExtension()
-    extension.execution_context = SimpleNamespace(
-        query=submitted_query,
-        extensions={"persistedQuery": {"sha256Hash": approved_hash}},
+    extension.execution_context = execution_context(
+        submitted_query, {"persistedQuery": {"sha256Hash": approved_hash}}
     )
     with (
         patch("app.core.config.settings.environment", "production"),

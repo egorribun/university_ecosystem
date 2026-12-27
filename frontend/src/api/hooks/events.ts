@@ -641,6 +641,7 @@ const MyEventsPageSchema = v.object({
       event_type_en: optionalEventText,
       location: optionalEventText,
       location_en: optionalEventText,
+      location_original: optionalEventText,
       speaker: optionalEventText,
       image_url: optionalEventText,
       image_url_optimized: optionalEventText,

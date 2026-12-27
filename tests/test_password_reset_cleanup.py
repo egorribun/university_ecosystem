@@ -214,3 +214,37 @@ async def test_quarantine_failure_rolls_back_and_names_only_the_error_type(
     assert _logged(caplog, logging.WARNING) == [
         "Expired DLQ auth payload quarantine failed: error_type=RuntimeError"
     ]
+
+
+@pytest.mark.asyncio
+async def test_cleanup_with_its_own_session_keeps_the_given_time_and_retention(
+    db_session,
+) -> None:
+    user = User(email="cleanup-own-session@example.com", hashed_password="x")
+    db_session.add(user)
+    await db_session.flush()
+    retention = RESET_TOKEN_EXPIRY_MINUTES + 30
+    later = _NOW + timedelta(minutes=10)
+    db_session.add_all(
+        PasswordResetToken(
+            user_id=user.id,
+            token_hash=name,
+            expires_at=later,
+            used=True,
+            created_at=_NOW - timedelta(minutes=age),
+        )
+        for name, age in (("past", retention + 1), ("within", retention - 1))
+    )
+    await db_session.commit()
+    factory = MagicMock()
+    factory.return_value.__aenter__.return_value = db_session
+    factory.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    with patch.object(cleanup_module, "async_session", factory):
+        deleted = await cleanup_stale_password_reset_tokens(
+            now=_NOW, retention_minutes=retention
+        )
+
+    remaining = await db_session.scalars(select(PasswordResetToken.token_hash))
+    assert deleted == 1
+    assert list(remaining) == ["within"]
