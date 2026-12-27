@@ -425,11 +425,6 @@ async def notify_about_comment(
     from app.services.notifications.core import _fetch_admin_ids
 
     resolved_locale = resolve_locale(locale=locale)
-    news_title = localized_text(
-        resolved_locale,
-        ru=getattr(news, "title", None),
-        en=getattr(news, "title_en", None),
-    )
     author_profile = getattr(author, "profile", None)
     user_name = _nonblank_display_name(getattr(author_profile, "full_name", None))
     if user_name is None:
@@ -443,19 +438,41 @@ async def notify_about_comment(
         user_name = _nonblank_display_name(profile_result.scalar_one_or_none())
     user_name = user_name or "User"
 
-    template_payload = {
-        "news_title": news_title or getattr(news, "title", None),
-        "comment_body": comment.content,
-        "user_name": user_name,
-        "news_id": news.id,
-    }
+    def _variant(locale_option: str) -> dict[str, Any] | None:
+        news_title = localized_text(
+            locale_option,
+            ru=getattr(news, "title", None),
+            en=getattr(news, "title_en", None),
+        )
+        template_payload = {
+            "news_title": news_title or getattr(news, "title", None),
+            "comment_body": comment.content,
+            "user_name": user_name,
+            "news_id": news.id,
+        }
+        return render_notification_template(
+            "news.comment", template_payload, locale=locale_option
+        )
 
-    template = render_notification_template(
-        "news.comment", template_payload, locale=resolved_locale
-    )
+    template = _variant(resolved_locale)
 
     if not template:
         return 0
+
+    title_translations: dict[str, str] = {}
+    body_translations: dict[str, str] = {}
+    for locale_code in sorted(SUPPORTED_LOCALES):
+        localized_template = (
+            template if locale_code == resolved_locale else _variant(locale_code)
+        )
+        if not localized_template:
+            continue
+        localized_title = str(localized_template.get("title") or "")
+        localized_body = str(localized_template.get("body") or "")
+        if localized_title:
+            title_translations[locale_code] = localized_title
+        if localized_body:
+            body_translations[locale_code] = localized_body
 
     admin_ids = await _fetch_admin_ids(db)
     if not admin_ids:
@@ -469,6 +486,8 @@ async def notify_about_comment(
         db,
         title=str(template["title"]),
         body=str(template["body"]),
+        title_translations=title_translations,
+        body_translations=body_translations,
         type="news.comment",
         url=str(template["url"]),
         tag=str(template["tag"]),

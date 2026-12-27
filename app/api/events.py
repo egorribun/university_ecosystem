@@ -774,6 +774,17 @@ async def update_event(
         locale=locale,
     )
 
+    q = ensure_exists(
+        await db.get(
+            models.Event,
+            ev_id,
+            populate_existing=True,
+            with_for_update=True,
+        ),
+        "events",
+        locale,
+    )
+
     if (
         data.image_url
         and data.image_url != q.image_url
@@ -950,6 +961,7 @@ async def delete_event_file(
 
 @router.get(
     "/search/semantic",
+    deprecated=True,
     response_model=list[schemas.EventOut],
     dependencies=[
         Depends(sensitive_route_limit(limit_value=settings.rate_limit_graphql))

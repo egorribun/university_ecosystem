@@ -362,3 +362,19 @@ func TestIntegration_StartNatsSubscriberMigratesLegacyDurableInPlace(t *testing.
 		t.Fatal("legacy pending message was not delivered after in-place migration")
 	}
 }
+
+func TestIntegration_NatsDeliveryCountsItsRedeliveries(t *testing.T) {
+	_, js := startFileProcessStream(t)
+	subscription, err := js.PullSubscribe(fileProcessSubject, "delivery-count")
+	require.NoError(t, err)
+	_, err = js.Publish(fileProcessSubject, []byte(`{}`))
+	require.NoError(t, err)
+
+	for _, want := range []uint64{1, 2} {
+		messages, err := subscription.Fetch(1, nats.MaxWait(10*time.Second))
+		require.NoError(t, err)
+		require.Equal(t, want, natsProcessDeliveryMessage{msg: messages[0]}.Deliveries())
+		require.NoError(t, messages[0].Nak())
+	}
+	require.Equal(t, uint64(1), natsProcessDeliveryMessage{msg: nats.NewMsg(fileProcessSubject)}.Deliveries())
+}

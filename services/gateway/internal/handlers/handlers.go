@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httputil"
-	"regexp"
 	"strings"
 	"time"
 
@@ -25,11 +24,6 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// validate X-Request-ID format to prevent log injection.
-// An attacker-controlled X-Request-ID containing newlines/control characters can
-// inject fake log entries into structured logging systems (Splunk, CloudWatch, etc.).
-var validRequestIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-
 // ProxyHandler creates a Gin handler that proxies requests to the backend.
 //
 // When internalSecret is non-empty, it HMAC-SHA256 signs the
@@ -43,7 +37,7 @@ func ProxyHandler(proxy *httputil.ReverseProxy, internalSecret []byte) gin.Handl
 		// validate client-supplied ID against UUID format to prevent
 		// log injection — a non-UUID value is silently replaced with a fresh ID.
 		requestID := c.GetHeader("X-Request-ID")
-		if requestID == "" || !validRequestIDRe.MatchString(requestID) {
+		if !middleware.ValidRequestID(requestID) {
 			requestID = uuid.New().String()
 		}
 		c.Request.Header.Set("X-Request-ID", requestID)
@@ -88,8 +82,18 @@ func ProxyHandler(proxy *httputil.ReverseProxy, internalSecret []byte) gin.Handl
 			c.Request.Header.Set("X-Internal-Signature", hex.EncodeToString(mac.Sum(nil)))
 		}
 
-		proxy.ServeHTTP(c.Writer, c.Request)
+		// The hooks of the proxy see only the request, not the gin route.
+		proxy.ServeHTTP(c.Writer, c.Request.WithContext(context.WithValue(c.Request.Context(), proxiedRoute{}, c.FullPath())))
 	}
+}
+
+type proxiedRoute struct{}
+
+// ProxiedRoute returns the route pattern of a request that ProxyHandler passed
+// on, and "" for any other.
+func ProxiedRoute(ctx context.Context) string {
+	route, _ := ctx.Value(proxiedRoute{}).(string)
+	return route
 }
 
 // HealthHandler returns a simple OK status to indicate the gateway is running.

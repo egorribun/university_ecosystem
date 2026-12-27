@@ -142,7 +142,7 @@ async def test_svc_018_news_service_get_news_handles_frozen_dto_and_toggle_like_
     repo.toggle_like = AsyncMock(side_effect=_toggle_like)
     uow = _RecordingUoW(repo)
 
-    service = NewsService(uow=cast(Any, uow), vector_service=MagicMock())
+    service = NewsService(uow=cast(Any, uow))
     enriched = await service.get_news(news_id, user_id)
     assert enriched is not None
     assert enriched.likes_count == 7
@@ -1158,9 +1158,7 @@ async def test_services_diff_coverage_edge_paths(
     news_repo = MagicMock()
     news_repo.get_with_interactions = AsyncMock(return_value=(0, False))
     news_repo.get = AsyncMock(return_value=None)
-    svc = NewsService(
-        uow=cast(Any, SimpleNamespace(news=news_repo)), vector_service=MagicMock()
-    )
+    svc = NewsService(uow=cast(Any, SimpleNamespace(news=news_repo)))
     assert await svc.get_news(uuid.uuid4()) is None
 
     # 2. lock_notification_dedupe safely closes coroutine returned by sync get_bind

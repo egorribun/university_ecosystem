@@ -676,12 +676,17 @@ async def check_schedule_and_generate(
                 les, locale=locale, occurrence_at=occurrence
             )
             title, _body, tag, _data_payload, _tt, _bt, dedupe_key = msg
-            key_for_dedupe = dedupe_key or tag or title
+            key_for_dedupe = dedupe_key or tag or ""
             if key_for_dedupe:
                 candidate_keys.add(key_for_dedupe)
-            if title:
+            elif title:
                 candidate_titles.add(title)
             prepared.append((*msg, key_for_dedupe))
+
+        # Match the worker's per-key advisory lock order before reading existing
+        # rows so the route and worker serialize on every candidate reminder key.
+        for key in sorted(candidate_keys):
+            await lock_notification_dedupe(db, key)
 
         predicates: list[Any] = []
         if candidate_keys:
@@ -721,9 +726,10 @@ async def check_schedule_and_generate(
             _dedupe_key,
             key_for_dedupe,
         ) in prepared:
-            if (key_for_dedupe and key_for_dedupe in seen_keys) or (
-                title and title in seen_titles
-            ):
+            if key_for_dedupe:
+                if key_for_dedupe in seen_keys:
+                    continue
+            elif title and title in seen_titles:
                 continue
 
             await create_notifications_for_users(
@@ -750,7 +756,7 @@ async def check_schedule_and_generate(
             )
             if key_for_dedupe:
                 seen_keys.add(key_for_dedupe)
-            if title:
+            elif title:
                 seen_titles.add(title)
             created_any = True
 

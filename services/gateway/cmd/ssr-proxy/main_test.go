@@ -69,8 +69,15 @@ type fakeWorkloadClient struct {
 	closed atomic.Bool
 }
 
-func (c *fakeWorkloadClient) FetchX509Context(ctx context.Context) (*workloadapi.X509Context, error) {
-	return c.fetch(ctx)
+// WatchX509Context gives one answer and then keeps the stream open.
+func (c *fakeWorkloadClient) WatchX509Context(ctx context.Context, watcher workloadapi.X509ContextWatcher) error {
+	if answer, err := c.fetch(ctx); err != nil {
+		watcher.OnX509ContextWatchError(err)
+	} else {
+		watcher.OnX509ContextUpdate(answer)
+	}
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func (c *fakeWorkloadClient) Close() error {
@@ -483,11 +490,11 @@ func TestProxyRunWithMockWorkloadClientAndStops(t *testing.T) {
 
 	// SIGTERM before SPIRE answers is a clean stop, not a failure to report.
 	t.Run("stops cleanly when cancelled before an identity arrives", func(t *testing.T) {
-		var fetched, fetchCancelled atomic.Bool
+		var watchCancelled atomic.Bool
 		client := &fakeWorkloadClient{
 			fetch: func(ctx context.Context) (*workloadapi.X509Context, error) {
-				fetched.Store(true)
-				fetchCancelled.Store(errors.Is(ctx.Err(), context.Canceled))
+				<-ctx.Done()
+				watchCancelled.Store(true)
 				return nil, ctx.Err()
 			},
 		}
@@ -500,8 +507,7 @@ func TestProxyRunWithMockWorkloadClientAndStops(t *testing.T) {
 		cancel()
 
 		require.NoError(t, run(ctx, testProxyConfig(t, "https://backend:8000", address)))
-		require.True(t, fetched.Load())
-		require.True(t, fetchCancelled.Load())
+		require.True(t, watchCancelled.Load(), "close must end the watch")
 		require.True(t, client.closed.Load())
 		released, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", address)
 		require.NoError(t, err)

@@ -121,6 +121,15 @@ _APPLICATION_STORAGE_REFERENCE_COLUMNS = (
         "FROM _restore_storage_url_map AS mapping "
         "WHERE restored.url = mapping.source_url",
     ),
+    (
+        "news_media_assets",
+        "storage_url",
+        "SELECT DISTINCT storage_url FROM news_media_assets "
+        "WHERE left(storage_url, char_length(%s)) = %s",
+        "UPDATE news_media_assets AS restored SET storage_url = mapping.target_url "
+        "FROM _restore_storage_url_map AS mapping "
+        "WHERE restored.storage_url = mapping.source_url",
+    ),
 )
 _UNPROCESSED_STORED_EVENT_SOURCE_URL_QUERY = (
     "SELECT 1 FROM stored_events WHERE processed_at IS NULL AND EXISTS ("

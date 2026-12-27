@@ -147,7 +147,6 @@ async def test_news_list_for_anonymous_and_authenticated_users() -> None:
         "limit": 10,
         "cursor": "cursor-1",
         "current_user_id": None,
-        "search": None,
         "locale": "en",
     }
     assert service.list_news.await_args_list[1].kwargs["current_user_id"] == uuid.UUID(

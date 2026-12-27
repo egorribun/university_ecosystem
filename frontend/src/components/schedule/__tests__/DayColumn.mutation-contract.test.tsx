@@ -183,4 +183,39 @@ describe("DayColumn mutation contracts", () => {
     act(() => vi.advanceTimersByTime(2000))
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
+
+  it("lets only the lessons the viewer manages take part in reordering", () => {
+    render(
+      <DayColumn
+        {...baseProps}
+        lessons={[lesson("own"), { ...lesson("other", "11:00"), creator_id: "teacher-2" }]}
+      />
+    )
+
+    expect(calls.sortableItems.at(-1)).toEqual(["own"])
+  })
+
+  it("runs no timer for an ordinary day, and none after leaving a celebration", () => {
+    vi.useFakeTimers()
+    const ordinary = render(<DayColumn {...baseProps} />)
+    expect(vi.getTimerCount()).toBe(0)
+    ordinary.unmount()
+
+    const celebrating = render(<DayColumn {...baseProps} isToday dayComplete />)
+    expect(vi.getTimerCount()).toBe(1)
+    celebrating.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("gives each day its own add button", () => {
+    render(
+      <>
+        <DayColumn {...baseProps} />
+        <DayColumn {...baseProps} day="tuesday" label="Tuesday" lessons={[]} />
+      </>
+    )
+
+    const ids = screen.getAllByRole("button", { name: "schedule:aria.addLesson" }).map((b) => b.id)
+    expect(ids).toEqual(["add-lesson-monday", "add-lesson-tuesday"])
+  })
 })

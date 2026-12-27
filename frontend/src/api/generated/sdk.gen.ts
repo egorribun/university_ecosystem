@@ -510,6 +510,8 @@ export const listAuditLogsAdminAuditGet = <ThrowOnError extends boolean = false>
  * Get Time Travel State
  *
  * Reconstruct state of an aggregate entity at a target timestamp in history.
+ *
+ * @deprecated
  */
 export const getTimeTravelStateAdminAuditTimeTravelGet = <ThrowOnError extends boolean = false>(
   options: Options<GetTimeTravelStateAdminAuditTimeTravelGetData, ThrowOnError>
@@ -533,6 +535,8 @@ export const getTimeTravelStateAdminAuditTimeTravelGet = <ThrowOnError extends b
  * List Feature Flags
  *
  * List registered flags and their effective read-only evaluations.
+ *
+ * @deprecated
  */
 export const listFeatureFlagsAdminFeatureFlagsGet = <ThrowOnError extends boolean = false>(
   options?: Options<ListFeatureFlagsAdminFeatureFlagsGetData, ThrowOnError>
@@ -579,6 +583,8 @@ export const listAuditLogsApiV1AdminAuditGet = <ThrowOnError extends boolean = f
  * Get Time Travel State
  *
  * Reconstruct state of an aggregate entity at a target timestamp in history.
+ *
+ * @deprecated
  */
 export const getTimeTravelStateApiV1AdminAuditTimeTravelGet = <
   ThrowOnError extends boolean = false,
@@ -604,6 +610,8 @@ export const getTimeTravelStateApiV1AdminAuditTimeTravelGet = <
  * List Feature Flags
  *
  * List registered flags and their effective read-only evaluations.
+ *
+ * @deprecated
  */
 export const listFeatureFlagsApiV1AdminFeatureFlagsGet = <ThrowOnError extends boolean = false>(
   options?: Options<ListFeatureFlagsApiV1AdminFeatureFlagsGetData, ThrowOnError>
@@ -1750,6 +1758,8 @@ export const receiveCspReportApiV1CspReportPost = <ThrowOnError extends boolean 
  * Create Cwv Envelope
  *
  * Create Cwv Envelope
+ *
+ * @deprecated
  */
 export const createCwvEnvelopeApiV1CwvEnvelopePost = <ThrowOnError extends boolean = false>(
   options: Options<CreateCwvEnvelopeApiV1CwvEnvelopePostData, ThrowOnError>
@@ -1777,6 +1787,8 @@ export const createCwvEnvelopeApiV1CwvEnvelopePost = <ThrowOnError extends boole
  * Ingest Cwv Observation
  *
  * Ingest Cwv Observation
+ *
+ * @deprecated
  */
 export const ingestCwvObservationApiV1CwvObservationsPost = <ThrowOnError extends boolean = false>(
   options: Options<IngestCwvObservationApiV1CwvObservationsPostData, ThrowOnError>
@@ -1969,6 +1981,8 @@ export const myEventsPageApiV1EventsMyPageGet = <ThrowOnError extends boolean = 
  * Semantic Search
  *
  * Semantic search for events using embeddings.
+ *
+ * @deprecated
  */
 export const semanticSearchApiV1EventsSearchSemanticGet = <ThrowOnError extends boolean = false>(
   options: Options<SemanticSearchApiV1EventsSearchSemanticGetData, ThrowOnError>
@@ -2382,6 +2396,8 @@ export const updateCommentApiV1NewsCommentsCommentIdPatch = <ThrowOnError extend
  * Semantic Search
  *
  * Semantic search for news articles using embeddings.
+ *
+ * @deprecated
  */
 export const semanticSearchApiV1NewsSearchSemanticGet = <ThrowOnError extends boolean = false>(
   options: Options<SemanticSearchApiV1NewsSearchSemanticGetData, ThrowOnError>
@@ -2848,6 +2864,8 @@ export const resetPasswordApiV1PasswordResetPost = <ThrowOnError extends boolean
  * Disable User Push
  *
  * Disable User Push
+ *
+ * @deprecated
  */
 export const disableUserPushApiV1PushAdminDisableUserPost = <ThrowOnError extends boolean = false>(
   options: Options<DisableUserPushApiV1PushAdminDisableUserPostData, ThrowOnError>
@@ -2958,6 +2976,8 @@ export const adminUpdateUserTopicsApiV1PushAdminTopicsUserIdPut = <
  * Broadcast
  *
  * Broadcast
+ *
+ * @deprecated
  */
 export const broadcastApiV1PushBroadcastPost = <ThrowOnError extends boolean = false>(
   options: Options<BroadcastApiV1PushBroadcastPostData, ThrowOnError>
@@ -3167,6 +3187,8 @@ export const addScheduleApiV1SchedulePost = <ThrowOnError extends boolean = fals
  * Download Schedule Ics
  *
  * Download Schedule Ics
+ *
+ * @deprecated
  */
 export const downloadScheduleIcsApiV1ScheduleIcsGet = <ThrowOnError extends boolean = false>(
   options: Options<DownloadScheduleIcsApiV1ScheduleIcsGetData, ThrowOnError>
@@ -3657,6 +3679,8 @@ export const createUserApiV1UsersPost = <ThrowOnError extends boolean = false>(
  * Export Access Audit
  *
  * Export Access Audit
+ *
+ * @deprecated
  */
 export const exportAccessAuditApiV1UsersAuditExportGet = <ThrowOnError extends boolean = false>(
   options?: Options<ExportAccessAuditApiV1UsersAuditExportGetData, ThrowOnError>
@@ -3773,6 +3797,8 @@ export const uploadAvatarApiV1UsersMeAvatarPost = <ThrowOnError extends boolean 
  * Delete Cover
  *
  * Delete Cover
+ *
+ * @deprecated
  */
 export const deleteCoverApiV1UsersMeCoverDelete = <ThrowOnError extends boolean = false>(
   options?: Options<DeleteCoverApiV1UsersMeCoverDeleteData, ThrowOnError>
@@ -3796,6 +3822,8 @@ export const deleteCoverApiV1UsersMeCoverDelete = <ThrowOnError extends boolean 
  * Upload Cover
  *
  * Upload Cover
+ *
+ * @deprecated
  */
 export const uploadCoverApiV1UsersMeCoverPost = <ThrowOnError extends boolean = false>(
   options: Options<UploadCoverApiV1UsersMeCoverPostData, ThrowOnError>
@@ -3824,6 +3852,8 @@ export const uploadCoverApiV1UsersMeCoverPost = <ThrowOnError extends boolean = 
  * Delete Current User Account
  *
  * Delete Current User Account
+ *
+ * @deprecated
  */
 export const deleteCurrentUserAccountApiV1UsersMeDeletePost = <
   ThrowOnError extends boolean = false,
@@ -3907,6 +3937,8 @@ export const verifyEmailChangeApiV1UsersMeEmailConfirmPost = <ThrowOnError exten
  * Export Current User Data
  *
  * Export Current User Data
+ *
+ * @deprecated
  */
 export const exportCurrentUserDataApiV1UsersMeExportPost = <ThrowOnError extends boolean = false>(
   options?: Options<ExportCurrentUserDataApiV1UsersMeExportPostData, ThrowOnError>

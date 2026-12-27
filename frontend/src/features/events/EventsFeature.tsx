@@ -255,12 +255,14 @@ export const EventsFeature = () => {
       requiresCompleteDataset &&
       hasNextPage &&
       !listIsPending &&
+      !eventsListError &&
       !isFetchingNextPage &&
       isOnline
     ) {
       void fetchNextPage()
     }
   }, [
+    eventsListError,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
