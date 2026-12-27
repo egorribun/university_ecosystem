@@ -2,7 +2,7 @@
 
 The *edit version* of a record is a hash of the fields an editor can change. It
 is computed from the stored values, so it needs no column: background writes
-(embeddings, the search vector), likes, comments, registrations and attached
+(the search vector), likes, comments, registrations and attached
 files leave it unchanged. A form sends the version it was filled from as
 ``If-Match``, and the service compares it with the row it has locked.
 """

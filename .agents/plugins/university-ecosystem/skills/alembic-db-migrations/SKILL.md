@@ -17,7 +17,7 @@ description: Use when modifying SQLAlchemy 2.0 ORM models or creating/validating
 
 - `ue_app`: backend API and outbox worker (DML only, `NOSUPERUSER NOBYPASSRLS`).
 - `ue_worker`: notifications worker (`ue_rls_bypass`).
-- `ue_migrator`: Alembic migrations only (`MIGRATION_DATABASE_URL` / `DATABASE_URL_SYNC`).
+- `ue_migrator`: Alembic migrations only (`MIGRATION_DATABASE_URL`, mapped to `DATABASE_URL` in Compose).
 
 ## 3. Creating & Validating Migrations
 
