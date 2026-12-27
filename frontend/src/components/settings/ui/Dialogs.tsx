@@ -43,9 +43,12 @@ export function Dialog({
   children,
   ariaLabelledBy,
   ariaDescribedBy,
+  keepTrapOnEscape = false,
 }: {
   open: boolean
   onClose: () => void
+  /** For a form that may stay open after Escape, to ask about unsaved text. */
+  keepTrapOnEscape?: boolean
   maxWidth?: string
   /** Kept for MUI-style callers: the dialog always fills up to `maxWidth`. */
   fullWidth?: boolean
@@ -68,6 +71,7 @@ export function Dialog({
   const dialogRef = useFocusTrap<HTMLDivElement>({
     active: open && isClient,
     onDeactivate: onClose,
+    onEscape: keepTrapOnEscape ? onClose : undefined,
   })
 
   if (!open || !isClient) return null

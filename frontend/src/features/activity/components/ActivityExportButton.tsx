@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, type KeyboardEvent, type RefO
 import { useTranslation } from "react-i18next"
 import { Download, FileImage, FileText, Loader2, Check, AlertCircle } from "lucide-react"
 import { logError } from "@/app/logger"
+import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { cn } from "@/utils/cn"
 import { exportActivityAsPng, exportActivityAsPdf } from "@/utils/activityExport"
 
@@ -12,7 +13,8 @@ type ActivityExportButtonProps = {
 type FeedbackState = { type: "success" | "error"; message: string } | null
 
 export function ActivityExportButton({ contentRef }: ActivityExportButtonProps) {
-  const { t } = useTranslation(["activity"])
+  const { t, i18n } = useTranslation(["activity"])
+  const timeZone = useCampusTimezone()
   const [open, setOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
   const exportingRef = useRef(false)
@@ -90,7 +92,10 @@ export function ActivityExportButton({ contentRef }: ActivityExportButtonProps) 
       try {
         const result =
           format === "pdf"
-            ? await exportActivityAsPdf(el, t("activity:title"))
+            ? await exportActivityAsPdf(el, t("activity:title"), undefined, {
+                language: i18n.language,
+                timeZone,
+              })
             : await exportActivityAsPng(el)
         if (result.success) {
           setFeedback({ type: "success", message: t("activity:export.success") })
@@ -107,7 +112,7 @@ export function ActivityExportButton({ contentRef }: ActivityExportButtonProps) 
         setExporting(false)
       }
     },
-    [contentRef, t]
+    [contentRef, t, i18n.language, timeZone]
   )
 
   // Progress and feedback replace the label; unlike the idle label, which the

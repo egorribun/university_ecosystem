@@ -378,10 +378,14 @@ letters and digits, for example `openssl rand -hex 24`.
 `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup backup-agent`
 shows the state. `unhealthy` means that no backup of some part succeeded for 13
 hours; the reason is an `ERROR:` line in `logs db-backup backup-agent`. The age and
-result of every part are Prometheus metrics with the alert `BackupStale`, which only
+result of every part are Prometheus metrics with the alerts `BackupStale`,
+`BackupFailed` and `BackupMetricsMissing`, which only
 `docker-compose.observability.yml` evaluates. A person gets an e-mail only with
 `docker-compose.backup-alerts.yml` and `BACKUP_ALERT_EMAIL`
-([e-mail alerts](runbooks/database-backup-restore.md#e-mail-alerts)).
+([e-mail alerts](runbooks/database-backup-restore.md#e-mail-alerts)). If a database
+or the bucket suddenly holds much less (no rows or objects, or less than half), the
+new backup is refused and the old ones stay; after a deliberate deletion, confirm it
+by hand: [a refused backup](runbooks/database-backup-restore.md#a-refused-backup).
 
 The backups live on the same host as the data: losing the host or running `down -v`
 removes both. Add `docker-compose.backup-offhost.yml` with your own S3-compatible
@@ -525,26 +529,26 @@ reconciliation proof, and an explicit rollout applies the new values.
   after the upgrade. Downgrade drops the table, so devices are unknown until their
   next sign-in; stop the upgraded application first.
 - For databases already at `202612220005`, stop every instance of the previous
-  release, apply `202612260001`, then start the new release. **This is not a
-  rolling upgrade**, and starting the new instances first is not possible: the
-  application refuses to start while the database is at another revision. The
+  release, apply `202612260001` and then `202612270001` and `202612270020`
+  (`alembic upgrade head` applies all three), then start the new release.
+  **This is not a rolling upgrade**, and starting the new instances first is
+  not possible: the application refuses to start while the database is at
+  another revision. The
   previous release reads the dropped columns, so after the migration it fails on
   sign-in and on every request that loads a user, a news item or an event, and
   its `outbox-worker` fails on news and event messages.
-  - The revision drops the `embedding` columns of `events` and `news` with their
-    indexes, the table `vector_chunks` (ADR-064) and the column
+  - Revision `202612260001` drops the `embedding` columns of `events` and
+    `news` with their indexes, the table `vector_chunks` (ADR-064) and the column
     `user_profiles.cover_url`. News and events themselves do not change. The
     dropped values are lost: back up the database first.
   - Compose: stop `backend`, `outbox-worker` and any active
     `notifications-worker`, run the `migrations` service, start the new
     containers.
   - Helm: the migration Job is a `pre-upgrade` hook that runs while the previous
-    pods still serve, so scale the backend and `outbox-worker` Deployments to
-    zero before `helm upgrade`. With KEDA enabled, pause their ScaledObjects
-    first (annotation `autoscaling.keda.sh/paused-replicas: "0"`) and remove the
-    annotation after the upgrade. After the upgrade scale both Deployments back
-    to at least one replica: with `backend.autoscaling.enabled` the chart renders
-    no `replicas`, and an HPA ignores a target at zero.
+    pods still serve. Follow
+    [Upgrading a running Helm release from 1.0](#upgrading-a-running-helm-release-from-10):
+    it checks the values first and then deletes the backend and `outbox-worker`
+    Deployments; do not scale them to zero.
   - Profile covers uploaded earlier stay in the object storage under `covers/`.
     They are still served publicly and are no longer removed with an account, so
     delete that prefix after the upgrade. On the production Compose stack, with
@@ -569,10 +573,20 @@ reconciliation proof, and an explicit rollout applies the new values.
     `backend.config.storageS3Bucket` in your object store the same way.
   - Going back needs the downgrade: stop the new instances, run
     `alembic downgrade 202612220005`, then start the previous release. The
-    downgrade recreates the columns, the table and the indexes, empty.
+    downgrade recreates the columns, the table and the indexes, empty. With Helm
+    the downgrade runs as a Job, as in the section named above.
   - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL`
     variables are no longer read: remove them from the environment.
-- For databases already at `202612260001`, apply `202612270020` before starting
+- Revision `202612270001` adds the nullable column
+  `push_subscriptions.session_id` without rewriting the table; its brief lock
+  fails after 10 seconds instead of waiting. For a database already at
+  `202612260001`, apply it before starting the upgraded application; earlier
+  instances keep working. Existing subscriptions name no session, so the first
+  password change or reset, email change or ended session of their account
+  deletes them; the browser registers again after its next sign-in
+  ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column;
+  stop the upgraded application first.
+- For databases already at `202612270001`, apply `202612270020` before starting
   the upgraded application. News and events are then searched in PostgreSQL. The
   migration role must not be filtered by row-level security (`ue_migrator` is a
   superuser and is not); any such role is refused before anything changes. The
@@ -633,6 +647,144 @@ reconciliation proof, and an explicit rollout applies the new values.
   (owner decision 2026-12-20, [Database backups](#database-backups));
   see the [backup cadence](runbooks/database-backup-restore.md#backup-cadence).
 
+### Upgrading a running Helm release from 1.0
+
+Revisions `202612220002` and `202612260001` remove tables and columns that release
+1.0 reads, and the chart runs the migrations in a `pre-upgrade` hook, while the
+old pods still serve. So stop the two Deployments that use the database before
+the upgrade. The API is unavailable from step 2 until the new pods are ready.
+`$RELEASE` and `$NAMESPACE` are the name and the namespace of the release
+(`HELM_RELEASE_NAME` and `K8S_NAMESPACE` of the `deploy.yml` environment).
+
+1. Before anything changes:
+   - With `deploy.yml`, make sure that its environment has a required reviewer
+     (repository settings, Environments), and add one before you start a run.
+     Without a reviewer the `deploy` job does not wait: it upgrades under the
+     running 1.0 pods, whose backend fails on the dropped columns and whose
+     `outbox-worker` moves messages to the dead letter queue.
+   - Check the values against the new chart, in a checkout of the release (the
+     chart dependencies are committed with it). The command must exit 0. For an
+     upgrade by hand, pass every `--values` and `--set` that your `helm upgrade`
+     will have:
+
+     ```bash
+     helm template "$RELEASE" charts/university-ecosystem --namespace "$NAMESPACE" \
+       --values <your values file> > /dev/null
+     ```
+
+     With `deploy.yml` the values file alone does not pass, because
+     `.github/scripts/deploy-helm.sh` fills in the rest. Run the script instead:
+
+     ```bash
+     bash .github/scripts/deploy-helm.sh render > /dev/null
+     ```
+
+     Export first what the `env` block of the step `Deploy Helm release atomically`
+     names, as the environment has it, and `REGISTRY` and `GITHUB_REPOSITORY`.
+     `DEPLOY_VERSION` and the image digests can be any well-formed ones (40 hex
+     digits; `sha256:` and 64 hex digits), and staging also needs
+     `GITHUB_RUN_ID=1` and `GITHUB_RUN_ATTEMPT=1`. The `lint` mode of the script,
+     which the workflow runs, does not report a missing required value.
+
+     Values of 1.0 fail the check: remove `cwv.deployedAt`, `cwv.exportOIDC` and
+     `backend.config.spotifyTokenSecret`; with `internalHttpMTLS.enabled` also set
+     the new `internalHttpMTLS.frontendSpiffeID`.
+   - Check the TOTP key ring as
+     [TOTP enrollment encryption key migration](#totp-enrollment-encryption-key-migration)
+     says: 1.1 does not start with a stray character that 1.0 ignored.
+   - Note the release revision
+     (`helm history "$RELEASE" --namespace "$NAMESPACE"`) and the database
+     revision (`SELECT version_num FROM alembic_version;` in the application
+     database: `202612140001` on 1.0.1, `202612130001` on 1.0.0).
+2. With `deploy.yml`, start the run now, with `rotate-mfa-keys` off (the rotation
+   needs a running `outbox-worker`), and go on only when the `deploy` job waits for
+   the approval of its environment: earlier, the API would be down during the
+   tests and the image checks. Then delete the two Deployments; the upgrade
+   creates them again:
+
+   ```bash
+   kubectl delete deployment --namespace "$NAMESPACE" \
+     --selector "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component in (backend,outbox-worker)" \
+     --cascade=foreground --wait=true --timeout=5m
+   ```
+
+   Two `deleted` lines are expected; `No resources found` means a wrong name, and
+   the upgrade would then run under the old pods.
+
+   Do not scale them to zero instead. With `backend.autoscaling.enabled` the
+   chart renders no `replicas`, so the upgrade leaves the backend at zero, an HPA
+   does not start a target from zero, and the smoke test fails.
+3. Back up the database; the application no longer writes to it.
+4. Run the upgrade: approve the `deploy` job, or run `helm upgrade` with the flags
+   of the
+   [release sequence of the chart](../charts/university-ecosystem/README.md#safe-render-and-release-sequence);
+   without `--rollback-on-failure` a failed upgrade is not rolled back. The backend
+   starts with one replica and the HPA raises it to its minimum.
+
+If you stop before step 4 (the backup fails, or the run cannot be approved),
+cancel the waiting run and run
+`helm rollback "$RELEASE" <release revision of step 1> --namespace "$NAMESPACE" --wait`:
+it brings 1.0 back.
+
+**If the run fails**, wait until no migration Job is running
+(`kubectl get jobs --namespace "$NAMESPACE"`), then read the database revision
+again (`SELECT version_num FROM alembic_version;`).
+
+- **The same as in step 1.** The database is unchanged and 1.0 works on it. Run
+  `helm rollback "$RELEASE" <release revision of step 1> --namespace "$NAMESPACE" --wait`:
+  it creates the two Deployments again if they are missing. Do not delete them.
+  Correct the cause and start again at step 1.
+- **Another one, and the upgrade did not complete** (`helm history` does not show
+  the new revision as `deployed`). 1.0 does not start on this database
+  (`DB schema mismatch`), and its `outbox-worker` runs and moves the messages it
+  can no longer handle to the dead letter queue. Run the command of step 2 again
+  at once, correct the cause and repeat step 4. Revisions that were already
+  applied are not applied again. A killed run can leave the revision
+  `pending-upgrade` or `pending-rollback`, and Helm then refuses a new upgrade:
+  in that case run
+  `helm rollback "$RELEASE" <release revision of step 1> --namespace "$NAMESPACE"`
+  first, without `--wait`, and then the command of step 2.
+- **The upgrade completed (`Upgrade complete`) and a later check failed** (smoke
+  test, Kyverno): the workflow rolls back to 1.0. The new backend pods keep
+  serving, because the 1.0 pods never become ready, but the 1.0 `outbox-worker`
+  replaces the new one. Run
+  `helm rollback "$RELEASE" <revision of the upgrade> --namespace "$NAMESPACE" --wait`:
+  1.1 again, without downtime and without a migration. Then correct the cause.
+
+After the upgrade has succeeded, send the dead-lettered messages again:
+`GET /api/v1/admin/dlq/outbox` lists them and
+`POST /api/v1/admin/dlq/outbox/{failure_id}/requeue` requeues one (an
+administrator's request with the `X-Internal-Token` header). An MFA e-mail code
+cannot be requeued: the user asks for a new one.
+
+**To return to 1.0**, downgrade the database with the new image first; the 1.0
+image does not contain the new revisions. The downgrade drops what only 1.1 holds:
+the links of lessons to teacher accounts, the known sign-in devices and the
+sign-in links of push subscriptions, and on 1.0.0 also the chat join times. The
+removed tables and columns come back empty. Restore the backup of step 3 of the
+upgrade only if the downgrade fails: everything written after it is lost.
+
+1. Delete the two Deployments with the command of step 2 of the upgrade.
+2. Write the hooks of the upgrade to a file:
+   `helm get hooks "$RELEASE" --namespace "$NAMESPACE" --revision <revision> > downgrade.yaml`.
+   Take the newest revision that an upgrade made, not a `Rollback to` revision,
+   whose Job has the 1.0 image. Keep only the Job in the file, name it
+   `schema-downgrade` and set its command to
+   `["alembic", "downgrade", "<database revision>"]`: `202612140001` for 1.0.1 and
+   `202612130001` for 1.0.0. Keep the labels of its pods: the network policy of
+   the migration selects them.
+3. Run `kubectl apply --namespace "$NAMESPACE" -f downgrade.yaml`, then
+   `kubectl wait --namespace "$NAMESPACE" --for=condition=complete --timeout=15m job/schema-downgrade`.
+   If the Job does not complete, read
+   `kubectl logs --namespace "$NAMESPACE" job/schema-downgrade`, and remove it with
+   `kubectl delete job schema-downgrade --namespace "$NAMESPACE"` before a second
+   `apply`: under the same name `apply` does not run it again.
+4. Run
+   `helm rollback "$RELEASE" <release revision of step 1 of the upgrade> --namespace "$NAMESPACE" --wait`.
+   `--history-max 10` keeps ten revisions, so return before that one is pruned.
+
+The 1.0 pods need the `spotify-token-secret` entry of the external Secret.
+
 ### Database connection pool
 
 - In production environments use the SQLAlchemy pool: set `DATABASE_POOL_SIZE` (base pool size), `DATABASE_MAX_OVERFLOW` (additional connections above the pool), `DATABASE_POOL_TIMEOUT` (seconds to wait for a free connection), and `DATABASE_POOL_RECYCLE` (seconds before a forced connection close). `_CPU_COUNT` is the CPU count detected by the application. Default values are `_CPU_COUNT * 2 + 1`, `_CPU_COUNT * 4`, `30`, and `540` respectively. These values apply per process; the overall connection budget must account for processes and replicas.
@@ -672,17 +824,44 @@ reconciliation proof, and an explicit rollout applies the new values.
   stores `&`, `>` or a harmless `<` as character references. The value is
   therefore not HTML: a consumer that builds HTML from it must sanitize or escape
   it itself (the web renderer builds React nodes through its own allow-list).
+- A `<` before a Latin letter that belongs to no HTML element (for example
+  `x <y`, `List<String>`, `<name@host>`, `<https://...>`) stays as typed in
+  stored news bodies and push summaries, and stays visible in the web client
+  (`http` and `https` autolinks become links; an e-mail address in angle
+  brackets renders as plain text, not as a `mailto:` link). The same holds for a
+  formatting letter used in prose (`a <b and c = d`): it is a tag only when it
+  is closed on its line (`x <b word>`), or when it runs over several lines and
+  is well formed there (only quoted attribute values or an active attribute, no
+  other `<`, no blank line).
+- A `<` whose tag would take an active attribute (see below) but is never
+  closed by `>` is stored as `&lt;`, so the text after it is kept and nothing
+  can act. A body without Markdown shows such a reference literally.
+- Other real HTML element names are still handled as tags, including inside
+  Markdown code spans (`List<Map>`, `Optional<Object>`), even when no `>` closes
+  them.
+- Complete unknown would-be tags with a value for `on…`, `style`, `class`, `id`, `href`,
+  `xlink:href`, `src`, `srcdoc`, `action`, or `formaction`, or with a dangerous
+  URL scheme (`javascript:`, `data:`, `vbscript:`, `file:`) in any attribute
+  value, angle-bracket links with dangerous schemes, HTML comments and
+  declarations (`<!--`, `<!`, `<?`), and non-allowlisted HTML elements are still
+  removed as before, and handled as tags in the web client.
+- Consumers that build HTML from stored news bodies must still sanitize or
+  escape them and use the same HTML element list
+  (`frontend/src/utils/htmlTags.ts` mirrors `app/utils/sanitization.py`).
 - Upgrade: revision `202612220005` repairs existing rows once, in batches, without
   changing their meaning. It needs a role that row-level security does not filter
   (`ue_migrator`) and stops otherwise. Instances of an earlier release that save
   an article during a rolling update store the old form again; saving that article
   once more repairs it. Cached news lists keep the old text until they expire.
-  Downgrading changes no data.
+  Downgrading changes no data. No new migration is required for the angle-bracket
+  rule, and articles already truncated before the update are not restored
+  automatically.
 
 ### Background task metrics
 
 - `/metrics` publishes counters and histograms for background cleanup jobs:
   - `periodic_task_email_change_cleanup_*` — cleanup of email-change tokens.
+  - `periodic_task_event_image_cleanup_*` — removal of unused event images.
   - `periodic_task_mfa_challenge_cleanup_*` — deletion of expired or consumed MFA challenges.
   - `periodic_task_password_reset_cleanup_*` — cleanup of password reset tokens.
   - `periodic_task_privacy_cleanup_*` — cleanup of privacy artifacts.
@@ -755,6 +934,12 @@ under a non-active TOTP key ID while publishing a newly generated active TOTP
 key, and do not delete the old value before the rows are rotated. Never copy key
 material into a command, shell history, log, or documentation.
 
+Upgrading from v1.0.x: check the ring before the upgrade. Older releases ignored
+stray characters in a key, such as a second `:`, a space or a line break; a
+deployment with such a character now stops at start and names the entry number.
+Remove the stray characters, or add a missing `,` between two entries. The key
+itself does not change.
+
 Before any scan or rotation, drain every API/backend instance running
 pre-isolation code that can still write TOTP ciphertext with the former Spotify
 key or `SECRET_KEY` fallback. Proceed only when the active enrollment writers are the
@@ -807,13 +992,15 @@ The integration is removed ([ADR-062](adr/ADR-062-remove-spotify-integration.md)
 
 1. Stop every instance of a release that still had the integration before this
    upgrade: revision `202612220002` drops the `spotify_integrations` table, which
-   such an instance reads.
+   such an instance reads. With Helm, follow
+   [Upgrading a running Helm release from 1.0](#upgrading-a-running-helm-release-from-10).
 2. The migration deletes every stored Spotify token, profile name and last played
    track. A downgrade does not bring them back. Backups taken before the upgrade
    still hold them, so keep protecting those backups until they expire.
 3. Remove `backend.config.spotifyTokenSecret` from your own Helm values: the chart
    schema rejects it. A `spotify-token-secret` entry in an external Secret is
-   ignored and can be deleted after the rollout.
+   ignored; delete it once you no longer need to return to 1.0, whose pods do not
+   start without it.
 4. `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`,
    `SPOTIFY_SCOPES`, `SPOTIFY_OAUTH_STATE_SECRET`, `SPOTIFY_TOKEN_SECRET` and their
    `_FILE` / `_SOURCE_FILE` forms are no longer read. Keep the old token key until
@@ -1014,9 +1201,14 @@ The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_lo
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | every hour         | expired stories, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges, product gauges (active users, MFA adoption) |
 | every 6 hours      | expired and revoked sessions                                                                                                                |
-| daily at 02:00 UTC | stale notifications, dead-lettered notification-queue jobs, privacy artifacts (and CWV observations)                                        |
+| daily at 02:00 UTC | stale notifications, dead-lettered notification-queue jobs, privacy artifacts (and CWV observations), unreferenced event image uploads      |
 
-Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, ...). Each job can also be run manually, e.g. `python -m app.services.session_cleanup` or `python -m app.services.mfa_challenge_cleanup`. Monitor `periodic_task_*_runs_total`, `_errors_total` and `_deleted_total`.
+Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
+Jobs with a module entry point can also be run manually, e.g. `python -m app.services.session_cleanup` or `python -m app.services.mfa_challenge_cleanup`.
+Monitor `periodic_task_*_runs_total`, `_errors_total` and `_deleted_total` for the jobs that export them (see [Background task metrics](#background-task-metrics)).
+Event image cleanup (`app/services/event_image_cleanup.py`) has no `__main__` entry point (`python -m app.services.event_image_cleanup` exits 0 and does nothing) and exports only one of the `periodic_task_*` metrics.
+When row-level security filters its session or no event is visible, it deletes nothing, and while an old upload looks unused it logs `event_image_cleanup_refused` and counts `periodic_task_event_image_cleanup_errors_total`; under the normal runtime roles it therefore deletes nothing (`event_image_orphans_removed` is its line for a run that deletes).
+To free the storage, run `python -m app.management.reclaim_event_images` with the migration login ([event image retention](runbooks/event-image-retention.md#reclaiming-by-hand)).
 
 Successful logout and session-revocation operations mark existing session rows with `revoked_at` rather than deleting them immediately. `/auth/sessions` filters out revoked rows. Scheduled or manual session cleanup removes expired or revoked rows; the presence of a revoked row alone does not mean revocation failed.
 

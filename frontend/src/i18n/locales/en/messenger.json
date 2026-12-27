@@ -71,7 +71,8 @@
   "loading": {
     "contacts": "Loading conversations…",
     "messages": "Loading messages…",
-    "users": "Loading users…"
+    "users": "Loading users…",
+    "chat": "Loading conversation…"
   },
   "pagination": {
     "loadMoreChats": "Load more conversations",
@@ -93,7 +94,11 @@
     "retry": "Try again",
     "minMembers": "Select at least 2 people",
     "sendFailed": "Couldn't send the message. Try again.",
-    "actionFailed": "Couldn't do that. Try again."
+    "actionFailed": "Couldn't do that. Try again.",
+    "failedToLoadChat": "Couldn't load conversation",
+    "failedToLoadChatHint": "Check your connection and try again.",
+    "chatUnavailable": "Conversation unavailable",
+    "chatUnavailableHint": "This conversation may have been deleted or you no longer have access."
   },
   "reactions": {
     "add": "Add reaction",

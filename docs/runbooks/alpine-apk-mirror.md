@@ -48,8 +48,8 @@ Publishing is the owner's decision, from `main` only.
    validates the manifest, downloads and verifies the files, builds the data-only
    image, pushes it as `run-<run id>-<attempt>`, attests its provenance, signs it
    with keyless cosign and verifies both.
-3. Take the immutable reference from the job summary or from the artifact
-   `reference.json`. Pin that exact digest in the Dockerfiles; never a tag.
+3. Take the immutable reference from the job summary or from `reference.json` inside the
+   `alpine-apk-mirror-<run id>-attempt-<attempt>` artifact. Pin that exact digest in the Dockerfiles; never a tag.
 4. After the first publication, set the GHCR package to public and link it to the
    repository, so that local and fork builds can mount it without credentials.
 

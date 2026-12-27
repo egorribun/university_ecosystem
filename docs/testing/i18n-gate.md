@@ -9,7 +9,7 @@ sources that emit localized user text:
   email and Web Push notification templates);
 - `app/core/localization/dictionary.py` backend RU/EN translation data.
 
-The product scan deliberately excludes tests, stories, generated clients,
+The product scan deliberately excludes tests, generated clients,
 vendors, build output, Python bytecode, and coverage. The exclusion is not silent: the report
 contains `scope.included`, `scope.excluded`, the excluded directory names, and
 the file-name patterns. Test and generated source therefore needs its own

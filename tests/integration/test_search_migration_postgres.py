@@ -15,7 +15,7 @@ from tests.integration import test_migration_roundtrip as roundtrip
 
 # Same opt-in as the other owned-PostgreSQL proofs: it needs the local Docker daemon.
 pytestmark = roundtrip.pytestmark
-PREVIOUS = "202612260001"
+PREVIOUS = "202612270001"
 HEAD = "202612270020"
 
 default_database_guard = joined.default_database_guard

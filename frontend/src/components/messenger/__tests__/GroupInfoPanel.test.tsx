@@ -204,7 +204,55 @@ describe("GroupInfoPanel", () => {
     const input = screen.getByRole("textbox", { name: "messenger:groupName" })
     fireEvent.change(input, { target: { value: "  Renamed Group  " } })
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
-    expect(onRename).toHaveBeenCalledWith("Renamed Group")
+    expect(onRename).toHaveBeenCalledWith("Renamed Group", expect.any(Function))
+  })
+
+  const openRename = (onRename: (name: string, onRenamed: () => void) => void) => {
+    const props = { ...baseProps, onRename, chat: groupChat(OWNER), currentUserId: OWNER }
+    const view = render(<GroupInfoPanel {...props} />, { wrapper })
+    fireEvent.click(screen.getByRole("button", { name: "messenger:renameGroup" }))
+    const input = screen.getByRole("textbox", { name: "messenger:groupName" })
+    fireEvent.change(input, { target: { value: "Night shift" } })
+    return { input, view, props }
+  }
+
+  it("keeps the typed name when the rename fails and closes once it succeeds", () => {
+    const succeed: (() => void)[] = []
+    const { input, view, props } = openRename((_, onRenamed) => succeed.push(onRenamed))
+
+    fireEvent.keyDown(input, { key: "Enter" })
+    view.rerender(<GroupInfoPanel {...props} isRenaming />)
+    view.rerender(<GroupInfoPanel {...props} error="group update failed" />)
+
+    expect(screen.getByRole("alert")).toHaveTextContent("group update failed")
+    expect(input).toHaveValue("Night shift")
+
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    expect(succeed).toHaveLength(2)
+    act(() => succeed[1]!())
+
+    expect(screen.queryByRole("textbox", { name: "messenger:groupName" })).toBeNull()
+    expect(screen.getByRole("button", { name: "messenger:renameGroup" })).toBeInTheDocument()
+  })
+
+  it.each([
+    ["a newer name typed while the rename was under way", "Day shift", "Day shift"],
+    ["an editor closed with Escape in the meantime", null, null],
+  ])("leaves %s alone when the rename succeeds", (_, typed, kept) => {
+    let succeed = () => {}
+    const { input } = openRename((_name, onRenamed) => {
+      succeed = onRenamed
+    })
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    if (typed === null) fireEvent.keyDown(input, { key: "Escape" })
+    else fireEvent.change(input, { target: { value: typed } })
+
+    act(() => succeed())
+
+    expect(
+      screen.queryByRole<HTMLInputElement>("textbox", { name: "messenger:groupName" })?.value ??
+        null
+    ).toBe(kept)
   })
 
   it("shows why the last rename, add or removal failed", () => {

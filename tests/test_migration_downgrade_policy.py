@@ -446,6 +446,7 @@ def test_repository_migrations_have_a_valid_fail_closed_downgrade_plan() -> None
         "202612220004_add_schedule_teacher_account.py",
         "202612220005_store_news_bodies_unescaped.py",
         "202612260001_drop_semantic_search_and_profile_cover.py",
+        "202612270001_add_push_subscription_sign_in.py",
         "202612270020_search_news_and_events_in_postgresql.py",
     ]
     assert plan.head_revision == "202612270020"
@@ -704,6 +705,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         "202612220004",
         "202612220005",
         "202612260001",
+        "202612270001",
         "202612270020",
     ]
     (
@@ -716,7 +718,8 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         devices,
         teacher,
         bodies,
-        cover,
+        data_drop,
+        push,
         head,
     ) = metadata
     assert baseline.parents == ()
@@ -733,9 +736,11 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
     assert devices.parents == (drop.revision,)
     assert teacher.parents == (devices.revision,)
     assert bodies.parents == (teacher.revision,)
-    assert cover.parents == (bodies.revision,)
-    assert cover.irreversible_reason is None
-    assert head.parents == (cover.revision,)
+    assert data_drop.parents == (bodies.revision,)
+    assert data_drop.irreversible_reason is None
+    assert push.parents == (data_drop.revision,)
+    assert push.irreversible_reason is None
+    assert head.parents == (push.revision,)
     assert head.irreversible_reason is None
     assert plan.head_revision == head.revision
     assert plan.safe_target == plan.boundary_revision == baseline.revision

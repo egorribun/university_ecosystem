@@ -149,6 +149,7 @@ export function useScheduleData() {
   // (frontend/src/api/hooks/schedule.ts). queryKey shape preserved
   // so cache entries hydrate cleanly across SSR → client.
   const groupsOptions = scheduleGroupsQueryOptions(anonymous, translation.language)
+  const groupsQueryKey = groupsOptions.queryKey
   const groupsQuery = useQuery({
     ...groupsOptions,
     queryFn: (context) => runScopedQuery(() => groupsOptions.queryFn(context)),
@@ -419,15 +420,26 @@ export function useScheduleData() {
 
   const refresh = useCallback(() => {
     if (
-      scheduleKey &&
-      isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner) &&
-      (!scheduleQueryScope || scheduleQueryScope.isCurrent(scheduleQueryScope.revision()))
+      !isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner) ||
+      (scheduleQueryScope && !scheduleQueryScope.isCurrent(scheduleQueryScope.revision()))
     ) {
+      return
+    }
+    queryClient.invalidateQueries({ queryKey: groupsQueryKey })
+    if (scheduleKey) {
       queryClient.invalidateQueries({ queryKey: scheduleKey })
       // A teacher finds the same lessons in search, through a query of its own.
       queryClient.invalidateQueries({ queryKey: OWN_LESSONS_QUERY_KEY })
     }
-  }, [queryClient, scheduleKey, scheduleQueryScope, isHydrated, anonymous, confirmedOwner])
+  }, [
+    queryClient,
+    groupsQueryKey,
+    scheduleKey,
+    scheduleQueryScope,
+    isHydrated,
+    anonymous,
+    confirmedOwner,
+  ])
 
   // True while the schedule on screen is the signed-in student's own group. Any
   // other group (a teacher's or an admin's pick to browse, or the first group a

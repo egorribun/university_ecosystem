@@ -312,3 +312,18 @@ async def test_a_server_without_scripting_says_why_the_limit_moved(answer):
         "falling back to in-process sliding-window strategy."
     )
     assert raised.value.__cause__ is refusal
+
+
+@pytest.mark.asyncio
+async def test_looking_tells_the_script_to_record_nothing():
+    fake = AsyncMock()
+    fake.script_load.return_value = "sha-abc"
+    fake.evalsha.side_effect = NoScriptError("NOSCRIPT No matching script")
+    fake.eval.return_value = [1, 10, 0]
+    _install(fake)
+
+    info = await _strategy().check("user:1", 10, 60, record=False)
+
+    assert (info.allowed, info.remaining) == (True, 10)
+    assert fake.evalsha.await_args.args[7:] == ("peek",)
+    assert fake.eval.await_args.args[7:] == ("peek",)

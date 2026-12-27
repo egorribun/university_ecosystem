@@ -11,7 +11,11 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.internal import INTERNAL_ROUTE_PREFIXES
 from app.core.csrf import CSRFMiddleware
-from app.core.internal_access import InternalAccessMiddleware
+from app.core.internal_access import (
+    ROOM_JOIN_CALLBACK_PATH,
+    InternalAccessMiddleware,
+    has_valid_internal_token,
+)
 from app.core.logging import get_logger
 from app.core.metrics import PrometheusRequestMetricsMiddleware
 from app.core.ratelimit import EndpointRateLimit, RateLimitMiddleware, parse_rate_limit
@@ -32,6 +36,10 @@ except ImportError:
     ProxyHeadersMiddleware: Any = None  # type: ignore[no-redef]
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from fastapi import Request
+
     from app.core.config import Settings
 
 
@@ -153,7 +161,27 @@ def _configure_rate_limiting(app: FastAPI, settings: Settings) -> None:
         headers_enabled=settings.rate_limit_headers_enabled,
         storage_backend=storage_backend,
         endpoint_limits=tuple(endpoint_limits),
+        uncounted=_hub_room_join_lookup(settings),
     )
+
+
+def _hub_room_join_lookup(settings: Settings) -> Callable[[Request], bool]:
+    """Recognise the hub's room-join lookups by their internal token.
+
+    Every user of a hub replica reaches the backend from the hub's one address,
+    so counted lookups let one user spend everybody's joins.  Without the token
+    the callback is limited like any route, which bounds guessing it.
+    """
+
+    def has_token(request: Request) -> bool:
+        path = str(request.scope.get("path", "")).rstrip("/")
+        return path == ROOM_JOIN_CALLBACK_PATH and has_valid_internal_token(
+            dict(request.scope.get("headers", [])),
+            settings.internal_auth_header,
+            settings.internal_auth_token,
+        )
+
+    return has_token
 
 
 def _configure_cors_middleware(app: FastAPI, settings: Settings) -> None:

@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, it, expect, vi } from "vitest"
 
-const { mockPatch, mockLogError, mockUseTranslation, mockTranslate } = vi.hoisted(() => ({
+const { mockGet, mockPatch, mockLogError, mockUseTranslation, mockTranslate } = vi.hoisted(() => ({
+  mockGet: vi.fn(),
   mockPatch: vi.fn(),
   mockLogError: vi.fn(),
   mockTranslate: vi.fn((key: string) => key),
@@ -13,7 +14,7 @@ const { mockPatch, mockLogError, mockUseTranslation, mockTranslate } = vi.hoiste
 }))
 
 vi.mock("@/api/client", () => ({
-  default: { patch: mockPatch },
+  default: { get: mockGet, patch: mockPatch },
   resetEtagCache: vi.fn(),
 }))
 vi.mock("@/app/logger", () => ({
@@ -28,6 +29,7 @@ vi.mock("react-i18next", () => ({
 }))
 
 import { EventAboutEditor } from "@/components/events/EventAboutEditor"
+import { editConflictError } from "@/tests/helpers/editConflictError"
 import type { Event } from "@/types/Event"
 
 const baseEvent: Event = {
@@ -298,7 +300,11 @@ describe("EventAboutEditor", () => {
     await user.type(textarea, "  Updated English text  ")
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
-    expect(mockPatch).toHaveBeenCalledWith("/events/evt-1", { about_en: "Updated English text" })
+    expect(mockPatch).toHaveBeenCalledWith(
+      "/events/evt-1",
+      { about_en: "Updated English text" },
+      { headers: {} }
+    )
     expect(onSuccess).toHaveBeenCalledWith("events:detail.messages.aboutUpdated")
     expect(onUpdate).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
@@ -487,11 +493,154 @@ describe("EventAboutEditor", () => {
     await user.type(textarea, " Новое описание ")
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
-    expect(mockPatch).toHaveBeenCalledWith("/events/evt-1", { about: "Новое описание" })
+    expect(mockPatch).toHaveBeenCalledWith(
+      "/events/evt-1",
+      { about: "Новое описание" },
+      { headers: {} }
+    )
     await waitFor(() => {
       expect(mockLogError).toHaveBeenCalledWith("[EventAboutEditor] Save failed:", failure)
       expect(onError).toHaveBeenCalledWith("events:detail.messages.aboutUpdateFailed")
     })
     expect(screen.getByRole("textbox")).toBeInTheDocument()
+  })
+})
+
+describe("EventAboutEditor - somebody else saved first", () => {
+  const mine = "My own description"
+  const theirs = "Their description"
+  const save = () => screen.getByRole("button", { name: "common:buttons.save" })
+
+  beforeEach(() => {
+    mockPatch.mockReset().mockResolvedValue({ status: 200 })
+    mockPatch.mockRejectedValueOnce(editConflictError())
+    mockGet
+      .mockReset()
+      .mockResolvedValue({ data: { ...baseEvent, about_en: theirs, version: "v2" } })
+    mockLogError.mockReset()
+    mockTranslate.mockReset().mockImplementation((key: string) => key)
+  })
+
+  async function refuseSave() {
+    const user = userEvent.setup()
+    const onError = vi.fn()
+    const onSuccess = vi.fn()
+    render(
+      <EventAboutEditor
+        {...baseProps}
+        event={{ ...baseEvent, version: "v1" }}
+        onError={onError}
+        onSuccess={onSuccess}
+      />
+    )
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    const textarea = screen.getByRole("textbox")
+    await user.clear(textarea)
+    await user.type(textarea, mine)
+    await user.click(save())
+    await screen.findByRole("button", { name: "editConflict.show" })
+    return { user, textarea, onError, onSuccess }
+  }
+
+  it("keeps the typed text and waits for a choice", async () => {
+    const { textarea, onError, onSuccess } = await refuseSave()
+
+    expect(mockPatch).toHaveBeenCalledExactlyOnceWith(
+      "/events/evt-1",
+      { about_en: mine },
+      { headers: { "If-Match": '"v1"' } }
+    )
+    expect(textarea).toHaveValue(mine)
+    expect(save()).toBeDisabled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("saves the typed text over the version it has shown", async () => {
+    const { user, onSuccess } = await refuseSave()
+
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+    expect(mockGet).toHaveBeenCalledExactlyOnceWith("/events/evt-1", { params: { lang: "en" } })
+    expect(await screen.findByText(theirs)).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "editConflict.saveAnyway" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(mockPatch).toHaveBeenLastCalledWith(
+      "/events/evt-1",
+      { about_en: mine },
+      { headers: { "If-Match": '"v2"' } }
+    )
+  })
+
+  it("takes the new text when asked to and saves from its version", async () => {
+    const { user, textarea } = await refuseSave()
+
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+    await user.click(await screen.findByRole("button", { name: "editConflict.useLatest" }))
+
+    expect(textarea).toHaveValue(theirs)
+    expect(save()).toBeDisabled()
+    await user.clear(textarea)
+    await user.type(textarea, baseEvent.about_en!)
+    expect(save()).toBeEnabled()
+    await user.click(save())
+    await waitFor(() => expect(mockPatch).toHaveBeenCalledTimes(2))
+    expect(mockPatch).toHaveBeenLastCalledWith(
+      "/events/evt-1",
+      { about_en: baseEvent.about_en },
+      { headers: { "If-Match": '"v2"' } }
+    )
+  })
+
+  it("clears the conflict and allows retrying when saveAnyway fails with another error", async () => {
+    const { user, onError } = await refuseSave()
+    mockPatch.mockRejectedValueOnce(new Error("server error"))
+
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+    await user.click(await screen.findByRole("button", { name: "editConflict.saveAnyway" }))
+
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith("events:detail.messages.aboutUpdateFailed")
+    )
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(save()).toBeEnabled()
+    await user.click(save())
+    await waitFor(() => expect(mockPatch).toHaveBeenCalledTimes(3))
+    expect(mockPatch).toHaveBeenLastCalledWith(
+      "/events/evt-1",
+      { about_en: mine },
+      { headers: { "If-Match": '"v2"' } }
+    )
+  })
+
+  it("cancelling while the new version is loading drops a late rejection", async () => {
+    const { user } = await refuseSave()
+    mockLogError.mockClear()
+    let rejectGet!: (reason: unknown) => void
+    mockGet.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectGet = reject
+      })
+    )
+
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    await act(async () => {
+      rejectGet(new Error("aborted"))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(mockLogError).not.toHaveBeenCalled()
+  })
+
+  it("forgets the refusal when the editor is opened again", async () => {
+    const { user } = await refuseSave()
+
+    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.getByRole("textbox")).toHaveValue(baseEvent.about_en)
   })
 })

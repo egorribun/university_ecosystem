@@ -136,6 +136,8 @@ class NewsOut(OrmModel):
     is_liked: bool = False
 
     image_url_optimized: str | None = None
+    # Send as If-Match when saving an edit: see docs/api/README.md.
+    version: str | None = None
 
 
 class PaginatedNews(BaseModel):

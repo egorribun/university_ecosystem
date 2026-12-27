@@ -174,7 +174,7 @@ async def test_update_event(event_service, mock_uow, mock_repo):
     update_data = schemas.EventUpdate(title="Updated Title")
 
     mock_event = create_mock_event(event_id)
-    mock_repo.get.return_value = mock_event
+    mock_repo.get_for_edit.return_value = mock_event
 
     updated_event = create_mock_event(event_id)
     updated_event.title = "Updated Title"
@@ -182,7 +182,7 @@ async def test_update_event(event_service, mock_uow, mock_repo):
 
     result = await event_service.update_event(event_id, update_data)
 
-    mock_repo.get.assert_awaited_once_with(event_id)
+    mock_repo.get_for_edit.assert_awaited_once_with(event_id)
     mock_repo.update.assert_awaited_once()
     mock_uow.commit.assert_awaited_once()
     assert result == updated_event
@@ -192,7 +192,7 @@ async def test_update_event(event_service, mock_uow, mock_repo):
 async def test_update_event_invalid_time(event_service, mock_repo):
     event_id = uuid4()
     mock_event = create_mock_event(event_id)
-    mock_repo.get.return_value = mock_event
+    mock_repo.get_for_edit.return_value = mock_event
 
     update_data = schemas.EventUpdate.model_construct(
         starts_at=mock_event.starts_at,
@@ -204,7 +204,7 @@ async def test_update_event_invalid_time(event_service, mock_repo):
 
 @pytest.mark.asyncio
 async def test_update_event_not_found(event_service, mock_repo):
-    mock_repo.get.return_value = None
+    mock_repo.get_for_edit.return_value = None
     update_data = schemas.EventUpdate(title="New")
 
     from app.core.exceptions.domain import EntityNotFound
@@ -1046,7 +1046,7 @@ def _scheduled(mock_repo, starts_at, ends_at):
     event = create_mock_event()
     event.starts_at = starts_at
     event.ends_at = ends_at
-    mock_repo.get.return_value = event
+    mock_repo.get_for_edit.return_value = event
     mock_repo.update.return_value = event
     return event
 
@@ -1102,7 +1102,7 @@ async def test_update_of_a_missing_event_names_it(event_service, mock_repo):
     from app.core.exceptions.domain import EntityNotFound
 
     event_id = uuid4()
-    mock_repo.get.return_value = None
+    mock_repo.get_for_edit.return_value = None
 
     with pytest.raises(EntityNotFound) as exc_info:
         await event_service.update_event(event_id, schemas.EventUpdate(title="New"))

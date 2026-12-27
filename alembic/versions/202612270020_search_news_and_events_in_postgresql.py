@@ -1,7 +1,7 @@
 """Search news and events in PostgreSQL.
 
 Revision ID: 202612270020
-Revises: 202612260001
+Revises: 202612270001
 
 ``events.search_vector`` held the words as typed (the ``simple`` configuration).
 It now holds their Russian and English stems, with ``ё`` as ``е``, a hyphen as a
@@ -32,7 +32,7 @@ from __future__ import annotations
 from alembic import op
 
 revision: str = "202612270020"
-down_revision: str = "202612260001"
+down_revision: str = "202612270001"
 branch_labels = None
 depends_on = None
 

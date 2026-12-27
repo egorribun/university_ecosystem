@@ -55,6 +55,17 @@ describe("ConfirmDialog — render gating", () => {
   })
 })
 
+describe("ConfirmDialog — narrow screens", () => {
+  it("lets long button labels wrap onto a second row instead of being cut off", () => {
+    // At 320 px the two Russian labels of the discard question are wider than the
+    // card; without wrapping the first button is pushed past its left edge.
+    render(<ConfirmDialog {...baseProps} />)
+    const row = screen.getByRole("button", { name: "Cancel" }).parentElement
+    expect(row).toContainElement(screen.getByRole("button", { name: "Delete" }))
+    expect(row).toHaveClass("flex-wrap", "justify-end")
+  })
+})
+
 describe("ConfirmDialog — ARIA shape", () => {
   it("uses role=alertdialog with aria-modal", () => {
     render(<ConfirmDialog {...baseProps} />)

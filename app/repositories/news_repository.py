@@ -140,6 +140,16 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
             asset.news_id = None
             await self.db.flush()
 
+    async def get_orm_for_update(self, id: Any) -> News | None:
+        """Lock the row and re-read it: an edit is compared with what is stored."""
+        stmt = (
+            select(News)
+            .where(News.id == self._cast_id(id))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
     async def update(self, id: Any, obj_in: dict[str, Any]) -> NewsDTO | None:
         result = await super().update(id, obj_in)
         if result is not None:

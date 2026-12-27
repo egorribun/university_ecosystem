@@ -118,13 +118,17 @@ describe("NewsDetailEditDialog branches", () => {
     await user.click(await screen.findByRole("button", { name: "common:buttons.save" }))
 
     await waitFor(() =>
-      expect(updateNews).toHaveBeenCalledWith("news-1", {
-        title: "Исходный заголовок",
-        content: "Исходный текст",
-        title_en: "",
-        content_en: "",
-        image_url: null,
-      })
+      expect(updateNews).toHaveBeenCalledWith(
+        "news-1",
+        {
+          title: "Исходный заголовок",
+          content: "Исходный текст",
+          title_en: "",
+          content_en: "",
+          image_url: null,
+        },
+        undefined
+      )
     )
   })
 
@@ -138,13 +142,17 @@ describe("NewsDetailEditDialog branches", () => {
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
     await waitFor(() =>
-      expect(updateNews).toHaveBeenCalledWith("news-1", {
-        title: initialData.title,
-        content: initialData.content,
-        title_en: initialData.title_en,
-        content_en: initialData.content_en,
-        image_url: null,
-      })
+      expect(updateNews).toHaveBeenCalledWith(
+        "news-1",
+        {
+          title: initialData.title,
+          content: initialData.content,
+          title_en: initialData.title_en,
+          content_en: initialData.content_en,
+          image_url: null,
+        },
+        undefined
+      )
     )
   })
 
@@ -184,7 +192,8 @@ describe("NewsDetailEditDialog branches", () => {
           content: "Исходный текст",
           title_en: "English title",
           content_en: "English content",
-        })
+        }),
+        undefined
       )
     )
     expect(updateNews.mock.calls.at(-1)?.[1]).not.toMatchObject({
@@ -319,13 +328,17 @@ describe("NewsDetailEditDialog branches", () => {
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated"))
     expect(uploadNewsImage).not.toHaveBeenCalled()
-    expect(updateNews).toHaveBeenCalledWith("news-1", {
-      title: initialData.title,
-      content: initialData.content,
-      title_en: initialData.title_en,
-      content_en: initialData.content_en,
-      image_url: initialData.image_url,
-    })
+    expect(updateNews).toHaveBeenCalledWith(
+      "news-1",
+      {
+        title: initialData.title,
+        content: initialData.content,
+        title_en: initialData.title_en,
+        content_en: initialData.content_en,
+        image_url: initialData.image_url,
+      },
+      undefined
+    )
     expect(setDataSpy).toHaveBeenCalledWith(["news", "news-1", "ru"], { id: "news-1" })
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["news", "list"] })
     // handleSave → handleClose → onClose (line 119)
@@ -342,11 +355,12 @@ describe("NewsDetailEditDialog branches", () => {
     await user.upload(fileInput, file)
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
-    await waitFor(() => expect(uploadNewsImage).toHaveBeenCalledWith(file))
+    await waitFor(() => expect(uploadNewsImage).toHaveBeenCalledWith(file, expect.any(AbortSignal)))
     // finalImageUrl comes from the upload result, not initialData.image_url
     expect(updateNews).toHaveBeenCalledWith(
       "news-1",
-      expect.objectContaining({ image_url: "https://cdn/uploaded.png" })
+      expect.objectContaining({ image_url: "https://cdn/uploaded.png" }),
+      undefined
     )
     expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated")
   })
@@ -393,7 +407,7 @@ describe("NewsDetailEditDialog branches", () => {
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated"))
     expect(onError).not.toHaveBeenCalled()
-    expect(onClose).toHaveBeenCalledTimes(2)
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it("syncs editData from initialData when the dialog re-opens (effect line 69)", () => {

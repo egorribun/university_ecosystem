@@ -44,7 +44,9 @@ type Client struct {
 	// sessionGate serializes a revocation with an in-flight authorized action.
 	// It is never acquired while Hub.mu is held: DisconnectSession snapshots
 	// clients first, releases Hub.mu, and only then calls RevokeSession.
-	sessionGate           sync.RWMutex
+	sessionGate sync.RWMutex
+	// evictionScheduled ensures asynchronous eviction runs at most once per client.
+	evictionScheduled     atomic.Bool
 	sessionRevoked        atomic.Bool
 	sessionCheckMu        sync.Mutex
 	sessionCheckedUntil   time.Time
@@ -1334,6 +1336,11 @@ func (c *Client) deliverValidOfflineMessage(
 	if err != nil {
 		return c.terminateOfflineMessage(ctx, msg, nil, err)
 	}
+	if len(data) > maxBroadcastBytes {
+		return c.deliverOfflineAudienceCheckpoint(
+			ctx, room, msg, stream, sequence, maxSequence, true,
+		)
+	}
 	if !c.sendReplayWithRetry(ctx, data) {
 		c.nakOfflineReplay(ctx, msg)
 		return false
@@ -1892,8 +1899,18 @@ func (c *Client) writeQueuedFrame(msg []byte, ok bool, room string, roomScoped b
 	return c.Conn.WriteMessage(websocket.TextMessage, msg)
 }
 
+func (c *Client) hasReservedControlClose() bool {
+	c.transportCloseStateMu.Lock()
+	reserved := c.controlCloseRequested
+	c.transportCloseStateMu.Unlock()
+	return reserved
+}
+
 // writeQueuedClose is called under writeMu after the outbound queue closes.
 func (c *Client) writeQueuedClose() error {
+	if c.hasReservedControlClose() {
+		return io.EOF
+	}
 	if c.Conn != nil {
 		if err := c.Conn.WriteMessage(websocket.CloseMessage, []byte{}); err != nil && c.Hub != nil && c.Hub.Logger != nil {
 			c.Hub.Logger.ErrorContext(c.ctx, "Failed to write close message", "err", err)

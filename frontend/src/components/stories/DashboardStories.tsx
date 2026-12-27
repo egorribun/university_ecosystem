@@ -27,6 +27,9 @@ function isPlaybackToggleKey(event: KeyboardEvent): boolean {
 type DashboardStoriesProps = {
   stories: DashboardStory[]
   loading?: boolean
+  /** Shows an error alert when no stories are cached. */
+  isError?: boolean
+  onRetry?: () => void
   onPrefetch?: () => void
   onStoryOpen?: (story: DashboardStory) => void
   maxVisibleStories?: number
@@ -37,6 +40,8 @@ type DashboardStoriesProps = {
 export default function DashboardStories({
   stories,
   loading = false,
+  isError = false,
+  onRetry,
   onPrefetch,
   onStoryOpen,
   maxVisibleStories = 12,
@@ -164,6 +169,8 @@ export default function DashboardStories({
       <StoryList
         stories={displayStories}
         loading={loading}
+        isError={isError}
+        onRetry={onRetry}
         onPrefetch={onPrefetch}
         onOpenStory={showStory}
         activeStoryId={activeStoryId ?? undefined}

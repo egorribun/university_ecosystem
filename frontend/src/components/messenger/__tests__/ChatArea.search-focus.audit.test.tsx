@@ -116,6 +116,7 @@ function Harness({
 }) {
   const [showSearchInChat, setShowSearchInChat] = useState(initiallySearching)
   const [searchQuery, setSearchQuery] = useState("")
+  const [showChatMenu, setShowChatMenu] = useState(false)
 
   return (
     <>
@@ -129,6 +130,8 @@ function Harness({
         setShowSearchInChat={setShowSearchInChat}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
+        showChatMenu={showChatMenu}
+        setShowChatMenu={setShowChatMenu}
       />
     </>
   )
@@ -268,5 +271,93 @@ describe("ChatArea search focus across real presence transitions", () => {
 
     await nextTwoFrames()
     expect(outside).toHaveFocus()
+  })
+
+  it.each([false, true])(
+    "closes search on Escape, clears the query, and restores focus to the toggle, reduced motion=%s",
+    async (reduced) => {
+      state.reduced = reduced
+      const user = userEvent.setup()
+      render(<Harness />, { wrapper })
+
+      const toggle = await settledSearchToggle()
+      expect(toggle).toHaveAttribute("id", "chat-search-toggle")
+      await user.click(toggle)
+
+      const input = await screen.findByRole("textbox", { name: searchName })
+      expect(input).toHaveAttribute("id", "chat-search-input")
+      await waitFor(() => expect(input).toHaveFocus())
+
+      await user.type(input, "hello")
+      expect(input).toHaveValue("hello")
+
+      await user.keyboard("{Escape}")
+      await waitFor(() => expect(input).not.toBeInTheDocument())
+
+      const restoredToggle = await settledSearchToggle()
+      expect(restoredToggle).toHaveAttribute("id", "chat-search-toggle")
+      await waitFor(() => expect(restoredToggle).toHaveFocus())
+
+      await user.click(restoredToggle)
+      const reopenedInput = await screen.findByRole("textbox", { name: searchName })
+      await waitFor(() => expect(reopenedInput).toHaveFocus())
+      expect(reopenedInput).toHaveValue("")
+    }
+  )
+
+  it.each([false, true])(
+    "restores focus to the toggle when closing search with its close button, reduced motion=%s",
+    async (reduced) => {
+      state.reduced = reduced
+      const user = userEvent.setup()
+      render(<Harness />, { wrapper })
+
+      const toggle = await settledSearchToggle()
+      await user.click(toggle)
+
+      const input = await screen.findByRole("textbox", { name: searchName })
+      await waitFor(() => expect(input).toHaveFocus())
+
+      await user.click(screen.getByRole("button", { name: "common:buttons.close" }))
+      const restoredToggle = await settledSearchToggle()
+      await waitFor(() => expect(restoredToggle).toHaveFocus())
+    }
+  )
+
+  it("keeps search open when typing a non-Escape key in the search input", async () => {
+    const user = userEvent.setup()
+    render(<Harness />, { wrapper })
+
+    const toggle = await settledSearchToggle()
+    await user.click(toggle)
+
+    const input = await screen.findByRole("textbox", { name: searchName })
+    await waitFor(() => expect(input).toHaveFocus())
+
+    await user.type(input, "notes")
+    expect(input).toBeInTheDocument()
+    expect(input).toHaveValue("notes")
+    expect(screen.queryByRole("button", { name: searchName })).toBeNull()
+  })
+
+  it("still closes the actions menu on Escape and returns focus to its toggle", async () => {
+    const user = userEvent.setup()
+    render(<Harness />, { wrapper })
+
+    await settledSearchToggle()
+    const menuToggle = screen.getByRole("button", { name: "messenger:chatActions" })
+    expect(menuToggle).toHaveAttribute("id", "chat-menu-toggle")
+
+    await user.click(menuToggle)
+    const menuAction = await screen.findByRole("button", { name: "messenger:viewProfile" })
+    expect(menuAction).toBeInTheDocument()
+
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "messenger:viewProfile" })
+      ).not.toBeInTheDocument()
+    )
+    await waitFor(() => expect(menuToggle).toHaveFocus())
   })
 })

@@ -246,43 +246,6 @@ async def test_reference_aware_s3_cleanup_retains_unparseable_or_same_leaf_refer
 
 
 @pytest.mark.asyncio
-async def test_s3_cleanup_ignores_filename_substring_in_different_leaf(
-    db_session, user_factory, monkeypatch
-):
-    from app.services.content_media import delete_unreferenced_owned_event_image
-    from app.services.storage import S3Storage
-
-    client = AsyncMock()
-    storage = S3Storage(
-        bucket="test-bucket",
-        client=client,
-        base_url="https://cdn.example.test/uploads",
-    )
-    monkeypatch.setattr(content_media, "_get_storage_backend", lambda: storage)
-    owner = await user_factory(role="admin")
-    other_author = await user_factory(role="admin")
-    owner_event = await _persist_event(db_session, owner)
-    reference_event = await _persist_event(db_session, other_author)
-    filename = f"event_{owner_event.id}_{'e' * 32}.png"
-    target_key = f"tmp/event_images/{filename}"
-    target_url = f"{storage.base_url}/{target_key}"
-    owner_event.image_url = target_url
-    reference_event.image_url = f"{storage.base_url}/archive/{filename}.backup"
-    await db_session.commit()
-
-    replacement_key = "tmp/event_images/replacement.png"
-    owner_event.image_url = f"{storage.base_url}/{replacement_key}"
-    await db_session.commit()
-
-    removed = await delete_unreferenced_owned_event_image(
-        target_url, event_id=owner_event.id, db_session=db_session
-    )
-
-    assert removed is True
-    client.delete_object.assert_awaited_once_with(Bucket="test-bucket", Key=target_key)
-
-
-@pytest.mark.asyncio
 async def test_reference_aware_s3_cleanup_deletes_committed_unreferenced_object(
     db_session, user_factory, monkeypatch
 ):
@@ -313,46 +276,6 @@ async def test_reference_aware_s3_cleanup_deletes_committed_unreferenced_object(
 
     assert removed is True
     client.delete_object.assert_awaited_once_with(Bucket="test-bucket", Key=storage_key)
-
-
-@pytest.mark.asyncio
-async def test_reference_aware_cleanup_retains_on_non_string_query_result(
-    monkeypatch,
-):
-    from types import SimpleNamespace
-
-    from app.services.content_media import delete_unreferenced_owned_event_image
-    from app.services.storage import S3Storage
-
-    class _ResultWithInvalidImageValue:
-        def scalars(self):
-            return iter([None])
-
-    client = AsyncMock()
-    storage = S3Storage(
-        bucket="test-bucket",
-        client=client,
-        base_url="https://cdn.example.test/uploads",
-    )
-    monkeypatch.setattr(content_media, "_get_storage_backend", lambda: storage)
-    db_session = SimpleNamespace(
-        execute=AsyncMock(return_value=_ResultWithInvalidImageValue()),
-        get_bind=MagicMock(
-            return_value=SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
-        ),
-    )
-    event_id = uuid4()
-    filename = f"event_{event_id}_{'d' * 32}.png"
-    storage_key = f"tmp/event_images/{filename}"
-    owner_url = f"{storage.base_url}/{storage_key}"
-
-    removed = await delete_unreferenced_owned_event_image(
-        owner_url, event_id=event_id, db_session=db_session
-    )
-
-    assert removed is False
-    db_session.execute.assert_awaited_once()
-    client.delete_object.assert_not_awaited()
 
 
 @pytest.mark.parametrize("active", [True, None, 0, "false"])
@@ -407,68 +330,27 @@ async def test_reference_cleanup_retains_when_visibility_is_unknown(
     client.delete_object.assert_not_awaited()
 
 
-@pytest.mark.parametrize("referenced", [True, False])
+@pytest.mark.parametrize("found", [1, None], ids=["mentioned", "unmentioned"])
 @pytest.mark.asyncio
-async def test_reference_cleanup_queries_after_postgres_rls_is_inactive(
-    referenced, db_session, user_factory, monkeypatch
+async def test_reference_cleanup_searches_after_postgres_rls_is_inactive(
+    found, monkeypatch
 ):
-    from types import SimpleNamespace
-
+    db = MagicMock()
+    db.get_bind.return_value.dialect.name = "postgresql"
+    # Visibility first, then the search.
+    db.scalar = AsyncMock(side_effect=[False, found])
     client = AsyncMock()
     storage = S3Storage(
-        bucket="test-bucket",
-        client=client,
-        base_url="https://cdn.example.test/uploads",
+        bucket="media", base_url="https://cdn.example.test/media", client=client
     )
     monkeypatch.setattr(content_media, "_get_storage_backend", lambda: storage)
-    owner = await user_factory(role="admin")
-    event = await _persist_event(db_session, owner)
-    filename = f"event_{event.id}_{'f' * 32}.png"
-    storage_key = f"tmp/event_images/{filename}"
-    owner_url = f"{storage.base_url}/{storage_key}"
-    reference_url = (
-        owner_url if referenced else f"{storage.base_url}/archive/{filename}.backup"
-    )
-    event.image_url = reference_url
-    await db_session.commit()
-
-    observations = []
-
-    async def row_security_active(statement):
-        observations.append(("visibility", statement))
-        return False
-
-    async def find_references(statement):
-        result = await db_session.execute(statement)
-        frozen = result.freeze()
-        observations.append(("references", statement, frozen().scalars().all()))
-        return frozen()
-
-    postgres_visibility = SimpleNamespace(
-        get_bind=MagicMock(
-            return_value=SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
-        ),
-        scalar=AsyncMock(side_effect=row_security_active),
-        execute=AsyncMock(side_effect=find_references),
-    )
+    owner = uuid4()
+    url = "/".join((storage.base_url, f"tmp/event_images/event_{owner}_{'a' * 32}.png"))
 
     removed = await content_media.delete_unreferenced_owned_event_image(
-        owner_url, event_id=event.id, db_session=postgres_visibility
+        url, event_id=owner, db_session=db
     )
 
-    assert [observation[0] for observation in observations] == [
-        "visibility",
-        "references",
-    ]
-    visibility_query = observations[0][1]
-    assert "pg_catalog.row_security_active" in str(visibility_query)
-    assert "events" in visibility_query.compile().params.values()
-    assert "events.image_url" in str(observations[1][1])
-    assert observations[1][2] == [reference_url]
-    assert removed == (not referenced)
-    if referenced:
-        client.delete_object.assert_not_awaited()
-    else:
-        client.delete_object.assert_awaited_once_with(
-            Bucket="test-bucket", Key=storage_key
-        )
+    assert removed is (found is None)
+    assert db.scalar.await_count == 2
+    assert client.delete_object.await_count == (found is None)

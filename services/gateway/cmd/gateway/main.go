@@ -777,6 +777,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 			"Origin",
 			"Content-Type",
 			"Authorization",
+			"If-Match",
 			"X-Request-ID",
 			"X-CSRF-Token",
 			"X-Requested-With",

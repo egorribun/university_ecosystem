@@ -417,3 +417,36 @@ async def test_real_core_control_needs_no_jetstream_ack(nats_server, monkeypatch
                 await subscriber.close()
         finally:
             await real_broker.close()
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_look_spends_no_slot_in_redis(redis_client, unmock_redis):
+    import uuid
+
+    import redis.asyncio
+
+    from app.core.ratelimit.strategies.base import set_rate_limit_client_factory
+    from app.core.ratelimit.strategies.redis import RedisSlidingWindowStrategy
+
+    redis_url = f"redis://{redis_client.get_container_host_ip()}:{redis_client.get_exposed_port(6379)}"
+    async_redis = redis.asyncio.Redis.from_url(redis_url)
+    set_rate_limit_client_factory(lambda _url: async_redis)
+    strategy = RedisSlidingWindowStrategy(redis_url)
+    key = f"look:{uuid.uuid4()}"
+    stored = f"rate-limit:{key}"
+
+    try:
+        looked = [await strategy.check(key, 2, 60, record=False) for _ in range(5)]
+        assert [(info.allowed, info.remaining) for info in looked] == [(True, 2)] * 5
+        assert await async_redis.exists(stored) == 0
+
+        await strategy.check(key, 2, 60)
+        await strategy.check(key, 2, 60)
+        refused = await strategy.check(key, 2, 60, record=False)
+
+        assert refused.allowed is False
+        assert refused.retry_after > 0
+        assert await async_redis.zcard(stored) == 2
+    finally:
+        set_rate_limit_client_factory(None)
+        await async_redis.aclose()

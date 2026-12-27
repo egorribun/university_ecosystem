@@ -185,6 +185,7 @@ export function useSessionManagement({
         setSnackbar({
           text: t("settings:sessions.snackbar.revokedAll", {
             count: result?.revoked ?? 0,
+            sessions: t("settings:counts.otherSessions", { count: result?.revoked ?? 0 }),
           }),
           severity: "success",
         })

@@ -254,6 +254,7 @@ beforeEach(() => {
       title_en: "English source title",
       content_en: "English source body.",
       image_url: "/news-source.png",
+      version: "v1",
     },
   })
   mocks.isBookmarked.mockReturnValue(false)
@@ -406,6 +407,7 @@ describe("NewsCard — state orchestration", () => {
       ["content_en", "A new English body"],
       ["created_at", "2026-08-04T12:00:00Z"],
       ["image_url", "/new-image.png"],
+      ["version", "v2"],
       ["onChange", vi.fn()],
       ["priority", false],
     ]
@@ -471,6 +473,7 @@ describe("NewsCard — state orchestration", () => {
       title_en: "English source title",
       content_en: "English source body.",
       image_url: "/news-source.png",
+      version: "v1",
     })
   })
 

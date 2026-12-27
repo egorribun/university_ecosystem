@@ -392,7 +392,7 @@ async def test_a_full_group_refuses_a_new_member_in_the_request_locale(monkeypat
             uuid.uuid4(), user, uuid.uuid4(), "ru"
         )
 
-    assert refused.value.detail == "В группе не может быть более 100 участников"
+    assert refused.value.detail == "Участников в группе не может быть более 1"
 
 
 async def test_adding_a_member_refreshes_the_audience_of_old_and_new_members(

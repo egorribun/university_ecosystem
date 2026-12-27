@@ -31,6 +31,7 @@ from app.core.localization import translate
 from app.schemas import schemas
 from app.services.auth_service import AuthService
 from tests.conftest import call_injected
+from tests.helpers.log_events import captured_log_events
 
 # Each fixture breaks exactly one rule of the default policy.
 STRONG = "Qw8!zXc4Vb7@"  # 12 characters, every class, zxcvbn score 4
@@ -38,6 +39,10 @@ ELEVEN = "Xk9#pLq2!Zm"  # one character short
 NO_UPPERCASE = "qw8!zxc4vb7@"  # no uppercase letter
 WEAK = "Password1234!"  # zxcvbn score 1
 TOO_LONG = STRONG + "x" * 189  # 201 characters
+# The strength estimator took a line break after digits for the end of a date.
+LINE_BREAK_INSIDE = "MapleRiver!12345\nOak"
+LINE_BREAK_AT_END = "Xk9#pLq2!Zm12345\n"
+WEAK_WITH_LINE_BREAK = "Password!12345\n"  # zxcvbn score 3 with any separator
 
 
 def _policy_error(candidate: str) -> PasswordPolicyError:
@@ -142,6 +147,57 @@ def test_class_and_strength_floors_are_inclusive(
         assert security._validate_password_policy(candidate) is None
     else:
         assert _policy_error(candidate).code == code
+
+
+@pytest.mark.parametrize(
+    "candidate", [LINE_BREAK_INSIDE, LINE_BREAK_AT_END], ids=["inside", "at-the-end"]
+)
+def test_a_line_break_after_digits_does_not_fail_the_policy(candidate: str) -> None:
+    assert security._validate_password_policy(candidate) is None
+
+
+def test_the_policy_still_decides_about_a_password_with_a_line_break(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "password_zxcvbn_min_score", 4)
+
+    assert _policy_error(WEAK_WITH_LINE_BREAK).code == "password_too_weak"
+
+
+@pytest.mark.parametrize(
+    ("locale", "message"),
+    [
+        (
+            "ru",
+            "Не удалось проверить надёжность пароля. Попробуйте другой пароль.",
+        ),
+        (
+            "en",
+            "The password strength could not be checked. Please try another password.",
+        ),
+    ],
+)
+def test_a_failing_strength_estimator_rejects_the_password(
+    monkeypatch: pytest.MonkeyPatch, locale: str, message: str
+) -> None:
+    def fail(candidate: str) -> dict[str, int]:
+        raise ValueError(f"library text that quotes {candidate}")
+
+    monkeypatch.setattr(security, "zxcvbn", fail)
+
+    with captured_log_events(security, "_logger") as events:
+        with pytest.raises(PasswordPolicyError) as caught:
+            security._validate_password_policy(STRONG, locale=locale)
+
+    assert caught.value.code == "password_check_unavailable"
+    assert str(caught.value) == message
+    # Neither a traceback nor the log may quote the library: it quotes the password.
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__
+    assert [event["log_level"] for event in events] == ["error"]
+    assert events[0]["event"] == "zxcvbn could not score the input: %s"
+    assert events[0]["positional_args"] == ("ValueError",)
+    assert STRONG not in repr(events)
 
 
 def _unreachable(request: httpx.Request) -> httpx.Response:
@@ -382,6 +438,41 @@ async def test_a_password_change_names_the_rule_the_new_password_broke(
             reason=str(_policy_error(NO_UPPERCASE)),
         ),
         "reason": "password_missing_classes",
+    }
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_password_change_with_a_line_break_answers_by_the_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The person gets the localized rule, not the text of a failing library."""
+    monkeypatch.setattr(
+        auth_module, "verify_password", AsyncMock(side_effect=[True, False])
+    )
+    monkeypatch.setattr(auth_module, "validate_password_hibp", AsyncMock())
+    monkeypatch.setattr(settings, "password_zxcvbn_min_score", 4)
+    user = SimpleNamespace(id=uuid.uuid4(), hashed_password="stored")
+    payload = schemas.UserPasswordChangeIn(
+        current_password=STRONG, new_password=WEAK_WITH_LINE_BREAK
+    )
+
+    with pytest.raises(HTTPException) as caught:
+        await call_injected(
+            users_api.change_password,
+            payload,
+            request=_request("ru"),
+            user=user,
+            provides={"AuthService": _auth_service()},
+        )
+
+    assert caught.value.detail == {
+        "error": "password_rejected",
+        "message": translate(
+            "errors.common.bad_request",
+            locale="ru",
+            reason=translate("errors.auth.password_policy_strength", locale="ru"),
+        ),
+        "reason": "password_too_weak",
     }
 
 

@@ -78,6 +78,11 @@ if current >= limit then
     return {0, 0, retry_after_ms}
 end
 
+-- A caller that only looks spends no slot.
+if ARGV[5] == "peek" then
+    return {1, limit - current, 0}
+end
+
 -- 3. Record the current request with a unique member (caller-provided CSPRNG nonce)
 local member = tostring(now_ms) .. ":" .. ARGV[4]
 redis.call("ZADD", key, now_ms, member)
@@ -96,7 +101,9 @@ class RedisSlidingWindowStrategy:
     def __init__(self, redis_url: str) -> None:
         self.redis_url = redis_url
 
-    async def check(self, key: str, limit: int, window_seconds: int) -> RateLimitInfo:
+    async def check(
+        self, key: str, limit: int, window_seconds: int, *, record: bool = True
+    ) -> RateLimitInfo:
         if limit <= 0 or window_seconds <= 0:
             return RateLimitInfo(True, max(limit, 0), 0)
 
@@ -105,6 +112,7 @@ class RedisSlidingWindowStrategy:
         now_ms = int(time.time() * 1000)
         redis_key = f"rate-limit:{key}"
         member_nonce = secrets.token_hex(8)
+        look_only = () if record else ("peek",)
 
         try:
             try:
@@ -120,6 +128,7 @@ class RedisSlidingWindowStrategy:
                     str(now_ms),
                     str(window_ms),
                     member_nonce,
+                    *look_only,
                 )
             except NoScriptError:
                 # Invalidate under lock to prevent TOCTOU race with _load_script_sha.
@@ -135,6 +144,7 @@ class RedisSlidingWindowStrategy:
                     str(now_ms),
                     str(window_ms),
                     member_nonce,
+                    *look_only,
                 )
             result = cast(list[Any], eval_result)
         except RedisError as exc:

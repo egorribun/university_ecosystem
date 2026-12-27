@@ -767,7 +767,7 @@ class TestSendPushAsync:
 
         with (
             patch(
-                "app.services.webpush.asyncio.to_thread", side_effect=slow_push
+                "app.services.webpush._run_on_push_thread", side_effect=slow_push
             ) as to_thread_mock,
             patch("app.services.webpush._PUSH_CALL_TIMEOUT_SECONDS", 0.01),
         ):
