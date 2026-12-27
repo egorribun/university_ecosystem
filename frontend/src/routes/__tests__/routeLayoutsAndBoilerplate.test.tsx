@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { ComponentType } from "react"
 import { act, render, screen, waitFor } from "@testing-library/react"
 import { Route as IndexRoute } from "../index"
 import { Route as AdminRoute } from "../_admin"
@@ -197,7 +198,7 @@ describe("Routes layouts and boilerplate", () => {
     const FFComp = AdminFeatureFlagsRoute.options.component as any
     const NotifComp = AdminNotificationsRoute.options.component as any
     const UsersComp = AdminUsersRoute.options.component as any
-    const StoriesComp = AdminStoriesRoute.options.component as any
+    const StoriesComp = AdminStoriesRoute.options.component as ComponentType
 
     const views = [
       render(<AuditComp />),
