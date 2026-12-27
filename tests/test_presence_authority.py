@@ -177,7 +177,6 @@ async def test_broadcast_and_online_list_ignore_stale_cached_membership(
             owner.id,
             True,
             None,
-            source=presence.PRESENCE_SOURCE_CONNECT,
             force=True,
             publish=False,
         )
@@ -209,7 +208,6 @@ async def test_database_outage_blocks_local_presence_delivery(
             owner_id,
             True,
             None,
-            source=presence.PRESENCE_SOURCE_CONNECT,
             force=True,
             publish=False,
         )

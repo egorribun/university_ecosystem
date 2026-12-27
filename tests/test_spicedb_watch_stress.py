@@ -3,7 +3,6 @@ import time
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from prometheus_client import REGISTRY
 
 from app.core.spicedb_watch import _invalidate_for_update, _watch_once
 
@@ -110,28 +109,15 @@ async def test_concurrent_invalidate_with_simultaneous_cache_reads_and_writes():
 
 
 @pytest.mark.anyio
-async def test_prometheus_counter_increments_multiple_events():
-    """Verify Prometheus counter increments across multiple watch events."""
+async def test_every_event_in_a_burst_revokes_its_session():
+    """Each of several watch events reaches Redis and the WebSocket hub."""
     mock_redis = AsyncMock()
     mock_ws = AsyncMock()
-
-    val_before_watch = (
-        REGISTRY.get_sample_value(
-            "spicedb_watch_events_total", {"event_type": "update"}
-        )
-        or 0.0
-    )
-    val_before_revoked = (
-        REGISTRY.get_sample_value(
-            "ws_hub_sessions_revoked_total", {"reason": "access_revoked"}
-        )
-        or 0.0
-    )
 
     cache = {}
     N_EVENTS = 25
     updates = [
-        make_mock_update(f"user-prom-{i}", "document", f"doc-{i}")
+        make_mock_update(f"user-burst-{i}", "document", f"doc-{i}")
         for i in range(N_EVENTS)
     ]
 
@@ -142,44 +128,21 @@ async def test_prometheus_counter_increments_multiple_events():
         for upd in updates:
             await _invalidate_for_update(upd, cache)
 
-    val_after_watch = (
-        REGISTRY.get_sample_value(
-            "spicedb_watch_events_total", {"event_type": "update"}
-        )
-        or 0.0
-    )
-    val_after_revoked = (
-        REGISTRY.get_sample_value(
-            "ws_hub_sessions_revoked_total", {"reason": "access_revoked"}
-        )
-        or 0.0
-    )
-
-    assert val_after_watch == val_before_watch + N_EVENTS
-    assert val_after_revoked == val_before_revoked + N_EVENTS
+    assert mock_redis.invalidate.await_count == N_EVENTS
+    revoked = [
+        call.kwargs["user_id"] for call in mock_ws.publish_control_event.await_args_list
+    ]
+    assert revoked == [f"user-burst-{i}" for i in range(N_EVENTS)]
 
 
 @pytest.mark.anyio
-async def test_prometheus_counters_on_redis_nats_failures():
-    """Verify metrics increment even when Redis or NATS errors occur."""
+async def test_redis_and_nats_failures_do_not_stop_the_remaining_steps():
+    """Verify eviction and the disconnect are attempted when Redis or NATS fail."""
     mock_redis = AsyncMock()
     mock_redis.invalidate.side_effect = RuntimeError("Redis connection lost")
 
     mock_ws = AsyncMock()
     mock_ws.publish_control_event.side_effect = TimeoutError("NATS timeout")
-
-    val_before_watch = (
-        REGISTRY.get_sample_value(
-            "spicedb_watch_events_total", {"event_type": "update"}
-        )
-        or 0.0
-    )
-    val_before_revoked = (
-        REGISTRY.get_sample_value(
-            "ws_hub_sessions_revoked_total", {"reason": "access_revoked"}
-        )
-        or 0.0
-    )
 
     cache = {("user-err", "doc", "1", "read"): (True, time.monotonic())}
     upd = make_mock_update("user-err", "doc", "1")
@@ -191,22 +154,8 @@ async def test_prometheus_counters_on_redis_nats_failures():
         await _invalidate_for_update(upd, cache)
 
     assert ("user-err", "doc", "1", "read") not in cache
-
-    val_after_watch = (
-        REGISTRY.get_sample_value(
-            "spicedb_watch_events_total", {"event_type": "update"}
-        )
-        or 0.0
-    )
-    val_after_revoked = (
-        REGISTRY.get_sample_value(
-            "ws_hub_sessions_revoked_total", {"reason": "access_revoked"}
-        )
-        or 0.0
-    )
-
-    assert val_after_watch == val_before_watch + 1.0
-    assert val_after_revoked == val_before_revoked + 1.0
+    mock_redis.invalidate.assert_awaited_once()
+    mock_ws.publish_control_event.assert_awaited_once()
 
 
 @pytest.mark.anyio

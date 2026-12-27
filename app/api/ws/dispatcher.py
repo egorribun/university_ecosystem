@@ -6,7 +6,6 @@ from dishka import AsyncContainer, Scope
 from fastapi import WebSocket
 
 from app.api.ws.auth import update_last_seen
-from app.api.ws.presence import PRESENCE_SOURCE_PING
 from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
 from app.core.database import async_session
 from app.core.log_reference import log_reference
@@ -58,7 +57,6 @@ class MessageDispatcher:
                 user.id,
                 True,
                 last_seen,
-                source=PRESENCE_SOURCE_PING,
             )
 
         elif msg_type == "heartbeat_ping":

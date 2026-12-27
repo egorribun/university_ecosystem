@@ -16,18 +16,12 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 
-from prometheus_client import Counter
 from redis.exceptions import AuthenticationError, AuthorizationError
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core import json_codec
 from app.core.logging import get_logger
-
-# Prometheus counters for L1 cache observability.
-# Thread-safe by design (atomic inc), feed Grafana dashboards directly.
-_L1_CACHE_HITS = Counter("cache_l1_hits_total", "L1 in-memory cache hits")
-_L1_CACHE_MISSES = Counter("cache_l1_misses_total", "L1 in-memory cache misses")
 
 logger = get_logger(__name__)
 
@@ -82,19 +76,16 @@ class LRUCache[T]:
 
             if entry is None:
                 self._misses += 1
-                _L1_CACHE_MISSES.inc()
                 return None
 
             if entry.is_expired():
                 del self._cache[key]
                 self._misses += 1
-                _L1_CACHE_MISSES.inc()
                 return None
 
             # Move to end (most recently used)
             self._cache.move_to_end(key)
             self._hits += 1
-            _L1_CACHE_HITS.inc()
             return entry.value
 
     def set(self, key: str, value: T, ttl: float | None = None) -> None:

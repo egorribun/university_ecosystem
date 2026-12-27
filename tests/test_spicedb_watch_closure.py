@@ -1,8 +1,8 @@
-"""Closure tests for watch clean reconnect and metrics guard paths."""
+"""Closure tests for watch clean reconnect and revocation paths."""
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from authzed.api.v1 import WatchRequest
@@ -24,28 +24,6 @@ def _update():
             ),
         ),
     )
-
-
-@pytest.mark.asyncio
-async def test_invalidate_for_update_swallows_metrics_failure():
-    cache = {}
-    redis_cache = MagicMock()
-    redis_cache.invalidate = AsyncMock()
-    ws_client = MagicMock()
-    ws_client.publish_control_event = AsyncMock()
-
-    with (
-        patch("app.deps.cache.get_cache", return_value=redis_cache),
-        patch("app.services.ws_hub_client._get_client", return_value=ws_client),
-        patch(
-            "app.core.metrics.record_spicedb_watch_event",
-            side_effect=RuntimeError("metrics unavailable"),
-        ),
-    ):
-        await _invalidate_for_update(_update(), cache)
-
-    redis_cache.invalidate.assert_awaited_once()
-    ws_client.publish_control_event.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -97,28 +75,6 @@ async def test_an_update_without_an_operation_revokes_nothing():
         await _invalidate_for_update(update, {})
 
     ws_client.publish_control_event.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_a_failed_metric_is_recorded_with_its_traceback():
-    with (
-        patch("app.deps.cache.get_cache", return_value=AsyncMock()),
-        patch("app.services.ws_hub_client._get_client", return_value=AsyncMock()),
-        patch(
-            "app.core.metrics.record_spicedb_watch_event",
-            side_effect=RuntimeError("metrics unavailable"),
-        ),
-        captured_log_events(spicedb_watch) as events,
-    ):
-        await _invalidate_for_update(_update(), {})
-
-    assert events == [
-        {
-            "event": "SpiceDB Watch: failed to record metrics",
-            "log_level": "debug",
-            "exc_info": True,
-        }
-    ]
 
 
 @pytest.mark.asyncio
