@@ -14,7 +14,6 @@ import {
   useToasts,
   useNotificationActions,
   useWeekOffset,
-  useViewMode,
   useHiddenWeekdays,
   useScheduleDisplayPreferences,
   useScheduleUIActions,
@@ -40,7 +39,6 @@ describe("Stores Index re-exports", () => {
     expect(useToasts).toBeDefined()
     expect(useNotificationActions).toBeDefined()
     expect(useWeekOffset).toBeDefined()
-    expect(useViewMode).toBeDefined()
     expect(useHiddenWeekdays).toBeDefined()
     expect(useScheduleDisplayPreferences).toBeDefined()
     expect(useScheduleUIActions).toBeDefined()

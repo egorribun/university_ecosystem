@@ -10,7 +10,7 @@ export { useDashboardSchedule } from "@/hooks/useDashboardSchedule"
 export { useClassReminders } from "@/hooks/useClassReminders"
 
 // Store
-export { useScheduleUIStore, useWeekOffset, useViewMode } from "@/stores"
+export { useScheduleUIStore, useWeekOffset } from "@/stores"
 
 // Components
 export { ScheduleDesktopTable } from "@/components/schedule/ScheduleDesktopTable"

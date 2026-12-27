@@ -33,7 +33,6 @@ export {
 // Schedule UI store selectors
 export {
   useWeekOffset,
-  useViewMode,
   useHiddenWeekdays,
   useScheduleDisplayPreferences,
   useScheduleUIActions,

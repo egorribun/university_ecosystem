@@ -81,7 +81,7 @@ describe("ScheduleMobileView edge behaviors", () => {
 
     expect(screen.getByRole("tablist", { name: "Schedule" })).toBeInTheDocument()
 
-    act(() => useScheduleUIStore.getState().setHiddenWeekdays([0, 1, 2]))
+    act(() => useScheduleUIStore.setState({ hiddenWeekdays: [0, 1, 2] }))
     expect(screen.getByRole("status")).toHaveTextContent(
       "All lessons are hidden by current filters"
     )

@@ -206,7 +206,6 @@ describe("useScheduleURLSync", () => {
     type StoreState = Parameters<Parameters<typeof useScheduleUIStore>[0]>[0]
     const buildState = (offset: number): StoreState => ({
       weekOffset: offset,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -214,9 +213,7 @@ describe("useScheduleURLSync", () => {
       nextWeek: vi.fn(),
       previousWeek: vi.fn(),
       goToCurrentWeek: vi.fn(),
-      setViewMode: vi.fn(),
       toggleWeekday: vi.fn(),
-      setHiddenWeekdays: vi.fn(),
       togglePastLessons: vi.fn(),
       toggleCompactMode: vi.fn(),
       resetPreferences: vi.fn(),
@@ -248,7 +245,6 @@ describe("useScheduleURLSync", () => {
     type StoreState = Parameters<Parameters<typeof useScheduleUIStore>[0]>[0]
     const buildState = (offset: number): StoreState => ({
       weekOffset: offset,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -256,9 +252,7 @@ describe("useScheduleURLSync", () => {
       nextWeek: vi.fn(),
       previousWeek: vi.fn(),
       goToCurrentWeek: vi.fn(),
-      setViewMode: vi.fn(),
       toggleWeekday: vi.fn(),
-      setHiddenWeekdays: vi.fn(),
       togglePastLessons: vi.fn(),
       toggleCompactMode: vi.fn(),
       resetPreferences: vi.fn(),
@@ -290,7 +284,6 @@ describe("useScheduleURLSync", () => {
     type StoreState = Parameters<Parameters<typeof useScheduleUIStore>[0]>[0]
     const buildState = (offset: number): StoreState => ({
       weekOffset: offset,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -298,9 +291,7 @@ describe("useScheduleURLSync", () => {
       nextWeek: vi.fn(),
       previousWeek: vi.fn(),
       goToCurrentWeek: vi.fn(),
-      setViewMode: vi.fn(),
       toggleWeekday: vi.fn(),
-      setHiddenWeekdays: vi.fn(),
       togglePastLessons: vi.fn(),
       toggleCompactMode: vi.fn(),
       resetPreferences: vi.fn(),

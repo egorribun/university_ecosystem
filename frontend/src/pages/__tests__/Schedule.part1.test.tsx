@@ -426,7 +426,6 @@ describe("Schedule page orchestration and filtering", () => {
     useAuthStore.setState({ user: DEFAULT_USER, loading: false })
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -441,7 +440,6 @@ describe("Schedule page orchestration and filtering", () => {
     useAuthStore.setState({ user: null, loading: true })
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,

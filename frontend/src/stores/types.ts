@@ -16,9 +16,6 @@ export interface Toast {
   duration?: number
 }
 
-/** Schedule view modes */
-export type ScheduleViewMode = "week" | "day" | "list"
-
 /** Theme modes */
 export type ThemeMode = "light" | "dark" | "system"
 
