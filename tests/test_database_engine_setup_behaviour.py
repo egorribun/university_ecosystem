@@ -127,15 +127,6 @@ class _DisposeTracker:
         self._real.dispose()
 
 
-def _unwrap_sqlite_conn(dbapi_connection: object) -> object:
-    conn = dbapi_connection
-    if hasattr(conn, "dbapi_connection"):
-        conn = conn.dbapi_connection
-    if hasattr(conn, "_conn"):
-        conn = conn._conn
-    return conn
-
-
 @pytest.fixture
 async def isolated_database_state() -> AsyncIterator[None]:
     saved_engine = database_module._engine

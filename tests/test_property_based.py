@@ -26,8 +26,6 @@ from hypothesis.stateful import (
 
 # ── 1. Pydantic serialization round-trip ───────────────────────────────────────
 
-# Use a simple bounded strategy for email-like strings
-_email_st = st.from_regex(r"[a-z]{3,8}@[a-z]{3,6}\.[a-z]{2,3}", fullmatch=True)
 _name_st = st.text(
     alphabet=st.characters(whitelist_categories=("L", "N", "Zs")),
     min_size=1,

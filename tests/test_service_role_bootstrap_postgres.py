@@ -54,7 +54,6 @@ SERVICE_DATABASES = {
     "temporal_visibility": "ue_temporal",
 }
 SERVICE_ROLES = ("ue_spicedb", "ue_temporal")
-RUNTIME_ROLES = ("ue_app", "ue_worker", "ue_migrator")
 _PASSWORD_VARIABLES = {
     "ue_migrator": "UE_MIGRATOR_DB_PASSWORD",
     "ue_app": "UE_APP_DB_PASSWORD",
