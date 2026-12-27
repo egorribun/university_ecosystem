@@ -180,7 +180,8 @@ function expectPageHead(
   description: string,
   socialDescription: string
 ) {
-  const fullTitle = `${title} | University Ecosystem`
+  const siteName = /[А-Яа-я]/.test(title) ? "Экосистема ГУУ" : "GUU Ecosystem"
+  const fullTitle = `${title} | ${siteName}`
   expect(Array.from(head.querySelectorAll("title"), (element) => element.textContent)).toEqual([
     fullTitle,
   ])
@@ -303,7 +304,7 @@ describe("rendered head ownership", () => {
     const markup = renderToString(<RouterProvider router={server.router as never} />)
     const rendered = new DOMParser().parseFromString(markup, "text/html")
     expect(rendered.head.querySelectorAll("title")).toHaveLength(1)
-    expect(rendered.title).toBe("Custom dashboard | University Ecosystem")
+    expect(rendered.title).toBe("Custom dashboard | GUU Ecosystem")
     for (const selector of [
       'meta[name="description"]',
       'meta[property="og:description"]',
@@ -344,7 +345,7 @@ describe("rendered head ownership", () => {
       await act(async () => {
         await client.router.navigate({ to: path as never })
       })
-      await waitFor(() => expect(document.title).toBe(`${title} | University Ecosystem`))
+      await waitFor(() => expect(document.title).toBe(`${title} | GUU Ecosystem`))
       expect(recoverableErrors, path).toEqual([])
       expect(document.head.querySelectorAll("title")).toHaveLength(1)
       for (const selector of [
@@ -360,7 +361,7 @@ describe("rendered head ownership", () => {
     await act(async () => {
       await client.i18n.changeLanguage("ru")
     })
-    await waitFor(() => expect(document.title).toBe("Сообщения | University Ecosystem"))
+    await waitFor(() => expect(document.title).toBe("Сообщения | Экосистема ГУУ"))
     expect(recoverableErrors).toEqual([])
     expect(document.head.querySelectorAll("title")).toHaveLength(1)
     await act(async () => {
@@ -431,7 +432,7 @@ describe("rendered head ownership", () => {
       })
       expect(recoverableErrors).toEqual([])
       expect(document.head.querySelectorAll("title")).toHaveLength(1)
-      expect(document.title).toBe("Settings | University Ecosystem")
+      expect(document.title).toBe("Settings | GUU Ecosystem")
 
       await act(async () => {
         releaseSettings()
@@ -442,7 +443,7 @@ describe("rendered head ownership", () => {
       )
       expect(recoverableErrors).toEqual([])
       expect(document.head.querySelectorAll("title")).toHaveLength(1)
-      expect(document.title).toBe("Settings | University Ecosystem")
+      expect(document.title).toBe("Settings | GUU Ecosystem")
     } finally {
       if (previousBootstrap === undefined) Reflect.deleteProperty(window, "$_TSR")
       else window.$_TSR = previousBootstrap

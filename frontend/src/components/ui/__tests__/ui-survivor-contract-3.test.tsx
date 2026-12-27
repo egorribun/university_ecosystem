@@ -292,10 +292,10 @@ describe("SEO and news boundary contracts", () => {
         type="article"
       />
     )
-    expect(document.title).toBe("Article | University Ecosystem")
+    expect(document.title).toBe("Article | GUU Ecosystem")
     expect(document.querySelector('meta[name="title"]')).toHaveAttribute(
       "content",
-      "Article | University Ecosystem"
+      "Article | GUU Ecosystem"
     )
     expect(document.querySelector('meta[name="description"]')).toHaveAttribute(
       "content",
@@ -304,7 +304,7 @@ describe("SEO and news boundary contracts", () => {
     expect(document.querySelector('meta[property="og:type"]')).toHaveAttribute("content", "article")
     expect(document.querySelector('meta[property="og:title"]')).toHaveAttribute(
       "content",
-      "Article | University Ecosystem"
+      "Article | GUU Ecosystem"
     )
     expect(document.querySelector('meta[property="og:description"]')).toHaveAttribute(
       "content",
@@ -320,7 +320,7 @@ describe("SEO and news boundary contracts", () => {
     )
     expect(document.querySelector('meta[name="twitter:title"]')).toHaveAttribute(
       "content",
-      "Article | University Ecosystem"
+      "Article | GUU Ecosystem"
     )
     expect(document.querySelector('meta[name="twitter:description"]')).toHaveAttribute(
       "content",
@@ -332,11 +332,11 @@ describe("SEO and news boundary contracts", () => {
     )
 
     rerender(<SEO title="Home" />)
-    expect(document.title).toBe("Home | University Ecosystem")
+    expect(document.title).toBe("Home | GUU Ecosystem")
     expect(document.querySelectorAll('meta[name="title"]')).toHaveLength(1)
     expect(document.querySelector('meta[name="title"]')).toHaveAttribute(
       "content",
-      "Home | University Ecosystem"
+      "Home | GUU Ecosystem"
     )
     expect(document.querySelectorAll('meta[name="description"]')).toHaveLength(1)
     expect(document.querySelector('meta[name="description"]')).toHaveAttribute(

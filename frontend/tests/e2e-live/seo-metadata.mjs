@@ -43,9 +43,12 @@ export function extractSeoMetadata(markup) {
   }
 }
 
+// The title suffix is the brand name of `navigation.json` in the page's language.
+export const SITE_NAMES = { en: "GUU Ecosystem", ru: "Экосистема ГУУ" }
+
 export function matchesRequestedCatalogTitle(language, catalogs, renderedTitle) {
   const requestedTranslation = catalogs[language]?.pageTitle
   if (typeof requestedTranslation !== "string" || requestedTranslation.trim() === "") return false
-  const expectedTitle = requestedTranslation + " | University Ecosystem"
+  const expectedTitle = requestedTranslation + " | " + SITE_NAMES[language]
   return normalizeMetadataText(renderedTitle) === normalizeMetadataText(expectedTitle)
 }

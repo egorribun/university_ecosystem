@@ -26,7 +26,7 @@ describe("SEO behavior", () => {
           <SEO title="Standalone Page" />
         </>
       )
-      expect(document.title).toBe("Standalone Page | University Ecosystem")
+      expect(document.title).toBe("Standalone Page | GUU Ecosystem")
       expect(screen.getByTestId("readiness-state")).toHaveTextContent("not-ready")
 
       unmount()

@@ -12,7 +12,7 @@ import sharp from "sharp"
 import typescript from "typescript"
 import { createServer } from "vite"
 import { applyNodeCspToHtmlResponse } from "../../scripts/server-csp.mjs"
-import { extractSeoMetadata, matchesRequestedCatalogTitle } from "./seo-metadata.mjs"
+import { extractSeoMetadata, matchesRequestedCatalogTitle, SITE_NAMES } from "./seo-metadata.mjs"
 import { matchesMainSkipLinkLocale } from "./ssr-common-locale.mjs"
 import { matchesNewsSearchLocale } from "./ssr-news-locale.mjs"
 
@@ -125,7 +125,7 @@ test("executable locale probes accept the requested catalog text and reject the 
         ru: { pageTitle: catalogs[landmark].ru.pageTitle },
       }
       assert.equal(
-        matchesRequestedCatalogTitle(language, titles, `${title} | University Ecosystem`),
+        matchesRequestedCatalogTitle(language, titles, `${title} | ${SITE_NAMES[language]}`),
         true,
         `${landmark} title must match ${language}`
       )
@@ -133,7 +133,7 @@ test("executable locale probes accept the requested catalog text and reject the 
         matchesRequestedCatalogTitle(
           language,
           titles,
-          `${catalogs[landmark][other].pageTitle} | University Ecosystem`
+          `${catalogs[landmark][other].pageTitle} | ${SITE_NAMES[language]}`
         ),
         false,
         `${landmark} fallback title must not match ${language}`
@@ -176,7 +176,7 @@ test("the finite locale-title probe catches ordinary i18next fallback without re
   const fallbackTitle = fallbackInstance.t("dashboard:pageTitle")
   assert.equal(fallbackTitle, ruDashboard.pageTitle)
   assert.equal(/\b[a-z][a-z0-9_-]*:[a-z][a-z0-9_.-]*\b/iu.test(fallbackTitle), false)
-  const fallbackDocumentTitle = fallbackTitle + " | University Ecosystem"
+  const fallbackDocumentTitle = fallbackTitle + " | " + SITE_NAMES.ru
   assert.equal(
     matchesRequestedCatalogTitle("en", requestedLocaleCatalogs, fallbackDocumentTitle),
     false
@@ -212,7 +212,7 @@ test("the finite locale-title probe catches ordinary i18next fallback without re
       matchesRequestedCatalogTitle(
         language,
         requestedLocaleCatalogs,
-        localizedTitle + " | University Ecosystem"
+        localizedTitle + " | " + SITE_NAMES[language]
       ),
       true
     )
@@ -244,7 +244,7 @@ test("the finite locale-title probe catches ordinary i18next fallback without re
       matchesRequestedCatalogTitle(
         language,
         sharedTitleCatalogs,
-        sharedTitle + " | University Ecosystem"
+        sharedTitle + " | " + SITE_NAMES[language]
       ),
       true
     )

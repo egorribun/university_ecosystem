@@ -1,6 +1,6 @@
 import { type BrowserContext, type Page } from "@playwright/test"
 import { JSDOM } from "jsdom"
-import { extractSeoMetadata, normalizeMetadataText } from "./seo-metadata.mjs"
+import { extractSeoMetadata, normalizeMetadataText, SITE_NAMES } from "./seo-metadata.mjs"
 import { matchesNewsSearchLocale } from "./ssr-news-locale.mjs"
 import { matchesMainSkipLinkLocale } from "./ssr-common-locale.mjs"
 import enActivity from "../../src/i18n/locales/en/activity.json" with { type: "json" }
@@ -101,7 +101,7 @@ function expectedDocumentTitle(language: Language, landmark: TitleLandmark): str
   if (typeof localizedTitle !== "string" || localizedTitle.trim() === "") {
     throw new Error("Missing " + language + " " + landmark + " page-title resource")
   }
-  return normalizeMetadataText(localizedTitle + " | University Ecosystem")
+  return normalizeMetadataText(localizedTitle + " | " + SITE_NAMES[language])
 }
 
 function readDocumentTitle(markup: string | null): string | null {

@@ -64,7 +64,7 @@ export const SEO: FC<SEOProps> = ({ title, description, image, type = "website" 
     return () => unregister(instanceId)
   }, [instanceId, register, unregister])
 
-  const siteTitle = "University Ecosystem"
+  const siteTitle = t("brandName")
   const fullTitle = `${title} | ${siteTitle}`
   const resolvedDescription = description?.trim() || t("brandDescription")
   const resolvedSocialDescription = description?.trim() || t("socialDescription")

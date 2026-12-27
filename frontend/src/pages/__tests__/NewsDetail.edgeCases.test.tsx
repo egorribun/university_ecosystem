@@ -451,7 +451,7 @@ describe("NewsDetail edge cases", () => {
       expect(
         await screen.findByRole("heading", { name: "Quantum Research Breakthrough" })
       ).toBeInTheDocument()
-      expect(document.title).toBe("Quantum Research Breakthrough | University Ecosystem")
+      expect(document.title).toBe("Quantum Research Breakthrough | GUU Ecosystem")
       expect(
         screen.getByText("Research publication details from the university laboratory.")
       ).toBeInTheDocument()
@@ -998,7 +998,7 @@ describe("NewsDetail edge cases", () => {
     const view = renderNewsDetail(client)
     try {
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("")
-      expect(document.title).toBe("| University Ecosystem")
+      expect(document.title).toBe("| GUU Ecosystem")
       expect(screen.getByText(enNews.alt.heroFallback)).toBeInTheDocument()
     } finally {
       view.unmount()

@@ -361,7 +361,7 @@ describe("EventDetail", () => {
     render(<EventDetail />)
 
     expect(screen.getByTestId("event-detail-skeleton")).toBeInTheDocument()
-    expect(document.title).toBe("events:pageTitle | University Ecosystem")
+    expect(document.title).toBe("events:pageTitle | GUU Ecosystem")
     expect(document.head.querySelectorAll('meta[name="description"]')).toHaveLength(1)
     expect(document.head.querySelector('meta[name="description"]')).toHaveAttribute(
       "content",
@@ -379,7 +379,7 @@ describe("EventDetail", () => {
     render(<EventDetail />)
 
     expect(screen.getByText("events:detail.messages.notFound")).toBeInTheDocument()
-    expect(document.title).toBe("events:pageTitle | University Ecosystem")
+    expect(document.title).toBe("events:pageTitle | GUU Ecosystem")
     expect(document.head.querySelectorAll('meta[name="description"]')).toHaveLength(1)
     expect(document.head.querySelector('meta[name="description"]')).toHaveAttribute(
       "content",
@@ -421,7 +421,7 @@ describe("EventDetail", () => {
     // the page itself no longer repeats it above that section.
     expect(screen.queryByText(event.description)).not.toBeInTheDocument()
     expect(screen.getByText("event-body")).toBeInTheDocument()
-    expect(document.title).toBe("Open lecture | University Ecosystem")
+    expect(document.title).toBe("Open lecture | GUU Ecosystem")
     expect(document.head.querySelector('meta[name="description"]')).toHaveAttribute(
       "content",
       event.description

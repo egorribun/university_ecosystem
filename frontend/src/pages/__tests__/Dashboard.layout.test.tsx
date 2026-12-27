@@ -98,7 +98,7 @@ describe("Dashboard page frame", () => {
     renderTranslated()
 
     expect(await screen.findByRole("main")).toHaveAttribute("data-variant", "full")
-    expect(document.title).toBe(`${enDashboard.pageTitle} | University Ecosystem`)
+    expect(document.title).toBe(`${enDashboard.pageTitle} | GUU Ecosystem`)
   })
 
   it("fills the full page width and titles the tab while the account is still loading", async () => {
@@ -108,6 +108,6 @@ describe("Dashboard page frame", () => {
 
     expect(await screen.findByText("Loading dashboard")).toBeInTheDocument()
     expect(screen.getByRole("main")).toHaveAttribute("data-variant", "full")
-    expect(document.title).toBe(`${enDashboard.pageTitle} | University Ecosystem`)
+    expect(document.title).toBe(`${enDashboard.pageTitle} | GUU Ecosystem`)
   })
 })

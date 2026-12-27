@@ -8,11 +8,11 @@ import { useMockApi } from "./utils/mockApi"
 // Unit tests run without a real browser, so this lane samples the live head.
 
 const ACTIVITY_TITLE_BY_LANG: Record<string, string> = {
-  en: "Activity | University Ecosystem",
-  ru: "Активность | University Ecosystem",
+  en: "Activity | GUU Ecosystem",
+  ru: "Активность | Экосистема ГУУ",
 }
 
-const ACTIVITY_TITLE_PATTERN = /^(Активность|Activity) \| University Ecosystem$/
+const ACTIVITY_TITLE_PATTERN = /^(Активность \| Экосистема ГУУ|Activity \| GUU Ecosystem)$/
 
 const SAMPLE_WINDOW_MS = 3_000
 const SAMPLE_INTERVAL_MS = 300
