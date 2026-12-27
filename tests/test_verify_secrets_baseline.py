@@ -74,6 +74,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SSRFCOHORT_PINS") or {}),
         **(globals().get("_PWGUARD_PINS") or {}),
         **(globals().get("_SCORELOG_PINS") or {}),
+        **(globals().get("_READYREST_PINS") or {}),
         **(globals().get("_ERRORFIELD_PINS") or {}),
         **(globals().get("_TEMPOOVERLAY_PINS") or {}),
         **(globals().get("_NOTIFWORKER_PINS") or {}),
@@ -71071,6 +71072,8 @@ def _nightlyenv_current_view(records: list[dict[str, Any]]) -> list[dict[str, An
 def _nightlyenv_source_predecessor(path: str, actual: bytes) -> bytes:
     # The newer database error field layer restores its exact predecessor first.
     actual = _errorfield_source_if_current(path, actual)
+    # The newer receipt layer restores its exact predecessor first.
+    actual = _cleanupreceipt_source_if_current(path, actual)
     pins = _NIGHTLYENV_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71094,6 +71097,7 @@ def _nightlyenv_source_if_current(path: str, actual: bytes) -> bytes:
     actual = _errorfield_source_if_current(path, actual)
     # The newer confirmation rounds layer restores its exact predecessor first.
     actual = _mutrounds_source_if_current(path, actual)
+    actual = _cleanupreceipt_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _NIGHTLYENV_PINS
@@ -75327,6 +75331,8 @@ _CWVDROP_HUNKS = {
 
 
 def _cwvdrop_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
     pins = _CWVDROP_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -75346,6 +75352,8 @@ def _cwvdrop_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _cwvdrop_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
     actual = _k8sleft_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -75357,7 +75365,10 @@ def _cwvdrop_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _cwvdrop_live_bytes(path: str) -> bytes:
-    return _k8sleft_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
+    return _k8sleft_source_if_current(path, actual)
 
 
 @pytest.mark.parametrize("path", sorted(_CWVDROP_PINS))
@@ -76062,6 +76073,8 @@ _SSRFCOHORT_HUNKS = {
 
 
 def _ssrfcohort_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
     # The newer database error field layer restores its exact predecessor first.
     actual = _errorfield_source_if_current(path, actual)
     # Older layers still name the partition proof by its path before the cleanup.
@@ -76085,6 +76098,8 @@ def _ssrfcohort_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _ssrfcohort_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
     # The newer database error field layer restores its exact predecessor first.
     actual = _errorfield_source_if_current(path, actual)
     pins = _SSRFCOHORT_PINS.get(_cleanup1212_live_path(path))
@@ -76099,6 +76114,8 @@ def _ssrfcohort_source_if_current(path: str, actual: bytes) -> bytes:
 
 def _ssrfcohort_live_bytes(path: str) -> bytes:
     actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
     # The newer database error field layer restores its exact predecessor first.
     return _errorfield_source_if_current(path, actual)
 
@@ -76334,6 +76351,7 @@ _ERRORFIELD_REVERSALS = {
 def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
     # The newer reminder scheduler layer restores its exact predecessor first.
     actual = _notifworker_source_if_current(path, actual)
+    actual = _readyrest_source_if_current(path, actual)
     pins = _ERRORFIELD_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -76354,6 +76372,7 @@ def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
 def _errorfield_source_if_current(path: str, actual: bytes) -> bytes:
     # The newer reminder scheduler layer restores its exact predecessor first.
     actual = _notifworker_source_if_current(path, actual)
+    actual = _readyrest_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _ERRORFIELD_PINS
@@ -76781,10 +76800,300 @@ def test_scorelog_structural_checks_decide_for_a_pinned_edit(
         _scorelog_source_predecessor(path, changed)
 
 
+# Left-overs of the ready review in bound files (2026-12-27). Restore only: each
+# older layer gets the exact previous bytes, and no record or identity changes.
+_READYREST_VALUES = "charts/university-ecosystem/values.yaml"
+_READYREST_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_READYREST_CI = ".github/workflows/ci.yml"
+# path -> (exact predecessor digest, exact current digest)
+_READYREST_PINS = {
+    _READYREST_VALUES: (
+        bytes.fromhex(
+            "53 3a 60 97 9a 2c b8 a2 29 80 a2 d3 55 b3 0a be"
+            " 5d 21 ff 50 b1 e3 1f 82 11 de d1 1f de 23 89 a6"
+        ),
+        bytes.fromhex(
+            "26 d9 4b f7 e9 a8 6b 0a 00 60 30 ea a9 de 7f 7e"
+            " 7a 59 72 f5 5a 95 bb 9e 50 09 ac 40 a5 30 bd 72"
+        ),
+    ),
+    _READYREST_SCHEMA: (
+        bytes.fromhex(
+            "89 87 24 42 64 06 22 54 43 52 b0 e7 52 2a 2d 90"
+            " 34 ab d2 ab 61 b0 6f 8f fc 21 4f 8e 73 4f de 21"
+        ),
+        bytes.fromhex(
+            "28 bc 81 c6 6d ab 59 a3 29 92 8f c2 69 ad 17 46"
+            " 3d fd 2d cc 0a 6d 3f 96 eb 09 80 d9 0c 9e fb 58"
+        ),
+    ),
+    _READYREST_CI: (
+        bytes.fromhex(
+            "5a 0c 4b c6 5a 3c ef b2 8a 30 d8 e1 47 91 d4 93"
+            " 67 e6 39 73 05 b8 04 cb 0f 55 f4 0d 85 66 85 35"
+        ),
+        bytes.fromhex(
+            "33 b2 ba 1e a1 a9 68 32 a2 be fb 29 36 cd 8b d7"
+            " 55 b4 56 a4 90 75 53 0a c5 c0 ca 0f 9d ba 9c 67"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment)
+_READYREST_REVERSALS = {
+    _READYREST_VALUES: (
+        (
+            b"    maxClients: 10000\n"
+            b"    # Live connections of one user per ws-hub replica; 0 removes the limit.\n"
+            b"    maxConnectionsPerUser: 20\n"
+        ),
+        (b"    maxClients: 10000\n"),
+    ),
+    _READYREST_SCHEMA: (
+        (
+            b'            "maxConnectionsPerUser": {\n'
+            b'              "type": [\n'
+            b'                "integer",\n'
+            b'                "null"\n'
+            b"              ],\n"
+            b'              "minimum": 0\n'
+            b"            },\n"
+            b'            "clientMessageRateLimit": {\n'
+        ),
+        (b'            "clientMessageRateLimit": {\n'),
+    ),
+    _READYREST_CI: (
+        (b'          PATHS = (\n              "app/api/users.py",\n'),
+        (
+            b"          PATHS = (\n"
+            b'              "app/api/news.py",\n'
+            b'              "app/api/events.py",\n'
+            b'              "app/api/users.py",\n'
+        ),
+    ),
+}
+
+
+def _readyrest_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer reminder scheduler layer restores its exact predecessor first.
+    actual = _notifworker_source_if_current(path, actual)
+    pins = _READYREST_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_fragment, predecessor_fragment = _READYREST_REVERSALS[path]
+    assert actual.count(current_fragment) == 1, message
+    restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _readyrest_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer reminder scheduler layer restores its exact predecessor first.
+    actual = _notifworker_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _READYREST_PINS
+        and hashlib.sha256(actual).digest() == _READYREST_PINS[path][1]
+    ):
+        return _readyrest_source_predecessor(path, actual)
+    return actual
+
+
+def _readyrest_live_bytes(path: str) -> bytes:
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer reminder scheduler layer restores its exact predecessor first.
+    return _notifworker_source_if_current(path, actual)
+
+
+@pytest.mark.parametrize("path", sorted(_READYREST_PINS))
+def test_readyrest_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _READYREST_PINS[path]
+    live = _readyrest_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _readyrest_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _readyrest_source_predecessor(path, restored) == restored
+    assert _readyrest_source_if_current(path, live) == restored
+    assert _readyrest_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _readyrest_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _readyrest_source_predecessor("unrelated", b"same") == b"same"
+    assert _readyrest_source_if_current("unrelated", b"same") == b"same"
+
+
+@pytest.mark.parametrize("path", sorted(_READYREST_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_readyrest_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _readyrest_live_bytes(path)
+    current_fragment, predecessor_fragment = _READYREST_REVERSALS[path]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _readyrest_source_predecessor(path, changed)
+    previous, _current = _READYREST_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _READYREST_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _readyrest_source_predecessor(path, changed)
+
+
+# The event image cleanup proofs stand in their own module, and the integration
+# runner holds their cases to the receipt rule in a second table. The runner is a
+# bound source, so this newest restore-only layer gives every older layer the exact
+# previous bytes. No ledger row, identity or expiry changes.
+_CLEANUPRECEIPT_SOURCE = "scripts/ci/backend-run-integration-tests.ps1"
+# path -> (exact predecessor digest, exact current digest)
+_CLEANUPRECEIPT_PINS = {
+    _CLEANUPRECEIPT_SOURCE: (
+        bytes.fromhex(
+            "78 4e 71 a2 f7 8a 22 06 82 85 65 41 a2 41 90 d7"
+            " b4 5d eb a3 93 d1 3f a5 51 00 91 a9 ea 14 e6 1d"
+        ),
+        bytes.fromhex(
+            "c4 dc 40 4e 5c 82 8b 29 40 c2 6c 8f 19 a7 51 b5"
+            " cb f8 0b 5a 20 00 33 f9 e0 62 95 a3 7e 10 1c 1e"
+        ),
+    )
+}
+# (exact current fragment, exact predecessor fragment)
+_CLEANUPRECEIPT_REVERSAL = (
+    b"".join(
+        (
+            b"# Held to the same rule, outside the count that the workflow contracts fix.\n",
+            b"cleanup = {'tests.integration.test_event_image_cleanup_postgres': (\n",
+            b"    'test_the_job_loads_each_name_once_however_many_rows_hold_it',\n",
+            b"    'test_the_search_stands_many_uploads[5000]',\n",
+            b"    'test_the_search_stands_many_uploads[20000]',\n",
+            b"    'test_a_name_in_any_searched_column_keeps_the_upload',\n",
+            b"    'test_a_column_that_cannot_be_read_stops_the_job',\n",
+            b"    'test_event_image_outlives_its_event_only_while_another_record_shows_it[picture replaced-news item]',\n",
+            b"    'test_event_image_outlives_its_event_only_while_another_record_shows_it[picture replaced-chat message]',\n",
+            b"    'test_event_image_outlives_its_event_only_while_another_record_shows_it[picture replaced-no record]',\n",
+            b"    'test_event_image_outlives_its_event_only_while_another_record_shows_it[event deleted-news item]',\n",
+            b"    'test_event_image_outlives_its_event_only_while_another_record_shows_it[event deleted-chat message]',\n",
+            b"    'test_event_image_outlives_its_event_only_while_another_record_shows_it[event deleted-no record]')}\n",
+            b"root = ElementTree.parse(sys.argv[1]).getroot()\n",
+            b"for classname, names in (expected | cleanup).items():\n",
+        )
+    ),
+    b"".join(
+        (
+            b"root = ElementTree.parse(sys.argv[1]).getroot()\n",
+            b"for classname, names in expected.items():\n",
+        )
+    ),
+)
+
+
+def _cleanupreceipt_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _CLEANUPRECEIPT_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_fragment, predecessor_fragment = _CLEANUPRECEIPT_REVERSAL
+    assert actual.count(current_fragment) == 1, message
+    assert actual.count(predecessor_fragment) == 0, message
+    restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _cleanupreceipt_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _CLEANUPRECEIPT_PINS
+        and hashlib.sha256(actual).digest() == _CLEANUPRECEIPT_PINS[path][1]
+    ):
+        return _cleanupreceipt_source_predecessor(path, actual)
+    return actual
+
+
+def _cleanupreceipt_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _CLEANUPRECEIPT_SOURCE).read_bytes()
+
+
+def test_cleanupreceipt_restores_the_exact_predecessor() -> None:
+    previous, current = _CLEANUPRECEIPT_PINS[_CLEANUPRECEIPT_SOURCE]
+    live = _cleanupreceipt_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _cleanupreceipt_source_predecessor(_CLEANUPRECEIPT_SOURCE, live)
+    assert hashlib.sha256(restored).digest() == previous
+    for layer in (
+        _cleanupreceipt_source_predecessor,
+        _cleanupreceipt_source_if_current,
+    ):
+        assert layer(_CLEANUPRECEIPT_SOURCE, restored) == restored
+        assert layer("unrelated", b"same") == b"same"
+    assert _cleanupreceipt_source_if_current(_CLEANUPRECEIPT_SOURCE, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _cleanupreceipt_source_if_current(_CLEANUPRECEIPT_SOURCE, changed) == changed
+
+
+def test_cleanupreceipt_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    live = _cleanupreceipt_live_bytes()
+    restored = _cleanupreceipt_source_predecessor(_CLEANUPRECEIPT_SOURCE, live)
+    for layer in (
+        _nightlyenv_source_if_current,
+        _pushledger_source_if_current,
+        _cleanup1212_source_if_current,
+        _helper1275_source_if_current,
+    ):
+        assert layer(_CLEANUPRECEIPT_SOURCE, live) == layer(
+            _CLEANUPRECEIPT_SOURCE, restored
+        )
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "reintroduced", "tail"])
+def test_cleanupreceipt_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _cleanupreceipt_live_bytes()
+    current_fragment, predecessor_fragment = _CLEANUPRECEIPT_REVERSAL
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    elif mutation == "reintroduced":
+        changed = predecessor_fragment + actual
+    else:
+        changed = actual + b"\n"
+    previous, _current = _CLEANUPRECEIPT_PINS[_CLEANUPRECEIPT_SOURCE]
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(
+        _CLEANUPRECEIPT_PINS,
+        _CLEANUPRECEIPT_SOURCE,
+        (previous, hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _cleanupreceipt_source_predecessor(_CLEANUPRECEIPT_SOURCE, changed)
+
+
 # The chart runs the reminder scheduler that only Compose ran (2026-12-27):
 # the values block of the workload, its schema and the mutual-TLS proof that
 # switches it off like the outbox worker. This newest restore-only layer gives
 # every older layer the exact previous bytes; no record or identity changes.
+# It stands on the ready review left-over layer for the two chart value files.
 _NOTIFWORKER_VALUES = "charts/university-ecosystem/values.yaml"
 _NOTIFWORKER_SCHEMA = "charts/university-ecosystem/values.schema.json"
 _NOTIFWORKER_PROOF = "scripts/kind/internal_mtls_proof.sh"
@@ -76792,22 +77101,22 @@ _NOTIFWORKER_PROOF = "scripts/kind/internal_mtls_proof.sh"
 _NOTIFWORKER_PINS = {
     _NOTIFWORKER_VALUES: (
         bytes.fromhex(
-            "53 3a 60 97 9a 2c b8 a2 29 80 a2 d3 55 b3 0a be"
-            " 5d 21 ff 50 b1 e3 1f 82 11 de d1 1f de 23 89 a6"
+            "26 d9 4b f7 e9 a8 6b 0a 00 60 30 ea a9 de 7f 7e"
+            " 7a 59 72 f5 5a 95 bb 9e 50 09 ac 40 a5 30 bd 72"
         ),
         bytes.fromhex(
-            "c2 42 3d 6c 58 e8 a0 b6 84 4d 30 29 8e 0e 78 94"
-            " b8 a7 cf d6 ab df f4 f0 bc 6d fe f0 95 26 5d 83"
+            "73 cf ca a9 02 7c e8 27 9b 99 5d a9 70 a6 27 79"
+            " b4 79 dc c1 85 4a 81 b4 9f 35 98 4e bf 05 df 1f"
         ),
     ),
     _NOTIFWORKER_SCHEMA: (
         bytes.fromhex(
-            "89 87 24 42 64 06 22 54 43 52 b0 e7 52 2a 2d 90"
-            " 34 ab d2 ab 61 b0 6f 8f fc 21 4f 8e 73 4f de 21"
+            "28 bc 81 c6 6d ab 59 a3 29 92 8f c2 69 ad 17 46"
+            " 3d fd 2d cc 0a 6d 3f 96 eb 09 80 d9 0c 9e fb 58"
         ),
         bytes.fromhex(
-            "43 a7 13 03 03 05 c3 02 2d 0a 6e 03 19 e3 25 37"
-            " ba 3a 74 8b 0e 9e 6c 64 75 7c 4f 94 07 d9 23 6c"
+            "82 d5 c5 5a 5d 9b af c2 0e 9c 0b ba 8c ab d4 20"
+            " 08 f7 a0 b2 55 45 6a 54 95 d7 c8 3a 8d a7 2c 97"
         ),
     ),
     _NOTIFWORKER_PROOF: (
@@ -76947,7 +77256,9 @@ def test_notifworker_restores_the_exact_predecessor(path: str) -> None:
     # An unknown generation passes through to the older layers unchanged.
     assert _notifworker_source_if_current(path, live + b"\n") == live + b"\n"
     # The layers below see the generation they pinned.
-    assert _errorfield_source_if_current(path, live) == restored
+    assert _errorfield_source_if_current(path, live) == (
+        _readyrest_source_if_current(path, restored)
+    )
 
 
 def test_notifworker_restores_the_proof_under_its_previous_path() -> None:

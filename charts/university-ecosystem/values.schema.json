@@ -1346,6 +1346,13 @@
               "type": "integer",
               "minimum": 1
             },
+            "maxConnectionsPerUser": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
             "clientMessageRateLimit": {
               "type": "number",
               "exclusiveMinimum": 0

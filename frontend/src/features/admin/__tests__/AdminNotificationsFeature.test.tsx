@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { AxiosHeaders } from "axios"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { IsRestoringProvider, QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import enAdmin from "@/i18n/locales/en/admin.json"
@@ -75,7 +75,11 @@ const singleJobQueue: Queue = {
 
 const activeClients: QueryClient[] = []
 
-function renderFeature(queryClient = createTestQueryClient(), preloadedNamespaces: string[] = []) {
+function renderFeature(
+  queryClient = createTestQueryClient(),
+  preloadedNamespaces: string[] = [],
+  restoring = false
+) {
   activeClients.push(queryClient)
   window.localStorage.setItem("ue:language", "en")
   const i18n = createLazyI18n(
@@ -86,7 +90,9 @@ function renderFeature(queryClient = createTestQueryClient(), preloadedNamespace
     <LanguageProvider>
       <I18nextProvider i18n={i18n}>
         <QueryClientProvider client={queryClient}>
-          <AdminNotificationsFeature />
+          <IsRestoringProvider value={restoring}>
+            <AdminNotificationsFeature />
+          </IsRestoringProvider>
         </QueryClientProvider>
       </I18nextProvider>
     </LanguageProvider>
@@ -113,6 +119,15 @@ afterEach(() => {
 })
 
 describe("AdminNotificationsFeature behavioral contracts", () => {
+  it("does not call the queue empty before it has been asked for", async () => {
+    // A query that waits for the persisted cache is pending without fetching.
+    renderFeature(createTestQueryClient(), ["admin", "common"], true)
+
+    expect(await screen.findByText(enAdmin.notifications.title)).toBeInTheDocument()
+    expect(screen.queryByText(enAdmin.notifications.empty)).not.toBeInTheDocument()
+    expect(fetchDeadLetterQueue).not.toHaveBeenCalled()
+  })
+
   it("loads the common namespace lazily for pagination controls alongside admin queue headings", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { staleTime: Infinity } },

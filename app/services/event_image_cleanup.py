@@ -3,8 +3,8 @@
 ``POST /events/{id}/image`` stores the upload under ``tmp/event_images/`` and the
 event keeps pointing at that key once it is saved, so the prefix holds both live
 and abandoned images. No bucket lifecycle rule can tell them apart, which is why
-this task deletes only objects that are old enough and whose name appears in no
-text or JSON column of the database. In doubt an image is kept.
+this task deletes only objects that are old enough and whose random part appears
+in no text or JSON column of the database. In doubt an image is kept.
 
 An absence proves nothing unless the query could see every event, so nothing is
 deleted while row-level security filters the session (ADR-055) or while no event
@@ -70,9 +70,6 @@ _NOT_SEARCHED = frozenset(
         "data_access_logs.context",
         # Derived from titles and descriptions, which are searched themselves.
         "events.search_vector",
-        # Lists of numbers.
-        "events.embedding",
-        "news.embedding",
         # Encrypted: an address in it could not be read by anyone.
         "mfa_totp_enrollments.secret",
     }
@@ -84,7 +81,16 @@ _EVENT_IMAGE_NAME = re.compile(
     r"_[0-9a-f]{32}\.(?:jpg|png|webp)",
     re.ASCII,
 )
+# A stored address may write the punctuation of a name as "\_", "%5F", "%20" or
+# "&#95;" and still show the picture. The 32 random characters before the
+# extension are never rewritten and tell one upload from every other, so only
+# they are looked for. One pattern, read the same way by Python and by PostgreSQL:
+# a match starts with those 32 characters.
+_REFERENCE_PATTERN = r"""[0-9a-f]{32}(?![0-9a-f])[^\s"'<>/]{0,12}?(?:jpg|png|webp)"""
+_REFERENCE = re.compile(_REFERENCE_PATTERN, re.ASCII)
 _MAX_OBJECTS_PER_RUN = 5000
+# How many values of the search the worker holds at a time.
+_LOAD_BATCH = 1000
 _METRICS = get_periodic_task_metrics("event_image_cleanup")
 
 
@@ -124,9 +130,19 @@ def _reference_tables(
     return reference_tables(metadata)
 
 
-def _mentions(column: Column[Any], fragment: str) -> ColumnElement[bool]:
-    # The cast reads JSON as text and keeps a type from rewriting the pattern.
-    return func.lower(cast(column, Text)).contains(fragment, autoescape=True)
+def _row_text(columns: tuple[Column[Any], ...]) -> ColumnElement[str]:
+    """The searched columns of a row as one lower-case text, read once."""
+    # The cast reads JSON as text and keeps a type from rewriting a pattern.
+    first, *rest = (func.coalesce(cast(column, Text), "") for column in columns)
+    joined: ColumnElement[Any] = first
+    for part in rest:
+        joined = joined.concat(" ").concat(part)
+    return func.lower(joined)
+
+
+def _random_part(name: str) -> str:
+    """The 32 characters that tell the upload ``name`` from every other."""
+    return name.rsplit("_", 1)[-1].split(".", 1)[0]
 
 
 async def why_rows_may_be_hidden(db: AsyncSession) -> str | None:
@@ -184,13 +200,13 @@ async def find_unreferenced_event_images(
 
 async def is_referenced(db: AsyncSession, key: str) -> bool:
     """Ask the database, now, whether anything mentions this object."""
-    name = key.removeprefix(EVENT_IMAGE_PREFIX)
+    wanted = _random_part(key.lower())
     found = await db.scalar(
         union_all(
             *(
                 select(literal(1))
                 .select_from(table)
-                .where(or_(*(_mentions(column, name) for column in columns)))
+                .where(_row_text(columns).contains(wanted, autoescape=True))
                 for table, columns in _reference_tables(db.get_bind().dialect.name)
             )
         ).limit(1)
@@ -212,24 +228,39 @@ def _expired_uploads(
 async def _without_references(
     db: AsyncSession, candidates: list[StoredObject]
 ) -> list[StoredObject]:
-    rows = await db.execute(
-        union_all(
-            *(
-                select(cast(column, Text).label("reference")).where(
-                    _mentions(column, "event_")
-                )
-                for _table, columns in _reference_tables(db.get_bind().dialect.name)
-                for column in columns
-            )
-        )
-    )
+    """Drop the candidates whose random part the database holds anywhere.
+
+    One statement reads each table once, so it sees one state of the database. A
+    query that fails raises, and then nothing is deleted.
+    """
+    wanted = [_random_part(stored.key) for stored in candidates]
+    listed = set(wanted)
+    dialect = db.get_bind().dialect.name
+    selects = []
+    for _table, columns in _reference_tables(dialect):
+        text = _row_text(columns)
+        found: ColumnElement[Any] = text
+        if dialect == "postgresql":
+            matches = func.regexp_matches(text, _REFERENCE_PATTERN, "g")
+            found = func.unnest(matches, type_=Text)
+        # Every address of an upload says "event" somewhere.
+        selects.append(select(found.label("reference")).where(text.contains("event")))
+    references = union_all(*selects).subquery()
+    # Each value once, however many rows repeat it, and read in batches of which
+    # only the listed uploads are kept. Their names stay out of the statement:
+    # each branch would get a copy, and a parallel plan would then outgrow the
+    # database's shared memory.
+    query = select(references.c.reference).distinct()
     mentioned: set[str] = set()
-    for value in rows.scalars():
-        mentioned.update(_EVENT_IMAGE_NAME.findall(str(value).lower()))
+    values = await db.stream_scalars(query.execution_options(yield_per=_LOAD_BATCH))
+    async for value in values:
+        mentioned.update(
+            listed.intersection(match[:32] for match in _REFERENCE.findall(value))
+        )
     return [
         stored
-        for stored in candidates
-        if stored.key.removeprefix(EVENT_IMAGE_PREFIX) not in mentioned
+        for stored, part in zip(candidates, wanted, strict=True)
+        if part not in mentioned
     ]
 
 

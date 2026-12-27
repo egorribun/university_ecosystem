@@ -137,8 +137,21 @@ expected = {'tests.integration.test_mvp_baseline_schema_equivalence': ('test_pro
                                                             'test_mvp_group_http_foreign_identity_rejected_before_session'),
  'tests.integration.test_dlq_retry_postgres': ('test_retry_completed_job_waits_for_worker_and_preserves_state',
                                                'test_dedup_waits_for_worker_refreshes_and_leaves_commit_to_caller')}
+# Held to the same rule, outside the count that the workflow contracts fix.
+cleanup = {'tests.integration.test_event_image_cleanup_postgres': (
+    'test_the_job_loads_each_name_once_however_many_rows_hold_it',
+    'test_the_search_stands_many_uploads[5000]',
+    'test_the_search_stands_many_uploads[20000]',
+    'test_a_name_in_any_searched_column_keeps_the_upload',
+    'test_a_column_that_cannot_be_read_stops_the_job',
+    'test_event_image_outlives_its_event_only_while_another_record_shows_it[picture replaced-news item]',
+    'test_event_image_outlives_its_event_only_while_another_record_shows_it[picture replaced-chat message]',
+    'test_event_image_outlives_its_event_only_while_another_record_shows_it[picture replaced-no record]',
+    'test_event_image_outlives_its_event_only_while_another_record_shows_it[event deleted-news item]',
+    'test_event_image_outlives_its_event_only_while_another_record_shows_it[event deleted-chat message]',
+    'test_event_image_outlives_its_event_only_while_another_record_shows_it[event deleted-no record]')}
 root = ElementTree.parse(sys.argv[1]).getroot()
-for classname, names in expected.items():
+for classname, names in (expected | cleanup).items():
     cases = [
         case for case in root.iter("testcase")
         if case.get("classname") == classname

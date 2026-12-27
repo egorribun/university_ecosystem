@@ -12,30 +12,20 @@ import Schedule from "@/pages/Schedule"
 
 export const Route = createFileRoute("/_auth/schedule")({
   ssr: true,
-  // Full SSR via sequential prefetch chain.
-  // Inherits parent _auth.tsx ssr:true. Schedule.tsx is
-  // verified SSR-safe plan exploration: all browser APIs
-  // (IntersectionObserver, ResizeObserver, document.getElementById,
-  // scrollIntoView, focus-trap) are guarded inside useEffect or
-  // run only in conditionally-rendered dialogs.
+  // Schedule.tsx renders on the server (its browser APIs sit in effects and
+  // conditional dialogs), but keeps data out of that render: the router
+  // transfers only dashboard queries to the browser, so anything fetched on the
+  // server is thrown away and the browser asks again. The loader therefore does
+  // nothing on the server.
   //
-  // Phase 1 (parallel): /users/me + /groups. Both prefetches run via
-  // ensureQueryData; the underlying axios.get goes through the
-  // cookie-forwarding interceptor which injects access_token_v2 from
-  // requestCookieStorage on Node SSR.
-  //
-  // Phase 2 (conditional): if /users/me resolved with a string group_id,
-  // prefetch /schedule/{group_id} lessons. Wrapped in .catch(() =>
-  // undefined) so a backend hiccup on the lessons endpoint doesn't fail
-  // the loader (which would render a blank page); useScheduleData
-  // re-fetches client-side on hydration.
-  //
-  // The prefetches do not retry: the router shows its pending screen until
-  // the loader settles, so a 5xx must fail at once into the page, whose own
-  // queries keep their retry back-off behind the page's loading and error
-  // states.
+  // On client navigation it warms up /users/me and /groups, and then the lessons
+  // of the user's group. The prefetches do not retry: the router shows its
+  // pending screen until the loader settles, so a 5xx must fail at once into the
+  // page, whose own queries keep their retry back-off behind the page's loading
+  // and error states.
   validateSearch: (search: Record<string, unknown>) => v.parse(scheduleSearchSchema, search),
   loader: async ({ context }) => {
+    if (import.meta.env.SSR) return
     const [userResult] = await Promise.allSettled([
       context.queryClient.ensureQueryData({ ...currentUserQueryOptions(), retry: false }),
       context.queryClient.ensureQueryData({ ...scheduleGroupsQueryOptions(), retry: false }),

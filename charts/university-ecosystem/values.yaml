@@ -401,6 +401,8 @@ wsHub:
     broadcastBufferSize: 4096
     broadcastWorkers: 8
     maxClients: 10000
+    # Live connections of one user per ws-hub replica; 0 removes the limit.
+    maxConnectionsPerUser: 20
     clientMessageRateLimit: 10
     clientMessageBurst: 20
     ticketTTLSeconds: 15

@@ -19,7 +19,7 @@ import subprocess  # nosec B404
 import sys
 import tempfile
 import uuid
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Container, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -120,6 +120,19 @@ _APPLICATION_STORAGE_REFERENCE_COLUMNS = (
         "UPDATE news_media_assets AS restored SET storage_url = mapping.target_url "
         "FROM _restore_storage_url_map AS mapping "
         "WHERE restored.storage_url = mapping.source_url",
+    ),
+)
+# Reference columns that a later revision dropped. A snapshot taken before that
+# revision still holds them, so its restore validates and rebases them too.
+_DROPPED_STORAGE_REFERENCE_COLUMNS = (
+    (
+        "user_profiles",
+        "cover_url",
+        "SELECT DISTINCT cover_url FROM user_profiles "
+        "WHERE left(cover_url, char_length(%s)) = %s",
+        "UPDATE user_profiles AS restored SET cover_url = mapping.target_url "
+        "FROM _restore_storage_url_map AS mapping "
+        "WHERE restored.cover_url = mapping.source_url",
     ),
 )
 _UNPROCESSED_STORED_EVENT_SOURCE_URL_QUERY = (
@@ -2119,6 +2132,17 @@ def _build_storage_reference_url_map(
     return url_map
 
 
+def _restored_storage_reference_columns(
+    present: Container[tuple[str, str]],
+) -> tuple[tuple[str, str, str, str], ...]:
+    """Every current reference column, plus the dropped ones the target still has."""
+    return _APPLICATION_STORAGE_REFERENCE_COLUMNS + tuple(
+        entry
+        for entry in _DROPPED_STORAGE_REFERENCE_COLUMNS
+        if (entry[0], entry[1]) in present
+    )
+
+
 def _validate_restored_storage_schema(
     connection: Any, expected_revision: tuple[str, ...]
 ) -> dict[tuple[str, str], int | None]:
@@ -2144,7 +2168,7 @@ def _validate_restored_storage_schema(
         column,
         _select_sql,
         _update_sql,
-    ) in _APPLICATION_STORAGE_REFERENCE_COLUMNS:
+    ) in _restored_storage_reference_columns(catalog):
         field = catalog.get((table, column))
         if field is None:
             raise BackupArtifactError(
@@ -2222,12 +2246,13 @@ def _rebase_restored_storage_references(
             "Restore snapshot has unresolved outbox events containing source storage URLs"
         )
 
+    reference_columns = _restored_storage_reference_columns(storage_column_max_lengths)
     for (
         table,
         column,
         select_sql,
         _update_sql,
-    ) in _APPLICATION_STORAGE_REFERENCE_COLUMNS:
+    ) in reference_columns:
         values = connection.execute(
             select_sql,
             (source_url_prefix, source_url_prefix),
@@ -2261,7 +2286,7 @@ def _rebase_restored_storage_references(
             _column,
             _select_sql,
             update_sql,
-        ) in _APPLICATION_STORAGE_REFERENCE_COLUMNS:
+        ) in reference_columns:
             cursor.execute(update_sql)
 
 
