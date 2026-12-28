@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -13,7 +12,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api.ws import auth, connection_manager, presence
+from app.api.ws import connection_manager, presence
 from app.core.nats_broker import broker
 from app.models.chat import chat_participants
 from app.services.chat import notification_service
@@ -51,18 +50,12 @@ async def test_notification_at_pool_capacity_uses_its_borrowed_session(
     )
     monkeypatch.setattr(presence, "async_session", sessions)
     monkeypatch.setattr(
-        auth,
-        "get_revocation_redis_client",
-        AsyncMock(return_value=SimpleNamespace(exists=AsyncMock(return_value=0))),
-    )
-    monkeypatch.setattr(
         notification_service, "serialize_message", lambda *_a, **_kw: {"content": "hi"}
     )
     publish = AsyncMock()
     monkeypatch.setattr(broker, "publish_core", publish)
     manager = connection_manager.ConnectionManager(session_factory=sessions)
     monkeypatch.setattr(notification_service, "ws_manager", manager)
-    websocket = AsyncMock()
 
     try:
         async with engine.begin() as connection:
@@ -72,36 +65,12 @@ async def test_notification_at_pool_capacity_uses_its_borrowed_session(
                 )
             )
             await connection.execute(
-                text(
-                    "CREATE TABLE users (id CHAR(32) PRIMARY KEY, is_active BOOLEAN, mfa_epoch INTEGER)"
-                )
-            )
-            await connection.execute(
-                text(
-                    "CREATE TABLE active_sessions (user_id CHAR(32), jti TEXT, expires_at DATETIME, revoked_at DATETIME, mfa_epoch INTEGER)"
-                )
-            )
-            await connection.execute(
                 chat_participants.insert(),
                 [
                     {"chat_id": chat_id, "user_id": user_id}
                     for user_id in (actor_id, recipient_id)
                 ],
             )
-            await connection.execute(
-                text("INSERT INTO users (id, is_active, mfa_epoch) VALUES (:id, 1, 0)"),
-                {"id": recipient_id.hex},
-            )
-            await connection.execute(
-                text(
-                    "INSERT INTO active_sessions (user_id, jti, expires_at, revoked_at, mfa_epoch) VALUES (:id, 'valid', :expires, NULL, 0)"
-                ),
-                {
-                    "id": recipient_id.hex,
-                    "expires": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
-                },
-            )
-        assert await manager.connect(websocket, recipient_id, session_jti="valid")
 
         async def notify() -> None:
             async with sessions() as session:
@@ -116,7 +85,8 @@ async def test_notification_at_pool_capacity_uses_its_borrowed_session(
             timeout=3,
         )
         assert outcomes == [None] * 4
-        assert publish.await_count == 4
-        assert websocket.send_json.await_count == 4
+        assert [call.args[1]["audience"] for call in publish.await_args_list] == [
+            sorted([str(actor_id), str(recipient_id)])
+        ] * 4
     finally:
         await engine.dispose()

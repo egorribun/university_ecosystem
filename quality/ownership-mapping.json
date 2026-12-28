@@ -165,7 +165,6 @@
     "tests/test_jwks_roundtrip.py",
     "tests/test_caddy_routing.py",
     "tests/test_ws_hub_environment.py",
-    "tests/test_ws_dispatcher_full.py",
     "services/gateway/internal/contracts/gateway_consumer_test.go",
     "services/ws-hub/internal/contract/cache_invalidation_provider_test.go",
     "frontend/src/push/__tests__/topicsPersistence.test.ts",

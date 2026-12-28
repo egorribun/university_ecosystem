@@ -173,7 +173,7 @@ async def test_without_redis_everybody_is_offline_and_one_line_is_logged(
 
 
 @pytest.mark.asyncio
-async def test_a_batch_of_audiences_follows_the_single_person_rule(
+async def test_a_batch_of_audiences_holds_only_people_sharing_a_chat(
     db_session: Any, user_factory: Any
 ) -> None:
     anna, boris, clara, dmitri, stranger = [await user_factory() for _ in range(5)]
@@ -185,11 +185,32 @@ async def test_a_batch_of_audiences_follows_the_single_person_rule(
 
     audiences = await repository.get_presence_audiences(people)
 
-    for user_id in people:
-        expected = await repository.get_presence_audience(user_id)
-        assert set(audiences.get(user_id, [])) == expected
-    assert sorted(audiences[anna.id]) == sorted([boris.id, clara.id])
-    assert stranger.id not in audiences
+    assert {person: sorted(viewers) for person, viewers in audiences.items()} == {
+        anna.id: sorted([boris.id, clara.id]),
+        boris.id: sorted([anna.id, clara.id]),
+        clara.id: sorted([anna.id, boris.id, dmitri.id]),
+        dmitri.id: [clara.id],
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_removed_member_leaves_the_audience_at_once(
+    db_session: Any, user_factory: Any
+) -> None:
+    owner, removed, observer = [await user_factory() for _ in range(3)]
+    chat_id = await _chat(db_session, owner, removed, observer)
+    repository = ChatRepository(db_session)
+    people = [owner.id, removed.id, observer.id]
+    before = await repository.get_presence_audiences(people)
+    assert sorted(before[owner.id]) == sorted([removed.id, observer.id])
+
+    assert await repository.remove_participant(chat_id, removed.id) == 1
+    await db_session.commit()
+
+    assert await repository.get_presence_audiences(people) == {
+        owner.id: [observer.id],
+        observer.id: [owner.id],
+    }
 
 
 @pytest.mark.asyncio

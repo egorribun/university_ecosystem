@@ -8,14 +8,12 @@ import pytest
 import app.core.metrics as metrics
 from app.core.metrics import (
     _ACTIVE_USERS,
-    _CHAT_MESSAGES_TOTAL,
     _EVENT_REGISTRATIONS,
     _LOGIN_FAILURE,
     _LOGIN_SUCCESS,
     _MFA_ADOPTION,
     _NOTIFICATIONS_DELIVERED,
     _NOTIFICATIONS_FAILED,
-    _WS_CONNECTIONS_ACTIVE,
 )
 from tests.helpers.log_events import captured_log_events
 
@@ -140,38 +138,6 @@ def test_set_mfa_adoption():
     with patch.object(_MFA_ADOPTION, "set") as mock_set:
         set_mfa_adoption(50)
         mock_set.assert_called_once_with(50.0)
-
-
-@pytest.mark.skipif(
-    _CHAT_MESSAGES_TOTAL is None, reason="prometheus_client not configured"
-)
-def test_record_chat_message():
-    """Test chat message metric recording."""
-    from app.core.metrics import record_chat_message
-
-    mock_labels = MagicMock()
-    with patch.object(
-        _CHAT_MESSAGES_TOTAL, "labels", return_value=mock_labels
-    ) as mock_method:
-        record_chat_message("123")
-        mock_method.assert_called_once_with(channel="123")
-        mock_labels.inc.assert_called_once()
-
-
-@pytest.mark.skipif(
-    _WS_CONNECTIONS_ACTIVE is None, reason="prometheus_client not configured"
-)
-def test_set_ws_connections_active():
-    """Test websocket connections gauge."""
-    from app.core.metrics import set_ws_connections_active
-
-    mock_labels = MagicMock()
-    with patch.object(
-        _WS_CONNECTIONS_ACTIVE, "labels", return_value=mock_labels
-    ) as mock_method:
-        set_ws_connections_active("/ws/chat", 5)
-        mock_method.assert_called_once_with(path="/ws/chat")
-        mock_labels.set.assert_called_once_with(5.0)
 
 
 def test_pool_gauges_follow_the_pool(monkeypatch: pytest.MonkeyPatch) -> None:

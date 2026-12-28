@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.api.ws import auth as ws_auth
 from app.services.auth.graphql_token_validator import GraphQLTokenValidator
 from app.services.auth.session_policy import (
     session_epoch_is_current,
@@ -148,66 +147,6 @@ async def test_graphql_validator_accepts_current_mfa_epoch(session_epoch, user_e
     validator._check_fingerprint = AsyncMock(return_value=True)
 
     assert await validator.validate(str(user.id), "jti") is user
-
-
-# --- WebSocket fallback -----------------------------------------------------
-
-
-def _patched_ws_db(user, session):
-    db = MagicMock()
-    db.__aenter__ = AsyncMock(return_value=db)
-    db.__aexit__ = AsyncMock(return_value=False)
-    user_repo = MagicMock(get=AsyncMock(return_value=user))
-    session_repo = MagicMock(get_by_jti=AsyncMock(return_value=session))
-    return (
-        patch.object(ws_auth, "async_session", return_value=db),
-        patch.object(ws_auth, "UserRepository", return_value=user_repo),
-        patch.object(ws_auth, "SessionRepository", return_value=session_repo),
-        patch.object(
-            ws_auth,
-            "get_revocation_redis_client",
-            AsyncMock(return_value=MagicMock(exists=AsyncMock(return_value=0))),
-        ),
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("session_epoch", "expected_user"),
-    [(3, True), (2, False)],
-)
-async def test_ws_ticket_resolution_honours_mfa_epoch(session_epoch, expected_user):
-    session = _session(mfa_epoch=session_epoch)
-    user = _user(session)
-    patches = _patched_ws_db(user, session)
-    with patches[0], patches[1], patches[2], patches[3]:
-        resolved, jti = await ws_auth._resolve_user_from_ids(str(user.id), "jti-1")
-
-    assert (resolved is user) is expected_user
-    assert (jti == "jti-1") is expected_user
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("session_epoch", "expected_user"),
-    [(3, True), (2, False)],
-)
-async def test_ws_token_resolution_honours_mfa_epoch(session_epoch, expected_user):
-    session = _session(mfa_epoch=session_epoch)
-    user = _user(session)
-    patches = _patched_ws_db(user, session)
-    payload = {"sub": str(user.id), "jti": "jti-2"}
-    with (
-        patch("app.auth.security.decode_token", return_value=payload),
-        patches[0],
-        patches[1],
-        patches[2],
-        patches[3],
-    ):
-        resolved, jti = await ws_auth.get_user_from_token("token")
-
-    assert (resolved is user) is expected_user
-    assert (jti == "jti-2") is expected_user
 
 
 # --- Unknown-account login pays the same Argon2 cost -------------------------

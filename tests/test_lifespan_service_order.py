@@ -24,9 +24,7 @@ START = [
     "readiness reset",
     "database opened",
     "task bus bound",
-    "connection manager created",
     "feature flags started",
-    "presence started",
     "cache resolved",
     "outbox resolved",
     "database awaited",
@@ -45,7 +43,6 @@ WORKERS_WIRED = [
 STOP = [
     "readiness down",
     "di container closed",
-    "presence stopped",
     "web push cleaned",
     "cache closed",
     "partition scheduler stopped",
@@ -229,11 +226,6 @@ async def operator(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Operator]:
             "task bus unbound" if app is None else "task bus bound"
         ),
         "app.core.nats_broker.broker": _Broker(seen),
-        "app.api.ws.connection_manager.ConnectionManager": seen.call(
-            "connection manager created", "manager"
-        ),
-        "app.api.ws.presence.start_presence_pubsub": seen.wait("presence started"),
-        "app.api.ws.presence.stop_presence_pubsub": seen.wait("presence stopped"),
         "app.core.feature_flags.initialize_feature_flags": seen.wait(
             "feature flags started"
         ),
@@ -312,7 +304,6 @@ async def test_an_api_process_opens_then_closes_its_services_in_order(
 
     assert operator.events == [*START, *WORKERS_WIRED, "serving", *STOP, *DATABASE_STOP]
     assert workers == API_WORKERS
-    assert app.state.connection_manager == "manager"
     assert [entry for entry in logged if entry["log_level"] != "debug"] == [
         {
             "event": "DI container validation passed (%d services)",
@@ -403,7 +394,6 @@ async def test_the_testing_environment_starts_no_worker_and_keeps_the_database(
         "database opened",
         "task bus bound",
         "feature flags started",
-        "presence started",
         "event listeners registered",
         "task bus resolved",
         "rate limit cleanup started",

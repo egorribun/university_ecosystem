@@ -1588,41 +1588,13 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     # 500 recipients is generous for real-time presence while preventing exhaustion.
     _PRESENCE_AUDIENCE_LIMIT: int = 500
 
-    async def get_presence_audience(self, user_id: uuid.UUID) -> set[uuid.UUID]:
-        """Resolve user IDs that should receive presence updates for user_id.
-
-        Capped at ``_PRESENCE_AUDIENCE_LIMIT`` to prevent memory exhaustion for
-        heavily-connected users. The cache in ``websocket._get_presence_audience``
-        shields subsequent calls.
-        """
-        with _tracer.start_as_current_span(
-            "chat_repository.get_presence_audience",
-            attributes={
-                "user.id": str(user_id),
-                "presence.limit": self._PRESENCE_AUDIENCE_LIMIT,
-            },
-        ) as span:
-            chat_ids_subquery = select(chat_participants.c.chat_id).where(
-                chat_participants.c.user_id == user_id
-            )
-            stmt = (
-                select(chat_participants.c.user_id)
-                .distinct()
-                .where(chat_participants.c.chat_id.in_(chat_ids_subquery))
-                .limit(self._PRESENCE_AUDIENCE_LIMIT)
-            )
-            result = await self.db.execute(stmt)
-            audience = {row[0] for row in result.all()}
-            audience.discard(user_id)
-            span.set_attribute("presence.audience_size", len(audience))
-            return audience
-
     async def get_presence_audiences(
         self, user_ids: Sequence[uuid.UUID]
     ) -> dict[uuid.UUID, list[uuid.UUID]]:
-        """get_presence_audience for several people in one query.
+        """Who may see each of these people: everyone who shares a chat with them.
 
-        People without a co-participant are left out of the result.
+        The person themself is left out, and so is anyone without a
+        co-participant. Capped at ``_PRESENCE_AUDIENCE_LIMIT`` per person.
         """
         own = chat_participants.alias("own")
         other = chat_participants.alias("other")

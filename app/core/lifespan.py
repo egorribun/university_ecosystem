@@ -58,17 +58,11 @@ async def _startup_database_and_di(app: FastAPI) -> None:
     nats_broker.set_app(app)
 
 
-async def _startup_websocket_and_flags(app: FastAPI) -> None:
-    """Stage 2: WebSocket management and feature flag recovery."""
-    from app.api.ws.connection_manager import ConnectionManager
-    from app.api.ws.presence import start_presence_pubsub
+async def _startup_feature_flags() -> None:
+    """Stage 2: feature flag recovery."""
     from app.core.feature_flags import initialize_feature_flags
 
-    _cm = ConnectionManager()
-    app.state.connection_manager = _cm
-
     await initialize_feature_flags()
-    await start_presence_pubsub()
 
 
 async def _verify_database_readiness() -> None:
@@ -534,7 +528,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     try:
         # 1. Bootstrapping
         await _startup_database_and_di(app)
-        await _startup_websocket_and_flags(app)
+        await _startup_feature_flags()
 
         # 2. Validation
         await _validate_di_container(app)
@@ -582,7 +576,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 async def _shutdown_subsystems(app: FastAPI) -> None:
     """Graceful termination of all fanned-out components and pools."""
     from app.api.health import set_shutdown_flag
-    from app.api.ws.presence import stop_presence_pubsub
     from app.auth.security import close_hibp_client
     from app.core import nats_broker
     from app.core.database import dispose_database
@@ -643,7 +636,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
 
         cleanup.push_async_callback(shutdown_cache)
         cleanup.callback(webpush.cleanup)
-        cleanup.push_async_callback(stop_presence_pubsub)
 
         # Preserve restart detection even if a provider finalizer raises.
         app.state._state.update(_DISHKA_CONTAINER_CLOSED_STATE)

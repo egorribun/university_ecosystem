@@ -1230,7 +1230,6 @@ class ChatMaintenanceService:
                     "user_id": str(user.id),
                     "read_at": read_at.isoformat(),
                 },
-                exclude_user_id=user.id,
             )
 
     async def edit_message(
@@ -1336,11 +1335,10 @@ class ChatMaintenanceService:
         # DELTA frame (the read-frame archetype): carries the actor
         # + the change, NOT the resolved aggregate (reacted_by_me is per-viewer).
         # Gated on is_new so a duplicate reaction doesn't double-count downstream.
-        # exclude_user_id excludes the actor from the in-process fan-out; the NATS
-        # mirror can't exclude per-recipient, so the FE self-echo guard
+        # The frame goes to the actor too: the FE self-echo guard
         # (user_id === currentUserId → skip; the actor already patched
-        # optimistically) is the real protection. A missed/duplicate delta self-
-        # heals on the next GET /messages (the persisted aggregate is authoritative).
+        # optimistically) drops it. A missed/duplicate delta self-heals on the
+        # next GET /messages (the persisted aggregate is authoritative).
         if is_new:
             await ws_manager.broadcast_to_chat(
                 chat_id,
@@ -1352,7 +1350,6 @@ class ChatMaintenanceService:
                     "emoji": emoji,
                     "action": "added",
                 },
-                exclude_user_id=user.id,
             )
 
     async def remove_reaction(
@@ -1366,8 +1363,8 @@ class ChatMaintenanceService:
         """Remove an emoji reaction and broadcast the delta live.
 
         Idempotent: removing a non-existent reaction is a benign no-op
-        (affected == 0 ⇒ no broadcast, 200; no existence 404 needed). Broadcast +
-        exclude_user_id semantics mirror add_reaction.
+        (affected == 0 ⇒ no broadcast, 200; no existence 404 needed). The broadcast
+        mirrors add_reaction.
         """
         chat = await self.repository.get_by_id(chat_id)
         ensure_exists(chat, "chat", locale)
@@ -1397,21 +1394,18 @@ class ChatMaintenanceService:
                     "emoji": emoji,
                     "action": "removed",
                 },
-                exclude_user_id=user.id,
             )
 
     async def broadcast_typing(
         self, chat_id: uuid.UUID, user: User, locale: str
     ) -> None:
-        """Broadcast a 'typing' indicator to the OTHER chat participants.
+        """Broadcast a 'typing' indicator to the chat participants.
 
         The frontend WS connects to ws-hub, whose allowedMessageTypes drops "typing"
         at its parse boundary (services/ws-hub client.go) — so a typing frame sent over
         the socket goes nowhere. This REST endpoint does the participant authz +
-        broadcast the (now frontend-unreachable) in-process WS typing handler did
-        (app/api/ws/dispatcher.py): broadcast_to_chat → bridge → ws-hub chat.*
-        fan-out → the other participants' live TypingIndicator. No DB write — typing is
-        ephemeral. check_participant (a single EXISTS) is the light authz for this
+        broadcast: broadcast_to_chat → ws-hub chat.* fan-out → the other
+        participants' live TypingIndicator. No DB write — typing is ephemeral. check_participant (a single EXISTS) is the light authz for this
         ~2/sec hot path; a non-participant (or unknown chat) → 403, no existence leak.
         A missing profile name uses a neutral label in the sender's locale.
         """
@@ -1434,7 +1428,6 @@ class ChatMaintenanceService:
                 "user_id": str(user.id),
                 "user_name": user_name,
             },
-            exclude_user_id=user.id,
             db_session=self.uow.session,
         )
 

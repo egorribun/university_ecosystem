@@ -12,33 +12,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 # ---------------------------------------------------------------------------
-# app/api/ws/auth.py  line 30  — ImportError fallback for jwt
-# ---------------------------------------------------------------------------
-
-
-def test_ws_auth_jwt_import_error_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    """When the 'jwt' package is absent the module must still import and
-    _JWT_DECODE_ERRORS must be set to (ValueError,)."""
-    original = importlib.import_module("app.api.ws.auth")
-    package = importlib.import_module("app.api.ws")
-    # The import below also rebinds the attribute of the package. Record it, so that
-    # both ways to reach the module lead to the original one after this test.
-    monkeypatch.setattr(package, "auth", original)
-    # Evict cached module so the try/except at module level runs fresh.
-    monkeypatch.delitem(sys.modules, "app.api.ws.auth")
-    # Block jwt import so the except-ImportError branch (line 30) executes.
-    monkeypatch.setitem(sys.modules, "jwt", None)  # type: ignore[arg-type]
-
-    mod = importlib.import_module("app.api.ws.auth")
-    assert mod is not original
-    assert mod._JWT_DECODE_ERRORS == (ValueError,)
-
-    monkeypatch.undo()
-    assert sys.modules["app.api.ws.auth"] is original
-    assert vars(package)["auth"] is original
-
-
-# ---------------------------------------------------------------------------
 # app/core/middleware/setup.py  line 24  — ImportError fallback for uvicorn
 # ---------------------------------------------------------------------------
 

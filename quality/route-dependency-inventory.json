@@ -1599,13 +1599,6 @@
     {
       "dishka_dependencies": [],
       "dishka_signals": [],
-      "id": "app.api.websocket:websocket_chat:WEBSOCKET:/chat",
-      "legacy_dependencies": [],
-      "ownership": "websocket_session"
-    },
-    {
-      "dishka_dependencies": [],
-      "dishka_signals": [],
       "id": "app.api.well_known:get_jwks:GET:/jwks.json",
       "legacy_dependencies": [],
       "ownership": "public_no_db"
@@ -1745,7 +1738,6 @@
   "summary": {
     "canonical_dishka": 133,
     "public_no_db": 10,
-    "websocket_session": 1,
     "worker_internal": 3
   }
 }

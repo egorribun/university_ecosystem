@@ -316,19 +316,6 @@ _MFA_ADOPTION = _get_or_create_metric(
     "Number of users with MFA enabled",
 )
 
-_PRESENCE_EVENTS = _get_or_create_metric(
-    Counter,
-    "websocket_presence_events_total",
-    "Total presence events broadcast over websockets",
-    labelnames=("state", "source"),
-)
-
-_PRESENCE_THROTTLED = _get_or_create_metric(
-    Counter,
-    "websocket_presence_throttled_total",
-    "Total presence events throttled before broadcast",
-    labelnames=("state", "source"),
-)
 
 _CSP_REPORTS = _get_or_create_metric(
     Counter,
@@ -337,19 +324,6 @@ _CSP_REPORTS = _get_or_create_metric(
     labelnames=("outcome",),
 )
 
-_CHAT_MESSAGES_TOTAL = _get_or_create_metric(
-    Counter,
-    "chat_messages_total",
-    "Total chat messages processed",
-    labelnames=("channel",),
-)
-
-_WS_CONNECTIONS_ACTIVE = _get_or_create_metric(
-    Gauge,
-    "websocket_connections_active",
-    "Number of currently active websocket connections",
-    labelnames=("path",),
-)
 
 # Circuit breaker metrics
 _CIRCUIT_BREAKER_STATE = _get_or_create_metric(
@@ -451,46 +425,10 @@ def set_mfa_adoption(count: int) -> None:
         _MFA_ADOPTION.set(float(count))
 
 
-def record_presence_event(state: str, source: str) -> None:
-    """Record a presence broadcast event."""
-    if _PRESENCE_EVENTS is not None:
-        _PRESENCE_EVENTS.labels(state=state, source=source).inc()
-
-
-def record_presence_throttled(state: str, source: str) -> None:
-    """Record a throttled presence event."""
-    if _PRESENCE_THROTTLED is not None:
-        _PRESENCE_THROTTLED.labels(state=state, source=source).inc()
-
-
 def record_csp_report(outcome: str) -> None:
     """Record a CSP report processing outcome."""
     if _CSP_REPORTS is not None:
         _CSP_REPORTS.labels(outcome=outcome).inc()
-
-
-def record_chat_message(channel: str) -> None:
-    """Record a chat message event."""
-    if _CHAT_MESSAGES_TOTAL is not None:
-        _CHAT_MESSAGES_TOTAL.labels(channel=channel).inc()
-
-
-def set_ws_connections_active(path: str, count: int) -> None:
-    """Set the active websocket connections count for a path."""
-    if _WS_CONNECTIONS_ACTIVE is not None:
-        _WS_CONNECTIONS_ACTIVE.labels(path=path).set(float(count))
-
-
-def inc_ws_connections(path: str) -> None:
-    """Increment the active websocket connections count for a path."""
-    if _WS_CONNECTIONS_ACTIVE is not None:
-        _WS_CONNECTIONS_ACTIVE.labels(path=path).inc()
-
-
-def dec_ws_connections(path: str) -> None:
-    """Decrement the active websocket connections count for a path."""
-    if _WS_CONNECTIONS_ACTIVE is not None:
-        _WS_CONNECTIONS_ACTIVE.labels(path=path).dec()
 
 
 def record_cache_hit(backend: str = "redis") -> None:

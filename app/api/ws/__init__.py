@@ -1,15 +1,8 @@
-"""WebSocket sub-package — SRP-compliant decomposition of the original monolithic webssocket.py.
+"""What the backend still does for the chat socket that ws-hub serves.
 
-App/api/websocket.py had 1 150+ lines and
-6+ responsibilities.  This package splits them into focused modules:
-
-    app/api/ws/
-    ├── __init__.py          — public re-exports (backwards compat)
-    ├── presence.py          — PresencePubSub, cache, audience resolution
-    ├── connection_manager.py — ConnectionManager, WebSocketRateLimiter
-    ├── auth.py              — JWT/cookie token validation, subprotocol handling
-    └── serializers.py       — serialize_message, build_presence_map
-
-Route handlers remain in app/api/websocket.py (now ~400 lines) which imports
-from this package.
+app/api/ws/
+├── connection_manager.py — publishes chat frames on NATS
+├── presence.py           — REST presence fields, membership cache invalidation
+├── serializers.py        — the wire shape of a chat message
+└── ticket.py             — POST /ws/ticket, the one-time upgrade ticket
 """

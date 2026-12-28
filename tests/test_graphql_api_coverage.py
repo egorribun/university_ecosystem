@@ -725,28 +725,6 @@ class TestSessionRepository:
         result = await repo.get_by_jti("nonexistent-jti")
         assert result is None
 
-    @pytest.mark.asyncio
-    async def test_touch_by_jti(self, db_session):
-        from app.repositories.session_repository import SessionRepository
-
-        repo = SessionRepository(db_session)
-        statements_and_rowcounts = []
-        execute = db_session.execute
-
-        async def execute_and_capture(statement, *args, **kwargs):
-            result = await execute(statement, *args, **kwargs)
-            statements_and_rowcounts.append((statement, result.rowcount))
-            return result
-
-        with patch.object(db_session, "execute", new=execute_and_capture):
-            assert (await repo.touch_by_jti("nonexistent-jti")) is None
-
-        assert len(statements_and_rowcounts) == 1
-        statement, rowcount = statements_and_rowcounts[0]
-        assert "active_sessions.jti" in str(statement)
-        assert "nonexistent-jti" in statement.compile().params.values()
-        assert rowcount == 0
-
 
 class TestGraphQLAdvancedCoverage:
     def test_graphql_context_is_authenticated(self):

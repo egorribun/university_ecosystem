@@ -1,11 +1,10 @@
 """Single source of truth for "is this stored session still valid?".
 
-REST (``app/api/deps/auth.py``), GraphQL
-(``app/services/auth/graphql_token_validator.py``) and the Python WebSocket
-fallback (``app/api/ws/auth.py``) each load the session through their own
-transport-specific path, but they must all agree on the *policy* applied to it.
-Before this module only REST enforced the MFA epoch, so a session minted before
-an MFA change stayed valid on ``/graphql`` and ``/ws/chat``.
+REST (``app/api/deps/auth.py``) and GraphQL
+(``app/services/auth/graphql_token_validator.py``) each load the session through
+their own transport-specific path, but they must agree on the *policy* applied
+to it. Before this module only REST enforced the MFA epoch, so a session minted
+before an MFA change stayed valid on the other paths.
 """
 
 from __future__ import annotations

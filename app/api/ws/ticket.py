@@ -8,7 +8,7 @@ Flow
 1. Client calls POST /ws/ticket (authenticated via HttpOnly cookie / Bearer token)
 2. Backend stores ticket → "{user_id}:{jti}:{expires_at_unix_seconds}" in Redis: "ott:ws:{ticket}" (TTL=15s)
 3. Client opens: wss://host/ws/chat?ticket=<ticket>
-4. WS handler calls GETDEL (atomic, single-use) and authenticates from the stored payload
+4. ws-hub calls GETDEL (atomic, single-use) and authenticates from the stored payload
 
 Redis key schema (see contracts/redis-keys.md)
 ----------------------------------------------

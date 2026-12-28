@@ -169,29 +169,6 @@ async def test_check_schedule_notifications_covers_empty_and_partial_dedupe_bran
 
 
 @pytest.mark.asyncio
-async def test_presence_pubsub_shutdown_handles_close_variants() -> None:
-    """Cover app/api/ws/presence.py branches 176->exit and 178->exit."""
-    from app.api.ws.presence import PresencePubSub
-
-    pubsub = PresencePubSub()
-
-    # Client with neither aclose nor close (176->exit).
-    pubsub._redis = cast(Any, object())
-    pubsub._owns_redis = True
-    await pubsub.shutdown()
-    assert pubsub._redis is None
-    assert pubsub._owns_redis is False
-
-    # Client with synchronous close() returning None (178->exit).
-    sync_close = MagicMock(return_value=None)
-    pubsub._redis = cast(Any, SimpleNamespace(close=sync_close))
-    pubsub._owns_redis = True
-    await pubsub.shutdown()
-    sync_close.assert_called_once_with()
-    assert pubsub._redis is None
-
-
-@pytest.mark.asyncio
 async def test_cli_infra_handles_redis_failure_and_storage_without_exists() -> None:
     """Cover app/cli/infra.py:60-61 and 84->88."""
     from app.cli.infra import check_infra

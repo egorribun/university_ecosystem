@@ -112,24 +112,6 @@ async def test_touch_updates_last_seen(repo, db_session, user_factory):
 
 
 @pytest.mark.asyncio
-async def test_touch_by_jti_updates_last_seen(repo, db_session, user_factory):
-    user = await user_factory()
-    now = datetime.now(UTC)
-    await _add(
-        db_session,
-        user.id,
-        jti="touch-jti",
-        created_at=now,
-        expires_at=now + timedelta(hours=1),
-        last_seen_at=now - timedelta(hours=2),
-    )
-    before = await repo.get_by_jti("touch-jti")
-    await repo.touch_by_jti("touch-jti")
-    after = await repo.get_by_jti("touch-jti")
-    assert after.last_seen_at > before.last_seen_at
-
-
-@pytest.mark.asyncio
 async def test_get_last_seen_map_empty_and_populated(repo, db_session, user_factory):
     assert await repo.get_last_seen_map([]) == {}
 
@@ -317,7 +299,7 @@ async def test_revocations_and_touches_are_stamped_in_utc(
             expires_at=_FROZEN_NOW + timedelta(hours=1),
         )
 
-    await repo.touch_by_jti("one")
+    await repo.touch(rows["one"].id)
     touched = await db_session.execute(
         select(ActiveSession.last_seen_at).where(ActiveSession.jti == "one")
     )

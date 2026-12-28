@@ -608,7 +608,6 @@ class TestMarkRead:
         assert frame["chat_id"] == str(chat.id)
         assert frame["user_id"] == str(user.id)
         assert frame["read_at"] == read_at.isoformat()
-        assert call.kwargs["exclude_user_id"] == user.id
 
     @pytest.mark.asyncio
     async def test_mark_read_no_unread_skips_broadcast(self):
@@ -1484,84 +1483,6 @@ class TestGroupMemberManagement:
         uow.commit.assert_awaited_once()
 
 
-@pytest.mark.asyncio
-async def test_remove_participant_reads_other_members_current_presence_audience(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from collections.abc import AsyncIterator
-    from contextlib import asynccontextmanager
-
-    from app.api.ws import presence
-    from app.deps.cache import MemoryCache
-
-    owner = _mock_user()
-    removed = _mock_user()
-    observer = _mock_user()
-    chat = _mock_chat(
-        owner.id, removed.id, observer.id, chat_type="group", created_by=owner.id
-    )
-    cache = MemoryCache(default_ttl=120)
-    monkeypatch.setattr(presence, "get_cache", lambda: cache)
-    current_audiences = {
-        owner.id: {removed.id, observer.id},
-        removed.id: {owner.id, observer.id},
-        observer.id: {owner.id, removed.id},
-    }
-
-    class AudienceRepository:
-        def __init__(self, _session: object) -> None:
-            pass
-
-        async def get_presence_audience(self, user_id: uuid.UUID) -> set[uuid.UUID]:
-            return current_audiences[user_id]
-
-    @asynccontextmanager
-    async def open_session() -> AsyncIterator[object]:
-        yield object()
-
-    monkeypatch.setattr(presence, "ChatRepository", AudienceRepository)
-    monkeypatch.setattr(presence, "async_session", open_session)
-
-    for user_id, audience in current_audiences.items():
-        assert await presence._get_presence_audience(user_id) == audience
-
-    uow = MagicMock()
-    uow.chats = MagicMock()
-    uow.session = AsyncMock()
-    uow.commit = AsyncMock()
-    uow.rollback = AsyncMock()
-    uow.__aenter__ = AsyncMock(return_value=uow)
-    uow.__aexit__ = AsyncMock(return_value=False)
-    uow.chats.get_by_id = AsyncMock(return_value=chat)
-    uow.chats.lock_membership_snapshot = AsyncMock(
-        return_value=LockedChatMembership(
-            chat_type="group",
-            created_by=owner.id,
-            participant_ids=(owner.id, removed.id, observer.id),
-        )
-    )
-    uow.chats.remove_participant = AsyncMock(return_value=1)
-    service = ChatMaintenanceService(uow, MagicMock())
-    monkeypatch.setattr(
-        "app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()
-    )
-
-    await service.remove_participant(chat.id, owner, removed.id, "en")
-
-    # Each post-commit lookup reads the updated audience without local eviction.
-    current_audiences = {
-        owner.id: {observer.id},
-        removed.id: {owner.id, observer.id},
-        observer.id: {owner.id},
-    }
-    owner_audience = await presence._get_presence_audience(owner.id)
-    if owner_audience != {observer.id}:
-        raise AssertionError("remaining_member_audience_refresh_contract")
-    observer_audience = await presence._get_presence_audience(observer.id)
-    if observer_audience != {owner.id}:
-        raise AssertionError("remaining_member_audience_refresh_contract")
-
-
 # ---------------------------------------------------------------------------
 # ChatMaintenanceService — refusal contract and live frames
 # ---------------------------------------------------------------------------
@@ -1832,7 +1753,6 @@ async def test_reaction_changes_are_pushed_to_the_other_members(
             "message_id": str(message_id),
             "user_id": str(user.id),
         },
-        exclude_user_id=user.id,
     )
     getattr(uow.chats, operation).assert_awaited_once_with(message_id, user.id, "👍")
     uow.chats.message_exists_in_chat.assert_awaited_once_with(
