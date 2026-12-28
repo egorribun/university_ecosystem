@@ -439,6 +439,9 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       requireCurrentSession(ownsSession)
       await api.post(`/news/${newsId}/like`)
     },
+    onSuccess: (_data, { ownsSession }) => {
+      ownWrites.set(newsId, ownsSession)
+    },
     onMutate: async ({ ownsSession }) => {
       const write = await beginWrite(ownsSession)
       const likeId = crypto.randomUUID()
@@ -549,6 +552,9 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       requireCurrentSession(ownsSession)
       const res = await api.patch(`/news/comments/${commentId}`, { content })
       return res.data
+    },
+    onSuccess: (_data, { ownsSession }) => {
+      ownWrites.set(newsId, ownsSession)
     },
     onMutate: async ({ commentId, content, ownsSession }) => {
       const write = await beginWrite(ownsSession)
