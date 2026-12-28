@@ -77112,6 +77112,10 @@ _DEVDROP_LOCK = "frontend/package-lock.json"
 _DEVDROP_FRONTEND = "frontend/scripts/frontend-quality-contract.test.mjs"
 _DEVDROP_STARTUP = "tests/test_docker_startup_contracts.py"
 _DEVDROP_MTLS = "tests/test_internal_mtls_kind_contract.py"
+_DEVDROP_CONTRACT = "tests/test_quality_workflow_contract.py"
+_DEVDROP_LEDGER = "quality/semgrep-dispositions.json"
+_DEVDROP_POLICY = "quality/security-false-positive-dispositions.json"
+_DEVDROP_ADR = "docs/adr/ADR-047-risk-based-quality-policy.md"
 # path -> (exact predecessor digest, exact current digest)
 _DEVDROP_PINS = {
     _DEVDROP_MANIFEST: (
@@ -77162,6 +77166,46 @@ _DEVDROP_PINS = {
         bytes.fromhex(
             "d9 2f 33 ce 26 0a be 9f b7 dd 1b 99 2b 6f 8e de"
             " fd 7e 34 f5 2f 57 e8 d4 e4 2c 67 ac 55 00 3f 28"
+        ),
+    ),
+    _DEVDROP_CONTRACT: (
+        bytes.fromhex(
+            "e4 d6 6b cf ab 4c 64 e2 ee ee 5f e9 88 14 66 79"
+            " 97 45 24 11 b7 5a 3e 07 3c db c8 a5 d4 47 e9 11"
+        ),
+        bytes.fromhex(
+            "4c 65 7b b4 57 5f c8 f4 d7 4c e1 2a f9 7c a2 8b"
+            " 26 83 52 18 4a a5 4a 59 6e a4 d7 06 f4 ac fd fe"
+        ),
+    ),
+    _DEVDROP_LEDGER: (
+        bytes.fromhex(
+            "6e 57 30 ac ce ae 73 24 ef 44 82 66 b7 a8 40 50"
+            " 72 da 0f 0c 4a 5d a8 bd 16 9e 28 86 95 67 55 15"
+        ),
+        bytes.fromhex(
+            "e2 00 c4 15 5e 3a 54 9b 5d a6 2f 92 4b e4 58 90"
+            " bf c3 f6 30 9a 90 43 51 a7 f1 16 2d 0a d5 e4 d5"
+        ),
+    ),
+    _DEVDROP_POLICY: (
+        bytes.fromhex(
+            "fa d4 78 82 2c 49 53 43 d5 24 48 61 2b 42 df 06"
+            " 6e fd 92 2c 10 24 38 c1 e1 99 c3 42 30 82 d3 14"
+        ),
+        bytes.fromhex(
+            "b2 f6 08 22 b5 7f 83 7f e0 82 ca 13 e2 29 2c 3d"
+            " 88 56 b9 e9 f0 13 bb 71 d4 f8 f2 99 f4 05 b8 6d"
+        ),
+    ),
+    _DEVDROP_ADR: (
+        bytes.fromhex(
+            "50 0a 91 eb 1d bb 63 80 26 2f 8a e2 82 cf 37 79"
+            " 4d 03 70 38 74 ee b5 49 84 a2 47 f9 26 1f 00 3f"
+        ),
+        bytes.fromhex(
+            "e1 80 13 c0 2d 6d 51 1a 2b 8c 3f bd fd 1d bf f4"
+            " 21 04 2b 4e db 1a bf a0 b9 91 34 16 af be f9 a1"
         ),
     ),
 }
@@ -77302,6 +77346,61 @@ _DEVDROP_HUNKS = {
         " a2 b4 cc 9c 54 bd 92 d4 e2 92 18 25 1d 25 1d 05 dc f2 7a 29 60 7e 66 7a"
         " 5e 7e 51 2a 48 71 6c 6c 2c 00 0f fe 19 a4"
     ),
+    _DEVDROP_CONTRACT: bytes.fromhex(
+        "78 da 8d 52 81 6a db 30 14 fc 15 21 02 b1 49 9c d6 dd 60 a5 90 b1 74 f1"
+        " c0 d0 d5 c5 f6 36 42 6c 84 62 3f 17 53 47 32 92 62 d2 bf df 93 63 af b0"
+        " 74 61 c2 36 12 7a ef ee de 9d b7 5b ff e3 87 eb 39 c1 67 4b c9 b0 e2 e0"
+        " 29 4a c2 34 8a 37 2c 8e a2 94 5c 91 8c ae 65 f1 02 aa aa 1b 58 18 d0 26"
+        " a3 73 9a e7 d8 f4 c9 bf b9 19 da 4b a8 88 bd 63 8d 2c 78 c3 6a 51 29 ce"
+        " 34 17 e5 4e 1e 99 2e 64 0b 9a 95 dc f0 1d d7 c0 14 68 30 4c b6 06 eb 98"
+        " 91 ac 7d b5 ad 8e 4b bc cf e4 51 0a b8 a3 73 d2 0b da 73 85 c4 64 89 1a"
+        " 7e 3c 86 3f 83 18 95 6d 58 f0 35 4a 36 49 1a 7c 67 4f 9b 34 48 52 b6 7a"
+        " 78 88 7e b1 f5 2a 5d dd af 92 80 c5 41 12 a4 19 1d 41 74 a1 ea d6 20 88"
+        " f3 de 6c a7 5b 9d d1 fe a4 0e c2 b3 5a bc 41 fa a2 d5 7e 46 dd 85 02 5e"
+        " 32 03 47 e3 8c a8 76 81 28 64 59 8b e7 65 46 0f a6 f2 6e df 38 dd 71 b3"
+        " e3 68 9d 28 91 fd 44 b4 d0 6d 53 1b 67 1a 8a 4e be 80 97 18 68 91 f6 7e"
+        " a8 3a 19 41 66 a4 90 1d 28 fe 0c 19 9d ce d1 85 63 df b5 f4 dd ad 9f 9f"
+        " 23 0f bb 11 ba ae 88 33 f9 56 37 06 9d f3 6a 41 be 38 19 e5 4d 83 a9 f5"
+        " 03 da fc 5c f7 2f d8 eb 3f b0 5c 6b 50 06 2b 27 ad 82 ae 96 07 bd 1e 62"
+        " 8b 6d 6a 51 6b 42 81 9c 13 10 dd 1d 9a 36 1b 33 42 a2 41 c7 19 52 2f e8"
+        " a0 21 b4 3f 85 8b 4d 17 6a cf 70 67 64 da e7 8f 31 4c 2f 35 1e 3a 82 e1"
+        " 8d 0e da 8f be ba 4c 55 d5 02 6d 79 bd 5c 14 c3 1e a3 f0 42 03 7b 12 58"
+        " 69 76 fd df d8 ef 8c 82 27 b4 ee df c6 9e 69 e9 df 3c cf 7f 03 a9 cb 20"
+        " b6"
+    ),
+    _DEVDROP_LEDGER: bytes.fromhex(
+        "78 da 3d c6 b9 0d c0 20 0c 00 c0 55 90 eb 14 18 fc 40 56 01 0a 1e a3 f4"
+        " d9 5f 0a 55 ae ba 52 62 f2 97 c3 cb 15 70 bf 0a ef d3 03 4b 85 fb dc 68"
+        " 89 8c b9 fb a0 29 64 c1 0e de 96 53 42 12 d1 9c 95 38 10 e2 50 ee d1 bc"
+        " c6 b9 c6 4c 9d 17 91 5a 46 ac 00 ad b5 0f 5e ca 1b 08"
+    ),
+    _DEVDROP_POLICY: bytes.fromhex(
+        "78 da a5 93 4d 8f 9b 30 10 86 ff ca 88 33 90 9a 7c b0 6c 4f 3d b5 87 54"
+        " 6a 13 a9 97 24 8a 1c 33 10 77 89 ed da 26 2c fb eb 3b 90 cd 26 05 a9 5b"
+        " a9 3e 80 3d 9a f7 9d 67 fc b1 d9 b0 94 a5 f3 10 58 08 9b 00 fa b1 0d f0"
+        " 2c 73 54 02 b7 c1 23 ad be d5 87 4a 0a 58 7f f9 14 25 f3 05 08 7d 32 5c"
+        " 49 ad 20 97 25 3a 0f 85 b6 e0 69 e2 26 dd 77 ff ab e6 95 f4 ed be d1 f6"
+        " a9 a8 74 b3 17 5a 79 cb 85 8f 4d 0b 52 c1 1a 4f a5 45 43 6a 67 b4 93 be"
+        " 73 b2 ba 01 36 05 ee e1 55 3d 71 97 ac e8 2e cb c5 3f 9d 56 8f d3 07 16"
+        " c3 0f b4 b2 90 98 c3 a1 05 7f 44 30 52 29 5a e5 e8 51 f8 c8 a1 b0 e8 1d"
+        " 18 4b 9d 60 03 ba e8 93 f0 99 28 e0 2b 37 4b 79 b0 38 59 2d d7 70 65 03"
+        " 2a e2 e5 89 97 18 c3 0a 0f ba 56 39 68 85 91 d7 11 fd 68 0a c9 87 64 11"
+        " b1 24 4a 92 be e1 da 54 9a e7 91 e3 c4 01 b3 78 9a c5 29 90 08 6d 5f 49"
+        " 37 8a 66 dc 18 ab cf bc ba d4 a7 e6 72 de f6 e2 33 8b d9 bb 75 16 c0 0b"
+        " ff ea 57 c8 8a 7a b4 5a a0 73 a4 2f ea 97 17 f0 dc 96 e8 a1 c2 c2 43 23"
+        " fd 11 24 75 fc d9 72 73 fc be a4 7d 26 69 c1 05 86 7f a5 1a 34 f5 4f 5c"
+        " e9 1d 57 ad 64 24 2a 09 27 9d d7 44 c8 49 b5 42 45 ee 1e 2f 60 5d 12 1d"
+        " 63 77 82 da b6 ff 07 03 5e c3 78 93 6e 8e 77 fa 37 db ab d1 1d f3 ba 23"
+        " 39 68 fd d4 e3 ca bc c2 e8 7a 55 09 f5 d4 c9 3e d2 84 d3 5d 0b 41 50 27"
+        " 65 4f fe 66 99 77 cd 75 52 7c 36 d2 b6 c0 6d b7 0f e2 c8 55 89 79 bc 0d"
+        " c2 60 b7 a3 c7 d4 bd ab 8c de 55 7a 7b 58 dd 60 8b 24 0c 42 b8 8f cc 87"
+        " 81 19 1b 44 92 64 31 cc 99 8e 54 69 3a 88 8c 53 e6 43 9b 87 b1 cb 0d 3f"
+        " 23 f4 e4 4f fa 6c 3a 24 63 ec fd aa c3 c8 08 63 84 ce 66 c3 42 19 1b d9"
+        " 66 44 ba fb 0d f2 37 58 4d"
+    ),
+    _DEVDROP_ADR: bytes.fromhex(
+        "78 da 8b 8e 36 31 35 b0 d4 51 30 32 d0 51 88 8e 8d 8d 05 00 20 4b 03 f5"
+    ),
 }
 
 
@@ -77408,3 +77507,38 @@ def test_devdrop_retires_exactly_one_baseline_identity() -> None:
     ] == live["results"][_DEVDROP_COMPOSE]
     with pytest.raises(AssertionError, match="identity is back"):
         _devdrop_restore_identities(restored)
+
+
+# The zero-based policy record of the quality workflow contract digest.
+_DEVDROP_RECORD = 505
+
+
+def test_devdrop_rebinds_one_record_and_adds_no_identity() -> None:
+    live = _devdrop_live_bytes(_DEVDROP_POLICY)
+    records = json.loads(live)["records"]
+    restored = _devdrop_source_predecessor(_DEVDROP_POLICY, live)
+    previous = json.loads(restored)["records"]
+    assert len(records) == len(previous) == 524
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, records, strict=True))
+        if before != after
+    ]
+    assert changed == [_DEVDROP_RECORD]
+    old, new = previous[_DEVDROP_RECORD], records[_DEVDROP_RECORD]
+    assert {key for key in old if old[key] != new[key]} == {"evidence", "identity"}
+    assert new["evidence"].startswith(old["evidence"])
+    digests = _DEVDROP_PINS[_DEVDROP_CONTRACT]
+    for row, digest in zip((old, new), digests, strict=True):
+        assert row["identity"]["path"] == _DEVDROP_LEDGER
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(digest.hex())
+
+
+def test_devdrop_ledger_changes_only_the_contract_digest() -> None:
+    live = _devdrop_live_bytes(_DEVDROP_LEDGER)
+    old_digest, new_digest = (
+        digest.hex().encode() for digest in _DEVDROP_PINS[_DEVDROP_CONTRACT]
+    )
+    assert live.count(new_digest) == 1
+    restored = _devdrop_source_predecessor(_DEVDROP_LEDGER, live)
+    assert restored == live.replace(new_digest, old_digest)

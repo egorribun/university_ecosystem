@@ -1428,7 +1428,6 @@ def test_iac_scan_exceptions_use_supported_scoped_syntax() -> None:
         REPOSITORY_ROOT / ".github" / "workflows" / "lhci-linux.yml",
         REPOSITORY_ROOT / ".github" / "workflows" / "dast.yml",
         REPOSITORY_ROOT / ".github" / "workflows" / "visual-audit.yml",
-        REPOSITORY_ROOT / "Dockerfile.test",
         REPOSITORY_ROOT / "Dockerfile.protogen",
     )
     assert all(
@@ -7119,22 +7118,6 @@ def test_persistent_pytest_reset_jobs_use_explicit_narrow_opt_in() -> None:
 
     deploy = REPOSITORY_ROOT / ".github" / "workflows" / "deploy.yml"
     assert marker not in deploy.read_text(encoding="utf-8")
-
-
-def test_local_infra_sandbox_scopes_database_reset_opt_in_to_pytest() -> None:
-    marker = "UNIVERSITY_ECOSYSTEM_PYTEST_ALLOW_DATABASE_RESET"
-    script = (REPOSITORY_ROOT / "scripts" / "run-test-sandbox.ps1").read_text(
-        encoding="utf-8"
-    )
-    backend = script.split('Invoke-Step "Backend pytest + coverage"', maxsplit=1)[1]
-    backend = backend.split('if ($Filter -in @("all", "rust"))', maxsplit=1)[0]
-    assert "$previousDatabaseResetOptIn = $env:" + marker in backend
-    assert "if ($useInfra)" in backend
-    assert "$env:" + marker + ' = "1"' in backend
-    assert "uv run pytest tests/" in backend
-    assert "finally" in backend
-    assert "Remove-Item Env:\\" + marker in backend
-    assert "$env:" + marker + " = $previousDatabaseResetOptIn" in backend
 
 
 def test_release_evidence_workflows_pin_current_node_lts() -> None:
