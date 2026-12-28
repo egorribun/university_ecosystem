@@ -337,7 +337,7 @@ def test_pact_workflow_replays_only_the_current_generated_artifacts() -> None:
     assert wire_step["env"]["WS_HUB_WIRE_FIXTURES"] == (
         f"{wire_directory}/ws-hub-cache-invalidation.json"
     )
-    assert "TestPythonCacheInvalidationWire" in wire_step["run"]
+    assert "-run '^TestPython(CacheInvalidation|Presence)Wire$'" in wire_step["run"]
     assert 'chmod 600 "$WS_HUB_WIRE_FIXTURES"' in wire_step["run"]
     assert provider_steps.index(wire_producer) < provider_steps.index(wire_step)
     assert all(
