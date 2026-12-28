@@ -81,6 +81,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_ERRORFIELD_PINS") or {}),
         **(globals().get("_TEMPOOVERLAY_PINS") or {}),
         **(globals().get("_PLATLEFT_PINS") or {}),
+        **(globals().get("_PLATOTEL_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -80520,6 +80521,8 @@ _PLATLEFT_HUNKS = {
 
 
 def _platleft_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer platotel layer restores its exact predecessor first.
+    actual = _platotel_source_if_current(path, actual)
     pins = _PLATLEFT_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -80540,6 +80543,8 @@ def _platleft_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _platleft_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer platotel layer restores its exact predecessor first.
+    actual = _platotel_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _PLATLEFT_PINS
@@ -80550,7 +80555,8 @@ def _platleft_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _platleft_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _platotel_source_if_current(path, live)
 
 
 @pytest.mark.parametrize("path", sorted(_PLATLEFT_PINS))
@@ -80593,3 +80599,126 @@ def test_platleft_leaves_other_sources_alone() -> None:
 
 
 # --- platleft layer: end ---
+
+
+# --- platotel layer: begin ---
+# The OpenTelemetry core override follows the 2.12.1 that the locked packages
+# declare (2026-12-28): one manifest line and the lock record of the package. This
+# restore-only layer gives every older layer the exact previous bytes; no record,
+# ledger row or baseline entry changes.
+# path -> (exact predecessor digest, exact current digest)
+_PLATOTEL_PINS = {
+    "frontend/package.json": (
+        bytes.fromhex(
+            "43 9f 49 b2 e8 45 cd 0c cf ae ec fe c2 0f cc 99"
+            " 15 4c 83 6a 22 ae fa c9 79 89 2a 5b 39 95 8a f4"
+        ),
+        bytes.fromhex(
+            "8f d5 b0 7c 34 00 9c b5 40 27 1d be 95 8c f4 ed"
+            " eb 20 68 37 0c b5 56 4e d5 22 63 47 6a ff ef c5"
+        ),
+    ),
+    "frontend/package-lock.json": (
+        bytes.fromhex(
+            "42 e7 c4 a8 f7 1d a4 f3 e1 12 d5 91 6e a6 e5 59"
+            " 1d 3c ce 88 5f 86 a1 91 fb c5 80 1d 13 57 83 c3"
+        ),
+        bytes.fromhex(
+            "78 14 d0 fd aa 8f d1 a5 87 48 62 e9 2f 66 5d ce"
+            " 9d 0b f4 48 a3 1f e4 62 ec f8 11 4b 0c db 2d cd"
+        ),
+    ),
+}
+_PLATOTEL_HUNKS = {
+    "frontend/package.json": bytes.fromhex(
+        "78 da 8b 8e 36 32 36 d7 31 d4 89 56 52 00 82 18 25 87 fc 82 d4 bc 92 d4 9c d4 dc d4"
+        " 92 a2 4a fd e4 fc a2 d4 18 25 2b a0 84 91 9e a1 91 9e 41 8c 92 8e 52 6c 6c 2c 00 a4"
+        " 91 0f 56"
+    ),
+    "frontend/package-lock.json": bytes.fromhex(
+        "78 da 55 8d db 6e 82 40 10 86 5f a5 e1 1a 76 59 b0 07 4d 4c 6a 8a 46 43 ad da 43 30"
+        " 05 2e 3c 4c d6 35 2c 4b 66 b6 1b e9 d3 97 4a 7a d1 f9 2f fe 4c e6 cb 37 79 2e 44 38"
+        " b8 f7 63 3f f7 6e ae 53 78 0e 90 94 a9 0b 6f d4 2d 11 13 11 0b 0b cf ef f2 07 20 90"
+        " a9 1c 1c 7b e2 64 6d 43 23 ce 11 a4 22 8b 2d ab 1b 7d 26 66 50 f2 47 d3 40 6d a1 02"
+        " 0d dd 81 1f 0c 02 0f ae 15 f4 5e 66 e5 f7 7f b7 ea 78 89 ca b6 bd 9c 4e bb 5b 11 05"
+        " 62 4e 6f 93 2f f7 3e e0 ba 0d 37 b8 cd a8 dd ce 8e d9 39 dd ad e1 69 4e 8a 74 fa 29"
+        " a7 d3 c5 fe e1 25 15 f1 f3 fa 2e c1 e5 6b 45 1f 7b 97 f0 70 36 d4 49 96 c6 97 c4 e8"
+        " e1 64 e9 e2 05 1d 2e 72 55 af 36 e3 f1 ef ef b2 2c 7f 00 a5 70 50 12"
+    ),
+}
+
+
+def _platotel_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PLATOTEL_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_PLATOTEL_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _platotel_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PLATOTEL_PINS
+        and hashlib.sha256(actual).digest() == _PLATOTEL_PINS[path][1]
+    ):
+        return _platotel_source_predecessor(path, actual)
+    return actual
+
+
+def _platotel_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_PLATOTEL_PINS))
+def test_platotel_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _PLATOTEL_PINS[path]
+    live = _platotel_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _platotel_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _platotel_source_predecessor(path, restored) == restored
+    assert _platotel_source_if_current(path, live) == restored
+    assert _platotel_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _platotel_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _platleft_source_if_current(path, live) == _platleft_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_PLATOTEL_PINS))
+def test_platotel_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _platotel_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _platotel_source_predecessor(path, changed)
+    previous, _current = _PLATOTEL_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _PLATOTEL_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _platotel_source_predecessor(path, changed)
+
+
+def test_platotel_leaves_other_sources_alone() -> None:
+    assert _platotel_source_predecessor("unrelated", b"same") == b"same"
+    assert _platotel_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- platotel layer: end ---

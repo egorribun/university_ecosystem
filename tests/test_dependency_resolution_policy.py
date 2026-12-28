@@ -351,6 +351,22 @@ def test_opentelemetry_lock_rejects_api_sdk_and_experimental_drift() -> None:
         assert _opentelemetry_lock_problems(json.dumps(lock)), name
 
 
+def test_opentelemetry_override_holds_no_package_below_its_declared_core() -> None:
+    """An override below an exact requirement runs that package on an older core."""
+    manifest = json.loads(_read_text("frontend/package.json"))
+    packages = json.loads(_read_text("frontend/package-lock.json"))["packages"]
+    core = packages["node_modules/@opentelemetry/core"]["version"]
+    assert manifest["overrides"]["@opentelemetry/core"] == core
+    exact = {
+        required
+        for record in packages.values()
+        if (required := record.get("dependencies", {}).get("@opentelemetry/core", ""))
+        and required[0].isdigit()
+    }
+    assert exact
+    assert max(map(_version_tuple, exact)) <= _version_tuple(core)
+
+
 def test_opentelemetry_manifest_and_dependabot_preserve_reviewed_generation() -> None:
     manifest = json.loads(_read_text("frontend/package.json"))
     lock = json.loads(_read_text("frontend/package-lock.json"))
