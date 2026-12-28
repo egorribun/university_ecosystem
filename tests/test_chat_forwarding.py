@@ -339,6 +339,31 @@ class TestForwardMessages:
         assert responses[0].forwarded_from_name == "Alice"
 
     @pytest.mark.asyncio
+    async def test_a_sender_name_longer_than_the_column_is_cut(self) -> None:
+        uow = _mock_uow()
+        source_chat_id = uuid.uuid4()
+        src = _message_dto(content="orig", attachments=[])
+        uow.chats.get_by_id = AsyncMock(return_value=_mock_chat())
+        uow.chats.check_participant = AsyncMock(return_value=True)
+        uow.chats.message_exists_in_chat = AsyncMock(return_value=True)
+        uow.chats.create_message = AsyncMock(side_effect=_populate_id_on_create)
+        uow.chats.update_timestamp_by_id = AsyncMock()
+        uow.chats.get_user_display_names = AsyncMock(
+            return_value={src.sender_id: "N" * 200}
+        )
+        uow.chats.get_last_messages = AsyncMock(
+            side_effect=_reload_side_effect({src.id: src})
+        )
+
+        await _dispatcher(uow).forward_messages(
+            uuid.uuid4(), _mock_user(), source_chat_id, [src.id], locale="en"
+        )
+
+        created = uow.chats.create_message.await_args.args[0]
+        assert created.forwarded_from_name == "N" * 128
+        uow.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
     async def test_forward_persists_copy_metadata_event_and_timestamp(self) -> None:
         uow = _mock_uow()
         user = _mock_user()

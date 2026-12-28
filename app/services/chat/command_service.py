@@ -95,6 +95,8 @@ from app.services import presence_service
 logger = get_logger(__name__)
 
 _MEMBERSHIP_CACHE_BATCH_SIZE = 128
+# Width of messages.forwarded_from_name; a user name may be longer.
+_FORWARDED_FROM_NAME_LENGTH = 128
 _MEMBERSHIP_FAST_PATH_SECONDS = 2.0
 # Cooperative budget for cancelled uploads, matching the upload deadline.
 # Running filesystem threads cannot be forcibly stopped; expired cleanup keeps
@@ -1018,6 +1020,7 @@ class ChatMessageDispatcher:
 
             for mid in ordered_ids:
                 src = sources[mid]
+                sender_name = sender_names.get(src.sender_id)
                 message = Message(
                     chat_id=dest_chat_id,
                     sender_id=user.id,
@@ -1026,7 +1029,8 @@ class ChatMessageDispatcher:
                     # the FE renders), resolved via the profile-loaded batch above. The
                     # audit-only *_id columns record provenance but are never serialized
                     # / dereferenced cross-chat (privacy).
-                    forwarded_from_name=sender_names.get(src.sender_id),
+                    forwarded_from_name=sender_name
+                    and sender_name[:_FORWARDED_FROM_NAME_LENGTH],
                     forwarded_from_chat_id=source_chat_id,
                     forwarded_from_message_id=src.id,
                 )
