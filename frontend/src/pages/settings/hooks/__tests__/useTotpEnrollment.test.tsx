@@ -820,3 +820,53 @@ describe("useTotpEnrollment — confirmation that needs step-up", () => {
     expect(mocks.confirmTotpEnrollment).toHaveBeenCalledOnce()
   })
 })
+
+describe("useTotpEnrollment — a saved change whose profile reload fails", () => {
+  type Hook = ReturnType<typeof renderTotpHook>["result"]
+
+  it.each([
+    ["confirmation", (hook: Hook) => hook.current.handleConfirmTotp("123456")],
+    ["cancellation", (hook: Hook) => hook.current.handleCancelTotp()],
+    ["removal", (hook: Hook) => hook.current.handleDisableTotp("totp-1")],
+  ])("warns about the reload and reports no failure after a %s", async (_name, run) => {
+    const openStepUpFor = vi.fn((action: () => Promise<void>) => void action())
+    const { result, setSnackbar } = renderTotpHook(openStepUpFor)
+    await act(async () => {
+      await result.current.handleStartTotp()
+    })
+    await waitFor(() => expect(result.current.totpDraft).not.toBeNull())
+    mocks.fetchQuery.mockRejectedValue({ status: 503, message: "Unavailable" })
+
+    await act(async () => {
+      await run(result)
+    })
+
+    await waitFor(() => expect(result.current.totpBusy).toBe(false))
+    expect(setSnackbar.mock.calls).toEqual([
+      [{ text: "settings:security.snackbar.totpSavedRefreshFailed", severity: "warning" }],
+    ])
+    expect(result.current.totpError).toBeNull()
+  })
+
+  it.each([
+    ["cancellation", (hook: Hook) => hook.current.handleCancelTotp()],
+    ["removal", (hook: Hook) => hook.current.handleDisableTotp("totp-1")],
+  ])("says nothing when the session changes during the reload of a %s", async (_name, run) => {
+    const openStepUpFor = vi.fn((action: () => Promise<void>) => void action())
+    const { result, setSnackbar } = renderTotpHook(openStepUpFor)
+    await act(async () => {
+      await result.current.handleStartTotp()
+    })
+    await waitFor(() => expect(result.current.totpDraft).not.toBeNull())
+    mocks.fetchQuery.mockImplementation(async () => {
+      rotateBrowserSession()
+      throw new Error("Unavailable")
+    })
+
+    await act(async () => {
+      await run(result)
+    })
+
+    expect(setSnackbar).not.toHaveBeenCalled()
+  })
+})
