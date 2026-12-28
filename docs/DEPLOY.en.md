@@ -688,13 +688,15 @@ the upgrade. The API is unavailable from step 2 until the new pods are ready.
      Export first what the `env` block of the step `Deploy Helm release atomically`
      names, as the environment has it, and `REGISTRY` and `GITHUB_REPOSITORY`.
      `DEPLOY_VERSION` and the image digests can be any well-formed ones (40 hex
-     digits; `sha256:` and 64 hex digits), and staging also needs
-     `GITHUB_RUN_ID=1` and `GITHUB_RUN_ATTEMPT=1`. The `lint` mode of the script,
-     which the workflow runs, does not report a missing required value.
+     digits; `sha256:` and 64 hex digits). The `lint` mode of the script, which
+     the workflow runs, does not report a missing required value.
 
-     Values of 1.0 fail the check: remove `cwv.deployedAt`, `cwv.exportOIDC` and
-     `backend.config.spotifyTokenSecret`; with `internalHttpMTLS.enabled` also set
-     the new `internalHttpMTLS.frontendSpiffeID`.
+     Values of 1.0 fail the check: remove the whole `cwv` block,
+     `backend.config.spotifyTokenSecret`, `backend.config.minioSecure`,
+     `gateway.config.h3Enabled`, `wsHub.config.ticketTTLSeconds` and
+     `wsHub.config.jetstream.notificationsStream`, where your values set them; with
+     `internalHttpMTLS.enabled` also set the new
+     `internalHttpMTLS.frontendSpiffeID`.
    - Check the TOTP key ring as
      [TOTP enrollment encryption key migration](#totp-enrollment-encryption-key-migration)
      says: 1.1 does not start with a stray character that 1.0 ignored.

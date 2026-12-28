@@ -690,15 +690,17 @@ Workflow проверяет эти права до мутаций и прину�
 
      Перед этим экспортируйте то, что перечислено в блоке `env` шага
      `Deploy Helm release atomically`, как задано в environment, а также `REGISTRY`
-     и `GITHUB_REPOSITORY`. `DEPLOY_VERSION` и digest образов подойдут любые
-     правильного формата (40 шестнадцатеричных цифр; `sha256:` и 64 цифры), а
-     staging ещё требует `GITHUB_RUN_ID=1` и `GITHUB_RUN_ATTEMPT=1`. Режим `lint`
-     этого скрипта, который выполняет workflow, не сообщает об отсутствии
-     обязательного значения.
+     и `GITHUB_REPOSITORY`. `DEPLOY_VERSION` и digest образов могут быть любыми
+     корректного формата (40 шестнадцатеричных цифр; `sha256:` и 64 цифры).
+     Режим `lint` этого скрипта, который выполняет workflow, не сообщает об
+     отсутствии обязательного значения.
 
-     Values от 1.0 проверку не проходят: уберите `cwv.deployedAt`, `cwv.exportOIDC`
-     и `backend.config.spotifyTokenSecret`; при `internalHttpMTLS.enabled` задайте
-     ещё новый `internalHttpMTLS.frontendSpiffeID`.
+     Values от 1.0 проверку не проходят: уберите всю секцию `cwv`,
+     `backend.config.spotifyTokenSecret`, `backend.config.minioSecure`,
+     `gateway.config.h3Enabled`, `wsHub.config.ticketTTLSeconds` и
+     `wsHub.config.jetstream.notificationsStream`, если они заданы в ваших values;
+     при `internalHttpMTLS.enabled` задайте ещё новый
+     `internalHttpMTLS.frontendSpiffeID`.
    - Проверьте кольцо ключей TOTP по разделу
      [Ротация ключа шифрования TOTP-enrollment](#ротация-ключа-шифрования-totp-enrollment):
      1.1 не стартует с лишним символом, который 1.0 пропускал.
