@@ -86,6 +86,53 @@ describe("useLocalStorage", () => {
     expect(storageEvent?.newValue).toBe(JSON.stringify("new-val"))
   })
 
+  // A state updater runs at the next render and is dropped when the component
+  // is gone by then, as when the page changes right after the write.
+  it("persists a value written just before the component unmounts", () => {
+    const { result, unmount } = renderHook(() => useLocalStorage("leaving-key", ""))
+    const setValue = result.current[1]
+
+    act(() => {
+      setValue("first")
+      setValue("last")
+      unmount()
+    })
+
+    expect(localStorage.getItem("leaving-key")).toBe(JSON.stringify("last"))
+  })
+
+  it("starts a function update from the latest value, however it arrived", () => {
+    const { result, rerender } = renderHook(
+      ({ storageKey }: { storageKey: string }) => useLocalStorage(storageKey, 0),
+      { initialProps: { storageKey: "chain-a" } }
+    )
+    const add = () => result.current[1]((value) => value + 1)
+
+    act(() => {
+      add()
+      add()
+    })
+    expect(result.current[0]).toBe(2)
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "chain-a", newValue: "10" }))
+    })
+    act(add)
+    expect(result.current[0]).toBe(11)
+
+    act(() => {
+      result.current[2]()
+      add()
+    })
+    expect(result.current[0]).toBe(1)
+
+    localStorage.setItem("chain-b", "40")
+    rerender({ storageKey: "chain-b" })
+    act(add)
+    expect(result.current[0]).toBe(41)
+    expect(localStorage.getItem("chain-b")).toBe("41")
+  })
+
   // ---------------------------------------------------------------------------
   // removeValue
   // ---------------------------------------------------------------------------
