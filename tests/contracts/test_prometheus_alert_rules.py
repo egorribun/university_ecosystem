@@ -271,7 +271,11 @@ def test_the_backup_cases_cover_every_alert_with_a_firing_and_a_quiet_run() -> N
 
 
 def test_the_audit_cases_cover_every_alert_with_a_firing_and_a_quiet_run() -> None:
-    cases = {case["name"]: case for case in alert_contract.audit_cases()}
+    cases = {
+        case["name"]: case
+        for case in [*alert_contract.audit_cases(), *alert_contract.long_cases()]
+        if case["name"].startswith("AuditChain")
+    }
     rules = yaml.safe_load(
         (ROOT / "infrastructure/observability/alerts/audit-chain.yaml").read_text(
             encoding="utf-8"
@@ -291,6 +295,61 @@ def test_the_audit_cases_cover_every_alert_with_a_firing_and_a_quiet_run() -> No
             if 'alertstate="firing"' in check["expr"]
         ]
         assert firing[-1] == int(not name.endswith("-low")), name
+
+
+def _seconds(duration: str) -> int:
+    parts = re.findall(r"(\d+)([dhms])", duration)
+    assert "".join(number + unit for number, unit in parts) == duration, duration
+    units = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+    return sum(int(number) * units[unit] for number, unit in parts)
+
+
+def test_the_long_cases_run_in_a_file_that_steps_once_an_hour(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["alert-contract", "long-fixture"])
+
+    alert_contract.main()
+
+    assert json.loads(capsys.readouterr().out) == {
+        "rule_files": ["rules.json"],
+        "evaluation_interval": "1h",
+        "tests": alert_contract.long_cases(),
+    }
+
+
+def test_a_promtool_run_evaluates_the_rules_only_a_few_thousand_times() -> None:
+    """The cost of a run is how often every rule is evaluated: promtool steps each
+    case from its start to its last check at the interval of its file, and the
+    workflow stops it after 30 seconds. 75 000 rounds took that long."""
+    rounds = 0
+    for generated in (alert_contract.fixture(), alert_contract.long_fixture()):
+        step = _seconds(generated["evaluation_interval"])
+        for case in generated["tests"]:
+            times = [_seconds(check["eval_time"]) for check in case["promql_expr_test"]]
+            # Between two steps an expected 0 would pass without looking.
+            assert all(time % step == 0 for time in times), case["name"]
+            rounds += max(times) // step + 1
+    assert rounds <= 3_000
+
+
+def test_the_workflow_hands_both_generated_files_to_promtool() -> None:
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/contract-validation.yml").read_text(encoding="utf-8")
+    )
+    (script,) = [
+        step["run"]
+        for step in workflow["jobs"]["spectral-lint"]["steps"]
+        if step.get("name") == "Verify Kubernetes alert-rule behavior"
+    ]
+    for command, file in (
+        ("rules", "rules.json"),
+        ("fixture", "tests.json"),
+        ("long-fixture", "long-tests.json"),
+    ):
+        assert f'"$harness" {command} \\\n  > "$fixture_dir/{file}"' in script
+    assert '"$image" test rules tests.json long-tests.json >' in script
 
 
 def test_the_board_shows_both_metrics_of_the_audit_chain_check() -> None:
