@@ -278,7 +278,9 @@ def test_sync_engine_configuration_closes_its_connection(
     config = _new_config(url)
     configured: list[dict[str, Any]] = []
     migration_calls: list[bool] = []
-    connection = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+    connection = SimpleNamespace(
+        dialect=SimpleNamespace(name="postgresql", server_version_info=(17, 0))
+    )
     engine = _SyncEngine(connection)
     factory_calls: list[tuple[dict[str, Any], str, Any]] = []
 
@@ -324,7 +326,9 @@ def test_async_engine_configuration_disposes_after_success(
     config = _new_config(url)
     configured: list[dict[str, Any]] = []
     migration_calls: list[bool] = []
-    sync_connection = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+    sync_connection = SimpleNamespace(
+        dialect=SimpleNamespace(name="postgresql", server_version_info=(17, 0))
+    )
     async_connection = _AsyncConnection(sync_connection)
     connection_context = _AsyncConnectionContext(async_connection)
     engine = _AsyncEngine(connection_context)
@@ -369,7 +373,9 @@ def test_async_engine_disposes_when_migration_fails(
     url = "postgresql+asyncpg://localhost/test"
     _patch_import_dependencies(monkeypatch, url)
     config = _new_config(url)
-    sync_connection = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+    sync_connection = SimpleNamespace(
+        dialect=SimpleNamespace(name="postgresql", server_version_info=(17, 0))
+    )
     async_connection = _AsyncConnection(sync_connection)
     connection_context = _AsyncConnectionContext(async_connection)
     engine = _AsyncEngine(connection_context)
