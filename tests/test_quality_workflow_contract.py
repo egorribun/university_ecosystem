@@ -7425,12 +7425,12 @@ def _assert_backend_integration_helper(
     expected = ast.literal_eval(expected_node)
     assert {name: len(cases) for name, cases in expected.items()} == {
         "tests.integration.test_mvp_baseline_schema_equivalence": 10,
-        "tests.integration.test_tenant_rls_postgres": 49,
+        "tests.integration.test_tenant_rls_postgres": 51,
         "tests.integration.test_receipt_schema_postgres": 15,
         "tests.integration.test_group_list_tenant_http_postgres": 10,
         "tests.integration.test_dlq_retry_postgres": 2,
     }
-    assert sum(map(len, expected.values())) == 86
+    assert sum(map(len, expected.values())) == 88
     assert (
         "test_room_membership_callback_obeys_parent_tenant_rls"
         in expected["tests.integration.test_tenant_rls_postgres"]

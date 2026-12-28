@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from uvicorn.loops.auto import auto_loop_factory
 
 from scripts import s3_cutover_preflight
 
@@ -57,3 +58,13 @@ def test_minio_runtime_exception_is_required_by_the_cutover_entrypoint(
     monkeypatch.setitem(sys.modules, "minio", None)
     with pytest.raises(ModuleNotFoundError, match="minio"):
         s3_cutover_preflight._client_from_environment("SOURCE", allow_http=False)
+
+
+def test_uvloop_runtime_exception_is_required_by_the_server_workers() -> None:
+    project = _project()
+    assert any(dep.startswith("uvloop>=") for dep in project["project"]["dependencies"])
+    assert "uvloop" in project["tool"]["deptry"]["per_rule_ignores"]["DEP002"]
+    # Both production start commands run a UvicornWorker with loop="auto": no
+    # line of app/ imports uvloop, uvicorn does it for every worker on Linux.
+    package = "asyncio" if sys.platform == "win32" else "uvloop"
+    assert auto_loop_factory().__module__.partition(".")[0] == package
