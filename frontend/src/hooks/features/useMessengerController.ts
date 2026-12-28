@@ -48,7 +48,6 @@ import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { NOTIFICATIONS_QUERY_KEY } from "@/hooks/useNotifications"
 import {
   chatBeingRead,
-  chatInView,
   onChatReadRequested,
   publishReadingChat,
   reportMarkReadFailed,
@@ -238,6 +237,17 @@ const mergeHydratedMessagePage = (
     has_more: preservesOlderFrontier ? current!.has_more : fetched.has_more,
     next_cursor: preservesOlderFrontier ? current!.next_cursor : fetched.next_cursor,
   }
+}
+
+const latestPeerMessageId = (
+  messages: readonly ApiMessage[],
+  currentUserId: string | undefined
+): string | null => {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!
+    if (message.sender_id !== currentUserId) return message.id
+  }
+  return null
 }
 
 const NO_CONFIRMED_SENDS: ReadonlySet<string> = new Set()
@@ -1283,64 +1293,48 @@ export const useMessengerController = () => {
     [markReadMutate]
   )
 
-  // Once per opened chat, and only after its unread source has settled: the
-  // divider captures the count in that same render, before this request can
-  // zero it. Every read path below waits for the same moment.
+  const tabVisible = useTabVisible()
+  const readingChatId = chatBeingRead({ selectedChatId, unreadSourceSettled }, tabVisible)
+
+  // Once per opened chat (or upon returning to a visible tab), and only after
+  // its unread source has settled: the divider captures the count in that same
+  // render, before this request can zero it. Keeping the ref across transient
+  // unreadSourceSettled flickers avoids re-marking the same visible chat (for
+  // example after deleting it removes it from the list).
   const openedReadChatRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!selectedChatId) {
+    if (!selectedChatId || !tabVisible) {
       openedReadChatRef.current = null
       return
     }
-    if (!unreadSourceSettled || openedReadChatRef.current === selectedChatId) return
+    if (openedReadChatRef.current === selectedChatId) return
+    openedReadChatRef.current = null
+    if (!unreadSourceSettled) return
     openedReadChatRef.current = selectedChatId
     markAsRead(selectedChatId)
-  }, [selectedChatId, unreadSourceSettled, markAsRead])
+  }, [selectedChatId, unreadSourceSettled, tabVisible, markAsRead])
 
-  // Mark-read while the chat is open AND focused. Previously,
-  // markAsRead fired only on selectedChatId change (the effect above). If a
-  // message arrived while the user was LOOKING at the open chat, it was never
-  // marked read → the sender never saw "Seen" until the reader navigated away
-  // and back. This closes the gap: when the live `messages` cache (which the WS
-  // hub updates on `new_message`) grows with a message NOT sent by me, and the
-  // tab is visible, re-fire markAsRead → REST mark_read → broadcast → the
-  // sender's bubble flips to "Seen · HH:MM" live. No cross-subtree wiring — it
-  // piggybacks on the cache the WS hub already mutates. The previous snapshot
-  // distinguishes "switched chats" (reset, don't fire — the open-effect handles
-  // it) from "new message in the same chat" (fire). No infinite loop:
-  // markAsRead invalidates ["chats"], not ["messages"], so it can't re-trigger.
-  const messageSnapshotRef = useRef<{ chatId: string | null; length: number } | null>(null)
+  // Mark-read while the chat is open AND focused whenever a newer peer message
+  // arrives, even when a capped 200-message window stops growing in length.
+  const peerReadSnapshotRef = useRef<{
+    chatId: string | null
+    latestPeerId: string | null
+  } | null>(null)
   useEffect(() => {
-    const previous = messageSnapshotRef.current
-    messageSnapshotRef.current = { chatId: selectedChatId, length: messages.length }
+    const previous = peerReadSnapshotRef.current
+    const latestPeerId = latestPeerMessageId(messages, user?.id)
+    peerReadSnapshotRef.current = { chatId: selectedChatId, latestPeerId }
     const reading = chatBeingRead({ selectedChatId, unreadSourceSettled })
     if (
       reading === null ||
       previous === null ||
       previous.chatId !== reading ||
-      messages.length <= previous.length
+      latestPeerId === null ||
+      latestPeerId === previous.latestPeerId
     )
       return
-    const newest = messages.at(-1)
-    if (!newest || newest.sender_id === user?.id) return
     markAsRead(reading)
   }, [messages, selectedChatId, unreadSourceSettled, markAsRead, user?.id])
-
-  // Refocusing the tab with a chat open marks it read too. The
-  // growth effect above can't fire on a pure refocus (messages.length is
-  // unchanged — messages that arrived while hidden bumped the length ref without
-  // firing). markAsRead is idempotent server-side (mark_read broadcasts only
-  // when affected > 0), so an unconditional fire on refocus is a cheap no-op
-  // when nothing is unread.
-  useEffect(() => {
-    if (chatInView({ selectedChatId, unreadSourceSettled }) === null) return
-    const onVisible = () => {
-      const reading = chatBeingRead({ selectedChatId, unreadSourceSettled })
-      if (reading !== null) markAsRead(reading)
-    }
-    document.addEventListener("visibilitychange", onVisible)
-    return () => document.removeEventListener("visibilitychange", onVisible)
-  }, [selectedChatId, unreadSourceSettled, markAsRead])
 
   // The bell must not light up for a message this tab is already showing, so
   // the notifications hook is told which chat is being read: the one condition
@@ -1349,8 +1343,6 @@ export const useMessengerController = () => {
   // a guess there would store a false "read". An unread entry the bell sees for
   // that chat makes this tab mark the chat read through the normal path, which
   // finds the entry because it is committed or the list would not carry it.
-  const tabVisible = useTabVisible()
-  const readingChatId = chatBeingRead({ selectedChatId, unreadSourceSettled }, tabVisible)
   useEffect(() => {
     publishReadingChat(readingChatId)
     return () => publishReadingChat(null)

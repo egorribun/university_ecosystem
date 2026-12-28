@@ -1979,6 +1979,13 @@ describe("useMessengerController — branch top-up", () => {
   })
 
   describe("markRead effects (693-743)", () => {
+    afterEach(() => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "visible",
+      })
+    })
+
     const message = (id: string, senderId: string, minute: number) => ({
       id,
       chat_id: "chat-1",
@@ -2073,17 +2080,20 @@ describe("useMessengerController — branch top-up", () => {
 
       await act(async () => {
         queryClient.setQueryData(["messages", "chat-1"], {
-          items: [message("peer-replaced", "peer", 2)],
+          items: [{ ...message("peer-1", "peer", 1), content: "edited in place" }],
           has_more: false,
           next_cursor: null,
         })
       })
-      await waitFor(() => expect(result.current.messages.at(-1)?.id).toBe("peer-replaced"))
+      await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("edited in place"))
       expect(mocks.chatApi.markRead).not.toHaveBeenCalled()
 
       await act(async () => {
         queryClient.setQueryData(["messages", "chat-1"], {
-          items: [message("peer-replaced", "peer", 2), message("mine-1", "current-user-id", 3)],
+          items: [
+            { ...message("peer-1", "peer", 1), content: "edited in place" },
+            message("mine-1", "current-user-id", 3),
+          ],
           has_more: false,
           next_cursor: null,
         })
