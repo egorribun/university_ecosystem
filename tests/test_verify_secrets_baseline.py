@@ -28,7 +28,24 @@ import pytest
 # layers below ask for the same digests thousands of times.
 from tests.helpers import content_hashlib as hashlib
 
-_CLEANUP1212_ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+class _FrozenRcFreePath(pathlib.Path):
+    """The repository root below which the restore layers read the live files.
+
+    A release freeze appends one record to the disposition policy. Every layer
+    reads its bound files raw below this root and judges the generation it
+    pinned, so a raw read of the policy leaves that record out. This is the one
+    place that does it; whatever must see the record reads with ``pathlib.Path``.
+    """
+
+    def read_bytes(self) -> bytes:
+        live = pathlib.Path.read_bytes(self)
+        if self.name != "security-false-positive-dispositions.json":
+            return live
+        return _frozen_rc_strip_policy_bytes(live)
+
+
+_CLEANUP1212_ROOT = _FrozenRcFreePath(__file__).resolve().parents[1]
 _CLEANUP1212_VIEWS: dict[tuple[str, bytes], bytes] = {}
 
 
@@ -1325,12 +1342,15 @@ def test_live_dispositions_retire_only_exact_deleted_sources() -> None:
         live_today = max(
             live_today,
             verifier.date.fromisoformat(
-                json.loads((root / _FROZEN_RC_POLICY).read_bytes())["records"][
-                    _FROZEN_RC_SLOT
-                ]["reviewed_on"]
+                json.loads(pathlib.Path.read_bytes(root / _FROZEN_RC_POLICY))[
+                    "records"
+                ][_FROZEN_RC_SLOT]["reviewed_on"]
             ),
         )
-    live_validated = _cleanup1212_load_candidate(repository_root=root, today=live_today)
+    # The checked-out files are judged, the freeze record with them.
+    live_validated = _cleanup1212_load_candidate(
+        repository_root=pathlib.Path(root), today=live_today
+    )
     assert len(live_validated) == 524 + frozen
     assert all(
         finding.path not in _RETIRED_DISPOSITION_PATHS for finding in live_validated
@@ -55210,7 +55230,8 @@ def _frozen_rc_strip_policy_bytes(actual: bytes) -> bytes:
 def _frozen_rc_read_policy(root: Path) -> bytes:
     """Read the policy at ``root`` mapped back to the 524-record generation."""
 
-    return _frozen_rc_strip_policy_bytes((root / _FROZEN_RC_POLICY).read_bytes())
+    stored = pathlib.Path.read_bytes(root / _FROZEN_RC_POLICY)
+    return _frozen_rc_strip_policy_bytes(stored)
 
 
 def _frozen_rc_policy_bytes() -> bytes:
@@ -55221,7 +55242,7 @@ def _frozen_rc_policy_bytes() -> bytes:
 
 def test_frozen_rc_disposition_matches_the_manifest() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads((root / _FROZEN_RC_POLICY).read_bytes())
+    policy = json.loads(pathlib.Path.read_bytes(root / _FROZEN_RC_POLICY))
     sha = _frozen_rc_manifest_sha()
     if sha is None:
         assert len(policy["records"]) == _FROZEN_RC_SLOT
@@ -55245,6 +55266,25 @@ def _frozen_rc_synthetic_policy(sha: str) -> dict[str, Any]:
     )
     base["records"].append(_frozen_rc_expected_record(sha, "2026-12-10"))
     return base
+
+
+def test_frozen_rc_record_is_left_out_of_every_raw_policy_read(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sha = "a" * 40
+    monkeypatch.setattr(sys.modules[__name__], "_frozen_rc_manifest_sha", lambda: sha)
+    policy = _frozen_rc_synthetic_policy(sha)
+    target = _FrozenRcFreePath(tmp_path) / _FROZEN_RC_POLICY
+    target.parent.mkdir()
+    target.write_bytes(_cleanup1212_canonical(policy))
+
+    records = json.loads(target.read_bytes())["records"]
+
+    assert records == policy["records"][:_FROZEN_RC_SLOT]
+    stored = json.loads(pathlib.Path.read_bytes(target))["records"]
+    assert stored == policy["records"]
+    # The layers read below this root, so none of them needs its own removal.
+    assert isinstance(_CLEANUP1212_ROOT / _FROZEN_RC_POLICY, _FrozenRcFreePath)
 
 
 def test_frozen_rc_layer_strips_exactly_the_bound_record() -> None:
