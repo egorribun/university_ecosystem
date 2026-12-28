@@ -830,3 +830,23 @@ def test_git_hooks_run_their_type_checks_in_the_slot() -> None:
 
     assert f'exec "$python" .agents/hooks/{runner} npm --prefix frontend' in push
     assert entries == [f"python .agents/hooks/{runner} mypy"]
+
+
+def test_a_pass_is_recorded_when_another_file_was_recorded_meanwhile(
+    site: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a new result of the same file may hold back its pass."""
+    target = site / "frontend" / "src" / "a.ts"
+    post_tool.update_gate_state(str(target.resolve()), "tsc", False, "a.ts: TS2322")
+
+    def other_edit_while_compiling(*_: Any, **__: Any) -> tuple[int, str, str]:
+        _edit(site, "b.ts")
+        return 0, "", ""
+
+    monkeypatch.setattr(post_tool, "run_process", other_edit_while_compiling)
+
+    _edit(site)
+
+    state = common.load_gate_state(site / ".gate_state.json", require_existing=True)
+    latest = {Path(name).name: entry for name, entry in state["latest_by_file"].items()}
+    assert latest["a.ts"]["passed"] is True, latest["a.ts"]["output"]

@@ -182,6 +182,11 @@ def reports_type_errors(entry: dict[str, Any] | None) -> bool:
     )
 
 
+def _entries_of(history: list[dict[str, Any]], file_path: str) -> list[dict[str, Any]]:
+    """Return the recorded results of one file, oldest first."""
+    return [entry for entry in history if entry["file"] == file_path]
+
+
 def update_gate_state(
     file_path: str,
     linter: str,
@@ -193,7 +198,8 @@ def update_gate_state(
     """Record linter and syntax audit results to persistent gate state.
 
     A pass never replaces a failure of the same file that was recorded after
-    ``seen_history`` was read: that edit came too late for this run. A type check
+    ``seen_history`` was read: that edit came too late for this run. What was
+    recorded for other files meanwhile does not hold the pass back. A type check
     that did not run never replaces the errors of one that did.
     """
     state_path = get_gate_state_path()
@@ -222,7 +228,8 @@ def update_gate_state(
             if (
                 passed
                 and seen_history is not None
-                and state["history"] != seen_history
+                and _entries_of(state["history"], file_path)
+                != _entries_of(seen_history, file_path)
                 and latest is not None
                 and not latest["passed"]
             ):
