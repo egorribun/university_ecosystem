@@ -650,3 +650,38 @@ func TestSessionTransitionsCloseAdmissionAtEveryObservablePoint(t *testing.T) {
 	require.Equal(t, []bool{true, true}, allFlags, "the closed flag must be set before each count is recorded")
 	require.Equal(t, []bool{true, true}, allAdmissions, "admission must read closed at each recording point")
 }
+
+// TestDroppedInvalidationConsumerResetsTheCacheBeforeAdmissionReopens covers a
+// consumer the server drops while the connection stays up. Whatever was published
+// while it did not exist is lost, so the replacement alone must not reopen
+// admission: the cache is reset first.
+func TestDroppedInvalidationConsumerResetsTheCacheBeforeAdmissionReopens(t *testing.T) {
+	events := &eventLog{}
+	recorder := &consumerRecorder{events: events}
+	client := &admissionResetClient{events: events}
+	h, _, ctx := admissionHub(t, recorder, client)
+	h.consumerProbeInterval = time.Millisecond
+	require.NoError(t, h.SubscribeToNATS(ctx))
+	require.Eventually(t, func() bool { return !h.AdmissionClosed() }, 5*time.Second, 5*time.Millisecond)
+
+	hold := make(chan struct{})
+	client.setHold(hold)
+	h.subsMu.Lock()
+	live := h.invalidationSub
+	h.subsMu.Unlock()
+	reportConsumerInfo(t, live, nats.ErrConsumerNotFound)
+
+	require.Eventually(t, func() bool { return client.attempts.Load() == 2 }, 5*time.Second, 5*time.Millisecond,
+		"a lost invalidation consumer must reset the authorization cache")
+	require.True(t, h.AdmissionClosed(), "admission stays closed while the reset is in flight")
+	require.Equal(t, []string{
+		"subscribe:cache.invalidate", "reset",
+		"subscribe:cache.invalidate", "reset",
+	}, filterOrder(events.snapshot(), "subscribe:cache.invalidate", "reset"),
+		"the reset follows the replacement consumer, so nothing falls between them")
+
+	client.setHold(nil)
+	close(hold)
+	require.Eventually(t, func() bool { return !h.AdmissionClosed() }, 5*time.Second, 5*time.Millisecond)
+	require.Equal(t, int32(2), client.resets.Load())
+}
