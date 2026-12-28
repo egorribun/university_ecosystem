@@ -1034,7 +1034,7 @@ func (m *JWTMiddleware) verifySession(ctx context.Context, sessionID string, fai
 		if failSecure {
 			return false, true, err
 		}
-		// Fail-open for optional auth: treat as unauthenticated
+		// Optional auth: the session is not confirmed, the request stays anonymous.
 		return false, false, nil
 	}
 
@@ -1392,24 +1392,12 @@ func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint
 			return
 		}
 
-		// Edge-level Session Revocation Check (fail-safe for optional auth).
-		// failSecure=false means: on Redis error, verifySession returns (false, false, nil)
-		// → isValid=false → c.Next() without user context (unauthenticated, not authenticated).
-		// This is correct: a Redis outage should NOT treat revoked tokens as valid.
-		isValid, shouldDeny, err := verifySessionFunc(m, ctx, claims.ID, false)
-		if err != nil {
-			_ = err
-		}
-		if shouldDeny {
-			// Redis is unreachable: return 503 rather than silently accepting a
-			// potentially revoked token. Optional endpoints should handle 503 gracefully.
-			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
-				"error": "auth_service_unavailable",
-			})
-			return
-		}
-		if !isValid {
-			// Session revoked or invalid: continue as unauthenticated
+		// Edge-level session revocation check. Optional authentication never
+		// refuses a request: unless the session is confirmed, because it is
+		// revoked or the store cannot be asked, the request continues anonymous.
+		// The backend checks revocation again and fails closed there.
+		isValid, _, err := verifySessionFunc(m, ctx, claims.ID, false)
+		if err != nil || !isValid {
 			c.Next()
 			return
 		}

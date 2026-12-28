@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"flag"
 	"fmt"
 	"net"
 	"net/http"
@@ -28,7 +27,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/extra/redisprometheus/v9"
 	"github.com/redis/go-redis/v9"
-	ginprometheus "github.com/zsais/go-gin-prometheus"
 
 	"github.com/getsentry/sentry-go"
 	sentrygin "github.com/getsentry/sentry-go/gin"
@@ -98,18 +96,7 @@ var (
 	metricsListenAddr         = ":9102"
 	listenAndServeMetricsFunc = func(server *http.Server) error { return server.ListenAndServe() }
 	shutdownMetricsServerFunc = func(server *http.Server, ctx context.Context) error { return server.Shutdown(ctx) }
-	setupGinPrometheusFunc    = func(router *gin.Engine) {
-		if gin.Mode() == gin.TestMode || os.Getenv("GIN_MODE") == "test" || flag.Lookup("test.v") != nil {
-			return
-		}
-		configureGinPrometheus(router)
-	}
 )
-
-func configureGinPrometheus(router *gin.Engine) {
-	p := ginprometheus.NewPrometheus("gin")
-	router.Use(p.HandlerFunc())
-}
 
 func newMetricsServer(addr string) *http.Server {
 	mux := http.NewServeMux()
@@ -274,13 +261,6 @@ func callShutdownMetricsServer(server *http.Server, ctx context.Context) error {
 	fn := shutdownMetricsServerFunc
 	hooksMu.RUnlock()
 	return fn(server, ctx)
-}
-
-func callSetupGinPrometheus(router *gin.Engine) {
-	hooksMu.RLock()
-	fn := setupGinPrometheusFunc
-	hooksMu.RUnlock()
-	fn(router)
 }
 
 // newHealthyRedisClient constructs a dedicated Redis client and verifies the
@@ -853,8 +833,8 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		c.Next()
 	})
 
-	// Prometheus
-	callSetupGinPrometheus(router)
+	// Request metrics. They stay behind the limiter and in front of sign-in.
+	router.Use(middleware.RequestMetrics(cfg.AllowedOrigins))
 
 	// Admin/Metrics separation
 	public := router.Group("/")
