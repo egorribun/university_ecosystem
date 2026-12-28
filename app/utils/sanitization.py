@@ -118,8 +118,6 @@ _UNSAFE_SCHEME_VALUE = re.compile(
 )
 # "<javascript:…>" is a Markdown link, though no HTML parser gives it a meaning.
 _DANGEROUS_SCHEMES = ("javascript:", "data:", "vbscript:", "file:")
-# What cleaning removes after a "<" besides elements: such a link, a comment.
-_REMOVED_STARTS = (*_DANGEROUS_SCHEMES, "!", "?")
 # Marks a "<" that is text while nh3 reads the value. No character reference can
 # produce U+0080, and a typed one is removed first.
 _TEXT_MARK = "\u0080"
@@ -271,14 +269,12 @@ def _text_angles(source: str) -> dict[int, bool]:
             while scan != -1:
                 next_lt = source.find("<", scan + 1, name_end)
                 seg_end = next_lt if next_lt != -1 else name_end
-                segment = source[scan + 1 : seg_end].lower()
-                if segment in _OTHER_ELEMENTS or segment.startswith(_REMOVED_STARTS):
+                if source[scan + 1 : seg_end].lower() in _OTHER_ELEMENTS:
                     other_in_name = scan
                 scan = next_lt
         # No element name is nearly this long.
         name = source[start : min(name_end, start + 32)].lower()
-        # "<scr<script>" hides a tag inside its name, "<x<javascript:…>" a link:
-        # removing it would take the ">" that also ends the outer "<".
+        # "<scr<script>" hides a tag inside its name.
         if (
             name in _OTHER_ELEMENTS
             or start <= other_in_name
