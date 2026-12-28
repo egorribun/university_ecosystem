@@ -27,6 +27,23 @@ import pytest
 # The same calls as ``hashlib``, but each content is hashed once: the restore
 # layers below ask for the same digests thousands of times.
 from tests.helpers import content_hashlib as hashlib
+from tests.helpers.restore_traversal import once_per_traversal, restore_layers
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _each_restore_layer_answers_once_per_traversal() -> Iterator[None]:
+    module = sys.modules[__name__]
+    with pytest.MonkeyPatch.context() as patch:
+        for name, layer in restore_layers(module).items():
+            patch.setattr(module, name, once_per_traversal(layer))
+        yield
+
+
+def test_every_restore_layer_answers_once_per_traversal() -> None:
+    # A layer that asks the newer ones directly doubles their work again.
+    layers = restore_layers(sys.modules[__name__])
+    assert len(layers) > 200
+    assert all(hasattr(layer, "__wrapped__") for layer in layers.values())
 
 
 class _FrozenRcFreePath(pathlib.Path):
