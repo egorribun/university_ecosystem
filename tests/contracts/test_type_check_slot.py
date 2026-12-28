@@ -471,10 +471,10 @@ def test_without_the_continuation_field_each_conversation_is_told_once(
 
     decisions = [
         stop_gate.evaluate_stop({"conversationId": conversation})["decision"]
-        for conversation in ("one", "one", "two", "two")
+        for conversation in ("one", "two", "one", "two", "", "")
     ]
 
-    assert decisions == ["continue", "allow", "continue", "allow"]
+    assert decisions == ["continue", "continue", "allow", "allow", "continue", "allow"]
 
 
 def test_gate_that_cannot_remember_lets_the_agent_finish(
@@ -532,22 +532,36 @@ def test_other_recorded_failures_keep_blocking_and_are_named_first(
         assert "NOT CHECKED" in result["reason"]
 
 
-def test_errors_of_the_last_run_are_repeated_while_they_cannot_be_checked(
-    site: Path, monkeypatch: pytest.MonkeyPatch, clock: Clock
+@pytest.mark.parametrize(
+    "edited_again", (False, True), ids=("as recorded", "after a further edit")
+)
+def test_open_type_errors_keep_every_stop_closed_until_a_check_passes(
+    site: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    clock: Clock,
+    edited_again: bool,
 ) -> None:
     _compiler(monkeypatch, Compiler(2, "error TS2322: wrong type"))
     _edit(site)
     _used_memory(monkeypatch, 99.0)
+    if edited_again:
+        # The postponed check of this edit must not take the errors back.
+        _edit(site)
 
-    told = stop_gate.evaluate_stop({"continuationActive": False})
-    finished = stop_gate.evaluate_stop({"continuationActive": True})
+    for continued in (False, True, True):
+        result = stop_gate.evaluate_stop({"continuationActive": continued})
 
-    assert (told["decision"], finished["decision"]) == ("continue", "allow")
-    for result in (told, finished):
+        assert result["decision"] == "continue"
         assert "error TS2322" in result["reason"]
-        assert "Repair them" in result["reason"]
+        assert "Type errors are still open" in result["reason"]
         assert "NOT CHECKED" in result["reason"]
     assert _recorded(site)["passed"] is False
+
+    _used_memory(monkeypatch, 10.0)
+    _compiler(monkeypatch, Compiler())
+    checked = stop_gate.evaluate_stop({"continuationActive": True})
+    assert checked["decision"] == "allow", checked["reason"]
+    assert _recorded(site)["passed"] is True
 
 
 def test_postponed_edit_tells_the_agent_that_nothing_was_checked(
@@ -568,6 +582,25 @@ def test_postponed_edit_tells_the_agent_that_nothing_was_checked(
     assert "NOT CHECKED" in shown
     assert "memory is short" in shown
     assert post_tool.evaluate_post_tool(with_output) == {}
+
+
+def test_a_run_never_passes_an_edit_made_while_it_was_going(
+    site: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = site / "frontend" / "src" / "a.ts"
+    target.write_text("export {};\n", encoding="utf-8")
+    call = {"toolCall": {"args": {"TargetFile": str(target)}}}
+
+    def second_edit_while_compiling(*_: Any, **__: Any) -> tuple[int, str, str]:
+        assert post_tool.evaluate_post_tool(call) == {}
+        return 0, "", ""
+
+    monkeypatch.setattr(post_tool, "run_process", second_edit_while_compiling)
+
+    post_tool.evaluate_post_tool(call)
+
+    assert _recorded(site)["passed"] is False
+    assert _recorded(site)["output"].startswith("TypeScript check postponed")
 
 
 def test_clones_of_one_user_share_one_slot(tmp_path: Path) -> None:

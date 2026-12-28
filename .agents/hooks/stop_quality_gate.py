@@ -7,11 +7,12 @@ cleared only by a run that passes now.
 
 A type check that could not run (short memory, another check) is not a defect of
 the code. The gate says so once, then lets the agent finish: it never loops on
-it, and it never records or reports it as a success.
+it, and it never records or reports it as a success. While errors of an earlier
+run are open, it does not let the agent finish: only a passing run clears them.
 
 Returns:
-- {"decision": "continue", "reason": "<diagnostics>"} if any checks fail, and
-  once when a type check did not run.
+- {"decision": "continue", "reason": "<diagnostics>"} if any checks fail, if
+  type errors are still open, and once when a type check did not run.
 - {"decision": "allow", "reason": "All quality gates passed."} if all checks pass.
 - {"decision": "allow", "reason": "[Quality Gate: NOT CHECKED, ...]"} when only
   the type check did not run and the agent has already been told.
@@ -44,11 +45,11 @@ try:
         type_check_slot,
     )
     from .post_tool_linter import (
-        TYPE_CHECK_POSTPONED_PREFIX,
-        TYPE_CHECK_TIMED_OUT_PREFIX,
+        TYPE_CHECK_NOT_RUN_PREFIXES,
         ensure_gate_state_initialization_marker,
         has_gate_state_initialization_marker,
         record_cleared_failures,
+        reports_type_errors,
     )
 except (ImportError, ValueError):
     from common import (
@@ -62,11 +63,11 @@ except (ImportError, ValueError):
         type_check_slot,
     )
     from post_tool_linter import (
-        TYPE_CHECK_POSTPONED_PREFIX,
-        TYPE_CHECK_TIMED_OUT_PREFIX,
+        TYPE_CHECK_NOT_RUN_PREFIXES,
         ensure_gate_state_initialization_marker,
         has_gate_state_initialization_marker,
         record_cleared_failures,
+        reports_type_errors,
     )
 
 
@@ -92,8 +93,8 @@ TYPE_CHECK_TIMEOUT_SECONDS = 90
 RUFF_TIMEOUT_SECONDS = 90
 # A message that starts with this reports a type check that did not run.
 NOT_CHECKED_PREFIX = "NOT CHECKED: "
-# A recorded type check entry whose output starts like this reports no errors.
-TYPE_CHECK_NOT_RUN_PREFIXES = (TYPE_CHECK_POSTPONED_PREFIX, TYPE_CHECK_TIMED_OUT_PREFIX)
+# How many conversations the gate remembers as told that nothing was checked.
+TOLD_CONVERSATIONS_KEPT = 20
 
 
 def check_python_subsystem(
@@ -450,14 +451,18 @@ def _recheck_python(path: Path, repo_root: Path, deadline: float) -> tuple[bool,
 def _recheck_go(path: Path, repo_root: Path, deadline: float) -> tuple[bool, str]:
     """Repeat the edit check of one Go file without rewriting it."""
     directory = _existing_directory(path)
-    module_dir = next(
+    found = next(
         (
             candidate
             for candidate in (directory, *directory.parents)
             if (candidate / "go.mod").is_file()
         ),
-        repo_root,
+        None,
     )
+    if found is None and not path.is_file():
+        # The whole module is gone: only the modules that are left can be vetted.
+        return check_services_subsystem(repo_root, not_after=deadline)
+    module_dir = found or repo_root
     env = _go_vet_env(module_dir, repo_root)
     if path.is_file():
         commands = [["gofmt", "-l", str(path)], ["go", "vet", "."]]
@@ -526,9 +531,7 @@ def _only_type_checks_are_open() -> bool:
 def _last_type_errors() -> str:
     """Return the errors of a compiler run that no later run has cleared."""
     for entry in _recorded_failures()[1]:
-        if entry["linter"] == "tsc" and not entry["output"].startswith(
-            TYPE_CHECK_NOT_RUN_PREFIXES
-        ):
+        if reports_type_errors(entry):
             return (
                 "The last type check that did run reported errors after the edit of "
                 f"'{entry['file']}'. Repair them if you have not yet:\n"
@@ -541,20 +544,23 @@ def _already_told(payload: dict[str, Any]) -> bool:
     """Return whether this run of stops was told that nothing was checked.
 
     Antigravity sets ``continuationActive`` when a stop hook made the agent go
-    on; a new run of stops is told again. Also True when this cannot be written
-    down: the gate must never loop.
+    on; a new run of stops is told again. Several conversations of one clone are
+    remembered, so that none of them makes the gate forget another. Also True
+    when this cannot be written down: the gate must never loop.
     """
     state_path = get_gate_state_path()
     marker = state_path.with_name(f".{state_path.name}.unchecked")
-    conversation = str(payload.get("conversationId", ""))
-    if payload.get("continuationActive") is not False:
-        try:
-            if marker.read_text(encoding="utf-8") == conversation:
-                return True
-        except (OSError, UnicodeError):
-            pass
+    conversation = str(payload.get("conversationId", "")) or "-"
     try:
-        marker.write_text(conversation, encoding="utf-8")
+        told = marker.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        told = []
+    if payload.get("continuationActive") is not False and conversation in told:
+        return True
+    others = [name for name in told if name != conversation]
+    kept = [*others, conversation][-TOLD_CONVERSATIONS_KEPT:]
+    try:
+        marker.write_text("\n".join(kept), encoding="utf-8")
     except (OSError, UnicodeError):
         return True
     return False
@@ -567,8 +573,9 @@ def _not_checked_note(messages: list[str]) -> str:
         [
             *messages,
             *([errors] if errors else []),
-            "That it did not run says nothing about the code. Do not edit code, "
-            "hook state or limits to get past it. The check stays open. To run it "
+            "That it did not run says nothing about the code: do not work around "
+            "it with changes to code, hook state or limits. The check stays open. "
+            "To run it "
             "by the same rules: python .agents/hooks/run_in_type_check_slot.py -- "
             "npm --prefix frontend run typecheck",
         ]
@@ -586,8 +593,21 @@ def _blocked(defects: str, unchecked: list[str]) -> dict[str, Any]:
 def _not_checked_decision(
     payload: dict[str, Any], messages: list[str]
 ) -> dict[str, Any]:
-    """Tell the agent once that nothing was checked, then let it finish."""
+    """Tell the agent once that nothing was checked, then let it finish.
+
+    Not while a run has reported errors that no later run has cleared: then
+    something is known to be wrong, and every stop is refused until a check
+    passes.
+    """
     note = _not_checked_note(messages)
+    if _last_type_errors():
+        return {
+            "decision": "continue",
+            "reason": (
+                f"[Quality Gate Block] Type errors are still open:\n\n{note}\n\n"
+                "Only a check that passes clears them: repair them, then finish again."
+            ),
+        }
     if _already_told(payload):
         return {
             "decision": "allow",

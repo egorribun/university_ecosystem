@@ -184,9 +184,10 @@ Native Antigravity subagent profiles and project runbook skills live in
 
 One type check runs at a time for one user, across all clones and worktrees, and
 starts only while at most 72 % of the memory is used. The hooks above, the
-`.husky/pre-push` type check and the mypy commit hook share that slot; the last
-two go through `.agents/hooks/run_in_type_check_slot.py`, which waits up to ten
-minutes and then stops with an error, so a check is never left out in silence.
+`.husky/pre-push` type check, the mypy commit hook and the type checks of
+`scripts/fast_preflight.py` share that slot; all but the hooks above go through
+`.agents/hooks/run_in_type_check_slot.py`, which waits up to ten minutes and then
+stops with an error, so a check is never left out in silence.
 A compiler does not outlive its slot: a killed hook takes it along on Windows,
 and on Linux and macOS the slot stays taken until the compiler ends.
 
@@ -194,8 +195,9 @@ After an edit, a check that cannot start is recorded as not passed, and the agen
 is told so. The stop gate waits at most 25 seconds for it. A check that did not
 run is reported as `NOT CHECKED` once, and the next stop may finish: it is not a
 defect to repair, and it is never recorded as passed. A recorded failure is run
-again at the stop and cleared only by a run that passes. Checks on GitHub run
-without the slot.
+again at the stop and cleared only by a run that passes. While type errors of an
+earlier run are open, no stop finishes before a check passes. Checks on GitHub
+run without the slot.
 
 ## Browser tests
 

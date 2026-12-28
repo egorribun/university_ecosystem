@@ -54,6 +54,8 @@ GATE_STATE_HISTORY_LIMIT = 50
 # gate tells these apart from the errors of a compiler that did run.
 TYPE_CHECK_POSTPONED_PREFIX = "TypeScript check postponed after this edit:"
 TYPE_CHECK_TIMED_OUT_PREFIX = "TypeScript check timed out in PostToolUse;"
+# A recorded type check entry whose output starts like this reports no errors.
+TYPE_CHECK_NOT_RUN_PREFIXES = (TYPE_CHECK_POSTPONED_PREFIX, TYPE_CHECK_TIMED_OUT_PREFIX)
 GATE_STATE_INITIALIZED_MARKER_CONTENT = b"hook-gate-state-initialized-v1\n"
 
 
@@ -170,8 +172,30 @@ def record_cleared_failures(
         _write_gate_state_atomically(state_path, state)
 
 
-def update_gate_state(file_path: str, linter: str, passed: bool, output: str) -> None:
-    """Record linter and syntax audit results to persistent gate state."""
+def reports_type_errors(entry: dict[str, Any] | None) -> bool:
+    """Return whether this entry holds errors that a type check run reported."""
+    return (
+        entry is not None
+        and entry["linter"] == "tsc"
+        and not entry["passed"]
+        and not entry["output"].startswith(TYPE_CHECK_NOT_RUN_PREFIXES)
+    )
+
+
+def update_gate_state(
+    file_path: str,
+    linter: str,
+    passed: bool,
+    output: str,
+    *,
+    seen_history: list[dict[str, Any]] | None = None,
+) -> None:
+    """Record linter and syntax audit results to persistent gate state.
+
+    A pass never replaces a failure of the same file that was recorded after
+    ``seen_history`` was read: that edit came too late for this run. A type check
+    that did not run never replaces the errors of one that did.
+    """
     state_path = get_gate_state_path()
     try:
         with gate_state_lock(state_path):
@@ -194,12 +218,25 @@ def update_gate_state(file_path: str, linter: str, passed: bool, output: str) ->
                 acquire_lock=False,
                 require_existing=state_exists,
             )
+            latest = state["latest_by_file"].get(file_path)
+            if (
+                passed
+                and seen_history is not None
+                and state["history"] != seen_history
+                and latest is not None
+                and not latest["passed"]
+            ):
+                return
             result = {
                 "file": file_path,
                 "linter": linter,
                 "passed": passed,
                 "output": output.strip()[:1000],
             }
+            if reports_type_errors(latest) and result["output"].startswith(
+                TYPE_CHECK_NOT_RUN_PREFIXES
+            ):
+                result = latest
             _append_result(state, result)
             if not marker_exists:
                 _write_gate_state_initialization_marker_atomically(state_path)
@@ -359,8 +396,11 @@ def evaluate_post_tool(payload: dict[str, Any]) -> dict[str, Any]:
         passed, output = format_and_lint_python(target_path, repo_root)
         update_gate_state(str(target_path), "ruff/py_compile", passed, output)
     elif suffix in (".ts", ".tsx", ".js", ".jsx"):
+        seen_history = load_gate_state(get_gate_state_path())["history"]
         passed, output = check_typescript(target_path, repo_root)
-        update_gate_state(str(target_path), "tsc", passed, output)
+        update_gate_state(
+            str(target_path), "tsc", passed, output, seen_history=seen_history
+        )
         result = payload.get("result")
         if output.startswith(TYPE_CHECK_POSTPONED_PREFIX) and isinstance(result, str):
             # Antigravity shows this instead of the tool's output, so the agent

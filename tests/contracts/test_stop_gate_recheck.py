@@ -189,6 +189,29 @@ def test_deleted_go_file_vets_the_module_that_held_it(
     assert not tools.commands("gofmt")
 
 
+def test_removed_go_module_is_answered_by_the_modules_that_are_left(
+    repository: Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Vetting the repository root finds no package and would refuse for ever."""
+    recorded = repository.record(
+        "services/gone/main.go", "gofmt/govet", False, "go vet failed"
+    )
+    tools = Tools(failing="go vet", answer=(1, "", "no packages to vet"))
+    at_root = repository.root.resolve()
+
+    def answer(command: list[str], **options: Any) -> tuple[int, str, str]:
+        if options["cwd"].resolve() == at_root:
+            return tools.run(command, **options)
+        return Tools().run(command, **options)
+
+    monkeypatch.setattr(stop_gate, "run_process", answer)
+
+    result = stop_gate.evaluate_stop({})
+
+    assert result["decision"] == "allow", result["reason"]
+    assert repository.latest(recorded)["passed"] is True
+
+
 @pytest.mark.parametrize(
     ("recorded", "linter"),
     (
