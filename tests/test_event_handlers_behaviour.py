@@ -133,8 +133,6 @@ def test_every_event_type_is_subscribed_to_its_handlers(
         ("Domain event handlers configured", "info")
     ]
     handlers = event_handlers
-    index_event = [handlers.index_event_for_search]
-    index_news = [handlers.index_news_for_search]
     audit_only = [handlers.acknowledge_audit_only_event]
     assert bus._all_handlers == [handlers.log_all_events]
     assert dict(bus._handlers) == {
@@ -145,11 +143,10 @@ def test_every_event_type_is_subscribed_to_its_handlers(
         "event.created": [
             handlers.handle_event_created,
             handlers.handle_event_created_notification,
-            *index_event,
         ],
-        "event.updated": index_event,
-        "news.created": [handlers.handle_news_created_notification, *index_news],
-        "news.updated": index_news,
+        "event.updated": audit_only,
+        "news.created": [handlers.handle_news_created_notification],
+        "news.updated": audit_only,
         "news.comment_created": [handlers.handle_news_comment_created_notification],
         "event.registration": [handlers.handle_event_registration],
         "notification.sent": [handlers.handle_notification_sent],
