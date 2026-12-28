@@ -14,7 +14,10 @@ import { REPLAY_LEASE_STORE } from "../replayLease"
 const DB_NAME = "notification-interactions"
 const ALL_STORES = [...Object.values(STORES), REPLAY_LEASE_STORE].sort()
 
-/** Stores that earlier releases created and nothing ever filled. */
+/**
+ * Stores that earlier releases created and nothing ever filled. An upgrade leaves
+ * them: raising the version for them would lock out the worker still in control.
+ */
 const RETIRED_MUTATIONS = "pending-mutations"
 const RETIRED_NEWS = "pending-news-interactions"
 
@@ -117,8 +120,8 @@ describe("offline database upgrade", () => {
     }
   })
 
-  it.each([3, 5])(
-    "keeps the live queues and drops the retired ones when upgrading from version %s",
+  it.each([3, 4])(
+    "keeps the queued records of the live queues when upgrading from version %s",
     async (version) => {
       await createLegacyDatabase(version, false)
       const oldDb = await openDB(DB_NAME, version)
@@ -134,7 +137,7 @@ describe("offline database upgrade", () => {
 
       const upgraded = await openDB(DB_NAME, NOTIFICATION_INTERACTIONS_DB_VERSION)
       try {
-        expect(Array.from(upgraded.objectStoreNames).sort()).toEqual(ALL_STORES)
+        expect(Array.from(upgraded.objectStoreNames)).toEqual(expect.arrayContaining(ALL_STORES))
         expect(await upgraded.getAll(STORES.NAVIGATION)).toEqual([{ ...navigation, id: 1 }])
         expect(await upgraded.getAll(STORES.REPORT)).toEqual([{ ...report, id: 1 }])
         expect(upgraded.transaction(STORES.REPORT).store.indexNames.contains("dedupeKey")).toBe(
@@ -145,6 +148,16 @@ describe("offline database upgrade", () => {
       }
     }
   )
+
+  it("opens the database of the released worker without upgrading it", async () => {
+    // A waiting update shares this database with the worker still in control, which
+    // asks for version 5: any higher version would fail its every open.
+    await initOfflineQueue()
+
+    const released = await openDB(DB_NAME, 5)
+    expect(released.version).toBe(5)
+    released.close()
+  })
 
   it("adds the report deduplication index to a v3 database", async () => {
     await createLegacyDatabase(3, false)

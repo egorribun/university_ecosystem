@@ -38,9 +38,6 @@ export const STORES = {
   REPORT: "pending-reports",
 } as const
 
-/** Queues that no release could fill; an upgrade drops them with whatever a browser still holds. */
-const RETIRED_STORES = ["pending-mutations", "pending-news-interactions"]
-
 /**
  * Get the database with proper upgrade handler.
  * All functions should use this instead of openDB directly.
@@ -67,9 +64,6 @@ async function getDatabase() {
         if (!store.indexNames.contains("dedupeKey")) {
           store.createIndex("dedupeKey", "dedupeKey")
         }
-      }
-      for (const retired of RETIRED_STORES) {
-        if (db.objectStoreNames.contains(retired)) db.deleteObjectStore(retired)
       }
       // Version 5: the lease row is added to an existing database without touching the queues.
       if (!db.objectStoreNames.contains(REPLAY_LEASE_STORE)) {

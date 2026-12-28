@@ -4,5 +4,5 @@
  * module, so both always ask for this version.
  */
 export const NOTIFICATION_INTERACTIONS_DB_NAME = "notification-interactions"
-/** Version 6 drops the never-filled mutation and news reaction queues. */
-export const NOTIFICATION_INTERACTIONS_DB_VERSION = 6
+/** Version 5 adds the replay-lease store used when Web Locks are unavailable. */
+export const NOTIFICATION_INTERACTIONS_DB_VERSION = 5
