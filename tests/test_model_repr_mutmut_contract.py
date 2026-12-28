@@ -40,12 +40,12 @@ def test_remaining_model_reprs_are_mapped_in_mutmut_stats() -> None:
         repr(
             StoredEvent(
                 id=identifier,
-                event_type="UserCreated",
-                aggregate_type="User",
-                aggregate_id="user-1",
+                event_type="NewsCreated",
+                aggregate_type="News",
+                aggregate_id="news-1",
             )
         )
-        == "<StoredEvent(type=UserCreated, aggregate=User:user-1)>"
+        == "<StoredEvent(type=NewsCreated, aggregate=News:news-1)>"
     )
     assert repr(
         EventAttendance(id=identifier, user_id=other_identifier, event_id=identifier)
