@@ -3,6 +3,7 @@ import {
   adoptSignedOutBrowserSession,
   beginBrowserSessionTransition,
   captureSessionEpoch,
+  getBrowserSessionGeneration,
   type BrowserSessionTransitionOperation,
 } from "@/stores/sessionEpoch"
 import { useTranslation } from "react-i18next"
@@ -61,6 +62,22 @@ const isTokenWithProfileResponse = (
     return false
   }
   return true
+}
+
+/**
+ * Install the key of a new sign-in. False when another sign-in or sign-out moved
+ * the browser session while the key was being prepared: the cookies may then
+ * belong to a different account.
+ */
+const installKeepsBrowserSession = async (
+  install: (value: string | null) => Promise<void> | void,
+  signingKey: string | null
+): Promise<boolean> => {
+  const installing = install(signingKey)
+  // Read before anything yields: the install itself may write a fresh marker.
+  const generation = getBrowserSessionGeneration()
+  await Promise.resolve(installing).catch(() => undefined)
+  return getBrowserSessionGeneration() === generation
 }
 
 const formatLockoutDuration = (
@@ -247,7 +264,7 @@ export const useAuthApi = (
           // A failed-rotation latch ends only with a brand-new server session,
           // before the key install moves this transition's epoch.
           if (signingKey !== null) transition.confirmSignIn()
-          await Promise.resolve(updateSessionSigningKey(signingKey)).catch(() => undefined)
+          if (!(await installKeepsBrowserSession(updateSessionSigningKey, signingKey))) return null
           // increment epoch AFTER replacing or clearing the session key.
           // Any HMAC computations that started under the previous session see the epoch
           // change and discard their results, preventing cross-session data leakage.
@@ -453,7 +470,9 @@ export const useAuthApi = (
             const signingKey = extractSigningKey(data)
             // Only a brand-new server session ends a failed-rotation latch.
             if (signingKey !== null) transition.confirmSignIn()
-            await Promise.resolve(updateSessionSigningKey(signingKey)).catch(() => undefined)
+            if (!(await installKeepsBrowserSession(updateSessionSigningKey, signingKey))) {
+              return false
+            }
             incrementSessionEpoch()
             clearLogoutStateForSignIn()
           }

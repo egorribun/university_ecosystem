@@ -2106,6 +2106,70 @@ describe("submitMfaChallenge", () => {
 })
 
 // ---------------------------------------------------------------------------
+// The key of a new sign-in takes a moment to prepare
+// ---------------------------------------------------------------------------
+
+type ApiResult = ReturnType<typeof renderApi>["result"]
+
+describe.each([
+  ["a password sign-in", (api: ApiResult) => api.current.login("a@b.dev", "pw"), null],
+  [
+    "a second factor",
+    (api: ApiResult) => api.current.submitMfaChallenge({ code: "1", challengeToken: "ct" }),
+    false,
+  ],
+])("%s and the key install", (_label, signIn, refused) => {
+  const answer = () =>
+    mocks.apiPost.mockResolvedValueOnce({
+      status: 200,
+      data: { user: fullUser(), session: { signing_key: "sk-1" } },
+    })
+
+  const run = async (w: Wires) => {
+    const { result } = renderApi(w)
+    let outcome: unknown = "unset"
+    await act(async () => {
+      outcome = await signIn(result)
+    })
+    return outcome
+  }
+
+  it("shows nobody when another tab signs in while the key is prepared", async () => {
+    const w = makeWires({
+      updateSessionSigningKey: vi.fn(async () => {
+        await Promise.resolve()
+        localStorage.setItem(
+          "ecosystem.session.generation.v1",
+          JSON.stringify({ nonce: "other-tab", hash: null })
+        )
+      }),
+    })
+    answer()
+
+    expect(await run(w)).toBe(refused)
+
+    expect(w.setUser).not.toHaveBeenCalled()
+    expect(w.updatePendingMfa).not.toHaveBeenCalled()
+    expect(mocks.incrementSessionEpoch).not.toHaveBeenCalled()
+    expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
+  })
+
+  it("accepts the account although the install itself moves the browser session", async () => {
+    const w = makeWires({
+      updateSessionSigningKey: vi.fn(() => {
+        rotateBrowserSession()
+        return Promise.resolve()
+      }),
+    })
+    answer()
+
+    await run(w)
+
+    expect(w.setUser).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1" }))
+  })
+})
+
+// ---------------------------------------------------------------------------
 // requireMfa — lines 306-330
 // ---------------------------------------------------------------------------
 
