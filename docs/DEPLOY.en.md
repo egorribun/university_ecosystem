@@ -1007,6 +1007,15 @@ The chart schema now rejects `gateway.config.h3Enabled` and
 upgrade. The gateway serves plain HTTP; TLS and HTTP/3 are the job of the ingress
 or Caddy in front of it. The backend alone sets the lifetime of a WebSocket ticket.
 
+### Upgrading: the SpiceDB schema lost unused definitions
+
+`schema.zed` no longer defines `folder`, `document` and `resource`,
+`tenant#auditor` or `campus#faculty`. Write the new schema with your usual tool.
+SpiceDB refuses the write (`INVALID_ARGUMENT`) while a relationship of one of them
+exists; only a relationship added by hand can. Delete those first, and export them
+before that if you may want them back. The commands and the rollback are in
+[ADR-008](adr/ADR-008-spicedb-rebac.md#2026-12-27-unused-definitions-and-relations-are-removed).
+
 ### Upgrading from a release with the Spotify integration
 
 The integration is removed ([ADR-062](adr/ADR-062-remove-spotify-integration.md)).

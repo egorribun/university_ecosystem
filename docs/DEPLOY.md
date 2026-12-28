@@ -1016,6 +1016,15 @@ production уже были перешифрованы.
 Gateway отдаёт обычный HTTP; TLS и HTTP/3 — задача ingress или Caddy перед ним.
 Срок жизни WebSocket-тикета задаёт только backend.
 
+### Обновление: из схемы SpiceDB убраны неиспользуемые определения
+
+В `schema.zed` больше нет `folder`, `document` и `resource`, `tenant#auditor` и
+`campus#faculty`. Запишите новую схему своим обычным инструментом. SpiceDB
+отклоняет запись (`INVALID_ARGUMENT`), пока существует хотя бы одна связь такого
+типа; появиться она могла только вручную. Сначала удалите такие связи, а перед этим
+выгрузите их, если они могут понадобиться. Команды и откат описаны в
+[ADR-008](adr/ADR-008-spicedb-rebac.md#2026-12-27-unused-definitions-and-relations-are-removed).
+
 ### Обновление с релиза, где была интеграция Spotify
 
 Интеграция удалена ([ADR-062](adr/ADR-062-remove-spotify-integration.md)).
