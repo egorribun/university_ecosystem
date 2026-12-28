@@ -200,6 +200,44 @@ describe("a first profile load the server does not answer", () => {
     await expectKept(OWNER)
   })
 
+  const signInAs = async (id: string) => {
+    let signedIn = false
+    answerProfile(() =>
+      signedIn ? Promise.resolve({ data: { ...testUser, id } }) : Promise.reject(failure(503))
+    )
+    vi.spyOn(api, "post").mockImplementation(async () => {
+      signedIn = true
+      return { status: 200, data: { user: { ...testUser, id } } } as never
+    })
+    const view = start()
+    await settled()
+    await act(async () => {
+      await view.result.current.login("someone@example.test", "password")
+    })
+    await waitFor(() => expect(getQueryCacheIdentity()).toBe(id))
+  }
+
+  it("drops the kept data of the previous account when another one signs in", async () => {
+    await leaveDataOf(OWNER)
+    await leaveDataOf(OTHER)
+    // Saved before bookmarks belonged to an account: the first one to sign in takes them.
+    localStorage.setItem("news:bookmarks", "[]")
+
+    await signInAs(OTHER)
+
+    await expectErased(OWNER)
+    await expectKept(OTHER)
+    expect(localStorage.getItem("news:bookmarks")).not.toBeNull()
+  })
+
+  it("keeps the data when the same account signs in after the failed load", async () => {
+    await leaveDataOf(OWNER)
+
+    await signInAs(OWNER)
+
+    await expectKept(OWNER)
+  })
+
   it("erases the data once another tab reports the end of the session", async () => {
     await leaveDataOf(OWNER)
     answerProfile(() => Promise.reject(failure(503)))

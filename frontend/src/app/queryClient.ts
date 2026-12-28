@@ -13,6 +13,7 @@ import { purgeOfflineDatabase } from "@/db/purge"
 import { logError } from "@/app/logger"
 import {
   clearAccountLocalStorage,
+  LEGACY_BOOKMARKS_KEY,
   clearRetiredLocalStorage,
   isStaleLessonNoteKey,
 } from "@/utils/accountLocalData"
@@ -291,29 +292,33 @@ const retireBrowserQueryState = (refetchLive: boolean) => {
  * snapshots, event registration flags and QR tokens), the persisted query
  * snapshots, the lesson notes in idb-keyval and the offline RxDB store. The idb-keyval removals are queued behind pending snapshot
  * writes so none can outlive them.
+ *
+ * At a sign-in no account ends here: only what another one could have left goes,
+ * the RxDB store only when something of it was found, and the bookmarks saved
+ * before accounts wait for this account to adopt them.
  */
-function wipeOfflineAccountData(incomingOwner: string | null): void {
-  clearAccountLocalStorage(incomingOwner)
+function wipeOfflineAccountData(incomingOwner: string | null, signingIn: boolean): void {
+  const found = clearAccountLocalStorage(
+    incomingOwner,
+    signingIn ? LEGACY_BOOKMARKS_KEY : undefined
+  )
   if (typeof indexedDB === "undefined") return
   const keep = incomingOwner === null ? null : scopedKey(incomingOwner)
   const wipe = persistenceQueue.then(async () => {
     const stored = await keys()
-    await Promise.all(
-      stored
-        .filter(
-          (key): key is string =>
-            typeof key === "string" &&
-            ((key !== keep &&
-              (key === LEGACY_SNAPSHOT_KEY || key.startsWith(SNAPSHOT_KEY_PREFIX))) ||
-              isStaleLessonNoteKey(key, incomingOwner))
-        )
-        .map((key) => del(key))
+    const stale = stored.filter(
+      (key): key is string =>
+        typeof key === "string" &&
+        ((key !== keep && (key === LEGACY_SNAPSHOT_KEY || key.startsWith(SNAPSHOT_KEY_PREFIX))) ||
+          isStaleLessonNoteKey(key, incomingOwner))
     )
+    if (signingIn && (found || stale.length > 0)) void purgeOfflineDatabase()
+    await Promise.all(stale.map((key) => del(key)))
   })
   persistenceQueue = wipe.catch((error: unknown) => {
     logError("[offline] Removing the persisted account data failed", error)
   })
-  void purgeOfflineDatabase()
+  if (!signingIn) void purgeOfflineDatabase()
 }
 
 const updateQueryCacheIdentity = (
@@ -330,11 +335,10 @@ const updateQueryCacheIdentity = (
   const signedOut = owner === null && previousOwner !== null
   cacheIdentity = owner
   retireBrowserQueryState(!signedOut)
-  // Signing in from a signed-out state has nothing to drop, and another account
-  // ends the previous one. With nobody left, erase only on an answer (sign-out,
-  // expiry, 401): a visit the server never answered erases nothing.
-  if (owner === null ? !useAuthStore.getState().sessionUnknown : previousOwner !== null) {
-    wipeOfflineAccountData(owner)
+  // An account keeps only its own entries. With nobody left, erase only on an
+  // answer (sign-out, expiry, 401): an unanswered visit erases nothing.
+  if (owner !== null || !useAuthStore.getState().sessionUnknown) {
+    wipeOfflineAccountData(owner, previousOwner === null && owner !== null)
   }
   beforeNotify?.()
   for (const listener of cacheIdentityListeners) listener()

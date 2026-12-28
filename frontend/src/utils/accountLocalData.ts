@@ -67,21 +67,24 @@ const LOCAL_STORAGE_FAMILIES: readonly LocalFamily[] = [
 /**
  * Deletes every account's own data from localStorage except `keepOwner`'s:
  * recent searches, bookmarks, the offline news list snapshots (every language)
- * and event registration flags with their QR tokens.
+ * and event registration flags with their QR tokens. `keepKey` stays too.
+ * Returns whether anything was found to delete.
  * Idempotent, and a blocked storage is a no-op.
  */
-export function clearAccountLocalStorage(keepOwner: string | null): void {
+export function clearAccountLocalStorage(keepOwner: string | null, keepKey?: string): boolean {
   try {
     const stale: string[] = []
     const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
     for (const key of keys) {
-      if (key === null) continue
+      if (key === null || key === keepKey) continue
       const family = LOCAL_STORAGE_FAMILIES.find(({ prefix }) => key.startsWith(prefix))
       if (family && !(keepOwner !== null && family.isOwnedBy(key, keepOwner))) stale.push(key)
     }
     for (const key of stale) localStorage.removeItem(key)
+    return stale.length > 0
   } catch {
     // Storage is blocked: there is nothing stored to clear.
+    return false
   }
 }
 
