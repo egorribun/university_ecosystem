@@ -31,9 +31,9 @@ const (
 	// bounding Redis traffic independently of broadcast/replay volume. A missed
 	// notice can therefore leave at most this bounded authorization window.
 	sessionDeliveryRecheckInterval = time.Second
-	// defaultSessionRevocationSubscribeTimeout bounds the phase before a
-	// concrete Pub/Sub object can be retained. Once the object exists, Stop
-	// owns an explicit close function so an unacknowledged Receive cannot
+	// defaultSessionRevocationSubscribeTimeout bounds the whole listener start,
+	// up to Redis confirming the SUBSCRIBE. Once the Pub/Sub object exists, Stop
+	// also owns an explicit close function so an unconfirmed Receive cannot
 	// outlive it.
 	defaultSessionRevocationSubscribeTimeout = 5 * time.Second
 )
@@ -360,15 +360,17 @@ func (h *Hub) StartSessionRevocationListener(ctx context.Context) error {
 	// Client.Subscribe can block in go-redis connection initialization before
 	// returning a PubSub handle. context.AfterFunc closes the captured raw socket
 	// on timeout/cancellation, making the bound enforceable even when the source
-	// client deliberately has ReadTimeout disabled for idle Pub/Sub.
+	// client deliberately has ReadTimeout disabled for idle Pub/Sub. The abort
+	// stays armed until Redis confirms the subscription: the read for that
+	// confirmation has no deadline of its own.
 	startupCtx, startupCancel := context.WithTimeout(listenerCtx, startupTimeout)
+	defer startupCancel()
 	stopStartupAbort := context.AfterFunc(startupCtx, func() { //nolint:contextcheck // context.AfterFunc requires a fixed func() callback; startupCtx is the authoritative lifecycle context.
 		closeSubscriber(startupCtx)
 	})
+	defer stopStartupAbort()
 	pubsub := subscriber.client.Subscribe(startupCtx, sessionRevocationsChannel)
 	startupErr := startupCtx.Err()
-	stopStartupAbort()
-	startupCancel()
 
 	var closeOnce sync.Once
 	closePubSub := func(logCtx context.Context) {
@@ -400,19 +402,36 @@ func (h *Hub) StartSessionRevocationListener(ctx context.Context) error {
 		closePubSub(listenerCtx)
 	}
 	if startupFailure := h.installSessionRevocationStop(generation, startupErr, listenerCtx, stopSubscription); startupFailure != nil {
+		h.reportSessionRevocationStartLimit(listenerCtx, startupCtx, startupTimeout)
 		finish()
 		return startupFailure
 	}
 
-	if _, err := pubsub.Receive(listenerCtx); err != nil {
+	_, receiveErr := pubsub.Receive(listenerCtx)
+	// false: the limit or a cancellation has already begun to close the
+	// subscriber, so even a confirmation that raced it cannot be trusted.
+	if !stopStartupAbort() {
+		receiveErr = errors.Join(startupCtx.Err(), receiveErr)
+	}
+	if receiveErr != nil {
+		h.reportSessionRevocationStartLimit(listenerCtx, startupCtx, startupTimeout)
 		finish()
-		return fmt.Errorf("subscribe to session revocations: %w", err)
+		return fmt.Errorf("subscribe to session revocations: %w", receiveErr)
 	}
 
 	startTrackedGoroutine(func() {
 		h.consumeSessionRevocations(listenerCtx, pubsub)
 	}, finish)
 	return nil
+}
+
+// reportSessionRevocationStartLimit tells an operator why the start gave up.
+func (h *Hub) reportSessionRevocationStartLimit(ctx, startupCtx context.Context, limit time.Duration) {
+	if h.Logger == nil || !errors.Is(startupCtx.Err(), context.DeadlineExceeded) {
+		return
+	}
+	h.Logger.ErrorContext(ctx, "Redis did not confirm the session revocation subscription in time; ws-hub does not start without revocation",
+		"event", "session_revocation_subscribe_timeout", "limit", limit.String())
 }
 
 func (h *Hub) consumeSessionRevocations(ctx context.Context, pubsub *goredis.PubSub) {
