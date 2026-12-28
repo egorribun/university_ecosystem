@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections import Counter
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -107,7 +106,11 @@ class AuditChainCheck:
                 _TRY_LOCK
             ):
                 return False
-            report = await service.verify_chains(db, batch_size=_BATCH_SIZE)
+            # Counts only: the worker has little memory, and every chain can be
+            # faulty at once.
+            report = await service.verify_chains(
+                db, batch_size=_BATCH_SIZE, list_findings=False
+            )
         self._publish(report)
         return True
 
@@ -120,8 +123,8 @@ class AuditChainCheck:
         self._checked.labels(result=result).set(time.time())
         with suppress(KeyError):
             self._checked.remove(other)
-        self._faulty.labels(part="records").set(len(report.chain_failures))
-        self._faulty.labels(part="head_marks").set(len(report.head_problems))
+        self._faulty.labels(part="records").set(report.broken_chains)
+        self._faulty.labels(part="head_marks").set(sum(report.head_faults.values()))
         # Counts only: the name of a chain can be the id of a person.
         log(
             "Audit chain check complete",
@@ -130,10 +133,10 @@ class AuditChainCheck:
                 "chains": report.chains,
                 "unmarked": report.unmarked,
                 "behind": report.behind,
-                "broken_chains": len(report.chain_failures),
-                "head_faults": dict(
-                    Counter(str(problem.fault) for problem in report.head_problems)
-                ),
+                "broken_chains": report.broken_chains,
+                "head_faults": {
+                    str(fault): count for fault, count in report.head_faults.items()
+                },
             },
         )
 
