@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import re
+import runpy
+import sys
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -525,6 +528,28 @@ def test_main_returns_the_exit_code_of_the_run(
     assert [(args.delete, args.confirm, args.grace_hours) for args in seen] == [
         (True, None, 24)
     ]
+
+
+@pytest.mark.parametrize("status", (0, 1, 2))
+def test_the_started_module_ends_with_the_status_of_the_run(
+    status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[str] = []
+
+    def _run(coroutine: Coroutine[object, object, int]) -> int:
+        started.append(coroutine.__qualname__)
+        coroutine.close()
+        return status
+
+    monkeypatch.setattr(asyncio, "run", _run)
+    monkeypatch.setattr("app.core.logging.configure_logging", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["reclaim_event_images"])
+
+    with pytest.raises(SystemExit) as stopped:
+        runpy.run_path(command.__file__, run_name="__main__")
+
+    assert stopped.value.code == status
+    assert started == ["_run_cli"]
 
 
 def _story(**fields: str) -> Story:
