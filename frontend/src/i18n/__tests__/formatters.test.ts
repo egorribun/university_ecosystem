@@ -87,6 +87,7 @@ describe("locale formatters", () => {
     const dateTime = formatDate("en", value, { preset: "datetime", timeZone: "UTC" })
 
     expect(dateTime).not.toBe(dateOnly)
-    expect(dateTime).toMatch(/2:30|14:30/)
+    // The English version reads the 24-hour clock too (owner decision 174).
+    expect(dateTime).toMatch(/, 14:30$/u)
   })
 })

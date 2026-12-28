@@ -491,11 +491,12 @@ describe("NewsDetail edge cases", () => {
     const view = renderNewsDetail(client, { timeZone: "UTC" })
     try {
       const commentsSection = screen.getByRole("region", { name: "Comments" })
-      expect(within(commentsSection).getByText(/10:00 AM/u)).toBeInTheDocument()
+      // The English version reads the 24-hour clock too (owner decision 174).
+      expect(within(commentsSection).getByText(/at 10:00$/u)).toBeInTheDocument()
 
       view.rerenderWith("Europe/Moscow")
-      expect(within(commentsSection).getByText(/1:00 PM/u)).toBeInTheDocument()
-      expect(within(commentsSection).queryByText(/10:00 AM/u)).not.toBeInTheDocument()
+      expect(within(commentsSection).getByText(/at 13:00$/u)).toBeInTheDocument()
+      expect(within(commentsSection).queryByText(/at 10:00$/u)).not.toBeInTheDocument()
     } finally {
       view.unmount()
       client.clear()

@@ -41,7 +41,7 @@ export const formatDate = (
   const { preset, ...rest } = options
   const merged: Intl.DateTimeFormatOptions = {
     ...(preset === "datetime"
-      ? { dateStyle: "medium", timeStyle: "short" }
+      ? { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" }
       : preset === "date"
         ? { dateStyle: "medium" }
         : {}),

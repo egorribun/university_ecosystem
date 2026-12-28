@@ -56,6 +56,7 @@ import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 const STORY_DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
   dateStyle: "medium",
   timeStyle: "short",
+  hourCycle: "h23",
 }
 // Like the server default, a new story lasts 24 hours.
 const STORY_DEFAULT_LIFETIME_MS = 24 * 60 * 60 * 1000

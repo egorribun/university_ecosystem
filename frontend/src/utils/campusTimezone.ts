@@ -111,12 +111,15 @@ export function formatCampusDate(
   return timeZone ? formatDate(input, { ...options, timeZone }, locale) : ""
 }
 
+// Times read on the 24-hour clock in every language; English alone would
+// otherwise switch to AM and PM.
 const LONG_DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
   year: "numeric",
   month: "long",
   day: "numeric",
   hour: "2-digit",
   minute: "2-digit",
+  hourCycle: "h23",
 }
 
 /** Long date and time of an instant (news articles and comments) in the given zone. */

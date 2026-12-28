@@ -795,9 +795,11 @@ describe("Admin dead-letter queue inspection", () => {
     }
 
     const expectedDates = displayedQueue.items.map((job) =>
-      new Intl.DateTimeFormat(labels.locale, { dateStyle: "medium", timeStyle: "short" }).format(
-        new Date(job.enqueued_at)
-      )
+      new Intl.DateTimeFormat(labels.locale, {
+        dateStyle: "medium",
+        timeStyle: "short",
+        hourCycle: "h23",
+      }).format(new Date(job.enqueued_at))
     )
     expect(expectedDates[0]).not.toBe(expectedDates[1])
     for (const [index, job] of displayedQueue.items.entries()) {
@@ -818,9 +820,10 @@ describe("Admin dead-letter queue inspection", () => {
     }
   })
 
+  // The English version reads the 24-hour clock too (owner decision 174).
   it.each([
-    { campusZone: "UTC", enqueued: /^Dec 1, 2026, 11:46\sPM$/u },
-    { campusZone: "Europe/Moscow", enqueued: /^Dec 2, 2026, 2:46\sAM$/u },
+    { campusZone: "UTC", enqueued: /^Dec 1, 2026, 23:46$/u },
+    { campusZone: "Europe/Moscow", enqueued: /^Dec 2, 2026, 02:46$/u },
   ])("shows enqueue times in the $campusZone campus zone", async ({ campusZone, enqueued }) => {
     vi.mocked(fetchDeadLetterQueue).mockResolvedValue({
       items: [{ ...queue.items[0]!, enqueued_at: "2026-12-01T23:46:00Z" }],

@@ -426,7 +426,7 @@ export function AdminNotificationsFeature() {
                     <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
                       {formatCampusDate(
                         job.enqueued_at,
-                        { dateStyle: "medium", timeStyle: "short" },
+                        { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" },
                         localeCode,
                         timeZone
                       )}

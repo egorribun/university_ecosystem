@@ -144,6 +144,7 @@ export function formatLocalDateTime(input: DateInput, locale = "en-US"): string 
       day: "numeric",
       hour: "2-digit",
       minute: "2-digit",
+      hourCycle: "h23",
     },
     locale
   )
