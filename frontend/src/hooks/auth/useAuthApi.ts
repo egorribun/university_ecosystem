@@ -341,7 +341,8 @@ export const useAuthApi = (
       const ownsOutcome = () => ownsSession() || (serverSignedOut && transition.isCleared())
       let requestFailed = false
       try {
-        // Owner decision 2026-11-24: sign-out discards what the session left in the offline queue.
+        // Owner decision 2026-12-27 (replaces 2026-11-24): sign-out discards what the session
+        // left in the offline queue, without a notice.
         if (endingOfflineSession) await discardOfflineSession(endingOfflineSession)
         if (user) {
           // Keep the browser subscription so it can be recovered on the next

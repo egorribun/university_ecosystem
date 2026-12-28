@@ -1856,7 +1856,7 @@ test("plans 96 nightly shards without collapsing the static reload hotspots", as
   // Alphabetical neighbours that would otherwise share their regular lane.
   const regularNeighbours = [
     ["src/i18n/formatters.ts", 6],
-    ["src/stores/appShellStore.ts", 30],
+    ["src/stores/scheduleUIStore.ts", 30],
     ["src/utils/animations.ts", 12],
   ]
   const regularFiles = Array.from({ length: 70 }, (_, index) => [
