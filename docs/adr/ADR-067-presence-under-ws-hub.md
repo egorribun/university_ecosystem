@@ -48,5 +48,6 @@ a revocation or push it past the client's pending limit.
   cannot evict a slow chat client.
 - A clean hub shutdown removes its entries. After a crash, people stay online
   until their entries expire.
-- The Python `/ws/chat` endpoint and its presence code are now unused and can be
-  removed separately.
+- The Python `/ws/chat` endpoint and its presence code were removed on
+  2026-12-28. Development needs ws-hub too: `start-docker` brings it up, and the
+  Vite dev server sends `/ws/chat` to it on `127.0.0.1:8083`.

@@ -47,7 +47,7 @@ service that shares the Redis instance.
 |-------------|-----|---------------|---------|---------|
 | `session:{jti}` | Remaining supplied session expiry (`expires_at - now`) | Python `app/auth/redis_session.py` | Python API | Active session data keyed by the JWT ID |
 | `session:v2:{jti}` | Configured `access_token_expire_minutes * 60` (currently 60 minutes by default); refreshed by `update_last_seen` | Python `app/services/auth/redis_session.py` | Python API | Active session metadata cache (v2 schema), keyed by the JWT ID |
-| `revoked:jti:{jti}` | remaining JWT lifetime; safe 24h fallback when the session key is missing or unbounded | Python `app/auth/redis_session.py`, `app/services/auth/redis_session.py` via `app/auth/revocation.py` | Python API (`app/api/deps/auth.py`, `app/api/ws/auth.py`), Go gateway (`middleware/auth.go`), Go ws-hub (`pkg/hub/handlers.go`), Go file processor (`cmd/file-processor/auth.go`) | Revocation list for logged-out JWTs and already-upgraded real-time sessions |
+| `revoked:jti:{jti}` | remaining JWT lifetime; safe 24h fallback when the session key is missing or unbounded | Python `app/auth/redis_session.py`, `app/services/auth/redis_session.py` via `app/auth/revocation.py` | Python API (`app/api/deps/auth.py`), Go gateway (`middleware/auth.go`), Go ws-hub (`pkg/hub/handlers.go`), Go file processor (`cmd/file-processor/auth.go`) | Revocation list for logged-out JWTs and already-upgraded real-time sessions |
 
 **Pub/Sub channels:**
 
@@ -120,7 +120,7 @@ service that shares the Redis instance.
 
 | Key Pattern | TTL | Owner (write) | Readers | Purpose |
 |-------------|-----|---------------|---------|---------|
-| `ott:ws:{ticket}` | 15s | Python `app/api/ws/ticket.py` | Python WS handler (`app/api/ws/auth.py`), Go ws-hub (`pkg/hub/handlers.go`) | One-time WebSocket upgrade ticket; consumed atomically via GETDEL |
+| `ott:ws:{ticket}` | 15s | Python `app/api/ws/ticket.py` | Go ws-hub (`pkg/hub/handlers.go`) | One-time WebSocket upgrade ticket; consumed atomically via GETDEL |
 
 **Value format:** `{user_id}:{jti}:{expires_at_unix_seconds}` — exactly three
 non-empty colon-delimited fields. The final field is the floor of the authoritative
@@ -130,12 +130,12 @@ It is never derived from a sliding session-cache TTL.
 
 > **Cross-service invariant:**
 > The `ott:ws:` prefix and this three-field value format are shared between
-> Python (issuer) and both WS auth consumers (Python WS handler + Go ws-hub).
-> Both consumers perform GETDEL — the first consumer wins; concurrent duplicates
+> Python (issuer) and Go ws-hub (the only consumer).
+> ws-hub performs GETDEL — the first upgrade wins; concurrent duplicates
 > are rejected (ticket already deleted). Ticket TTL is 15 seconds by default and
 > limits when the upgrade can occur. The embedded session expiry independently
 > limits the authenticated connection and is checked before accepting the ticket.
-> Both consumers reject legacy two-field tickets and invalid or expired cutoffs;
+> ws-hub rejects legacy two-field tickets and invalid or expired cutoffs;
 > rollout can therefore require clients with outstanding legacy tickets to request
 > a new ticket. No legacy-format fallback is permitted.
 > Tenant identity is intentionally excluded: a request header is not proof of
@@ -315,13 +315,8 @@ zero. Both services use the cache Redis database (`CACHE_REDIS_URL` and ws-hub
 **ADR-007 TTL status:** `presence:online` has no expiry. It is an index bounded
 by the connected people; no ADR-007 review is recorded for it.
 
-The audience cache of the former Python endpoint is registered under
-**Versioned Cache Caller Keys** below.
-
 **Constraints:**
 - The audience is resolved from chat participants in PostgreSQL and capped at 500 users (`ChatRepository._PRESENCE_AUDIENCE_LIMIT`).
-- A bounded in-process cache (30 s TTL) shields the database when the shared cache is disabled or empty.
-- The optional Redis Pub/Sub bridge (`PRESENCE_PUBSUB_ENABLED`, channel `PRESENCE_PUBSUB_CHANNEL`, default `presence_updates`) only fans presence events out between backend replicas.
 
 > Presence data is advisory — authorization always goes through SpiceDB.
 
@@ -358,8 +353,8 @@ this registry entry does not grant an exception.
 | Key Pattern | TTL | Owner (write) | Readers / invalidators | Purpose |
 |-------------|-----|---------------|------------------------|---------|
 | `v{N}:{caller_key}` | Caller-specific; see registered shapes below | Python `app/deps/cache.py` (`versioned_key`) | Python cache callers | Shared versioned-key namespace; current helper version is `N = 1` |
-| `v{N}:user:{user_id}:presence_audience` | 3600s | Python `app/api/ws/presence.py` | Python presence module; invalidated by `invalidate_presence_audience_cache` | Presence audience cache |
-| `v{N}:chat:{chat_id}:participants` | 3600s | Python `app/api/ws/connection_manager.py` | Python connection manager; invalidated by `app/api/ws/presence.py` | Cached participant IDs for one chat |
+| `v{N}:user:{user_id}:presence_audience` | — | No current writer | Deleted by `app/api/ws/presence.py` on membership changes | Former presence audience cache |
+| `v{N}:chat:{chat_id}:participants` | — | No current writer | Deleted by `app/api/ws/presence.py` on membership changes | Former chat participant cache |
 
 `versioned_key` emits `v{N}:{caller_key}` and the exact current caller shapes
 above are registered separately. Register each new caller pattern and its TTL
@@ -376,3 +371,4 @@ here before adding it; the generic namespace does not waive that rule.
 | 2026-09-29 | Documentation audit | Aligned the Idempotency, Presence, ETag and MFA fingerprint entries with the implementation |
 | 2026-10-10 | Source alignment review | Preserved ADR-007 registration and TTL rules; registered source-verified key families and marked current no-expiry implementations as policy gaps |
 | 2026-12-27 | Presence under ws-hub | Registered `presence:user:{user_id}` and `presence:online` (ADR-067) |
+| 2026-12-28 | Python socket removed | ws-hub is the only consumer of upgrade tickets; the two chat cache keys have no writer |

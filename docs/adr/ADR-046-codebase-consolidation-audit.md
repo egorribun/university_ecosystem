@@ -60,6 +60,8 @@ helper `tests/minio_chaos_client.py`.
 - **Python `/ws/chat` fallback** stays for topologies without ws-hub; its wire
   format differs from ws-hub for control errors (`message` vs `code`/`detail`),
   which the frontend schema tolerates. A shared frame schema is follow-up work.
+  Superseded on 2026-12-28 (ADR-067): the endpoint is removed and every
+  topology, development included, needs ws-hub.
 - **Feature-flag scaffold** (flagd, admin page, OpenFeature) stays empty until
   the first flag is registered together with its evaluation call site
   (`tests/test_feature_flag_architecture_contract.py`).
