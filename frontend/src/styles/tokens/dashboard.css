@@ -1,9 +1,5 @@
 @layer base {
   .dashboard-theme {
-    /* Bold typography — confident, institutional */
-    --fs-hero: clamp(1.75rem, 3vw, 2.75rem);
-    --fs-card-title: clamp(1.35rem, 2.5vw, 1.75rem);
-
     /* ── Light Theme (no hardcoded hex). The page itself is flat: <main>
        keeps the plain page colour, with no dashboard gradient. The hero
        tints are faint accent washes; the cards are the flat surface with a
@@ -49,20 +45,12 @@
      @media print coverage (Phase 1 Path D audit;
      all 10 other themed surfaces have @media print blocks).
      Uses doubled-class specificity (.theme.theme)
-     to avoid !important. Targets the dashboard panel surfaces
-     and hides decorative aria-hidden marks.
+     to avoid !important. Hides decorative aria-hidden marks.
      ═══════════════════════════════════════════════════════ */
   @media print {
     .dashboard-theme.dashboard-theme {
       background: white;
       color: black;
-    }
-    .dashboard-theme.dashboard-theme .dash-panel-schedule,
-    .dashboard-theme.dashboard-theme .dash-panel-news,
-    .dashboard-theme.dashboard-theme .dash-panel-events {
-      background: white;
-      box-shadow: 0 0 0 1px var(--color-stone-200, #e7e5e4);
-      break-inside: avoid;
     }
     .dashboard-theme.dashboard-theme [aria-hidden="true"]:not([role="img"]) {
       display: none;

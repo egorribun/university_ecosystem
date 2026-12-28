@@ -95,12 +95,6 @@
   }
 }
 
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-}
-
 @keyframes slide-out-up {
   to {
     transform: translateY(-8px);
