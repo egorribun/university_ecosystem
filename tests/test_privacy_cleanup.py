@@ -28,6 +28,7 @@ from app.services.privacy_cleanup import (
     _cutoff,
     cleanup_privacy_artifacts,
 )
+from app.tasks import cleanups
 
 # ---------------------------------------------------------------------------
 # _cutoff: correct calculation
@@ -478,3 +479,16 @@ class TestRetentionBoundaries:
             )
 
         assert set(counts.values()) == {0}
+
+
+async def test_nightly_privacy_cleanup_also_removes_groups_without_members(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    abandoned = AsyncMock(return_value=0)
+    monkeypatch.setattr(cleanups, "cleanup_privacy_artifacts", AsyncMock())
+    monkeypatch.setattr(cleanups, "delete_abandoned_group_chats", abandoned)
+    monkeypatch.setattr(settings, "cwv_rum_enabled", False)
+
+    await cleanups.cleanup_privacy_artifacts_task()
+
+    abandoned.assert_awaited_once_with()

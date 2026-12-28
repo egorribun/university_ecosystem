@@ -358,7 +358,6 @@ async def test_forward_copy_of_canonical_static_identity_owns_independent_bytes(
     monkeypatch.setattr(
         attachment_service.settings, "chat_attachment_allowed_extensions", [".txt"]
     )
-    monkeypatch.setattr(attachment_service, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(attachment_service.file_utils, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(
         attachment_service.file_utils, "detect_mime_type", lambda _data: "text/plain"

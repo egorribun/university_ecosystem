@@ -1227,6 +1227,22 @@ Development and direct-mode renders do not require ingress proxy ranges.
 - The standalone worker binds health and Prometheus metrics to `127.0.0.1:9101` by default, at `/healthz` and `/metrics`. Configure the address with `NOTIFICATIONS_WORKER_METRICS_HOST` and the port with `NOTIFICATIONS_WORKER_METRICS_PORT`; port `0` disables the listener. `docker-compose.yml` binds inside the container and publishes host access on `127.0.0.1:9102`; `docker-compose.full.yml` does not publish a worker host port.
 - docker-compose already includes a `notifications-worker` service with the `unless-stopped` restart policy.
 
+## Files that could not be removed from storage
+
+The files of deleted messages and chats (a cleared history, a deleted chat, a
+group whose last member left) are removed by the outbox worker after the
+database commit (event `chat.attachment_cleanup_requested`). While the storage
+cannot be reached, the worker makes `OUTBOX_MAX_RETRIES` attempts (5 by default,
+within seconds) and then moves the event to the dead-letter table. Nothing tries
+it again by itself: the chat and its messages are gone, the files stay in the
+storage until an administrator requeues the event.
+
+- Where it shows: `GET /api/v1/admin/dlq/outbox` lists the open entries, newest
+  first; the worker logs `OutboxWorker: event moved to DLQ`.
+- How to requeue: once the storage works again, call
+  `POST /api/v1/admin/dlq/outbox/{failure_id}/requeue` for each entry (an
+  administrator's request with the `X-Internal-Token` header).
+
 ## Periodic cleanup schedule
 
 The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_loop`; an initial 0–60 s jitter spreads rolling deploys). The cadence is fixed in code, not configurable per job:

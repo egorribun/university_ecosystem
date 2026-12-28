@@ -33,6 +33,7 @@ from app.core.chat_notification_keys import (
     chat_notification_url,
     chat_reply_dedupe_key,
 )
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.core.events import MessageDeleted, MessageEdited
 from app.core.tenant import capture_tenant_id
 from app.models import Notification, User, UserProfile
@@ -48,6 +49,15 @@ from app.models.chat_send_receipt import ChatSendReceipt
 from app.repositories.base import BaseRepository
 from app.schemas.dtos.chat import ChatDTO, ChatParticipantDTO, MessageDTO
 from app.utils.pagination import decode_datetime_cursor, encode_datetime_cursor
+
+
+def _account_erased() -> Any:
+    """The predicate for an erased account: anonymised and closed for good."""
+    return and_(
+        User.is_active.is_(False),
+        User.hashed_password == ANONYMIZED_USER_CREDENTIAL,
+    )
+
 
 # SQL CTE aliases are case-insensitive across supported dialects; a case-only
 # mutation of this literal is therefore equivalent by construction.
@@ -413,6 +423,8 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 .filter(
                     Message.read_status == False,  # noqa: E712
                     Message.sender_id != user_id,
+                    # A filter, not a WHERE: a deleted message still dates the chat.
+                    Message.deleted_at.is_(None),
                 )
                 .label("unread_count"),
                 func.max(Message.created_at).label("last_message_at"),
@@ -490,6 +502,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             )
             .where(
                 Message.sender_id != user_id,
+                Message.deleted_at.is_(None),
                 or_(
                     ChatReadReceipt.last_read_at.is_(None),
                     Message.created_at > ChatReadReceipt.last_read_at,
@@ -826,6 +839,45 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         )
         return result.scalar_one_or_none()
 
+    async def any_account_not_erased(self, user_ids: Sequence[uuid.UUID]) -> bool:
+        """Return whether any of these members can still be somebody's account.
+
+        Only an account that is positively seen as erased is ruled out, so a row
+        that is hidden from this session counts as a member.
+        """
+        result = await self.db.execute(
+            select(User.id).where(User.id.in_(user_ids), _account_erased())
+        )
+        return len(set(result.scalars().all())) < len(set(user_ids))
+
+    async def group_chat_ids_of(self, user_id: uuid.UUID) -> list[uuid.UUID]:
+        """The group chats on whose roster the user is, in id order."""
+        result = await self.db.execute(
+            select(Chat.id)
+            .join(chat_participants, chat_participants.c.chat_id == Chat.id)
+            .where(Chat.chat_type == "group", chat_participants.c.user_id == user_id)
+            .order_by(Chat.id)
+        )
+        return list(result.scalars().all())
+
+    async def abandoned_group_chat_ids(self) -> list[uuid.UUID]:
+        """The group chats whose roster is empty or holds erased accounts only."""
+        erased = exists().where(
+            User.id == chat_participants.c.user_id, _account_erased()
+        )
+        has_member = exists().where(chat_participants.c.chat_id == Chat.id, ~erased)
+        result = await self.db.execute(
+            select(Chat.id)
+            .where(Chat.chat_type == "group", ~has_member)
+            .order_by(Chat.id)
+        )
+        return list(result.scalars().all())
+
+    async def any_account_id(self) -> uuid.UUID | None:
+        """Some account that this session can see, or None."""
+        result = await self.db.execute(select(User.id).order_by(User.id).limit(1))
+        return result.scalar_one_or_none()
+
     async def set_group_owner(self, chat_id: uuid.UUID, owner_id: uuid.UUID) -> int:
         """Make ``owner_id`` the group's owner. Returns the affected rowcount."""
         result = await self.db.execute(
@@ -955,6 +1007,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 .where(
                     Message.chat_id == chat_id,
                     Message.sender_id != user_id,
+                    Message.deleted_at.is_(None),
                     or_(
                         ChatReadReceipt.last_read_at.is_(None),
                         Message.created_at > ChatReadReceipt.last_read_at,
@@ -970,6 +1023,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 Message.chat_id == chat_id,
                 Message.read_status == False,  # noqa: E712
                 Message.sender_id != user_id,
+                Message.deleted_at.is_(None),
             )
         )
         return (await self.db.execute(query)).scalar_one()

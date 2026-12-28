@@ -521,7 +521,7 @@ async def upload_event_file(
         user_id=user.id,
         locale=locale,
     )
-    await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    # save_attachment scans the bytes and quarantines an infected file.
     url = await save_attachment(file, "event_files", f"event_{event_id}", locale=locale)
     ef = models.EventFile(event_id=event_id, file_url=url)
     db.add(ef)

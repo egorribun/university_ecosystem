@@ -34,6 +34,7 @@ describe("chat API path identifiers and send idempotency", () => {
     vi.mocked(client.delete).mockResolvedValue({ data: {} } as never)
 
     await chatApi.getChat(chatId)
+    await chatApi.getCurrentChat(chatId)
     await chatApi.addParticipant(chatId, userId)
     await chatApi.removeParticipant(chatId, userId)
     await chatApi.renameChat(chatId, "Renamed")
@@ -50,6 +51,7 @@ describe("chat API path identifiers and send idempotency", () => {
     await chatApi.deleteChat(chatId)
 
     expect(vi.mocked(client.get).mock.calls.map(([url]) => url)).toEqual([
+      `/chats/${chatSegment}`,
       `/chats/${chatSegment}`,
       `/chats/${chatSegment}/messages?limit=50`,
       `/chats/${chatSegment}/messages/${messageSegment}/reactions?emoji=${encodeURIComponent("👍")}`,

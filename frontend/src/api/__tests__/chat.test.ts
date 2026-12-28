@@ -25,6 +25,18 @@ describe("chatApi", () => {
     expect(result).toEqual(mockData)
   })
 
+  it("getCurrentChat asks the server past every cache", async () => {
+    const mockChat = { id: "chat1" }
+    vi.mocked(client.get).mockResolvedValueOnce({ data: mockChat })
+
+    const result = await chatApi.getCurrentChat("chat1")
+
+    expect(client.get).toHaveBeenCalledExactlyOnceWith("/chats/chat1", {
+      headers: { "Cache-Control": "no-store" },
+    })
+    expect(result).toEqual(mockChat)
+  })
+
   it("getChat calls correct endpoint", async () => {
     const mockChat = { id: "chat1" }
     vi.mocked(client.get).mockResolvedValueOnce({ data: mockChat })
