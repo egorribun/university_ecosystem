@@ -48,6 +48,7 @@ export interface UseTotpEnrollmentReturn {
   handleConfirmTotp: (code: string) => Promise<void>
   handleCancelTotp: () => Promise<void>
   handleDisableTotp: (enrollmentId: string) => void
+  clearTotpError: () => void
   formatDateTime: (value: string | null) => string | null
 }
 
@@ -82,6 +83,8 @@ export function useTotpEnrollment({
     setTotpBusy(false)
     setTotpError(null)
   }, [captureOperation])
+
+  const clearTotpError = useCallback(() => setTotpError(null), [])
 
   const resolveDetailMessage = useCallback((error: unknown, fallback: string) => {
     const apiError = extractApiError(error)
@@ -381,6 +384,7 @@ export function useTotpEnrollment({
     handleConfirmTotp,
     handleCancelTotp,
     handleDisableTotp,
+    clearTotpError,
     formatDateTime,
   }
 }

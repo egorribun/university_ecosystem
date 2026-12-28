@@ -39,6 +39,8 @@ export function useEmailMfa({ setSnackbar, openStepUpFor }: UseEmailMfaOptions) 
     setEmailMfaError(null)
   }, [captureOperation])
 
+  const clearEmailMfaError = useCallback(() => setEmailMfaError(null), [])
+
   const resolveMessage = useCallback(
     (error: unknown, fallbackKey: string) => {
       const apiError = extractApiError(error)
@@ -223,5 +225,6 @@ export function useEmailMfa({ setSnackbar, openStepUpFor }: UseEmailMfaOptions) 
     handleResendEmailMfa,
     handleCancelEmailMfa,
     handleDisableEmailMfa,
+    clearEmailMfaError,
   } as const
 }

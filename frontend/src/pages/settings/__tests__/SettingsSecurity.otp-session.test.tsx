@@ -245,6 +245,25 @@ describe("security OTP session readiness with real MFA hooks", () => {
   )
 
   it.each(["totp", "email"] as const)(
+    "sends a newly typed %s code after a refused one",
+    async (kind) => {
+      const { firstInput, request } = await beginChallenge(kind)
+      request.mockRejectedValueOnce(new Error("Wrong code"))
+      await act(async () => {
+        fireEvent.paste(firstInput, { clipboardData: { getData: () => "111111" } })
+      })
+      expect(await screen.findByRole("alert")).toBeInTheDocument()
+
+      await act(async () => {
+        fireEvent.paste(firstInput, { clipboardData: { getData: () => "222222" } })
+      })
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      expect(request).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  it.each(["totp", "email"] as const)(
     "discards the %s challenge after a same-account session rotation",
     async (kind) => {
       const { rerender, view, firstInput, request } = await beginChallenge(kind)
