@@ -6616,6 +6616,7 @@
     },
     "/admin/audit": {
       "get": {
+        "deprecated": true,
         "description": "List audit logs with filtering and integrity verification.",
         "operationId": "list_audit_logs_admin_audit_get",
         "parameters": [
@@ -10082,6 +10083,7 @@
     },
     "/api/v1/events/{event_id}/files": {
       "get": {
+        "deprecated": true,
         "description": "Get Event Files",
         "operationId": "get_event_files_api_v1_events__event_id__files_get",
         "parameters": [
@@ -11344,6 +11346,7 @@
     },
     "/api/v1/notifications/admin/dead-letter": {
       "get": {
+        "deprecated": true,
         "description": "List notification queue dead letters",
         "operationId": "listNotificationDeadLetters",
         "parameters": [
@@ -11413,6 +11416,7 @@
     },
     "/api/v1/notifications/admin/dead-letter/purge": {
       "post": {
+        "deprecated": true,
         "description": "Purge notification queue dead letters",
         "operationId": "purgeNotificationDeadLetters",
         "requestBody": {
@@ -11469,6 +11473,7 @@
     },
     "/api/v1/notifications/admin/dead-letter/retry": {
       "post": {
+        "deprecated": true,
         "description": "Retry notification queue dead letters",
         "operationId": "retryNotificationDeadLetters",
         "requestBody": {

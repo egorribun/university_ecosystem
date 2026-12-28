@@ -77535,6 +77535,8 @@ _READYREST_REVERSALS = {
 
 
 def _readyrest_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer renamed test id layer restores its exact predecessor first.
+    actual = _ciselector_source_if_current(path, actual)
     # The newest removal layer restores its exact predecessor first.
     actual = _pyremovals_source_if_current(path, actual)
     pins = _READYREST_PINS.get(path)
@@ -77554,6 +77556,8 @@ def _readyrest_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _readyrest_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer renamed test id layer restores its exact predecessor first.
+    actual = _ciselector_source_if_current(path, actual)
     # The newest removal layer restores its exact predecessor first.
     actual = _pyremovals_source_if_current(path, actual)
     if (
@@ -77568,7 +77572,9 @@ def _readyrest_source_if_current(path: str, actual: bytes) -> bytes:
 def _readyrest_live_bytes(path: str) -> bytes:
     actual = (_CLEANUP1212_ROOT / path).read_bytes()
     # The newest removal layer restores its exact predecessor first.
-    return _pyremovals_source_if_current(path, actual)
+    return _pyremovals_source_if_current(
+        path, _ciselector_source_if_current(path, actual)
+    )
 
 
 @pytest.mark.parametrize("path", sorted(_READYREST_PINS))
@@ -79608,6 +79614,8 @@ _REMOVALS2_HUNKS = {
 
 
 def _removals2_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer renamed test id layer restores its exact predecessor first.
+    actual = _ciselector_source_if_current(path, actual)
     pins = _REMOVALS2_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -79627,6 +79635,8 @@ def _removals2_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _removals2_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer renamed test id layer restores its exact predecessor first.
+    actual = _ciselector_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _REMOVALS2_PINS
@@ -79640,7 +79650,9 @@ def _removals2_live_bytes(path: str) -> bytes:
     # Without a release freeze's own record.
     if path == _REMOVALS2_POLICY:
         return _frozen_rc_read_policy(_CLEANUP1212_ROOT)
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer renamed test id layer restores its exact predecessor first.
+    return _ciselector_source_if_current(path, actual)
 
 
 @pytest.mark.parametrize("path", sorted(_REMOVALS2_PINS))
@@ -79712,3 +79724,105 @@ def test_removals2_rebinds_one_record_and_adds_no_identity() -> None:
     assert new["evidence"] == old["evidence"] + _REMOVALS2_NOTE
     assert new["identity"]["path"] == _REMOVALS2_LEDGER
     assert new["identity"]["hashed_secret_bytes"] == _nov15_identity(contract)
+
+
+# A test of the authentication mail repair was renamed, and ci.yml still selected
+# the old id (2026-12-28). ci.yml is bound by digest pins only, so this newest
+# restore-only layer gives every older layer the exact previous bytes and no
+# record or identity changes.
+_CISELECTOR_SOURCE = ".github/workflows/ci.yml"
+# path -> (exact predecessor digest, exact current digest)
+_CISELECTOR_PINS = {
+    _CISELECTOR_SOURCE: (
+        bytes.fromhex(
+            "2e b7 c0 ed 90 4d 85 1a 12 75 5c bd ee 8d 0b 92"
+            " 21 b9 ab 3c 96 c9 d2 7f 52 06 1c 77 33 8b c6 06"
+        ),
+        bytes.fromhex(
+            "0d 13 ad f8 14 8d c2 b3 43 e3 7f 05 d7 eb 1c 00"
+            " 18 a6 fb 49 0d 44 54 38 2b 78 0a 19 52 26 f7 44"
+        ),
+    ),
+}
+# (current line, predecessor line)
+_CISELECTOR_REVERSAL = (
+    b"            tests/test_auth_email_delivery.py"
+    b"::test_unprotectable_auth_mail_is_ended_without_plaintext \\\n",
+    b"            tests/test_auth_email_delivery.py"
+    b"::test_unsafe_marked_parking_uses_existing_nak_without_plaintext \\\n",
+)
+
+
+def _ciselector_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _CISELECTOR_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_line, predecessor_line = _CISELECTOR_REVERSAL
+    assert actual.count(current_line) == 1, message
+    assert actual.count(predecessor_line) == 0, message
+    restored = actual.replace(current_line, predecessor_line, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _ciselector_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _CISELECTOR_PINS
+        and hashlib.sha256(actual).digest() == _CISELECTOR_PINS[path][1]
+    ):
+        return _ciselector_source_predecessor(path, actual)
+    return actual
+
+
+def _ciselector_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _CISELECTOR_SOURCE).read_bytes()
+
+
+def test_ciselector_restores_the_exact_predecessor() -> None:
+    path = _CISELECTOR_SOURCE
+    previous, current = _CISELECTOR_PINS[path]
+    live = _ciselector_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _ciselector_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _ciselector_source_predecessor(path, restored) == restored
+    assert _ciselector_source_if_current(path, live) == restored
+    assert _ciselector_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _ciselector_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _ciselector_source_predecessor("unrelated", b"same") == b"same"
+    assert _ciselector_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _removals2_live_bytes(path) == restored
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_ciselector_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _CISELECTOR_SOURCE
+    actual = _ciselector_live_bytes()
+    current_line, predecessor_line = _CISELECTOR_REVERSAL
+    if mutation == "duplicate":
+        changed = actual.replace(current_line, current_line * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_line, b"", 1)
+    else:
+        changed = actual.replace(current_line, predecessor_line, 1)
+        changed += current_line
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _ciselector_source_predecessor(path, changed)
+    previous, _current = _CISELECTOR_PINS[path]
+    # Pin the edited bytes as current so only the line checks decide.
+    monkeypatch.setitem(
+        _CISELECTOR_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _ciselector_source_predecessor(path, changed)

@@ -161,7 +161,7 @@ fast-preflight:
 # that mirror what CI runs, so issues can be caught locally before push.
 
 helm-lint:  ## Lint Helm charts (requires helm)
-	helm dependency build charts/university-ecosystem
+# The chart dependencies are committed with the chart, so nothing is built first.
 	helm lint charts/university-ecosystem --strict --set-string global.environment=development
 	helm lint charts/revocation-store --strict
 	helm lint charts/redis-compat --strict

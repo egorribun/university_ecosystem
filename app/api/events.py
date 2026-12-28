@@ -610,7 +610,9 @@ async def _require_event_file_view(
         raise_forbidden(locale)
 
 
-@router.get("/{event_id}/files", response_model=list[schemas.EventFileOut])
+@router.get(
+    "/{event_id}/files", response_model=list[schemas.EventFileOut], deprecated=True
+)
 @inject
 async def get_event_files(
     event_id: uuid.UUID | int,
