@@ -730,8 +730,6 @@ export async function getOwnedPushSubscription(
 
 type SoftSyncOptions = {
   registration?: ServiceWorkerRegistration
-  vapidPublicKey?: string
-  topics?: string[]
   owner?: string
   subscriptionChange?: boolean
   isCurrentSession?: () => boolean

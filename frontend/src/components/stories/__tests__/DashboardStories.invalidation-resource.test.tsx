@@ -63,11 +63,10 @@ describe("DashboardStories invalidated playback acquisition", () => {
   ])("does not acquire playback for a $label collection with no active story", ({ remaining }) => {
     const outsideCallback = vi.fn()
     setTimeout(outsideCallback, 10_000)
-    const onStoryOpen = vi.fn()
     const ui = (collection: StoryItem[]) => (
       <StrictMode>
         <AppShellProvider>
-          <DashboardStories stories={collection} onStoryOpen={onStoryOpen} />
+          <DashboardStories stories={collection} />
         </AppShellProvider>
       </StrictMode>
     )
@@ -102,7 +101,6 @@ describe("DashboardStories invalidated playback acquisition", () => {
 
     advance(6_500)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[1])
     expect(outsideCallback).not.toHaveBeenCalled()
     advance(3_500)
     expect(outsideCallback).toHaveBeenCalledOnce()

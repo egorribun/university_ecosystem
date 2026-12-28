@@ -3,7 +3,7 @@ import { motion } from "@/theme/tokens"
 // Common easing curves matching src/styles/theme.css
 export const EASING = {
   premium: [0.16, 1, 0.3, 1] as const, // --ease-premium
-  card: [0.22, 0.61, 0.36, 1] as const, // --animate-card-hover (custom bezier)
+  card: [0.22, 0.61, 0.36, 1] as const, // custom bezier
   springSoft: {
     type: "spring",
     stiffness: 400,
@@ -12,9 +12,9 @@ export const EASING = {
 }
 
 export const DURATIONS = {
-  fast: motion.durationFast, // --transition-fast
+  fast: motion.durationFast,
   medium: motion.durationMedium,
-  slow: 0.5, // --transition-premium (approx)
+  slow: 0.5,
 }
 
 export const ANIMATION_VARIANTS = {

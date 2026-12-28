@@ -1,13 +1,10 @@
-import { useState, useCallback, useEffect, useMemo } from "react"
+import { useState, useCallback, useEffect } from "react"
 import { logWarning } from "@/app/logger"
 
-export interface UseLocalStorageOptions<T> {
-  serializer?: (value: T) => string
-  deserializer?: (value: string) => T
-  initializeWithValue?: boolean
-}
-
 const IS_BROWSER = typeof window !== "undefined"
+
+const deserializeValue = <T>(value: string): T =>
+  value === "undefined" ? (undefined as unknown as T) : JSON.parse(value)
 
 /**
  * A custom hook to manage state synchronized with localStorage.
@@ -15,33 +12,11 @@ const IS_BROWSER = typeof window !== "undefined"
  *
  * @param key The localStorage key.
  * @param initialValue The initial value to be used if the key doesn't exist.
- * @param options serialization options.
  */
 export function useLocalStorage<T>(
   key: string,
-  initialValue: T | (() => T),
-  options?: UseLocalStorageOptions<T>
+  initialValue: T | (() => T)
 ): [T, (value: T | ((val: T) => T)) => void, () => void] {
-  const customSerializer = options?.serializer
-  const customDeserializer = options?.deserializer
-  const initializeWithValue = options?.initializeWithValue ?? true
-
-  const serializer = useMemo(
-    () => (value: T) => {
-      if (customSerializer) return customSerializer(value)
-      return JSON.stringify(value)
-    },
-    [customSerializer]
-  )
-  const deserializer = useMemo(
-    () => (value: string) => {
-      if (customDeserializer) return customDeserializer(value)
-      if (value === "undefined") return undefined as unknown as T
-      return JSON.parse(value)
-    },
-    [customDeserializer]
-  )
-
   // Get value from storage, or fallback to initialValue
   // Wrapped in function to be used as useState initializer
   const readValue = useCallback((): T => {
@@ -53,29 +28,20 @@ export function useLocalStorage<T>(
       if (raw === null) {
         return initial
       }
-      return deserializer(raw)
+      return deserializeValue<T>(raw)
     } catch (e) {
       logWarning(`[useLocalStorage] Error reading key "${key}":`, { error: e })
       return initial
     }
-  }, [initialValue, key, deserializer])
+  }, [initialValue, key])
 
-  const [storedValue, setStoredValue] = useState<T>(() => {
-    if (initializeWithValue) return readValue()
-    return initialValue instanceof Function ? initialValue() : initialValue
-  })
+  const [storedValue, setStoredValue] = useState<T>(() => readValue())
   const [trackedKey, setTrackedKey] = useState(key)
 
   // Re-read storage when the key prop changes.
   if (trackedKey !== key) {
     setTrackedKey(key)
-    setStoredValue(
-      initializeWithValue
-        ? readValue()
-        : initialValue instanceof Function
-          ? initialValue()
-          : initialValue
-    )
+    setStoredValue(readValue())
   }
 
   // Return a wrapped version of useState's setter function that ...
@@ -85,7 +51,7 @@ export function useLocalStorage<T>(
       setStoredValue((prev) => {
         const valueToStore = value instanceof Function ? value(prev) : value
         try {
-          const serialized = serializer(valueToStore)
+          const serialized = JSON.stringify(valueToStore)
           window.localStorage.setItem(key, serialized)
 
           // Dispatch storage event for same-tab sync. State setters returned by a
@@ -103,7 +69,7 @@ export function useLocalStorage<T>(
         return valueToStore
       })
     },
-    [key, serializer]
+    [key]
   )
 
   const removeValue = useCallback(() => {
@@ -135,7 +101,7 @@ export function useLocalStorage<T>(
           setStoredValue(initialValue instanceof Function ? initialValue() : initialValue)
         } else {
           try {
-            setStoredValue(deserializer(e.newValue))
+            setStoredValue(deserializeValue<T>(e.newValue))
           } catch (err) {
             logWarning("[useLocalStorage] Sync error", { error: err })
           }
@@ -147,7 +113,7 @@ export function useLocalStorage<T>(
     // unless we manually dispatch it (which we do in setValue)
     window.addEventListener("storage", handleStorageChange)
     return () => window.removeEventListener("storage", handleStorageChange)
-  }, [key, initialValue, deserializer])
+  }, [key, initialValue])
 
   return [storedValue, setValue, removeValue]
 }

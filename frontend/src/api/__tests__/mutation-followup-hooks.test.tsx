@@ -135,7 +135,7 @@ describe("events filter and hydrated-state mutation contracts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     const config = mocks.allEvents.mock.calls[0]?.[0] as { etagCacheKey?: string }
     expect(config.etagCacheKey).toBe("events:list:en:all:::12")
-    expect(result.current.pagination?.limit).toBe(EVENTS_PAGE_SIZE)
+    expect(result.current.data?.pages[0]?.limit).toBe(EVENTS_PAGE_SIZE)
   })
 
   it("fails closed when reading the persisted my-events placeholder throws", async () => {

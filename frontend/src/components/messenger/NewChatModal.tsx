@@ -195,7 +195,7 @@ export function NewChatModal({
 
   useEffect(() => {
     if (!open) return
-    setOverlayState(overlayStateId, { blurred: false, scrollLocked: true })
+    setOverlayState(overlayStateId, { scrollLocked: true })
     return () => setOverlayState(overlayStateId, null)
   }, [open, overlayStateId, setOverlayState])
 

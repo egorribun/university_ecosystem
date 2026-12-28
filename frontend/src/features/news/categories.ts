@@ -4,6 +4,8 @@
  * from title + content keywords on the frontend.
  */
 
+import { resolveCategoryMeta } from "@/utils/categoryMeta"
+
 export type NewsCategory = "education" | "sport" | "science" | "events" | "campus" | "general"
 
 type CategoryRule = {
@@ -90,8 +92,7 @@ export function inferNewsCategory(item: NewsCategoryItem): NewsCategory {
 
 /** Get display metadata for a category */
 export function getCategoryMeta(category: NewsCategory) {
-  const rule = RULES.find((r) => r.id === category) ?? FALLBACK
-  return { labelKey: rule.labelKey, color: rule.color }
+  return resolveCategoryMeta(category, RULES, FALLBACK)
 }
 
 /** All available categories for filter UI */

@@ -13,7 +13,6 @@ type ActivityBarChartProps = {
   data: BarData[]
   colorVar?: string
   ariaLabel: string
-  title?: string
 }
 
 const BAR_HEIGHT = 24
@@ -28,7 +27,6 @@ export function ActivityBarChart({
   data,
   colorVar = "var(--activity-grade-accent)",
   ariaLabel,
-  title,
 }: ActivityBarChartProps) {
   const { t } = useTranslation(["activity"])
   const reduce = useMediaQuery("(prefers-reduced-motion: reduce)")
@@ -82,7 +80,7 @@ export function ActivityBarChart({
   return (
     <Card padding="none" className="overflow-clip p-4 md:p-6">
       <h3 className="mb-3 text-sm font-medium text-text-secondary">
-        {title ?? t("activity:charts.gradesBySubject")}
+        {t("activity:charts.gradesBySubject")}
       </h3>
       <svg
         ref={svgRef}

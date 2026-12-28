@@ -17,22 +17,11 @@ export function useRouteType() {
   )
 
   const isMessenger = path.startsWith("/messenger")
-  // Settings, including its default Account tab (the old /profile URL only
-  // redirects there). Same single-source-of-truth pattern as `isMessenger`.
-  const isSettings = path.startsWith("/settings")
-  // Auth pages (/login + /register + /forgot-password + /reset-password).
-  // Currently identical to isCompactPage's route set (same 4 prefixes), but
-  // kept as a separate concept so adding/removing auth routes doesn't affect
-  // compact-page layout logic.
-  const isAuth = isCompactPage
   const hideFooter = HIDE_FOOTER_PREFIXES.some((p) => path.startsWith(p))
 
   return {
     isCompactPage,
     isMessenger,
-    isSettings,
-    isAuth,
     hideFooter,
-    loading: false, // Future proofing if we need async check
   }
 }

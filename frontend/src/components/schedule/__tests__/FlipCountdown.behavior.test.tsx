@@ -51,28 +51,24 @@ describe("FlipCountdown behavior", () => {
     expect(within(threeSeconds).queryByText("5")).not.toBeInTheDocument()
   })
 
-  it("keeps ticking across multiple seconds and invokes onComplete only at zero", () => {
-    const onComplete = vi.fn()
+  it("keeps ticking across multiple seconds and stops at zero", () => {
     vi.setSystemTime(new Date(2026, 5, 16, 9, 59, 57))
-    render(<FlipCountdown targetMinutes={600} onComplete={onComplete} />)
+    render(<FlipCountdown targetMinutes={600} />)
 
     act(() => {
       vi.advanceTimersByTime(1000)
     })
     expect(screen.getByRole("timer")).toHaveAttribute("aria-label", "0 minutes 2 seconds remaining")
-    expect(onComplete).not.toHaveBeenCalled()
 
     act(() => {
       vi.advanceTimersByTime(1000)
     })
     expect(screen.getByRole("timer")).toHaveAttribute("aria-label", "0 minutes 1 second remaining")
-    expect(onComplete).not.toHaveBeenCalled()
 
     act(() => {
       vi.advanceTimersByTime(1000)
     })
     expect(screen.getByRole("timer")).toHaveAttribute("aria-label", "0 minutes 0 seconds remaining")
-    expect(onComplete).toHaveBeenCalledTimes(1)
   })
 
   it("renders dash placeholders for both minute and second digit groups during SSR", () => {

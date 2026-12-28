@@ -29,18 +29,16 @@ function storyAt(index: number): StoryItem {
   return story
 }
 
-function renderStories(onStoryOpen = vi.fn()) {
-  const ui = (collection: StoryItem[], callback: (story: StoryItem) => void = onStoryOpen) => (
+function renderStories() {
+  const ui = (collection: StoryItem[]) => (
     <AppShellProvider>
-      <DashboardStories stories={collection} onStoryOpen={callback} />
+      <DashboardStories stories={collection} />
     </AppShellProvider>
   )
   const view = render(ui(stories))
   return {
     ...view,
-    onStoryOpen,
     replaceStories: (collection: StoryItem[]) => view.rerender(ui(collection)),
-    replaceCallback: (callback: (story: StoryItem) => void) => view.rerender(ui(stories, callback)),
   }
 }
 
@@ -99,7 +97,7 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     vi.restoreAllMocks()
   })
 
-  it("navigates the real viewer without an optional story callback or uncaught errors", () => {
+  it("navigates the real viewer without uncaught errors", () => {
     render(
       <AppShellProvider>
         <DashboardStories stories={stories} />
@@ -126,30 +124,8 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     expect(playbackTimers()).toBe(0)
   })
 
-  it("publishes navigation and a later reopening to the latest real callback", () => {
-    const initialCallback = vi.fn()
-    const latestCallback = vi.fn()
-    const { replaceCallback } = renderStories(initialCallback)
-    fireEvent.click(screen.getByRole("button", { name: "Story: One" }))
-    expect(initialCallback).toHaveBeenCalledExactlyOnceWith(stories[0])
-    replaceCallback(latestCallback)
-
-    const errors = collectWindowErrors(() => {
-      fireEvent.click(screen.getByRole("button", { name: "stories.viewer.aria.next" }))
-      expect(screen.getByRole("dialog", { name: "Two" })).toBeInTheDocument()
-      fireEvent.click(screen.getByRole("button", { name: "stories.viewer.aria.prev" }))
-      expect(screen.getByRole("dialog", { name: "One" })).toBeInTheDocument()
-      fireEvent.click(screen.getByRole("button", { name: "stories.viewer.aria.close" }))
-      fireEvent.click(screen.getByRole("button", { name: "Story: Three" }))
-    })
-    expect(errors).toEqual([])
-    expect(initialCallback).toHaveBeenCalledTimes(1)
-    expect(latestCallback.mock.calls).toEqual([[stories[1]], [stories[0]], [stories[2]]])
-    expect(screen.getByRole("dialog", { name: "Three" })).toBeInTheDocument()
-  })
-
   it("keeps the opened story and elapsed playback when a refresh reorders the collection", () => {
-    const { replaceStories, onStoryOpen, unmount } = renderStories()
+    const { replaceStories, unmount } = renderStories()
     fireEvent.click(screen.getByRole("button", { name: "Story: Two" }))
     expect(screen.getByRole("dialog", { name: "Two" })).toBeInTheDocument()
     advance(1_300)
@@ -169,7 +145,6 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     expect(screen.getByRole("dialog", { name: "Three" })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "stories.viewer.aria.prev" }))
     expect(screen.getByRole("dialog", { name: "Two" })).toBeInTheDocument()
-    expect(onStoryOpen.mock.calls).toEqual([[storyAt(1)], [storyAt(2)], [storyAt(1)]])
 
     unmount()
     expect(playbackTimers()).toBe(0)
@@ -177,7 +152,7 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
   })
 
   it("closes when a refresh removes the opened story instead of switching to its neighbor", () => {
-    const { replaceStories, onStoryOpen } = renderStories()
+    const { replaceStories } = renderStories()
     fireEvent.click(screen.getByRole("button", { name: "Story: Two" }))
     expect(screen.getByRole("dialog", { name: "Two" })).toBeInTheDocument()
     expect(playbackTimers()).toBe(1)
@@ -187,31 +162,28 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Story: Three" })).not.toHaveAttribute("data-active")
     expect(pressKey("ArrowRight").defaultPrevented).toBe(false)
-    expect(onStoryOpen.mock.calls).toEqual([[storyAt(1)]])
     expect(playbackTimers()).toBe(0)
   })
 
   it("closes after Next on the final real viewer without reopening another story", () => {
-    const { onStoryOpen } = renderStories()
+    renderStories()
     openLastStory()
     fireEvent.click(screen.getByRole("button", { name: "stories.viewer.aria.next" }))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[2])
     expect(playbackTimers()).toBe(0)
   })
 
   it("closes at the final keyboard boundary and releases shortcut ownership", () => {
-    const { onStoryOpen } = renderStories()
+    renderStories()
     openLastStory()
     expect(pressKey("ArrowRight").defaultPrevented).toBe(true)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(pressKey("ArrowLeft").defaultPrevented).toBe(false)
-    expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[2])
     expect(playbackTimers()).toBe(0)
   })
 
   it("closes when the final story completes and leaves no clock running", () => {
-    const { onStoryOpen } = renderStories()
+    renderStories()
     openLastStory()
     expect(playbackTimers()).toBe(1)
     advance(6_499)
@@ -223,28 +195,25 @@ describe("DashboardStories real-viewer navigation boundaries", () => {
     expect(playbackTimers()).toBe(0)
     advance(13_000)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[2])
   })
 
   it.each([
     { label: "empty", collection: [] },
     { label: "shorter", collection: stories.slice(0, 1) },
   ])("closes an invalidated real viewer when its collection becomes $label", ({ collection }) => {
-    const { replaceStories, onStoryOpen } = renderStories()
+    const { replaceStories } = renderStories()
     openLastStory()
     replaceStories(collection)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(pressKey("ArrowLeft").defaultPrevented).toBe(false)
-    expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[2])
     expect(playbackTimers()).toBe(0)
   })
 
   it("releases keyboard and clock ownership when an open real viewer unmounts", () => {
-    const { unmount, onStoryOpen } = renderStories()
+    const { unmount } = renderStories()
     openLastStory()
     unmount()
     expect(pressKey("ArrowRight").defaultPrevented).toBe(false)
-    expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[2])
     expect(playbackTimers()).toBe(0)
   })
 })

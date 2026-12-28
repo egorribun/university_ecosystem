@@ -444,19 +444,17 @@ describe("service-worker entrypoint", () => {
     expect(mocks.clearSessionCaches).not.toHaveBeenCalled()
   })
 
-  it.each([
-    "news-interaction:sync",
-    "navigation-sync",
-    "sync-offline-mutations",
-    "offline-mutations-sync",
-  ])("processes the %s background-sync tag", async (tag) => {
-    await loadServiceWorker()
-    const waitUntil = vi.fn()
+  it.each(["news-interaction:sync", "sync-offline-mutations", "offline-mutations-sync"])(
+    "processes the %s background-sync tag",
+    async (tag) => {
+      await loadServiceWorker()
+      const waitUntil = vi.fn()
 
-    listeners.get("sync")?.({ tag, waitUntil })
+      listeners.get("sync")?.({ tag, waitUntil })
 
-    expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise))
-  })
+      expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise))
+    }
+  )
 
   it("ignores unrelated background-sync tags", async () => {
     await loadServiceWorker()

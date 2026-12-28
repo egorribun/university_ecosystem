@@ -26,8 +26,7 @@ The dashboard "stories" carousel now exposes additional localized strings in
 
 - `stories.subheading` — short tagline under the block heading.
 - `stories.emptyDescription` — supporting text for the empty state.
-- `stories.viewer.hints.auto` / `keyboard` / `swipe` / `tap` — navigation tips
-  shown inside the viewer dialog.
+- `stories.viewer.hints.auto` — navigation tip shown inside the viewer dialog.
 - `stories.viewer.aria.instructions` — screen reader summary announced when the
   viewer opens.
 

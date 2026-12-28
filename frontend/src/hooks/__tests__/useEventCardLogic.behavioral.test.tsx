@@ -11,7 +11,6 @@ import { defaultNS } from "@/i18n/metadata"
 import type { User } from "@/types/User"
 
 const mocks = vi.hoisted(() => ({
-  navigate: vi.fn(),
   post: vi.fn(),
   patch: vi.fn(),
   delete: vi.fn(),
@@ -29,15 +28,10 @@ vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ user: adminUser }),
 }))
 
-vi.mock("@tanstack/react-router", () => ({
-  useNavigate: () => mocks.navigate,
-}))
-
 vi.mock("@/hooks/useEventRegistration", () => ({
   useEventRegistration: () => ({
     isRegistered: false,
     participantCount: 0,
-    qrToken: undefined,
     isLoading: false,
     register: vi.fn(),
     unregister: vi.fn(),
@@ -120,7 +114,6 @@ function PreMountInvokeProbe({ props, action }: { props: LogicProps; action: "de
 
 describe("useEventCardLogic behavioral contracts", () => {
   beforeEach(() => {
-    mocks.navigate = vi.fn()
     mocks.post.mockReset().mockResolvedValue({ data: { url: "/media/uploaded.png" } })
     mocks.patch.mockReset().mockResolvedValue({ data: {} })
     mocks.delete.mockReset().mockResolvedValue({ data: {} })
@@ -191,11 +184,7 @@ describe("useEventCardLogic behavioral contracts", () => {
     expect(result.current.eventEnded).toBe(true)
   })
 
-  it("updates menuId and navigate callback when event id or navigate function changes", () => {
-    const firstNavigate = vi.fn()
-    const secondNavigate = vi.fn()
-    mocks.navigate = firstNavigate
-
+  it("updates menuId when event id changes", () => {
     const { result, rerender } = renderHook((props: LogicProps) => useEventCardLogic(props), {
       initialProps: baseProps,
       wrapper: CampusWrapper,
@@ -203,20 +192,9 @@ describe("useEventCardLogic behavioral contracts", () => {
 
     expect(result.current.menuId).toBe("event-card-menu-event-1")
 
-    mocks.navigate = secondNavigate
     rerender({ ...baseProps, id: "event-2" })
 
     expect(result.current.menuId).toBe("event-card-menu-event-2")
-    act(() => {
-      result.current.navigate()
-    })
-
-    expect(firstNavigate).not.toHaveBeenCalled()
-    expect(secondNavigate).toHaveBeenCalledOnce()
-    expect(secondNavigate).toHaveBeenCalledWith({
-      to: "/events/$id",
-      params: { id: "event-2" },
-    })
   })
 
   it("ignores delete and edit invocations before mount effects have committed", () => {

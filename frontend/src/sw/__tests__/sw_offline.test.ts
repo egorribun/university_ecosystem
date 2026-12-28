@@ -97,7 +97,6 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
           reportUrl: "http://localhost/api/news",
           timestamp: Date.now(),
           payload: { text: "post text" },
-          method: "POST",
         })
       ).rejects.toThrowError(/Storage full/)
     })
@@ -118,7 +117,6 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
         reportUrl: "http://localhost/api/report",
         timestamp: Date.now(),
         payload: { event: "click" },
-        method: "POST",
       }
 
       // 1. Store report while online
@@ -154,7 +152,7 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
       expect(fetchMock).not.toHaveBeenCalled()
       stored = await readPendingReports()
       expect(stored).toHaveLength(1)
-      expect(stored[0]).toMatchObject(report)
+      expect(stored[0]).toMatchObject({ ...report, method: "POST" })
     })
   })
 
@@ -226,7 +224,6 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
       url: "http://localhost/page",
       reportUrl: "http://localhost/api/rejected-report",
       timestamp: Date.now(),
-      method: "POST",
     })
     const failure = new Error("network unavailable")
     const fetchMock = vi.fn().mockRejectedValue(failure)

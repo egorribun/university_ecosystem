@@ -112,6 +112,7 @@ vi.mock("@/api/hooks/events", () => ({
 }))
 
 import { EventsCard, prepareOnKey } from "@/components/dashboard/EventsCard"
+import type { useDashboardEvents } from "@/hooks/useDashboardEvents"
 import type { Event } from "@/types/Event"
 
 const inTwoDays = new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString()
@@ -714,7 +715,9 @@ describe("EventsCard", () => {
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
       const view = render(
         <QueryClientProvider client={queryClient}>
-          <EventsCard />
+          <EventsCard
+            queryResult={eventsState.current as unknown as ReturnType<typeof useDashboardEvents>}
+          />
         </QueryClientProvider>
       )
       fireEvent.click(screen.getByRole("button", { name: "dashboard:scope.week" }))
@@ -730,7 +733,9 @@ describe("EventsCard", () => {
       }
       view.rerender(
         <QueryClientProvider client={queryClient}>
-          <EventsCard data-fade="updated" />
+          <EventsCard
+            queryResult={eventsState.current as unknown as ReturnType<typeof useDashboardEvents>}
+          />
         </QueryClientProvider>
       )
       expect(screen.getByText("Updated week event")).toBeInTheDocument()
@@ -794,7 +799,15 @@ describe("EventsCard", () => {
         isFetching: false,
       }
 
-      const view = renderCard()
+      const view = render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <EventsCard
+            queryResult={eventsState.current as unknown as ReturnType<typeof useDashboardEvents>}
+          />
+        </QueryClientProvider>
+      )
       expect(screen.getByText("Initial today event")).toBeInTheDocument()
 
       eventsState.current = {
@@ -811,8 +824,12 @@ describe("EventsCard", () => {
         isFetching: false,
       }
       view.rerender(
-        <QueryClientProvider client={new QueryClient()}>
-          <EventsCard data-fade="updated-today" />
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <EventsCard
+            queryResult={eventsState.current as unknown as ReturnType<typeof useDashboardEvents>}
+          />
         </QueryClientProvider>
       )
 

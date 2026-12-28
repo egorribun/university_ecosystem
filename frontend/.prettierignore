@@ -18,10 +18,6 @@ src/routeTree.gen.ts
 # Build-generated manifests:
 public/manifest*.webmanifest
 public/static-shell-i18n.*
-# Service Worker placeholder bundled at build time (esbuild compiles
-# src/sw.ts → dist/client/sw.js; this public/sw.js is bridge for dev-mode
-# fallback):
-public/sw.js
 # Local build-hang diagnostic dumps; gitignored and intentionally outside
 # source formatting scope.
 .build-hang-trace/

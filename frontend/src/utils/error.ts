@@ -14,13 +14,12 @@ export interface ApiErrorResponse {
   traceId?: string
 }
 
+const DEFAULT_FALLBACK_MESSAGE = "An unexpected error occurred"
+
 /**
  * Extracts a normalized error response from any caught exception.
  */
-export const extractApiError = (
-  error: unknown,
-  fallbackMessage = "An unexpected error occurred"
-): ApiErrorResponse => {
+export const extractApiError = (error: unknown): ApiErrorResponse => {
   if (isAxiosError(error)) {
     const data = error.response?.data as Record<string, unknown> | undefined
     const status = error.response?.status || 0
@@ -31,7 +30,7 @@ export const extractApiError = (
         ? data.detail
         : typeof data?.message === "string"
           ? data.message
-          : error.message || fallbackMessage
+          : error.message || DEFAULT_FALLBACK_MESSAGE
 
     const details: ApiErrorDetail[] = []
 
@@ -71,13 +70,13 @@ export const extractApiError = (
   if (error instanceof Error) {
     return {
       status: 0,
-      message: error.message || fallbackMessage,
+      message: error.message || DEFAULT_FALLBACK_MESSAGE,
     }
   }
 
   return {
     status: 0,
-    message: typeof error === "string" ? error : fallbackMessage,
+    message: typeof error === "string" ? error : DEFAULT_FALLBACK_MESSAGE,
   }
 }
 

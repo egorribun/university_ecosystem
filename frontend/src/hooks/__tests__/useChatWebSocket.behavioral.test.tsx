@@ -364,13 +364,13 @@ function AdmissionCommitProbe({
 }
 
 describe("room admission render gating and lifecycle", () => {
-  it("clears admittedRoom on the first commit when roomAdmission or enabled becomes false", async () => {
+  it("clears admittedRoom on the first commit when enabled becomes false", async () => {
     const queryClient = new QueryClient()
     const committed: (string | null)[] = []
     let sendJoinRef: ((room: string) => void) | null = null
 
-    function Host({ enabled, roomAdmission }: { enabled: boolean; roomAdmission: boolean }) {
-      const ws = useChatWebSocket({ enabled, roomAdmission, currentUserId: "user-a" })
+    function Host({ enabled }: { enabled: boolean }) {
+      const ws = useChatWebSocket({ enabled, currentUserId: "user-a" })
       useLayoutEffect(() => {
         sendJoinRef = ws.sendJoin
       })
@@ -382,7 +382,7 @@ describe("room admission render gating and lifecycle", () => {
     const view = render(
       <QueryClientProvider client={queryClient}>
         <WebSocketProvider>
-          <Host enabled={true} roomAdmission={true} />
+          <Host enabled={true} />
         </WebSocketProvider>
       </QueryClientProvider>
     )
@@ -404,36 +404,7 @@ describe("room admission render gating and lifecycle", () => {
     view.rerender(
       <QueryClientProvider client={queryClient}>
         <WebSocketProvider>
-          <Host enabled={true} roomAdmission={false} />
-        </WebSocketProvider>
-      </QueryClientProvider>
-    )
-    expect(committed.length).toBeGreaterThan(0)
-    expect(committed.every((room) => room === null)).toBe(true)
-
-    view.rerender(
-      <QueryClientProvider client={queryClient}>
-        <WebSocketProvider>
-          <Host enabled={true} roomAdmission={true} />
-        </WebSocketProvider>
-      </QueryClientProvider>
-    )
-    act(() => sendJoinRef?.(UUID_ROOM))
-    const join2 = sentJoins(socket1)[1]!
-    act(() =>
-      socket1.receive({
-        type: "room_admitted",
-        room: UUID_ROOM,
-        nonce: join2.payload!.admission_nonce,
-      })
-    )
-    expect(committed.at(-1)).toBe(UUID_ROOM)
-
-    committed.length = 0
-    view.rerender(
-      <QueryClientProvider client={queryClient}>
-        <WebSocketProvider>
-          <Host enabled={false} roomAdmission={true} />
+          <Host enabled={false} />
         </WebSocketProvider>
       </QueryClientProvider>
     )
@@ -450,7 +421,7 @@ describe("room admission render gating and lifecycle", () => {
     function Host() {
       const [userId, setUserId] = useState("user-a")
       const [bouncing, setBouncing] = useState(false)
-      const ws = useChatWebSocket({ enabled: true, roomAdmission: true, currentUserId: userId })
+      const ws = useChatWebSocket({ enabled: true, currentUserId: userId })
       useLayoutEffect(() => {
         sendJoinRef = ws.sendJoin
         triggerBounce = () => {
@@ -498,8 +469,8 @@ describe("room admission render gating and lifecycle", () => {
     expect(committed.every((entry) => entry.room === null)).toBe(true)
   })
 
-  it("clears admittedRoom on manual disconnect and socket close", async () => {
-    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+  it("clears admittedRoom on offline disconnect and socket close", async () => {
+    const session = await connected({ currentUserId: "user-a" })
     act(() => session.result.current.sendJoin(UUID_ROOM))
     const first = sentJoins(session.socket)[0]!
     act(() =>
@@ -511,10 +482,10 @@ describe("room admission render gating and lifecycle", () => {
     )
     expect(session.result.current.admittedRoom).toBe(UUID_ROOM)
 
-    act(() => session.result.current.disconnect())
+    act(() => window.dispatchEvent(new Event("offline")))
     expect(session.result.current.admittedRoom).toBeNull()
 
-    act(() => session.result.current.reconnect())
+    act(() => window.dispatchEvent(new Event("online")))
     await flush()
     const secondSocket = lastSocket()
     act(() => secondSocket.onopen?.())
@@ -533,7 +504,7 @@ describe("room admission render gating and lifecycle", () => {
   })
 
   it("omits admission nonces for room identifiers with extra prefixes or suffixes around a UUID", async () => {
-    const { result, socket } = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    const { result, socket } = await connected({ currentUserId: "user-a" })
 
     act(() => {
       result.current.sendJoin(`prefix-${UUID_ROOM}`)
@@ -547,7 +518,7 @@ describe("room admission render gating and lifecycle", () => {
   })
 
   it("does not send a join if the active room is left during nonce generation", async () => {
-    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    const session = await connected({ currentUserId: "user-a" })
     vi.spyOn(globalThis.crypto, "getRandomValues").mockImplementationOnce((array) => {
       session.result.current.sendLeave(UUID_ROOM)
       return array
@@ -560,7 +531,7 @@ describe("room admission render gating and lifecycle", () => {
   })
 
   it("ignores a room_admitted frame delivered synchronously during WebSocket.send before send completes", async () => {
-    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    const session = await connected({ currentUserId: "user-a" })
     session.socket.send.mockImplementationOnce((payload: string) => {
       const frame = JSON.parse(payload) as JoinFrame
       session.socket.receive({
@@ -578,7 +549,7 @@ describe("room admission render gating and lifecycle", () => {
   })
 
   it("keeps a replacement admission attempt created while an earlier send throws", async () => {
-    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    const session = await connected({ currentUserId: "user-a" })
     session.socket.send.mockImplementationOnce(() => {
       session.result.current.sendJoin(UUID_ROOM)
       throw new Error("outer send failed")
@@ -601,12 +572,12 @@ describe("room admission render gating and lifecycle", () => {
   })
 
   it("rejects room_admitted on a replacement socket when the pending attempt belongs to an earlier closed socket", async () => {
-    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    const session = await connected({ currentUserId: "user-a" })
     act(() => session.result.current.sendJoin(UUID_ROOM))
     const firstNonce = sentJoins(session.socket)[0]!.payload!.admission_nonce
 
     session.socket.readyState = ScriptedWebSocket.CLOSED
-    act(() => session.result.current.reconnect())
+    act(() => window.dispatchEvent(new Event("online")))
     await flush()
     expect(sockets()).toHaveLength(2)
     const replacement = lastSocket()
@@ -623,7 +594,7 @@ describe("room admission render gating and lifecycle", () => {
   })
 
   it("rejects room_admitted when the active room changed while the socket was no longer open", async () => {
-    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    const session = await connected({ currentUserId: "user-a" })
     act(() => session.result.current.sendJoin(UUID_ROOM))
     const nonce = sentJoins(session.socket)[0]!.payload!.admission_nonce
 
@@ -641,7 +612,7 @@ describe("room admission render gating and lifecycle", () => {
   })
 
   it("rejects room_admitted and skips history resync if the session identity rotated before confirmation", async () => {
-    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    const session = await connected({ currentUserId: "user-a" })
     session.queryClient.setQueryData<MessagesListResponse>(["messages", UUID_ROOM], {
       items: [makeMessage({ id: "m-1", chat_id: UUID_ROOM })],
       has_more: false,
@@ -756,23 +727,6 @@ describe("account switch isolation and stale reconnect closures", () => {
     act(() => session.result.current.sendTyping(CHAT))
     expect(sendTyping).toHaveBeenCalledTimes(2)
   })
-
-  it("ignores a stale reconnect callback captured before an account switch", async () => {
-    const session = await connected({ currentUserId: "user-a" })
-    const staleReconnect = session.result.current.reconnect
-
-    session.rerender({ enabled: true, currentUserId: "user-b" })
-    await flush()
-    act(() => lastSocket().onopen?.())
-    act(() => session.result.current.disconnect())
-    expect(mocks.apiPost).toHaveBeenCalledTimes(2)
-
-    act(() => staleReconnect())
-    await flush()
-
-    expect(mocks.apiPost).toHaveBeenCalledTimes(2)
-    expect(sockets()).toHaveLength(2)
-  })
 })
 
 describe("ticket fetch failures and bounded exponential retry", () => {
@@ -783,11 +737,11 @@ describe("ticket fetch failures and bounded exponential retry", () => {
         rejectTicket = reject
       })
     )
-    const session = setup({ currentUserId: "user-a" })
+    setup({ currentUserId: "user-a" })
     await flush()
 
     await act(() => vi.advanceTimersByTimeAsync(5_000))
-    act(() => session.result.current.disconnect())
+    act(() => window.dispatchEvent(new Event("offline")))
     rejectTicket({ response: { status: 503 } })
     await flush()
 
@@ -849,7 +803,7 @@ describe("heartbeat timers, visibility pausing, and stability window", () => {
     }
     try {
       const session = await connected()
-      act(() => session.result.current.disconnect())
+      act(() => window.dispatchEvent(new Event("offline")))
 
       withVisibilityState("visible", restore)
       act(() => document.dispatchEvent(new Event("visibilitychange")))
@@ -1093,7 +1047,7 @@ describe("replay join retry, invalidation, and rejection debt", () => {
   })
 
   it("does not clear a newly admitted room when an earlier room's replay retry timer fires", async () => {
-    const session = await connected({ roomAdmission: true, currentUserId: "me" })
+    const session = await connected({ currentUserId: "me" })
     writeReplayCheckpoint("me", UUID_ROOM, 3, "t3", UUID_ROOM)
 
     act(() => session.result.current.sendJoin(UUID_ROOM))

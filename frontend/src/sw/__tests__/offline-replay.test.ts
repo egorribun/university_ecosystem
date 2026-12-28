@@ -167,7 +167,7 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
 
   it("sends GET and HEAD reports without a body, and omits the idempotency key when none was issued", async () => {
     stubWindows([answeringWindow()])
-    await storePendingReport({
+    await addRecord(STORES.REPORT, {
       url: "http://localhost/page",
       reportUrl: "/api/v1/report/get",
       timestamp: 1,
@@ -175,12 +175,12 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
       method: "GET",
       sessionNonce: SESSION,
     })
-    await storePendingReport({
+    await addRecord(STORES.REPORT, {
       url: "http://localhost/page",
       reportUrl: "/api/v1/report/put",
       timestamp: 2,
       payload: { read: true },
-      method: "put",
+      method: "PUT",
       sessionNonce: SESSION,
     })
     const fetchMock = vi.fn().mockResolvedValue(okResponse(200))
@@ -211,7 +211,7 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
 
   it("sends HEAD reports and payload-free DELETE mutations without a body", async () => {
     stubWindows([answeringWindow()])
-    await storePendingReport({
+    await addRecord(STORES.REPORT, {
       url: "http://localhost/page",
       reportUrl: "/api/v1/report/head",
       timestamp: 1,

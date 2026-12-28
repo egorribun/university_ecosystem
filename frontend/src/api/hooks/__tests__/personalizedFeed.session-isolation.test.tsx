@@ -280,7 +280,6 @@ describe("personalized list cache isolation", () => {
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(result.current.isSuccess).toBe(false)
     expect(result.current.data).toBeUndefined()
-    expect(result.current.pagination).toBeNull()
     expect(result.current.news).toEqual([])
     expect(window.localStorage.getItem("news:list:account:account-a:en")).toBeNull()
     expect(window.localStorage.getItem("news:list:en")).toBe(JSON.stringify([newsItem(true)]))

@@ -18,7 +18,6 @@ vi.mock("@/components/events/EventFilterPopover", async (importOriginal) => {
     useEventFilterPopover: (args: Parameters<typeof actual.useEventFilterPopover>[0]) => {
       if (popoverControl.stubbed) {
         return {
-          isOpen: false,
           filtersActive: Boolean(args.dateRange || args.location.trim()),
           referenceProps: {},
           popoverNode: null,

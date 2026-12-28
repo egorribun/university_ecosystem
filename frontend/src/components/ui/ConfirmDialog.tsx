@@ -1,7 +1,8 @@
-import { useId, useSyncExternalStore } from "react"
+import { useId } from "react"
 import { cn } from "@/utils/cn"
 import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
+import { useIsClient } from "@/hooks/useIsClient"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { AnimatePresence, m } from "framer-motion"
 import {
@@ -9,10 +10,6 @@ import {
   reducedMotionInitial,
   reducedMotionTransition,
 } from "@/utils/reducedMotion"
-
-const subscribeToNothing = () => () => {}
-const getClientSnapshot = () => true
-const getServerSnapshot = () => false
 
 export interface ConfirmDialogProps {
   open: boolean
@@ -39,7 +36,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const titleId = useId()
   const messageId = useId()
-  const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
+  const isClient = useIsClient()
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const dialogRef = useFocusTrap<HTMLDivElement>({
     active: open && isClient,

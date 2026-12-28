@@ -97,35 +97,6 @@ export function formatForInput(input: DateInput): string {
 }
 
 /**
- * Adds or subtracts units from a date.
- */
-export function add(
-  input: DateInput,
-  count: number,
-  unit: "day" | "hour" | "minute" | "month" | "year"
-): Date {
-  const date = new Date(toDate(input))
-  switch (unit) {
-    case "year":
-      date.setFullYear(date.getFullYear() + count)
-      break
-    case "month":
-      date.setMonth(date.getMonth() + count)
-      break
-    case "day":
-      date.setDate(date.getDate() + count)
-      break
-    case "hour":
-      date.setHours(date.getHours() + count)
-      break
-    case "minute":
-      date.setMinutes(date.getMinutes() + count)
-      break
-  }
-  return date
-}
-
-/**
  * Helper to check if a date is after another.
  */
 export function isAfter(a: DateInput, b: DateInput): boolean {

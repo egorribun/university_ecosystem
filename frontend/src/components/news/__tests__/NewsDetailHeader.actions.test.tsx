@@ -13,7 +13,6 @@ const baseProps = {
   likesCount: 12,
   bookmarked: false,
   isAdmin: false,
-  saving: false,
   deleting: false,
   sharing: false,
   onShare: vi.fn(),

@@ -24,11 +24,8 @@ interface SelectProps {
   /** Extra classes for the trigger, e.g. a form's own control radius. */
   triggerClassName?: string
   disabled?: boolean
-  error?: boolean
   /** Unique identifier for ARIA id generation */
   id?: string
-  /** Accessible label for screen readers */
-  "aria-label"?: string
   "aria-labelledby"?: string
   "aria-describedby"?: string
 }
@@ -53,9 +50,7 @@ const Select = ({
   className,
   triggerClassName,
   disabled,
-  error,
   id: externalId,
-  "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
   "aria-describedby": ariaDescribedBy,
 }: SelectProps) => {
@@ -244,7 +239,6 @@ const Select = ({
         aria-activedescendant={
           isOpen && activeIndex !== undefined ? computeOptionId(activeIndex) : undefined
         }
-        aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
         aria-describedby={ariaDescribedBy}
         disabled={disabled}
@@ -256,8 +250,6 @@ const Select = ({
           "hover:border-(--input-border-hover)",
           "focus:outline-none focus:ring-4 focus:ring-brand/[calc(var(--opacity-subtle)*100%)]",
           isOpen && "border-brand ring-4 ring-brand/[calc(var(--opacity-subtle)*100%)]",
-          error &&
-            "border-error-text bg-error-bg focus:ring-error-text/[calc(var(--opacity-subtle)*100%)]",
           !selectedOption && "text-text-tertiary",
           // Disabled keeps its label at 4.5:1 on a flat fill instead of fading.
           disabled &&
@@ -283,7 +275,6 @@ const Select = ({
             ref={listboxRef}
             role="listbox"
             id={listboxId}
-            aria-label={ariaLabel}
             aria-labelledby={ariaLabelledBy}
             tabIndex={-1}
             initial={reducedMotionInitial(prefersReducedMotion, {

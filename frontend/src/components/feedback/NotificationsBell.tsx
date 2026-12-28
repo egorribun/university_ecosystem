@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useSyncExternalStore } from "react"
+import { useState, useRef, useEffect } from "react"
 import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 import { AnimatePresence, m, Variants } from "framer-motion"
@@ -13,16 +13,13 @@ import {
   Calendar,
 } from "lucide-react"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
+import { useIsClient } from "@/hooks/useIsClient"
 import { useNotifications, type NotificationMutationFailure } from "@/hooks/useNotifications"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useScheduleClock } from "@/hooks/useScheduleClock"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { getNotificationTime } from "./notificationTime"
-
-const subscribeToNothing = () => () => {}
-const getClientSnapshot = () => true
-const getServerSnapshot = () => false
 
 /** @internal Positioning starts only for an open panel with a live trigger. */
 export function canUpdateNotificationPosition(
@@ -128,7 +125,7 @@ export default function NotificationsBell() {
   // closed state empty avoids carrying an object that can never be observed
   // by users or assistive technology before the positioning effect runs.
   const [coords, setCoords] = useState<{ top: number; right: number | null }>()
-  const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
+  const isClient = useIsClient()
   // A phone centres the panel, so it has no right edge to align with.
   const isMobile = coords?.right === null
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")

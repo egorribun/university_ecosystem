@@ -199,7 +199,7 @@ describe("events query defensive contracts", () => {
     await waitFor(() => expect(mocks.allEvents).toHaveBeenCalledOnce())
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(result.current.error?.message).toBe("304 response has no cached events page")
-    expect(result.current.pagination).toBeNull()
+    expect(result.current.data?.pages.at(-1) ?? null).toBeNull()
   })
 
   it("treats an undefined last page as terminal in the hook's callback", () => {
@@ -221,7 +221,7 @@ describe("events query defensive contracts", () => {
     const { result } = renderHook(() => useEventsListQuery(filters, { enabled: false }), {
       wrapper: wrapperFor(client),
     })
-    expect(result.current.pagination).toBeNull()
+    expect(result.current.data?.pages).toEqual([])
   })
 
   it("rejects status 199 in the my-events validateStatus contract", async () => {

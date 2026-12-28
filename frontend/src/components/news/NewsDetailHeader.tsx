@@ -25,7 +25,6 @@ interface NewsDetailHeaderProps {
   likesCount: number
   bookmarked: boolean
   isAdmin: boolean
-  saving: boolean
   deleting: boolean
   sharing: boolean
   onShare: () => void
@@ -45,7 +44,6 @@ export function NewsDetailHeader({
   likesCount,
   bookmarked,
   isAdmin,
-  saving,
   deleting,
   sharing,
   onShare,
@@ -149,7 +147,7 @@ export function NewsDetailHeader({
               onClick={onEditOpen}
               className={iconBtnClass}
               aria-label={t("news:aria.editNews")}
-              disabled={saving || deleting}
+              disabled={deleting}
             >
               <EditIcon size={16} />
             </button>
@@ -158,7 +156,7 @@ export function NewsDetailHeader({
               onClick={onDeleteOpen}
               className={cn(iconBtnClass, "text-(--error-text) hover:text-(--error-text)")}
               aria-label={t("news:aria.deleteNews")}
-              disabled={deleting || saving}
+              disabled={deleting}
             >
               <DeleteIcon size={16} />
             </button>

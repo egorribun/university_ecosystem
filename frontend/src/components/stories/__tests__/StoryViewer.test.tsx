@@ -857,7 +857,7 @@ describe("StoryViewer", () => {
     const OtherOverlay = ({ locked }: { locked: boolean }) => {
       const { setOverlayState } = useAppShell()
       useEffect(() => {
-        setOverlayState("other-overlay", locked ? { blurred: false, scrollLocked: true } : null)
+        setOverlayState("other-overlay", locked ? { scrollLocked: true } : null)
       }, [locked, setOverlayState])
       return null
     }

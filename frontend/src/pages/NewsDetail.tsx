@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useState } from "react"
 import { isAxiosError } from "axios"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { useIsRestoring, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -33,6 +33,7 @@ import { NewsDetailNavigation } from "@/components/news/NewsDetailNavigation"
 import { useBookmarks } from "@/hooks/useBookmarks"
 import { useRelatedNews } from "@/hooks/useRelatedNews"
 import { useArticleNavigation } from "@/hooks/useArticleNavigation"
+import { useReadingProgressBar } from "@/hooks/useReadingProgressBar"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import { useSwipe } from "@/hooks/useSwipe"
 import { inferNewsCategory } from "@/features/news/categories"
@@ -180,29 +181,7 @@ function NewsDetailArticle({ id }: { id: string }) {
   }, [snackbar])
 
   /* ── Firefox fallback: JS-driven reading progress bar ── */
-  const progressRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    let ticking = false
-    let pendingFrame: number | null = null
-    const onScroll = () => {
-      if (ticking) return
-      ticking = true
-      pendingFrame = requestAnimationFrame(() => {
-        pendingFrame = null
-        if (progressRef.current) {
-          const max = document.documentElement.scrollHeight - window.innerHeight
-          const pct = max > 0 ? Math.min(window.scrollY / max, 1) : 0
-          progressRef.current.style.transform = `scaleX(${pct})`
-        }
-        ticking = false
-      })
-    }
-    window.addEventListener("scroll", onScroll, { passive: true })
-    return () => {
-      window.removeEventListener("scroll", onScroll)
-      if (pendingFrame !== null) cancelAnimationFrame(pendingFrame)
-    }
-  }, [])
+  const progressRef = useReadingProgressBar()
 
   /* ── Handlers ── */
   const handleDelete = async () => {
@@ -373,7 +352,6 @@ function NewsDetailArticle({ id }: { id: string }) {
               likesCount={likesCount}
               bookmarked={bookmarked}
               isAdmin={user?.role === "admin"}
-              saving={false}
               deleting={deleting}
               sharing={sharing}
               onShare={() => {

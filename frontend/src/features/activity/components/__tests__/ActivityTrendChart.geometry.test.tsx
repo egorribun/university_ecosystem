@@ -185,21 +185,6 @@ describe("ActivityTrendChart geometry", () => {
     expect(read(container).polyline).toHaveAttribute("points", "36,152 388,152")
   })
 
-  it("scales the plot with a custom height", () => {
-    const { container } = renderChart({
-      ariaLabel: "Trend",
-      data: SHARE_SERIES,
-      valueDomain: [0, 100],
-      height: 100,
-    })
-    const { svg, polyline, xTexts } = read(container)
-
-    // plot height 100 - 12 - 28 = 60: bottom at 72
-    expect(svg).toHaveAttribute("viewBox", "0 0 400 100")
-    expect(polyline).toHaveAttribute("points", "36,72 212,42 388,12")
-    expect(xTexts.map((node) => node.getAttribute("y"))).toEqual(["94", "94", "94"])
-  })
-
   it("labels the first, middle and last date, each anchored towards the plot", () => {
     const { container } = renderChart({
       ariaLabel: "Trend",

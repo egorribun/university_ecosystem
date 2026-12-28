@@ -37,7 +37,6 @@ function TrapHarness({
   active,
   tabIndex = -1,
   initialFocus,
-  fallbackFocus,
   onDeactivate,
   onPause,
   onUnpause,
@@ -46,7 +45,6 @@ function TrapHarness({
   active: boolean
   tabIndex?: number
   initialFocus?: false
-  fallbackFocus?: HTMLElement
   onDeactivate?: () => void
   onPause?: () => void
   onUnpause?: () => void
@@ -55,7 +53,6 @@ function TrapHarness({
   const ref = useFocusTrap<HTMLDivElement>({
     active,
     initialFocus,
-    fallbackFocus,
     onDeactivate,
     onPause,
     onUnpause,
@@ -106,13 +103,9 @@ describe("useFocusTrap deterministic lifecycle", () => {
     expect(onDeactivate).toHaveBeenCalledOnce()
   })
 
-  it("honors an explicit fallback target and cleans up the active trap", () => {
-    const fallback = document.createElement("button")
-    const { unmount } = render(
-      <TrapHarness active tabIndex={0} fallbackFocus={fallback} escapeDeactivates={false} />
-    )
+  it("omits initialFocus and disables Escape deactivation when requested", () => {
+    const { unmount } = render(<TrapHarness active tabIndex={0} escapeDeactivates={false} />)
 
-    expect((mocks.options?.fallbackFocus as () => unknown)()).toBe(fallback)
     expect(mocks.options?.initialFocus).toBeUndefined()
     expect(mocks.options?.escapeDeactivates).toBe(false)
     unmount()

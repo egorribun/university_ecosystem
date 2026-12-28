@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { markIfFromBottom, smoothToTop, getScrollRoot } from "@/utils/scrollUtils"
+import { createRefCountedSubscription } from "@/utils/lazyExternalStore"
 import useMediaQuery from "@/hooks/useMediaQuery"
 
 /** Normalize route paths before comparing navigation sections. */
@@ -54,12 +55,6 @@ export function removeMobileKeyboardListeners(
 export function createMobileKeyboardStore(): MobileKeyboardStore {
   let isOpen = false
   let viewport: VisualViewport | null = null
-  let cleanup: (() => void) | null = null
-  const listeners = new Set<() => void>()
-
-  const notify = () => {
-    for (const listener of listeners) listener()
-  }
 
   const syncKeyboardState = () => {
     if (!viewport) return
@@ -72,34 +67,24 @@ export function createMobileKeyboardStore(): MobileKeyboardStore {
     )
     if (next === isOpen) return
     isOpen = next
-    notify()
+    subscription.notify()
   }
 
-  const start = () => {
+  const subscription = createRefCountedSubscription(() => {
     viewport = window.visualViewport ?? null
-    if (!viewport) return
+    if (!viewport) return null
     syncKeyboardState()
     viewport.addEventListener("resize", syncKeyboardState)
     viewport.addEventListener("scroll", syncKeyboardState)
-    cleanup = () => {
+    return () => {
       removeMobileKeyboardListeners(viewport, syncKeyboardState)
       viewport = null
       isOpen = false
-      cleanup = null
     }
-  }
-
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener)
-    if (cleanup === null) start()
-    return () => {
-      listeners.delete(listener)
-      if (listeners.size === 0) cleanup?.()
-    }
-  }
+  })
 
   return {
-    subscribe,
+    subscribe: subscription.subscribe,
     getSnapshot: () => isOpen,
     getServerSnapshot: () => false,
   }

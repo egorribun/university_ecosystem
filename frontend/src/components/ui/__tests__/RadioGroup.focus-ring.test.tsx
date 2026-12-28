@@ -10,7 +10,7 @@ describe("RadioGroupItem focus indicator structure", () => {
   it("keeps each labeled radio adjacent to only its own compact peer target", () => {
     render(
       <LazyMotion features={domAnimation}>
-        <RadioGroup value="primary" name="delivery" row aria-label="Delivery method">
+        <RadioGroup value="primary" name="delivery" aria-label="Delivery method">
           <div data-testid="primary-item" className="flex items-center gap-2">
             <RadioGroupItem id="delivery-primary" value="primary" />
             <label htmlFor="delivery-primary">Primary</label>

@@ -20,6 +20,7 @@ import { EditConflictNotice, type ConflictField } from "@/components/feedback/Ed
 import { blocksSaving, useEditConflict } from "@/hooks/useEditConflict"
 import { ifMatch, isEditConflict } from "@/utils/editConflict"
 import { cn } from "@/utils/cn"
+import { awaitUpload } from "@/utils/awaitUpload"
 
 export interface NewsEditData {
   title: string
@@ -37,28 +38,6 @@ interface NewsCardEditDialogProps {
   onClose: () => void
   initialData: NewsEditData
   onSuccess?: () => void
-}
-
-function awaitUpload<T>(
-  promise: Promise<T>,
-  signal: AbortSignal,
-  onValue: (value: T) => void
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = () => resolve()
-    signal.addEventListener("abort", onAbort, { once: true })
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort)
-        onValue(value)
-        resolve()
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort)
-        reject(error)
-      }
-    )
-  })
 }
 
 const inputClass =

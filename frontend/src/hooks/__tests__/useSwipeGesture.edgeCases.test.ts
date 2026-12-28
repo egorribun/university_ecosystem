@@ -37,7 +37,7 @@ function Drawer({
   startTouchOnEnable = false,
 }: DrawerProps) {
   const drawerRef = useRef<HTMLDivElement | null>(null)
-  const { handlers, dragOffset, isDragging } = useSwipeGesture({
+  const { handlers, dragOffset } = useSwipeGesture({
     direction,
     threshold,
     onSwipeClose,
@@ -51,7 +51,6 @@ function Drawer({
       ref: drawerRef,
       "data-testid": "drawer",
       "data-offset": String(dragOffset),
-      "data-dragging": String(isDragging),
     },
     startTouchOnEnable ? createElement(ChildAutoTouch, { drawerRef, active: enabled }) : null
   )
@@ -72,9 +71,10 @@ describe("useSwipeGesture edge cases", () => {
     const drawer = screen.getByTestId("drawer")
 
     fireEvent.touchStart(drawer, { touches: [{ clientX: 100 }] })
+    fireEvent.touchMove(drawer, { touches: [{ clientX: 220 }] })
 
-    expect(drawer.dataset.dragging).toBe("false")
     expect(drawer.dataset.offset).toBe("0")
+    expect(onSwipeClose).not.toHaveBeenCalled()
   })
 
   it("does not cancel a touch initiated during the commit that enables the gesture", () => {
@@ -83,10 +83,11 @@ describe("useSwipeGesture edge cases", () => {
       createElement(Drawer, { onSwipeClose, enabled: false, startTouchOnEnable: true })
     )
     const drawer = screen.getByTestId("drawer")
-    expect(drawer.dataset.dragging).toBe("false")
+    expect(drawer.dataset.offset).toBe("0")
 
     rerender(createElement(Drawer, { onSwipeClose, enabled: true, startTouchOnEnable: true }))
-    expect(drawer.dataset.dragging).toBe("true")
+    fireEvent.touchMove(drawer, { touches: [{ clientX: 220 }] })
+    expect(drawer.dataset.offset).toBe("120")
   })
 
   it("activates onTouchStart after transitioning from disabled to enabled", () => {
@@ -96,7 +97,6 @@ describe("useSwipeGesture edge cases", () => {
 
     rerender(createElement(Drawer, { onSwipeClose, enabled: true }))
     fireEvent.touchStart(drawer, { touches: [{ clientX: 100 }] })
-    expect(drawer.dataset.dragging).toBe("true")
 
     fireEvent.touchMove(drawer, { touches: [{ clientX: 220 }] })
     expect(drawer.dataset.offset).toBe("120")
@@ -114,11 +114,9 @@ describe("useSwipeGesture edge cases", () => {
     fireEvent.touchStart(drawer, { touches: [{ clientX: 100 }] })
     fireEvent.touchMove(drawer, { touches: [{ clientX: 220 }] })
     expect(drawer.dataset.offset).toBe("120")
-    expect(drawer.dataset.dragging).toBe("true")
 
     fireEvent.touchStart(backdrop, { touches: [{ clientX: 20 }] })
     expect(drawer.dataset.offset).toBe("120")
-    expect(drawer.dataset.dragging).toBe("true")
 
     fireEvent.touchEnd(drawer, { touches: [] })
     expect(onSwipeClose).toHaveBeenCalledOnce()
@@ -136,11 +134,9 @@ describe("useSwipeGesture edge cases", () => {
       fireEvent.touchStart(drawer, { touches: [{ clientX: 100 }] })
       fireEvent.touchMove(drawer, { touches: [{ clientX: 220 }] })
       expect(drawer.dataset.offset).toBe("120")
-      expect(drawer.dataset.dragging).toBe("true")
 
       fireEvent.touchStart(drawer, { touches: [{ clientX: 220 }, { clientX: 150 }] })
       expect(drawer.dataset.offset).toBe("0")
-      expect(drawer.dataset.dragging).toBe("false")
       expect(onSwipeClose).not.toHaveBeenCalled()
     } finally {
       unmount()

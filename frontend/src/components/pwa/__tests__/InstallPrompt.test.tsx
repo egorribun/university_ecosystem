@@ -27,8 +27,6 @@ type PushPrefs = {
   enableNotifications: () => Promise<void>
   disableNotifications: () => Promise<void>
   handleTopicToggle: (key: string) => () => void
-  safariIOS: boolean
-  safariGuideUrl: string
 }
 
 const enableNotifications = vi.fn(() => Promise.resolve())
@@ -51,8 +49,6 @@ function resetPushPrefs(overrides: Partial<PushPrefs> = {}) {
     enableNotifications,
     disableNotifications,
     handleTopicToggle,
-    safariIOS: false,
-    safariGuideUrl: "https://support.apple.com/guide",
     ...overrides,
   }
 }

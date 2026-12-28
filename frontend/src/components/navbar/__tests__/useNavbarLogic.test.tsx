@@ -132,8 +132,6 @@ describe("useNavbarLogic", () => {
     expect(result.current.isAuth).toBe(false)
     expect(result.current.viewport).toBe("phone")
     expect(result.current.isMobile).toBe(true)
-    expect(result.current.isTablet).toBe(false)
-    expect(result.current.isDesktop).toBe(false)
 
     mocks.user = {
       role: "student",
@@ -152,24 +150,17 @@ describe("useNavbarLogic", () => {
   it("exposes mutually exclusive phone, tablet, and desktop states", async () => {
     const { result, rerender } = renderHook(() => useNavbarLogic())
     await waitFor(() => expect(result.current.viewport).toBe("phone"))
+    expect(result.current.isMobile).toBe(true)
 
     mocks.viewport = "tablet"
     rerender()
     await waitFor(() => expect(result.current.viewport).toBe("tablet"))
-    expect([result.current.isMobile, result.current.isTablet, result.current.isDesktop]).toEqual([
-      false,
-      true,
-      false,
-    ])
+    expect(result.current.isMobile).toBe(false)
 
     mocks.viewport = "desktop"
     rerender()
     await waitFor(() => expect(result.current.viewport).toBe("desktop"))
-    expect([result.current.isMobile, result.current.isTablet, result.current.isDesktop]).toEqual([
-      false,
-      false,
-      true,
-    ])
+    expect(result.current.isMobile).toBe(false)
   })
 
   it("reserves the full labelled navigation for the wide desktop envelope", async () => {
@@ -301,7 +292,7 @@ describe("useNavbarLogic", () => {
   it("keeps an open menu while switching into the phone layout", async () => {
     mocks.viewport = "desktop"
     const { result, rerender } = renderHook(() => useNavbarLogic())
-    await waitFor(() => expect(result.current.isDesktop).toBe(true))
+    await waitFor(() => expect(result.current.viewport).toBe("desktop"))
 
     act(() => result.current.setMobileMenu(true))
     mocks.viewport = "phone"

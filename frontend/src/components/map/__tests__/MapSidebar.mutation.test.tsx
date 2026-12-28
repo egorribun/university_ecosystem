@@ -218,7 +218,6 @@ describe("MapSidebar mutation contracts", () => {
     const open = render(<MapSidebar {...baseProps} isMobile />)
     expect(state.setOverlayState).toHaveBeenCalledWith("map-sidebar", {
       scrollLocked: true,
-      blurred: false,
     })
 
     open.rerender(<MapSidebar {...baseProps} isMobile building={undefined} floor={undefined} />)

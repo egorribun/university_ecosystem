@@ -107,7 +107,6 @@ function renderDialog(language: SupportedLocale) {
   const queryClient = createTestQueryClient()
   activeQueryClient = queryClient
   const onClose = vi.fn()
-  const onSuccess = vi.fn()
 
   function DialogHost() {
     const [open, setOpen] = useState(true)
@@ -118,7 +117,6 @@ function renderDialog(language: SupportedLocale) {
           onClose()
           setOpen(false)
         }}
-        onSuccess={onSuccess}
       />
     )
   }
@@ -131,7 +129,7 @@ function renderDialog(language: SupportedLocale) {
     </QueryClientProvider>
   )
 
-  return { i18n, onClose, onSuccess }
+  return { i18n, onClose }
 }
 
 async function mountOnForm(language: SupportedLocale) {
@@ -139,7 +137,6 @@ async function mountOnForm(language: SupportedLocale) {
   const queryClient = createTestQueryClient()
   activeQueryClient = queryClient
   const onClose = vi.fn()
-  const onSuccess = vi.fn()
 
   function FormPage() {
     const [open, setOpen] = useState(true)
@@ -150,7 +147,6 @@ async function mountOnForm(language: SupportedLocale) {
           onClose()
           setOpen(false)
         }}
-        onSuccess={onSuccess}
       />
     )
   }
@@ -190,7 +186,7 @@ async function mountOnForm(language: SupportedLocale) {
   })
   await screen.findByRole("dialog", { name: i18n.t("news:dialogs.create.title") })
 
-  return { i18n, router, onClose, onSuccess }
+  return { i18n, router, onClose }
 }
 
 const titleInput = (i18n: ReturnType<typeof createI18nInstance>) =>
@@ -263,7 +259,7 @@ describe("NewsFormDialog upload cancel", () => {
       mocks.uploadNewsImage.mockImplementationOnce((_file: File, signal?: AbortSignal) =>
         createAbortablePendingUpload(capture.record(signal))
       )
-      const { i18n, onClose, onSuccess } = renderDialog(language)
+      const { i18n, onClose } = renderDialog(language)
 
       await fillDraftAndStartUpload(user, i18n)
       expect(capture.signal).toBeInstanceOf(AbortSignal)
@@ -297,7 +293,6 @@ describe("NewsFormDialog upload cancel", () => {
           image_url: "https://example.test/retried.png",
         })
       )
-      await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
       await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
       expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     }
@@ -418,7 +413,7 @@ describe("NewsFormDialog upload cancel", () => {
     const deferredCreate = createDeferred<{ data: Record<string, never> }>()
     mocks.uploadNewsImage.mockResolvedValueOnce("https://example.test/uploaded.png")
     mocks.createNews.mockImplementationOnce(() => deferredCreate.promise)
-    const { i18n, router, onClose, onSuccess } = await mountOnForm("en")
+    const { i18n, router, onClose } = await mountOnForm("en")
 
     try {
       await fillDraftAndStartUpload(user, i18n)
@@ -445,7 +440,6 @@ describe("NewsFormDialog upload cancel", () => {
       await act(async () => {
         deferredCreate.resolve({ data: {} })
       })
-      await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
       await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
     } finally {
       await act(async () => {

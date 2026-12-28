@@ -25,11 +25,6 @@ vi.mock("@/contexts/AuthContext", () => ({
   useAuth: vi.fn(() => ({ user: { id: 1, role: "admin" } })),
 }))
 
-const mockNavigate = vi.fn()
-vi.mock("@tanstack/react-router", () => ({
-  useNavigate: vi.fn(() => mockNavigate),
-}))
-
 vi.mock("react-i18next", () => ({
   useTranslation: vi.fn(() => ({
     t: (s: string) => s,
@@ -133,7 +128,6 @@ describe("useEventCardLogic (branches)", () => {
       speaker: "",
       image_url: "",
     })
-    expect(result.current.cardImageReady).toBe(true)
     expect(result.current.cardImageUrl).toBeUndefined()
     expect(result.current.snackbar).toBe("")
     expect(result.current.loading).toBe(false)
@@ -143,7 +137,7 @@ describe("useEventCardLogic (branches)", () => {
     expect(result.current.confirmDeleteOpen).toBe(false)
   })
 
-  it("retains all supplied edit fields and waits for an image before marking it ready", () => {
+  it("retains all supplied edit fields and card image URL", () => {
     const props = {
       id: "complete",
       title: "Title",
@@ -175,7 +169,6 @@ describe("useEventCardLogic (branches)", () => {
       speaker: "Speaker",
       image_url: "cover.png",
     })
-    expect(result.current.cardImageReady).toBe(false)
     expect(result.current.cardImageUrl).toBe("cover.png")
   })
 
@@ -833,35 +826,6 @@ describe("useEventCardLogic (branches)", () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  it("ignores clicks on interactive descendants and while editing", () => {
-    const { result } = renderHook(() => useEventCardLogic(eventProps))
-    const buttonTarget = {
-      closest: (selector: string) => (selector === "button" ? {} : null),
-    }
-    const menuTarget = {
-      closest: (selector: string) => (selector === '[role="menu"]' ? {} : null),
-    }
-    const anchorTarget = {
-      closest: (selector: string) => (selector === "a" ? {} : null),
-    }
-    const plainTarget = { closest: () => null }
-
-    act(() => {
-      result.current.onCardClick({ target: buttonTarget } as unknown as React.MouseEvent)
-      result.current.onCardClick({ target: menuTarget } as unknown as React.MouseEvent)
-      result.current.onCardClick({ target: anchorTarget } as unknown as React.MouseEvent)
-    })
-    expect(mockNavigate).not.toHaveBeenCalled()
-
-    act(() => {
-      result.current.setEditOpen(true)
-    })
-    act(() => {
-      result.current.onCardClick({ target: plainTarget } as unknown as React.MouseEvent)
-    })
-    expect(mockNavigate).not.toHaveBeenCalled()
   })
 
   it("rejects nullable date drafts with a start-field message", async () => {

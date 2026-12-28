@@ -99,14 +99,10 @@ export type ReleaseAnnouncementResult = v.InferOutput<typeof releaseAnnouncement
 export type NotificationEntry = v.InferOutput<typeof notificationSchema>
 export type NotificationsListResult = v.InferOutput<typeof notificationsListSchema>
 
-export const fetchNotificationsList = async (params?: {
-  cursor?: string | null
-  limit?: number
-}) => {
+export const fetchNotificationsList = async (params?: { cursor?: string | null }) => {
   const response = await listNotificationsApiV1NotificationsGet({
     query: {
       cursor: params?.cursor ?? undefined,
-      limit: params?.limit,
     },
     throwOnError: true,
   })

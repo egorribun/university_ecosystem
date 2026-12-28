@@ -47,9 +47,24 @@ class AuditSocket {
 
 function sentJoins(socket: AuditSocket) {
   return socket.send.mock.calls
-    .map(([frame]) => JSON.parse(frame) as { type: string; room?: string; resume_token?: string })
+    .map(
+      ([frame]) =>
+        JSON.parse(frame) as {
+          type: string
+          room?: string
+          resume_token?: string
+          payload?: { admission_nonce?: string }
+        }
+    )
     .filter((frame) => frame.type === "join")
 }
+
+const joinWith = (room: string, resume_token: string) => ({
+  type: "join",
+  room,
+  resume_token,
+  payload: { admission_nonce: expect.stringMatching(/^[0-9a-f]{32}$/) },
+})
 
 async function connect() {
   const queryClient = new QueryClient({
@@ -60,7 +75,8 @@ async function connect() {
       <WebSocketProvider>{children}</WebSocketProvider>
     </QueryClientProvider>
   )
-  const hook = renderHook(() => useChatWebSocket({ enabled: true, currentUserId: USER }), {
+  const hook = renderHook(({ enabled }) => useChatWebSocket({ enabled, currentUserId: USER }), {
+    initialProps: { enabled: true },
     wrapper,
   })
   await act(() => vi.advanceTimersByTimeAsync(0))
@@ -96,8 +112,8 @@ describe("rejected resume recovery", () => {
     act(() => socket.receive({ type: "error", room: ROOM, code: "replay_join_rate_limited" }))
     await act(() => vi.advanceTimersByTimeAsync(1_050))
     expect(sentJoins(socket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "saved-cursor" },
-      { type: "join", room: ROOM, resume_token: "saved-cursor" },
+      joinWith(ROOM, "saved-cursor"),
+      joinWith(ROOM, "saved-cursor"),
     ])
 
     act(() => socket.receive({ type: "error", room: ROOM, code: "replay_join_rate_limited" }))
@@ -106,9 +122,7 @@ describe("rejected resume recovery", () => {
     expect(AuditSocket.instances).toHaveLength(2)
     const replacement = AuditSocket.instances[1]!
     act(() => replacement.onopen?.())
-    expect(sentJoins(replacement)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "saved-cursor" },
-    ])
+    expect(sentJoins(replacement)).toStrictEqual([joinWith(ROOM, "saved-cursor")])
     act(() => {
       for (let count = 0; count < 5; count += 1) {
         socket.receive({ type: "error", room: ROOM, code: "replay_join_rate_limited" })
@@ -128,8 +142,8 @@ describe("rejected resume recovery", () => {
     await act(() => vi.advanceTimersByTimeAsync(1_050))
 
     expect(sentJoins(socket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "saved-cursor" },
-      { type: "join", room: ROOM, resume_token: "saved-cursor" },
+      joinWith(ROOM, "saved-cursor"),
+      joinWith(ROOM, "saved-cursor"),
     ])
   })
 
@@ -145,9 +159,9 @@ describe("rejected resume recovery", () => {
     await act(() => vi.advanceTimersByTimeAsync(1_050))
 
     expect(sentJoins(socket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "first-cursor" },
-      { type: "join", room: OTHER_ROOM, resume_token: "second-cursor" },
-      { type: "join", room: OTHER_ROOM, resume_token: "second-cursor" },
+      joinWith(ROOM, "first-cursor"),
+      joinWith(OTHER_ROOM, "second-cursor"),
+      joinWith(OTHER_ROOM, "second-cursor"),
     ])
   })
 
@@ -161,8 +175,8 @@ describe("rejected resume recovery", () => {
     await act(() => vi.advanceTimersByTimeAsync(1_050))
 
     expect(sentJoins(socket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "saved-cursor" },
-      { type: "join", room: ROOM, resume_token: "saved-cursor" },
+      joinWith(ROOM, "saved-cursor"),
+      joinWith(ROOM, "saved-cursor"),
     ])
     expect(socket.close).not.toHaveBeenCalled()
   })
@@ -182,9 +196,7 @@ describe("rejected resume recovery", () => {
     try {
       writeReplayCheckpoint(USER, ROOM, 12, "saved-cursor", ROOM)
       act(() => session.result.current.sendJoin(ROOM))
-      expect(sentJoins(session.socket)).toStrictEqual([
-        { type: "join", room: ROOM, resume_token: "saved-cursor" },
-      ])
+      expect(sentJoins(session.socket)).toStrictEqual([joinWith(ROOM, "saved-cursor")])
       // No room, account, transport or checkpoint change makes this request obsolete.
       await act(() => vi.advanceTimersByTimeAsync(delay))
       expect(session.socket.close).not.toHaveBeenCalled()
@@ -197,8 +209,8 @@ describe("rejected resume recovery", () => {
         act(() => currentSocket.onopen?.())
       }
       expect(AuditSocket.instances.flatMap(sentJoins)).toStrictEqual([
-        { type: "join", room: ROOM, resume_token: "saved-cursor" },
-        { type: "join", room: ROOM, resume_token: "saved-cursor" },
+        joinWith(ROOM, "saved-cursor"),
+        joinWith(ROOM, "saved-cursor"),
       ])
     } finally {
       session.unmount()
@@ -213,9 +225,7 @@ describe("rejected resume recovery", () => {
 
       for (let reconnects = 0; reconnects <= 10; reconnects += 1) {
         const socket = AuditSocket.instances.at(-1)!
-        expect(sentJoins(socket)).toStrictEqual([
-          { type: "join", room: ROOM, resume_token: "saved-cursor" },
-        ])
+        expect(sentJoins(socket)).toStrictEqual([joinWith(ROOM, "saved-cursor")])
         await act(() => vi.advanceTimersByTimeAsync(1_051))
         act(() => {
           for (let duplicate = 0; duplicate < 3; duplicate += 1) {
@@ -225,8 +235,8 @@ describe("rejected resume recovery", () => {
         await act(() => vi.advanceTimersByTimeAsync(1_050))
         expect(AuditSocket.instances).toHaveLength(reconnects + 1)
         expect(sentJoins(socket)).toStrictEqual([
-          { type: "join", room: ROOM, resume_token: "saved-cursor" },
-          { type: "join", room: ROOM, resume_token: "saved-cursor" },
+          joinWith(ROOM, "saved-cursor"),
+          joinWith(ROOM, "saved-cursor"),
         ])
 
         await act(() => vi.advanceTimersByTimeAsync(1_051))
@@ -253,14 +263,13 @@ describe("rejected resume recovery", () => {
       )
       expect(vi.getTimerCount()).toBe(0)
 
-      act(() => session.result.current.reconnect())
+      session.rerender({ enabled: false })
+      session.rerender({ enabled: true })
       await act(() => vi.advanceTimersByTimeAsync(0))
       expect(AuditSocket.instances).toHaveLength(12)
       const recoveredSocket = AuditSocket.instances.at(-1)!
       act(() => recoveredSocket.onopen?.())
-      expect(sentJoins(recoveredSocket)).toStrictEqual([
-        { type: "join", room: ROOM, resume_token: "saved-cursor" },
-      ])
+      expect(sentJoins(recoveredSocket)).toStrictEqual([joinWith(ROOM, "saved-cursor")])
       expect(session.result.current.isConnected).toBe(true)
       act(() =>
         recoveredSocket.receive({
@@ -274,8 +283,8 @@ describe("rejected resume recovery", () => {
       )
       act(() => session.result.current.sendJoin(ROOM))
       expect(sentJoins(recoveredSocket)).toStrictEqual([
-        { type: "join", room: ROOM, resume_token: "saved-cursor" },
-        { type: "join", room: ROOM, resume_token: "recovered-cursor" },
+        joinWith(ROOM, "saved-cursor"),
+        joinWith(ROOM, "recovered-cursor"),
       ])
     } finally {
       session.unmount()
@@ -294,9 +303,7 @@ it("bounds replay retries despite healthy heartbeats on each transport", async (
     for (let reconnects = 0; reconnects <= 10; reconnects += 1) {
       const socket = AuditSocket.instances.at(-1)!
       expect(AuditSocket.instances).toHaveLength(reconnects + 1)
-      expect(sentJoins(socket)).toStrictEqual([
-        { type: "join", room: ROOM, resume_token: "saved-cursor" },
-      ])
+      expect(sentJoins(socket)).toStrictEqual([joinWith(ROOM, "saved-cursor")])
       expect(session.result.current.isConnected).toBe(true)
 
       await act(() => vi.advanceTimersByTimeAsync(30_000))
@@ -312,9 +319,7 @@ it("bounds replay retries despite healthy heartbeats on each transport", async (
       await act(() => vi.advanceTimersByTimeAsync(10_001))
       expect(socket.close).not.toHaveBeenCalled()
       expect(session.result.current.isConnected).toBe(true)
-      expect(sentJoins(socket)).toStrictEqual([
-        { type: "join", room: ROOM, resume_token: "saved-cursor" },
-      ])
+      expect(sentJoins(socket)).toStrictEqual([joinWith(ROOM, "saved-cursor")])
 
       act(() => socket.receive({ type: "error", room: ROOM, code: "replay_unavailable" }))
       expect(socket.close).toHaveBeenCalledOnce()
@@ -349,9 +354,7 @@ it("restores ordinary retries in a quiet resumed room without observed rejection
     for (let cycle = 0; cycle < 12; cycle += 1) {
       const socket = AuditSocket.instances.at(-1)!
       expect(AuditSocket.instances).toHaveLength(cycle + 1)
-      expect(sentJoins(socket)).toStrictEqual([
-        { type: "join", room: ROOM, resume_token: "quiet-cursor" },
-      ])
+      expect(sentJoins(socket)).toStrictEqual([joinWith(ROOM, "quiet-cursor")])
 
       await act(() => vi.advanceTimersByTimeAsync(30_000))
       const pings = socket.send.mock.calls
@@ -401,9 +404,7 @@ it("restores healthy-heartbeat retry reset after accepted same-room replay progr
     expect(AuditSocket.instances).toHaveLength(2)
     const recoveredSocket = AuditSocket.instances[1]!
     act(() => recoveredSocket.onopen?.())
-    expect(sentJoins(recoveredSocket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "rejected-cursor" },
-    ])
+    expect(sentJoins(recoveredSocket)).toStrictEqual([joinWith(ROOM, "rejected-cursor")])
 
     act(() =>
       recoveredSocket.receive({
@@ -417,8 +418,8 @@ it("restores healthy-heartbeat retry reset after accepted same-room replay progr
     )
     act(() => session.result.current.sendJoin(ROOM))
     expect(sentJoins(recoveredSocket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "rejected-cursor" },
-      { type: "join", room: ROOM, resume_token: "advanced-cursor" },
+      joinWith(ROOM, "rejected-cursor"),
+      joinWith(ROOM, "advanced-cursor"),
     ])
 
     await act(() => vi.advanceTimersByTimeAsync(30_000))
@@ -441,9 +442,7 @@ it("restores healthy-heartbeat retry reset after accepted same-room replay progr
     expect(AuditSocket.instances).toHaveLength(3)
     const replacement = AuditSocket.instances[2]!
     act(() => replacement.onopen?.())
-    expect(sentJoins(replacement)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "advanced-cursor" },
-    ])
+    expect(sentJoins(replacement)).toStrictEqual([joinWith(ROOM, "advanced-cursor")])
     expect(session.result.current.isConnected).toBe(true)
   } finally {
     session.unmount()
@@ -477,9 +476,7 @@ it.each([
     expect(AuditSocket.instances).toHaveLength(2)
     const socket = AuditSocket.instances[1]!
     act(() => socket.onopen?.())
-    expect(sentJoins(socket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "debt-cursor" },
-    ])
+    expect(sentJoins(socket)).toStrictEqual([joinWith(ROOM, "debt-cursor")])
 
     switch (transition) {
       case "unrelated-room progress":
@@ -548,8 +545,8 @@ it.each([
       case "active-room switch":
         act(() => session.result.current.sendJoin(OTHER_ROOM))
         expect(sentJoins(socket)).toStrictEqual([
-          { type: "join", room: ROOM, resume_token: "debt-cursor" },
-          { type: "join", room: OTHER_ROOM, resume_token: "other-cursor" },
+          joinWith(ROOM, "debt-cursor"),
+          joinWith(OTHER_ROOM, "other-cursor"),
         ])
         break
       case "unrelated-room leave":
@@ -640,9 +637,7 @@ it("does not carry observed replay debt into a replacement account", async () =>
     const firstNewAccountSocket = AuditSocket.instances[2]!
     act(() => firstNewAccountSocket.onopen?.())
     act(() => session.result.current.sendJoin(ROOM))
-    expect(sentJoins(firstNewAccountSocket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "same-looking-cursor" },
-    ])
+    expect(sentJoins(firstNewAccountSocket)).toStrictEqual([joinWith(ROOM, "same-looking-cursor")])
 
     // Spend a new-account retry before any healthy pong. Otherwise a zero
     // counter could hide old debt incorrectly blocking the following reset.
@@ -653,9 +648,7 @@ it("does not carry observed replay debt into a replacement account", async () =>
     expect(AuditSocket.instances).toHaveLength(4)
     const stableSocket = AuditSocket.instances[3]!
     act(() => stableSocket.onopen?.())
-    expect(sentJoins(stableSocket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "same-looking-cursor" },
-    ])
+    expect(sentJoins(stableSocket)).toStrictEqual([joinWith(ROOM, "same-looking-cursor")])
 
     await act(() => vi.advanceTimersByTimeAsync(30_000))
     const pings = stableSocket.send.mock.calls
@@ -692,8 +685,8 @@ it.each([
     act(() => session.socket.receive({ type: "rate_limit_exceeded" }))
     await act(() => vi.advanceTimersByTimeAsync(1_050))
     expect(sentJoins(session.socket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "sent-cursor" },
-      { type: "join", room: ROOM, resume_token: "sent-cursor" },
+      joinWith(ROOM, "sent-cursor"),
+      joinWith(ROOM, "sent-cursor"),
     ])
     // The old allowance is spent. Only an actually sent new identity may renew it.
     // This is a public registry replacement, not acceptance of an equal-sequence wire frame.
@@ -701,8 +694,8 @@ it.each([
     act(() => session.socket.receive({ type: "rate_limit_exceeded" }))
     await act(() => vi.advanceTimersByTimeAsync(1_050))
     expect(sentJoins(session.socket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "sent-cursor" },
-      { type: "join", room: ROOM, resume_token: "sent-cursor" },
+      joinWith(ROOM, "sent-cursor"),
+      joinWith(ROOM, "sent-cursor"),
     ])
     expect(session.socket.close).not.toHaveBeenCalled()
 
@@ -710,10 +703,10 @@ it.each([
     act(() => session.socket.receive({ type: "rate_limit_exceeded" }))
     await act(() => vi.advanceTimersByTimeAsync(1_050))
     expect(sentJoins(session.socket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "sent-cursor" },
-      { type: "join", room: ROOM, resume_token: "sent-cursor" },
-      { type: "join", room: ROOM, resume_token: token },
-      { type: "join", room: ROOM, resume_token: token },
+      joinWith(ROOM, "sent-cursor"),
+      joinWith(ROOM, "sent-cursor"),
+      joinWith(ROOM, token),
+      joinWith(ROOM, token),
     ])
     expect(session.socket.close).not.toHaveBeenCalled()
   } finally {
@@ -732,9 +725,9 @@ it("does not replenish the same resume retry when a caller joins the same room a
     act(() => session.socket.receive({ type: "rate_limit_exceeded" }))
     await act(() => vi.advanceTimersByTimeAsync(1_050))
     expect(sentJoins(session.socket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "same-cursor" },
-      { type: "join", room: ROOM, resume_token: "same-cursor" },
-      { type: "join", room: ROOM, resume_token: "same-cursor" },
+      joinWith(ROOM, "same-cursor"),
+      joinWith(ROOM, "same-cursor"),
+      joinWith(ROOM, "same-cursor"),
     ])
 
     act(() => session.result.current.sendJoin(ROOM))
@@ -771,9 +764,7 @@ it("keeps observed rejection debt bounded across automatic online events", async
       expect(AuditSocket.instances).toHaveLength(attempt + 2)
       const socket = AuditSocket.instances.at(-1)!
       act(() => socket.onopen?.())
-      expect(sentJoins(socket)).toStrictEqual([
-        { type: "join", room: ROOM, resume_token: "offline-cursor" },
-      ])
+      expect(sentJoins(socket)).toStrictEqual([joinWith(ROOM, "offline-cursor")])
       // A duplicate online event on an already-open transport spends nothing.
       act(() => window.dispatchEvent(new Event("online")))
       act(() => window.dispatchEvent(new Event("offline")))
@@ -791,14 +782,13 @@ it("keeps observed rejection debt bounded across automatic online events", async
     expect(session.result.current.isConnected).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
 
-    act(() => session.result.current.reconnect())
+    session.rerender({ enabled: false })
+    session.rerender({ enabled: true })
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(AuditSocket.instances).toHaveLength(12)
     const manualSocket = AuditSocket.instances.at(-1)!
     act(() => manualSocket.onopen?.())
-    expect(sentJoins(manualSocket)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "offline-cursor" },
-    ])
+    expect(sentJoins(manualSocket)).toStrictEqual([joinWith(ROOM, "offline-cursor")])
     expect(session.result.current.isConnected).toBe(true)
   } finally {
     session.unmount()
@@ -855,10 +845,12 @@ it.each(["manual", "online"])("retires old backoff on a %s restart", async (rest
     act(() => session.socket.close(1006))
     await act(() => vi.advanceTimersByTimeAsync(100))
     mocks.apiPost.mockRejectedValueOnce(new Error("temporary ticket failure"))
-    act(() => {
-      if (restart === "manual") session.result.current.reconnect()
-      else window.dispatchEvent(new Event("online"))
-    })
+    if (restart === "manual") {
+      session.rerender({ enabled: false })
+      session.rerender({ enabled: true })
+    } else {
+      act(() => window.dispatchEvent(new Event("online")))
+    }
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(mocks.apiPost).toHaveBeenCalledTimes(2)
     expect(vi.getTimerCount()).toBe(1)
@@ -903,9 +895,7 @@ it("keeps observed rejection debt through a transient disconnect before a stable
     expect(AuditSocket.instances).toHaveLength(3)
     const third = AuditSocket.instances[2]!
     act(() => third.onopen?.())
-    expect(sentJoins(third)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "debt-cursor" },
-    ])
+    expect(sentJoins(third)).toStrictEqual([joinWith(ROOM, "debt-cursor")])
 
     // A healthy pong after the stable window must not reset the budget while
     // the same rejected cursor is still unrecovered.
@@ -945,9 +935,9 @@ it("bounds legacy generic rejections delayed across a room switch", async () => 
       session.result.current.sendJoin(ROOM)
     })
     expect(session.socket.send.mock.calls.map(([frame]) => JSON.parse(frame))).toStrictEqual([
-      { type: "join", room: OTHER_ROOM, resume_token: "old-room-cursor" },
+      joinWith(OTHER_ROOM, "old-room-cursor"),
       { type: "leave", room: OTHER_ROOM },
-      { type: "join", room: ROOM, resume_token: "active-room-cursor" },
+      joinWith(ROOM, "active-room-cursor"),
     ])
 
     await act(() => vi.advanceTimersByTimeAsync(5_000))
@@ -956,9 +946,9 @@ it("bounds legacy generic rejections delayed across a room switch", async () => 
     expect(sentJoins(session.socket)).toHaveLength(2)
     await act(() => vi.advanceTimersByTimeAsync(1))
     expect(sentJoins(session.socket)).toStrictEqual([
-      { type: "join", room: OTHER_ROOM, resume_token: "old-room-cursor" },
-      { type: "join", room: ROOM, resume_token: "active-room-cursor" },
-      { type: "join", room: ROOM, resume_token: "active-room-cursor" },
+      joinWith(OTHER_ROOM, "old-room-cursor"),
+      joinWith(ROOM, "active-room-cursor"),
+      joinWith(ROOM, "active-room-cursor"),
     ])
 
     // Another uncorrelated rejection can consume the spent retry and close the
@@ -970,9 +960,7 @@ it("bounds legacy generic rejections delayed across a room switch", async () => 
     expect(AuditSocket.instances).toHaveLength(2)
     const replacement = AuditSocket.instances[1]!
     act(() => replacement.onopen?.())
-    expect(sentJoins(replacement)).toStrictEqual([
-      { type: "join", room: ROOM, resume_token: "active-room-cursor" },
-    ])
+    expect(sentJoins(replacement)).toStrictEqual([joinWith(ROOM, "active-room-cursor")])
   } finally {
     session.unmount()
   }

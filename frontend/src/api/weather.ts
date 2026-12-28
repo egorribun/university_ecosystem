@@ -173,7 +173,6 @@ export const readWeatherCache = (
 export interface FetchWeatherOptions {
   coordinates?: WeatherCoordinates
   cacheTtlMs?: number
-  forceRefresh?: boolean
   signal?: AbortSignal
 }
 
@@ -185,7 +184,7 @@ export const fetchWeatherSnapshot = async (
   const key = toCacheKey(coordinates)
   const cached = readCacheEntry(key, { allowExpired: true })
 
-  if (!options.forceRefresh && cached && cached.expiresAt > Date.now()) {
+  if (cached && cached.expiresAt > Date.now()) {
     return cached.data
   }
 

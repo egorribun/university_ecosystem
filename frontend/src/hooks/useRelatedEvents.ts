@@ -3,6 +3,8 @@ import { useCachedRelatedLists } from "./useCachedRelatedLists"
 import type { Event } from "@/types/Event"
 import { inferEventCategory, type EventCategory } from "@/features/events/categories"
 
+const RELATED_EVENTS_LIMIT = 3
+
 /**
  * Returns related events from the cached query data (empty while the cached lists belong to
  * another browser session: `useCachedRelatedLists` serves nothing then).
@@ -12,7 +14,7 @@ import { inferEventCategory, type EventCategory } from "@/features/events/catego
  *
  * Pattern source: hooks/useRelatedNews.ts
  */
-export function useRelatedEvents(currentId: string, category: EventCategory, limit = 3): Event[] {
+export function useRelatedEvents(currentId: string, category: EventCategory): Event[] {
   const queries = useCachedRelatedLists<Event>("events")
 
   return useMemo(() => {
@@ -41,12 +43,14 @@ export function useRelatedEvents(currentId: string, category: EventCategory, lim
     )
 
     // If not enough same-category, fill with recent from other categories
-    if (sameCategory.length >= limit) return sameCategory.slice(0, limit)
+    if (sameCategory.length >= RELATED_EVENTS_LIMIT) {
+      return sameCategory.slice(0, RELATED_EVENTS_LIMIT)
+    }
 
     const remaining = unique.filter(
       (e) => inferEventCategory(e.event_type ?? e.event_type_en) !== category
     )
 
-    return [...sameCategory, ...remaining].slice(0, limit)
-  }, [queries, currentId, category, limit])
+    return [...sameCategory, ...remaining].slice(0, RELATED_EVENTS_LIMIT)
+  }, [queries, currentId, category])
 }

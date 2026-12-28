@@ -65,12 +65,11 @@ describe("DashboardStories defensive sparse collection boundary", () => {
     collection[1] = one
     collection[3] = two
     collection[5] = three
-    const onStoryOpen = vi.fn()
 
     render(
       <StrictMode>
         <AppShellProvider>
-          <DashboardStories stories={collection} maxVisibleStories={2} onStoryOpen={onStoryOpen} />
+          <DashboardStories stories={collection} maxVisibleStories={2} />
         </AppShellProvider>
       </StrictMode>
     )
@@ -94,6 +93,5 @@ describe("DashboardStories defensive sparse collection boundary", () => {
     )
     click("stories.viewer.aria.next")
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(onStoryOpen.mock.calls).toEqual([[one], [two]])
   })
 })

@@ -41,38 +41,6 @@ describe("useLocalStorage", () => {
     expect(value).toBe("lazy")
   })
 
-  it("skips localStorage read when initializeWithValue=false", () => {
-    localStorage.setItem("skip-key", JSON.stringify("stored"))
-    const { result } = renderHook(() =>
-      useLocalStorage("skip-key", "fallback", { initializeWithValue: false })
-    )
-    expect(result.current[0]).toBe("fallback")
-  })
-
-  it("uses a lazy initializer when initialization is deferred and a key is cleared", () => {
-    const initializer = vi.fn(() => "lazy-fallback")
-    const { result } = renderHook(() =>
-      useLocalStorage("deferred-key", initializer, { initializeWithValue: false })
-    )
-
-    expect(result.current[0]).toBe("lazy-fallback")
-
-    act(() => {
-      window.dispatchEvent(
-        new StorageEvent("storage", {
-          key: "deferred-key",
-          newValue: null,
-        })
-      )
-    })
-
-    expect(result.current[0]).toBe("lazy-fallback")
-    expect(initializer).toHaveBeenCalled()
-
-    act(() => result.current[2]())
-    expect(result.current[0]).toBe("lazy-fallback")
-  })
-
   // ---------------------------------------------------------------------------
   // setValue
   // ---------------------------------------------------------------------------
@@ -196,27 +164,6 @@ describe("useLocalStorage", () => {
   })
 
   // ---------------------------------------------------------------------------
-  // Custom serializer / deserializer
-  // ---------------------------------------------------------------------------
-  it("uses a custom serializer and deserializer", () => {
-    const { result } = renderHook(() =>
-      useLocalStorage<number[]>("custom-key", [], {
-        serializer: (arr) => arr.join(","),
-        deserializer: (str) => str.split(",").map(Number),
-      })
-    )
-
-    act(() => {
-      const [, setValue] = result.current
-      setValue([1, 2, 3])
-    })
-
-    expect(localStorage.getItem("custom-key")).toBe("1,2,3")
-    const [value] = result.current
-    expect(value).toEqual([1, 2, 3])
-  })
-
-  // ---------------------------------------------------------------------------
   // Error handling branches
   // ---------------------------------------------------------------------------
   it("gracefully catches read errors and logs them", () => {
@@ -277,7 +224,7 @@ describe("useLocalStorage", () => {
     expect(result.current[0]).toBe("initial")
   })
 
-  it("re-reads storage when key changes with initializeWithValue=true", () => {
+  it("re-reads storage when key changes", () => {
     localStorage.setItem("key-a", JSON.stringify("alpha"))
     localStorage.setItem("key-b", JSON.stringify("beta"))
 
@@ -292,34 +239,6 @@ describe("useLocalStorage", () => {
 
     rerender({ storageKey: "key-missing" })
     expect(result.current[0]).toBe("fallback")
-  })
-
-  it("resets to plain or lazy initialValue when key changes with initializeWithValue=false", () => {
-    localStorage.setItem("deferred-b", JSON.stringify("stored-b"))
-
-    const plain = renderHook(
-      ({ storageKey }: { storageKey: string }) =>
-        useLocalStorage(storageKey, "plain-default", { initializeWithValue: false }),
-      { initialProps: { storageKey: "deferred-a" } }
-    )
-    act(() => plain.result.current[1]("mutated"))
-    expect(plain.result.current[0]).toBe("mutated")
-
-    plain.rerender({ storageKey: "deferred-b" })
-    expect(plain.result.current[0]).toBe("plain-default")
-
-    const lazyInit = vi.fn(() => "lazy-default")
-    const lazy = renderHook(
-      ({ storageKey }: { storageKey: string }) =>
-        useLocalStorage(storageKey, lazyInit, { initializeWithValue: false }),
-      { initialProps: { storageKey: "deferred-a" } }
-    )
-    act(() => lazy.result.current[1]("mutated-lazy"))
-    expect(lazy.result.current[0]).toBe("mutated-lazy")
-
-    lazy.rerender({ storageKey: "deferred-b" })
-    expect(lazy.result.current[0]).toBe("lazy-default")
-    expect(lazyInit).toHaveBeenCalledTimes(2)
   })
 
   it("resets to plain or lazy initialValue on StorageEvent with key=null (storage.clear)", () => {
@@ -343,98 +262,19 @@ describe("useLocalStorage", () => {
     expect(lazy.result.current[0]).toBe("lazy-fallback")
   })
 
-  it("uses updated custom serializer and key when props change before setValue", () => {
-    const { result, rerender } = renderHook(
-      ({ storageKey, serializer }: { storageKey: string; serializer: (v: string) => string }) =>
-        useLocalStorage<string>(storageKey, "init", { serializer }),
-      {
-        initialProps: {
-          storageKey: "ser-a",
-          serializer: (v: string) => `v1:${v}`,
-        },
-      }
-    )
-
-    act(() => result.current[1]("one"))
-    expect(localStorage.getItem("ser-a")).toBe("v1:one")
-
-    rerender({
-      storageKey: "ser-a",
-      serializer: (v: string) => `v2:${v}`,
-    })
-    act(() => result.current[1]("two"))
-    expect(localStorage.getItem("ser-a")).toBe("v2:two")
-
-    rerender({
-      storageKey: "ser-b",
-      serializer: (v: string) => `v2:${v}`,
-    })
-    act(() => result.current[1]("three"))
-    expect(localStorage.getItem("ser-b")).toBe("v2:three")
-    expect(localStorage.getItem("ser-a")).toBe("v2:two")
-  })
-
-  it("uses updated deserializer, key, and initialValue for StorageEvent sync", () => {
-    const { result, rerender } = renderHook(
-      ({
-        storageKey,
-        initial,
-        deserializer,
-      }: {
-        storageKey: string
-        initial: string
-        deserializer: (raw: string) => string
-      }) => useLocalStorage(storageKey, initial, { deserializer }),
-      {
-        initialProps: {
-          storageKey: "sync-a",
-          initial: "init-a",
-          deserializer: (raw: string) => `d1:${raw}`,
-        },
-      }
-    )
-
-    act(() => {
-      window.dispatchEvent(new StorageEvent("storage", { key: "sync-a", newValue: "x" }))
-    })
-    expect(result.current[0]).toBe("d1:x")
-
-    rerender({
-      storageKey: "sync-b",
-      initial: "init-b",
-      deserializer: (raw: string) => `d2:${raw}`,
-    })
-
-    act(() => {
-      window.dispatchEvent(new StorageEvent("storage", { key: "sync-a", newValue: "stale" }))
-    })
-    expect(result.current[0]).toBe("init-b")
-
-    act(() => {
-      window.dispatchEvent(new StorageEvent("storage", { key: "sync-b", newValue: "y" }))
-    })
-    expect(result.current[0]).toBe("d2:y")
-
-    act(() => {
-      window.dispatchEvent(new StorageEvent("storage", { key: "sync-b", newValue: null }))
-    })
-    expect(result.current[0]).toBe("init-b")
-  })
-
   it("detaches the storage listener on unmount", () => {
-    const deserializer = vi.fn((raw: string) => raw)
-    const { unmount } = renderHook(() =>
-      useLocalStorage("unmount-sync-key", "init", { deserializer })
-    )
+    const parseSpy = vi.spyOn(JSON, "parse")
+    const { unmount } = renderHook(() => useLocalStorage("unmount-sync-key", "init"))
 
     unmount()
+    parseSpy.mockClear()
 
     act(() => {
       window.dispatchEvent(
-        new StorageEvent("storage", { key: "unmount-sync-key", newValue: "after-unmount" })
+        new StorageEvent("storage", { key: "unmount-sync-key", newValue: '"after-unmount"' })
       )
     })
-    expect(deserializer).not.toHaveBeenCalled()
+    expect(parseSpy).not.toHaveBeenCalled()
   })
 
   it("removes the updated key and resets to the updated initialValue after prop changes", () => {

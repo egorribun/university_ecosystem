@@ -157,7 +157,6 @@ describe("useChatWebSocket", () => {
 
   it("emits presence updates with last seen information", async () => {
     const presenceSpy = vi.fn()
-    const onlineSpy = vi.fn()
     const queryClient = new QueryClient()
 
     const { unmount } = renderHook(
@@ -165,7 +164,6 @@ describe("useChatWebSocket", () => {
         useChatWebSocket({
           enabled: true,
           onPresenceUpdate: presenceSpy,
-          onOnlineStatus: onlineSpy,
         }),
       {
         wrapper: ({ children }) => (
@@ -202,59 +200,7 @@ describe("useChatWebSocket", () => {
       true,
       "2024-02-01T10:00:00Z"
     )
-    expect(onlineSpy).toHaveBeenCalledWith("550e8400-e29b-41d4-a716-446655440000", true)
 
-    unmount()
-  })
-
-  it("calls onNewMessage for a frame from another sender", async () => {
-    const onNewMessage = vi.fn()
-    const { socket, unmount } = await mountAndOpen({
-      enabled: true,
-      currentUserId: USER_A,
-      onNewMessage,
-    })
-    act(() => {
-      socket.receive({
-        type: "new_message",
-        chat_id: CHAT_ID,
-        message: makeMessage({ sender_id: USER_B }),
-      })
-    })
-    expect(onNewMessage).toHaveBeenCalledTimes(1)
-    expect(onNewMessage).toHaveBeenCalledWith(expect.objectContaining({ id: MSG_ID }), CHAT_ID)
-    unmount()
-  })
-
-  it("self-echo guard: skips onNewMessage for the current user's own message", async () => {
-    const onNewMessage = vi.fn()
-    const { socket, unmount } = await mountAndOpen({
-      enabled: true,
-      currentUserId: USER_A,
-      onNewMessage,
-    })
-    act(() => {
-      socket.receive({
-        type: "new_message",
-        chat_id: CHAT_ID,
-        message: makeMessage({ sender_id: USER_A }),
-      })
-    })
-    expect(onNewMessage).not.toHaveBeenCalled()
-    unmount()
-  })
-
-  it("calls onTyping for a typing frame", async () => {
-    const onTyping = vi.fn()
-    const { socket, unmount } = await mountAndOpen({
-      enabled: true,
-      currentUserId: USER_A,
-      onTyping,
-    })
-    act(() => {
-      socket.receive({ type: "typing", chat_id: CHAT_ID, user_id: USER_B, user_name: "Bob" })
-    })
-    expect(onTyping).toHaveBeenCalledWith(CHAT_ID, USER_B, "Bob")
     unmount()
   })
 
@@ -343,19 +289,14 @@ describe("useChatWebSocket", () => {
     unmount()
   })
 
-  it("calls presence and online-status callbacks for active and inactive presence frames", async () => {
-    const onOnlineStatus = vi.fn()
+  it("calls onPresenceUpdate for active and inactive presence frames", async () => {
     const onPresenceUpdate = vi.fn()
     const { socket, unmount } = await mountAndOpen({
       enabled: true,
-      onOnlineStatus,
       onPresenceUpdate,
     })
     act(() => socket.receive({ type: "presence", user_id: USER_B, active: true, last_seen: null }))
     act(() => socket.receive({ type: "presence", user_id: USER_B, active: false, last_seen: null }))
-    expect(onOnlineStatus).toHaveBeenCalledTimes(2)
-    expect(onOnlineStatus).toHaveBeenNthCalledWith(1, USER_B, true)
-    expect(onOnlineStatus).toHaveBeenNthCalledWith(2, USER_B, false)
     expect(onPresenceUpdate).toHaveBeenCalledTimes(2)
     expect(onPresenceUpdate).toHaveBeenNthCalledWith(1, USER_B, true, null)
     expect(onPresenceUpdate).toHaveBeenNthCalledWith(2, USER_B, false, null)
@@ -363,11 +304,9 @@ describe("useChatWebSocket", () => {
   })
 
   it("rejects retired online frames without notifying presence callbacks", async () => {
-    const onOnlineStatus = vi.fn()
     const onPresenceUpdate = vi.fn()
     const { socket, unmount } = await mountAndOpen({
       enabled: true,
-      onOnlineStatus,
       onPresenceUpdate,
     })
     await withExpectedConsole(
@@ -379,7 +318,6 @@ describe("useChatWebSocket", () => {
       },
       2
     )
-    expect(onOnlineStatus).not.toHaveBeenCalled()
     expect(onPresenceUpdate).not.toHaveBeenCalled()
     unmount()
   })
@@ -700,14 +638,12 @@ describe("useChatWebSocket", () => {
   })
 
   it("ignores an invalid (off-schema) frame without throwing", async () => {
-    const onNewMessage = vi.fn()
-    const { socket, unmount } = await mountAndOpen({ enabled: true, onNewMessage })
+    const { socket, unmount } = await mountAndOpen({ enabled: true })
     await withExpectedConsole("error", "[ws] Invalid frame dropped", () => {
       expect(() => {
         act(() => socket.receive({ type: "new_message", chat_id: "not-a-uuid", message: {} }))
       }).not.toThrow()
     })
-    expect(onNewMessage).not.toHaveBeenCalled()
     unmount()
   })
 
@@ -945,33 +881,40 @@ describe("useChatWebSocket exponential backoffs and ticket exchange failures", (
     vi.useRealTimers()
   })
 
-  it.each([401, 403])(
-    "calls the auth-error hook and does not reconnect for HTTP %s",
-    async (status) => {
-      server.use(
-        http.post("*/ws/ticket", () => {
-          return new HttpResponse(null, { status })
+  it.each([401, 403])("aborts without reconnecting for HTTP %s", async (status) => {
+    let attempts = 0
+    server.use(
+      http.post("*/ws/ticket", () => {
+        attempts += 1
+        return new HttpResponse(null, { status })
+      })
+    )
+    await withExpectedConsole(
+      "error",
+      "[WebSocket] Session invalid (status %s); aborting connection.",
+      async () => {
+        const rendered = renderHook(() => useChatWebSocket({ enabled: true }), {
+          wrapper: ({ children }) => (
+            <QueryClientProvider client={new QueryClient()}>
+              <WebSocketProvider>{children}</WebSocketProvider>
+            </QueryClientProvider>
+          ),
         })
-      )
-      const onAuthError = vi.fn()
-      await withExpectedConsole(
-        "error",
-        "[WebSocket] Session invalid (status %s); aborting connection.",
-        async () => {
-          const rendered = renderHook(() => useChatWebSocket({ enabled: true, onAuthError }), {
-            wrapper: ({ children }) => (
-              <QueryClientProvider client={new QueryClient()}>
-                <WebSocketProvider>{children}</WebSocketProvider>
-              </QueryClientProvider>
-            ),
-          })
-          await waitFor(() => expect(onAuthError).toHaveBeenCalledTimes(1))
-          expect(MockWebSocket.instances).toHaveLength(0)
-          rendered.unmount()
-        }
-      )
-    }
-  )
+        await waitFor(() =>
+          expect(
+            getStrictConsoleDiagnostics().some((diagnostic) =>
+              String(diagnostic.args[0] ?? "").includes(
+                "[WebSocket] Session invalid (status %s); aborting connection."
+              )
+            )
+          ).toBe(true)
+        )
+        expect(attempts).toBe(1)
+        expect(MockWebSocket.instances).toHaveLength(0)
+        rendered.unmount()
+      }
+    )
+  })
 
   it("stops reconnecting after reaching MAX_RECONNECT_ATTEMPTS", async () => {
     const mathRandomSpy = vi.spyOn(Math, "random").mockReturnValue(0)
@@ -1145,15 +1088,15 @@ describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
     rendered.unmount()
   })
 
-  it("does not connect when disabled reconnect is requested explicitly", () => {
-    const { result, unmount } = renderHook(() => useChatWebSocket({ enabled: false }), {
+  it("does not connect on online event while disabled", () => {
+    const { unmount } = renderHook(() => useChatWebSocket({ enabled: false }), {
       wrapper: ({ children }) => (
         <QueryClientProvider client={new QueryClient()}>
           <WebSocketProvider>{children}</WebSocketProvider>
         </QueryClientProvider>
       ),
     })
-    act(() => result.current.reconnect())
+    act(() => window.dispatchEvent(new Event("online")))
     expect(MockWebSocket.instances).toHaveLength(0)
     unmount()
   })
@@ -1205,9 +1148,9 @@ describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
     })
   })
 
-  it("does not open a second socket when reconnect is requested while open", async () => {
-    const { result, unmount } = await mountAndOpen({ enabled: true })
-    act(() => result.current.reconnect())
+  it("does not open a second socket when online fires while open", async () => {
+    const { unmount } = await mountAndOpen({ enabled: true })
+    act(() => window.dispatchEvent(new Event("online")))
     await new Promise((resolve) => setTimeout(resolve, 25))
     expect(MockWebSocket.instances).toHaveLength(1)
     unmount()
@@ -1237,8 +1180,7 @@ describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
   })
 
   it("expires typing entries and rejects a per-chat overflow", async () => {
-    const onTyping = vi.fn()
-    const { socket, result, unmount } = await mountAndOpen({ enabled: true, onTyping })
+    const { socket, result, unmount } = await mountAndOpen({ enabled: true })
 
     vi.useFakeTimers()
     const otherChat = "77777777-7777-4777-8777-777777777777"
@@ -1283,7 +1225,6 @@ describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
 
     act(() => vi.advanceTimersByTime(3_000))
     expect(result.current.getTypingUsersForChat(CHAT_ID)).toEqual([])
-    expect(onTyping).toHaveBeenCalledTimes(24)
     unmount()
   })
 

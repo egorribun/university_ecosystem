@@ -181,8 +181,8 @@ on the next `npm run build`.
 The sync script:
 
 1. Reads ALL CSS variables in `partials/` + `tokens/` (regex-based)
-2. Categorizes them into TS export groups (colors, motion, fontSize,
-   focusRing, fluidTypography, etc.) by name pattern
+2. Emits the `breakpoints` and `motion` TS export groups (`motion` by
+   name pattern, `breakpoints` from the manual map in the script)
 3. Writes typed `as const` exports to `src/theme/tokens.ts`
 
 To add a new token:

@@ -2,13 +2,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react"
 
 type MediaQueryCallback = (event: MediaQueryListEvent | MediaQueryList) => void
 
-const TRUE_SERVER_SNAPSHOT = () => true
 const FALSE_SERVER_SNAPSHOT = () => false
-
-export interface UseMediaQueryOptions {
-  /** Value used before the first client render when matchMedia is unavailable. */
-  defaultValue?: boolean
-}
 
 type MatchMediaResolver = (query: string) => MediaQueryList | null
 
@@ -119,29 +113,21 @@ function getSharedMediaQueryStore(query: string): SharedMediaQueryStore | null {
   return store
 }
 
-export default function useMediaQuery(
-  query: string,
-  { defaultValue = false }: UseMediaQueryOptions = {}
-): boolean {
+export default function useMediaQuery(query: string): boolean {
   const sharedStore = useMemo(() => getSharedMediaQueryStore(query), [query])
 
   const subscribe = useCallback(
     (onStoreChange: () => void) => {
       if (!sharedStore) return () => undefined
-      // Depend on defaultValue so changing fallback options cleanly re-binds
-      // the subscription lifecycle when no other listeners share the entry.
-      void defaultValue
       return sharedStore.subscribe(onStoreChange)
     },
-    [defaultValue, sharedStore]
+    [sharedStore]
   )
 
   const getSnapshot = useCallback(
-    () => (sharedStore ? sharedStore.getSnapshot() : defaultValue),
-    [defaultValue, sharedStore]
+    () => (sharedStore ? sharedStore.getSnapshot() : false),
+    [sharedStore]
   )
 
-  const getServerSnapshot = defaultValue ? TRUE_SERVER_SNAPSHOT : FALSE_SERVER_SNAPSHOT
-
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
+  return useSyncExternalStore(subscribe, getSnapshot, FALSE_SERVER_SNAPSHOT)
 }

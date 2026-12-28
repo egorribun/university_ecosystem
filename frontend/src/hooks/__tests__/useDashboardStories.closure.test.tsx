@@ -308,23 +308,11 @@ describe("useDashboardStories edge contracts", () => {
     await waitFor(() => expect(screen.getByLabelText("stories-ids")).toHaveTextContent("story-b"))
   })
 
-  it("respects explicit language override and SSR language getter", async () => {
+  it("respects SSR language getter", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const wrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     )
-
-    mockGet.mockResolvedValueOnce({ status: 200, data: [{ ...story, id: "story-en-explicit" }] })
-    const explicit = renderHook(() => useDashboardStories("en"), { wrapper })
-    await waitFor(() => expect(explicit.result.current.data?.[0]?.id).toBe("story-en-explicit"))
-    expect(mockGet).toHaveBeenCalledWith(
-      "/api/v1/stories",
-      expect.objectContaining({
-        params: { lang: "en" },
-        etagCacheKey: "dashboard:stories:en",
-      })
-    )
-    explicit.unmount()
 
     const previousGetter = globalThis.__ssrLangGetter__
     globalThis.__ssrLangGetter__ = () => "ru"

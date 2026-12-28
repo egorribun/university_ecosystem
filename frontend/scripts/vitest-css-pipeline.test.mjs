@@ -34,8 +34,8 @@ test("the test CSS pipeline compiles Tailwind into a stylesheet JSDOM can parse"
     // Compilation retention is a control, not computed custom-property validity.
     const tokenNames = new Set([
       "--bg-panel",
-      "--raw-shadow-premium",
-      "--shadow-glow-primary",
+      "--raw-shadow-sm",
+      "--shadow-glow-error",
       "--opacity-dim",
       "--raw-shadow-focus",
     ])

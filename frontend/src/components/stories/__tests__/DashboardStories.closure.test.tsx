@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { StoryItem } from "@/types/Story"
 
 type ViewerProps = {
+  activeStoryIndex: number | null
   onNext: () => void
   onPrev: () => void
   onPause: () => void
@@ -62,16 +63,15 @@ describe("DashboardStories defensive closure", () => {
       { id: "one", title: "One" },
       { id: "two", title: "Two" },
     ] as StoryItem[]
-    const onStoryOpen = vi.fn()
-    const { rerender } = render(<DashboardStories stories={stories} onStoryOpen={onStoryOpen} />)
+    const { rerender } = render(<DashboardStories stories={stories} />)
 
     act(() => mocks.listProps?.onOpenStory(stories[1]!, 1))
-    expect(onStoryOpen).toHaveBeenCalledWith(stories[1])
+    expect(mocks.viewerProps?.activeStoryIndex).toBe(1)
 
-    rerender(<DashboardStories stories={[]} onStoryOpen={onStoryOpen} />)
+    rerender(<DashboardStories stories={[]} />)
     act(() => mocks.viewerProps?.onPrev())
 
-    expect(onStoryOpen).toHaveBeenCalledTimes(1)
+    expect(mocks.viewerProps?.activeStoryIndex).toBeNull()
   })
 
   it("makes repeated interaction pauses idempotent and resumes only while visible", () => {

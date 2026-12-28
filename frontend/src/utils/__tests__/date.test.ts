@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { toDate, formatDate, formatRelativeTime, formatForInput, add, isAfter } from "../date"
+import { toDate, formatDate, formatRelativeTime, formatForInput, isAfter } from "../date"
 
 // ---------------------------------------------------------------------------
 // toDate
@@ -144,44 +144,6 @@ describe("formatForInput", () => {
 
   it("returns empty string for invalid date", () => {
     expect(formatForInput("invalid")).toBe("")
-  })
-})
-
-// ---------------------------------------------------------------------------
-// add
-// ---------------------------------------------------------------------------
-describe("add", () => {
-  const base = new Date("2025-06-01T12:00:00Z")
-
-  it("adds days", () => {
-    expect(add(base, 3, "day").getUTCDate()).toBe(4)
-  })
-
-  it("subtracts days with negative count", () => {
-    expect(add(base, -1, "day").getUTCDate()).toBe(31) // May 31
-  })
-
-  it("adds hours", () => {
-    expect(add(base, 5, "hour").getUTCHours()).toBe(17)
-  })
-
-  it("adds minutes", () => {
-    expect(add(base, 30, "minute").getUTCMinutes()).toBe(30)
-    expect(add(base, 15, "minute").toISOString()).toBe("2025-06-01T12:15:00.000Z")
-  })
-
-  it("adds months", () => {
-    expect(add(base, 2, "month").getUTCMonth()).toBe(7) // August (0-based)
-  })
-
-  it("adds years", () => {
-    expect(add(base, 1, "year").getUTCFullYear()).toBe(2026)
-  })
-
-  it("does not mutate the original date", () => {
-    const original = new Date(base)
-    add(base, 10, "day")
-    expect(base.getTime()).toBe(original.getTime())
   })
 })
 

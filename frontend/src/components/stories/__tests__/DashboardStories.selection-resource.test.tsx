@@ -25,15 +25,13 @@ const stories: StoryItem[] = ["One", "Two", "Three"].map((title) => ({
 }))
 
 function renderStories() {
-  const onStoryOpen = vi.fn()
-  const view = render(
+  return render(
     <StrictMode>
       <AppShellProvider>
-        <DashboardStories stories={stories} onStoryOpen={onStoryOpen} />
+        <DashboardStories stories={stories} />
       </AppShellProvider>
     </StrictMode>
   )
-  return { ...view, onStoryOpen }
 }
 
 function click(name: string) {
@@ -83,7 +81,7 @@ describe("DashboardStories real-child selection and resource boundaries", () => 
   })
 
   it("keeps the real circle selection synchronized with navigation, close and reopen", () => {
-    const { onStoryOpen } = renderStories()
+    renderStories()
     expectSelected(null)
     click("Story: One")
     expect(screen.getByRole("dialog", { name: "One" })).toBeInTheDocument()
@@ -100,11 +98,10 @@ describe("DashboardStories real-child selection and resource boundaries", () => 
     click("Story: Three")
     expect(screen.getByRole("dialog", { name: "Three" })).toBeInTheDocument()
     expectSelected("Three")
-    expect(onStoryOpen.mock.calls).toEqual([[stories[0]], [stories[1]], [stories[0]], [stories[2]]])
   })
 
   it("leaves another owner's timer in place after the last story completes", () => {
-    const { onStoryOpen, unmount } = renderStories()
+    const { unmount } = renderStories()
     click("Story: Three")
     expect(screen.getByRole("dialog", { name: "Three" })).toBeInTheDocument()
     const outsideCallback = vi.fn()
@@ -112,7 +109,6 @@ describe("DashboardStories real-child selection and resource boundaries", () => 
 
     advance(6_500)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[2])
     // Once the focus trap's zero-delay focus return has run, only the outside timer is left.
     advance(0)
     expect(vi.getTimerCount()).toBe(1)

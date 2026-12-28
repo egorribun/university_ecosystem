@@ -189,7 +189,6 @@ describe("Schedule Google Calendar export — ", () => {
     fixture.setSelectedGroup("group-1")
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -201,7 +200,6 @@ describe("Schedule Google Calendar export — ", () => {
     vi.restoreAllMocks()
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -350,7 +348,6 @@ describe("Schedule Calendar export invalid-time accessibility — AUD coverage",
     fixture.setSelectedGroup("group-1")
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -362,7 +359,6 @@ describe("Schedule Calendar export invalid-time accessibility — AUD coverage",
     vi.restoreAllMocks()
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,

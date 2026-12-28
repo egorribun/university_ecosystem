@@ -75,12 +75,10 @@
     "location_en": "Location (English)",
     "speaker": "Speaker",
     "image": "Image",
-    "participants": "Participants",
     "uploadImage": "Upload image",
     "replaceImage": "Replace image",
     "start": "Start",
     "end": "End",
-    "dates": "Event dates",
     "requiredLegend": "* — required fields",
     "sections": {
       "main": "Basics",
@@ -112,9 +110,6 @@
     "aria": {
       "actions": "Event actions"
     },
-    "alt": {
-      "qr": "Event QR code"
-    },
     "actions": {
       "register": "Register",
       "unregister": "Cancel registration",
@@ -126,8 +121,7 @@
       "live": "Live",
       "soon": "Soon",
       "registered": "Registered",
-      "open": "Open",
-      "in": "In {{time}}"
+      "open": "Open"
     },
     "participants": "Participants: {{count}}",
     "messages": {
@@ -144,9 +138,6 @@
       "delete": {
         "title": "Delete event?",
         "description": "This action cannot be undone. Confirm deletion."
-      },
-      "qr": {
-        "title": "QR Code"
       }
     }
   },
@@ -176,8 +167,7 @@
       "aboutUpdateFailed": "Couldn't update the description",
       "linkCopied": "Link copied",
       "shareFailed": "Could not share the event. You can copy the link from the address bar.",
-      "deleted": "Event deleted",
-      "deleteFailed": "Couldn't delete the event"
+      "deleted": "Event deleted"
     },
     "upload": {
       "errors": {

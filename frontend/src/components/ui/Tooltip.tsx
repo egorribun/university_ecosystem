@@ -1,17 +1,15 @@
 import { cloneElement, useId } from "react"
 import type { ReactElement, ReactNode } from "react"
-import { cn } from "@/utils/cn"
 
 type TooltipProps = {
   content: ReactNode
   children: ReactElement
-  className?: string
   id?: string
   /** Keep referenced text as a description without adding it to ancestor names. */
   descriptionOnly?: boolean
 }
 
-export function Tooltip({ content, children, className, id, descriptionOnly }: TooltipProps) {
+export function Tooltip({ content, children, id, descriptionOnly }: TooltipProps) {
   const generatedId = useId()
   const tooltipId = id ?? generatedId
 
@@ -31,7 +29,7 @@ export function Tooltip({ content, children, className, id, descriptionOnly }: T
   }
 
   return (
-    <span className={cn("inline-flex", className)} data-tooltip-id={tooltipId}>
+    <span className="inline-flex" data-tooltip-id={tooltipId}>
       {cloneElement(children, clonedProps)}
       <span id={tooltipId} role="tooltip" className="sr-only" hidden={descriptionOnly}>
         {content}

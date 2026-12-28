@@ -3,8 +3,6 @@ import { cn } from "@/utils/cn"
 
 type ProgressBarProps = {
   value?: number | null
-  max?: number
-  animated?: boolean
   className?: string
   barClassName?: string
   ariaLabel?: string
@@ -12,25 +10,20 @@ type ProgressBarProps = {
 
 export function ProgressBar({
   value = null,
-  max = 100,
-  animated = true,
   className,
   barClassName,
   ariaLabel,
   ...rest
 }: ProgressBarProps) {
-  const safeMax = max > 0 ? max : 100
   const normalized =
-    typeof value === "number" && Number.isFinite(value)
-      ? Math.min(Math.max(value, 0), safeMax)
-      : null
-  const percent = ((normalized ?? 0) / safeMax) * 100
+    typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 100) : null
+  const percent = normalized ?? 0
 
   return (
     <div
       role="progressbar"
       aria-valuemin={0}
-      aria-valuemax={safeMax}
+      aria-valuemax={100}
       aria-valuenow={normalized ?? undefined}
       aria-label={ariaLabel}
       className={cn(
@@ -41,8 +34,7 @@ export function ProgressBar({
     >
       <div
         className={cn(
-          "h-full rounded-full bg-brand",
-          animated ? "transition-all duration-base ease-out motion-reduce:transition-none" : "",
+          "h-full rounded-full bg-brand transition-all duration-base ease-out motion-reduce:transition-none",
           barClassName
         )}
         style={{ width: `${percent}%` }}

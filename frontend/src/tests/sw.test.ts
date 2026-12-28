@@ -429,7 +429,7 @@ describe("background sync integration", () => {
     const waitUntil = createWaitUntil()
 
     const syncEvent = Object.assign(new Event("sync"), {
-      tag: syncTags.navigation,
+      tag: syncTags.offlineMutations,
       waitUntil,
     }) as SyncEvent
 
@@ -829,35 +829,6 @@ describe("service worker media cache controls", () => {
 
     const response = await sw.handleMediaRequest(mediaUrl)
     await expect(response.text()).resolves.toBe("cached-delta-val")
-  })
-
-  test("idempotent report deduplication skips duplicates", async () => {
-    const offline = await import("@/sw/offline")
-    const idb = await import("idb")
-    const db = await idb.openDB("notification-interactions", NOTIFICATION_INTERACTIONS_DB_VERSION)
-    await db.clear(offline.STORES.REPORT)
-
-    await offline.storePendingReport({
-      url: "https://example.com/nav",
-      reportUrl: "https://example.com/api/report",
-      timestamp: Date.now(),
-      payload: { action: "click" },
-      method: "PUT",
-    })
-
-    const firstReports = await offline.readPendingReports()
-    expect(firstReports).toHaveLength(1)
-
-    await offline.storePendingReport({
-      url: "https://example.com/nav",
-      reportUrl: "https://example.com/api/report",
-      timestamp: Date.now(),
-      payload: { action: "click" },
-      method: "PUT",
-    })
-
-    const secondReports = await offline.readPendingReports()
-    expect(secondReports).toHaveLength(1)
   })
 
   test("IndexedDB upgrade from version 3 creates dedupeKey index", async () => {

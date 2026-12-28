@@ -3,7 +3,6 @@ import type { FocusTrap, Options as FocusTrapOptions } from "focus-trap"
 import { createFocusTrap } from "focus-trap"
 
 type InitialFocusTarget = FocusTrapOptions["initialFocus"]
-type FallbackFocusTarget = FocusTrapOptions["fallbackFocus"]
 
 export interface UseFocusTrapOptions {
   /** Whether the focus trap should be active. */
@@ -16,8 +15,6 @@ export interface UseFocusTrapOptions {
   onUnpause?: () => void
   /** Element focused when the trap activates. */
   initialFocus?: InitialFocusTarget
-  /** Fallback target if no focusable element is found. */
-  fallbackFocus?: FallbackFocusTarget
   /** Allow clicks outside of the trap without deactivating it. */
   allowOutsideClick?: boolean
   /** Whether focus should return to the previously focused element. */
@@ -46,7 +43,6 @@ export default function useFocusTrap<T extends HTMLElement>({
   onPause,
   onUnpause,
   initialFocus,
-  fallbackFocus,
   allowOutsideClick = true,
   returnFocus = true,
   escapeDeactivates = true,
@@ -61,7 +57,6 @@ export default function useFocusTrap<T extends HTMLElement>({
   const answersEscape = onEscape !== undefined
   const skipDeactivateRef = useRef(false)
   const initialFocusRef = useRef<InitialFocusTarget | undefined>(initialFocus)
-  const fallbackFocusRef = useRef<FallbackFocusTarget | undefined>(fallbackFocus)
 
   useEffect(() => {
     deactivateRef.current = onDeactivate
@@ -69,8 +64,7 @@ export default function useFocusTrap<T extends HTMLElement>({
     unpauseRef.current = onUnpause
     escapeRef.current = onEscape
     initialFocusRef.current = initialFocus
-    fallbackFocusRef.current = fallbackFocus
-  }, [onDeactivate, onPause, onUnpause, onEscape, initialFocus, fallbackFocus])
+  }, [onDeactivate, onPause, onUnpause, onEscape, initialFocus])
 
   useEffect(() => {
     const container = containerRef.current
@@ -78,14 +72,7 @@ export default function useFocusTrap<T extends HTMLElement>({
       return undefined
     }
 
-    const fallbackTarget: FallbackFocusTarget = () => {
-      const customFallback = fallbackFocusRef.current
-      if (typeof customFallback === "function") {
-        return customFallback()
-      }
-      if (customFallback !== undefined) {
-        return customFallback
-      }
+    const fallbackTarget = () => {
       if (container.tabIndex < 0) container.tabIndex = -1
       return container
     }

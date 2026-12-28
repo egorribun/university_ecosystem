@@ -1,10 +1,9 @@
-import { memo, type CSSProperties, type KeyboardEvent } from "react"
+import { memo, type KeyboardEvent } from "react"
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/Button"
 import { Card } from "@/components/ui/Card"
-import { cn } from "@/utils/cn"
 import { useDashboardNews, prefetchDashboardNews } from "@/hooks/useDashboardNews"
 import { useLanguage } from "@/contexts/LanguageContext"
 import { useQueryClient } from "@tanstack/react-query"
@@ -13,10 +12,6 @@ import { NewsCardList } from "./NewsCardList"
 
 interface NewsCardProps {
   locale: string
-  className?: string
-  style?: CSSProperties
-  "data-fade"?: string
-  "data-pop"?: string
   queryResult?: ReturnType<typeof useDashboardNews>
 }
 
@@ -50,10 +45,7 @@ export const NewsCard = memo(function NewsCard(props: NewsCardProps) {
 
 const NewsCardContent = memo(function NewsCardContent({
   locale,
-  className,
-  style,
   queryResult: dashboardNewsQuery,
-  ...props
 }: NewsCardPresentationProps) {
   const { t } = useTranslation(["dashboard", "common"])
   const { language } = useLanguage()
@@ -71,12 +63,10 @@ const NewsCardContent = memo(function NewsCardContent({
 
   return (
     <Card
-      className={cn("refetch-shimmer p-6 md:p-7", className)}
+      className="refetch-shimmer p-6 md:p-7"
       padding="none"
       aria-busy={loadingNews}
       data-refetching={dashboardNewsQuery.isFetching && !dashboardNewsQuery.isLoading}
-      style={style}
-      {...props}
     >
       <div className="relative z-deep space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

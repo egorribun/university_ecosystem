@@ -19,10 +19,9 @@ describe("AppShellContext — overlay state", () => {
     document.body.removeAttribute("style")
   })
 
-  it("does not blur the page before any overlay asks for it", () => {
+  it("does not lock scrolling before any overlay asks for it", () => {
     renderHook(() => useAppShell(), { wrapper })
 
-    expect(document.body).not.toHaveClass("blurred")
     expect(document.body.style.overflow).toBe("")
   })
 
@@ -32,13 +31,12 @@ describe("AppShellContext — overlay state", () => {
     observer.observe(document.body, { attributes: true })
 
     try {
-      act(() => result.current.setOverlayState("menu", { blurred: true, scrollLocked: true }))
-      expect(document.body).toHaveClass("blurred")
+      act(() => result.current.setOverlayState("menu", { scrollLocked: true }))
       expect(document.body.style.overflow).toBe("hidden")
       expect(observer.takeRecords().length).toBeGreaterThan(0)
 
-      act(() => result.current.setOverlayState("menu", { blurred: true, scrollLocked: true }))
-      act(() => result.current.setOverlayState("dialog", { blurred: true, scrollLocked: false }))
+      act(() => result.current.setOverlayState("menu", { scrollLocked: true }))
+      act(() => result.current.setOverlayState("dialog", { scrollLocked: false }))
 
       expect(observer.takeRecords()).toHaveLength(0)
     } finally {
@@ -50,11 +48,10 @@ describe("AppShellContext — overlay state", () => {
     document.body.style.overflow = "scroll"
     const { result } = renderHook(() => useAppShell(), { wrapper })
 
-    act(() => result.current.setOverlayState("menu", { blurred: true, scrollLocked: true }))
-    act(() => result.current.setOverlayState("dialog", { blurred: false, scrollLocked: true }))
+    act(() => result.current.setOverlayState("menu", { scrollLocked: true }))
+    act(() => result.current.setOverlayState("dialog", { scrollLocked: true }))
     act(() => result.current.setOverlayState("menu", null))
 
-    expect(document.body).not.toHaveClass("blurred")
     expect(document.body.style.overflow).toBe("hidden")
 
     act(() => result.current.setOverlayState("dialog", null))

@@ -1,5 +1,6 @@
 import type { TrustedHTML, TrustedTypePolicyFactory } from "trusted-types/lib"
 import { logWarning } from "@/app/logger"
+import { escapeHtml } from "@/utils/escapeHtml"
 import { escapeTextAngles } from "@/utils/htmlTags"
 import { htmlToPlainText } from "@/utils/htmlText"
 import { ensureWasmSanitizerInitialized } from "@/utils/wasmSanitizer"
@@ -33,14 +34,6 @@ const createPolicy = async (windowInstance: TrustedTypesWindow): Promise<Trusted
   }
   return windowInstance.__dompurifyNewsPolicy || null
 }
-
-const escapeHtml = (value: string): string =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;")
 
 export const sanitizeNewsHtml = async (
   dirty: string | null | undefined

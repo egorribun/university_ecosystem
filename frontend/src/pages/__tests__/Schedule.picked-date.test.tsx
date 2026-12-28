@@ -204,7 +204,7 @@ describe("Schedule — a date picked in the mini-calendar", () => {
 
   it("shows a hidden weekday for the picked date and leaves the saved choice alone", async () => {
     const user = userEvent.setup()
-    useScheduleUIStore.getState().setHiddenWeekdays([2])
+    useScheduleUIStore.getState().toggleWeekday(2)
     renderSchedule()
     expect(hasColumn(2)).toBe(false)
 
@@ -224,7 +224,7 @@ describe("Schedule — a date picked in the mini-calendar", () => {
 
   it("hides the picked day again when the person changes the hidden days", async () => {
     const user = userEvent.setup()
-    useScheduleUIStore.getState().setHiddenWeekdays([2])
+    useScheduleUIStore.getState().toggleWeekday(2)
     renderSchedule()
     await pick(user, "June 24, 2026")
     expect(hasColumn(2)).toBe(true)

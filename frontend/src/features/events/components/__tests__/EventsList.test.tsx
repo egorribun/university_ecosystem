@@ -12,24 +12,18 @@ vi.mock("@/components/events/EventCard/EventCard", () => ({
     id,
     title,
     onChange,
-    qrStorage,
     priority,
   }: {
     id: string
     title?: string
     onChange?: () => void
-    qrStorage?: string
     priority?: boolean
   }) => {
     if (id === "crash-card") {
       throw new Error("Simulated EventCard crash")
     }
     return (
-      <article
-        aria-label={title ?? id}
-        data-qr-storage={qrStorage}
-        data-priority={String(Boolean(priority))}
-      >
+      <article aria-label={title ?? id} data-priority={String(Boolean(priority))}>
         <button type="button" onClick={onChange}>
           {title ?? id}
         </button>
@@ -503,7 +497,7 @@ describe("EventsList behavior", () => {
     expect(refreshV1).not.toHaveBeenCalled()
   })
 
-  it("forwards persistent vs memory QR storage per tab and LCP priority only to the first card", () => {
+  it("forwards LCP priority only to the first card", () => {
     const events = [makeEvent("e1", "Opening Keynote"), makeEvent("e2", "Closing Panel")]
     const { rerender } = render(
       <EventsList {...makeProps({ tab: "active", eventsList: events })} />
@@ -514,12 +508,10 @@ describe("EventsList behavior", () => {
 
     expect(firstCard).toHaveAttribute("data-priority", "true")
     expect(secondCard).toHaveAttribute("data-priority", "false")
-    expect(firstCard).toHaveAttribute("data-qr-storage", "persistent")
-    expect(secondCard).toHaveAttribute("data-qr-storage", "persistent")
 
     rerender(<EventsList {...makeProps({ tab: "my", eventsList: events })} />)
 
-    expect(firstCard).toHaveAttribute("data-qr-storage", "memory")
-    expect(secondCard).toHaveAttribute("data-qr-storage", "memory")
+    expect(firstCard).toHaveAttribute("data-priority", "true")
+    expect(secondCard).toHaveAttribute("data-priority", "false")
   })
 })

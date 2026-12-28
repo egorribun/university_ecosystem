@@ -165,23 +165,27 @@ describe("settings layout edge behaviors", () => {
 
   it("wraps ArrowRight from the last tab back to the first tab and allows collapsing an expanded disabled section", () => {
     const onChange = vi.fn()
-    render(
+    const tree = (disableExpansion: boolean) => (
       <>
         <Tabs value={2} onChange={onChange} panelId="wrap-tabs" ariaLabel="Wrap tabs">
           <Tab label="General" />
           <Tab label="Security" />
           <Tab label="Sessions" />
         </Tabs>
-        <AccordionSection title="Security lock" defaultExpanded disableExpansion>
+        <AccordionSection title="Security lock" disableExpansion={disableExpansion}>
           <p>Protected content</p>
         </AccordionSection>
       </>
     )
+    const { rerender } = render(tree(false))
 
     fireEvent.keyDown(screen.getByRole("tablist", { name: "Wrap tabs" }), { key: "ArrowRight" })
     expect(onChange).toHaveBeenCalledWith(null, 0)
 
     const toggle = screen.getByRole("button", { name: "Security lock" })
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    rerender(tree(true))
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(toggle).not.toHaveAttribute("aria-disabled")
 

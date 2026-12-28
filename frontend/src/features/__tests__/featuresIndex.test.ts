@@ -5,7 +5,6 @@ import {
   useClassReminders,
   useScheduleUIStore,
   useWeekOffset,
-  useViewMode,
   ScheduleDesktopTable,
   ScheduleMobileView,
   ScheduleListView,
@@ -34,7 +33,6 @@ describe("Features Index re-exports", () => {
     expect(useClassReminders).toBeDefined()
     expect(useScheduleUIStore).toBeDefined()
     expect(useWeekOffset).toBeDefined()
-    expect(useViewMode).toBeDefined()
     expect(ScheduleDesktopTable).toBeDefined()
     expect(ScheduleMobileView).toBeDefined()
     expect(ScheduleListView).toBeDefined()

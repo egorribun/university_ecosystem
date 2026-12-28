@@ -127,6 +127,42 @@ const createInitialFormState = (): StoryFormState => {
   }
 }
 
+function useStoryCoverUpload(onInvalidType: () => void) {
+  const [coverFile, setCoverFile] = useState<File | null>(null)
+  const [coverPreview, setCoverPreview] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (coverPreview) URL.revokeObjectURL(coverPreview)
+    }
+  }, [coverPreview])
+
+  const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (!ALLOWED_STORY_COVER_TYPES.has(file.type)) {
+      onInvalidType()
+      event.target.value = ""
+      return
+    }
+    setCoverFile(file)
+    // The effect cleanup revokes the preview this one replaces.
+    setCoverPreview(URL.createObjectURL(file))
+  }
+
+  const resetCover = () => {
+    setCoverFile(null)
+    if (coverPreview) {
+      URL.revokeObjectURL(coverPreview)
+      setCoverPreview(null)
+    }
+    if (fileInputRef.current) fileInputRef.current.value = ""
+  }
+
+  return { coverFile, coverPreview, fileInputRef, handleCoverChange, resetCover }
+}
+
 type StoryAdminItemProps = {
   story: StoryItem
   nowTick: Date
@@ -141,24 +177,22 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
   const [expiresAt, setExpiresAt] = useState(story.expires_at)
   const [actionError, setActionError] = useState<string | null>(null)
   const [savingTime, setSavingTime] = useState(false)
-  const [coverFile, setCoverFile] = useState<File | null>(null)
-  const [coverPreview, setCoverPreview] = useState<string | null>(null)
+  const {
+    coverFile,
+    coverPreview,
+    fileInputRef,
+    handleCoverChange,
+    resetCover: handleCoverReset,
+  } = useStoryCoverUpload(() => setActionError(t("stories:errors.invalidFileType")))
   const [updatingCover, setUpdatingCover] = useState(false)
   const [unpublishing, setUnpublishing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     setPublishedAt(story.published_at)
     setExpiresAt(story.expires_at)
   }, [story.published_at, story.expires_at])
-
-  useEffect(() => {
-    return () => {
-      if (coverPreview) URL.revokeObjectURL(coverPreview)
-    }
-  }, [coverPreview])
 
   const timeLeft = useMemo(
     () => formatTimeLeft(story.expires_at, nowTick, localeCode),
@@ -190,28 +224,6 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
     } finally {
       setSavingTime(false)
     }
-  }
-
-  const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    if (!ALLOWED_STORY_COVER_TYPES.has(file.type)) {
-      setActionError(t("stories:errors.invalidFileType"))
-      event.target.value = ""
-      return
-    }
-    setCoverFile(file)
-    // The effect cleanup revokes the preview this one replaces.
-    setCoverPreview(URL.createObjectURL(file))
-  }
-
-  const handleCoverReset = () => {
-    setCoverFile(null)
-    if (coverPreview) {
-      URL.revokeObjectURL(coverPreview)
-      setCoverPreview(null)
-    }
-    if (fileInputRef.current) fileInputRef.current.value = ""
   }
 
   const handleCoverUpdate = async (selectedCover: File) => {
@@ -483,12 +495,16 @@ function StoriesAdminSession({
   const [stories, setStories] = useState<StoryItem[]>([])
   const [loading, setLoading] = useState(false)
   const [formState, setFormState] = useState<StoryFormState>(() => createInitialFormState())
-  const [coverFile, setCoverFile] = useState<File | null>(null)
-  const [coverPreview, setCoverPreview] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const {
+    coverFile,
+    coverPreview,
+    fileInputRef,
+    handleCoverChange,
+    resetCover: resetCoverOnly,
+  } = useStoryCoverUpload(() => setFormError(t("stories:errors.invalidFileType")))
   const [formSuccess, setFormSuccess] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [listError, setListError] = useState<string | null>(null)
   const latestListRequest = useRef(0)
   const mounted = useRef(false)
@@ -499,11 +515,6 @@ function StoriesAdminSession({
       latestListRequest.current += 1
     }
   }, [])
-  useEffect(() => {
-    return () => {
-      if (coverPreview) URL.revokeObjectURL(coverPreview)
-    }
-  }, [coverPreview])
 
   const fetchStories = useCallback(async () => {
     if (!mounted.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
@@ -537,28 +548,6 @@ function StoriesAdminSession({
 
   const handleFormChange = (field: keyof StoryFormState) => (value: string) => {
     setFormState((prev) => ({ ...prev, [field]: value }))
-  }
-
-  const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    if (!ALLOWED_STORY_COVER_TYPES.has(file.type)) {
-      setFormError(t("stories:errors.invalidFileType"))
-      event.target.value = ""
-      return
-    }
-    setCoverFile(file)
-    // The effect cleanup revokes the preview this one replaces.
-    setCoverPreview(URL.createObjectURL(file))
-  }
-
-  const resetCoverOnly = () => {
-    setCoverFile(null)
-    if (coverPreview) {
-      URL.revokeObjectURL(coverPreview)
-      setCoverPreview(null)
-    }
-    if (fileInputRef.current) fileInputRef.current.value = ""
   }
 
   const resetForm = () => {

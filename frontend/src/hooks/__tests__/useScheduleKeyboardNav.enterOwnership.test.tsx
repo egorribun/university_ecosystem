@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { createInstance } from "i18next"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { ScheduleDesktopTable } from "@/components/schedule/ScheduleDesktopTable"
@@ -45,11 +45,14 @@ function ScheduleWithNavigation({
 }) {
   const { activeDialog, selectedLesson, addDay, openDialog } = useSchedulePage()
   const rows = buildTable(lessons, weekdays)
-  const { activeCell } = useScheduleKeyboardNav({
+  const [activeCell, setActiveCell] = useState<{ row: number; col: number } | null>(null)
+  useScheduleKeyboardNav({
     rowCount: rows.length,
     colCount: weekdays.length,
     todayColIdx: 1,
     enabled: enabled && activeDialog === null,
+    onSelect: (row, col) => setActiveCell({ row, col }),
+    onClear: () => setActiveCell(null),
     onOpen: (row, col) => {
       const lesson = rows[row]?.[col]
       if (lesson) {

@@ -34,7 +34,7 @@ interface MapSidebarProps {
   todayLessons?: TodayLesson[]
 }
 
-type OverlaySetter = (id: string, state: { scrollLocked: boolean; blurred: boolean } | null) => void
+type OverlaySetter = (id: string, state: { scrollLocked: boolean } | null) => void
 
 export function getViewportHeight(): number {
   return typeof window === "undefined" ? 800 : window.innerHeight
@@ -212,7 +212,7 @@ export function MapSidebar({
   /* ── Body scroll lock for mobile sheet ── */
   useEffect(() => {
     if (!isMobile || !isOpen) return
-    setOverlayState("map-sidebar", { scrollLocked: true, blurred: false })
+    setOverlayState("map-sidebar", { scrollLocked: true })
     return () => setOverlayState("map-sidebar", null)
   }, [isMobile, isOpen, setOverlayState])
 
