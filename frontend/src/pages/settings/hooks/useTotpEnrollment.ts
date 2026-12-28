@@ -228,7 +228,7 @@ export function useTotpEnrollment({
   }, [identityReady, pendingTotpEnrollment, totpBusy, totpDraft, totpLimitReached, user?.id])
 
   const handleConfirmTotp = useCallback(
-    async (code: string) => {
+    async (code: string, options?: { skipStepUp?: boolean }) => {
       const isCurrent = captureOperation()
       const enrollmentId = totpDraft?.enrollment.id ?? pendingTotpId
       if (!enrollmentId || !isCurrent()) return
@@ -247,6 +247,13 @@ export function useTotpEnrollment({
           return
         }
         setTotpError(resolveDetailMessage(error, t("settings:security.snackbar.totpConfirmFailed")))
+        // The error empties the digit boxes, so they cannot send the code again
+        // on their own while the step-up dialog is open.
+        if (!options?.skipStepUp && isStepUpError(error)) {
+          openStepUpFor(async () => {
+            if (isCurrent()) await handleConfirmTotp(code, { skipStepUp: true })
+          })
+        }
       } finally {
         if (isCurrent()) setTotpBusy(false)
       }
@@ -254,6 +261,7 @@ export function useTotpEnrollment({
     [
       captureOperation,
       endExpiredSession,
+      openStepUpFor,
       pendingTotpId,
       refreshUser,
       resolveDetailMessage,
