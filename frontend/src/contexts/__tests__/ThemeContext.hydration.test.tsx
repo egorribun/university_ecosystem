@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, StrictMode } from "react"
 import { hydrateRoot, type Root } from "react-dom/client"
 import { renderToString } from "react-dom/server"
@@ -17,15 +18,19 @@ function ThemeState() {
   return <output aria-label="Current theme">{`${theme}/${resolvedTheme}`}</output>
 }
 
+const queryClient = new QueryClient()
+
 function SettingsAppearance() {
   return (
     <StrictMode>
-      <ThemeProvider>
-        <LanguageProvider>
-          <AppearanceSection setSnackbar={() => undefined} />
-          <ThemeState />
-        </LanguageProvider>
-      </ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <LanguageProvider>
+            <AppearanceSection setSnackbar={() => undefined} />
+            <ThemeState />
+          </LanguageProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
     </StrictMode>
   )
 }

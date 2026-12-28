@@ -60,6 +60,7 @@ _SELF_PROFILE_UPDATE_FIELDS: frozenset[str] = frozenset(
         "program",
         "record_book_number",
         "profile_detail",
+        "notification_language",
         "preferences",
         "education_path",
     }

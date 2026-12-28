@@ -49,19 +49,22 @@ section, or to the start page if the address could name a chat or a person. A
 normal sign-out removes the subscription, so nothing is sent afterwards.
 
 ### Language of a push
-No setting names a person's language. A push is written in the language of the
-sign-in that registered the browser (`active_sessions.accept_language` of
-`push_subscriptions.session_id`), else of the account's newest sign-in that
-named Russian or English. Where neither is known, the stored Russian text is
-sent, and a test push keeps the administrator's language. Signing in records
-the language, so one changed on the site applies from the next sign-in. The
-lookup reads a whole delivery batch at once, and only when the text also exists
-in another language.
+The account keeps its language in `users.notification_language` (`ru` or `en`,
+checked by the database). The first sign-in that names one stores it, and the
+language switch in the settings changes it through `PUT /users/me`; a later
+sign-in does not. The switch is sent in the background: offline it goes out when
+the connection returns, as long as the tab stays open, and a failure is not
+shown. Erasing an account clears the value.
 
-The language lives only as long as the sign-in row: a row is purged by the
-six-hourly cleanup once its access token has expired, so an account that has
-not signed in lately has no known language. A language that outlives the
-sign-in needs a stored column.
+A push is written in the stored language. An account without one is judged by
+its sign-ins: the sign-in that registered the browser
+(`active_sessions.accept_language` of `push_subscriptions.session_id`), else the
+account's newest sign-in that named Russian or English. Those rows are purged
+once their access token has expired, which is why the account keeps its own.
+Where nothing is known, the stored Russian text is sent, and a test push keeps
+the administrator's language. The lookup reads a whole delivery batch at once,
+and only when the text also exists in another language. `users` is under
+row-level security, so a job outside a request reads it inside a tenant scope.
 
 ### Repository Pattern
 `NotificationRepository` provides:

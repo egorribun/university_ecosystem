@@ -27,6 +27,7 @@ from app.services import webpush as webpush_module
 from app.services.notifications import delivery as notifications_delivery
 from app.services.webpush import WebPushResult
 from tests.conftest import call_injected
+from tests.fixtures.auth.auth_fixtures import create_access_token
 from tests.helpers.synthetic_credentials import make_test_password
 
 _CREATED = datetime(2026, 9, 1, 12, 0, tzinfo=UTC)
@@ -616,6 +617,33 @@ async def test_a_sign_in_stands_when_its_language_cannot_be_stored() -> None:
 
     db.rollback.assert_awaited_once()
     db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_switch_on_the_site_changes_the_stored_language(
+    async_client, user_factory, db_session
+) -> None:
+    user = await user_factory(notification_language="ru")
+    user_id = user.id
+    token, _ = await create_access_token(str(user_id), db_session)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    switched = await async_client.put(
+        "/users/me", json={"notification_language": "en"}, headers=headers
+    )
+    assert switched.status_code == 200, switched.text
+    assert await _stored_language(db_session, user_id) == "en"
+
+    refused = await async_client.put(
+        "/users/me", json={"notification_language": "de"}, headers=headers
+    )
+    assert refused.status_code == 422
+    # A save of something else leaves the choice alone.
+    renamed = await async_client.put(
+        "/users/me", json={"full_name": "Another Name"}, headers=headers
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert await _stored_language(db_session, user_id) == "en"
 
 
 @pytest.mark.asyncio

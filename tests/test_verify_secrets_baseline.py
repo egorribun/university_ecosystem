@@ -76348,6 +76348,8 @@ _ERRORFIELD_REVERSALS = {
 
 
 def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer account language layer restores its exact predecessor first.
+    actual = _profilelang_source_if_current(path, actual)
     pins = _ERRORFIELD_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -76366,6 +76368,8 @@ def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _errorfield_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer account language layer restores its exact predecessor first.
+    actual = _profilelang_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _ERRORFIELD_PINS
@@ -76397,7 +76401,9 @@ def _errorfield_current_view(records: list[dict[str, Any]]) -> list[dict[str, An
 
 def test_errorfield_rebind_restores_exact_predecessors() -> None:
     for path, (previous, current) in _ERRORFIELD_PINS.items():
-        live = (_CLEANUP1212_ROOT / path).read_bytes()
+        live = _profilelang_source_if_current(
+            path, (_CLEANUP1212_ROOT / path).read_bytes()
+        )
         assert hashlib.sha256(live).digest() == current
         restored = _errorfield_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -76413,7 +76419,9 @@ def test_errorfield_rebind_restores_exact_predecessors() -> None:
 
 
 def test_errorfield_rebind_changes_one_identity_and_adds_none() -> None:
-    live = (_CLEANUP1212_ROOT / _ERRORFIELD_POLICY).read_bytes()
+    live = _profilelang_source_if_current(
+        _ERRORFIELD_POLICY, (_CLEANUP1212_ROOT / _ERRORFIELD_POLICY).read_bytes()
+    )
     records = json.loads(live)["records"]
     previous = json.loads(_errorfield_source_predecessor(_ERRORFIELD_POLICY, live))[
         "records"
@@ -77074,3 +77082,210 @@ def test_cleanupreceipt_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _cleanupreceipt_source_predecessor(_CLEANUPRECEIPT_SOURCE, changed)
+
+
+# The profile update takes the account's language (2026-12-28). The schema is a
+# Semgrep companion, so its digest in the ledger and the identity of policy
+# record 434 (the SHA-1 of that hex) are rebound one to one under the owner
+# approval of 2026-12-22 for v1.1, and the record gains a dated sentence; path,
+# type, category, owner, dates and expiry stay. This newest restore-only layer
+# gives every older layer the exact previous bytes. No identity is added.
+_PROFILELANG_SCHEMA = "app/schemas/users.py"
+_PROFILELANG_LEDGER = "quality/semgrep-dispositions.json"
+_PROFILELANG_POLICY = "quality/security-false-positive-dispositions.json"
+_PROFILELANG_RECORD = 434
+_PROFILELANG_NOTE = (
+    " Rebound one-to-one on 2026-12-28 after the profile update gained the account"
+    " language, under the owner approval of 2026-12-22 for v1.1."
+)
+# path -> (exact predecessor digest, exact current digest)
+_PROFILELANG_PINS = {
+    _PROFILELANG_SCHEMA: (
+        bytes.fromhex(
+            "3e f3 d7 10 7f 46 f5 7f 6d 9d f2 e6 01 18 7d 89"
+            " 30 3e 46 0e e9 41 ee d7 79 26 62 11 b0 12 fe bb"
+        ),
+        bytes.fromhex(
+            "10 f0 97 15 67 29 d5 db d0 1b e1 0c 50 eb 16 c9"
+            " 57 b1 be 35 00 9b b4 48 86 5c a7 d7 03 cf cf d1"
+        ),
+    ),
+    _PROFILELANG_LEDGER: (
+        bytes.fromhex(
+            "6e 57 30 ac ce ae 73 24 ef 44 82 66 b7 a8 40 50"
+            " 72 da 0f 0c 4a 5d a8 bd 16 9e 28 86 95 67 55 15"
+        ),
+        bytes.fromhex(
+            "fc 10 bd 0e 52 dc 5b e8 35 b4 53 ad 40 7c e7 a3"
+            " d2 2c a8 16 ef 5c dd 66 86 86 ec 97 91 a0 c2 26"
+        ),
+    ),
+    _PROFILELANG_POLICY: (
+        bytes.fromhex(
+            "fa d4 78 82 2c 49 53 43 d5 24 48 61 2b 42 df 06"
+            " 6e fd 92 2c 10 24 38 c1 e1 99 c3 42 30 82 d3 14"
+        ),
+        bytes.fromhex(
+            "aa 71 f2 19 fe aa e8 ca ff 52 81 01 b9 60 66 11"
+            " 4c 14 ff 55 08 ff 50 d1 8e b0 8b 06 7b db e9 e3"
+        ),
+    ),
+}
+# ((current fragment, predecessor fragment), ...) per source
+_PROFILELANG_REVERSALS = {
+    _PROFILELANG_SCHEMA: (
+        (
+            (
+                b"    # The language chosen on the site; mails and pushes to the account use it.\n"
+                b'    notification_language: Literal["ru", "en"] | None = None\n'
+            ),
+            b"",
+        ),
+    ),
+    # The ledger holds the schema's digest as hex: derived from its pins.
+    _PROFILELANG_LEDGER: (
+        (
+            _PROFILELANG_PINS[_PROFILELANG_SCHEMA][1].hex().encode("ascii"),
+            _PROFILELANG_PINS[_PROFILELANG_SCHEMA][0].hex().encode("ascii"),
+        ),
+    ),
+    _PROFILELANG_POLICY: (
+        (
+            (
+                b'"hashed_secret_bytes": [\n'
+                b"          57,\n"
+                b"          85,\n"
+                b"          57,\n"
+                b"          8,\n"
+                b"          189,\n"
+                b"          23,\n"
+                b"          36,\n"
+                b"          180,\n"
+                b"          50,\n"
+                b"          165,\n"
+                b"          54,\n"
+                b"          142,\n"
+                b"          193,\n"
+                b"          246,\n"
+                b"          132,\n"
+                b"          138,\n"
+                b"          144,\n"
+                b"          228,\n"
+                b"          53,\n"
+                b"          241\n"
+                b"        ]"
+            ),
+            (
+                b'"hashed_secret_bytes": [\n'
+                b"          151,\n"
+                b"          166,\n"
+                b"          202,\n"
+                b"          217,\n"
+                b"          247,\n"
+                b"          91,\n"
+                b"          171,\n"
+                b"          202,\n"
+                b"          151,\n"
+                b"          108,\n"
+                b"          248,\n"
+                b"          76,\n"
+                b"          74,\n"
+                b"          199,\n"
+                b"          21,\n"
+                b"          56,\n"
+                b"          96,\n"
+                b"          124,\n"
+                b"          93,\n"
+                b"          175\n"
+                b"        ]"
+            ),
+        ),
+        (_PROFILELANG_NOTE.encode("ascii"), b""),
+    ),
+}
+
+
+def _profilelang_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PROFILELANG_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _PROFILELANG_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _profilelang_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PROFILELANG_PINS
+        and hashlib.sha256(actual).digest() == _PROFILELANG_PINS[path][1]
+    ):
+        return _profilelang_source_predecessor(path, actual)
+    return actual
+
+
+@pytest.mark.parametrize("path", sorted(_PROFILELANG_PINS))
+def test_profilelang_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _PROFILELANG_PINS[path]
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _profilelang_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _profilelang_source_predecessor(path, restored) == restored
+    assert _profilelang_source_if_current(path, live) == restored
+    assert _profilelang_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _profilelang_source_if_current(path, changed) == changed
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _profilelang_source_predecessor(path, changed)
+    assert _profilelang_source_predecessor("unrelated", b"same") == b"same"
+
+
+@pytest.mark.parametrize("path", sorted(_PROFILELANG_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "replaced"])
+def test_profilelang_fragment_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    current_fragment = _PROFILELANG_REVERSALS[path][0][0]
+    edited = current_fragment * 2 if mutation == "duplicate" else b"#\n"
+    changed = actual.replace(current_fragment, edited, 1)
+    previous, _current = _PROFILELANG_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _PROFILELANG_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _profilelang_source_predecessor(path, changed)
+
+
+def test_profilelang_rebinds_one_record_and_adds_no_identity() -> None:
+    live = (_CLEANUP1212_ROOT / _PROFILELANG_POLICY).read_bytes()
+    records = json.loads(live)["records"]
+    previous = json.loads(_profilelang_source_predecessor(_PROFILELANG_POLICY, live))[
+        "records"
+    ]
+    assert len(records) == len(previous) == 524
+    changed = [
+        index
+        for index, (row, prior) in enumerate(zip(records, previous, strict=True))
+        if row != prior
+    ]
+    assert changed == [_PROFILELANG_RECORD]
+    row, prior = records[_PROFILELANG_RECORD], previous[_PROFILELANG_RECORD]
+    assert {key for key in row if row[key] != prior[key]} == {"identity", "evidence"}
+    assert row["evidence"] == prior["evidence"] + _PROFILELANG_NOTE
+    schema = (_CLEANUP1212_ROOT / _PROFILELANG_SCHEMA).read_bytes()
+    assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
+        hashlib.sha256(schema).hexdigest()
+    )

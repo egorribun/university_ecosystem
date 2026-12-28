@@ -18,6 +18,11 @@ const contextMocks = vi.hoisted(() => ({
   theme: "system" as ThemeMode,
   setTheme: vi.fn<(theme: ThemeMode) => void>(),
   resolvedTheme: "dark" as "light" | "dark",
+  saveAccountLanguage: vi.fn<(language: SupportedLanguage) => void>(),
+}))
+
+vi.mock("@/pages/settings/hooks/useAccountLanguage", () => ({
+  useAccountLanguage: () => contextMocks.saveAccountLanguage,
 }))
 
 vi.mock("@/contexts/LanguageContext", () => ({
@@ -192,6 +197,7 @@ describe("AppearanceSection edge cases", () => {
 
     expect(firstSetLanguage).not.toHaveBeenCalled()
     expect(secondSetLanguage).toHaveBeenCalledWith("ru")
+    expect(contextMocks.saveAccountLanguage.mock.calls).toEqual([["ru"]])
     expect(firstSetTheme).not.toHaveBeenCalled()
     expect(secondSetTheme).toHaveBeenCalledWith("system")
   })
