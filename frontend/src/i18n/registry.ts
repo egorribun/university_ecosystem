@@ -91,10 +91,19 @@ export const dynamicTranslationRegistry = {
   "errors.image.message": [
     "news:form.validation.imageMaxSize",
     "news:form.validation.imageFormats",
+    "common:errors.emptyFile",
   ],
-  // What `imageUploadRefusal` of constants/uploads can answer.
-  imageRefusal: ["news:form.validation.imageFormats", "news:form.validation.imageMaxSize"],
-  refusal: ["news:form.validation.imageFormats", "news:form.validation.imageMaxSize"],
+  // What `checkImageUpload` of constants/uploads can answer.
+  imageRefusal: [
+    "news:form.validation.imageFormats",
+    "news:form.validation.imageMaxSize",
+    "common:errors.emptyFile",
+  ],
+  refusal: [
+    "news:form.validation.imageFormats",
+    "news:form.validation.imageMaxSize",
+    "common:errors.emptyFile",
+  ],
   labelKey: [
     "events:categories.conference",
     "events:categories.lecture",

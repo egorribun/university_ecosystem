@@ -2,7 +2,6 @@ import { FC, useCallback, useState, useEffect, useRef, type FormEvent, type Reac
 import { Camera as PhotoCamera } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { useForm, Controller } from "react-hook-form"
-import { valibotResolver } from "@hookform/resolvers/valibot"
 import { textProcessingError } from "@/features/news/textProcessingError"
 import api from "@/api/client"
 import { logError } from "@/app/logger"
@@ -13,7 +12,7 @@ import {
 import { Button } from "@/components/ui/Button"
 import { Dialog } from "@/components/ui/Dialog"
 import SmartImage from "@/components/media/SmartImage"
-import { newsFormSchema, type NewsFormValues } from "@/features/news/schema"
+import { newsFormResolver, type NewsFormValues } from "@/features/news/schema"
 import { IMAGE_UPLOAD_ACCEPT } from "@/constants/uploads"
 import { useLeaveGuard } from "@/hooks/useLeaveGuard"
 import { fetchNewsItem } from "@/api/news"
@@ -91,6 +90,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const [imageLoading, setImageLoading] = useState(false)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
+  const submittingRef = useRef(false)
   const [submissionError, setSubmissionError] = useState<"upload" | "save" | "text" | null>(null)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
   const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
@@ -108,7 +108,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     watch,
     formState: { errors, isSubmitting, isValid, isDirty },
   } = useForm<NewsFormValues>({
-    resolver: valibotResolver(newsFormSchema),
+    resolver: newsFormResolver,
     mode: "onChange",
     shouldUnregister: false,
     defaultValues: formValues(initialData),
@@ -269,8 +269,13 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   }
 
   const submit = (opened: NewsEditData, event?: FormEvent<HTMLFormElement>) => {
+    event?.preventDefault()
+    if (submittingRef.current) return
+    submittingRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
-    return handleSubmit((data) => onSubmit(data, telemetryContext, opened))(event)
+    return handleSubmit((data) => onSubmit(data, telemetryContext, opened))(event).finally(() => {
+      submittingRef.current = false
+    })
   }
 
   const handleTelemetrySubmit = (event: FormEvent<HTMLFormElement>) => {

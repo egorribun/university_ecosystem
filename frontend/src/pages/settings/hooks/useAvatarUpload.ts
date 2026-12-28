@@ -8,25 +8,27 @@ import { useAuth } from "@/contexts/AuthContext"
 import { resolveMediaUrl, addVersionParam } from "@/utils/media"
 import type { SetSnackbar } from "@/pages/settings/types"
 import { useObjectUrlPreview } from "./useObjectUrlPreview"
-import { isImageUploadSize, isImageUploadType } from "@/constants/uploads"
+import { checkImageUpload } from "@/constants/uploads"
 import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 
 // Served by the app itself: img-src allows no third-party avatar service.
 const DEFAULT_AVATAR = AVATAR_PLACEHOLDER_URL
 
 export function useAvatarUpload(setSnackbar: SetSnackbar) {
-  const { t } = useTranslation(["settings"])
+  const { t } = useTranslation(["settings", "common"])
   const { user } = useAuth()
   const captureOperation = useProfileSessionGuard()
   const refreshUser = useSessionProfileRefresh()
   const refreshFailedMessage = t("settings:media.avatar.savedRefreshFailed")
 
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const activeUploadRef = useRef<(() => boolean) | null>(null)
   const [busy, setBusy] = useState(false)
   const [version, setVersion] = useState(Date.now())
   const { previewUrl, beginPreview, clearPreview } = useObjectUrlPreview()
 
   useEffect(() => {
+    activeUploadRef.current = null
     clearPreview()
     setBusy(false)
   }, [captureOperation, clearPreview])
@@ -45,25 +47,26 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
   const upload = useCallback(
     async (file: File) => {
       const isCurrent = captureOperation()
-      if (!isCurrent()) return
-      if (!isImageUploadType(file)) {
-        setSnackbar({
-          text: t("settings:media.validation.supportedFormats"),
-          severity: "error",
-        })
-        return
-      }
-      if (!isImageUploadSize(file)) {
-        setSnackbar({
-          text: t("settings:media.validation.fileTooLarge"),
-          severity: "error",
-        })
-        return
-      }
-
-      beginPreview(file)
-      setBusy(true)
+      if (!isCurrent() || activeUploadRef.current?.()) return
+      activeUploadRef.current = isCurrent
       try {
+        const refusal = await checkImageUpload(file)
+        if (!isCurrent()) return
+        if (refusal) {
+          setSnackbar({
+            text:
+              refusal === "common:errors.emptyFile"
+                ? t("common:errors.emptyFile")
+                : refusal === "news:form.validation.imageFormats"
+                  ? t("settings:media.validation.supportedFormats")
+                  : t("settings:media.validation.fileTooLarge"),
+            severity: "error",
+          })
+          return
+        }
+
+        beginPreview(file)
+        setBusy(true)
         const formData = new FormData()
         formData.append("file", file)
         await api.post("/users/me/avatar", formData, {
@@ -96,6 +99,7 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
           severity: "error",
         })
       } finally {
+        if (activeUploadRef.current === isCurrent) activeUploadRef.current = null
         if (isCurrent()) {
           clearPreview()
           setBusy(false)

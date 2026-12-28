@@ -149,6 +149,21 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+function pngFile(name: string) {
+  return new File([PNG_BYTES], name, { type: "image/png" })
+}
+
+function createDeferredPngFile(name: string, bytes: Uint8Array<ArrayBuffer> = PNG_BYTES) {
+  const header = deferred<ArrayBuffer>()
+  const file = new File([bytes], name, { type: "image/png" })
+  const slice = new Blob([bytes.slice(0, 12)])
+  vi.spyOn(slice, "arrayBuffer").mockReturnValue(header.promise)
+  vi.spyOn(file, "slice").mockReturnValue(slice)
+  return { file, header }
+}
+
 function renderStoriesAdmin(ui: React.ReactNode = <StoriesAdmin />) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -764,11 +779,11 @@ describe("StoriesAdmin", () => {
     })
     fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
       target: {
-        files: [new File(["image"], "story.png", { type: "image/png" })],
+        files: [pngFile("story.png")],
       },
     })
 
-    expect(screen.getByAltText("stories:form.previewAlt")).toHaveAttribute(
+    expect(await screen.findByAltText("stories:form.previewAlt")).toHaveAttribute(
       "src",
       "blob:story-cover"
     )
@@ -810,9 +825,10 @@ describe("StoriesAdmin", () => {
     })
     fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
       target: {
-        files: [new File(["image"], "story.png", { type: "image/png" })],
+        files: [pngFile("story.png")],
       },
     })
+    await screen.findByAltText("stories:form.previewAlt")
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
 
     expect(await screen.findByRole("alert")).toHaveTextContent("cover rejected")
@@ -850,15 +866,20 @@ describe("StoriesAdmin", () => {
             target: { value: "Story text" },
           })
           fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
-            target: { files: [new File(["image"], "story.png", { type: "image/png" })] },
+            target: { files: [pngFile("story.png")] },
           })
+          await screen.findByAltText("stories:form.previewAlt")
           fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
         } else {
           await screen.findByText(story.title)
           fireEvent.change(screen.getAllByLabelText("stories:list.actions.pickCover").at(-1)!, {
-            target: { files: [new File(["image"], "story.png", { type: "image/png" })] },
+            target: { files: [pngFile("story.png")] },
           })
-          fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateCover" }))
+          const updateCover = screen.getByRole("button", {
+            name: "stories:list.actions.updateCover",
+          })
+          await waitFor(() => expect(updateCover).toBeEnabled())
+          fireEvent.click(updateCover)
         }
 
         expect(await screen.findByRole("alert")).toHaveTextContent(expectedMessage)
@@ -876,7 +897,7 @@ describe("StoriesAdmin", () => {
   it("allows one cover update at a time and requires a new selection after saving", async () => {
     const pendingUpload = deferred<{ url: string }>()
     const pendingSave = deferred<void>()
-    const file = new File(["image"], "cover.png", { type: "image/png" })
+    const file = pngFile("cover.png")
     const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:item-cover")
     const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
     mocks.getStories.mockResolvedValue({ data: [story] })
@@ -893,7 +914,7 @@ describe("StoriesAdmin", () => {
     expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
 
     fireEvent.change(coverInput, { target: { files: [file] } })
-    expect(updateCover).toBeEnabled()
+    await waitFor(() => expect(updateCover).toBeEnabled())
     fireEvent.click(updateCover)
 
     expect(updateCover).toBeDisabled()
@@ -926,9 +947,9 @@ describe("StoriesAdmin", () => {
     expect(screen.queryByAltText("stories:list.coverAlt")).not.toBeInTheDocument()
 
     fireEvent.change(coverInput, {
-      target: { files: [new File(["next"], "next.png", { type: "image/png" })] },
+      target: { files: [pngFile("next.png")] },
     })
-    expect(updateCover).toBeEnabled()
+    await waitFor(() => expect(updateCover).toBeEnabled())
     unmount()
     createObjectUrl.mockRestore()
     revokeObjectUrl.mockRestore()
@@ -939,7 +960,7 @@ describe("StoriesAdmin", () => {
     async (failedStage) => {
       const pendingUpload = deferred<{ url: string }>()
       const pendingSave = deferred<void>()
-      const file = new File(["image"], "retry.png", { type: "image/png" })
+      const file = pngFile("retry.png")
       const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:retry-cover")
       const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
       mocks.getStories.mockResolvedValue({ data: [story] })
@@ -954,6 +975,7 @@ describe("StoriesAdmin", () => {
       fireEvent.change(screen.getByLabelText("stories:list.actions.pickCover"), {
         target: { files: [file] },
       })
+      await waitFor(() => expect(updateCover).toBeEnabled())
       fireEvent.click(updateCover)
       expect(updateCover).toBeDisabled()
 
@@ -1015,12 +1037,14 @@ describe("StoriesAdmin", () => {
     fireEvent.change(itemInputs.at(-1)!, {
       target: { files: [new File(["not-an-image"], "story.txt", { type: "text/plain" })] },
     })
-    expect(screen.getByRole("alert")).toHaveTextContent("news:form.validation.imageFormats")
+    expect(await screen.findByRole("alert")).toHaveTextContent("news:form.validation.imageFormats")
 
     fireEvent.change(itemInputs.at(-1)!, {
-      target: { files: [new File(["image"], "story.png", { type: "image/png" })] },
+      target: { files: [pngFile("story.png")] },
     })
-    fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateCover" }))
+    const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+    await waitFor(() => expect(updateCover).toBeEnabled())
+    fireEvent.click(updateCover)
     await waitFor(() => {
       expect(mocks.uploadStoryCover).toHaveBeenCalledWith(expect.any(File))
       expect(mocks.updateStory).toHaveBeenCalledWith(story.id, {
@@ -1099,9 +1123,11 @@ describe("StoriesAdmin", () => {
     mocks.uploadStoryCover.mockRejectedValueOnce(new Error("cover update failed"))
     const coverInput = screen.getAllByLabelText("stories:list.actions.pickCover").at(-1)!
     fireEvent.change(coverInput, {
-      target: { files: [new File(["image"], "failure.png", { type: "image/png" })] },
+      target: { files: [pngFile("failure.png")] },
     })
-    fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateCover" }))
+    const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+    await waitFor(() => expect(updateCover).toBeEnabled())
+    fireEvent.click(updateCover)
     expect(await screen.findByRole("alert")).toHaveTextContent("cover update failed")
 
     unmount()
@@ -1121,15 +1147,15 @@ describe("StoriesAdmin", () => {
     renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
     const coverInput = screen.getByLabelText("common:buttons.uploadPhoto")
-    const firstFile = new File(["first"], "first.png", { type: "image/png" })
-    const secondFile = new File(["second"], "second.png", { type: "image/png" })
+    const firstFile = pngFile("first.png")
+    const secondFile = pngFile("second.png")
 
     fireEvent.change(coverInput, { target: { files: [] } })
     fireEvent.change(coverInput, { target: { files: [firstFile] } })
-    expect(screen.getByText("stories:form.previewTitleFallback")).toBeInTheDocument()
+    expect(await screen.findByText("stories:form.previewTitleFallback")).toBeInTheDocument()
     expect(screen.getByText("stories:form.previewTextFallback")).toBeInTheDocument()
     fireEvent.change(coverInput, { target: { files: [secondFile] } })
-    expect(revokeObjectUrl).toHaveBeenCalledWith("blob:first-cover")
+    await waitFor(() => expect(revokeObjectUrl).toHaveBeenCalledWith("blob:first-cover"))
 
     fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
       target: { value: "Story without returned cover" },
@@ -1163,12 +1189,16 @@ describe("StoriesAdmin", () => {
     expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
 
     fireEvent.change(coverInput, {
-      target: { files: [new File(["image"], "item-first.png", { type: "image/png" })] },
+      target: { files: [pngFile("item-first.png")] },
     })
+    expect(await screen.findByAltText("stories:list.coverAlt")).toHaveAttribute(
+      "src",
+      "blob:item-first"
+    )
     fireEvent.change(coverInput, {
-      target: { files: [new File(["image"], "item-second.png", { type: "image/png" })] },
+      target: { files: [pngFile("item-second.png")] },
     })
-    expect(revokeObjectUrl).toHaveBeenCalledWith("blob:item-first")
+    await waitFor(() => expect(revokeObjectUrl).toHaveBeenCalledWith("blob:item-first"))
     fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateCover" }))
 
     await waitFor(() => {
@@ -1194,8 +1224,9 @@ describe("StoriesAdmin", () => {
       target: { value: "Text" },
     })
     fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
-      target: { files: [new File(["image"], "raw.png", { type: "image/png" })] },
+      target: { files: [pngFile("raw.png")] },
     })
+    await screen.findByAltText("stories:form.previewAlt")
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
 
     expect(await screen.findByRole("alert")).toHaveTextContent("raw cover rejection")
@@ -1221,9 +1252,11 @@ describe("StoriesAdmin", () => {
     renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
     fireEvent.change(screen.getAllByLabelText("stories:list.actions.pickCover").at(-1)!, {
-      target: { files: [new File(["image"], "empty-url.png", { type: "image/png" })] },
+      target: { files: [pngFile("empty-url.png")] },
     })
-    fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateCover" }))
+    const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+    await waitFor(() => expect(updateCover).toBeEnabled())
+    fireEvent.click(updateCover)
 
     await waitFor(() =>
       expect(mocks.updateStory).toHaveBeenCalledWith(story.id, {
@@ -1243,9 +1276,11 @@ describe("StoriesAdmin", () => {
     const { unmount } = renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
     fireEvent.change(screen.getAllByLabelText("stories:list.actions.pickCover").at(-1)!, {
-      target: { files: [new File(["image"], "pending.png", { type: "image/png" })] },
+      target: { files: [pngFile("pending.png")] },
     })
-    fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateCover" }))
+    const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+    await waitFor(() => expect(updateCover).toBeEnabled())
+    fireEvent.click(updateCover)
     unmount()
 
     await act(async () => {
@@ -1302,9 +1337,12 @@ describe("StoriesAdmin", () => {
       expect(await screen.findByText(story.title)).toBeInTheDocument()
       const coverInput = screen.getAllByLabelText("stories:list.actions.pickCover").at(-1)!
       fireEvent.change(coverInput, {
-        target: { files: [new File(["image"], "pending.png", { type: "image/png" })] },
+        target: { files: [pngFile("pending.png")] },
       })
-      expect(screen.getByAltText("stories:list.coverAlt")).toHaveAttribute("src", "blob:item-cover")
+      expect(await screen.findByAltText("stories:list.coverAlt")).toHaveAttribute(
+        "src",
+        "blob:item-cover"
+      )
 
       fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.clearCover" }))
 
@@ -1340,7 +1378,9 @@ describe("StoriesAdmin", () => {
     mocks.getStories.mockResolvedValue({ data: [story] })
     renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
-    const huge = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "huge.png", {
+    const hugeBytes = new Uint8Array(5 * 1024 * 1024 + 1)
+    hugeBytes.set(PNG_BYTES)
+    const huge = new File([hugeBytes], "huge.png", {
       type: "image/png",
     })
 
@@ -1348,7 +1388,7 @@ describe("StoriesAdmin", () => {
       target: { files: [huge] },
     })
 
-    expect(screen.getByRole("alert")).toHaveTextContent("news:form.validation.imageMaxSize")
+    expect(await screen.findByRole("alert")).toHaveTextContent("news:form.validation.imageMaxSize")
     expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
   })
 
@@ -1372,13 +1412,395 @@ describe("StoriesAdmin", () => {
     expect(createCoverInput.value).toBe("")
 
     fireEvent.change(itemCoverInput, { target: { files: [svgFile] } })
-    expect(
-      screen
-        .getAllByRole("alert")
-        .some((el) => el.textContent === "news:form.validation.imageFormats")
-    ).toBe(true)
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("alert")
+          .some((el) => el.textContent === "news:form.validation.imageFormats")
+      ).toBe(true)
+    )
     expect(itemCoverInput.value).toBe("")
     expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+  })
+
+  describe("cover file validation", () => {
+    const heicBytes = new Uint8Array([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63,
+    ])
+    const invalidCoverCases = [
+      {
+        label: "a 0-byte JPEG file",
+        createFile: () => new File([], "empty.jpg", { type: "image/jpeg" }),
+        expectedError: "common:errors.emptyFile",
+      },
+      {
+        label: "a HEIC file renamed to .jpg",
+        createFile: () => new File([heicBytes], "photo.jpg", { type: "image/jpeg" }),
+        expectedError: "news:form.validation.imageFormats",
+      },
+    ]
+
+    it.each(invalidCoverCases)(
+      "refuses $label in the create-story cover picker without previewing or uploading",
+      async ({ createFile, expectedError }) => {
+        const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:bad-create")
+        const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+        const { unmount } = renderStoriesAdmin()
+        try {
+          await screen.findByText("stories:list.empty")
+          const createCoverInput = screen.getByLabelText(
+            "common:buttons.uploadPhoto"
+          ) as HTMLInputElement
+
+          fireEvent.change(createCoverInput, { target: { files: [createFile()] } })
+
+          expect(await screen.findByRole("alert")).toHaveTextContent(expectedError)
+          expect(screen.queryByAltText("stories:form.previewAlt")).not.toBeInTheDocument()
+          expect(createCoverInput.value).toBe("")
+          expect(createObjectUrl).not.toHaveBeenCalled()
+          expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+        } finally {
+          unmount()
+          createObjectUrl.mockRestore()
+          revokeObjectUrl.mockRestore()
+        }
+      }
+    )
+
+    it.each(invalidCoverCases)(
+      "refuses $label in an existing story cover picker without previewing or uploading",
+      async ({ createFile, expectedError }) => {
+        const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:bad-item")
+        const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+        mocks.getStories.mockResolvedValue({ data: [story] })
+        const { unmount } = renderStoriesAdmin()
+        try {
+          const title = await screen.findByText(story.title)
+          const card = title.closest("section")!
+          const cardQueries = within(card)
+          const itemCoverInput = cardQueries.getByLabelText(
+            "stories:list.actions.pickCover"
+          ) as HTMLInputElement
+
+          fireEvent.change(itemCoverInput, { target: { files: [createFile()] } })
+
+          expect(await cardQueries.findByRole("alert")).toHaveTextContent(expectedError)
+          expect(cardQueries.queryByAltText("stories:list.coverAlt")).not.toBeInTheDocument()
+          expect(
+            cardQueries.getByRole("button", { name: "stories:list.actions.updateCover" })
+          ).toBeDisabled()
+          expect(itemCoverInput.value).toBe("")
+          expect(createObjectUrl).not.toHaveBeenCalled()
+          expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+        } finally {
+          unmount()
+          createObjectUrl.mockRestore()
+          revokeObjectUrl.mockRestore()
+        }
+      }
+    )
+  })
+
+  it("ignores a slower cover check after a newer file replaces it", async () => {
+    const first = createDeferredPngFile("first.png")
+    const second = createDeferredPngFile("second.png")
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:second-only")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText("stories:list.empty")
+      const coverInput = screen.getByLabelText("common:buttons.uploadPhoto")
+
+      fireEvent.change(coverInput, { target: { files: [first.file] } })
+      fireEvent.change(coverInput, { target: { files: [second.file] } })
+
+      await act(async () => {
+        first.header.resolve(PNG_BYTES.slice().buffer)
+        await first.header.promise
+        await Promise.resolve()
+      })
+      expect(screen.queryByAltText("stories:form.previewAlt")).not.toBeInTheDocument()
+      expect(createObjectUrl).not.toHaveBeenCalled()
+
+      await act(async () => {
+        second.header.resolve(PNG_BYTES.slice().buffer)
+        await second.header.promise
+      })
+      expect(await screen.findByAltText("stories:form.previewAlt")).toHaveAttribute(
+        "src",
+        "blob:second-only"
+      )
+      expect(createObjectUrl).toHaveBeenCalledTimes(1)
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("ignores a pending cover check after resetting the form", async () => {
+    const pending = createDeferredPngFile("reset-me.png")
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:reset-cover")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText("stories:list.empty")
+      fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
+        target: { files: [pending.file] },
+      })
+      fireEvent.click(screen.getByRole("button", { name: "common:buttons.reset" }))
+
+      await act(async () => {
+        pending.header.resolve(PNG_BYTES.slice().buffer)
+        await pending.header.promise
+        await Promise.resolve()
+      })
+      expect(screen.queryByAltText("stories:form.previewAlt")).not.toBeInTheDocument()
+      expect(createObjectUrl).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("waits for a pending cover check on submit and ignores a duplicate click", async () => {
+    const pending = createDeferredPngFile("pending-submit.png")
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pending-submit")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.uploadStoryCover.mockResolvedValueOnce({ url: "https://cdn.example/pending.png" })
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText("stories:list.empty")
+      fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+        target: { value: "Pending cover story" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+        target: { value: "Pending cover text" },
+      })
+      fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
+        target: { files: [pending.file] },
+      })
+
+      const submit = screen.getByRole("button", { name: "common:buttons.submit" })
+      act(() => {
+        submit.click()
+        submit.click()
+      })
+      expect(submit).toBeDisabled()
+      expect(submit).toHaveAttribute("aria-busy", "true")
+      expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+
+      await act(async () => {
+        pending.header.resolve(PNG_BYTES.slice().buffer)
+        await pending.header.promise
+      })
+
+      await waitFor(() => {
+        expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(pending.file)
+        expect(mocks.createStory).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: "Pending cover story",
+            cover_url: "https://cdn.example/pending.png",
+          })
+        )
+      })
+      expect(await screen.findByRole("status")).toHaveTextContent("stories:form.success")
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("stops form submission when a pending cover check rejects the file", async () => {
+    const heicBytes = new Uint8Array([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63,
+    ])
+    const pending = createDeferredPngFile("fake.png", heicBytes)
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:fake-submit")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText("stories:list.empty")
+      fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+        target: { value: "Rejected cover story" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+        target: { value: "Rejected cover text" },
+      })
+      fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
+        target: { files: [pending.file] },
+      })
+
+      const submit = screen.getByRole("button", { name: "common:buttons.submit" })
+      fireEvent.click(submit)
+      expect(submit).toBeDisabled()
+
+      await act(async () => {
+        pending.header.resolve(heicBytes.slice().buffer)
+        await pending.header.promise
+      })
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "news:form.validation.imageFormats"
+      )
+      expect(submit).toBeEnabled()
+      expect(createObjectUrl).not.toHaveBeenCalled()
+      expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+      expect(mocks.createStory).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("does not upload or create a story after unmounting during a pending cover check", async () => {
+    const pending = createDeferredPngFile("unmount-submit.png")
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unmount-submit")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const view = renderStoriesAdmin()
+    try {
+      await screen.findByText("stories:list.empty")
+      fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+        target: { value: "Unmounted story" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+        target: { value: "Unmounted text" },
+      })
+      fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
+        target: { files: [pending.file] },
+      })
+      fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
+      view.unmount()
+
+      await act(async () => {
+        pending.header.resolve(PNG_BYTES.slice().buffer)
+        await pending.header.promise
+        await Promise.resolve()
+      })
+      expect(createObjectUrl).not.toHaveBeenCalled()
+      expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+      expect(mocks.createStory).not.toHaveBeenCalled()
+    } finally {
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("does not upload or create a story when the session rotates during a pending cover check", async () => {
+    const generationKey = "ecosystem.session.generation.v1"
+    localStorage.removeItem(generationKey)
+    acceptBrowserSessionGeneration()
+    rotateBrowserSession()
+    const pending = createDeferredPngFile("rotated-submit.png")
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:rotated-submit")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText("stories:list.empty")
+      fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+        target: { value: "Rotated story" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+        target: { value: "Rotated text" },
+      })
+      fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
+        target: { files: [pending.file] },
+      })
+      const submit = screen.getByRole("button", { name: "common:buttons.submit" })
+      fireEvent.click(submit)
+      expect(submit).toBeDisabled()
+
+      localStorage.setItem(generationKey, JSON.stringify({ nonce: "other-session", hash: null }))
+      await act(async () => {
+        pending.header.resolve(PNG_BYTES.slice().buffer)
+        await pending.header.promise
+      })
+
+      await waitFor(() => expect(submit).toBeEnabled())
+      expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+      expect(mocks.createStory).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+      localStorage.removeItem(generationKey)
+      acceptBrowserSessionGeneration()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("clears a previous item cover error when a valid cover is selected", async () => {
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:cleared-item-error")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText(story.title)
+      const itemInput = screen.getByLabelText("stories:list.actions.pickCover")
+
+      fireEvent.change(itemInput, {
+        target: { files: [new File(["nope"], "notes.txt", { type: "text/plain" })] },
+      })
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "news:form.validation.imageFormats"
+      )
+
+      fireEvent.change(itemInput, { target: { files: [pngFile("valid.png")] } })
+      expect(await screen.findByAltText("stories:list.coverAlt")).toHaveAttribute(
+        "src",
+        "blob:cleared-item-error"
+      )
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "stories:list.actions.updateCover" })).toBeEnabled()
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("ignores a duplicate synchronous click on update cover", async () => {
+    const pendingUpload = deferred<{ url: string }>()
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:double-click-cover")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    mocks.uploadStoryCover.mockReturnValueOnce(pendingUpload.promise)
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText(story.title)
+      fireEvent.change(screen.getByLabelText("stories:list.actions.pickCover"), {
+        target: { files: [pngFile("double.png")] },
+      })
+      const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+      await waitFor(() => expect(updateCover).toBeEnabled())
+
+      act(() => {
+        updateCover.click()
+        updateCover.click()
+      })
+      expect(mocks.uploadStoryCover).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        pendingUpload.resolve({ url: "https://cdn.example/once.png" })
+        await pendingUpload.promise
+      })
+      await waitFor(() =>
+        expect(mocks.updateStory).toHaveBeenCalledExactlyOnceWith(story.id, {
+          cover_url: "https://cdn.example/once.png",
+        })
+      )
+      await waitFor(() => expect(updateCover).toBeDisabled())
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
   })
 })
 
@@ -1479,9 +1901,11 @@ describe("dashboard stories cache invalidation", () => {
       await screen.findByText(story.title)
 
       fireEvent.change(screen.getByLabelText("stories:list.actions.pickCover"), {
-        target: { files: [new File(["image"], "cover.png", { type: "image/png" })] },
+        target: { files: [pngFile("cover.png")] },
       })
-      fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateCover" }))
+      const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+      await waitFor(() => expect(updateCover).toBeEnabled())
+      fireEvent.click(updateCover)
 
       await waitFor(() =>
         expect(mocks.updateStory).toHaveBeenCalledWith(story.id, {

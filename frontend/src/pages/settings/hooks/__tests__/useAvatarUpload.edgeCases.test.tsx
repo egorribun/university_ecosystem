@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 import { MAX_IMAGE_UPLOAD_BYTES } from "@/constants/uploads"
+import enCommon from "@/i18n/locales/en/common.json"
 import enSettings from "@/i18n/locales/en/settings.json"
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
 import type { User } from "@/types/User"
@@ -47,17 +48,37 @@ function makeUser(id: string, avatarUrl: string | null = `/media/${id}.png`): Us
 
 function createSettingsI18n() {
   return createSyncI18n(
-    { en: { settings: enSettings } },
-    { ns: ["settings"], defaultNS: "settings" }
+    { en: { settings: enSettings, common: enCommon } },
+    { ns: ["settings", "common"], defaultNS: "settings" }
   )
 }
 
-const imageFile = (name = "photo.png") => new File(["image-bytes"], name, { type: "image/png" })
+const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const WEBP_BYTES = new Uint8Array([
+  0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+])
+const bytesForMime = (type: string) => {
+  const lower = type.toLowerCase()
+  if (lower === "image/jpeg") return JPEG_BYTES
+  if (lower === "image/webp") return WEBP_BYTES
+  return PNG_BYTES
+}
+
+const emptyJpeg = () => new File([], "empty.jpg", { type: "image/jpeg" })
+const fakeHeicAsJpeg = () =>
+  new File(
+    [new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63])],
+    "photo.jpg",
+    { type: "image/jpeg" }
+  )
+
+const imageFile = (name = "photo.png") => new File([PNG_BYTES], name, { type: "image/png" })
 
 const SESSION_GENERATION_KEY = "ecosystem.session.generation.v1"
 
 function makeImageWithSize(size: number, type = "image/png", name = "photo.png") {
-  const file = new File(["image-bytes"], name, { type })
+  const file = new File([bytesForMime(type)], name, { type })
   // Spec-compliant File constructors lowercase type, so set the raw value directly.
   Object.defineProperty(file, "type", { value: type })
   Object.defineProperty(file, "size", { value: size })
@@ -110,6 +131,7 @@ describe("useAvatarUpload edge cases", () => {
     const lazyI18n = createLazyI18n(
       {
         settings: enSettings,
+        common: enCommon,
       },
       { ...SUSPENDING_LAZY_I18N, failedNamespaces }
     )
@@ -164,7 +186,7 @@ describe("useAvatarUpload edge cases", () => {
     act(() => {
       operation = result.current.upload(imageFile())
     })
-    expect(result.current.avatarSrc).toBe("blob:preview-1")
+    await waitFor(() => expect(result.current.avatarSrc).toBe("blob:preview-1"))
 
     rotateBrowserSession()
     mocks.user = makeUser("user-2", "/media/user-2.png")
@@ -194,6 +216,9 @@ describe("useAvatarUpload edge cases", () => {
         running =
           operation === "upload" ? result.current.upload(imageFile()) : result.current.remove()
       })
+      await waitFor(() =>
+        expect(operation === "upload" ? mocks.post : mocks.delete).toHaveBeenCalledOnce()
+      )
       rotateBrowserSession()
       mocks.user = makeUser("user-2")
       rerender()
@@ -221,7 +246,7 @@ describe("useAvatarUpload edge cases", () => {
     act(() => {
       uploadOp = result.current.upload(imageFile())
     })
-    expect(result.current.busy).toBe(true)
+    await waitFor(() => expect(result.current.busy).toBe(true))
 
     await act(async () => {
       pendingUpload.resolve({ data: {} })
@@ -297,7 +322,7 @@ describe("useAvatarUpload edge cases", () => {
         obsoleteOp =
           action === "upload" ? result.current.upload(imageFile()) : result.current.remove()
       })
-      expect(result.current.busy).toBe(true)
+      await waitFor(() => expect(result.current.busy).toBe(true))
 
       rotateBrowserSession()
       mocks.user = makeUser("user-2")
@@ -308,9 +333,9 @@ describe("useAvatarUpload edge cases", () => {
       act(() => {
         activeOp = result.current.upload(imageFile("account-b.png"))
       })
+      await waitFor(() => expect(result.current.busy).toBe(true))
       const activePreview = result.current.avatarSrc
       expect(activePreview).toMatch(/^blob:preview-/u)
-      expect(result.current.busy).toBe(true)
 
       await act(async () => {
         obsoletePending.resolve({ data: {} })
@@ -457,6 +482,27 @@ describe("useAvatarUpload edge cases", () => {
   })
 
   it.each([
+    ["an empty file", emptyJpeg, "The selected file is empty."],
+    ["a HEIC file renamed to .jpg", fakeHeicAsJpeg, enSettings.media.validation.supportedFormats],
+  ])("rejects %s without uploading", async (_name, createFile, message) => {
+    const setSnackbar = vi.fn()
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+    await act(async () => {
+      await result.current.upload(createFile())
+    })
+
+    expect(mocks.post).not.toHaveBeenCalled()
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(result.current.busy).toBe(false)
+    expect(setSnackbar).toHaveBeenCalledWith({
+      text: message,
+      severity: "error",
+    })
+  })
+
+  it.each([
     ["upload", "null"],
     ["upload", "rejected"],
     ["remove", "null"],
@@ -551,6 +597,9 @@ describe("useAvatarUpload edge cases", () => {
         obsoleteOp =
           action === "upload" ? result.current.upload(imageFile()) : result.current.remove()
       })
+      await waitFor(() =>
+        expect(action === "upload" ? mocks.post : mocks.delete).toHaveBeenCalledOnce()
+      )
       rotateBrowserSession()
       mocks.user = makeUser("user-2")
       rerender()
@@ -559,9 +608,9 @@ describe("useAvatarUpload edge cases", () => {
       act(() => {
         activeOp = result.current.upload(imageFile("account-b.png"))
       })
+      await waitFor(() => expect(result.current.busy).toBe(true))
       const activePreview = result.current.avatarSrc
       expect(activePreview).toMatch(/^blob:preview-/u)
-      expect(result.current.busy).toBe(true)
 
       try {
         await act(async () => {
@@ -633,4 +682,66 @@ describe("useAvatarUpload edge cases", () => {
       expect(setSnackbar).not.toHaveBeenCalled()
     }
   )
+
+  it("ignores a second upload while the header check is pending and allows uploading after an account switch", async () => {
+    const makeDeferredFile = (name: string) => {
+      let resolveBuffer!: (buffer: ArrayBuffer) => void
+      const pending = new Promise<ArrayBuffer>((resolve) => {
+        resolveBuffer = resolve
+      })
+      const file = new File([PNG_BYTES], name, { type: "image/png" })
+      vi.spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+      return { file, resolveBuffer }
+    }
+
+    const setSnackbar = vi.fn()
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result, rerender } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+    const first = makeDeferredFile("first.png")
+    const second = imageFile("second.png")
+    let firstOp!: Promise<void>
+    let secondOp!: Promise<void>
+    act(() => {
+      firstOp = result.current.upload(first.file)
+      secondOp = result.current.upload(second)
+    })
+
+    await act(async () => {
+      first.resolveBuffer(PNG_BYTES.buffer.slice(0))
+      await Promise.all([firstOp, secondOp])
+    })
+
+    expect(mocks.post).toHaveBeenCalledTimes(1)
+    expect((mocks.post.mock.calls[0]?.[1] as FormData).get("file")).toBe(first.file)
+
+    mocks.post.mockClear()
+    setSnackbar.mockClear()
+    const stale = makeDeferredFile("stale.png")
+    const nextAccountFile = imageFile("next-account.png")
+    let staleOp!: Promise<void>
+    let nextOp!: Promise<void>
+    act(() => {
+      staleOp = result.current.upload(stale.file)
+    })
+
+    rotateBrowserSession()
+    mocks.user = makeUser("user-2")
+    rerender()
+
+    act(() => {
+      nextOp = result.current.upload(nextAccountFile)
+    })
+    await act(async () => {
+      stale.resolveBuffer(PNG_BYTES.buffer.slice(0))
+      await Promise.all([staleOp, nextOp])
+    })
+
+    expect(mocks.post).toHaveBeenCalledTimes(1)
+    expect((mocks.post.mock.calls[0]?.[1] as FormData).get("file")).toBe(nextAccountFile)
+    expect(setSnackbar).toHaveBeenCalledWith({
+      text: enSettings.media.avatar.updated,
+      severity: "success",
+    })
+  })
 })

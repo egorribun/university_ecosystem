@@ -78,6 +78,14 @@ const baseStory: StoryItem = {
   created_at: "2026-07-31T10:00:00.000Z",
 }
 
+const COVER_BYTES: Record<"image/jpeg" | "image/png" | "image/webp", Uint8Array<ArrayBuffer>> = {
+  "image/jpeg": new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
+  "image/png": new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  "image/webp": new Uint8Array([
+    0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+  ]),
+}
+
 function Providers({
   i18n,
   timeZone = "UTC",
@@ -242,15 +250,19 @@ describe("StoriesAdmin edge cases", () => {
 
       fireEvent.change(screen.getByLabelText("Upload photo"), {
         target: {
-          files: [new File(["pixels"], `cover.${mimeType.split("/")[1]}`, { type: mimeType })],
+          files: [
+            new File([COVER_BYTES[mimeType]], `cover.${mimeType.split("/")[1]}`, {
+              type: mimeType,
+            }),
+          ],
         },
       })
 
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-      expect(screen.getByRole("img", { name: "Story cover preview" })).toHaveAttribute(
+      expect(await screen.findByRole("img", { name: "Story cover preview" })).toHaveAttribute(
         "src",
         "blob:supported-cover"
       )
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Change photo" })).toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Remove cover" })).toBeInTheDocument()
     }
@@ -289,8 +301,10 @@ describe("StoriesAdmin edge cases", () => {
         runtimeErrors.push(error)
       }
 
+      await waitFor(() => {
+        expect(screen.getAllByRole("alert")).toHaveLength(2)
+      })
       const alerts = screen.getAllByRole("alert")
-      expect(alerts).toHaveLength(2)
       for (const alert of alerts) {
         expect(alert).toHaveTextContent("Only .jpg, .jpeg, .png and .webp formats are supported.")
       }
@@ -329,14 +343,14 @@ describe("StoriesAdmin edge cases", () => {
       target: { value: "https://example.test/cta" },
     })
     fireEvent.change(screen.getByLabelText("Upload photo"), {
-      target: { files: [new File(["img"], "one.png", { type: "image/png" })] },
+      target: { files: [new File([COVER_BYTES["image/png"]], "one.png", { type: "image/png" })] },
     })
 
-    expect(screen.getByRole("button", { name: "Change photo" })).toBeInTheDocument()
-    expect(screen.getByRole("img", { name: "Story cover preview" })).toHaveAttribute(
+    expect(await screen.findByRole("img", { name: "Story cover preview" })).toHaveAttribute(
       "src",
       "blob:first-form-cover"
     )
+    expect(screen.getByRole("button", { name: "Change photo" })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Remove cover" }))
 
@@ -358,8 +372,9 @@ describe("StoriesAdmin edge cases", () => {
       target: { value: "https://example.test/draft" },
     })
     fireEvent.change(screen.getByLabelText("Upload photo"), {
-      target: { files: [new File(["img"], "two.png", { type: "image/png" })] },
+      target: { files: [new File([COVER_BYTES["image/png"]], "two.png", { type: "image/png" })] },
     })
+    await screen.findByRole("img", { name: "Story cover preview" })
 
     fireEvent.click(screen.getByRole("button", { name: "Reset" }))
 
@@ -385,9 +400,9 @@ describe("StoriesAdmin edge cases", () => {
     await screen.findByText("No active stories at the moment.")
 
     fireEvent.change(screen.getByLabelText("Upload photo"), {
-      target: { files: [new File(["img"], "cover.png", { type: "image/png" })] },
+      target: { files: [new File([COVER_BYTES["image/png"]], "cover.png", { type: "image/png" })] },
     })
-    expect(screen.getByRole("img", { name: "Story cover preview" })).toHaveAttribute(
+    expect(await screen.findByRole("img", { name: "Story cover preview" })).toHaveAttribute(
       "src",
       "blob:unmount-form-preview"
     )
@@ -498,13 +513,15 @@ describe("StoriesAdmin edge cases", () => {
     expect(within(card).getByRole("button", { name: "Choose" })).toBeInTheDocument()
 
     fireEvent.change(within(card).getByLabelText("Choose"), {
-      target: { files: [new File(["img"], "festival.png", { type: "image/png" })] },
+      target: {
+        files: [new File([COVER_BYTES["image/png"]], "festival.png", { type: "image/png" })],
+      },
     })
 
-    expect(within(card).getByRole("button", { name: "Change photo" })).toBeInTheDocument()
     expect(
-      within(card).getByRole("img", { name: 'Story cover for "Campus Festival"' })
+      await within(card).findByRole("img", { name: 'Story cover for "Campus Festival"' })
     ).toHaveAttribute("src", "blob:item-preview")
+    expect(within(card).getByRole("button", { name: "Change photo" })).toBeInTheDocument()
   })
 
   it("syncs item publish and expiry fields when a refresh returns updated dates for the same story", async () => {
