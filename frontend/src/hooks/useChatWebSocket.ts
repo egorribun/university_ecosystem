@@ -1508,6 +1508,30 @@ export function useChatWebSocket({
                     queryKey: ["chats"],
                     refetchType: "all",
                   })
+                } else if (
+                  validated.code === "room_access_revoked" &&
+                  validated.room !== undefined
+                ) {
+                  removeReplayCheckpoint(currentUserId, validated.room)
+                  if (activeRoomRef.current === validated.room) {
+                    activeRoomRef.current = null
+                  }
+                  if (replayRejectionRef.current?.room === validated.room) {
+                    replayRejectionRef.current = null
+                  }
+                  void queryClient.invalidateQueries({
+                    queryKey: ["chats"],
+                    exact: true,
+                    refetchType: "active",
+                  })
+                  void queryClient.invalidateQueries({
+                    queryKey: ["chats", validated.room],
+                    refetchType: "active",
+                  })
+                  void queryClient.invalidateQueries({
+                    queryKey: ["messages", validated.room],
+                    refetchType: "active",
+                  })
                 }
                 logError("[WebSocket] Server error:", validated)
                 break
