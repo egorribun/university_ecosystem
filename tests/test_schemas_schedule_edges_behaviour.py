@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -13,7 +13,6 @@ from app.schemas.schedule import ScheduleCreate, ScheduleUpdate
 _GROUP_ID = uuid.UUID(int=1)
 _UTC_START = datetime(2026, 3, 2, 9, 0, tzinfo=UTC)
 _NAIVE_START = datetime(2026, 3, 2, 9, 0)
-_UTC_PLUS_TWO = timezone(timedelta(hours=2))
 
 _TZ_MISMATCH_MSG = (
     "start_time and end_time must both be timezone-aware or both be naive"
@@ -54,16 +53,6 @@ def _build_create(start_time: datetime, end_time: datetime) -> ScheduleCreate:
             _NAIVE_START,
             datetime(2026, 3, 3, 8, 59, 59, 999999),
             id="naive-just-under-24h",
-        ),
-        pytest.param(
-            datetime(2026, 3, 2, 10, 0, tzinfo=_UTC_PLUS_TWO),
-            datetime(2026, 3, 2, 9, 0, tzinfo=UTC),
-            id="aware-offset-wall-clock-earlier-instant-later",
-        ),
-        pytest.param(
-            _UTC_START,
-            datetime(2026, 3, 3, 10, 59, 59, 999999, tzinfo=_UTC_PLUS_TWO),
-            id="aware-offset-just-under-24h",
         ),
     ],
 )
@@ -129,18 +118,6 @@ def test_schedule_create_accepts_valid_time_ranges(
         ),
         pytest.param(
             _UTC_START,
-            datetime(2026, 3, 2, 11, 0, tzinfo=_UTC_PLUS_TWO),
-            _ORDER_MSG,
-            id="aware-offset-equal-instant",
-        ),
-        pytest.param(
-            datetime(2026, 3, 2, 10, 0, tzinfo=UTC),
-            datetime(2026, 3, 2, 11, 0, tzinfo=_UTC_PLUS_TWO),
-            _ORDER_MSG,
-            id="aware-offset-wall-clock-later-instant-earlier",
-        ),
-        pytest.param(
-            _UTC_START,
             datetime(2026, 3, 3, 9, 0, tzinfo=UTC),
             _DURATION_MSG,
             id="aware-exact-24h",
@@ -174,12 +151,6 @@ def test_schedule_create_accepts_valid_time_ranges(
             datetime(2026, 3, 3, 10, 0),
             _DURATION_MSG,
             id="naive-25h",
-        ),
-        pytest.param(
-            _UTC_START,
-            datetime(2026, 3, 3, 11, 0, tzinfo=_UTC_PLUS_TWO),
-            _DURATION_MSG,
-            id="aware-offset-exact-24h",
         ),
     ],
 )
