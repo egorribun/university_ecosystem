@@ -999,6 +999,9 @@ func TestResumeToken_IsOpaqueBoundAndExpiring(t *testing.T) {
 	h.chatStreamIncarnation = "replacement-stream-incarnation"
 	_, err = h.verifyResumeToken(token, "user-a", "room-a")
 	assert.Error(t, err, "stream recreation must invalidate old cursors")
+	h.chatStreamIncarnation = ""
+	_, err = h.verifyResumeToken(token, "user-a", "room-a")
+	assert.EqualError(t, err, "resume tokens are unavailable", "no cursor is accepted before the stream is known")
 	h.chatStreamIncarnation = "test-stream-incarnation"
 	resumeTokenNowFunc = func() time.Time { return issuedAt.Add(resumeTokenTTL + time.Second) }
 	_, err = h.verifyResumeToken(token, "user-a", "room-a")

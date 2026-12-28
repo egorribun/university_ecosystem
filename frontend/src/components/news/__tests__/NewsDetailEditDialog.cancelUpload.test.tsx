@@ -373,6 +373,46 @@ describe("NewsDetailEditDialog upload cancel", () => {
     expect(onError).not.toHaveBeenCalled()
   })
 
+  it("drops the upload of a form closed from outside and reopens it ready to save", async () => {
+    const user = userEvent.setup()
+    const capture = createSignalCapture()
+    mocks.uploadNewsImage.mockImplementationOnce((_file: File, signal?: AbortSignal) =>
+      createAbortablePendingUpload(capture.record(signal))
+    )
+    const i18n = createI18nInstance("ru")
+    const queryClient = createTestQueryClient()
+    activeQueryClient = queryClient
+    const onError = vi.fn()
+    const dialog = (open: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <NewsDetailEditDialog
+            open={open}
+            onClose={vi.fn()}
+            newsId="news-1"
+            language="ru"
+            initialData={initialData}
+            onSuccess={vi.fn()}
+            onError={onError}
+          />
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+    const { rerender } = render(dialog(true))
+    await editDraftAndStartUpload(user, i18n, "ru")
+
+    rerender(dialog(false))
+    await waitFor(() => expect(capture.signal?.aborted).toBe(true))
+    rerender(dialog(true))
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: i18n.t("common:buttons.save") })).toBeEnabled()
+    )
+    expect(screen.queryByRole("button", { name: "Отменить загрузку" })).not.toBeInTheDocument()
+    expect(mocks.updateNews).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+  })
+
   it("asks nothing on Escape while uploading, and Cancel upload still stops it", async () => {
     const user = userEvent.setup()
     const capture = createSignalCapture()
