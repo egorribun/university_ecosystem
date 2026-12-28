@@ -23,7 +23,7 @@ from app.api.ws.presence import build_presence_map
 from app.core.config import settings
 from app.core.internal_access import InternalAccessMiddleware
 from app.core.nats_broker import broker
-from app.models.chat import chat_participants
+from app.models.chat import Message, chat_participants
 from app.repositories.chat_repository import ChatRepository
 from app.services import presence_service
 from tests.fixtures.auth.auth_fixtures import create_access_token
@@ -247,6 +247,36 @@ async def test_a_sent_message_says_that_its_sender_is_online(
 
     assert sent.status_code == 200, sent.text
     assert sent.json()["sender_presence"]["active"] is True
+
+
+@pytest.mark.asyncio
+async def test_history_shows_no_status_of_a_person_who_left_the_chat(
+    record: Any, async_client: Any, db_session: Any, user_factory: Any
+) -> None:
+    anna, boris, gone = [await user_factory() for _ in range(3)]
+    chat_id = await _chat(db_session, anna, boris, gone)
+    db_session.add_all(
+        Message(chat_id=chat_id, sender_id=member.id, content="Hello")
+        for member in (boris, gone)
+    )
+    await db_session.commit()
+    await ChatRepository(db_session).remove_participant(chat_id, gone.id)
+    await db_session.commit()
+    await _entry(record, boris.id, 60, "hub-a")
+    await _entry(record, gone.id, 60, "hub-a")
+    token, _session = await create_access_token(str(anna.id), db_session)
+
+    history = await async_client.get(
+        f"/chats/{chat_id}/messages",
+        headers={"Authorization": f"Bearer {token}", "X-Query-Budget": "20"},
+    )
+
+    assert history.status_code == 200, history.text
+    shown = {
+        item["sender_id"]: item["sender_presence"] for item in history.json()["items"]
+    }
+    assert shown[str(boris.id)]["active"] is True
+    assert shown[str(gone.id)] is None
 
 
 @pytest_asyncio.fixture
