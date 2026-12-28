@@ -74,7 +74,6 @@ backend:
     # Public image URLs go through the credentialed backend proxy; the S3
     # bucket itself remains private and is never exposed by the Ingress.
     storageS3BaseURL: /api/v1/img
-    minioSecure: true
     eventFileScannerEnabled: true
     elasticsearchURL: https://REQUIRED_ELASTICSEARCH_HOST
     flagdHost: REQUIRED_FLAGD_HOST

@@ -73,39 +73,6 @@ function writeRecord(
   }
 }
 
-export function reportLiveAdminQueueState(
-  project: string,
-  status: number,
-  itemsAreArray: boolean,
-  itemCount: number,
-  totalIsInteger: boolean,
-  tableVisible: boolean,
-  progressbarVisible: boolean,
-  alertVisible: boolean,
-  rowCount: number
-): void {
-  const safeItems = safeCount(itemCount)
-  const safeRows = safeCount(rowCount)
-  if (
-    (project !== "desktop" && project !== "mobile") ||
-    !Number.isInteger(status) ||
-    (status !== 0 && (status < 100 || status > 599)) ||
-    typeof itemsAreArray !== "boolean" ||
-    safeItems === undefined ||
-    typeof totalIsInteger !== "boolean" ||
-    typeof tableVisible !== "boolean" ||
-    typeof progressbarVisible !== "boolean" ||
-    typeof alertVisible !== "boolean" ||
-    safeRows === undefined
-  ) {
-    return
-  }
-
-  writeRecord(
-    `UE_LIVE_ADMIN_QUEUE_V1 project=${project} status=${status} items_array=${itemsAreArray} items_count=${safeItems} total_valid=${totalIsInteger} table_visible=${tableVisible} progressbar_visible=${progressbarVisible} alert_visible=${alertVisible} row_count=${safeRows}\n`
-  )
-}
-
 function safeContrastColor(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length !== 7 || !HEX_COLOR_PATTERN.test(value)) {
     return undefined

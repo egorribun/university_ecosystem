@@ -236,7 +236,6 @@ backend:
     storageS3Region: ""
     storageS3EndpointURL: ""
     storageS3BaseURL: ""
-    minioSecure: false
     # Malware scanning is opt-in for local development and mandatory in
     # staging/production (validated by the chart and backend at startup).
     eventFileScannerEnabled: false
@@ -406,7 +405,6 @@ wsHub:
     jetstream:
       enabled: true
       chatStream: "CHAT_EVENTS"
-      notificationsStream: "NOTIFICATIONS_EVENTS"
 
 # File Processor (Go)
 fileProcessor:

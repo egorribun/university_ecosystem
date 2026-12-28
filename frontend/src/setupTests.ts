@@ -9,7 +9,6 @@ import { server } from "./tests/mocks/server"
 import { cleanup, configure } from "@testing-library/react"
 import {
   handlers as defaultHandlers,
-  resetAdminDeadLetterJobs,
   resetTestEvents,
   resetTestMfa,
   resetTestSessions,
@@ -343,7 +342,6 @@ afterEach(async () => {
     resetTestStories()
     resetTestNews()
     resetTestMfa()
-    resetAdminDeadLetterJobs()
     etagCache.clear()
     responseCache.clear()
     await i18n.changeLanguage("en")

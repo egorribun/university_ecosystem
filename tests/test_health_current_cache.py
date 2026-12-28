@@ -31,7 +31,6 @@ def available_dependencies(monkeypatch: pytest.MonkeyPatch):
         "settings",
         SimpleNamespace(environment="testing", event_file_scanner_enabled=False),
     )
-    monkeypatch.setattr(health, "_check_queue", AsyncMock())
     monkeypatch.setattr(health, "_probe_storage", AsyncMock(return_value=("ok", 0.0)))
     monkeypatch.setattr(health, "get_pool_health_metrics", lambda: {"size": 3})
     monkeypatch.setattr(health, "record_health_probe", MagicMock())

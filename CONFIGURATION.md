@@ -331,7 +331,6 @@ and are not part of this inventory.
 | `INTERNAL_AUTH_HEADER` | Internal auth header. Defined in `app/core/config/mixins/cors_settings.py`. | `X-Internal-Token` |
 | `REQUEST_ID_HEADER` | Request ID header. Defined in `app/core/config/mixins/cors_settings.py`. | `x-request-id` |
 | `TRACE_HEADER` | Trace header. Defined in `app/core/config/mixins/cors_settings.py`. | `x-trace-id` |
-| `TRUSTED_HOSTS` | Trusted hosts. Defined in `app/core/config/mixins/cors_settings.py`. | `localhost,127.0.0.1` |
 
 ### `app/core/config/mixins/csp_settings.py`
 
@@ -412,12 +411,10 @@ and are not part of this inventory.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `NOTIFICATIONS_ALLOWED_PUSH_TOPICS` | Notifications allowed push topics. Defined in `app/core/config/notifications.py`. | `['news.published', 'schedule.changed', 'events.published', 'chat.message.created', 'system.release']` |
-| `NOTIFICATIONS_QUEUE_IN_MEMORY_ONLY` | Notifications queue in memory only. Defined in `app/core/config/notifications.py`. | `false` |
 | `NOTIFICATIONS_RETENTION_BATCH_SIZE` | Notifications retention batch size. Defined in `app/core/config/notifications.py`. | `500` |
 | `NOTIFICATIONS_SCHEDULER_MAX_BACKOFF_SECONDS` | Notifications scheduler max backoff (seconds). Defined in `app/core/config/notifications.py`. | `300` |
 | `NOTIFICATIONS_SCHEDULER_POLL_SECONDS` | Notifications scheduler poll (seconds). Defined in `app/core/config/notifications.py`. | `30` |
 | `NOTIFICATIONS_SCHEDULER_WINDOW_MINUTES` | Notifications scheduler window (minutes). Defined in `app/core/config/notifications.py`. | `6` |
-| `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS` | Notification queue dead letter retention (days). Defined in `app/core/config/notifications.py`. | `30` |
 | `SMTP_MFA_TOTAL_TIMEOUT_SECONDS` | SMTP MFA total timeout (seconds). Defined in `app/core/config/notifications.py`. | `60` |
 | `VAPID_SUBJECT` | VAPID subject. Defined in `app/core/config/notifications.py`. | Empty |
 
@@ -473,7 +470,6 @@ and are not part of this inventory.
 | `IMAGE_PROXY_MAX_CONCURRENCY` | Maximum simultaneous image encoders per backend worker process (1–8). Each event loop reserves a slot before fetching an image for encoding. Cache hits and untransformed originals bypass the queue. Defined in `app/core/config/storage.py`. | `1` |
 | `MINIO_BUCKET` | Minio bucket. Defined in `app/core/config/storage.py`. | `uploads` |
 | `MINIO_ENDPOINT` | Minio endpoint. Defined in `app/core/config/storage.py`. | `minio:9000` |
-| `MINIO_SECURE` | Minio secure. Defined in `app/core/config/storage.py`. | `false` |
 | `RESPONSE_COMPRESSION_ENABLED` | Response compression enabled. Defined in `app/core/config/storage.py`. | `true` |
 | `ENABLE_RESPONSE_COMPRESSION` | Backward-compatible alias for `RESPONSE_COMPRESSION_ENABLED`. | `true` |
 | `STATIC_DIR` | Static dir. Defined in `app/core/config/storage.py`. | `app/static` |
@@ -576,7 +572,6 @@ precedence over the unprefixed name.
 | `NATS_USER` | NATS user for ws-hub (`_FILE` supported). | Unset |
 | `NATS_PASSWORD` | NATS password for ws-hub (`_FILE` supported). | Unset |
 | `NATS_STREAM_CHAT` | JetStream stream name for chat events. | `CHAT_EVENTS` |
-| `NATS_STREAM_NOTIFICATIONS` | JetStream stream name for notification events. | `NOTIFICATIONS_EVENTS` |
 | `WS_NATS_ACK_POLICY` | ws-hub NATS consumer ack policy. Only `explicit` is accepted; any other value fails startup. | `explicit` |
 | `WS_NATS_ACK_WAIT_SECONDS` | ws-hub durable consumer ack wait in seconds. Must be an integer from 31 through 600 and exceed the 30 s callback timeout. | `60` |
 | `WS_NATS_MAX_DELIVER` | ws-hub durable consumer maximum redeliveries of one invalidation. Must be an integer from 5 through 100. | `20` |

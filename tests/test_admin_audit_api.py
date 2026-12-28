@@ -43,9 +43,9 @@ async def test_list_audit_logs_as_admin(root_client, user_factory, db_session):
     db_session.add(log1)
     await db_session.commit()
 
-    # Test GET /admin/audit
+    # Test GET /api/v1/admin/audit
     response = await root_client.get(
-        "/admin/audit",
+        "/api/v1/admin/audit",
         headers={
             "Authorization": f"Bearer {token}",
             "X-Query-Budget": "15",
@@ -76,7 +76,7 @@ async def test_list_audit_logs_forbidden_for_non_admin(root_client, user_factory
     token = login_response.cookies.get("access_token_v2")
 
     response = await root_client.get(
-        "/admin/audit", headers={"Authorization": f"Bearer {token}"}
+        "/api/v1/admin/audit", headers={"Authorization": f"Bearer {token}"}
     )
 
     assert response.status_code == 403
@@ -116,7 +116,7 @@ async def test_list_audit_logs_filtering(root_client, user_factory, db_session):
 
     # Filter by action
     response = await root_client.get(
-        "/admin/audit?action=data.view",
+        "/api/v1/admin/audit?action=data.view",
         headers={
             "Authorization": f"Bearer {token}",
             "X-Query-Budget": "15",
@@ -127,7 +127,7 @@ async def test_list_audit_logs_filtering(root_client, user_factory, db_session):
 
     # Filter by subject_id
     response = await root_client.get(
-        f"/admin/audit?subject_id={user_subject.id}",
+        f"/api/v1/admin/audit?subject_id={user_subject.id}",
         headers={
             "Authorization": f"Bearer {token}",
             "X-Query-Budget": "15",
@@ -168,7 +168,7 @@ async def test_list_audit_logs_pagination(root_client, user_factory, db_session)
 
     # Test limit
     response = await root_client.get(
-        "/admin/audit?limit=2&resource_type=profile",
+        "/api/v1/admin/audit?limit=2&resource_type=profile",
         headers={
             "Authorization": f"Bearer {token}",
             "X-Query-Budget": "15",
@@ -179,7 +179,7 @@ async def test_list_audit_logs_pagination(root_client, user_factory, db_session)
 
     # Test offset
     response = await root_client.get(
-        "/admin/audit?offset=3&resource_type=profile",
+        "/api/v1/admin/audit?offset=3&resource_type=profile",
         headers={
             "Authorization": f"Bearer {token}",
             "X-Query-Budget": "15",
@@ -217,7 +217,7 @@ async def test_list_audit_logs_actor_filtering(root_client, user_factory, db_ses
 
     # Filter by actor_id
     response = await root_client.get(
-        f"/admin/audit?actor_id={actor_user.id}",
+        f"/api/v1/admin/audit?actor_id={actor_user.id}",
         headers={
             "Authorization": f"Bearer {token}",
             "X-Query-Budget": "15",

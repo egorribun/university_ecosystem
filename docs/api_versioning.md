@@ -91,8 +91,17 @@ The owner decided to remove the unused notification dead-letter queue backed by
 `POST /api/v1/notifications/admin/dead-letter/retry`, and
 `POST /api/v1/notifications/admin/dead-letter/purge` no longer exist. The general
 dead-letter queue (`/admin/dlq`, `dead_letter_jobs`) stays. Revision
-`202612270002` drops `notification_queue_jobs`. This exception is specific to
-these three routes.
+`202612270002` erases the rows of `notification_queue_jobs`; a later release
+drops the empty table. This exception is specific to these three routes.
+
+## v1 route removal: event file list and unused parameters (2026-12-27)
+
+The owner decided to remove what the site, the tests and the tools never used.
+`GET /api/v1/events/{event_id}/files` no longer exists; an event's files still
+come with the event and are downloaded by name. The administrative routes are
+served only under `/api/v1/admin`, no longer also under `/admin`. The
+`skip_cache` query parameter of the `/api/v1/stats` routes is ignored. This
+exception is specific to these removals.
 
 ## Enforcement
 

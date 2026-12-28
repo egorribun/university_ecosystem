@@ -61,7 +61,6 @@ backend:
     storageS3Region: us-east-1
     storageS3EndpointURL: http://minio:9000
     storageS3BaseURL: /api/v1/img
-    minioSecure: false
     mfaTotpActiveEncryptionKeyId: kind-totp-1
     # No clamd in the kind profile; staging and production require one.
     eventFileScannerEnabled: false

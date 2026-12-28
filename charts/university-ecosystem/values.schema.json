@@ -1063,9 +1063,6 @@
             "storageS3BaseURL": {
               "type": "string"
             },
-            "minioSecure": {
-              "type": "boolean"
-            },
             "eventFileScannerEnabled": {
               "type": "boolean"
             },
@@ -1362,18 +1359,13 @@
               "additionalProperties": false,
               "required": [
                 "enabled",
-                "chatStream",
-                "notificationsStream"
+                "chatStream"
               ],
               "properties": {
                 "enabled": {
                   "type": "boolean"
                 },
                 "chatStream": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "notificationsStream": {
                   "type": "string",
                   "minLength": 1
                 }

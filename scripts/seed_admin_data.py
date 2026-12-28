@@ -174,7 +174,7 @@ AUDIT_ACTIONS = [
 ]
 
 # ---------------------------------------------------------------------------
-# Dead-letter notification jobs for AdminNotifications page
+# Background jobs that failed, for the general dead-letter queue
 # ---------------------------------------------------------------------------
 
 DEAD_LETTER_JOBS = [
@@ -553,7 +553,7 @@ async def seed_audit_logs(db, admin: User, others: list[User]) -> None:
 
 
 async def seed_dead_letter_jobs(db) -> None:
-    """Create dead-letter notification jobs for AdminNotifications page."""
+    """Create failed background jobs for the general dead-letter queue."""
     import hashlib
 
     now = datetime.now(UTC)

@@ -19,8 +19,8 @@ def _request() -> Request:
         {
             "type": "http",
             "method": "GET",
-            "path": "/admin/audit",
-            "raw_path": b"/admin/audit",
+            "path": "/api/v1/admin/audit",
+            "raw_path": b"/api/v1/admin/audit",
             "headers": [],
             "query_string": b"",
         }

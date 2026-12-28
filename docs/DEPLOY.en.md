@@ -529,8 +529,8 @@ reconciliation proof, and an explicit rollout applies the new values.
   after the upgrade. Downgrade drops the table, so devices are unknown until their
   next sign-in; stop the upgraded application first.
 - For databases already at `202612220005`, stop every instance of the previous
-  release, apply `202612260001`, `202612270001` and `202612270002` after it
-  (`alembic upgrade head` applies all three), then start the new release. **This is not a
+  release, apply `202612260001` and the revisions after it (`alembic upgrade
+  head` applies them all), then start the new release. **This is not a
   rolling upgrade**, and starting the new instances first is not possible: the
   application refuses to start while the database is at another revision. The
   previous release reads the dropped columns, so after the migration it fails on
@@ -588,16 +588,20 @@ reconciliation proof, and an explicit rollout applies the new values.
   deletes them; the browser registers again after its next sign-in
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column;
   stop the upgraded application first.
-- Revision `202612270002` drops the unused `notification_queue_jobs` table and
-  its indexes; `dead_letter_jobs` stays intact. This is not a rolling upgrade
-  while an earlier release still probes `notification_queue_jobs` in `/healthz`
-  or runs its dead-letter cleanup task: stop every instance of the previous
-  release, apply `202612270002`, then start the new release. Downgrade
-  recreates the empty table and its baseline indexes so an earlier release can
-  start again; it restores no rows. The
-  `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS` and
+- Revision `202612270002` erases the rows of `notification_queue_jobs`, whose
+  dead-letter administration was removed; `dead_letter_jobs` stays intact. The
+  empty table stays, so earlier instances keep working during and after the
+  upgrade; a later release drops it. For a database already at `202612270001`,
+  apply it before starting the upgraded application. Downgrade cannot restore
+  the rows. The `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS` and
   `NOTIFICATIONS_QUEUE_IN_MEMORY_ONLY` variables are no longer read: remove them
   from the environment.
+- The chart values `backend.config.minioSecure` and
+  `wsHub.config.jetstream.notificationsStream` no longer exist, and the chart
+  schema rejects an override file that still sets them: delete them before
+  `helm upgrade`. `fileProcessor.config.minioSecure` stays. The `MINIO_SECURE`,
+  `TRUSTED_HOSTS` and `NATS_STREAM_NOTIFICATIONS` variables are no longer read
+  by the backend and the WebSocket hub.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 

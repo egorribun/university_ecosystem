@@ -303,7 +303,7 @@ def test_baseline_revision_metadata_is_a_fresh_root() -> None:
         "202612220005_store_news_bodies_unescaped.py",
         "202612260001_drop_semantic_search_and_profile_cover.py",
         "202612270001_add_push_subscription_sign_in.py",
-        "202612270002_drop_notification_queue_jobs.py",
+        "202612270002_retire_notification_queue_jobs.py",
     ]
 
 

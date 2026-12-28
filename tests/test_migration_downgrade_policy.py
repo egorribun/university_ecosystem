@@ -447,7 +447,7 @@ def test_repository_migrations_have_a_valid_fail_closed_downgrade_plan() -> None
         "202612220005_store_news_bodies_unescaped.py",
         "202612260001_drop_semantic_search_and_profile_cover.py",
         "202612270001_add_push_subscription_sign_in.py",
-        "202612270002_drop_notification_queue_jobs.py",
+        "202612270002_retire_notification_queue_jobs.py",
     ]
     assert plan.head_revision == "202612270002"
     assert plan.safe_target == "202611020000"

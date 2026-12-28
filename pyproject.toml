@@ -379,7 +379,6 @@ dev = [
   "jsonschema>=4.25.1,<5",
   "maturin>=1.13.1,<2",
   "mypy>=2.4.0,<2.5",
-  "pyright>=1.1.408",
   "pre-commit>=4.5.1",
   "bandit[toml]>=1.9.4",
   "pytest>=9.0.3",

@@ -115,10 +115,6 @@ def test_migration_settings_use_release_environment_and_required_secrets(
         == str(values["backend"]["config"]["eventFileScannerEnabled"]).lower()
     )
     assert (
-        environment["MINIO_SECURE"]["value"]
-        == str(values["backend"]["config"]["minioSecure"]).lower()
-    )
-    assert (
         environment["ELASTICSEARCH_URL"]["value"]
         == values["backend"]["config"]["elasticsearchURL"]
     )

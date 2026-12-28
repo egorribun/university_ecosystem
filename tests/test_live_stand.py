@@ -2811,7 +2811,6 @@ def test_live_playwright_emits_only_closed_paint_and_footer_diagnostics(
         "admin-users",
         "admin-feature-flags",
         "admin-feature-flags-ui",
-        "admin-notifications-queue",
         "password-reset-replay",
         "messenger-message-send",
         "chat-attachment-create",
@@ -2879,31 +2878,6 @@ def test_live_playwright_email_otp_and_mfa_http_statuses_are_closed(
         )
         == []
     )
-
-
-@pytest.mark.parametrize("project", ["desktop", "mobile"])
-@pytest.mark.parametrize("status", [200, 401, 403, 429, 502, 503])
-def test_live_playwright_admin_notifications_queue_status_is_a_closed_check(
-    project: str, status: int
-) -> None:
-    row = (
-        f"UE_LIVE_HTTP_STATUS_V1 project={project} "
-        f"check=admin-notifications-queue status={status}\n"
-    )
-    assert live_stand._live_playwright_http_statuses(row) == [
-        (project, "admin-notifications-queue", status)
-    ]
-    for variant in (
-        "admin-notifications-queue-private",
-        "admin-notifications",
-        "admin-notification-queue",
-    ):
-        assert (
-            live_stand._live_playwright_http_statuses(
-                row.replace("check=admin-notifications-queue", f"check={variant}")
-            )
-            == []
-        )
 
 
 @pytest.mark.parametrize("project", ["desktop", "mobile"])

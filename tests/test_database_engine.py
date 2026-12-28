@@ -23,11 +23,6 @@ def configure_rate_limit():
     yield
 
 
-@pytest.fixture(autouse=True)
-def notification_queue_shutdown():
-    yield
-
-
 @pytest.mark.asyncio
 async def test_create_session_factory_uses_null_pool_for_development(monkeypatch):
     captured: dict[str, object] = {}

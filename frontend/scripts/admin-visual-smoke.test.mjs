@@ -1269,6 +1269,72 @@ test("an unready admin page leaves a full-page failed screenshot and stays red",
   )
 })
 
+async function smokePageWithoutApi({ showsMarker }) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "admin-no-api-"))
+  const { guard } = guardedContext()
+  const node = {
+    waitFor: async () => {},
+    first: () => node,
+    filter: () => node,
+    locator: () => node,
+    getByText: () => ({
+      filter: () => ({
+        first: () => ({
+          waitFor: async () => {
+            if (!showsMarker) throw new Error("marker never became visible")
+          },
+        }),
+      }),
+    }),
+    count: async () => 1,
+    textContent: async () => "Notifications",
+    getAttribute: async () => "en",
+  }
+  const page = Object.assign(new EventEmitter(), {
+    context: () => ({ addCookies: async () => {} }),
+    emulateMedia: async () => {},
+    evaluate: async () => ({ width: 1280, height: 800, theme: "light", hasThemeClass: true }),
+    url: () => "http://localhost/admin/notifications",
+    locator: () => node,
+    screenshot: async () => {},
+  })
+  try {
+    const capture = await smokeAdminRoute(
+      page,
+      "/admin/notifications",
+      "en",
+      "light",
+      directory,
+      { documentPath: "/dashboard", documentStatus: 200, adminRoleConfirmed: true },
+      guard,
+      { api: null, markers: { en: ["User topics"] } }
+    )
+    return { capture, violations: guard.violations }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+test("a page without an API expectation is ready on its own markers alone", async () => {
+  const { capture, violations } = await smokePageWithoutApi({ showsMarker: true })
+
+  assert.deepEqual(violations, [])
+  assert.equal(capture.pageReadiness.ready, true)
+})
+
+test("a page without an API expectation names the route when its marker is missing", async () => {
+  const { capture, violations } = await smokePageWithoutApi({ showsMarker: false })
+
+  assert.deepEqual(
+    violations.map(({ kind, method, path: at }) => ({ kind, method, at })),
+    [
+      { kind: "seeded_data_missing", method: undefined, at: "/admin/notifications" },
+      { kind: "page_not_ready", method: undefined, at: "/admin/notifications" },
+    ]
+  )
+  assert.equal(capture.pageReadiness.ready, false)
+})
+
 test("a failing failed-page screenshot keeps the original violation", async () => {
   const { capture, screenshots, violations } = await smokeUnreadyPage(async () => {
     throw new Error("page is closed")

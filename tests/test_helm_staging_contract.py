@@ -642,7 +642,6 @@ def test_canonical_staging_values_are_secure_and_fail_closed() -> None:
     assert values["backend"]["autoscaling"]["enabled"] is True
     assert values["ingress"]["enabled"] is True
     assert values["ingress"]["tls"]
-    assert values["backend"]["config"]["minioSecure"] is True
     assert values["backend"]["config"]["storageBackend"] == "s3"
     assert values["backend"]["config"]["storageS3Bucket"] == "uploads"
     assert values["backend"]["config"]["storageS3EndpointURL"] == (
@@ -2182,7 +2181,6 @@ def test_ws_hub_env_uses_only_explicit_values_and_secret_files() -> None:
         "OTEL_EXPORTER_OTLP_INSECURE",
         "ENABLE_JETSTREAM",
         "NATS_STREAM_CHAT",
-        "NATS_STREAM_NOTIFICATIONS",
         "WS_REVOCATION_REPLAY_WINDOW_SECONDS",
     ):
         assert required in env
