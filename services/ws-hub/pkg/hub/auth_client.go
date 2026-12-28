@@ -184,10 +184,8 @@ var newAuthLRUFunc = func(size int, onEvict func(string, cacheEntry)) (*lru.Cach
 }
 
 // waitForRoomBarrier waits for a running invalidation to end. It reports false
-// when the context ends or the wait limit passes first.
+// when the context ends first.
 func waitForRoomBarrier(ctx context.Context, lifted <-chan struct{}) bool {
-	ctx, cancel := context.WithTimeout(ctx, roomBarrierWaitLimit)
-	defer cancel()
 	select {
 	case <-lifted:
 		return true
@@ -656,6 +654,9 @@ func (c *InternalAPIAuthClient) CheckRoomJoin(ctx context.Context, userID, roomI
 // reports whether the lookup is worth repeating. A running reset is not waited
 // for: it has closed admission, and the client has to reconnect anyway.
 func (c *InternalAPIAuthClient) awaitRoomInvalidations(ctx context.Context, userID, key string) bool {
+	// One limit for the whole wait, however many invalidations end during it.
+	waitCtx, cancel := context.WithTimeout(ctx, roomBarrierWaitLimit)
+	defer cancel()
 	for {
 		c.genMu.Lock()
 		if c.resetsInFlight > 0 {
@@ -671,7 +672,7 @@ func (c *InternalAPIAuthClient) awaitRoomInvalidations(ctx context.Context, user
 		}
 		lifted := c.barrierLifted
 		c.genMu.Unlock()
-		if !c.barrierWait(ctx, lifted) {
+		if !c.barrierWait(waitCtx, lifted) {
 			return false
 		}
 	}

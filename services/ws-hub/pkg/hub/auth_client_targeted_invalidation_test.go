@@ -675,3 +675,26 @@ func TestJoinStopsWaitingForAnInvalidationWithoutRefusing(t *testing.T) {
 		require.False(t, retired)
 	})
 }
+
+// TestOneWaitLimitCoversAllWakeUpsOfAJoin: an invalidation of somebody else ends
+// while this join is still covered. The join waits on, against the same limit.
+func TestOneWaitLimitCoversAllWakeUpsOfAJoin(t *testing.T) {
+	client := mustNewTestAuthClient(t, "http://unused.invalid", "", nil)
+	key := rdUser + ":" + rdRoom
+	client.invalidations = map[string]int{key: 1}
+	var limits []time.Time
+	client.barrierWait = func(ctx context.Context, _ <-chan struct{}) bool {
+		limit, ok := ctx.Deadline()
+		require.True(t, ok, "the wait has no limit")
+		limits = append(limits, limit)
+		if len(limits) == 3 {
+			delete(client.invalidations, key)
+		}
+		return true
+	}
+
+	require.True(t, client.awaitRoomInvalidations(context.Background(), rdUser, key))
+	require.Len(t, limits, 3)
+	require.Equal(t, limits[0], limits[1])
+	require.Equal(t, limits[0], limits[2])
+}
