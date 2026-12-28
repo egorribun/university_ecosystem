@@ -33,13 +33,14 @@ A rollback of the whole database is not noticed by the marks.
 minute after it starts and then every night at 02:00 UTC. A database lock leaves
 it to one replica. It serves the time of the last complete check as
 `ue_audit_chain_check_timestamp_seconds{result="intact"}` (or `"damaged"`) with
-its other metrics, and logs counts only. A check that fails publishes nothing
-and is repeated after an hour.
+its other metrics, and the chains it found faulty as
+`ue_audit_chain_faulty_chains{part="records"}` and `{part="head_marks"}`. It logs
+counts only. A check that fails publishes nothing and is repeated after an hour.
 
-The check reads in pages and keeps one entry in memory per chain. On a developer
-machine a million records in 500 000 chains took 110 seconds, and the process
-grew from 133 to 431 MiB: compare the number of chains with the memory limit of
-the worker.
+The check reads one chain after another, a page of records at a time, so its
+memory does not grow with the number of chains and its time grows with the
+number of records. On a developer machine a million records in 500 000 marked
+chains took 41 seconds and added about 40 MiB to the process.
 
 Prometheus judges it ([audit-chain.yaml](../../infrastructure/observability/alerts/audit-chain.yaml));
 Grafana shows the alerts under Alerting. No e-mail is sent.
@@ -47,6 +48,7 @@ Grafana shows the alerts under Alerting. No e-mail is sent.
 | Alert | Meaning | What to do |
 | --- | --- | --- |
 | `AuditChainDamaged` | the newest complete check found damage | run `verify` for the chain names and follow the next section |
+| `AuditChainDamageGrew` | more chains are faulty than at an earlier check of the last 7 days: there is new damage beside a known one | run `verify` and compare the chain names with what is already known |
 | `AuditChainCheckStale` | no complete check for 36 hours | find `Audit chain check failed` in the worker logs and remove the cause |
 
 `docker compose restart notifications-worker` checks again after a minute, and
@@ -82,25 +84,37 @@ then the chain stays reported.
 
 ## Upgrade and rollback
 
-- The upgrade adds an empty table; old chains are "not yet marked", which is not
-  a fault. Run `mark` once afterwards, so they are protected without waiting for
-  their next change.
+- The upgrade adds an empty table and an index; old chains are "not yet marked",
+  which is not a fault. Run `mark` once afterwards, so they are protected without
+  waiting for their next change.
 - An earlier release does not start on a database at revision `202612270030`
   (outside development it requires its own migration head), so rolling back the
-  application means downgrading the database, which drops the marks. Save them
-  first. After the next upgrade load them before the application starts (a write
-  before that leaves its chain `outdated`), then run `mark`:
+  application means downgrading the database, which drops the marks. Stop the
+  application, save the marks, then downgrade with the images of the release you
+  are leaving, because the earlier ones do not hold its revisions.
+  The revision to go back to is `202612140001` for release 1.0.1 and
+  `202612130001` for 1.0.0 ([DEPLOY](../DEPLOY.en.md#database-migrations)).
 
   ```bash
   # Before the downgrade.
   docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-    --data-only --table=public.audit_chain_heads' > audit-chain-heads.sql
-  # After `docker compose run --rm migrations`, before `docker compose up -d`.
-  docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" \
-    -d "$POSTGRES_DB"' < audit-chain-heads.sql
+    --data-only --rows-per-insert=1000 --on-conflict-do-nothing \
+    --table=public.audit_chain_heads' > audit-chain-heads.sql
+  docker compose run --rm migrations alembic downgrade <revision>
   ```
 
-  Without the saved marks every chain written with one stays `missing`.
+- After the next upgrade load them before the application starts, then run
+  `mark`:
+
+  ```bash
+  # After `docker compose run --rm migrations`, before `docker compose up -d`.
+  docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -1 \
+    -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < audit-chain-heads.sql
+  ```
+
+  A write before the load leaves the mark of its chain behind, and `mark` moves
+  it; on a chain that only `mark` had marked it makes a new mark, which the load
+  keeps. Without the saved marks every chain written with one stays `missing`.
 - Records that an earlier release added have no mark flag; `verify` counts the
   marks behind the newest record and `mark` moves them.
 

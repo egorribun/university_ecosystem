@@ -81,8 +81,14 @@ marks only chains that verify.
 
 `notifications-worker` runs the same check after its start and every night on a
 read-only snapshot. It publishes the time of the last complete check with its
-result; Prometheus alerts on damage and on 36 hours without a complete check
+result and the number of faulty chains; Prometheus alerts on damage, on more
+faulty chains than earlier in the week and on 36 hours without a complete check
 ([runbook](../runbooks/audit-chain.md#nightly-check)).
+
+The check reads the chain records chain by chain through the partial index
+`ix_stored_events_chain_order`, a page at a time, and judges a chain's mark when
+the chain ends, so it holds one page and the state of one chain. Marks whose
+chain has no record left are found by a query of their own.
 
 ## What it protects against
 

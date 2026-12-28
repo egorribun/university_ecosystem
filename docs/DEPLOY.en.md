@@ -570,8 +570,9 @@ reconciliation proof, and an explicit rollout applies the new values.
     The command only lists what it would delete; run it again without
     `--dry-run` to delete. With Helm, delete the `covers/` prefix of the bucket
     `backend.config.storageS3Bucket` in your object store the same way.
-  - Going back needs the downgrade: stop the new instances, run
-    `alembic downgrade 202612220005`, then start the previous release. The
+  - Going back needs the downgrade: stop the new instances, save the audit head
+    marks ([audit chain runbook](runbooks/audit-chain.md#upgrade-and-rollback)),
+    run `alembic downgrade 202612220005`, then start the previous release. The
     downgrade recreates the columns, the tables and the indexes, empty. With Helm
     the downgrade runs as a Job, as in the section named above.
   - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*`, `RATE_LIMIT_GRAPHQL` and
@@ -615,6 +616,13 @@ reconciliation proof, and an explicit rollout applies the new values.
   so stop every instance of it first. For a database already at `202612270003`,
   apply the revision before starting the upgraded application. Downgrade
   recreates the table, empty.
+- Revision `202612270030` adds the table `audit_chain_heads` and the index
+  `ix_stored_events_chain_order` on `stored_events`. The index is built
+  concurrently, so writes go on; if the build is stopped (after 15 minutes),
+  run the migrations again. For a database already at `202612270010`, apply the
+  revision before starting the upgraded application. Downgrade drops both, and
+  with the table the head marks: save them first
+  ([audit chain runbook](runbooks/audit-chain.md#upgrade-and-rollback)).
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
@@ -773,10 +781,13 @@ cannot be requeued: the user asks for a new one.
 
 **To return to 1.0**, downgrade the database with the new image first; the 1.0
 image does not contain the new revisions. The downgrade drops what only 1.1 holds:
-the links of lessons to teacher accounts, the known sign-in devices and the
-sign-in links of push subscriptions, and on 1.0.0 also the chat join times. The
-removed tables and columns come back empty. Restore the backup of step 3 of the
-upgrade only if the downgrade fails: everything written after it is lost.
+the links of lessons to teacher accounts, the known sign-in devices, the
+sign-in links of push subscriptions and the audit head marks, and on 1.0.0 also
+the chat join times. The removed tables and columns come back empty. To upgrade
+again later, save the head marks before the downgrade
+([audit chain runbook](runbooks/audit-chain.md#upgrade-and-rollback)). Restore
+the backup of step 3 of the upgrade only if the downgrade fails: everything
+written after it is lost.
 
 1. Delete the two Deployments with the command of step 2 of the upgrade.
 2. Write the hooks of the upgrade to a file:
