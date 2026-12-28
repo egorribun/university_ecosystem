@@ -105,7 +105,7 @@ Snapshot снят под владельцем схемы: роль прилож�
 - Dependabot принимается коммитом владельца; мажорные обновления разрешены (2026-11-22). Манифесты
   привязаны проекцией D1–D4 (ADR-047). maplibre-gl держится на 6.19.0 (ADR-049 — 292 KiB; 6.20.0 весит 295,07 KiB).
   jsdom 31 принят. `@lhci/cli` держится на 0.15.1 (FSL-1.1 в 0.16); корневой `semantic-release` держится на 25.0.9
-  (26.0.1 требует Node ≥ 26.13 против закреплённой 24.21.0). Dependabot игнорирует `@lhci/cli` (2026-11-24).
+  (26.0.1 требует Node ≥ 26.13 против закреплённой 24.24.0). Dependabot игнорирует `@lhci/cli` (2026-11-24).
 - Мутационные линии вне объёма MVP (2026-11-13).
 - Для frozen RC использовать smoke на X и release с Y после проверки ancestry и разницы ровно из
   `quality/frozen-rc.json` и одной записи 525-го слота в `quality/security-false-positive-dispositions.json`
@@ -124,11 +124,11 @@ Snapshot снят под владельцем схемы: роль прилож�
 - #1748 и #1749: одно изолированное разрешение по официальному PyPI без сборок; запись 213 перепривязана к
   charset-normalizer 3.5.3 с прежними категорией и сроком. Пакет 96 PNG переснимается на почти финальном
   источнике (2026-11-30).
-- Досрочные исключения: `ammonia 4.2.7` в WASM sanitizer до `2026-12-30 04:16 UTC` (RUSTSEC-2026-0716; приложение не было затронуто; пакет `pkg/` пересобран hosted-сборкой, [runbook](../../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-ammonia-security-exception-2026-12-23)); Caddy `libapk`/`apk-tools 3.0.13-r0` до `2026-12-25 14:01 UTC` — замена `3.0.12-r0`, убранной Alpine из индекса 2026-12-18 (сборка образа Caddy падала, `CVE` нет); BusyBox `1.37.0-r34` (Caddy) и `1.37.0-r35` (frontend runtime) до `2026-12-24 16:23 UTC` — замена `r33`/`r34`, убранных Alpine из индекса 2026-12-17 (`CVE-2025-60876`, `CVE-2026-124747`, `CVE-2026-38755`; 2026-12-16 так же заменены `r31`/`r32`);
+- Досрочные исключения: `ammonia 4.2.7` в WASM sanitizer до `2026-12-30 04:16 UTC` (RUSTSEC-2026-0716; приложение не было затронуто; пакет `pkg/` пересобран hosted-сборкой, [runbook](../../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-ammonia-security-exception-2026-12-23));
   исключение `go-jose` в Caddy (с GHSA-6mp9-8xrw-74r4) до 2027-03-15 (добавлено 2026-12-11; продлено 2026-12-06, GHSA-6mp9-8xrw-74r4 — 2026-12-22).
   Закрыты по истечении окна: 2026-12-08 — Caddy `OpenSSL 3.5.10-r0`/`apk-tools 3.0.11-r0`, frontend `OpenSSL 3.5.10-r0`,
   BusyBox `1.37.0-r31`/`r32`, `minimatch 11.0.10`; 2026-12-14 — `serde_json 1.0.157` в трёх Rust lockfile;
-  2026-12-15 — Go `1.27.5` (все тулчейны и сборщики), `x/net v0.64.0` и `x/crypto v0.60.0` (последний срок `21:49 UTC`); 2026-12-18 — Caddy `apk-tools 3.0.12-r0` (окно истекло `07:04 UTC`; в тот же день Alpine убрал эту ревизию, пины перенесены на `3.0.13-r0`, [runbook](../../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-alpine-apk-tools-replacement-exception-2026-12-11)). Запись 483 перепривязана к baseline (2026-12-01).
+  2026-12-15 — Go `1.27.5` (все тулчейны и сборщики), `x/net v0.64.0` и `x/crypto v0.60.0` (последний срок `21:49 UTC`); 2026-12-18 — Caddy `apk-tools 3.0.12-r0` (окно истекло `07:04 UTC`; в тот же день Alpine убрал эту ревизию, пины перенесены на `3.0.13-r0`, [runbook](../../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-alpine-apk-tools-replacement-exception-2026-12-11)); 2026-12-24 — BusyBox `1.37.0-r34` (Caddy) и `1.37.0-r35` (frontend runtime), замена убранных Alpine `r33`/`r34`; 2026-12-25 — Caddy `libapk`/`apk-tools 3.0.13-r0`, замена убранной Alpine `3.0.12-r0`. Запись 483 перепривязана к baseline (2026-12-01).
 - Созревшие обновления Dependabot (`#1786` 31 пакет frontend, `#1787` 6/10 Actions, `#1788`–`#1790` Go с удержанием `go-spiffe v2.9.0`/`go-jose v4.1.7`) интегрированы 2026-12-08; из #1752 отложены
   `codeql-action` и `TruffleHog`; `cargo-deny-action 2.1.4` принят с явным `unmaintained = "all"`;
   `webtransport-go 0.14.0` принят в ws-hub после 2026-12-06 08:39 UTC. Смена роли на admin и обратно через API отклоняется:
@@ -146,5 +146,5 @@ Snapshot снят под владельцем схемы: роль прилож�
 ## Следующие шаги
 
 1. Первый PR v1.1 несёт итоговую запись [release notes v1.0.1](../../releases/v1.0.1.md) и перепроверку Semgrep по таймауту отдельного правила; backlog v1.1 — в [плане](MVP_MASTER_PLAN.md).
-2. Закрыть исключения: Caddy `apk-tools 3.0.13-r0` (после 2026-12-25 14:01 UTC), BusyBox `r34`/`r35` (после 2026-12-24 16:23 UTC), `go-jose` (до 2027-03-15); батч Dependabot (удержаны OpenTelemetry 1.48.0, `go-spiffe 2.10.0` с `go-jose 4.1.9`) и новый digest-закреплённый базовый образ Caddy в v1.0.x (решение 2026-12-05).
+2. Закрыть исключения: cooldown `ammonia 4.2.7` (после 2026-12-30 04:16 UTC), Pillow `CVE-2026-137940` (до 2027-01-15, `security/audit-allowlist.yaml`), `go-jose` (до 2027-03-15); новый digest-закреплённый базовый образ Caddy в v1.0.x (решение 2026-12-05).
 3. Не закрыто планом: приёмка строк матрицы на подписанном стенде (см. выше) и перепроверка 63 ID платформенного аудита на финальном RC ([реестр](../../audits/INDEX.md#findings-ledger)).

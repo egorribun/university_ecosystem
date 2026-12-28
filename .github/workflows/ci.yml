@@ -981,7 +981,7 @@ jobs:
     uses: ./.github/workflows/reusable-security-audit.yml
     with:
       python-version: "3.14"
-      node-version: "24.21.0"
+      node-version: "24.24.0"
 
   # Blocking Semgrep SAST. Rules come from a
   # pinned semgrep/semgrep-rules commit (2026-10-21 develop HEAD), not the
@@ -2061,6 +2061,7 @@ jobs:
           helm lint charts/university-ecosystem/ --strict \
             --set-string global.environment=development \
             --set-string global.imageTag="${IMAGE_TAG}" \
+            --set fileProcessor.enabled=true \
             --set applicationSecrets.existingSecret=ci-application-secrets
 
       - name: Helm template — dry-run
@@ -2071,6 +2072,7 @@ jobs:
             --set-string global.environment=development \
             --set applicationSecrets.existingSecret=ci-application-secrets \
             --set global.imageTag="${IMAGE_TAG}" \
+            --set fileProcessor.enabled=true \
             > /tmp/backend-manifests.yaml
           echo "Helm template rendered successfully ($(wc -l < /tmp/backend-manifests.yaml) lines)"
 
@@ -2575,9 +2577,6 @@ jobs:
             tests/test_quality_inventory.py::test_python_duplicate_checker_scopes_nested_functions_independently \
             tests/test_quality_inventory.py::test_python_duplicate_checker_detects_async_and_mixed_same_scope_duplicates \
             tests/test_graphql.py::test_backend_graphql_paths_return_not_found \
-            tests/test_cdc_safety.py::test_cdc_opt_in_fails_before_lifespan_resources \
-            tests/test_cdc_safety.py::test_cdc_opt_in_fails_before_background_tasks_or_polling_selection \
-            tests/test_cdc_safety.py::test_standalone_cdc_fails_before_connecting_or_provisioning \
             tests/test_configuration_reference.py \
             tests/test_benchmark_capture_activation_workflow.py \
             tests/test_management_scripts.py::test_mfa_reset_parser_preserves_uuid_and_notification_choice \
@@ -2853,10 +2852,6 @@ jobs:
               ),
               (
                   "tests.test_ssrf_ipv6_unspecified",
-                  "test_sync_validator_rejects_unspecified_ipv6_literal_without_dns",
-              ),
-              (
-                  "tests.test_ssrf_ipv6_unspecified",
                   "test_resolver_rejects_unspecified_ipv6_literal_without_dns",
               ),
               (
@@ -3015,12 +3010,12 @@ jobs:
                   raise SystemExit("Missing or oversized Scoped audit JUnit report")
               document = ElementTree.parse(report)
               suites = list(document.getroot().iter("testsuite"))
-              totals = {"tests": "29", "failures": "0", "errors": "0", "skipped": "0"}
+              totals = {"tests": "28", "failures": "0", "errors": "0", "skipped": "0"}
               if len(suites) != 1 or any(suites[0].get(key) != value for key, value in totals.items()):
-                  raise SystemExit("Scoped audit JUnit totals are not exactly twenty-nine passes")
+                  raise SystemExit("Scoped audit JUnit totals are not exactly twenty-eight passes")
               cases = list(document.getroot().iter("testcase"))
               observed = [(case.get("classname"), case.get("name")) for case in cases]
-              if len(observed) != 29 or set(observed) != EXPECTED:
+              if len(observed) != 28 or set(observed) != EXPECTED:
                   raise SystemExit("Scoped audit JUnit identities are missing, extra or duplicated")
               if any(list(document.getroot().iter(tag)) for tag in ("failure", "error", "skipped")):
                   raise SystemExit("Scoped audit cohort contains failure, error or skip")
@@ -3033,7 +3028,6 @@ jobs:
             uv run --frozen --no-sync pytest \
             tests/test_users_me_replica_routing.py::test_users_me_audit_write_uses_primary_with_distinct_read_component \
             tests/test_ssrf_ipv6_unspecified.py::test_public_https_validator_rejects_unspecified_ipv6_literal \
-            tests/test_ssrf_ipv6_unspecified.py::test_sync_validator_rejects_unspecified_ipv6_literal_without_dns \
             tests/test_ssrf_ipv6_unspecified.py::test_resolver_rejects_unspecified_ipv6_literal_without_dns \
             tests/test_ssrf_ipv6_unspecified.py::test_sync_and_resolver_reject_unspecified_ipv6_dns_answers \
             tests/test_ssrf_ipv6_unspecified.py::test_global_ipv6_remains_allowed \
@@ -3356,7 +3350,7 @@ jobs:
             ${{ runner.os }}-cargo-rust-tests-v2-
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           # 0.9.1 understands Cargo's build-dir v2 layout used by current
           # nightly Rust, while remaining immutable and reproducible here.
@@ -3507,7 +3501,7 @@ jobs:
           if-no-files-found: error
 
       - name: Install wasm-pack
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: wasm-pack@0.15.0
 

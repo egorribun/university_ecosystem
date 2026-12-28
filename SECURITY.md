@@ -56,7 +56,7 @@ If you discover a vulnerability, do not publish technical details in an issue, p
 ## 🌐 CSRF, SSRF & Header Security
 
 - **CSRF Nonce Timing Uniformity**: `secrets.token_hex(16)` is always executed to normalize timing, and anonymous nonces are validated via compiled regex `_ANON_NONCE_RE`.
-- **SSRF Protection**: `validate_and_resolve()` and `validate_public_https_url()` block internal IP ranges and unauthorized internal domain callbacks (`app/core/ssrf.py`).
+- **SSRF Protection**: the only outbound URL a user supplies to the backend is a Web Push endpoint. When it is saved and again before every send, it must use HTTPS without credentials, must not name a local host or a blocked IP literal (`validate_public_https_url()`, `app/core/ssrf.py`) and must not resolve to a non-public address; the send then connects to the checked address (DNS pinning), ignores environment proxies and follows no redirects (`app/services/webpush.py`). Other outbound addresses are fixed in code or set by the operator and are not checked against this blocklist.
 - **HTTP Security Headers**:
   - `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload`
   - The built-in production `Content-Security-Policy` uses per-response nonces and `frame-ancestors 'self'`; `X-Frame-Options` defaults to `DENY`. The Node SSR policy omits `upgrade-insecure-requests` only for plain-HTTP requests to a loopback host (`127.0.0.1`, `localhost`, `[::1]`) without an `https` forwarded protocol, which is the local preview lane.
@@ -69,7 +69,7 @@ If you discover a vulnerability, do not publish technical details in an issue, p
 
 - **PII Redaction**: All log events pass through `_redact_pii` structlog processor (`app/core/logging.py`) stripping emails and phone numbers.
 - **Authentication Audit Trail**: Authentication events emit structured JSON payloads (`event`, `user_id`, `ip`, `request_id`). Sensitive credentials (passwords, tokens) are strictly excluded.
-- **Sanitized Static Storage**: `StaticFSStorage._resolve_validated_path()` verifies `is_relative_to(base_dir)` and rejects symlinks.
+- **Sanitized Static Storage**: `StaticFSStorage._resolve_validated_path()` verifies `is_relative_to(base_dir)` and rejects symlinks. The public image endpoint (`app/api/images.py`) reads media only through the storage backend, so on a local disk this check is what confines it; before that it refuses private attachment paths, and on S3 it serves only an allow-list of public prefixes.
 
 ---
 

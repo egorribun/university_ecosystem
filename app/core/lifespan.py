@@ -20,7 +20,6 @@ from app.services.partition_manager import (
     ensure_partitions_exist,
     start_partition_management_scheduler,
 )
-from app.workers.cdc_outbox import CdcOutboxWorker, require_supported_cdc_transport
 from app.workers.outbox import OutboxWorker
 
 _logger = get_logger(__name__)
@@ -225,9 +224,6 @@ def _start_quarantine_retention_worker(
 
 async def _startup_background_workers(app: FastAPI) -> None:
     """Stage 5: Pub/Sub workers, Outbox, and NATS task processors."""
-    if settings.embedded_cdc_outbox_worker_enabled:
-        require_supported_cdc_transport()
-
     from app.core.nats_broker import NatsTaskBroker
 
     if not hasattr(app.state, "background_tasks"):
@@ -250,23 +246,7 @@ async def _startup_background_workers(app: FastAPI) -> None:
 
     # Boot components from DI container
     if not _is_testing_environment():
-        # CDC and polling are two implementations of the same outbox
-        # delivery, so exactly one may run. CDC wins when enabled because it is
-        # the explicit opt-in; the polling default would otherwise silently
-        # double-publish every DomainEvent.
-        if settings.embedded_cdc_outbox_worker_enabled:
-            cdc_broker = await app.state.dishka_container.get(NatsTaskBroker)
-            cdc_outbox_worker = CdcOutboxWorker(nats_broker=cdc_broker)
-            app.state.cdc_outbox_worker = cdc_outbox_worker
-            app.state.background_tasks.add(
-                asyncio.create_task(
-                    cdc_outbox_worker.run_forever(), name="cdc_outbox_worker"
-                )
-            )
-            _logger.info(
-                "Embedded CdcOutboxWorker enabled; polling OutboxWorker suppressed"
-            )
-        elif settings.embedded_outbox_worker_enabled:
+        if settings.embedded_outbox_worker_enabled:
             outbox_worker = await app.state.dishka_container.get(OutboxWorker)
             outbox_task = asyncio.create_task(
                 outbox_worker.run_forever(), name="outbox_worker"
@@ -491,11 +471,6 @@ def _reset_closed_dishka_container(app: FastAPI) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Granular startup and shutdown orchestration (decomposition)."""
-    # Reject unsupported transport selection before opening resources or
-    # displacing polling. This applies in testing as well as production.
-    if settings.embedded_cdc_outbox_worker_enabled:
-        require_supported_cdc_transport()
-
     # API startup owns this requirement; shared Settings also serve migrations.
     # A worker role label must not bypass validation of an actual API process.
     validate_api_smtp_configuration(
@@ -596,13 +571,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     # Signal the periodic scheduler to stop before cancelling tasks,
     # so it exits its current sleep immediately via asyncio.Event.
     _SCHEDULER_STOP.set()
-
-    # Ask the CDC worker to stop before cancelling, so it closes its
-    # logical-replication connection and fallback worker itself. A bare cancel
-    # would leave the replication slot held open by a detached connection.
-    cdc_outbox_worker = getattr(app.state, "cdc_outbox_worker", None)
-    if cdc_outbox_worker is not None:
-        await cdc_outbox_worker.stop()
 
     # Cancel background noise first
     background_tasks_set = getattr(app.state, "background_tasks", None)

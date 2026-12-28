@@ -8,6 +8,24 @@ Accepted — deferred until the integration gates below are complete.
 
 2026-09-10
 
+## Status note (2026-12-27)
+
+Superseded by the owner's decision 115: the CDC outbox worker, its setting, its
+metrics and its tests were removed. The polling/LISTEN-NOTIFY worker
+(`app/workers/outbox.py`) is the only outbox transport. The text below records
+the state before the removal and is not current.
+
+A database that once ran the prototype can still hold its logical replication
+slot, and PostgreSQL keeps WAL for an unused slot without limit. Drop it, and the
+publication, once after upgrading:
+
+```sql
+SELECT pg_drop_replication_slot(slot_name)
+  FROM pg_replication_slots
+ WHERE slot_name = 'outbox_cdc_slot' AND NOT active;
+DROP PUBLICATION IF EXISTS outbox_pub;
+```
+
 ## Context
 
 The repository contains two outbox transport implementations:

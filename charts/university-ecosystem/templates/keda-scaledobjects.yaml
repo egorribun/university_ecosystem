@@ -1,6 +1,6 @@
 {{- if .Values.keda.enabled -}}
 
-{{- if .Values.keda.outboxWorker.enabled -}}
+{{- if and .Values.outboxWorker.enabled .Values.keda.outboxWorker.enabled -}}
 {{- $outboxHibernated := and .Values.hibernation.enabled .Values.hibernation.workloads.outboxWorker.enabled -}}
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -98,6 +98,11 @@ spec:
 
 {{- if .Values.keda.backend.enabled }}
 {{- $backendHibernated := and .Values.hibernation.enabled .Values.hibernation.workloads.backend.enabled }}
+{{- /* KEDA refuses a ScaledObject without a trigger, and this one also takes the
+       replica count and the HPA away from the backend Deployment. */}}
+{{- if not (or .Values.keda.backend.natsJetstream.enabled $backendHibernated) }}
+{{- fail "keda.backend has no trigger: set keda.backend.natsJetstream.enabled=true or keda.backend.enabled=false" }}
+{{- end }}
 {{- $backendMonitoringRaw := default (printf "%s-nats:8222" .Release.Name) .Values.keda.backend.natsJetstream.monitoringEndpoint }}
 {{- $backendUseHttps := hasPrefix "https://" $backendMonitoringRaw }}
 {{- $backendMonitoringEndpoint := $backendMonitoringRaw | trimPrefix "https://" | trimPrefix "http://" }}
@@ -120,19 +125,6 @@ spec:
   cooldownPeriod: {{ .Values.keda.backend.cooldownPeriod }}
   pollingInterval: {{ .Values.keda.backend.pollingInterval }}
   triggers:
-    {{- if .Values.keda.backend.redisQueue.enabled }}
-    - type: redis
-      metadata:
-        address: {{ default (printf "%s-redis-master:6379" .Release.Name) .Values.keda.backend.redisQueue.address | quote }}
-        listName: {{ .Values.keda.backend.redisQueue.listName | quote }}
-        listLength: {{ .Values.keda.backend.redisQueue.listLength | quote }}
-        databaseIndex: {{ .Values.keda.backend.redisQueue.databaseIndex | quote }}
-        enableTLS: "false"
-      {{- if .Values.keda.redisAuth.enabled }}
-      authenticationRef:
-        name: {{ include "university-ecosystem.fullname" . }}-trigger-auth-redis
-      {{- end }}
-    {{- end }}
     {{- if .Values.keda.backend.natsJetstream.enabled }}
     - type: nats-jetstream
       metadata:

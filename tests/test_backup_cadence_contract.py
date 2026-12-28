@@ -286,6 +286,9 @@ def test_deployment_guides_state_the_schedule_and_the_compose_sidecar(
     assert "runbooks/database-backup-restore.md#compose-database-backup-sidecar" in text
     assert "`db-backup`" in text and "DB_BACKUP_KEEP" in text
     assert "Compose has no backup scheduler" not in text
+    for alert in ("BackupStale", "BackupFailed", "BackupMetricsMissing"):
+        assert f"`{alert}`" in text
+    assert "runbooks/database-backup-restore.md#a-refused-backup" in text
 
 
 def test_restore_drill_runbook_records_the_cadence_as_decided() -> None:

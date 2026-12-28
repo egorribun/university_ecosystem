@@ -3,6 +3,18 @@
   "type": "object",
   "additionalProperties": false,
   "definitions": {
+    "componentServiceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "secretDataKey": {
       "type": "string",
       "minLength": 1,
@@ -502,6 +514,65 @@
     }
   },
   "properties": {
+    "smtp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string",
+          "pattern": "^[^\\s/:@]*$"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "security": {
+          "type": "string",
+          "enum": ["starttls", "ssl", "none"]
+        },
+        "user": {
+          "type": "string",
+          "pattern": "^[^\\r\\n]*$"
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[^\\r\\n]*$"
+        },
+        "egressCIDRs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "namespaceSelector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "podSelector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "webPush": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "publicKey": {
+          "type": "string",
+          "pattern": "^$|^B[A-Za-z0-9_-]{86}=?$"
+        },
+        "subject": {
+          "type": "string",
+          "pattern": "^$|^mailto:[^\\s@<>]+@[^\\s@<>]+$|^https://[^\\s/]+[^\\s]*$"
+        }
+      }
+    },
     "fullnameOverride": {
       "type": "string",
       "maxLength": 63,
@@ -574,6 +645,9 @@
           "$ref": "#/definitions/secretDataKey"
         },
         "migrationDatabaseURLKey": {
+          "$ref": "#/definitions/secretDataKey"
+        },
+        "notificationsDatabaseURLKey": {
           "$ref": "#/definitions/secretDataKey"
         },
         "redisBackendURLKey": {
@@ -798,6 +872,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -862,6 +939,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -920,6 +1000,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "replicaCount": {
           "type": "integer",
           "minimum": 1
@@ -1096,6 +1179,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "replicaCount": {
           "type": "integer",
           "minimum": 1
@@ -1121,6 +1207,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "replicaCount": {
           "type": "integer",
           "minimum": 1
@@ -1192,6 +1281,9 @@
         "config"
       ],
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -1364,6 +1456,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -1375,7 +1470,18 @@
           "$ref": "#/definitions/image"
         },
         "service": {
-          "$ref": "#/definitions/service"
+          "allOf": [
+            {
+              "$ref": "#/definitions/service"
+            },
+            {
+              "properties": {
+                "port": {
+                  "const": 50051
+                }
+              }
+            }
+          ]
         },
         "resources": {
           "$ref": "#/definitions/resources"
@@ -1400,7 +1506,8 @@
               "type": "boolean"
             },
             "temporalHost": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "temporalTLSDisabled": {
               "type": "boolean"
@@ -1439,6 +1546,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -1448,6 +1558,28 @@
         },
         "image": {
           "$ref": "#/definitions/image"
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        }
+      }
+    },
+    "notificationsWorker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
         },
         "resources": {
           "$ref": "#/definitions/resources"
@@ -2518,6 +2650,115 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "server": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "image": {
+              "type": "string",
+              "pattern": "^temporalio/server:[^@]+@sha256:[0-9a-f]{64}$"
+            },
+            "adminToolsImage": {
+              "type": "string",
+              "pattern": "^temporalio/admin-tools:[^@]+@sha256:[0-9a-f]{64}$"
+            },
+            "database": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "host": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9.-]*$"
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "tls": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "hostVerification": {
+                      "type": "boolean"
+                    },
+                    "caKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9._-]*$"
+                    }
+                  }
+                }
+              }
+            },
+            "numHistoryShards": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16384
+            },
+            "jwks": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "egressCIDRs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "existingSecret": {
+              "type": "string",
+              "minLength": 0
+            },
+            "resources": {
+              "type": "object",
+              "required": [
+                "requests",
+                "limits"
+              ]
+            },
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "required": [
+                    "requests",
+                    "limits"
+                  ]
+                }
+              }
+            },
+            "namespaceInit": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "adminProfileSecret": {
+                  "type": "string",
+                  "minLength": 0
+                },
+                "resources": {
+                  "type": "object",
+                  "required": [
+                    "requests",
+                    "limits"
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     },

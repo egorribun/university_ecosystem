@@ -229,13 +229,17 @@ export function assertFacadePackPostflight(before, after, expectedSha) {
   return true
 }
 
+// The npm audit job runs this recipe and the final consumer generator.
+export const RUNNER_NODE = "v24.24.0"
+export const RUNNER_BOOTSTRAP_NPM = "11.21.3"
+
 export function facadeArchiveEvidence(first, second, files, provenance) {
   const archive = inspectFacadeArchive(first, files)
   inspectFacadeArchive(second, files)
   assert.deepEqual(second, first)
   assert.match(provenance.sourceSha ?? "", /^[0-9a-f]{40}$/)
   assert.match(provenance.sourceTree ?? "", /^[0-9a-f]{40}$/)
-  assert.equal(provenance.node, "v24.21.0")
+  assert.equal(provenance.node, RUNNER_NODE)
   assert.equal(provenance.npm, "11.17.0")
   assert.equal(provenance.platform, "linux")
   assert.equal(provenance.arch, "x64")
@@ -296,7 +300,7 @@ export async function runFacadePack() {
     console.error("Facade archive rejected at stage: " + stage)
   }
   try {
-    assert.equal(process.version, "v24.21.0")
+    assert.equal(process.version, RUNNER_NODE)
     assert.equal(process.platform, "linux")
     assert.equal(process.arch, "x64")
     assert.match(sourceSha ?? "", /^[0-9a-f]{40}$/)
@@ -369,14 +373,17 @@ export async function runFacadePack() {
       status: git(["status", "--porcelain=v1", "--untracked-files=all"]),
       files,
     }
-    assertImmutableCheckout({
-      expectedSha: sourceSha,
-      head: before.head,
-      status: before.status,
-      node: process.version,
-      repository: process.env.GITHUB_REPOSITORY,
-      hasNodeModules: existsSync(join(frontend, "node_modules")),
-    })
+    assertImmutableCheckout(
+      {
+        expectedSha: sourceSha,
+        head: before.head,
+        status: before.status,
+        node: process.version,
+        repository: process.env.GITHUB_REPOSITORY,
+        hasNodeModules: existsSync(join(frontend, "node_modules")),
+      },
+      RUNNER_NODE
+    )
     assertFacadePackPostflight(before, before, sourceSha)
     // Compare the four payloads and configuration snapshots with Git itself.
     // A clean-looking checkout alone is not the source-byte authority.
@@ -415,7 +422,7 @@ export async function runFacadePack() {
       assertNpmCommand(operation, args, paths)
       return command(process.execPath, [cli, ...args], cwd)
     }
-    assert.equal(npm(bootstrap, "version", scratch).trim(), "11.19.0")
+    assert.equal(npm(bootstrap, "version", scratch).trim(), RUNNER_BOOTSTRAP_NPM)
 
     stage = "npm tool metadata and archive verification"
     const tool = validateRegistryMetadata(

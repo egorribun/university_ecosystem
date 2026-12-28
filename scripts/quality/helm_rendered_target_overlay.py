@@ -34,7 +34,7 @@ MAX_HELM_ARCHIVE_BYTES = 128 * 1024 * 1024
 MAX_HELM_BINARY_BYTES = 128 * 1024 * 1024
 MAX_TOTAL_RENDERED_VIEW_BYTES = 32 * 1024 * 1024
 EXPECTED_PROFILE_REGISTRY_SHA256 = (
-    "6536cc971f493f737ef49fad637351b7857c11fff932b313fac2fb87bdb95345"
+    "951f2a5f0f786c3323d59c8b154cf4d0e95a1fda67a65def638982cd2c007019"
 )
 EXPECTED_ROOTS = frozenset(
     {
@@ -75,6 +75,12 @@ EXPECTED_REQUIRED_COVERAGE = {
         "university-feature-enabled-development"
     ],
     "charts/university-ecosystem/templates/secrets.yaml": ["university-development"],
+    "charts/university-ecosystem/templates/temporal-schema-job.yaml": [
+        "university-feature-enabled-development"
+    ],
+    "charts/university-ecosystem/templates/temporal-server.yaml": [
+        "university-feature-enabled-development"
+    ],
 }
 
 
@@ -594,8 +600,8 @@ def _roles(registry: Mapping[str, Any]) -> tuple[dict[str, str], set[str]]:
     if (
         guards != EXPECTED_GUARD_PATHS
         or guards != {path for path, role in result.items() if role == "guard-only"}
-        or len(result) != 40
-        or sum(role == "resource" for role in result.values()) != 36
+        or len(result) != 42
+        or sum(role == "resource" for role in result.values()) != 38
     ):
         raise HelmOverlayError("guard paths and source roles disagree")
     return result, guards
@@ -682,6 +688,8 @@ _DEV_OVERRIDES = [
     value
     for pair in (
         ("--set", "global.imageTag=contract-sha"),
+        # Off by default; the contract renders keep covering its templates.
+        ("--set", "fileProcessor.enabled=true"),
         ("--set", "gateway.config.jwtSecret=ci-placeholder"),
         ("--set", "backend.config.jwtPrivateKeyPEM=ci-placeholder"),
         ("--set", "backend.config.internalHMACSecret=ci-placeholder"),
@@ -709,6 +717,24 @@ _DEV_OVERRIDES = [
         ("--set", "fileProcessor.config.minioAccessKey=ci-placeholder"),
         ("--set", "fileProcessor.config.minioSecretKey=ci-placeholder"),
         ("--set", "fileProcessor.config.temporalAPIKey=ci-placeholder"),
+    )
+    for value in pair
+]
+_DELIVERY_ARGS = [
+    value
+    for pair in (
+        ("--set-string", "smtp.host=smtp.staging.example.org"),
+        ("--set-string", "smtp.user=university-mailer"),
+        ("--set-string", "smtp.from=no-reply@university.staging.example.org"),
+        ("--set-json", 'smtp.egressCIDRs=["192.0.2.0/24"]'),
+        (
+            "--set-string",
+            "webPush.publicKey=" + "BStagingContractPublicPoint".ljust(87, "A"),
+        ),
+        (
+            "--set-string",
+            "webPush.subject=mailto:admin@university.staging.example.org",
+        ),
     )
     for value in pair
 ]
@@ -778,6 +804,7 @@ def _commands(root: Path, helm: str) -> list[dict[str, Any]]:
         "--values",
         str(stage_values),
         *_staging_args(),
+        *_DELIVERY_ARGS,
     ]
     production = [
         helm,
@@ -790,6 +817,7 @@ def _commands(root: Path, helm: str) -> list[dict[str, Any]]:
         "--values",
         str(stage_values),
         *_staging_args(),
+        *_DELIVERY_ARGS,
         "--set-string",
         "global.environment=production",
         "--set-string",
@@ -818,6 +846,22 @@ def _commands(root: Path, helm: str) -> list[dict[str, Any]]:
         "hibernation.enabled=true",
         "--set",
         "backup.enabled=true",
+        "--set",
+        "temporal.server.enabled=true",
+        "--set-string",
+        "temporal.server.database.host=postgres.ci.example.org",
+        "--set-string",
+        "temporal.server.jwks.url=https://jwks.ci.example.org/keys.json",
+        "--set-json",
+        'temporal.server.jwks.egressCIDRs=["192.0.2.0/24"]',
+        "--set-string",
+        "temporal.server.existingSecret=ci-temporal-server",
+        "--set-string",
+        "temporal.server.namespaceInit.adminProfileSecret=ci-temporal-admin",
+        "--set-string",
+        "fileProcessor.config.temporalHost=temporal:7233",
+        "--set",
+        "fileProcessor.config.temporalTLSDisabled=false",
     ]
     profiles = [
         {
@@ -884,7 +928,7 @@ def _commands(root: Path, helm: str) -> list[dict[str, Any]]:
             "deployment_evidence": False,
             "synthetic_overrides": [
                 "CI placeholder credentials and contract image digests",
-                "backup, KEDA, and hibernation features enabled for source coverage",
+                "backup, KEDA, hibernation and Temporal server enabled for source coverage",
             ],
             "view_path": "charts/rendered-profiles/university-feature-enabled-development.yaml",
             "values_sources": ["charts/university-ecosystem/values.yaml"],
@@ -1272,9 +1316,9 @@ def prepare_overlay(
     registry, registry_sha = _registry(root, records)
     roles, guards = _roles(registry)
     templates = _discover_templates(records, registry)
-    if len(templates) != 40:
+    if len(templates) != 42:
         raise HelmOverlayError(
-            "template inventory no longer has the reviewed 40 sources"
+            "template inventory no longer has the reviewed 42 sources"
         )
     hashes = {path: item["sha256"] for path, item in records.items()}
     for path in templates:

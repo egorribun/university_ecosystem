@@ -50,7 +50,7 @@
         },
         {
           "path": ".github/actions/node-actions-coverage/action.yml",
-          "sha256": "6d7d120a57a344af367c7cc64310350317431c664593394dbc76451a41206cfa"
+          "sha256": "9ef44265b58182ef8d3f48c9a561b779ae4af87624ed9640adceca8a0d4b193c"
         },
         {
           "path": ".github/workflows/dependency-review.yml",
@@ -186,7 +186,7 @@
         },
         {
           "path": "scripts/live_stand.py",
-          "sha256": "72692823abaad80fa5bed0e52a5f00519dba1790266f6a76d0125e36e70366ac"
+          "sha256": "df3fd8d52ae65a911d3b5abb0e85a447f3648f5b448551b78fd77e5f289c7974"
         },
         {
           "path": "tests/test_owned_nats_process.py",
@@ -222,7 +222,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "f0d56d8e02d8507fb004db5ed4e9098da3501715059f61b6965410d6649763eb"
+          "sha256": "b139f7965e8e4ebde365528bdbaf3bc67b9b2821921bc9d16fefd94efb541736"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -250,7 +250,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "f0d56d8e02d8507fb004db5ed4e9098da3501715059f61b6965410d6649763eb"
+          "sha256": "b139f7965e8e4ebde365528bdbaf3bc67b9b2821921bc9d16fefd94efb541736"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -278,7 +278,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "f0d56d8e02d8507fb004db5ed4e9098da3501715059f61b6965410d6649763eb"
+          "sha256": "b139f7965e8e4ebde365528bdbaf3bc67b9b2821921bc9d16fefd94efb541736"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -378,7 +378,7 @@
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "5a8c74b022604ba571359baa50df683b4e0e4dcb9fb72fea84851e4d4e4729e4"
+          "sha256": "8e1643e8c59344f64d6b6f36ed1487b9f3093b5c049d189f0909909b755f1db1"
         }
       ],
       "expires": "2027-03-15",

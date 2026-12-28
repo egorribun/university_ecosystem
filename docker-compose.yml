@@ -169,8 +169,7 @@ services:
       # Runtime override used by Node SSR; browser API calls remain same-origin.
       BACKEND_ORIGIN: "http://backend:8000"
       JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}
-    ports:
-      - "127.0.0.1:8081:3000"
+    # No host port: the frontend segment is internal, so Caddy is its only way in.
     networks:
       - frontend_net
     depends_on:
@@ -209,6 +208,9 @@ services:
       GATEWAY_PORT: "8080"
       VITE_ENVIRONMENT: "${ENVIRONMENT:-development}"
       GRPC_USE_TLS: "false"
+      # The file processor needs Temporal; without the temporal profile the gateway
+      # is ready without it and refuses /api/v1/files/process/sync.
+      FILE_PROCESSING_ENABLED: "${FILE_PROCESSING_ENABLED:-false}"
       # Comma-delimited exact proxy IPs/CIDRs. Empty fails closed and uses the
       # immediate peer; never set this to a broad RFC1918 or cluster range.
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES:-}"
@@ -381,6 +383,10 @@ services:
       OUTBOX_BATCH_SIZE: ${OUTBOX_BATCH_SIZE:-50}
       OUTBOX_POLL_INTERVAL_SECONDS: ${OUTBOX_POLL_INTERVAL_SECONDS:-1.0}
       OUTBOX_MAX_RETRIES: ${OUTBOX_MAX_RETRIES:-5}
+    # With local storage the worker deletes uploads; without the backend's
+    # volume every delete finds nothing and counts as done.
+    volumes:
+      - static-data:/app/app/static
     depends_on:
       postgres:
         condition: service_healthy
@@ -711,6 +717,8 @@ services:
   # proceeds. (Ported from docker-compose.full.yml; networks adapted to the
   # db_net/service_net topology of this compose.)
   temporal-admin-tools:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
     environment:
       SQL_PLUGIN: postgres12
@@ -746,6 +754,8 @@ services:
           memory: 512M
 
   temporal:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     # PostgreSQL-backed server. Plain temporalio/server does
     # NOT do env-var substitution in its YAML config, so the custom entrypoint
     # sed-renders the PostgreSQL credentials and JWKS URL before exec'ing
@@ -823,6 +833,8 @@ services:
   # that Temporal mounts read-only. Temporal never mounts caddy_data, which also
   # stores the CA private key. The copy runs once Caddy has issued its root.
   temporal-jwks-ca:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
     network_mode: none
     # Caddy stores the public root under owner-only PKI directories. This
@@ -867,6 +879,8 @@ services:
   # profile and worker token mounts. Direct Compose startup without them fails
   # closed; no unauthenticated CLI path is available on the public frontend.
   temporal-namespace-init:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
     user: "1000:1000"
     read_only: true
@@ -908,6 +922,8 @@ services:
           memory: 128M
 
   temporal-ui:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/ui:2.55.0@sha256:3899d5cf749b5555c9f798d46f2423b1d6190ea391ca713db5d1bba961759e58
     ports:
       # Temporal UI is admin-only. Expose on localhost only to prevent
@@ -1073,22 +1089,6 @@ services:
           memory: 256M
 
 
-
-  pyroscope:
-    image: grafana/pyroscope:2.3.1@sha256:86a9ee7448487409ead8ada78789de7b78b739711b92b5d7224a1a54abf3eeb2
-    command: ["-architecture.storage=v1", "-write-path=ingester", "-pyroscopedb.data-path=/data"]
-    ports:
-      # Bind to localhost only — Pyroscope CPU flame graphs
-      # expose critical operational intelligence. Access via SSH tunnel for remote.
-      - "127.0.0.1:4040:4040"
-    networks:
-      - service_net
-      - public
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 512M
 
   tempo:
     # Grafana Tempo for distributed tracing via OTLP.

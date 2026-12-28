@@ -124,6 +124,7 @@ metadata:
   namespace: university-ecosystem
   labels:
     app: flagd
+    release: prometheus
 spec:
   selector:
     matchLabels:

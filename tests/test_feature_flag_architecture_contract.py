@@ -240,3 +240,16 @@ def test_generated_client_is_read_only() -> None:
     assert "updateFeatureFlagAdminFeatureFlagsNamePatch" not in sdk
     assert "FeatureFlagUpdateIn" not in types
     assert "updateFeatureFlagAdminFeatureFlagsNamePatch" not in handlers
+
+
+def test_flagd_service_monitor_carries_prometheus_release_label() -> None:
+    docs = [
+        doc
+        for doc in yaml.safe_load_all(
+            (ROOT / "k8s/flagd/deployment.yaml").read_text(encoding="utf-8")
+        )
+        if isinstance(doc, dict)
+    ]
+    monitor = next(doc for doc in docs if doc.get("kind") == "ServiceMonitor")
+
+    assert monitor["metadata"]["labels"]["release"] == "prometheus"

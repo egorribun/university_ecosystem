@@ -947,7 +947,7 @@ def test_npm_audit_uses_the_compiler_archive_bootstrap_node_version() -> None:
 
     workflow = _workflow(SECURITY_AUDIT)
     triggers = workflow.get("on", workflow.get(True))
-    assert triggers["workflow_call"]["inputs"]["node-version"]["default"] == "24.21.0"
+    assert triggers["workflow_call"]["inputs"]["node-version"]["default"] == "24.24.0"
     setup = _step(workflow["jobs"]["npm-audit"], "Set up Node.js")
     assert setup["with"]["node-version"] == "${{ inputs.node-version }}"
 
@@ -959,7 +959,7 @@ def test_npm_audit_uses_the_compiler_archive_bootstrap_node_version() -> None:
     ]
     assert callers, "the security audit must remain part of CI"
     for path, name, job in callers:
-        assert job.get("with", {}).get("node-version", "24.21.0") == "24.21.0", (
+        assert job.get("with", {}).get("node-version", "24.24.0") == "24.24.0", (
             path.name,
             name,
         )

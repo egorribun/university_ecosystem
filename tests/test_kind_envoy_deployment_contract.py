@@ -1044,9 +1044,10 @@ def test_script_sets_the_tenant_id_through_the_chart_value() -> None:
     # The chart drops these keys from the generic env maps; they must not return.
     assert "backend.env.MVP_TENANT_ID" not in script
     assert "outboxWorker.env.MVP_TENANT_ID" not in script
+    assert "notificationsWorker.env.MVP_TENANT_ID" not in script
     assert "app.services.tenant_bootstrap" in script
     assert "partition-maintenance" in script
-    names = {"backend", "outbox-worker"}
+    names = {"backend", "outbox-worker", "notifications-worker"}
     seen = set()
     for doc in _rendered():
         if doc["kind"] != "Deployment":
@@ -1465,6 +1466,7 @@ def test_overlay_render_has_only_digest_pinned_images_and_no_secret_objects() ->
             "ws-hub",
             "file-processor",
             "outbox-worker",
+            "notifications-worker",
         )
     }
 
@@ -1760,26 +1762,24 @@ def test_chart_policies_still_lack_the_paths_the_supplementary_policies_add() ->
     """When the chart learns these paths, delete the matching supplementary policy."""
     policies = [doc for doc in _rendered() if doc["kind"] == "NetworkPolicy"]
     assert "envoy" not in json.dumps(policies).lower()
-    backend = next(
-        doc for doc in policies if doc["metadata"]["name"].endswith("backend-policy")
-    )
-    assert "minio" not in json.dumps(backend["spec"]["egress"])
-    outbox = next(
-        doc
-        for doc in policies
-        if doc["metadata"]["name"].endswith("outbox-worker-policy")
-    )
-    assert "minio" not in json.dumps(outbox["spec"]["egress"])
-    mine = next(
-        doc
+
+
+def test_the_chart_opens_the_object_store_itself() -> None:
+    """The chart carries this path, so no supplementary policy repeats it."""
+    opened = {
+        doc["metadata"]["name"].rsplit("-policy", 1)[0]
+        for doc in _rendered()
+        if doc["kind"] == "NetworkPolicy"
+        for rule in doc["spec"].get("egress", [])
+        if rule.get("ports") == [{"protocol": "TCP", "port": 9000}]
+    }
+    assert any(name.endswith("-backend") for name in opened)
+    assert any(name.endswith("-outbox-worker") for name in opened)
+    assert "ue-kind-backend-and-outbox-to-object-store" not in {
+        doc["metadata"]["name"]
         for doc in _kind_manifests("edge")
         if doc["kind"] == "NetworkPolicy"
-        and doc["metadata"]["name"] == "ue-kind-backend-and-outbox-to-object-store"
-    )
-    assert mine["spec"]["podSelector"]["matchExpressions"][0]["values"] == [
-        "backend",
-        "outbox-worker",
-    ]
+    }
 
 
 # --- dependencies -------------------------------------------------------------

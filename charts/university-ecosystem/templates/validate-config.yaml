@@ -10,6 +10,12 @@
 {{- if eq (toString .Values.connections.databaseURLKey) (toString .Values.connections.migrationDatabaseURLKey) -}}
   {{- fail "connections.migrationDatabaseURLKey must differ from connections.databaseURLKey" -}}
 {{- end -}}
+{{- /* The reminder scan spans tenants: the runtime login would silently match no row. */ -}}
+{{- if .Values.notificationsWorker.enabled -}}
+  {{- if has (toString .Values.connections.notificationsDatabaseURLKey) (list (toString .Values.connections.databaseURLKey) (toString .Values.connections.migrationDatabaseURLKey) (toString .Values.connections.rateLimitStorageURIKey)) -}}
+    {{- fail "connections.notificationsDatabaseURLKey must use a dedicated connection Secret key" -}}
+  {{- end -}}
+{{- end -}}
 {{- /* The backend listener requires client certificates, so every backend client must present an SVID.
        A public ingress path that still targets the backend Service would reach it without one and fail. */ -}}
 {{- if .Values.internalHttpMTLS.enabled -}}
@@ -175,7 +181,7 @@
 {{- if ne (len $mfaSecretKeys) (len (uniq $mfaSecretKeys)) -}}
   {{- fail "MFA Secret key names must be pairwise unique" -}}
 {{- end -}}
-{{- $fixedApplicationSecretKeys := list "jwt-secret" "jwt-rsa-private-key" "jwt-rsa-public-key" "internal-hmac-secret" "ws-hub-internal-secret" "csrf-hmac-secret" "spicedb-preshared-key" "audit-log-secret" "token-hmac-secret" "idempotency-hmac-secret" "minio-access-key" "minio-secret-key" "temporal-api-key" -}}
+{{- $fixedApplicationSecretKeys := list "jwt-secret" "jwt-rsa-private-key" "jwt-rsa-public-key" "internal-hmac-secret" "ws-hub-internal-secret" "csrf-hmac-secret" "spicedb-preshared-key" "audit-log-secret" "token-hmac-secret" "idempotency-hmac-secret" "minio-access-key" "minio-secret-key" "temporal-api-key" "smtp-password" "vapid-private-key" -}}
 {{- range $mfaSecretKey := $mfaSecretKeys -}}
   {{- if has $mfaSecretKey $fixedApplicationSecretKeys -}}
     {{- fail "MFA Secret key names must not collide with fixed application Secret keys" -}}
@@ -221,8 +227,8 @@
   {{- end -}}
   {{- /* An empty list shares the API's login, register, MFA and reset buckets across clients. The helper fails closed on an empty, loopback-only, or over-broad list. */ -}}
   {{- $_ := include "university-ecosystem.requireIngressProxyPeers" (dict "fieldPath" "backend.config.trustedProxies" "proxies" .Values.backend.config.trustedProxies) -}}
-  {{- if or (gt (len .Values.backend.env) 0) (gt (len .Values.outboxWorker.env) 0) -}}
-    {{- fail "backend.env and outboxWorker.env must be empty in staging/production; use explicit chart configuration or Secret references so inline values do not enter Helm release state" -}}
+  {{- if or (gt (len .Values.backend.env) 0) (gt (len .Values.outboxWorker.env) 0) (gt (len .Values.notificationsWorker.env) 0) -}}
+    {{- fail "backend.env, outboxWorker.env and notificationsWorker.env must be empty in staging/production; use explicit chart configuration or Secret references so inline values do not enter Helm release state" -}}
   {{- end -}}
   {{- $unsafeSubchartExtensions := list
     (dig "extraDeploy" (list) .Values.redis)
@@ -517,6 +523,53 @@
   {{- end -}}
   {{- if ne .Values.redis.metrics.passwordFileInitImage.pullPolicy "Always" -}}
     {{- fail "redis.metrics.passwordFileInitImage.pullPolicy=Always is required" -}}
+  {{- end -}}
+{{- end -}}
+{{- if .Values.temporal.server.enabled -}}
+  {{- $temporal := .Values.temporal.server -}}
+  {{- if not $temporal.database.host -}}
+    {{- fail "temporal.server.database.host must be set when temporal.server.enabled" -}}
+  {{- end -}}
+  {{- if and (has .Values.global.environment (list "staging" "production")) (not (and $temporal.database.tls.enabled $temporal.database.tls.hostVerification)) -}}
+    {{- fail "temporal.server.database.tls.enabled and tls.hostVerification must be true in staging/production" -}}
+  {{- end -}}
+  {{- if not (regexMatch "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~/-]*$" $temporal.jwks.url) -}}
+    {{- fail "temporal.server.jwks.url must be an https URL without credentials or a query" -}}
+  {{- end -}}
+  {{- if not $temporal.jwks.egressCIDRs -}}
+    {{- fail "temporal.server.jwks.egressCIDRs must name the JWKS endpoint when temporal.server.enabled" -}}
+  {{- end -}}
+  {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "temporal.server.jwks.egressCIDRs" "cidrs" $temporal.jwks.egressCIDRs) -}}
+  {{- /* The server pod reads the file processor's token, a Secret key that exists only with it. */ -}}
+  {{- if not .Values.fileProcessor.enabled -}}
+    {{- fail "temporal.server.enabled requires fileProcessor.enabled=true: the file processor is its only client, and the server reads its temporal-api-key" -}}
+  {{- end -}}
+  {{- if or (ne .Values.fileProcessor.config.temporalHost "temporal:7233") .Values.fileProcessor.config.temporalTLSDisabled -}}
+    {{- fail "temporal.server.enabled requires fileProcessor.config.temporalHost=temporal:7233 and temporalTLSDisabled=false" -}}
+  {{- end -}}
+{{- end -}}
+{{- /* Mail: the API does not start in staging and production without a server, and
+       both Python workloads send mail (app/core/config/notifications.py). */ -}}
+{{- if has .Values.global.environment (list "staging" "production") -}}
+  {{- if not .Values.smtp.host -}}
+    {{- fail "smtp.host must name the mail server in staging/production" -}}
+  {{- end -}}
+  {{- if not (contains "@" .Values.smtp.from) -}}
+    {{- fail "smtp.from must be the sender address of the deployment in staging/production" -}}
+  {{- end -}}
+  {{- if eq .Values.smtp.security "none" -}}
+    {{- fail "smtp.security must be starttls or ssl in staging/production" -}}
+  {{- end -}}
+  {{- if and .Values.webPush.publicKey (not .Values.webPush.subject) -}}
+    {{- fail "webPush.subject (mailto: or https:) must be set with webPush.publicKey in staging/production" -}}
+  {{- end -}}
+{{- end -}}
+{{- if not .Values.applicationSecrets.existingSecret -}}
+  {{- if and .Values.smtp.host .Values.smtp.user -}}
+    {{- fail "applicationSecrets.existingSecret is required with smtp.user (the SMTP password is never a chart value)" -}}
+  {{- end -}}
+  {{- if .Values.webPush.publicKey -}}
+    {{- fail "applicationSecrets.existingSecret is required with webPush.publicKey (the VAPID private key is never a chart value)" -}}
   {{- end -}}
 {{- end -}}
 {{- /* The server refuses to start with a network that has host bits set (uvicorn would take it for a literal name). */ -}}

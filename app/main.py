@@ -42,11 +42,6 @@ from app.services.file_scanner import (
 # Re-exports for test compatibility and internal use
 scan_for_malware = _scan_for_malware
 
-# Initialize Profiler (audit 2026-03-10)
-from app.core.profiling import get_profiler
-
-get_profiler().configure()
-
 # Disable interactive API documentation in non-development environments to
 # reduce attack surface (schema enumeration, PoC generation by attackers).
 _is_dev = settings.is_development

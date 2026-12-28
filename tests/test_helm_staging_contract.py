@@ -73,6 +73,11 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "ingress.tls[0].hosts[1]": "api.university.staging.example.org",
         "wsHub.config.allowedOrigins[0]": "https://university.staging.example.org",
         "wsHub.config.otelEndpoint": "otel-collector.staging.internal:4317",
+        "smtp.host": "smtp.staging.example.org",
+        "smtp.user": "university-mailer",
+        "smtp.from": "no-reply@university.staging.example.org",
+        "webPush.publicKey": "BStagingContractPublicPoint".ljust(87, "A"),
+        "webPush.subject": "mailto:admin@university.staging.example.org",
     }
     overrides["redis.metrics.passwordFileInitImage.tag"] = overrides["global.imageTag"]
     if gateway_jwks_cidr is not None:
@@ -95,8 +100,11 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         args.extend(("--set-json", f"{key}={encoded_peers}"))
     # --set-json, not --set-string: Helm applies string list indexes after JSON
     # overrides, which would make these fixture CIDRs impossible to replace.
-    key = "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs"
-    args.extend(("--set-json", f"{key}={json.dumps(['192.0.2.0/24'])}"))
+    for key in (
+        "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs",
+        "smtp.egressCIDRs",
+    ):
+        args.extend(("--set-json", f"{key}={json.dumps(['192.0.2.0/24'])}"))
     return args
 
 

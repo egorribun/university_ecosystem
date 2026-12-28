@@ -49,6 +49,8 @@ repos:
     hooks:
       - id: mypy
         name: mypy type-check (app)
+        # Waits for the one type check slot of this computer and for free memory.
+        entry: python .agents/hooks/run_in_type_check_slot.py -- mypy
         args: ["--config-file", "pyproject.toml"]
         # Keep the local hook aligned with CI's strict ``files = ["app"]``
         # contract.  Narrow package filters leave models, schemas, utils and
@@ -58,8 +60,7 @@ repos:
           - "pydantic>=2"
           - "pydantic-settings"
           - "sqlalchemy>=2.0.54,<2.1"
-          # CDC publication DDL uses psycopg.sql.Identifier for safe quoting;
-          # mirror the declared runtime driver in this isolated mypy env.
+          # Mirror the declared runtime driver in this isolated mypy env.
           - "psycopg[binary]>=3.3.3,<4"
           - "types-redis"
           - "types-aiofiles"

@@ -36,6 +36,7 @@
 {{- $applicationSecretKeys = append $applicationSecretKeys "minio-access-key" -}}
 {{- $applicationSecretKeys = append $applicationSecretKeys "minio-secret-key" -}}
 {{- end -}}
+{{- $applicationSecretKeys = (concat $applicationSecretKeys (include "university-ecosystem.deliverySecretKeys" . | fromJsonArray)) -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -125,8 +126,9 @@ spec:
                 command: ["/bin/sh", "-c", "sleep 5"]
           {{- end }}
           env:
+            {{- $deliveryNames := include "university-ecosystem.deliveryEnvNames" . | fromJsonArray }}
             {{- range $key, $value := .Values.backend.env }}
-            {{- if and (ne (upper $key) "HOME") (not (has $key (list "DATABASE_URL" "CACHE_REDIS_URL" "REVOCATION_REDIS_URL" "RATE_LIMIT_STORAGE_BACKEND" "RATE_LIMIT_STORAGE_URI" "RATE_LIMIT_STORAGE_URI_FILE" "NATS_URL" "NATS_AUTH_TOKEN" "ENVIRONMENT" "TRUSTED_PROXIES" "ACCESS_TOKEN_EXPIRE_MINUTES" "SECRET_KEY" "ALGORITHM" "JWT_AUDIENCE" "JWT_ISSUER" "JWT_PRIVATE_KEY_PATH" "INTERNAL_HMAC_SECRET" "WS_HUB_INTERNAL_SECRET" "INTERNAL_AUTH_TOKEN" "CSRF_HMAC_SECRET" "SPICEDB_PRESHARED_KEY" "AUDIT_LOG_SECRET" "TOKEN_HMAC_SECRET" "IDEMPOTENCY_HMAC_SECRET" "MFA_TOTP_ENCRYPTION_KEYS" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID" "MFA_EMAIL_OTP_HMAC_KEYS" "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID" "MFA_EMAIL_DELIVERY_KEKS" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID" "STORAGE_BACKEND" "STORAGE_S3_BUCKET" "STORAGE_S3_REGION" "STORAGE_S3_ACCESS_KEY_ID" "STORAGE_S3_SECRET_ACCESS_KEY" "STORAGE_S3_ENDPOINT_URL" "STORAGE_S3_BASE_URL" "EVENT_FILE_SCANNER_ENABLED" "EVENT_FILE_SCANNER_HOST" "EVENT_FILE_SCANNER_PORT" "APP_BASE_URL" "FRONTEND_ORIGIN" "FRONTEND_ORIGINS" "CAMPUS_TIMEZONE" "MVP_TENANT_ID" "DATABASE_URL_FILE" "CACHE_REDIS_URL_FILE" "REVOCATION_REDIS_URL_FILE" "NATS_URL_FILE" "NATS_AUTH_TOKEN_FILE" "SECRET_KEY_FILE" "INTERNAL_HMAC_SECRET_FILE" "WS_HUB_INTERNAL_SECRET_FILE" "INTERNAL_AUTH_TOKEN_FILE" "CSRF_HMAC_SECRET_FILE" "SPICEDB_PRESHARED_KEY_FILE" "AUDIT_LOG_SECRET_FILE" "TOKEN_HMAC_SECRET_FILE" "IDEMPOTENCY_HMAC_SECRET_FILE" "MFA_TOTP_ENCRYPTION_KEYS_FILE" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE" "MFA_EMAIL_OTP_HMAC_KEYS_FILE" "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID_FILE" "MFA_EMAIL_DELIVERY_KEKS_FILE" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID_FILE" "MFA_TRUSTED_DEVICE_HMAC_KEYS_FILE" "MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID_FILE" "STORAGE_S3_ACCESS_KEY_ID_FILE" "STORAGE_S3_SECRET_ACCESS_KEY_FILE"))) (not (has (upper $key) (list "RATE_LIMIT_STORAGE_BACKEND" "RATE_LIMIT_STORAGE_URI" "RATE_LIMIT_STORAGE_URI_FILE" "INTERNAL_HTTP_MTLS_ENABLED" "INTERNAL_HTTP_MTLS_SERVER_SPIFFE_ID" "INTERNAL_HTTP_MTLS_ALLOWED_CLIENT_SPIFFE_IDS" "SPIFFE_ENDPOINT_SOCKET"))) }}
+            {{- if and (ne (upper $key) "HOME") (not (has $key $deliveryNames)) (not (has $key (list "DATABASE_URL" "CACHE_REDIS_URL" "REVOCATION_REDIS_URL" "RATE_LIMIT_STORAGE_BACKEND" "RATE_LIMIT_STORAGE_URI" "RATE_LIMIT_STORAGE_URI_FILE" "NATS_URL" "NATS_AUTH_TOKEN" "ENVIRONMENT" "TRUSTED_PROXIES" "ACCESS_TOKEN_EXPIRE_MINUTES" "SECRET_KEY" "ALGORITHM" "JWT_AUDIENCE" "JWT_ISSUER" "JWT_PRIVATE_KEY_PATH" "INTERNAL_HMAC_SECRET" "WS_HUB_INTERNAL_SECRET" "INTERNAL_AUTH_TOKEN" "CSRF_HMAC_SECRET" "SPICEDB_PRESHARED_KEY" "AUDIT_LOG_SECRET" "TOKEN_HMAC_SECRET" "IDEMPOTENCY_HMAC_SECRET" "MFA_TOTP_ENCRYPTION_KEYS" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID" "MFA_EMAIL_OTP_HMAC_KEYS" "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID" "MFA_EMAIL_DELIVERY_KEKS" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID" "STORAGE_BACKEND" "STORAGE_S3_BUCKET" "STORAGE_S3_REGION" "STORAGE_S3_ACCESS_KEY_ID" "STORAGE_S3_SECRET_ACCESS_KEY" "STORAGE_S3_ENDPOINT_URL" "STORAGE_S3_BASE_URL" "EVENT_FILE_SCANNER_ENABLED" "EVENT_FILE_SCANNER_HOST" "EVENT_FILE_SCANNER_PORT" "APP_BASE_URL" "FRONTEND_ORIGIN" "FRONTEND_ORIGINS" "CAMPUS_TIMEZONE" "MVP_TENANT_ID" "DATABASE_URL_FILE" "CACHE_REDIS_URL_FILE" "REVOCATION_REDIS_URL_FILE" "NATS_URL_FILE" "NATS_AUTH_TOKEN_FILE" "SECRET_KEY_FILE" "INTERNAL_HMAC_SECRET_FILE" "WS_HUB_INTERNAL_SECRET_FILE" "INTERNAL_AUTH_TOKEN_FILE" "CSRF_HMAC_SECRET_FILE" "SPICEDB_PRESHARED_KEY_FILE" "AUDIT_LOG_SECRET_FILE" "TOKEN_HMAC_SECRET_FILE" "IDEMPOTENCY_HMAC_SECRET_FILE" "MFA_TOTP_ENCRYPTION_KEYS_FILE" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE" "MFA_EMAIL_OTP_HMAC_KEYS_FILE" "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID_FILE" "MFA_EMAIL_DELIVERY_KEKS_FILE" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID_FILE" "MFA_TRUSTED_DEVICE_HMAC_KEYS_FILE" "MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID_FILE" "STORAGE_S3_ACCESS_KEY_ID_FILE" "STORAGE_S3_SECRET_ACCESS_KEY_FILE"))) (not (has (upper $key) (list "RATE_LIMIT_STORAGE_BACKEND" "RATE_LIMIT_STORAGE_URI" "RATE_LIMIT_STORAGE_URI_FILE" "INTERNAL_HTTP_MTLS_ENABLED" "INTERNAL_HTTP_MTLS_SERVER_SPIFFE_ID" "INTERNAL_HTTP_MTLS_ALLOWED_CLIENT_SPIFFE_IDS" "SPIFFE_ENDPOINT_SOCKET"))) }}
             - name: {{ $key }}
               value: {{ tpl $value $ | quote }}
             {{- end }}
@@ -195,6 +197,10 @@ spec:
               value: {{ printf "/run/secrets/%s/%s" $applicationSecret "minio-access-key" | quote }}
             - name: STORAGE_S3_SECRET_ACCESS_KEY_FILE
               value: {{ printf "/run/secrets/%s/%s" $applicationSecret "minio-secret-key" | quote }}
+            {{- end }}
+            {{- with include "university-ecosystem.deliveryEnv" (dict "root" . "applicationSecret" $applicationSecret) }}
+            # Outgoing mail and Web Push.
+            {{- . | nindent 12 }}
             {{- end }}
             - name: EVENT_FILE_SCANNER_ENABLED
               value: {{ .Values.backend.config.eventFileScannerEnabled | quote }}
@@ -318,6 +324,10 @@ spec:
               mountPath: /tmp
             - name: app-cache
               mountPath: /app/cache
+            {{- if eq .Values.backend.config.storageBackend "static" }}
+            - name: app-static
+              mountPath: /app/app/static
+            {{- end }}
             {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 12 }}
             {{- if .Values.internalHttpMTLS.enabled }}
             - name: spiffe-workload-api
@@ -332,6 +342,12 @@ spec:
         - name: app-cache
           emptyDir:
             sizeLimit: 256Mi
+        {{- if eq .Values.backend.config.storageBackend "static" }}
+        # Development only: uploads stay in this pod and vanish with it.
+        - name: app-static
+          emptyDir:
+            sizeLimit: 256Mi
+        {{- end }}
         {{- include "university-ecosystem.secretVolumes" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 8 }}
         {{- if .Values.internalHttpMTLS.enabled }}
         - name: spiffe-workload-api

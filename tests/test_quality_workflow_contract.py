@@ -7130,7 +7130,7 @@ def test_release_evidence_workflows_pin_current_node_lts() -> None:
             if isinstance(step, dict)
             and str(step.get("uses", "")).startswith("actions/setup-node@")
         ]
-        assert node_versions.count("24.21.0") == expected_count
+        assert node_versions.count("24.24.0") == expected_count
         assert "24.15.0" not in node_versions
 
 
@@ -7562,7 +7562,7 @@ def test_frozen_rc_preflight_uses_bounded_parallel_merged_coverage() -> None:
     ]
     assert command.count("-n") == 1
     selectors = [argument for argument in command if argument.startswith("tests/")]
-    assert len(selectors) == 91
+    assert len(selectors) == 89
     assert selectors[0] == "tests/test_frozen_rc_manifest.py"
     assert not any(
         argument in {"-k", "-m", "-x", "--lf", "--last-failed", "--no-cov"}

@@ -517,3 +517,21 @@ def test_wrapper_ignores_a_stale_lock_from_the_retired_cutover(
 def test_wrapper_propagates_the_compose_exit_code(tmp_path: Path, run) -> None:
     result = run(tmp_path, "up", compose_fails=True)
     assert result.returncode == 9
+
+
+@pytest.mark.parametrize("run", WRAPPERS)
+@pytest.mark.parametrize(
+    ("verb", "selected"),
+    [
+        *((verb, True) for verb in ("down", "stop", "ps", "logs", "kill", "rm")),
+        *((verb, True) for verb in ("images", "top", "events", "port")),
+        ("up", False),
+    ],
+)
+def test_wrapper_selects_the_temporal_profile_to_stop_and_inspect_only(
+    tmp_path: Path, run, verb: str, selected: bool
+) -> None:
+    result = run(tmp_path, verb)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ("--profile temporal" in result.stdout) is selected

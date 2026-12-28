@@ -81,7 +81,7 @@
       "deployment_evidence": false,
       "synthetic_overrides": [
         "CI placeholder credentials and contract image digests",
-        "backup, KEDA, and hibernation features enabled for source coverage"
+        "backup, KEDA, hibernation and Temporal server enabled for source coverage"
       ]
     },
     {
@@ -172,6 +172,12 @@
     ],
     "charts/university-ecosystem/templates/secrets.yaml": [
       "university-development"
+    ],
+    "charts/university-ecosystem/templates/temporal-schema-job.yaml": [
+      "university-feature-enabled-development"
+    ],
+    "charts/university-ecosystem/templates/temporal-server.yaml": [
+      "university-feature-enabled-development"
     ]
   },
   "schema_version": 1,
@@ -318,6 +324,14 @@
     },
     {
       "path": "charts/university-ecosystem/templates/secrets.yaml",
+      "role": "resource"
+    },
+    {
+      "path": "charts/university-ecosystem/templates/temporal-schema-job.yaml",
+      "role": "resource"
+    },
+    {
+      "path": "charts/university-ecosystem/templates/temporal-server.yaml",
       "role": "resource"
     },
     {

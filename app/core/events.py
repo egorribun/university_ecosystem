@@ -93,7 +93,7 @@ def get_registered_events() -> dict[str, type[DomainEvent]]:
 
 
 def register_domain_event[E: type[DomainEvent]](cls: E) -> E:
-    """Register a DomainEvent subclass for safe Outbox/CDC deserialization.
+    """Register a DomainEvent subclass for safe Outbox deserialization.
 
     Replaces the insecure blind ``setattr`` pattern
     used during event reconstruction. By registering allowed event types, we

@@ -471,7 +471,7 @@ def spicedb_container() -> dict[str, str]:
 
     container = (
         DockerContainer(
-            "authzed/spicedb:v1.49.1@sha256:601cf2c86069197fff52ee589e1a63329e6812d63b1a4b4ba9d3becf4aa606a6"
+            "authzed/spicedb:v1.56.2@sha256:aa96009a0477f8a759149823407d47ad16d1a74390bae3102b3b0b7143502764"
         )
         .with_command(
             "serve --grpc-preshared-key test-spicedb-key "

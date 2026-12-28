@@ -17,7 +17,11 @@ spec:
     - Egress
   ingress: []
   egress:
-    - ports:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgresql
+      ports:
         - protocol: TCP
           port: 5432
     - to:

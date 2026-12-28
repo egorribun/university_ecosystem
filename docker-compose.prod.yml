@@ -527,6 +527,8 @@ services:
     depends_on:
       pgbouncer:
         condition: service_healthy
+    networks:
+      - service_net
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -910,8 +912,6 @@ services:
   temporal:
     restart: unless-stopped
   temporal-ui:
-    restart: unless-stopped
-  pyroscope:
     restart: unless-stopped
 
   # ACME_EMAIL and PUBLIC_HOSTNAME default to development values in the base file

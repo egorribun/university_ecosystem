@@ -58,6 +58,34 @@
 {{- if and .Values.fileProcessor.enabled (eq $minioClass "external") (eq (len .Values.networkPolicy.fileProcessorHTTPSEgress.egressCIDRs) 0) -}}
   {{- fail "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs must contain owner-verified CIDRs when fileProcessor.config.minioEndpoint is external (uploads would be blocked)" -}}
 {{- end -}}
+{{- /* The API and the outbox worker reach object storage as well. An in-cluster
+       endpoint needs a port for its peer; an external one has only TCP 443. */ -}}
+{{- if has .Values.backend.config.storageBackend (list "s3" "minio") -}}
+  {{- $storageEndpoint := .Values.backend.config.storageS3EndpointURL -}}
+  {{- $storageClass := include "university-ecosystem.endpointClass" (dict "endpoint" $storageEndpoint "namespace" .Release.Namespace) -}}
+  {{- $storagePort := include "university-ecosystem.endpointPort" $storageEndpoint -}}
+  {{- if and (eq $storageClass "in-cluster") (eq $storagePort "") -}}
+    {{- fail (printf "backend.config.storageS3EndpointURL %q is in-cluster and must name an explicit port for its NetworkPolicy peer" $storageEndpoint) -}}
+  {{- end -}}
+  {{- if and (eq $storageClass "external") (ne $storagePort "") (ne $storagePort "443") -}}
+    {{- fail (printf "backend.config.storageS3EndpointURL %q is external and must use TCP 443 (the only declared public egress port)" $storageEndpoint) -}}
+  {{- end -}}
+{{- end -}}
+{{- /* The mail server is declared once: by its addresses, or by the selectors of a
+       relay inside the cluster. */ -}}
+{{- if .Values.smtp.host -}}
+  {{- if or .Values.smtp.namespaceSelector .Values.smtp.podSelector -}}
+    {{- if not (and .Values.smtp.namespaceSelector .Values.smtp.podSelector) -}}
+      {{- fail "smtp.namespaceSelector and smtp.podSelector must both be set for a mail relay inside the cluster" -}}
+    {{- end -}}
+    {{- if .Values.smtp.egressCIDRs -}}
+      {{- fail "declare the mail server by smtp.egressCIDRs or by smtp.namespaceSelector and smtp.podSelector, not both" -}}
+    {{- end -}}
+  {{- else if not .Values.smtp.egressCIDRs -}}
+    {{- fail "smtp.egressCIDRs (or smtp.namespaceSelector and smtp.podSelector) must name the peer of smtp.host" -}}
+  {{- end -}}
+  {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "smtp.egressCIDRs" "cidrs" .Values.smtp.egressCIDRs) -}}
+{{- end -}}
 
 ---
 # Default deny: block all ingress AND egress for every pod bearing release labels.
@@ -434,7 +462,11 @@ spec:
     - Egress
   ingress: []
   egress:
-    - ports:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgresql
+      ports:
         - protocol: TCP
           port: 5432
     # The separately bootstrapped store permits only pods carrying the
@@ -505,7 +537,7 @@ spec:
         - protocol: TCP
           port: {{ .Values.backend.service.port }}
     {{- end }}
-    {{- if and .Values.ingress.enabled (not .Values.gatewayApi.enabled) }}
+    {{- if and .Values.ingress.enabled (not .Values.gatewayApi.enabled) (not .Values.internalHttpMTLS.enabled) }}
     # The ingress controller terminates TLS for the public API origin and
     # forwards only the explicitly routed /.well-known discovery path here.
     # Keep the selector configurable for nginx, Traefik, AWS ALB, or Istio.
@@ -524,7 +556,7 @@ spec:
         - protocol: TCP
           port: {{ .Values.backend.service.port }}
     {{- end }}
-    {{- if .Values.gatewayApi.enabled }}
+    {{- if and .Values.gatewayApi.enabled (not .Values.internalHttpMTLS.enabled) }}
     # The Gateway API route sends /.well-known directly to the backend.
     - from:
         - namespaceSelector:
@@ -647,6 +679,14 @@ spec:
       ports:
         - protocol: TCP
           port: {{ .Values.backend.config.flagdPort | int }}
+    {{- end }}
+    {{- with include "university-ecosystem.objectStoreEgressRules" . }}
+    # In-cluster object storage.
+    {{- . | nindent 4 }}
+    {{- end }}
+    {{- with include "university-ecosystem.mailEgressRules" . }}
+    # The mail server of smtp.host.
+    {{- . | nindent 4 }}
     {{- end }}
     # External HTTPS: HIBP, S3 object storage.
     {{- include "university-ecosystem.httpsEgressRules" . | nindent 4 }}
@@ -921,6 +961,14 @@ spec:
       ports:
         - protocol: TCP
           port: 4317
+    {{- with include "university-ecosystem.objectStoreEgressRules" . }}
+    # In-cluster object storage: attachment and media clean-up.
+    {{- . | nindent 4 }}
+    {{- end }}
+    {{- with include "university-ecosystem.mailEgressRules" . }}
+    # The mail server of smtp.host.
+    {{- . | nindent 4 }}
+    {{- end }}
     # Web Push: outbox-worker delivers
     # notification pushes to browser push services (FCM, Mozilla autopush, Apple,
     # WNS), which have no fixed address set. It gets the same public TCP/443 rule
@@ -943,3 +991,113 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+{{- if .Values.keda.enabled -}}
+{{- /* The KEDA operator reads the lag of the queue scalers from the in-chart NATS
+       monitoring port. NATS admits its clients only, so this additive rule admits
+       the operator on port 8222. */ -}}
+{{- $operator := .Values.keda.operator -}}
+{{- if not (and $operator.namespaceSelector $operator.podSelector) -}}
+  {{- fail "keda.operator.namespaceSelector and keda.operator.podSelector must both identify the KEDA operator pods" -}}
+{{- end -}}
+{{- $backendNats := and .Values.keda.backend.enabled .Values.keda.backend.natsJetstream.enabled -}}
+{{- $fileNats := and .Values.fileProcessor.enabled .Values.keda.fileProcessor.enabled .Values.keda.fileProcessor.natsJetstream.enabled -}}
+{{- $stores := list -}}
+{{- if or $backendNats $fileNats -}}
+  {{- $stores = append $stores (dict "app" "nats" "port" 8222) -}}
+{{- end -}}
+{{- range $store := $stores }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $.Release.Name }}-keda-to-{{ $store.app }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "university-ecosystem.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/name: {{ $store.app }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml $operator.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $operator.podSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ $store.port }}
+{{- end }}
+{{- end }}
+{{- if .Values.notificationsWorker.enabled }}
+
+---
+# Reminder scheduler: it reads lessons and writes notification rows, so only
+# PostgreSQL, traces and DNS are reachable. Prometheus scrapes its listener.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-notifications-worker-policy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "university-ecosystem.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "university-ecosystem.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: notifications-worker
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- range $k, $v := .Values.networkPolicy.prometheus.namespaceSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+          podSelector:
+            matchLabels:
+              {{- range $k, $v := .Values.networkPolicy.prometheus.podSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+      ports:
+        - protocol: TCP
+          port: 9101
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgresql
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-collector
+      ports:
+        - protocol: TCP
+          port: 4317
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- range $k, $v := .Values.networkPolicy.dns.namespaceSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+          podSelector:
+            matchLabels:
+              {{- range $k, $v := .Values.networkPolicy.dns.podSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+{{- end }}

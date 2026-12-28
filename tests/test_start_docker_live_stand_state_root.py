@@ -46,7 +46,6 @@ PORT_NAMES = (
     "GRAFANA",
     "PROMETHEUS",
     "ALLOY",
-    "PYROSCOPE",
     "CADDY_HTTP",
     "CADDY_HTTPS",
     "MAILPIT",

@@ -38,10 +38,10 @@
 - 📅 **Динамический академический движок** – Расписание пар в реальном времени с параллельным разрешением конфликтов на **Rust (PyO3)** с использованием потоков Rayon.
 - 💬 **WebSocket-хаб** – Обмен сообщениями через **Go + NATS** с горячей перезагрузкой JWKS, лимитом 60 КБ на кадр и предварительной проверкой максимального числа клиентов.
 - 🔒 **Управление правами на основе отношений (ReBAC)** – Гранулярный доступ на базе **SpiceDB** (Zanzibar architecture) и флаги фичей **OpenFeature** + **flagd**.
-- 🖼️ **Медиа-процессинг и воркфлоу** – Асинхронная обработка файлов и оптимизация изображений через **Go file-processor**, **Temporal.io** и S3-совместимое хранилище **SeaweedFS**; бэкенд может требовать проверку загрузок через настроенный сервис `clamd`.
+- 🖼️ **Медиа-процессинг и воркфлоу** – Асинхронная обработка файлов и оптимизация изображений через **Go file-processor** и **Temporal.io** (оба запускаются по запросу, `-Temporal`) и S3-совместимое хранилище **SeaweedFS**; бэкенд может требовать проверку загрузок через настроенный сервис `clamd`.
 - ⚡ **Кэш отзыва сессий Gateway** – Локальный L1-кэш хранит только положительные tombstone-записи отзыва и с помощью вероятностного раннего обновления XFetch распределяет повторные проверки Redis. Это снижает риск одновременных обновлений, но не гарантирует отсутствие cache stampede.
 - 🗺️ **Поиск и навигация** – Полнотекстовый поиск по новостям, событиям и чатам и навигация по кампусу.
-- 📊 **Комплексный мониторинг (Observability)** – Сквозная трассировка (**OTEL + Tempo**), метрики (**Prometheus**), профилирование (**Pyroscope**) и централизованные логи (**Grafana Loki + Alloy**).
+- 📊 **Комплексный мониторинг (Observability)** – Сквозная трассировка (**OTEL + Tempo**), метрики (**Prometheus**) и централизованные логи (**Grafana Loki + Alloy**).
 
 ## ⚡ Производительность и Бенчмарки
 
@@ -117,7 +117,6 @@ graph TD
         OTEL["🔭 OpenTelemetry Collector"]
         Tempo["📈 Grafana Tempo (Трассы)"]
         Prometheus["📊 Prometheus (Метрики)"]
-        Pyroscope["🔥 Pyroscope (Профилирование)"]
         Loki["📜 Grafana Loki + Alloy (Логи)"]
     end
 
@@ -147,7 +146,6 @@ graph TD
 
     OTEL --> Tempo
     OTEL --> Prometheus
-    OTEL --> Pyroscope
     Backend -.-> Loki
 ```
 
@@ -210,7 +208,7 @@ sequenceDiagram
 | **Производительность**| Rust, PyO3, Rayon, Maturin | Нативное вычисление расписания и HMAC | Цель политики: 100%; нужны свежие SHA-доказательства |
 | **Авторизация и безопасность** | Argon2id, SpiceDB, TOTP/email OTP, recovery-коды, Kyverno, CSRF nonces | Zero-Trust ReBAC, step-up MFA и политики | Реализовано; нужны свежие SHA-доказательства |
 | **Данные и кэш** | PostgreSQL 17, pgvector, кэш Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Реляционные данные и изолированный отзыв сессий; Gateway L1 хранит только положительные tombstone-записи отзыва | Реализовано; нужны свежие SHA-доказательства |
-| **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy | Распределённая трассировка, метрики, профилирование и сбор логов | Реализовано; нужны свежие SHA-доказательства |
+| **Observability** | OTEL, Tempo, Prometheus, Loki + Alloy | Распределённая трассировка, метрики и сбор логов | Реализовано; нужны свежие SHA-доказательства |
 
 ## 🚀 Быстрый старт
 
@@ -226,13 +224,15 @@ Copy-Item .env.example .env
 ```powershell
 .\start-docker.ps1 -Build
 ```
+Temporal и file-processor (серверное изменение размера изображений) запускаются
+только с `-Temporal`; всё остальное работает без них.
 
 ### 🌐 Точки доступа
 - **Единый цифровой хаб (Caddy edge, включая Frontend SSR)**: [http://localhost](http://localhost)
 - **Документация API (только для разработки)**: [http://localhost:8000/api/docs](http://localhost:8000/api/docs)
 - **Вход Go Gateway**: [http://localhost:8080](http://localhost:8080)
 - **Real-Time сигнал**: `ws://localhost:8083/ws`
-- **Центр наблюдаемости**: [Grafana](http://localhost:3000) · [Prometheus](http://localhost:9090) · [Pyroscope](http://localhost:4040)
+- **Центр наблюдаемости**: [Grafana](http://localhost:3000) · [Prometheus](http://localhost:9090)
 
 HTTP- и WebSocket-адреса выше относятся к локальному full-Compose стеку; в production браузерный трафик должен использовать HTTPS/WSS.
 
@@ -282,7 +282,6 @@ make test-integration # Запуск интеграционных тестов A
 Платформа включает интегрированный стек наблюдаемости:
 - **OpenTelemetry & Tempo**: Сквозная распределенная трассировка микросервисов Go и FastAPI.
 - **Prometheus**: Счётчики L1-кэша отзыва Gateway включают `gateway_l1_cache_hits_total` и `gateway_l1_cache_misses_total`.
-- **Pyroscope**: Непрерывное профилирование ресурсов процессора и памяти (`grafana/pyroscope:2.3.1`).
 - **Grafana Loki**: Централизованный сбор логов. В Docker Compose логи контейнеров собирает Grafana Alloy. См. [ADR-012](docs/adr/ADR-012-centralized-logging.md).
 
 ---

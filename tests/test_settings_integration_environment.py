@@ -534,7 +534,6 @@ async def test_api_lifespan_rejects_missing_smtp_before_resources(
         smtp_host=smtp_host,
         smtp_port=smtp_port,
         smtp_security="starttls",
-        embedded_cdc_outbox_worker_enabled=False,
         **_jwt_signing_key_attributes(),
     )
     reset = Mock()
@@ -581,7 +580,6 @@ async def test_api_lifespan_allows_configured_relay_and_development_defaults(
         smtp_host=smtp_host,
         smtp_port=smtp_port,
         smtp_security="starttls" if smtp_host else "none",
-        embedded_cdc_outbox_worker_enabled=False,
         **_jwt_signing_key_attributes(),
     )
     app = FastAPI()

@@ -255,6 +255,8 @@ redis:
   metrics:
     passwordFileInitImage: {repository: "${LOCAL_REGISTRY_ADDRESS}/university-backend",
       digest: "${BACKEND_IMAGE_DIGEST:-}", pullPolicy: Always}
+notificationsWorker:
+  enabled: false
 ${backend_fields}
 EOF
 }

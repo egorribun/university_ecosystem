@@ -115,6 +115,8 @@ def _environment(environment: str) -> dict[str, str]:
                 "REDIS_IMAGE_DIGEST": _DIGEST,
                 "REDIS_METRICS_IMAGE_DIGEST": _DIGEST,
                 "NATS_IMAGE_DIGEST": _DIGEST,
+                "SMTP_HOST": "smtp.campus.example.org",
+                "MAIL_FROM": "no-reply@campus.example.org",
                 "GITHUB_RUN_ID": "1",
                 "GITHUB_RUN_ATTEMPT": "1",
             }
@@ -395,12 +397,80 @@ def test_the_workflow_passes_the_variable_through_env_only() -> None:
     for step in [*callers, _step("Validate deployment contract")]:
         assert step["env"]["MVP_TENANT_ID"] == "${{ vars.MVP_TENANT_ID }}"
         assert step["env"]["DEPLOY_ENVIRONMENT"] == "${{ inputs.environment }}"
+    # The check run renders the same release in a job of its own.
+    check_job = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"][
+        "check-secrets"
+    ]["steps"]
+    (renderer,) = [
+        step
+        for step in check_job
+        if "bash .github/scripts/deploy-helm.sh" in str(step.get("run", ""))
+    ]
+    assert renderer["env"]["MVP_TENANT_ID"] == "${{ vars.MVP_TENANT_ID }}"
+    assert renderer["env"]["DEPLOY_ENVIRONMENT"] == "${{ inputs.environment }}"
     # It is an identifier, not a secret, and no shell line interpolates it.
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert text.count("vars.MVP_TENANT_ID") == 5
+    assert text.count("vars.MVP_TENANT_ID") == 6
     assert "secrets.MVP_TENANT_ID" not in text
-    for step in steps:
+    for step in [*steps, *check_job]:
         assert "MVP_TENANT_ID }}" not in str(step.get("run", "")), step.get("name")
+
+
+def _bash_array(script: str, name: str) -> list[str]:
+    match = re.search(rf"^[ \t]*{name}=\(\n(.*?)\n[ \t]*\)$", script, re.S | re.M)
+    assert match, name
+    return match.group(1).split()
+
+
+def test_every_input_the_script_requires_reaches_every_step_that_runs_it() -> None:
+    script = SCRIPT.read_text(encoding="utf-8")
+    release = _bash_array(script, "release_required")
+    # The runner itself sets the GITHUB_* names.
+    required = {
+        name
+        for name in [*_bash_array(script, "required"), *release]
+        if not name.startswith("GITHUB_")
+    }
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    inherited = set(workflow.get("env", {}))
+    inherited |= set(workflow["jobs"]["deploy"].get("env", {}))
+    callers = [
+        step
+        for step in _deploy_steps()
+        if "bash .github/scripts/deploy-helm.sh" in str(step.get("run", ""))
+    ]
+    early = _step("Validate deployment contract")
+    for step in [*callers, early]:
+        missing = sorted(required - inherited - set(step["env"]))
+        assert missing == [], step["name"]
+    # The first step of the release names a missing setting before any tool runs.
+    assert set(release) - set(_bash_array(early["run"], "required")) == set()
+
+
+def test_mail_and_push_settings_come_from_environment_variables() -> None:
+    needed = ("SMTP_HOST", "MAIL_FROM")
+    optional = (
+        "SMTP_PORT",
+        "SMTP_SECURITY",
+        "SMTP_USER",
+        "SMTP_EGRESS_CIDRS",
+        "VAPID_PUBLIC_KEY",
+        "VAPID_SUBJECT",
+    )
+    callers = [
+        step
+        for step in _deploy_steps()
+        if "bash .github/scripts/deploy-helm.sh" in str(step.get("run", ""))
+    ]
+    for step in callers:
+        for name in (*needed, *optional):
+            assert step["env"].get(name) == f"${{{{ vars.{name} }}}}", step["name"]
+    early = _step("Validate deployment contract")["env"]
+    for name in needed:
+        assert early.get(name) == f"${{{{ vars.{name} }}}}"
+    text = WORKFLOW.read_text(encoding="utf-8")
+    for name in (*needed, *optional):
+        assert f"secrets.{name}" not in text
 
 
 def test_the_early_check_runs_before_tools_or_the_deploy_role_are_touched() -> None:
@@ -423,7 +493,7 @@ def test_the_script_checks_the_tenant_before_any_helm_command() -> None:
     assert "eval" not in re.findall(r"\b\w+\b", script)
 
 
-def test_a_real_render_carries_the_tenant_to_the_backend_and_outbox_worker() -> None:
+def test_a_real_render_carries_the_tenant_to_the_backend_and_both_workers() -> None:
     environment = {
         **_without_tenant(),
         **_environment("development"),
@@ -438,4 +508,5 @@ def test_a_real_render_carries_the_tenant_to_the_backend_and_outbox_worker() -> 
     assert _tenant_env(resources) == {
         ("Deployment", "backend"): [TENANT],
         ("Deployment", "outbox-worker"): [TENANT],
+        ("Deployment", "notifications-worker"): [TENANT],
     }

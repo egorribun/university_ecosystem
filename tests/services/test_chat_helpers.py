@@ -305,6 +305,7 @@ async def test_notify_new_message_broadcasts_via_ws_excluding_sender() -> None:
         "exclude_user_id": sender.id,
         "propagate_nats_failure": False,
         "db_session": session,
+        "event_id": None,
     }
     get_presence.assert_awaited_once_with([message.sender_id], db=session)
 
@@ -355,6 +356,7 @@ async def test_strict_message_broadcast_failure_prevents_notification_writes() -
         exclude_user_id=sender.id,
         propagate_nats_failure=True,
         db_session=session,
+        event_id=None,
     )
     create_notifications.assert_not_awaited()
     session.execute.assert_not_awaited()

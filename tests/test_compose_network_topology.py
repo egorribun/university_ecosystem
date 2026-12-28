@@ -349,7 +349,9 @@ def test_default_and_layered_stacks_isolate_frontend_and_keep_local_access(
         tmp_path,
         "network-review",
         *files,
-        profiles=("prod",) if "docker-compose.prod.yml" in files else (),
+        profiles=("prod", "temporal")
+        if "docker-compose.prod.yml" in files
+        else ("temporal",),
         environment_overrides=environment_overrides,
     )
     services = model["services"]
@@ -368,11 +370,8 @@ def test_default_and_layered_stacks_isolate_frontend_and_keep_local_access(
         assert networks[network_name].get("internal") is True
     assert _network_names(services["revocation-valkey"]) == {"revocation_net"}
 
-    frontend_ports = {
-        (binding.get("host_ip"), str(binding.get("published")), int(binding["target"]))
-        for binding in services["frontend"]["ports"]
-    }
-    assert frontend_ports == {("127.0.0.1", "8081", 3000)}
+    # The frontend is served through Caddy; its own segment cannot publish a port.
+    assert not services["frontend"].get("ports")
 
     expected_host_ports = {
         **storage_host_ports,
@@ -456,8 +455,13 @@ def test_default_and_layered_stacks_isolate_frontend_and_keep_local_access(
         assert "service_net" in temporal_networks
         assert "service_net" in _network_names(services["file-processor"])
 
-    # Keep SeaweedFS on its existing private application network.
-    assert _network_names(services["minio"]) == {"service_net"}
+    # Keep SeaweedFS on its private application network; only the infrastructure
+    # override adds the network its loopback publication needs.
+    assert _network_names(services["minio"]) == (
+        {"service_net", "published_ports"}
+        if "docker-compose.infra.yml" in files
+        else {"service_net"}
+    )
     storage_ports = {
         (binding.get("host_ip"), str(binding.get("published")), int(binding["target"]))
         for binding in services["minio"].get("ports", [])
@@ -465,6 +469,34 @@ def test_default_and_layered_stacks_isolate_frontend_and_keep_local_access(
     assert storage_ports == (
         {("127.0.0.1", "9000", 9000)} if "docker-compose.infra.yml" in files else set()
     )
+
+
+@pytest.mark.parametrize(
+    "files", [pytest.param(stack.values[0], id=str(stack.id)) for stack in _STACKS]
+)
+def test_every_published_port_is_on_a_network_that_can_publish_it(
+    tmp_path: Path, files: tuple[str, ...]
+) -> None:
+    """Docker binds no host port for a container on internal networks only."""
+    production = "docker-compose.prod.yml" in files
+    model: dict[str, Any] = _rendered(
+        tmp_path,
+        "published-ports",
+        *files,
+        profiles=("prod",) if production else (),
+        environment_overrides=(
+            _production_secret_source_overrides(tmp_path) if production else None
+        ),
+    )
+    networks = model["networks"]
+    unreachable = {
+        name: sorted(_network_names(service))
+        for name, service in model["services"].items()
+        if service.get("ports")
+        and not service.get("network_mode")
+        and all(networks[net].get("internal") for net in _network_names(service))
+    }
+    assert unreachable == {}
 
 
 @pytest.mark.parametrize(
@@ -480,7 +512,9 @@ def test_default_and_layered_stacks_isolate_frontend_and_keep_local_access(
 def test_full_stack_frontend_ssr_is_confined_to_internal_frontend_network(
     tmp_path: Path, files: tuple[str, ...]
 ) -> None:
-    model: dict[str, Any] = _rendered(tmp_path, "full-network-review", *files)
+    model: dict[str, Any] = _rendered(
+        tmp_path, "full-network-review", *files, profiles=("temporal",)
+    )
     services = model["services"]
 
     _assert_frontend_segment(model)
@@ -586,3 +620,62 @@ def test_base_compose_declares_every_upstream_referenced_by_mounted_caddyfile(
         assert caddy_networks & _network_names(services[upstream]), (
             f"caddy shares no network with upstream {upstream!r}"
         )
+
+
+def test_production_outbox_worker_reaches_the_object_store_it_cleans(
+    tmp_path: Path,
+) -> None:
+    """A chat attachment cleanup deletes from the store the backend uploads to."""
+    services = _rendered(
+        tmp_path,
+        "network-review",
+        BASE_COMPOSE.name,
+        "docker-compose.go.yml",
+        "docker-compose.prod.yml",
+        profiles=("prod",),
+        environment_overrides=_production_secret_source_overrides(tmp_path),
+    )["services"]
+
+    assert services["outbox-worker"]["environment"]["STORAGE_BACKEND"] == "minio"
+    assert _effective_network_names(
+        services, "outbox-worker"
+    ) & _effective_network_names(services, "minio")
+
+
+@pytest.mark.parametrize("filename", ["docker-compose.yml", "docker-compose.full.yml"])
+def test_outbox_worker_sees_the_local_uploads_it_cleans(
+    tmp_path: Path, filename: str
+) -> None:
+    """A delete from an empty directory counts as done, so the file would stay."""
+    services = _rendered(tmp_path, "network-review", filename)["services"]
+
+    uploads = {
+        service: [
+            volume["source"]
+            for volume in services[service].get("volumes", [])
+            if volume["target"] == "/app/app/static"
+        ]
+        for service in ("backend", "outbox-worker")
+    }
+
+    assert uploads == {"backend": ["static-data"], "outbox-worker": ["static-data"]}
+
+
+def test_default_production_stack_leaves_temporal_and_the_file_processor_out(
+    tmp_path: Path,
+) -> None:
+    """The TLS overlay replaces the gateway settings, the switch among them."""
+    services = _rendered(
+        tmp_path,
+        "network-review",
+        BASE_COMPOSE.name,
+        "docker-compose.go.yml",
+        "docker-compose.prod.yml",
+        "docker-compose.prod-tls.yml",
+        profiles=("prod",),
+        environment_overrides=_production_secret_source_overrides(tmp_path),
+    )["services"]
+
+    assert not {name for name in services if name.startswith("temporal")}
+    assert "file-processor" not in services
+    assert services["gateway"]["environment"]["FILE_PROCESSING_ENABLED"] == "false"

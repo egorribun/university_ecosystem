@@ -38,10 +38,10 @@
 - 📅 **Dynamic Academic Engine** – Real-time scheduling powered by a **Rust (PyO3)** native extension that checks timetables for conflicts.
 - 💬 **Real-Time Hub** – WebSockets via **Go + NATS**, featuring JWKS hot-reloading, a 60 KB frame cap, and a max-client pre-check.
 - 🔒 **Relationship-Based Auth (ReBAC)** – Granular, Zanzibar-inspired permission management powered by **SpiceDB** alongside **OpenFeature** + **flagd** feature flags.
-- 🖼️ **Media Intelligence & Workflows** – Asynchronous background processing and image optimization via **Go file-processor**, **Temporal.io**, and S3-compatible **SeaweedFS** storage; the backend can enforce malware scanning through a configured `clamd` service.
+- 🖼️ **Media Intelligence & Workflows** – Asynchronous background processing and image optimization via **Go file-processor** and **Temporal.io** (both started on request, `-Temporal`), and S3-compatible **SeaweedFS** storage; the backend can enforce malware scanning through a configured `clamd` service.
 - ⚡ **Gateway Session-Revocation Cache** – The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.
 - 🗺️ **Search & Navigation** – Full-text search across news, events and chats, and campus routing.
-- 📊 **Full-Spectrum Observability** – End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), profiling (**Pyroscope**), and centralized logs (**Grafana Loki + Alloy**).
+- 📊 **Full-Spectrum Observability** – End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), and centralized logs (**Grafana Loki + Alloy**).
 
 ## ⚡ Performance & Benchmarks
 
@@ -117,7 +117,6 @@ graph TD
         OTEL["🔭 OpenTelemetry Collector"]
         Tempo["📈 Grafana Tempo (Traces)"]
         Prometheus["📊 Prometheus (Metrics)"]
-        Pyroscope["🔥 Pyroscope (Continuous Profiling)"]
         Loki["📜 Grafana Loki + Alloy (Logs)"]
     end
 
@@ -147,7 +146,6 @@ graph TD
 
     OTEL --> Tempo
     OTEL --> Prometheus
-    OTEL --> Pyroscope
     Backend -.-> Loki
 ```
 
@@ -210,7 +208,7 @@ sequenceDiagram
 | **Native Performance**| Rust, PyO3, Maturin | Schedule conflict check & HMAC | Policy target: 100%; fresh-SHA evidence required |
 | **Auth & Security** | Argon2id, SpiceDB, TOTP/email OTP, recovery codes, Kyverno, CSRF nonces | Zero-trust ReBAC, step-up MFA & policy enforcement | Implemented; fresh-SHA evidence required |
 | **Data & Cache** | PostgreSQL 17, pgvector, cache Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Relational data and isolated durable auth revocation; Gateway L1 caches positive revocation tombstones | Implemented; fresh-SHA evidence required |
-| **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy | Distributed tracing, metrics, profiling & log aggregation | Implemented; fresh-SHA evidence required |
+| **Observability** | OTEL, Tempo, Prometheus, Loki + Alloy | Distributed tracing, metrics & log aggregation | Implemented; fresh-SHA evidence required |
 
 ## 🚀 Rapid Onboarding
 
@@ -228,13 +226,15 @@ for every runtime and Prometheus target:
 ```powershell
 .\start-docker.ps1 -Build
 ```
+Temporal and the file processor (server-side image resize) start only with
+`-Temporal`; everything else runs without them.
 
 ### 🌐 Access Points
 - **Digital Hub (Caddy edge, including Frontend SSR)**: [http://localhost](http://localhost)
 - **Core API documentation (development only)**: [http://localhost:8000/api/docs](http://localhost:8000/api/docs)
 - **Go Gateway Entry**: [http://localhost:8080](http://localhost:8080)
 - **Real-Time Signal**: `ws://localhost:8083/ws`
-- **Observability Hub**: [Grafana](http://localhost:3000) · [Prometheus](http://localhost:9090) · [Pyroscope](http://localhost:4040)
+- **Observability Hub**: [Grafana](http://localhost:3000) · [Prometheus](http://localhost:9090)
 
 These HTTP and WebSocket addresses describe the local full-Compose stack; production browser access must use HTTPS/WSS.
 
@@ -284,7 +284,6 @@ make test-integration # Run ADR-022 Testcontainers suite
 The platform includes an integrated observability stack:
 - **OpenTelemetry & Tempo**: End-to-end distributed tracing across Go microservices and FastAPI.
 - **Prometheus**: Gateway L1 revocation-cache counters include `gateway_l1_cache_hits_total` and `gateway_l1_cache_misses_total`.
-- **Pyroscope**: Continuous CPU/Memory profiling (`grafana/pyroscope:2.3.1`).
 - **Grafana Loki**: Centralized log aggregation. Docker Compose uses Grafana Alloy to collect container logs. See [ADR-012](docs/adr/ADR-012-centralized-logging.md).
 
 ---

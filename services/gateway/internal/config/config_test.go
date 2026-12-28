@@ -734,3 +734,61 @@ func TestValidateConfigRequiresFileProcessingCapabilitySecretInRelease(t *testin
 	assert.NoError(t, validateConfig(&base))
 	assert.Equal(t, fileProcessingValue, base.FileProcessingCapabilitySecret)
 }
+
+func TestLoad_FileProcessingIsEnabledUnlessSwitchedOff(t *testing.T) {
+	for value, disabled := range map[string]bool{"": false, "true": false, "false": true, " false ": true} {
+		t.Run("value="+value, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", "required-secret")
+			t.Setenv("VITE_ENVIRONMENT", "development")
+			t.Setenv("FILE_PROCESSING_ENABLED", value)
+
+			cfg, err := Load()
+
+			require.NoError(t, err)
+			assert.Equal(t, disabled, cfg.FileProcessingDisabled)
+		})
+	}
+}
+
+func TestLoad_RejectsAFileProcessingSwitchThatIsNotABoolean(t *testing.T) {
+	for _, value := range []string{"no", "off", "flase"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", "required-secret")
+			t.Setenv("VITE_ENVIRONMENT", "development")
+			t.Setenv("FILE_PROCESSING_ENABLED", value)
+
+			cfg, err := Load()
+
+			assert.Nil(t, cfg)
+			assert.ErrorContains(t, err, "FILE_PROCESSING_ENABLED")
+		})
+	}
+}
+
+// A release deployment without the file processor opens no gRPC connection, so
+// it needs no gRPC client certificate.
+func TestLoad_ReleaseWithoutFileProcessingNeedsNoGRPCClientFiles(t *testing.T) {
+	for _, environment := range []string{"staging", "production"} {
+		t.Run(environment, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", randomStrongTestValue(t))
+			t.Setenv("JWT_ISSUER", "https://issuer.example")
+			t.Setenv("INTERNAL_HMAC_SECRET", randomStrongTestValue(t))
+			t.Setenv("FILE_PROCESSING_CAPABILITY_SECRET", randomStrongTestValue(t))
+			t.Setenv("VITE_ENVIRONMENT", environment)
+			t.Setenv("GRPC_USE_TLS", "true")
+			t.Setenv("SPIFFE_ENABLED", "false")
+			for _, name := range []string{
+				"GRPC_CA_FILE", "GRPC_CLIENT_CERT_FILE", "GRPC_CLIENT_KEY_FILE",
+				"GRPC_SERVER_NAME", "GRPC_CLIENT_IDENTITY_URI",
+			} {
+				t.Setenv(name, "")
+			}
+			t.Setenv("FILE_PROCESSING_ENABLED", "false")
+
+			cfg, err := Load()
+
+			require.NoError(t, err)
+			assert.True(t, cfg.FileProcessingDisabled)
+		})
+	}
+}

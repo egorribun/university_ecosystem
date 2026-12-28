@@ -56,11 +56,3 @@ datasources:
           url: '$${__value.raw}'
           datasourceUid: tempo
           urlDisplayLabel: 'View Trace'
-
-  # Pyroscope - Continuous Profiling
-  - name: Pyroscope
-    uid: pyroscope
-    type: grafana-pyroscope-datasource
-    access: proxy
-    url: http://pyroscope:4040
-    editable: false

@@ -135,7 +135,7 @@ async def test_notification_request_captures_only_trusted_tenant(scope, monkeypa
         "filter_user_ids_by_topic",
         AsyncMock(return_value=[user_id]),
     )
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
 
     with _context(scope, bypass=True):
         async with asyncio.timeout(2):

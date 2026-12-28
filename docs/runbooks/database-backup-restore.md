@@ -180,7 +180,8 @@ covers every upload. The `static-data` volume is not used for uploads in
 production, and a first production start needs no copy from it.
 
 1. Quiesce the writers and keep the two stores running, with the same files and
-   profile as the deployment:
+   profiles as the deployment (a host that runs Temporal also passes
+   `--profile temporal` here and in step 3):
 
    ```bash
    docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml \
@@ -252,8 +253,12 @@ In the commands below, `compose` stands for the production command:
 
 ```bash
 FILES="-f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml"
-compose() { docker compose --profile prod $FILES "$@"; }
+PROFILES="--profile prod"
+compose() { docker compose $PROFILES $FILES "$@"; }
 ```
+
+On a host that runs Temporal, set `PROFILES="--profile prod --profile temporal"`:
+without the second profile `stop` and `up` pass over the Temporal services.
 
 ### What runs
 
@@ -589,7 +594,8 @@ name.
 
 2. **Stop everything that writes, then start only the stores.** `up` creates the
    databases, roles and the empty bucket on a new server; neither SpiceDB nor the
-   application starts.
+   application starts. A Temporal server left running holds its two databases and
+   step 5 cannot rename them: check `PROFILES` above.
 
    ```bash
    compose stop

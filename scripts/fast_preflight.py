@@ -29,6 +29,10 @@ CheckStatus = Literal["passed", "failed", "timed_out", "error"]
 
 DEFAULT_TIMEOUT_SECONDS = 600.0
 DEFAULT_REPORT_PATH = Path("artifacts/fast-preflight/fast-preflight.json")
+# The type checks use the one type check slot of this computer. Its runner waits
+# this long for the slot, on top of the time the check itself may take.
+_TYPE_CHECK_SLOT_RUNNER = ".agents/hooks/run_in_type_check_slot.py"
+_TYPE_CHECK_SLOT_WAIT_SECONDS = 600.0
 _WINDOWS_POLL_INTERVAL_SECONDS = 0.01
 _WINDOWS_READ_CHUNK_BYTES = 64 * 1024
 _TIMEOUT_CLEANUP_GRACE_SECONDS = 0.25
@@ -59,6 +63,7 @@ class CheckSpec:
 
     name: str
     command: tuple[str, ...]
+    wait_seconds: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +96,16 @@ def _npm_executable() -> str:
     return "npm"
 
 
+def _type_check(repo_root: Path, name: str, *command: str) -> CheckSpec:
+    """Return a type check that runs in the slot, one at a time on the computer."""
+    runner = str(repo_root / _TYPE_CHECK_SLOT_RUNNER)
+    return CheckSpec(
+        name,
+        _python_command(runner, "--", *command),
+        _TYPE_CHECK_SLOT_WAIT_SECONDS,
+    )
+
+
 def default_checks(repo_root: Path) -> tuple[CheckSpec, ...]:
     """Return the fixed high-signal checks used by the local preflight.
 
@@ -102,8 +117,14 @@ def default_checks(repo_root: Path) -> tuple[CheckSpec, ...]:
     focused_tests = tuple(str(repo_root / path) for path in _FOCUSED_TESTS)
     npm = _npm_executable()
     return (
-        CheckSpec(
-            "frontend-typecheck", (npm, "run", "typecheck", "--prefix", "frontend")
+        _type_check(
+            repo_root,
+            "frontend-typecheck",
+            npm,
+            "run",
+            "typecheck",
+            "--prefix",
+            "frontend",
         ),
         CheckSpec("frontend-lint", (npm, "run", "lint", "--prefix", "frontend")),
         # Mirror the remaining Frontend "Lint & Format" static gates that are
@@ -116,9 +137,10 @@ def default_checks(repo_root: Path) -> tuple[CheckSpec, ...]:
             "message-contract",
             _python_command("scripts/generate_message_contract.py", "--check"),
         ),
-        CheckSpec(
+        _type_check(
+            repo_root,
             "backend-typecheck",
-            _python_command("-m", "mypy", "--config-file", "pyproject.toml", "app"),
+            *_python_command("-m", "mypy", "--config-file", "pyproject.toml", "app"),
         ),
         CheckSpec("backend-lint", _python_command("-m", "ruff", "check", "app")),
         CheckSpec(
@@ -607,7 +629,7 @@ def run_checks(
                 run_check,
                 check,
                 repo_root=repo_root,
-                timeout_seconds=timeout_seconds,
+                timeout_seconds=timeout_seconds + check.wait_seconds,
                 include_output=False,
             )
             for check in checks

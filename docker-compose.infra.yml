@@ -5,6 +5,8 @@
 # Existing base services keep their image, command, security, healthcheck, and
 # volume definitions. This override only replaces host port publication,
 # preventing version downgrades or duplicate bindings.
+# Docker binds no host port for a container on internal networks only, so each
+# published service also joins published_ports.
 
 services:
   postgres:
@@ -23,8 +25,12 @@ services:
     # SeaweedFS S3 API (ADR-042); SeaweedFS mini has no web console.
     ports: !override
       - "127.0.0.1:9000:9000"
+    networks:
+      - published_ports
 
   nats:
     ports: !override
       - "127.0.0.1:4222:4222" # Client connections
       - "127.0.0.1:8222:8222" # Monitoring
+    networks:
+      - published_ports

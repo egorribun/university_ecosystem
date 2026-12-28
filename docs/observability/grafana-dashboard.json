@@ -5,7 +5,7 @@
   "version": 1,
   "panels": [
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "HTTP Latency by Router",
       "targets": [
         {
@@ -73,7 +73,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Redis Command Latency",
       "targets": [
         {
@@ -90,7 +90,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "DB Operation Latency",
       "targets": [
         {
@@ -141,7 +141,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "CPU Load",
       "targets": [
         {
@@ -158,7 +158,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "HTTP Requests by Status",
       "description": "Error statuses rising, or traffic stopping.",
       "targets": [
@@ -176,7 +176,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Dependency Probe Failures (5m)",
       "description": "A dependency health probe of the backend returns an error.",
       "targets": [
@@ -194,7 +194,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Dependency Probe Latency",
       "description": "A dependency answers its health probe slowly.",
       "targets": [
@@ -212,7 +212,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Redis and Database Errors",
       "description": "Backend Redis commands or database operations fail.",
       "targets": [
@@ -234,7 +234,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "DB Connection Pool",
       "description": "Checked-out connections reaching the pool size, or overflow, mean the pool is running out.",
       "targets": [
@@ -260,7 +260,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Cache Hits and Misses",
       "description": "Hits falling to zero while misses continue: the cache has stopped working.",
       "targets": [
@@ -282,7 +282,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Circuit Breakers",
       "description": "State 0 is closed, 1 open, 2 half-open. An open breaker rejects calls to its service.",
       "targets": [
@@ -304,7 +304,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Rate Limiter Degradation",
       "description": "The rate limiter lost Redis: state 1 is open, and requests take the fallback limiter.",
       "targets": [
@@ -330,7 +330,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "SpiceDB Permission Checks",
       "description": "Stale cache hits are served only while SpiceDB does not answer.",
       "targets": [
@@ -352,7 +352,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Sign-ins",
       "description": "Failures rising (guessing, lockouts) or successes stopping.",
       "targets": [
@@ -374,7 +374,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Notification Delivery",
       "description": "Deliveries failing. Counts deliveries made by the backend process only.",
       "targets": [
@@ -396,7 +396,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Backend Publish Failures",
       "description": "Live updates or ws-hub cache invalidations that the backend could not publish.",
       "targets": [
@@ -418,7 +418,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Background Task Errors (1h)",
       "description": "A periodic backend task could not be started.",
       "targets": [
@@ -436,7 +436,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Privacy Cleanup (1d)",
       "description": "Data retention: the nightly cleanup must run without errors.",
       "targets": [
@@ -466,7 +466,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Gateway Session Verification Errors",
       "description": "The gateway cannot reach the revocation store; required authentication then answers 503.",
       "targets": [
@@ -488,7 +488,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Gateway JWKS",
       "description": "Signing keys are not being refreshed: tokens signed with a new key will be rejected.",
       "targets": [
@@ -514,7 +514,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Notifications Scheduler Runs (5m)",
       "description": "Schedule reminders: failing iterations, or none at all.",
       "targets": [
@@ -540,7 +540,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Notifications Scheduler Age (seconds)",
       "description": "A growing age means the scheduler is stuck (heartbeat) or keeps failing (last success).",
       "targets": [

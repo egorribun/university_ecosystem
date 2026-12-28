@@ -468,7 +468,7 @@ def _with_offhost(tmp_path: Path, **values: str) -> dict[str, Any]:
         "docker-compose.yml",
         "docker-compose.prod.yml",
         OFFHOST_OVERLAY,
-        profiles=("prod",),
+        profiles=("prod", "temporal"),
         environment_overrides=overrides,
     )
 
