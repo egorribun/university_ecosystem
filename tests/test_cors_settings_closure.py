@@ -192,3 +192,18 @@ class TestCorsSettingsClosure:
             "10.0.0.0/8",
             "192.0.2.10",
         ]
+
+    @pytest.mark.parametrize("entry", ["10.0.0.5/24", "2001:db8::1/64"])
+    def test_trusted_proxies_rejects_a_network_with_host_bits(self, monkeypatch, entry):
+        """uvicorn reads such an entry as a literal name and trusts no peer for it."""
+        from pydantic import ValidationError
+
+        monkeypatch.setenv("TRUSTED_PROXIES", f"127.0.0.1,{entry}")
+        with pytest.raises(ValidationError, match="has host bits set"):
+            SecuritySettings()
+
+    def test_trusted_proxies_accepts_networks_and_single_addresses(self, monkeypatch):
+        entries = ["10.0.0.0/24", "10.0.1.5", "10.0.1.6/32", "::1", "2001:db8::/64"]
+        monkeypatch.setenv("TRUSTED_PROXIES", ",".join(entries))
+
+        assert SecuritySettings().trusted_proxies_list == entries
