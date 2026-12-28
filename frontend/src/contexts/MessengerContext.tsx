@@ -33,7 +33,7 @@ const isValidPresenceStatus = (value: unknown): value is PresenceStatus =>
     (typeof value.last_seen_at === "string" && value.last_seen_at.length < 50))
 
 export function MessengerProvider({ children }: { children: ReactNode }) {
-  const { isAuth, user } = useAuth()
+  const { isAuth, user, endExpiredSession } = useAuth()
   const queryClient = useQueryClient()
   const [presenceMap, setPresenceMap] =
     useState<Record<string, PresenceStatus>>(createEmptyPresenceMap)
@@ -72,6 +72,7 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
     // For the hook's self-echo guard (drops the sender's own
     // new_message/read echo that the room fan-out sends back).
     currentUserId: user?.id,
+    onAuthError: endExpiredSession,
     onPresenceUpdate: (userId, active, lastSeen) => {
       if (!realtimeEnabledRef.current) return
       // Validate WebSocket payload before mutating React Query cache.

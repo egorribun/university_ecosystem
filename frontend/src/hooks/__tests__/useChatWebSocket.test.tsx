@@ -460,7 +460,7 @@ describe("useChatWebSocket", () => {
     }
   )
 
-  it("reports the exact terminal reconnect context at the bounded retry limit", async () => {
+  it("keeps reconnecting with capped delay after ten consecutive closes", async () => {
     TestWebSocket.instances = []
     vi.stubGlobal("WebSocket", TestWebSocket)
     vi.spyOn(Math, "random").mockReturnValue(0)
@@ -476,13 +476,17 @@ describe("useChatWebSocket", () => {
     }
 
     mocks.logError.mockClear()
-    act(() => TestWebSocket.instances.at(-1)!.close(1006))
+    for (let extraAttempt = 0; extraAttempt < 2; extraAttempt += 1) {
+      act(() => TestWebSocket.instances.at(-1)!.close(1006))
+      expect(vi.getTimerCount()).toBe(1)
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      expect(TestWebSocket.instances).toHaveLength(12 + extraAttempt)
+    }
 
-    expect(mocks.logError).toHaveBeenCalledWith(
+    expect(mocks.logError).not.toHaveBeenCalledWith(
       "[ws] Max reconnect attempts reached; giving up. Manual reconnect required.",
-      { attempts: 10, lastCode: 1006 }
+      expect.anything()
     )
-    expect(vi.getTimerCount()).toBe(0)
     rendered.unmount()
     vi.unstubAllGlobals()
   })

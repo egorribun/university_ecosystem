@@ -916,43 +916,55 @@ describe("useChatWebSocket exponential backoffs and ticket exchange failures", (
     )
   })
 
-  it("stops reconnecting after reaching MAX_RECONNECT_ATTEMPTS", async () => {
-    const mathRandomSpy = vi.spyOn(Math, "random").mockReturnValue(0)
+  it("keeps reconnecting at the longest delay after ten consecutive closes", async () => {
+    const mathRandomSpy = vi.spyOn(Math, "random").mockReturnValue(0.5)
+    const postSpy = vi
+      .spyOn(api, "post")
+      .mockImplementation((() =>
+        Promise.resolve({ data: { ticket: "test-ticket", expires_in: 15 } })) as typeof api.post)
+    let unmount: (() => void) | undefined
+    try {
+      const mounted = await mountAndOpen({ enabled: true })
+      unmount = mounted.unmount
+      expect(MockWebSocket.instances.length).toBe(1)
+      vi.useFakeTimers()
 
-    const { unmount } = await mountAndOpen({ enabled: true })
-    expect(MockWebSocket.instances.length).toBe(1)
+      const delays = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000, 15_000, 15_000]
+      for (const [index, delay] of delays.entries()) {
+        const currentSocket = MockWebSocket.instances[MockWebSocket.instances.length - 1]!
+        act(() => {
+          currentSocket.close(1006)
+        })
+        await act(() => vi.advanceTimersByTimeAsync(delay - 1))
+        expect(MockWebSocket.instances.length).toBe(index + 1)
+        await act(() => vi.advanceTimersByTimeAsync(1))
+        expect(MockWebSocket.instances.length).toBe(index + 2)
+      }
 
-    // Trigger close and reconnect 10 times to reach MAX_RECONNECT_ATTEMPTS without opening (simulates persistent failure)
-    for (let i = 0; i < 10; i++) {
-      const currentSocket = MockWebSocket.instances[MockWebSocket.instances.length - 1]!
-      act(() => {
-        currentSocket.close(1006)
-      })
-      await waitFor(() => {
-        expect(MockWebSocket.instances.length).toBe(i + 2)
-      })
-      // Sleep 20ms to allow event loop & handles to drain on Windows
-      await new Promise((resolve) => setTimeout(resolve, 20))
-    }
-
-    // Now at 11 sockets. The next close should NOT trigger another reconnect attempt.
-    const lastSocket = MockWebSocket.instances[MockWebSocket.instances.length - 1]!
-    await withExpectedConsole(
-      "error",
-      "[ws] Max reconnect attempts reached; giving up. Manual reconnect required.",
-      () => {
+      for (let extraAttempt = 0; extraAttempt < 2; extraAttempt += 1) {
+        const lastSocket = MockWebSocket.instances[MockWebSocket.instances.length - 1]!
         act(() => {
           lastSocket.close(1006)
         })
+        await act(() => vi.advanceTimersByTimeAsync(14_999))
+        expect(MockWebSocket.instances.length).toBe(11 + extraAttempt)
+        await act(() => vi.advanceTimersByTimeAsync(1))
+        expect(MockWebSocket.instances.length).toBe(12 + extraAttempt)
       }
-    )
 
-    // Wait some time and verify no new socket is created
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    expect(MockWebSocket.instances.length).toBe(11)
-
-    unmount()
-    mathRandomSpy.mockRestore()
+      expect(
+        getStrictConsoleDiagnostics().some((diagnostic) =>
+          String(diagnostic.args[0] ?? "").includes(
+            "[ws] Max reconnect attempts reached; giving up. Manual reconnect required."
+          )
+        )
+      ).toBe(false)
+    } finally {
+      unmount?.()
+      postSpy.mockRestore()
+      mathRandomSpy.mockRestore()
+      vi.useRealTimers()
+    }
   })
 })
 

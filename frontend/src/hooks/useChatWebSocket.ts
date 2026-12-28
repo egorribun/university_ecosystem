@@ -59,18 +59,8 @@ function isPendingSendEcho(queryClient: QueryClient, chatId: unknown, content: u
 }
 const RECONNECT_BASE_DELAY_MS = 1000 // 1 second
 const RECONNECT_MAX_DELAY_MS = 30000 // 30 seconds
-// Cap reconnection attempts to prevent runaway retry loops
-// when backend is unreachable for extended periods. Before the cap, each
-// failed attempt logged ~2 console errors (WS handshake fail + onerror
-// handler). Empirically observed verification under VITE_LHCI=true
-// with no backend: 15+ attempts logged 30+ errors in 30 seconds.
-// With max=10 attempts + exponential backoff (1s, 2s, 4s, 8s, 16s, then
-// 30s cap × 5), total retry window is ~3 minutes before stopping. After
-// the cap, the WS stays disconnected; user can manually retry via UI
-// (will add a "Reconnect" banner). In real production with
-// backend running, first attempt typically succeeds, so this cap rarely
-// fires.
-const MAX_RECONNECT_ATTEMPTS = 10
+// Reconnection retries back off exponentially up to RECONNECT_MAX_DELAY_MS and
+// continue at that capped delay until the socket stays usable or auth fails.
 // A short-lived open socket is not proof of recovery. Restore the retry budget
 // only after one connection has remained usable for this stability window.
 const RECONNECT_STABLE_RESET_MS = 30_000
@@ -331,6 +321,8 @@ export interface UseChatWebSocketOptions {
   // Chat-level read receipt: (chatId, readerId, readAt).
   onRead?: (chatId: string, userId: string, readAt: string | null) => void
   onPresenceUpdate?: (userId: string, active: boolean, lastSeen: string | null) => void
+  // Called when /ws/ticket responds 401 so the caller can end the expired session.
+  onAuthError?: () => void
 }
 
 interface TypingUser {
@@ -406,6 +398,7 @@ export function useChatWebSocket({
   // Absent callbacks default to a no-op so every event can invoke its handler.
   onRead = noop,
   onPresenceUpdate = noop,
+  onAuthError = noop,
 }: UseChatWebSocketOptions) {
   const wsStore = useContext(WebSocketStoreContext)
   if (!wsStore) {
@@ -457,6 +450,7 @@ export function useChatWebSocket({
 
   const onReadRef = useRef(onRead)
   const onPresenceUpdateRef = useRef(onPresenceUpdate)
+  const onAuthErrorRef = useRef(onAuthError)
   // Unset (falsy) until the mount effect runs.
   const mountedRef = useRef<boolean | undefined>(undefined)
   // Assigned by the first effect before the connection effect can schedule a
@@ -594,6 +588,7 @@ export function useChatWebSocket({
     }
     onReadRef.current = onRead
     onPresenceUpdateRef.current = onPresenceUpdate
+    onAuthErrorRef.current = onAuthError
     currentUserIdRef.current = currentUserId
     transportEnabledRef.current = enabled
   })
@@ -738,15 +733,6 @@ export function useChatWebSocket({
     // Normal completion and authentication failures remain terminal. Heartbeat
     // timeouts and unavailable replay use retryable client-owned close codes.
     if (closeCode === 1000 || closeCode === 4001 || closeCode === 4003) return
-    // A tab that was turned away keeps trying at the capped delay, so that it
-    // connects by itself once other tabs are closed.
-    if (reconnectAttemptRef.current >= MAX_RECONNECT_ATTEMPTS && !wsStore.getTooManyTabs()) {
-      logError("[ws] Max reconnect attempts reached; giving up. Manual reconnect required.", {
-        attempts: reconnectAttemptRef.current,
-        lastCode: closeCode,
-      })
-      return
-    }
     const delay = calculateReconnectDelay(reconnectAttemptRef.current)
     reconnectAttemptRef.current += 1
     reconnectTimeoutRef.current = setTimeout(() => {
@@ -852,15 +838,12 @@ export function useChatWebSocket({
         if (status === 401 || status === 403) {
           // Session expired or revoked — do not attempt to connect.
           logError("[WebSocket] Session invalid (status %s); aborting connection.", status)
+          if (status === 401) {
+            onAuthErrorRef.current()
+          }
         } else {
           // Transient server/network error — schedule backoff reconnect.
           if (navigator.onLine === false) return
-          if (reconnectAttemptRef.current >= MAX_RECONNECT_ATTEMPTS) {
-            logError("[WebSocket] Ticket retry limit reached.", {
-              attempts: reconnectAttemptRef.current,
-            })
-            return
-          }
           logError("[WebSocket] Ticket fetch failed; will retry.", e)
           const delay = calculateReconnectDelay(reconnectAttemptRef.current)
           reconnectAttemptRef.current += 1

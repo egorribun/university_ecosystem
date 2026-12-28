@@ -134,16 +134,33 @@ describe("useChatWebSocket ticket and cursor closure", () => {
     rendered.unmount()
   })
 
-  it("stops transient ticket retries at the bounded attempt limit", async () => {
+  it("keeps retrying transient ticket failures at the longest delay", async () => {
     vi.useFakeTimers()
-    vi.spyOn(Math, "random").mockReturnValue(0)
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
     vi.spyOn(api, "post").mockRejectedValue(new Error("ticket service unavailable"))
     const rendered = renderHook(() => useChatWebSocket({ enabled: true }), { wrapper })
 
-    await act(async () => vi.runAllTimersAsync())
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(api.post).toHaveBeenCalledTimes(1)
 
-    expect(api.post).toHaveBeenCalledTimes(11)
+    const delays = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000, 15_000, 15_000]
+    for (const [index, delay] of delays.entries()) {
+      await act(() => vi.advanceTimersByTimeAsync(delay - 1))
+      expect(api.post).toHaveBeenCalledTimes(index + 1)
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(api.post).toHaveBeenCalledTimes(index + 2)
+    }
+
+    for (let extraCall = 12; extraCall <= 13; extraCall += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(14_999))
+      expect(api.post).toHaveBeenCalledTimes(extraCall - 1)
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(api.post).toHaveBeenCalledTimes(extraCall)
+    }
+
     expect(RecordingWebSocket.instances).toHaveLength(0)
     rendered.unmount()
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(api.post).toHaveBeenCalledTimes(13)
   })
 })
