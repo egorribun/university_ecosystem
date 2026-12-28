@@ -24,6 +24,7 @@ VOCABULARY_COLUMNS = frozenset(
         ("schedule", "weekday"),
         ("schedule", "parity"),
         ("invite_codes", "role"),
+        ("users", "notification_language"),
     }
 )
 

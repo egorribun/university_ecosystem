@@ -297,7 +297,7 @@ class CredentialValidator:
             return
         queued = False
         try:
-            await self._trigger_lockout_alert(email, user.full_name or "", str(user.id))
+            await self._trigger_lockout_alert(email, user.full_name or "")
             queued = True
         except (OSError, RuntimeError, nats.errors.Error) as exc:
             # The broker is unavailable (RuntimeError: JetStream is not ready).
@@ -308,11 +308,9 @@ class CredentialValidator:
             if not queued:
                 await self.lockout_service.release_owner_alert(email)
 
-    async def _trigger_lockout_alert(
-        self, email: str, full_name: str, user_id: str
-    ) -> None:
+    async def _trigger_lockout_alert(self, email: str, full_name: str) -> None:
         from app.tasks.email import send_lockout_alert
 
-        # The mail takes the owner's language, not that of this attempt. The
-        # worker looks it up, so this answer does no more work than before.
-        await send_lockout_alert.kick(email, full_name, user_id=user_id)
+        # No language goes along: the mail takes the owner's, which the worker
+        # finds by the address, not that of this attempt.
+        await send_lockout_alert.kick(email, full_name)

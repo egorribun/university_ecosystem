@@ -75,7 +75,7 @@ async def test_known_user_lockout_still_sends_alert() -> None:
     validator.lockout_service.register_failed_attempt.assert_awaited_once_with(
         email, user.id, _CLIENT_IP, None
     )
-    send_alert.assert_awaited_once_with(email, user.full_name, user.id)
+    send_alert.assert_awaited_once_with(email, user.full_name)
     validator.lockout_service.claim_owner_alert.assert_awaited_once_with(email, user.id)
     validator.lockout_service.release_owner_alert.assert_not_awaited()
 

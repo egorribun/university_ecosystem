@@ -2651,6 +2651,10 @@ def _smtp_boundary(
     client.connect = AsyncMock()
     client.send_message = record
     monkeypatch.setattr(email_tasks.aiosmtplib, "SMTP", MagicMock(return_value=client))
+    # The lockout job reads the owner's language from the database.
+    monkeypatch.setattr(
+        email_tasks, "_language_of_address", AsyncMock(return_value="en")
+    )
     return sent
 
 

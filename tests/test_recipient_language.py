@@ -1,7 +1,9 @@
 """A push arrives in the language of the person who reads it.
 
-No setting names that language. Signing in records the one the site was shown
-in, and a browser's push subscription remembers the sign-in that registered it.
+The account keeps that language: the first sign-in that names one stores it and
+a switch on the site changes it. Before that, the sign-ins decide: signing in
+records the language the site was shown in, and a browser's push subscription
+remembers the sign-in that registered it.
 """
 
 from __future__ import annotations
@@ -13,15 +15,19 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.security import get_password_hash
 from app.core.config import settings
 from app.core.localization import translate
-from app.models import ActiveSession, Notification, PushSubscription
+from app.models import ActiveSession, Notification, PushSubscription, User
 from app.services import webpush as webpush_module
 from app.services.notifications import delivery as notifications_delivery
 from app.services.webpush import WebPushResult
 from tests.conftest import call_injected
+from tests.helpers.synthetic_credentials import make_test_password
 
 _CREATED = datetime(2026, 9, 1, 12, 0, tzinfo=UTC)
 
@@ -188,7 +194,7 @@ async def test_a_browser_reads_in_the_language_of_the_sign_in_that_registered_it
     unknown = await _browser(db_session, silent.id)
     await db_session.commit()
 
-    async with assert_max_queries(2) as queries:
+    async with assert_max_queries(3) as queries:
         languages = await subscription_languages(
             db_session,
             [own, before_the_column, purged_sign_in, unsupported_sign_in, unknown],
@@ -515,3 +521,110 @@ async def test_a_fully_typed_test_push_is_sent_as_typed_without_a_lookup(
 
     assert received == {browser.id: ("Typed title", "Typed body")}
     assert _sign_in_reads(queries) == 0
+
+
+@pytest.mark.asyncio
+async def test_the_accounts_own_language_comes_before_every_sign_in(
+    db_session, user_factory, assert_max_queries
+) -> None:
+    from app.services.recipient_language import (
+        account_languages,
+        subscription_languages,
+    )
+
+    moved = await user_factory(notification_language="en")
+    away = await user_factory(notification_language="ru")
+    registered_in_russian = await _sign_in(db_session, moved.id, "ru")
+    first = await _browser(db_session, moved.id, registered_in_russian)
+    second = await _browser(db_session, moved.id)
+    # No session and no registering sign-in is left of this account.
+    left_over = await _browser(db_session, away.id, uuid.uuid4())
+    await db_session.commit()
+
+    async with assert_max_queries(2) as queries:
+        by_browser = await subscription_languages(
+            db_session, [first, second, left_over]
+        )
+        by_account = await account_languages(db_session, [moved.id, away.id])
+
+    assert by_browser == {first.id: "en", second.id: "en", left_over.id: "ru"}
+    assert by_account == {moved.id: "en", away.id: "ru"}
+    assert _sign_in_reads(queries) == 0
+
+
+async def _stored_language(db: AsyncSession, user_id: uuid.UUID) -> str | None:
+    return await db.scalar(select(User.notification_language).where(User.id == user_id))
+
+
+async def _log_in(async_client, email: str, password: str, language: str) -> None:
+    response = await async_client.post(
+        "/auth/login",
+        data={"username": email, "password": password},
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept-Language": language,
+        },
+    )
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_the_first_sign_in_that_names_a_language_stores_it_for_good(
+    async_client, user_factory, db_session
+) -> None:
+    password = make_test_password()
+    user = await user_factory(
+        hashed_password=await get_password_hash(password),
+        email_verified_at=datetime.now(UTC),
+    )
+    user_id, email = user.id, user.email
+
+    await _log_in(async_client, email, password, "de")
+    assert await _stored_language(db_session, user_id) is None
+
+    await _log_in(async_client, email, password, "en-GB,en;q=0.9")
+    assert await _stored_language(db_session, user_id) == "en"
+
+    # Another device in another language does not take the choice over. The
+    # test settings allow two sessions, so the earlier ones end first.
+    await db_session.execute(
+        delete(ActiveSession).where(ActiveSession.user_id == user_id)
+    )
+    await db_session.commit()
+    await _log_in(async_client, email, password, "ru")
+    assert await _stored_language(db_session, user_id) == "en"
+
+
+@pytest.mark.asyncio
+async def test_a_sign_in_stands_when_its_language_cannot_be_stored() -> None:
+    from app.services.recipient_language import remember_sign_in_language
+
+    db = MagicMock(
+        execute=AsyncMock(side_effect=OperationalError("UPDATE", {}, Exception())),
+        commit=AsyncMock(),
+        rollback=AsyncMock(),
+    )
+
+    await remember_sign_in_language(db, uuid.uuid4(), "en")
+
+    db.rollback.assert_awaited_once()
+    db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_the_database_refuses_a_language_the_site_does_not_speak(
+    user_factory,
+) -> None:
+    with pytest.raises(IntegrityError, match="ck_users_notification_language"):
+        await user_factory(notification_language="de")
+
+
+@pytest.mark.asyncio
+async def test_erasing_an_account_clears_its_language(user_factory) -> None:
+    from app.services.user.logic import anonymize_user_data
+
+    user = await user_factory(notification_language="en")
+
+    await anonymize_user_data(user)
+
+    assert user.notification_language is None

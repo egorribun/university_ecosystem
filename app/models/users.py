@@ -58,6 +58,10 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     email_mfa_enabled_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
+    # Language of this account's mails and pushes, "ru" or "en". NULL until a
+    # sign-in or a switch on the site names one. Not called ``language``:
+    # resolve_locale reads that attribute ahead of the request's own header.
+    notification_language: Mapped[str | None] = mapped_column(String(), nullable=True)
 
     __table_args__ = (
         # Restored by the MVP baseline and the only unique lower(email)
@@ -68,6 +72,10 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         max_length_check("users", "hashed_password", 256),
         # A pending address replaces users.email (254 characters) once confirmed.
         max_length_check("users", "pending_email", 254),
+        CheckConstraint(
+            "notification_language IN ('ru','en')",
+            name="ck_users_notification_language",
+        ),
     )
 
     role: Mapped[UserRole] = mapped_column(

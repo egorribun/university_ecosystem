@@ -138,8 +138,10 @@ message cannot be queued. A broker outage is logged and does not change the
 login's answer; the next failure that starts a lock tries again. The message is
 written in the owner's language, chosen as for a push
 ([ADR-004](ADR-004-notification-system.md)) and Russian where unknown, never in
-that of the attempt, which may not be the owner's. The mail worker looks it up,
-so the login does no extra work. No rule counts it and a successful login does not
+that of the attempt, which may not be the owner's. The mail worker finds it by
+the address, so the login does no extra work and the queued job carries what the
+previous release's worker accepts: API and workers can be replaced in either
+order. No rule counts it and a successful login does not
 delete it. A history window shorter than a day shortens the pause with it,
 because the marker is pruned with the history.
 

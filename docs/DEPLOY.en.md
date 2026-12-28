@@ -529,9 +529,9 @@ reconciliation proof, and an explicit rollout applies the new values.
   after the upgrade. Downgrade drops the table, so devices are unknown until their
   next sign-in; stop the upgraded application first.
 - For databases already at `202612220005`, stop every instance of the previous
-  release, apply `202612260001` and `202612270001` after it (`alembic upgrade
-  head` applies both), then start the new release. **This is not a
-  rolling upgrade**, and starting the new instances first is not possible: the
+  release, apply `202612260001`, `202612270001` and `202612280001` after it
+  (`alembic upgrade head` applies all three), then start the new release. **This
+  is not a rolling upgrade**, and starting the new instances first is not possible: the
   application refuses to start while the database is at another revision. The
   previous release reads the dropped columns, so after the migration it fails on
   sign-in and on every request that loads a user, a news item or an event, and
@@ -586,6 +586,14 @@ reconciliation proof, and an explicit rollout applies the new values.
   deletes them; the browser registers again after its next sign-in
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column;
   stop the upgraded application first.
+- Revision `202612280001` adds the nullable column `users.notification_language`
+  (`ru` or `en`, checked by the database) without rewriting the table. The check
+  is added `NOT VALID` and validated in a transaction of its own; lock waits fail
+  after 10 seconds. For a database already at `202612270001`, apply it before
+  starting the upgraded application; earlier instances keep working. An account
+  has no stored language until its next sign-in or a switch in the settings
+  ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column and
+  the stored choices; stop the upgraded application first.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 

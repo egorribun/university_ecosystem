@@ -39,6 +39,10 @@ def smtp_settings(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         environment="production",
     )
     monkeypatch.setattr("app.core.config.settings", settings)
+    # The lockout job reads the owner's language from the database.
+    monkeypatch.setattr(
+        email_tasks, "_language_of_address", AsyncMock(return_value="ru")
+    )
     return settings
 
 

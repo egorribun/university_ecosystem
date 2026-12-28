@@ -69,7 +69,7 @@ async def delete_owned_profile_media(
 
 
 _ALLOWED_USER_DIRECT_FIELDS: frozenset[str] = frozenset(
-    {"email", "role", "group_id", "is_active"}
+    {"email", "role", "group_id", "is_active", "notification_language"}
 )
 
 
@@ -182,6 +182,7 @@ async def anonymize_user_data(user: models.User) -> str:
     user.mfa_default_method = None
     user.mfa_last_verified_at = None
     user.mfa_epoch = (user.mfa_epoch or 0) + 1
+    user.notification_language = None
 
     if user.preferences:
         user.preferences.dnd_enabled = False

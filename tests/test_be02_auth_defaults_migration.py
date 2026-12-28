@@ -103,6 +103,7 @@ def test_baseline_revision_remains_the_graph_root(
         "202612220005_store_news_bodies_unescaped.py",
         "202612260001_drop_semantic_search_and_profile_cover.py",
         "202612270001_add_push_subscription_sign_in.py",
+        "202612280001_add_user_notification_language.py",
     ]
 
 

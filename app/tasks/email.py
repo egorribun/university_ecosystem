@@ -15,9 +15,11 @@ from typing import Any, Literal, cast
 
 import aiosmtplib
 from cryptography.fernet import Fernet
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.nats_broker import broker
+from app.core.tenant import maintenance_tenant_scope
 from app.utils import email as email_utils
 
 _AUTH_EMAIL_KEY_CONTEXT = b"university-ecosystem:auth-email-delivery:v1"
@@ -364,13 +366,40 @@ async def _account_owner(user_id: str) -> tuple[str, str]:
     from app.services.recipient_language import account_languages
 
     owner = uuid.UUID(user_id)
-    async with async_session() as db:
-        languages = await account_languages(db, [owner])
-        name = await db.scalar(
-            select(UserProfile.full_name).where(UserProfile.user_id == owner)
-        )
+    with maintenance_tenant_scope():
+        async with async_session() as db:
+            languages = await account_languages(db, [owner])
+            name = await db.scalar(
+                select(UserProfile.full_name).where(UserProfile.user_id == owner)
+            )
     # A push of an unknown language carries the stored Russian text.
     return name or "", languages.get(owner, "ru")
+
+
+async def _language_of_address(address: str) -> str:
+    """The language of the account that has ``address``; Russian where unknown."""
+    from app.core.database import async_session
+    from app.models import User
+    from app.services.recipient_language import account_languages
+
+    try:
+        with maintenance_tenant_scope():
+            async with async_session() as db:
+                owner = await db.scalar(
+                    select(User.id).where(func.lower(User.email) == address.lower())
+                )
+                if owner is None:
+                    return "ru"
+                return (await account_languages(db, [owner])).get(owner, "ru")
+    except (OSError, SQLAlchemyError) as exc:
+        # The warning about the lock matters more than its language. The error
+        # is not passed on: its trace would hold the address.
+        email_utils._log_event(
+            logging.WARNING,
+            "auth.lockout_email.language_unknown",
+            extra={"error_type": type(exc).__name__},
+        )
+        return "ru"
 
 
 @broker.task()
@@ -378,16 +407,16 @@ async def send_lockout_alert(
     to_email: str,
     full_name: str = "",
     locale: str | None = None,
-    user_id: str | None = None,
 ) -> None:
     """Distributed task for sending lockout alert emails.
 
-    ``user_id`` names the owner, whose stored language the mail takes;
-    ``locale`` serves only a job queued without one.
+    The mail takes the language of the account that has the address. The
+    signature stays that of the previous release, so that its workers accept
+    this release's jobs and this one accepts theirs. ``locale`` is what those
+    sent, the language of the failed attempt, and is not used.
     """
     try:
-        if user_id is not None:
-            _, locale = await _account_owner(user_id)
+        locale = await _language_of_address(to_email)
         outcome = await _deliver_notice(
             to_email,
             email_utils.build_lockout_email_content(full_name, locale=locale),

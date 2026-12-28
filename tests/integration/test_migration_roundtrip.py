@@ -26,7 +26,7 @@ from tests.test_helm_staging_contract import _render_staging
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_REVISION = "202611020000"
-CURRENT_HEAD = "202612270001"
+CURRENT_HEAD = "202612280001"
 
 _RUN = os.getenv("RUN_INTEGRATION_TESTS") == "1"
 
@@ -259,6 +259,38 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
             )
 
         command.upgrade(config, "head")
+        # The account's language goes and comes back; its check is validated
+        # and refuses a language the site does not speak.
+        by_id = sa.bindparam("user_id", type_=sa.Uuid())
+        name_language = sa.text(
+            "UPDATE users SET notification_language = :language WHERE id = :user_id"
+        ).bindparams(by_id)
+        with inspection_engine.begin() as connection:
+            connection.execute(name_language, {"language": "en", "user_id": user_id})
+        command.downgrade(config, "202612270001")
+        with inspection_engine.connect() as connection:
+            assert "notification_language" not in {
+                column["name"] for column in sa.inspect(connection).get_columns("users")
+            }
+        command.upgrade(config, "head")
+        with inspection_engine.connect() as connection:
+            assert connection.execute(
+                sa.text(
+                    "SELECT notification_language FROM users WHERE id = :user_id"
+                ).bindparams(by_id),
+                {"user_id": user_id},
+            ).all() == [(None,)]
+            assert connection.execute(
+                sa.text(
+                    "SELECT convalidated FROM pg_constraint "
+                    "WHERE conname = 'ck_users_notification_language'"
+                )
+            ).all() == [(True,)]
+        with (
+            pytest.raises(sa.exc.IntegrityError, match="ck_users_notification"),
+            inspection_engine.begin() as connection,
+        ):
+            connection.execute(name_language, {"language": "de", "user_id": user_id})
         # The sign-in link goes and comes back without touching the rows.
         command.downgrade(config, "202612260001")
         with inspection_engine.connect() as connection:
