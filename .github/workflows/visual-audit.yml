@@ -264,7 +264,7 @@ jobs:
           echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
 
       - name: Wait for backend health
-        # 180s timeout (90 × 2s): lifespan connect attempts (NATS/SpiceDB/ES)
+        # 180s timeout (90 × 2s): lifespan connect attempts (NATS/SpiceDB)
         # may wait for long default timeouts before continuing. On timeout,
         # tail the backend log for diagnostic visibility.
         #

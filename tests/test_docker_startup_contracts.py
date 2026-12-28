@@ -388,7 +388,6 @@ def test_launcher_generates_documented_secret_lengths_and_syncs_rs256() -> None:
         "minioPassword",
         "redisPassword",
         "revocationRedisPassword",
-        "elasticPassword",
         "natsPassword",
         "grafanaPassword",
     ):

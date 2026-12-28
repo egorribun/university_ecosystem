@@ -77307,8 +77307,8 @@ _NOELASTIC_PINS = {
             " 4c 6b 3c 87 03 40 83 cc 4d 3c 6f 23 96 e2 b8 8d"
         ),
         bytes.fromhex(
-            "4d 19 eb 7b 3e da ca 79 67 f0 e5 e6 d0 00 82 83"
-            " d5 83 b4 62 f5 ad b1 92 f9 3d df 8e e6 ac 33 f4"
+            "12 c6 ff b6 ca 8a dc 18 e4 75 b6 29 c9 2c f3 b0"
+            " 53 78 be 11 6c f5 13 4a 6e 10 27 47 de ff 0b be"
         ),
     ),
     "tests/test_helm_staging_contract.py": (
@@ -77502,19 +77502,20 @@ _NOELASTIC_HUNKS = {
         " b4 46 d5 60 19 99 bc c8 e5 13 7d 52 56 7f"
     ),
     "tests/test_docker_startup_contracts.py": bytes.fromhex(
-        "78 da ad 92 5b 6b 83 30 18 86 ff 8a e4 aa 82 8a 1a eb 61 e0 85 74 85 0d"
-        " 0a 2b ba b1 0b 15 c9 62 da ca e2 01 63 1d fb f7 8b d4 b6 ea 60 b3 d0 5c"
-        " 85 2f 6f 9e ef c9 21 0c 0d 6d 29 a9 52 08 84 7e 44 60 bd f1 82 d7 e7 55"
-        " b2 f5 82 e0 fd c5 7f 8c 80 04 e2 58 0a 4d 53 9f 99 b4 a1 36 49 12 8a 58"
-        " 93 61 46 50 8d 0f e7 98 63 3b 73 62 9a aa c3 59 39 db b1 67 0a ea ba ae"
-        " 5e a2 13 9c 5c 21 c6 be ca 3a bd 86 0d 78 43 d8 bc 21 0c 2d 6b 62 2c cb"
-        " 8c 34 dd ba 34 28 7e 20 fc 49 8a 54 c1 65 b1 cb f6 ca 08 ba ed 99 2e ce"
-        " e4 8a 22 4c 0e 25 4d 49 7d 69 61 38 c6 a8 c5 e8 62 82 b5 e7 af 9e 06 d7"
-        " f3 f0 bf f3 d2 32 ef 0c 74 ae bf 85 af 91 ba 11 fa 03 27 a4 68 c3 29 fb"
-        " cd df 44 20 e6 e5 16 d1 23 e1 53 c1 75 79 93 08 9c 68 96 6a df 55 0f 42"
-        " cb 9e ea 2d 06 af c3 0b 6d 86 09 0b 7f fd ca ce 31 cb d1 be 73 1c 6c e0"
-        " b6 8b 04 97 79 55 32 b2 88 40 5a f2 a3 d6 72 5f 50 76 47 4a 95 ef 9c 46"
-        " 40 e4 db cf f0 13 ec 0f be d8 37 10 b9 73 fc 03 ea 8a 18 57"
+        "78 da ad 92 5f 6b 83 30 14 c5 bf 4a c9 93 82 8a 46 6b 74 d0 87 d2 15 36"
+        " 28 ac d4 95 3d a8 48 16 d3 56 16 ff 60 ac 63 df 7e 91 6a 51 c7 36 0b cd"
+        " 53 b8 f7 e4 9c 5f 6e e2 fb a6 ab 2b ba e2 83 59 bb 02 40 19 e6 55 42 b6"
+        " 98 f3 cf bc 8c 03 a0 80 30 54 7c cb b0 46 c2 f5 66 e9 bd 3e af a2 ed d2"
+        " f3 de 5e 76 8f 9d d2 b6 8d 89 4a c7 fc 25 9c 53 5c 92 53 27 73 1d 67 8a"
+        " cc d0 21 9c a4 73 5c 34 11 10 42 c3 bd 4a 47 76 6a 31 9a 10 84 16 bc 41"
+        " 6c df 20 36 91 3d 22 56 55 4e ab a6 af f4 8a ef 98 7c d0 2c d6 48 9e 1d"
+        " 92 a3 36 30 ed de 73 41 12 b5 60 98 d0 53 ce 62 5a 5e 23 2c d7 1c 44 0c"
+        " 06 e3 ad 97 bb d5 53 6f 3c 0f ff 33 cf d1 fc ce 86 bd af 2a 7a b4 ac 66"
+        " ed 85 23 9a d5 fe d8 7b bf db 04 20 14 e5 1a b3 33 15 db d9 62 21 42 02"
+        " 70 71 43 3a ba 2b 9e 69 22 34 c6 93 7a af 23 0a 75 42 28 f7 7f fc ca 86"
+        " 31 49 f1 b1 61 ec 1d 10 b4 52 44 f2 b4 c8 39 95 02 10 e7 e2 aa a5 da 16"
+        " b4 c3 99 31 ed 2b 65 01 90 c5 f1 ce fc 62 f6 87 bf dc 06 c8 82 39 fc 06"
+        " 60 94 23 b5"
     ),
     "tests/test_helm_staging_contract.py": bytes.fromhex(
         "78 da cd 58 51 6f db 36 10 fe 2b 84 f7 50 7b b0 94 38 4d 9b d6 85 07 64"
