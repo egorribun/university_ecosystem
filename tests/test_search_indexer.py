@@ -491,3 +491,18 @@ async def test_rebuild_pages_events_by_the_requested_batch_size(
     assert (await search_indexer.reindex_all(batch_size=2))["events"] == 3
 
     assert [len(c.args[1]) for c in service.bulk_index.await_args_list] == [2, 1]
+
+
+@pytest.mark.parametrize("url", ["", "  "])
+async def test_without_a_search_server_content_is_written_and_removed_quietly(
+    session, user_factory, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    # The chart and the kind script leave the URL empty: no Elasticsearch.
+    monkeypatch.setattr(search_indexer.settings, "elasticsearch_url", url)
+    user = await user_factory()
+    news = await _news(session, user)
+    event = await _event(session, user)
+
+    await search_indexer.index_news(news.id)
+    await search_indexer.index_event(event.id)
+    await search_indexer.remove_document(search_indexer.NEWS_INDEX, news.id)

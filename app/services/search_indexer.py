@@ -1,14 +1,13 @@
 """Keeps the Elasticsearch ``news`` and ``events`` indices in step with the DB.
 
-``GET /api/v1/search`` only reads from these indices, so without an indexer it
-always answers with empty groups.  Documents are written from the domain-event
-handlers (created / updated) and removed from the delete paths; ``reindex_all``
-rebuilds both indices from scratch (the ``search reindex`` CLI command) and is
-the recovery path after an Elasticsearch outage or a mapping change.
+Nothing reads these indices any more: ``GET /api/v1/search`` searches news and
+events in PostgreSQL. The indexer goes with Elasticsearch. Until then documents
+are written from the domain-event handlers (created / updated) and removed from
+the delete paths, and ``reindex_all`` rebuilds both indices (the ``search
+reindex`` CLI command). An empty ``ELASTICSEARCH_URL`` turns the writes off.
 
-Search is a non-critical read model: Elasticsearch being unavailable must never
-fail the write that triggered the event, so transport errors are logged and the
-operation is skipped (``reindex_all`` repairs the drift).
+Elasticsearch being unavailable must never fail the write that triggered the
+event, so transport errors are logged and the operation is skipped.
 """
 
 from __future__ import annotations
@@ -100,6 +99,9 @@ def event_document(event: models.Event) -> dict[str, Any]:
 async def _guarded[T](
     operation: Callable[[SearchService], Awaitable[T]],
 ) -> T | None:
+    # No server is configured: the client refuses an empty address.
+    if not settings.elasticsearch_url.strip():
+        return None
     service = build_search_service()
     try:
         return await operation(service)

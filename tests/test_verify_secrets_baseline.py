@@ -103,6 +103,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_ACCOUNTLIMITS_PINS") or {}),
         **(globals().get("_CWVREV_PINS") or {}),
         **(globals().get("_RUMSENDER_PINS") or {}),
+        **(globals().get("_PGSEARCH_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -81535,6 +81536,8 @@ def _rumsender_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
 
 
 def _rumsender_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer database search layer restores its exact predecessor first.
+    actual = _pgsearch_source_if_current(path, actual)
     pins = _RUMSENDER_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -81553,6 +81556,8 @@ def _rumsender_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _rumsender_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer database search layer restores its exact predecessor first.
+    actual = _pgsearch_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _RUMSENDER_PINS
@@ -81562,12 +81567,17 @@ def _rumsender_source_if_current(path: str, actual: bytes) -> bytes:
     return actual
 
 
-def _rumsender_live_bytes(path: str) -> bytes:
+def _rumsender_bound_bytes(path: str) -> bytes:
     # A release freeze appends its own record; this layer judges the policy
     # without it, like the other layers.
     if path == _RUMSENDER_POLICY:
         return _frozen_rc_read_policy(_CLEANUP1212_ROOT)
     return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def _rumsender_live_bytes(path: str) -> bytes:
+    # The newer database search layer restores its exact predecessor first.
+    return _pgsearch_source_if_current(path, _rumsender_bound_bytes(path))
 
 
 @pytest.mark.parametrize("path", sorted(_RUMSENDER_PINS))
@@ -81613,3 +81623,118 @@ def test_rumsender_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _rumsender_source_predecessor(path, changed)
+
+
+# News and events are searched in PostgreSQL (2026-12-28): a failed search is an
+# error, so the frozen-RC step of the backend workflow selects the test that says
+# so in place of the one that expected empty results from a failing
+# Elasticsearch. This newest restore-only layer gives every older layer the exact
+# previous bytes. No line moves, and no record or identity changes.
+_PGSEARCH_WORKFLOW = ".github/workflows/reusable-backend-tests.yml"
+# path -> (exact predecessor digest, exact current digest)
+_PGSEARCH_PINS = {
+    _PGSEARCH_WORKFLOW: (
+        bytes.fromhex(
+            "7f ce de 44 f7 40 c8 9a cf 31 63 38 fb 8c 87 8b"
+            " 40 73 a2 02 14 2b 2a 1c 90 66 39 95 fb b1 7f d1"
+        ),
+        bytes.fromhex(
+            "93 b3 22 cb 9a fe f6 07 e2 bd 1c bd 1e fe 03 f5"
+            " 83 12 b7 eb 3a 7a be 61 7d 7c 74 ea e2 e9 7f b2"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs
+_PGSEARCH_REVERSALS = {
+    _PGSEARCH_WORKFLOW: (
+        (
+            (
+                b"                    tests/test_frozen_rc_manifest.py \\\n"
+                b"                    tests/test_metrics_closure.py::test_cache_metrics_probe_the_actual_redis_layer tests/test_search_api.py::test_a_failed_search_is_an_error_and_not_an_empty_group tests/test_live_stand.py::test_live_playwright_full_count_matches_collected_inventory tests/test_live_stand.py::test_live_playwright_skip_index_matches_collected_inventory tests/test_live_stand.py::test_live_playwright_skip_map_matches_current_project_guard_declarations tests/test_helm_staging_contract.py::test_frontend_service_port_matches_node_listener tests/test_observability_closure.py::test_worker_status_tracks_last_outcome_not_wall_clock tests/test_cache_closure.py::test_tiered_backfill_does_not_extend_source_or_l1_expiry tests/test_cache_closure.py::test_tiered_redis_envelope_promotion_preserves_expiry tests/test_cache_closure.py::test_tiered_non_memory_promotion_requires_unbounded_source tests/test_cache_closure.py::test_tiered_rechecks_expiry_after_awaiting_l2 tests/test_cache_closure.py::test_tiered_cache_l1_hit_l2_backfill_and_miss tests/test_cache_closure.py::test_tiered_refuses_malformed_source_metadata tests/test_cache_closure.py::test_tiered_promotion_rechecks_after_normalization tests/test_cache_closure.py::test_tiered_promotion_preserves_lru_and_payload_ownership tests/test_cache_closure.py::test_tiered_does_not_bypass_memory_subclass_set tests/test_live_acceptance_workflow.py tests/test_live_stand.py::test_nats_outage_cli_exposes_owned_state_options tests/test_live_stand.py::test_nats_outage_requires_owned_state_before_state_side_effects tests/test_owned_nats_outage.py tests/test_owned_nats_correlation.py tests/test_owned_nats_restoration.py tests/test_owned_nats_worker_policy.py tests/test_owned_nats_outbox_state.py tests/test_owned_nats_broker.py tests/test_owned_nats_deadlines.py -v tests/test_compliance_service_coverage.py::test_register_user_failure_log_omits_exception_data tests/test_user_profile_service_closure.py::test_get_users_denies_one_character_non_admin_queries tests/test_user_profile_service_closure.py::test_get_users_allows_two_character_query_and_preserves_cursor tests/test_user_profile_service_closure.py::test_get_users_validates_effective_name_before_legacy_alias tests/test_user_profile_service_closure.py::test_get_users_preserves_name_precedence_and_legacy_fallback tests/test_user_profile_service_closure.py::test_get_users_preserves_one_character_admin_search tests/test_user_profile_service_closure.py::test_get_users_preserves_internal_one_character_search tests/test_notification_task_nats_roundtrip.py::test_uuid_notification_ids_round_trip_through_nats_task_payload tests/test_auth_endpoints_coverage.py::test_register_endpoint tests/test_profile_media_ownership.py::test_s3_preserves_a_parsed_foreign_owner_key tests/test_profile_media_ownership.py::test_s3_deletes_a_parsed_current_owner_key_without_network tests/test_owned_nats_outage_coordinator.py tests/test_user_relationship_updates.py::test_update_attributes_creates_all_nested_children tests/test_user_relationship_updates.py::test_nested_updates_ignore_fields_outside_child_allowlists tests/test_user_relationship_updates.py::test_nested_profile_update_creates_missing_profile tests/test_duration_sharding_contract.py::test_duration_merge_omits_new_all_skipped_files_and_preserves_history tests/test_duration_sharding_contract.py::test_duration_merge_keeps_executed_and_mixed_file_estimates tests/services/test_chat_helpers.py::test_handle_message_sent_refreshes_preloaded_sender_profile tests/services/test_chat_helpers.py::test_notify_new_message_creates_push_for_other_participants tests/test_compare_paired_benchmarks.py::test_cli_applies_the_strict_regression_boundary tests/test_backend_api_runtime_contracts.py::test_notify_new_message_bounds_metrics_and_preserves_broadcast_ids tests/test_schedule_reminders_closure.py::test_schedule_occurrence_uses_campus_date_wall_time_and_iso_week_parity tests/test_owned_nats_process.py tests/test_schedule_repository_closure.py::test_schedule_repository_returns_current_database_rows tests/test_cqrs_schedule_handlers.py::test_create_invokes_service_with_actor_and_locale tests/test_cqrs_schedule_handlers.py::test_update_owner_delegates_group_change_to_service tests/test_cqrs_schedule_handlers.py::test_delete_owner_delegates_to_service tests/test_event_repository_db.py::test_filtered_event_total_matches_exhaustive_listing tests/test_event_service_closure.py::test_get_events_non_active_first_page_uses_total_count tests/test_event_service_closure.py::test_get_events_cursor_page_builds_next_cursor_without_total tests/test_news_localization.py::test_clearing_existing_english_translations_persists_after_reload tests/test_live_stand.py::test_live_e2e_mode_maps_to_fixed_playwright_selection tests/test_live_stand.py::test_live_playwright_emits_only_validated_failure_locations tests/test_live_stand.py::test_live_playwright_failure_source_allowlist_matches_tracked_full_suite  tests/test_live_nats_owner_file_reader.py tests/test_event_date_order_http.py tests/test_events_cursor.py tests/test_events_api_closure.py::test_all_events_and_my_events_call_services tests/test_live_nats_lifecycle_lock.py tests/test_live_stand.py::test_compose_resource_projection_full_matches_existing_wrapper tests/test_live_stand.py::test_compose_resource_projection_core_preserves_closure_and_filtering tests/test_live_stand.py::test_compose_resource_projection_legacy_preserves_schema tests/test_live_stand.py::test_compose_resource_projection_preserves_malformed_model_errors tests/test_live_stand.py::test_compose_resource_projection_preserves_core_selection_errors tests/test_live_stand.py::test_compose_resource_wrapper_preserves_preprojection_failures tests/test_fast_preflight.py tests/test_fast_preflight_descendant_pipe_timeout.py tests/test_helm_keda_hibernation.py tests/test_lifespan.py::test_shutdown_attempts_independent_finalizers_in_order tests/test_lifespan_restart_contract.py tests/test_ci_critical_path_analysis.py::test_diagnostic_bound_excludes_independent_scheduling_gap tests/test_ci_critical_path_analysis.py::test_cli_serializes_execution_bound_separately_from_wall_span tests/test_lifespan.py::test_shutdown_subsystems tests/test_lifespan.py::test_shutdown_stops_the_cdc_worker_before_cancelling_tasks tests/test_lifespan.py::test_shutdown_is_unaffected_when_no_cdc_worker_was_started tests/test_helm_staging_contract.py::test_first_party_service_names_and_references_fit_dns_labels tests/test_outbox_worker.py::test_listener_reconnects_only_for_connection_loss tests/test_outbox_worker.py::test_outbox_worker_listen_loop_exceptions tests/test_gateway_api_helm_contract.py::test_gateway_api_template_preserves_tls_redirect_and_route_dispatch tests/test_outbox_worker.py::test_outbox_worker_listen_loop tests/test_metrics_endpoint.py::test_alert_inputs_are_real_exported_gauges tests/test_database_settings_closure.py::test_deployment_pool_defaults_match_database_settings tests/test_database_settings_closure.py::test_deployment_pool_override_example_remains_explicit tests/test_observability_closure.py::test_bounded_shutdown_joins_only_started_threads_with_shared_budget --durations=30 --durations-min=0.1\n"
+                b'                  uv run --frozen --no-sync coverage report --rcfile="$rcfile" \\\n'
+            ),
+            (
+                b"                    tests/test_frozen_rc_manifest.py \\\n"
+                b"                    tests/test_metrics_closure.py::test_cache_metrics_probe_the_actual_redis_layer tests/test_search_api.py::test_unified_search_sdk_failures_fall_back_to_empty_results tests/test_live_stand.py::test_live_playwright_full_count_matches_collected_inventory tests/test_live_stand.py::test_live_playwright_skip_index_matches_collected_inventory tests/test_live_stand.py::test_live_playwright_skip_map_matches_current_project_guard_declarations tests/test_helm_staging_contract.py::test_frontend_service_port_matches_node_listener tests/test_observability_closure.py::test_worker_status_tracks_last_outcome_not_wall_clock tests/test_cache_closure.py::test_tiered_backfill_does_not_extend_source_or_l1_expiry tests/test_cache_closure.py::test_tiered_redis_envelope_promotion_preserves_expiry tests/test_cache_closure.py::test_tiered_non_memory_promotion_requires_unbounded_source tests/test_cache_closure.py::test_tiered_rechecks_expiry_after_awaiting_l2 tests/test_cache_closure.py::test_tiered_cache_l1_hit_l2_backfill_and_miss tests/test_cache_closure.py::test_tiered_refuses_malformed_source_metadata tests/test_cache_closure.py::test_tiered_promotion_rechecks_after_normalization tests/test_cache_closure.py::test_tiered_promotion_preserves_lru_and_payload_ownership tests/test_cache_closure.py::test_tiered_does_not_bypass_memory_subclass_set tests/test_live_acceptance_workflow.py tests/test_live_stand.py::test_nats_outage_cli_exposes_owned_state_options tests/test_live_stand.py::test_nats_outage_requires_owned_state_before_state_side_effects tests/test_owned_nats_outage.py tests/test_owned_nats_correlation.py tests/test_owned_nats_restoration.py tests/test_owned_nats_worker_policy.py tests/test_owned_nats_outbox_state.py tests/test_owned_nats_broker.py tests/test_owned_nats_deadlines.py -v tests/test_compliance_service_coverage.py::test_register_user_failure_log_omits_exception_data tests/test_user_profile_service_closure.py::test_get_users_denies_one_character_non_admin_queries tests/test_user_profile_service_closure.py::test_get_users_allows_two_character_query_and_preserves_cursor tests/test_user_profile_service_closure.py::test_get_users_validates_effective_name_before_legacy_alias tests/test_user_profile_service_closure.py::test_get_users_preserves_name_precedence_and_legacy_fallback tests/test_user_profile_service_closure.py::test_get_users_preserves_one_character_admin_search tests/test_user_profile_service_closure.py::test_get_users_preserves_internal_one_character_search tests/test_notification_task_nats_roundtrip.py::test_uuid_notification_ids_round_trip_through_nats_task_payload tests/test_auth_endpoints_coverage.py::test_register_endpoint tests/test_profile_media_ownership.py::test_s3_preserves_a_parsed_foreign_owner_key tests/test_profile_media_ownership.py::test_s3_deletes_a_parsed_current_owner_key_without_network tests/test_owned_nats_outage_coordinator.py tests/test_user_relationship_updates.py::test_update_attributes_creates_all_nested_children tests/test_user_relationship_updates.py::test_nested_updates_ignore_fields_outside_child_allowlists tests/test_user_relationship_updates.py::test_nested_profile_update_creates_missing_profile tests/test_duration_sharding_contract.py::test_duration_merge_omits_new_all_skipped_files_and_preserves_history tests/test_duration_sharding_contract.py::test_duration_merge_keeps_executed_and_mixed_file_estimates tests/services/test_chat_helpers.py::test_handle_message_sent_refreshes_preloaded_sender_profile tests/services/test_chat_helpers.py::test_notify_new_message_creates_push_for_other_participants tests/test_compare_paired_benchmarks.py::test_cli_applies_the_strict_regression_boundary tests/test_backend_api_runtime_contracts.py::test_notify_new_message_bounds_metrics_and_preserves_broadcast_ids tests/test_schedule_reminders_closure.py::test_schedule_occurrence_uses_campus_date_wall_time_and_iso_week_parity tests/test_owned_nats_process.py tests/test_schedule_repository_closure.py::test_schedule_repository_returns_current_database_rows tests/test_cqrs_schedule_handlers.py::test_create_invokes_service_with_actor_and_locale tests/test_cqrs_schedule_handlers.py::test_update_owner_delegates_group_change_to_service tests/test_cqrs_schedule_handlers.py::test_delete_owner_delegates_to_service tests/test_event_repository_db.py::test_filtered_event_total_matches_exhaustive_listing tests/test_event_service_closure.py::test_get_events_non_active_first_page_uses_total_count tests/test_event_service_closure.py::test_get_events_cursor_page_builds_next_cursor_without_total tests/test_news_localization.py::test_clearing_existing_english_translations_persists_after_reload tests/test_live_stand.py::test_live_e2e_mode_maps_to_fixed_playwright_selection tests/test_live_stand.py::test_live_playwright_emits_only_validated_failure_locations tests/test_live_stand.py::test_live_playwright_failure_source_allowlist_matches_tracked_full_suite  tests/test_live_nats_owner_file_reader.py tests/test_event_date_order_http.py tests/test_events_cursor.py tests/test_events_api_closure.py::test_all_events_and_my_events_call_services tests/test_live_nats_lifecycle_lock.py tests/test_live_stand.py::test_compose_resource_projection_full_matches_existing_wrapper tests/test_live_stand.py::test_compose_resource_projection_core_preserves_closure_and_filtering tests/test_live_stand.py::test_compose_resource_projection_legacy_preserves_schema tests/test_live_stand.py::test_compose_resource_projection_preserves_malformed_model_errors tests/test_live_stand.py::test_compose_resource_projection_preserves_core_selection_errors tests/test_live_stand.py::test_compose_resource_wrapper_preserves_preprojection_failures tests/test_fast_preflight.py tests/test_fast_preflight_descendant_pipe_timeout.py tests/test_helm_keda_hibernation.py tests/test_lifespan.py::test_shutdown_attempts_independent_finalizers_in_order tests/test_lifespan_restart_contract.py tests/test_ci_critical_path_analysis.py::test_diagnostic_bound_excludes_independent_scheduling_gap tests/test_ci_critical_path_analysis.py::test_cli_serializes_execution_bound_separately_from_wall_span tests/test_lifespan.py::test_shutdown_subsystems tests/test_lifespan.py::test_shutdown_stops_the_cdc_worker_before_cancelling_tasks tests/test_lifespan.py::test_shutdown_is_unaffected_when_no_cdc_worker_was_started tests/test_helm_staging_contract.py::test_first_party_service_names_and_references_fit_dns_labels tests/test_outbox_worker.py::test_listener_reconnects_only_for_connection_loss tests/test_outbox_worker.py::test_outbox_worker_listen_loop_exceptions tests/test_gateway_api_helm_contract.py::test_gateway_api_template_preserves_tls_redirect_and_route_dispatch tests/test_outbox_worker.py::test_outbox_worker_listen_loop tests/test_metrics_endpoint.py::test_alert_inputs_are_real_exported_gauges tests/test_database_settings_closure.py::test_deployment_pool_defaults_match_database_settings tests/test_database_settings_closure.py::test_deployment_pool_override_example_remains_explicit tests/test_observability_closure.py::test_bounded_shutdown_joins_only_started_threads_with_shared_budget --durations=30 --durations-min=0.1\n"
+                b'                  uv run --frozen --no-sync coverage report --rcfile="$rcfile" \\\n'
+            ),
+        ),
+    ),
+}
+
+
+def _pgsearch_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PGSEARCH_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _PGSEARCH_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _pgsearch_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PGSEARCH_PINS
+        and hashlib.sha256(actual).digest() == _PGSEARCH_PINS[path][1]
+    ):
+        return _pgsearch_source_predecessor(path, actual)
+    return actual
+
+
+def _pgsearch_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_PGSEARCH_PINS))
+def test_pgsearch_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _PGSEARCH_PINS[path]
+    live = _pgsearch_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _pgsearch_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    for layer in (_pgsearch_source_predecessor, _pgsearch_source_if_current):
+        assert layer(path, restored) == restored
+        assert layer("unrelated", b"same") == b"same"
+    assert _pgsearch_source_if_current(path, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _pgsearch_source_if_current(path, changed) == changed
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pgsearch_source_predecessor(path, changed)
+    # The layer below sees the generation it pinned.
+    assert _rumsender_source_if_current(path, live) == _rumsender_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_PGSEARCH_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_pgsearch_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _pgsearch_live_bytes(path)
+    current_fragment, predecessor_fragment = _PGSEARCH_REVERSALS[path][-1]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _current = _PGSEARCH_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _PGSEARCH_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pgsearch_source_predecessor(path, changed)

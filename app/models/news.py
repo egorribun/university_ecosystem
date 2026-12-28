@@ -1,5 +1,6 @@
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import (
     UUID,
@@ -11,6 +12,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import TSVECTOR
 
 # Removed postgresql UUID import
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -34,6 +36,10 @@ class News(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     title_en: Mapped[str | None] = mapped_column(String())
     content_en: Mapped[str | None] = mapped_column(Text)
     image_url: Mapped[str | None] = mapped_column(String())
+    # The searched words, written by the trigger of migration 202612270020.
+    search_vector: Mapped[Any | None] = mapped_column(
+        Text().with_variant(TSVECTOR(), "postgresql"), deferred=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),

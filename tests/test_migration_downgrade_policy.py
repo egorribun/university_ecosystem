@@ -450,6 +450,7 @@ def test_repository_migrations_have_a_valid_fail_closed_downgrade_plan() -> None
         "202612270002_retire_notification_queue_jobs.py",
         "202612270003_erase_login_history.py",
         "202612270010_drop_cwv_observations.py",
+        "202612270020_search_news_and_events_in_postgresql.py",
         "202612270030_add_audit_chain_heads.py",
     ]
     assert plan.head_revision == "202612270030"
@@ -712,6 +713,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         "202612270002",
         "202612270003",
         "202612270010",
+        "202612270020",
         "202612270030",
     ]
     (
@@ -728,7 +730,8 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         sign_in,
         queue_retirement,
         login_erasure,
-        cwv_drop,
+        speed_drop,
+        search,
         head,
     ) = metadata
     assert baseline.parents == ()
@@ -753,9 +756,11 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
     assert queue_retirement.irreversible_reason is None
     assert login_erasure.parents == (queue_retirement.revision,)
     assert login_erasure.irreversible_reason is None
-    assert cwv_drop.parents == (login_erasure.revision,)
-    assert cwv_drop.irreversible_reason is None
-    assert head.parents == (cwv_drop.revision,)
+    assert speed_drop.parents == (login_erasure.revision,)
+    assert speed_drop.irreversible_reason is None
+    assert search.parents == (speed_drop.revision,)
+    assert search.irreversible_reason is None
+    assert head.parents == (search.revision,)
     assert head.irreversible_reason is None
     assert plan.head_revision == head.revision
     assert plan.safe_target == plan.boundary_revision == baseline.revision

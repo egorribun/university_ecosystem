@@ -1,7 +1,7 @@
 """Keep a signed mark of the newest record of each audit hash chain.
 
 Revision ID: 202612270030
-Revises: 202612270010
+Revises: 202612270020
 
 ``audit_chain_heads`` holds one row per chain of ``stored_events``: the sequence
 and hash of its newest record, signed with the audit key (ADR-068). Verification
@@ -35,7 +35,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "202612270030"
-down_revision: str = "202612270010"
+down_revision: str = "202612270020"
 branch_labels = None
 depends_on = None
 
