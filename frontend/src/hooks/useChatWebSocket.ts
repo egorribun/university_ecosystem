@@ -194,20 +194,26 @@ export function calculateReconnectDelay(attempt: number): number {
  * function so the transformation remains directly testable independently of
  * the WebSocket ticket and transport machinery.
  *
- * The frame's `user_id` is the READER (the other participant). Every message NOT
- * sent by the reader — i.e. the current user's own sent messages, in a 1-on-1 DM
- * — flips to read + the chat-level read_at. Idempotent: re-applying is a no-op.
+ * The frame's `user_id` is the reader (the other participant). Only messages
+ * not sent by the reader with `created_at <= read_at` flip to read with the
+ * chat-level `read_at`. Cache is unchanged when `read_at` is missing or
+ * unparseable, and messages with unparseable `created_at` are skipped.
  */
 export function applyReadFrame(
   old: MessagesListResponse | undefined,
   frame: { user_id: string; read_at: string | null }
 ): MessagesListResponse | undefined {
-  if (!old) return old
+  if (!old || !frame.read_at) return old
+  const readAtEpoch = messageEpochMicroseconds(frame.read_at)
+  if (readAtEpoch === null) return old
   return {
     ...old,
-    items: old.items.map((m) =>
-      m.sender_id !== frame.user_id ? { ...m, read_status: true, read_at: frame.read_at } : m
-    ),
+    items: old.items.map((m) => {
+      if (m.sender_id === frame.user_id) return m
+      const createdAtEpoch = messageEpochMicroseconds(m.created_at)
+      if (createdAtEpoch === null || createdAtEpoch > readAtEpoch) return m
+      return { ...m, read_status: true, read_at: frame.read_at }
+    }),
   }
 }
 
@@ -253,9 +259,9 @@ export function applyMessageEditedFrame(
 }
 
 /**
- * Pure cache update for a `message_deleted` frame. Soft-deletes the
- * matching message: stamps deleted_at + clears content/attachments (the tombstone the
- * UI renders as "Message deleted"). Idempotent.
+ * Pure cache update for a `message_deleted` frame. Soft-deletes the matching
+ * message (stamps `deleted_at` and clears content and attachments) and clears
+ * `reply_to` quotes pointing at the deleted message. Idempotent.
  */
 export function applyMessageDeletedFrame(
   old: MessagesListResponse | undefined,
@@ -264,11 +270,22 @@ export function applyMessageDeletedFrame(
   if (!old) return old
   return {
     ...old,
-    items: old.items.map((m) =>
-      m.id === frame.message_id
-        ? { ...m, deleted_at: m.deleted_at ?? frame.deleted_at, content: "", attachments: [] }
-        : m
-    ),
+    items: old.items.map((m) => {
+      if (m.id === frame.message_id) {
+        return { ...m, deleted_at: m.deleted_at ?? frame.deleted_at, content: "", attachments: [] }
+      }
+      if (m.reply_to?.id === frame.message_id) {
+        return {
+          ...m,
+          reply_to: {
+            ...m.reply_to,
+            content: "",
+            deleted_at: m.reply_to.deleted_at ?? frame.deleted_at,
+          },
+        }
+      }
+      return m
+    }),
   }
 }
 
@@ -1191,19 +1208,18 @@ export function useChatWebSocket({
                   const incomingMessage = validated.message as Message
                   return {
                     ...old,
-                    items: old.items.map((chat) =>
-                      chat.id === validated.chat_id
-                        ? {
-                            ...chat,
-                            last_message:
-                              !chat.last_message ||
-                              (compareMessageOrder(incomingMessage, chat.last_message) ?? -1) > 0
-                                ? incomingMessage
-                                : chat.last_message,
-                            unread_count: selfAuthored ? chat.unread_count : chat.unread_count + 1,
-                          }
-                        : chat
-                    ),
+                    items: old.items.map((chat) => {
+                      if (chat.id !== validated.chat_id) return chat
+                      const isNewer =
+                        !chat.last_message ||
+                        (compareMessageOrder(incomingMessage, chat.last_message) ?? -1) > 0
+                      return {
+                        ...chat,
+                        last_message: isNewer ? incomingMessage : chat.last_message,
+                        unread_count:
+                          !selfAuthored && isNewer ? chat.unread_count + 1 : chat.unread_count,
+                      }
+                    }),
                   }
                 })
                 queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
@@ -1252,13 +1268,10 @@ export function useChatWebSocket({
                 // churn). The SENDER (user_id !== me) DOES process it → their
                 // sent bubbles flip to "Seen · HH:MM" live.
                 if (validated.user_id === currentUserId) break
-                // Chat-level read receipt. Flip every message NOT
-                // sent by the reader (validated.user_id) to read + stamp the
-                // chat-level read_at. applyReadFrame is the pure, unit-tested core.
-                // A group keeps one receipt per member instead: one member reading
-                // must not mark the others' unread messages, or the viewer's own,
-                // as read.
-                if (cachedChatType(queryClient, validated.chat_id) !== "group") {
+                // Patch messages only when the chat is known to be a direct chat ("dm").
+                // Unknown and group chats skip direct patching, while still invalidating
+                // ["messages", validated.chat_id] (refetchType: "none") and invoking onRead.
+                if (cachedChatType(queryClient, validated.chat_id) === "dm") {
                   queryClient.setQueryData<MessagesListResponse>(
                     ["messages", validated.chat_id],
                     (old) => applyReadFrame(old, validated)

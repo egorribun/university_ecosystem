@@ -957,7 +957,7 @@ describe("useChatWebSocket", () => {
         ?.items.map((message) => message.id)
     ).toEqual(["message-delayed", "message-newer"])
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]).toMatchObject({
-      unread_count: 5,
+      unread_count: 4,
       last_message: { id: "message-newer" },
     })
 
@@ -977,7 +977,7 @@ describe("useChatWebSocket", () => {
     await act(async () => Promise.resolve())
 
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]).toMatchObject({
-      unread_count: 6,
+      unread_count: 4,
       last_message: { id: "message-newer" },
     })
     expect(invalidateQueries).toHaveBeenCalledWith({
@@ -1006,7 +1006,7 @@ describe("useChatWebSocket", () => {
       refetchType: "active",
     })
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]).toMatchObject({
-      unread_count: 7,
+      unread_count: 5,
       last_message: { id: "message-recovery" },
     })
     vi.unstubAllGlobals()

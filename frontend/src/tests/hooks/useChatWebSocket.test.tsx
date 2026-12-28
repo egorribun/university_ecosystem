@@ -207,6 +207,7 @@ describe("useChatWebSocket", () => {
   it("calls onRead + flips read_status in the cache for a read frame from the other user", async () => {
     const onRead = vi.fn()
     const queryClient = new QueryClient()
+    queryClient.setQueryData(["chats", CHAT_ID], { id: CHAT_ID, chat_type: "dm" })
     queryClient.setQueryData(["messages", CHAT_ID], makeList([makeMessage({ sender_id: USER_A })]))
     const { socket, unmount } = await mountAndOpen(
       { enabled: true, currentUserId: USER_A, onRead },
