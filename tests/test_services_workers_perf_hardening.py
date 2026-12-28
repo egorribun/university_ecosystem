@@ -722,14 +722,14 @@ async def test_perf_016_verify_chain_integrity_multi_batch_keyset_pagination() -
     marks = MagicMock()
     marks.all.return_value = []
     db = MagicMock()
-    db.execute = AsyncMock(side_effect=[p1, p2, marks])
+    db.execute = AsyncMock(side_effect=[p1, p2, marks, marks])
 
     ok, failed_id, err = await svc.verify_chain_integrity(
         db, aggregate_type="schedule", aggregate_id=agg_id, batch_size=2
     )
     assert (ok, failed_id, err) == (True, None, None)
-    # Two pages of records, one of head marks.
-    assert db.execute.await_count == 3
+    # Two pages of records, the chain's mark, then marks without any record.
+    assert db.execute.await_count == 4
 
 
 @pytest.mark.asyncio

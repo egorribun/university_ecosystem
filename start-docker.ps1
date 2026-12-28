@@ -2056,6 +2056,7 @@ function Ensure-DockerConfigRevision {
         "services/temporal/config.yaml",
         "services/temporal/entrypoint.sh",
         "infrastructure/observability/prometheus.yml",
+        "infrastructure/observability/alerts/audit-chain.yaml",
         "infrastructure/observability/alerts/backup.yaml",
         "infrastructure/observability/alerts/gateway.yaml",
         "infrastructure/observability/alerts/ws-hub.yaml",
