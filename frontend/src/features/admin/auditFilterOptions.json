@@ -39,7 +39,6 @@
     "password.reset.request",
     "read",
     "users.avatar.upload",
-    "users.delete",
     "users.email.change",
     "users.profile.update"
   ]

@@ -43,7 +43,6 @@ _ALLOWED_ACTIONS: frozenset[str] = frozenset(
         "users.profile.update",
         "users.email.change",
         "users.avatar.upload",
-        "users.delete",
         "admin.user.create",
         "admin.user.modify",
         "admin.user.delete",
