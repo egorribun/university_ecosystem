@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react"
+import { lazy, Suspense, useState, useRef, useEffect } from "react"
 import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 import { AnimatePresence, m, Variants } from "framer-motion"
@@ -12,7 +12,6 @@ import {
   MessageCircle,
   Calendar,
 } from "lucide-react"
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { useIsClient } from "@/hooks/useIsClient"
 import { useNotifications, type NotificationMutationFailure } from "@/hooks/useNotifications"
 import { cn } from "@/utils/cn"
@@ -20,6 +19,11 @@ import useMediaQuery from "@/hooks/useMediaQuery"
 import { useScheduleClock } from "@/hooks/useScheduleClock"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { getNotificationTime } from "./notificationTime"
+
+// The question is rarely asked: its dialog is loaded the first time it is.
+const ConfirmDialog = lazy(() =>
+  import("@/components/ui/ConfirmDialog").then((module) => ({ default: module.ConfirmDialog }))
+)
 
 /** @internal Positioning starts only for an open panel with a live trigger. */
 export function canUpdateNotificationPosition(
@@ -117,8 +121,9 @@ export default function NotificationsBell() {
 
   const [isOpen, setIsOpen] = useState(false)
   // Deleting every notification asks first. While the question is open the panel
-  // stays where it is, even though focus and clicks are in the dialog.
-  const [confirmingClear, setConfirmingClear] = useState(false)
+  // stays where it is, even though focus and clicks are in the dialog. `null`
+  // until the first question: the dialog stays mounted afterwards to close.
+  const [confirmingClear, setConfirmingClear] = useState<boolean | null>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   // Coordinates are populated only while the panel is open. Keeping the
@@ -598,24 +603,28 @@ export default function NotificationsBell() {
         : null}
 
       {/* Cancelling returns focus to the Clear button that opened the question. */}
-      <ConfirmDialog
-        open={confirmingClear}
-        title={t("system:notificationsBell.clearConfirmTitle")}
-        message={t("system:notificationsBell.clearConfirm")}
-        confirmText={t("common:buttons.delete")}
-        cancelText={t("common:buttons.cancel")}
-        variant="danger"
-        onCancel={() => setConfirmingClear(false)}
-        onConfirm={() => {
-          setConfirmingClear(false)
-          void Promise.resolve(clearAll())
-            .then(() => {
-              setIsOpen(false)
-              focusNotificationTrigger(buttonRef.current)
-            })
-            .catch(() => undefined)
-        }}
-      />
+      {confirmingClear !== null && (
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            open={confirmingClear}
+            title={t("system:notificationsBell.clearConfirmTitle")}
+            message={t("system:notificationsBell.clearConfirm")}
+            confirmText={t("common:buttons.delete")}
+            cancelText={t("common:buttons.cancel")}
+            variant="danger"
+            onCancel={() => setConfirmingClear(false)}
+            onConfirm={() => {
+              setConfirmingClear(false)
+              void Promise.resolve(clearAll())
+                .then(() => {
+                  setIsOpen(false)
+                  focusNotificationTrigger(buttonRef.current)
+                })
+                .catch(() => undefined)
+            }}
+          />
+        </Suspense>
+      )}
     </>
   )
 }

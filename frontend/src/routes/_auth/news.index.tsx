@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 import * as v from "valibot"
 
-import { newsSearchSchema } from "@/features/news/schema"
+import { newsSearchSchema } from "@/features/news/searchSchema"
 import { resolveLoaderLang } from "@/utils/loaderLang"
 
 // TanStack Start code-splits route components and preloads the matched

@@ -2,7 +2,8 @@ import * as v from "valibot"
 import { describe, expect, it } from "vitest"
 
 import { MAX_IMAGE_UPLOAD_BYTES } from "@/constants/uploads"
-import { newsFormSchema, newsSearchSchema } from "@/features/news/schema"
+import { newsFormSchema } from "@/features/news/schema"
+import { newsSearchSchema } from "@/features/news/searchSchema"
 
 const validForm = (overrides: Record<string, unknown> = {}) => ({
   title: "Campus update",
