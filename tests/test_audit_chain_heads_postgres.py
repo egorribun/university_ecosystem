@@ -663,4 +663,5 @@ def test_marks_saved_before_a_downgrade_load_back_after_the_upgrade(
 
     report = stand.verify()
     assert (report.is_valid, report.behind) == (True, 1)
-    assert stand.marks() == {"kept": 2, "old": 1}
+    # The saved mark of "kept" is back; the new one of "old" is not overwritten.
+    assert stand.marks() == {"kept": 2, "old": 3}
