@@ -529,8 +529,8 @@ reconciliation proof, and an explicit rollout applies the new values.
   after the upgrade. Downgrade drops the table, so devices are unknown until their
   next sign-in; stop the upgraded application first.
 - For databases already at `202612220005`, stop every instance of the previous
-  release, apply `202612260001` and `202612270001` after it (`alembic upgrade
-  head` applies both), then start the new release. **This is not a
+  release, apply `202612260001` and the revisions after it (`alembic upgrade
+  head` applies them all), then start the new release. **This is not a
   rolling upgrade**, and starting the new instances first is not possible: the
   application refuses to start while the database is at another revision. The
   previous release reads the dropped columns, so after the migration it fails on
@@ -587,6 +587,20 @@ reconciliation proof, and an explicit rollout applies the new values.
   deletes them; the browser registers again after its next sign-in
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column;
   stop the upgraded application first.
+- Revision `202612270002` erases the rows of `notification_queue_jobs`, whose
+  dead-letter administration was removed; `dead_letter_jobs` stays intact. The
+  empty table stays, so earlier instances keep working during and after the
+  upgrade; a later release drops it. For a database already at `202612270001`,
+  apply it before starting the upgraded application. Downgrade cannot restore
+  the rows. The `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS` and
+  `NOTIFICATIONS_QUEUE_IN_MEMORY_ONLY` variables are no longer read: remove them
+  from the environment.
+- The chart values `backend.config.minioSecure` and
+  `wsHub.config.jetstream.notificationsStream` no longer exist, and the chart
+  schema rejects an override file that still sets them: delete them before
+  `helm upgrade`. `fileProcessor.config.minioSecure` stays. The `MINIO_SECURE`,
+  `TRUSTED_HOSTS` and `NATS_STREAM_NOTIFICATIONS` variables are no longer read
+  by the backend and the WebSocket hub.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
@@ -1173,7 +1187,7 @@ Development and direct-mode renders do not require ingress proxy ranges.
   - For a Unix socket, provide the path via `EVENT_FILE_SCANNER_SOCKET` (takes precedence over host/port).
   - The connection timeout is configured via `EVENT_FILE_SCANNER_TIMEOUT` (seconds).
   - The `/healthz` endpoint verifies availability with a lightweight `PING` command and does not upload probe data.
-  - It also marks `db` as `error` when `alembic_version` differs from the current `head`, and `notification_queue` as `error` when the `notification_queue_jobs` table is missing or the queue schema is not applied.
+  - It also marks `db` as `error` when `alembic_version` differs from the current `head`.
   - When the scanner is unavailable, upload requests return HTTP 503, and when a threat is detected they return HTTP 422 with a localized message.
 - Email delivery (such as password resets) must be non-blocking. The backend uses `anyio.to_thread.run_sync` so SMTP calls run in a separate thread and do not block the event loop; avoid calling SMTP directly from coroutines when customizing.
 
@@ -1182,7 +1196,6 @@ Development and direct-mode renders do not require ingress proxy ranges.
 - Start a dedicated worker to send push notifications: `python -m app.workers.notifications`.
 - The standalone worker binds health and Prometheus metrics to `127.0.0.1:9101` by default, at `/healthz` and `/metrics`. Configure the address with `NOTIFICATIONS_WORKER_METRICS_HOST` and the port with `NOTIFICATIONS_WORKER_METRICS_PORT`; port `0` disables the listener. `docker-compose.yml` binds inside the container and publishes host access on `127.0.0.1:9102`; `docker-compose.full.yml` does not publish a worker host port.
 - docker-compose already includes a `notifications-worker` service with the `unless-stopped` restart policy.
-- Jobs in the dead-letter queue are automatically removed after 30 days (`NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`).
 
 ## Periodic cleanup schedule
 
@@ -1192,9 +1205,9 @@ The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_lo
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | every hour         | expired stories, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges                                              |
 | every 6 hours      | expired and revoked sessions                                                                                                                |
-| daily at 02:00 UTC | stale notifications, dead-lettered notification-queue jobs, privacy artifacts, unreferenced event image uploads      |
+| daily at 02:00 UTC | stale notifications, privacy artifacts, unreferenced event image uploads                                                                    |
 
-Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
+Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
 Jobs with a module entry point can also be run manually, e.g. `python -m app.services.session_cleanup` or `python -m app.services.mfa_challenge_cleanup`.
 Monitor `periodic_task_*_runs_total`, `_errors_total` and `_deleted_total` for the jobs that export them (see [Background task metrics](#background-task-metrics)).
 Event image cleanup (`app/services/event_image_cleanup.py`) has no `__main__` entry point (`python -m app.services.event_image_cleanup` exits 0 and does nothing) and exports only one of the `periodic_task_*` metrics.

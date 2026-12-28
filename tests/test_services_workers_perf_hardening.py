@@ -91,7 +91,7 @@ async def test_perf_014_chats_for_user_uses_lateral_on_postgresql() -> None:
 
 
 # ---------------------------------------------------------------------------
-#  NewsService.get_news frozen NewsDTO & toggle_like inside uow
+#  NewsService.toggle_like inside uow
 # ---------------------------------------------------------------------------
 
 
@@ -99,21 +99,10 @@ async def test_perf_014_chats_for_user_uses_lateral_on_postgresql() -> None:
 async def test_svc_018_news_service_get_news_handles_frozen_dto_and_toggle_like_uow() -> (
     None
 ):
-    from app.schemas.dtos.news import NewsDTO
     from app.services.news_service import NewsService
 
     news_id = uuid.uuid4()
     user_id = uuid.uuid4()
-    dto = NewsDTO(
-        id=news_id,
-        title="Campus News",
-        content="Body",
-        author_id=user_id,
-        title_en=None,
-        content_en=None,
-        image_url=None,
-        created_at=dt.datetime.now(dt.UTC),
-    )
 
     events_order: list[str] = []
 
@@ -132,8 +121,6 @@ async def test_svc_018_news_service_get_news_handles_frozen_dto_and_toggle_like_
             events_order.append("uow_commit")
 
     repo = MagicMock()
-    repo.get = AsyncMock(return_value=dto)
-    repo.get_with_interactions = AsyncMock(return_value=(7, True))
 
     async def _toggle_like(nid: uuid.UUID, uid: uuid.UUID) -> bool:
         events_order.append("repo_toggle_like")
@@ -143,11 +130,6 @@ async def test_svc_018_news_service_get_news_handles_frozen_dto_and_toggle_like_
     uow = _RecordingUoW(repo)
 
     service = NewsService(uow=cast(Any, uow))
-    enriched = await service.get_news(news_id, user_id)
-    assert enriched is not None
-    assert enriched.likes_count == 7
-    assert enriched.is_liked is True
-
     liked = await service.toggle_like(news_id, user_id)
     assert liked is True
     assert events_order == ["uow_enter", "repo_toggle_like", "uow_commit", "uow_exit"]
@@ -193,33 +175,6 @@ async def test_svc_019_outbox_listen_loop_retries_transient_connect_errors(
 
 
 # ---------------------------------------------------------------------------
-#  StoryRepository.count_active preserves active non-expired contract
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_svc_020_story_count_active_filters_active_and_non_expired() -> None:
-    from app.repositories.story_repository import StoryRepository
-
-    captured: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        captured.append(stmt)
-        res = MagicMock()
-        res.scalar.return_value = 2
-        return res
-
-    db = MagicMock()
-    db.execute = AsyncMock(side_effect=_fake_execute)
-    repo = StoryRepository(db)
-
-    total = await repo.count_active()
-    assert total == 2
-    sql = str(captured[0].compile(dialect=postgresql.dialect())).lower()
-    assert "expires_at >" in sql
-
-
-# ---------------------------------------------------------------------------
 #  handle_mfa_ttl invalidation
 # ---------------------------------------------------------------------------
 
@@ -261,12 +216,10 @@ async def test_svc_024_perf_034_webpush_skips_sync_engine_and_duplicate_logging(
     from app.services import webpush
 
     assert not hasattr(webpush, "_PUSH_DELIVERY_SEMAPHORE")
+    assert not hasattr(webpush, "_ensure_async_sessionmaker")
+    assert not hasattr(webpush, "_sync_engine")
 
-    ensure_sync_mock = AsyncMock(
-        side_effect=AssertionError("sync engine must not be initialized")
-    )
     apply_mock = AsyncMock()
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", ensure_sync_mock)
     monkeypatch.setattr(webpush, "_apply_push_result_side_effects", apply_mock)
 
     result = webpush.WebPushResult(
@@ -277,7 +230,6 @@ async def test_svc_024_perf_034_webpush_skips_sync_engine_and_duplicate_logging(
         _binding_version=1,
     )
     await webpush.process_push_results([result])
-    ensure_sync_mock.assert_not_awaited()
     apply_mock.assert_awaited_once()
 
     from unittest.mock import patch
@@ -289,35 +241,6 @@ async def test_svc_024_perf_034_webpush_skips_sync_engine_and_duplicate_logging(
         webpush._log_event("delivered", endpoint="https://push.example.com/sub/1")
     mod_mock.log.assert_called_once()
     root_mock.log.assert_not_called()
-
-
-# ---------------------------------------------------------------------------
-#  _lock_dead_lettered_jobs orders by id before FOR UPDATE
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_svc_026_lock_dead_lettered_jobs_orders_before_for_update() -> None:
-    from app.services.notification_queue import _lock_dead_lettered_jobs
-
-    jid = uuid.uuid4()
-    captured: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        captured.append(stmt)
-        res = MagicMock()
-        res.scalars.return_value.all.return_value = [SimpleNamespace(id=jid)]
-        return res
-
-    db = MagicMock()
-    db.execute = AsyncMock(side_effect=_fake_execute)
-
-    jobs = await _lock_dead_lettered_jobs(db, [jid])
-    assert len(jobs) == 1
-    sql = str(captured[0].compile(dialect=postgresql.dialect())).upper()
-    assert "ORDER BY" in sql
-    assert "FOR UPDATE" in sql
-    assert sql.index("ORDER BY") < sql.index("FOR UPDATE")
 
 
 # ---------------------------------------------------------------------------
@@ -360,13 +283,7 @@ async def test_svc_027_upsert_user_topics_uses_atomic_on_conflict_upsert() -> No
 async def test_svc_028_event_handlers_format_uuids_with_percent_s(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.core.events import (
-        EventRegistration,
-        MfaEnabled,
-        NotificationSent,
-        UserCreated,
-        UserLoggedIn,
-    )
+    from app.core.events import EventCreated
     from app.services import event_handlers
 
     recorded: list[tuple[str, tuple[Any, ...]]] = []
@@ -380,21 +297,12 @@ async def test_svc_028_event_handlers_format_uuids_with_percent_s(
 
     uid = uuid.uuid4()
     eid = uuid.uuid4()
-    nid = uuid.uuid4()
-    await event_handlers.handle_user_created(UserCreated(user_id=uid))
-    await event_handlers.handle_user_logged_in(
-        UserLoggedIn(user_id=uid, ip_address="1.2.3.4")
+    await event_handlers.handle_event_created(
+        EventCreated(event_id_entity=eid, organizer_id=uid, title="Event")
     )
-    await event_handlers.handle_mfa_enabled(MfaEnabled(user_id=uid, method="totp"))
-    await event_handlers.handle_event_registration(
-        EventRegistration(event_id_entity=eid, user_id=uid)
-    )
-    await event_handlers.handle_notification_sent(
-        NotificationSent(notification_id=nid, user_id=uid, notification_type="system")
-    )
-    assert len(recorded) == 5
-    for rendered, _ in recorded:
-        assert str(uid) in rendered
+    assert len(recorded) == 1
+    assert str(eid) in recorded[0][0]
+    assert str(uid) in recorded[0][0]
 
 
 # ---------------------------------------------------------------------------
@@ -577,9 +485,10 @@ async def test_svc_033_nats_publish_serializes_uuid_and_cdc_excludes_metadata() 
         relation_name="stored_events",
         data={
             "id": str(uuid.uuid4()),
-            "event_type": "user.created",
+            "event_type": "event.updated",
             "payload": {
-                "user_id": str(uid),
+                "event_id_entity": str(uid),
+                "title": "forged envelope",
                 "metadata": {"corrupt": True},
                 "event_id": "forged",
                 "occurred_at": "forged",
@@ -845,17 +754,9 @@ async def test_services_diff_coverage_edge_paths(
     from PIL import Image
 
     from app.services.audit_service import SecureAuditService
-    from app.services.news_service import NewsService
     from app.services.notifications.dedupe import lock_notification_dedupe
     from app.services.storage import StaticFSStorage
     from app.utils import images as img_mod
-
-    # 1. NewsService.get_news returns None when missing
-    news_repo = MagicMock()
-    news_repo.get_with_interactions = AsyncMock(return_value=(0, False))
-    news_repo.get = AsyncMock(return_value=None)
-    svc = NewsService(uow=cast(Any, SimpleNamespace(news=news_repo)))
-    assert await svc.get_news(uuid.uuid4()) is None
 
     # 2. lock_notification_dedupe safely closes coroutine returned by sync get_bind
     async def _dummy_bind() -> None:

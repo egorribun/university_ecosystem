@@ -56,11 +56,6 @@ def _migration_pod_and_container(
     return pod_spec, container
 
 
-def _job_environment(resources: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    _, container = _migration_pod_and_container(resources)
-    return {item["name"]: item for item in container["env"]}
-
-
 def _assert_projected_secret(
     pod_spec: dict[str, Any],
     container: dict[str, Any],
@@ -118,10 +113,6 @@ def test_migration_settings_use_release_environment_and_required_secrets(
     assert (
         environment["EVENT_FILE_SCANNER_ENABLED"]["value"]
         == str(values["backend"]["config"]["eventFileScannerEnabled"]).lower()
-    )
-    assert (
-        environment["MINIO_SECURE"]["value"]
-        == str(values["backend"]["config"]["minioSecure"]).lower()
     )
     assert (
         environment["ELASTICSEARCH_URL"]["value"]

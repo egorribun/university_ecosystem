@@ -34,7 +34,6 @@ def drift_probes(monkeypatch: pytest.MonkeyPatch):
         "settings",
         SimpleNamespace(
             environment="production",
-            notifications_queue_in_memory_only=False,
             health_storage_probe_enabled=False,
             health_storage_probe_min_interval_seconds=0.0,
             event_file_scanner_enabled=False,

@@ -384,18 +384,6 @@ async def test_broadcast_presence_can_skip_pubsub_publish() -> None:
     pubsub.publish.assert_not_awaited()
 
 
-def test_connection_manager_dependency_prefers_app_state_then_global() -> None:
-    from app.api.ws import connection_manager as module
-
-    app_manager = object()
-    request = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(connection_manager=app_manager))
-    )
-    assert module.get_connection_manager(request) is app_manager
-    fallback_request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
-    assert module.get_connection_manager(fallback_request) is module.manager
-
-
 @pytest.mark.asyncio
 async def test_outbox_broadcast_defers_while_nats_is_disconnected() -> None:
     """A disconnected broker defers the outbox event instead of failing it.

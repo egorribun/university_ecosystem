@@ -7,7 +7,6 @@ from sqlalchemy import (
     UUID,
     BigInteger,
     Boolean,
-    CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -97,64 +96,6 @@ class Notification(Base, UUID7PrimaryKeyMixin, UserFK):
             f"<Notification(id={self.id}, user_id={self.user_id}, "
             f"title='{self.title[:20]}...')>"
         )
-
-
-class NotificationQueueJob(Base, UUID7PrimaryKeyMixin):
-    __tablename__ = "notification_queue_jobs"
-
-    kind: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
-    record_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    locale: Mapped[str | None] = mapped_column(String(16))
-    enqueued_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        server_default=func.now(),
-        nullable=False,
-    )
-    claimed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), index=True
-    )
-    attempts: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default=text("0")
-    )
-    last_error: Mapped[str | None] = mapped_column(Text)
-    next_retry_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), index=True
-    )
-    dead_lettered: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default=text("false"),
-        index=True,
-    )
-
-    __table_args__ = (
-        CheckConstraint(
-            "kind IN ('event', 'news')",
-            name="ck_notification_queue_jobs_kind",
-        ),
-        UniqueConstraint(
-            "kind", "record_id", name="uq_notification_queue_jobs_kind_record"
-        ),
-        Index("ix_notification_queue_jobs_kind_record", "kind", "record_id"),
-        Index(
-            "ix_notification_queue_jobs_pending_claim",
-            "next_retry_at",
-            "enqueued_at",
-            "id",
-            sqlite_where=text("dead_lettered = 0 AND claimed_at IS NULL"),
-            postgresql_where=text("dead_lettered = false AND claimed_at IS NULL"),
-        ),
-    )
-
-    def __repr__(self) -> str:
-        # Fixed missing opening bracket and class name in format string
-        return f"<NotificationQueueJob(kind='{self.kind}', record_id={self.record_id})>"
-
-    def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", None)
-        super().__init__(**kwargs)
 
 
 class NotificationDelivery(Base, UUID7PrimaryKeyMixin):

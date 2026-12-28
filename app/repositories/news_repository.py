@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_dirty
@@ -261,28 +261,6 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
             for item in news_items
         ]
 
-    async def get_with_interactions(
-        self, news_id: uuid.UUID, current_user_id: uuid.UUID | None = None
-    ) -> tuple[int, bool]:
-        likes_stmt = select(func.count(models.NewsLike.id)).where(
-            models.NewsLike.news_id == news_id
-        )
-
-        # AsyncSession is NOT concurrency-safe — sequential queries required
-        likes_count = (await self.db.execute(likes_stmt)).scalar() or 0
-        if not current_user_id:
-            return likes_count, False
-
-        is_liked_stmt = select(
-            exists().where(
-                models.NewsLike.news_id == news_id,
-                models.NewsLike.user_id == current_user_id,
-            )
-        )
-        is_liked = (await self.db.execute(is_liked_stmt)).scalar() or False
-
-        return likes_count, is_liked
-
     async def toggle_like(self, news_id: uuid.UUID, user_id: uuid.UUID) -> bool:
         """Atomic toggle like operation using ON CONFLICT DO NOTHING."""
         # Avoid SELECT... FOR UPDATE on non-existent rows.
@@ -424,9 +402,4 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         )
 
 
-def get_news_repository(db: AsyncDatabaseSession) -> NewsRepository:
-    """Factory function for dependency injection."""
-    return NewsRepository(db)
-
-
-__all__ = ["NewsRepository", "get_news_repository"]
+__all__ = ["NewsRepository"]

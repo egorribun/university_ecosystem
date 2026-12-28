@@ -164,9 +164,6 @@ import type {
   GetEventApiV1EventsEventIdGetData,
   GetEventApiV1EventsEventIdGetErrors,
   GetEventApiV1EventsEventIdGetResponses,
-  GetEventFilesApiV1EventsEventIdFilesGetData,
-  GetEventFilesApiV1EventsEventIdFilesGetErrors,
-  GetEventFilesApiV1EventsEventIdFilesGetResponses,
   GetGroupsApiV1GroupsGetData,
   GetGroupsApiV1GroupsGetErrors,
   GetGroupsApiV1GroupsGetResponses,
@@ -224,21 +221,12 @@ import type {
   LikeNewsApiV1NewsIdLikePostData,
   LikeNewsApiV1NewsIdLikePostErrors,
   LikeNewsApiV1NewsIdLikePostResponses,
-  ListAuditLogsAdminAuditGetData,
-  ListAuditLogsAdminAuditGetErrors,
-  ListAuditLogsAdminAuditGetResponses,
   ListAuditLogsApiV1AdminAuditGetData,
   ListAuditLogsApiV1AdminAuditGetErrors,
   ListAuditLogsApiV1AdminAuditGetResponses,
-  ListFeatureFlagsAdminFeatureFlagsGetData,
-  ListFeatureFlagsAdminFeatureFlagsGetErrors,
-  ListFeatureFlagsAdminFeatureFlagsGetResponses,
   ListFeatureFlagsApiV1AdminFeatureFlagsGetData,
   ListFeatureFlagsApiV1AdminFeatureFlagsGetErrors,
   ListFeatureFlagsApiV1AdminFeatureFlagsGetResponses,
-  ListNotificationDeadLettersData,
-  ListNotificationDeadLettersErrors,
-  ListNotificationDeadLettersResponses,
   ListNotificationsApiV1NotificationsGetData,
   ListNotificationsApiV1NotificationsGetErrors,
   ListNotificationsApiV1NotificationsGetResponses,
@@ -293,9 +281,6 @@ import type {
   ProxyImageApiV1ImgPathGetData,
   ProxyImageApiV1ImgPathGetErrors,
   ProxyImageApiV1ImgPathGetResponses,
-  PurgeNotificationDeadLettersData,
-  PurgeNotificationDeadLettersErrors,
-  PurgeNotificationDeadLettersResponses,
   ReadyHealthReadyGetData,
   ReadyHealthReadyGetErrors,
   ReadyHealthReadyGetResponses,
@@ -326,9 +311,6 @@ import type {
   ResetPasswordApiV1PasswordResetPostData,
   ResetPasswordApiV1PasswordResetPostErrors,
   ResetPasswordApiV1PasswordResetPostResponses,
-  RetryNotificationDeadLettersData,
-  RetryNotificationDeadLettersErrors,
-  RetryNotificationDeadLettersResponses,
   RevokeOtherSessionsApiV1AuthSessionsRevokeOthersPostData,
   RevokeOtherSessionsApiV1AuthSessionsRevokeOthersPostErrors,
   RevokeOtherSessionsApiV1AuthSessionsRevokeOthersPostResponses,
@@ -444,56 +426,6 @@ export const getRootGet = <ThrowOnError extends boolean = false>(
   (options?.client ?? client).get<GetRootGetResponses, GetRootGetErrors, ThrowOnError>({
     responseType: "json",
     url: "/",
-    ...options,
-  })
-
-/**
- * List Audit Logs
- *
- * List audit logs with filtering and integrity verification.
- *
- * @deprecated
- */
-export const listAuditLogsAdminAuditGet = <ThrowOnError extends boolean = false>(
-  options?: Options<ListAuditLogsAdminAuditGetData, ThrowOnError>
-): RequestResult<
-  ListAuditLogsAdminAuditGetResponses,
-  ListAuditLogsAdminAuditGetErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ListAuditLogsAdminAuditGetResponses,
-    ListAuditLogsAdminAuditGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/admin/audit",
-    ...options,
-  })
-
-/**
- * List Feature Flags
- *
- * List registered flags and their effective read-only evaluations.
- *
- * @deprecated
- */
-export const listFeatureFlagsAdminFeatureFlagsGet = <ThrowOnError extends boolean = false>(
-  options?: Options<ListFeatureFlagsAdminFeatureFlagsGetData, ThrowOnError>
-): RequestResult<
-  ListFeatureFlagsAdminFeatureFlagsGetResponses,
-  ListFeatureFlagsAdminFeatureFlagsGetErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ListFeatureFlagsAdminFeatureFlagsGetResponses,
-    ListFeatureFlagsAdminFeatureFlagsGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/admin/feature-flags",
     ...options,
   })
 
@@ -1935,31 +1867,6 @@ export const updateEventApiV1EventsEventIdPatch = <ThrowOnError extends boolean 
   })
 
 /**
- * Get Event Files
- *
- * Get Event Files
- *
- * @deprecated
- */
-export const getEventFilesApiV1EventsEventIdFilesGet = <ThrowOnError extends boolean = false>(
-  options: Options<GetEventFilesApiV1EventsEventIdFilesGetData, ThrowOnError>
-): RequestResult<
-  GetEventFilesApiV1EventsEventIdFilesGetResponses,
-  GetEventFilesApiV1EventsEventIdFilesGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    GetEventFilesApiV1EventsEventIdFilesGetResponses,
-    GetEventFilesApiV1EventsEventIdFilesGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/events/{event_id}/files",
-    ...options,
-  })
-
-/**
  * Download Event File
  *
  * Download an event file after checking the event's view permission.
@@ -2439,89 +2346,6 @@ export const listNotificationsApiV1NotificationsGet = <ThrowOnError extends bool
     security: [{ scheme: "bearer", type: "http" }],
     url: "/api/v1/notifications",
     ...options,
-  })
-
-/**
- * List notification queue dead letters
- *
- * List notification queue dead letters
- *
- * @deprecated
- */
-export const listNotificationDeadLetters = <ThrowOnError extends boolean = false>(
-  options?: Options<ListNotificationDeadLettersData, ThrowOnError>
-): RequestResult<
-  ListNotificationDeadLettersResponses,
-  ListNotificationDeadLettersErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ListNotificationDeadLettersResponses,
-    ListNotificationDeadLettersErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/notifications/admin/dead-letter",
-    ...options,
-  })
-
-/**
- * Purge notification queue dead letters
- *
- * Purge notification queue dead letters
- *
- * @deprecated
- */
-export const purgeNotificationDeadLetters = <ThrowOnError extends boolean = false>(
-  options: Options<PurgeNotificationDeadLettersData, ThrowOnError>
-): RequestResult<
-  PurgeNotificationDeadLettersResponses,
-  PurgeNotificationDeadLettersErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    PurgeNotificationDeadLettersResponses,
-    PurgeNotificationDeadLettersErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/notifications/admin/dead-letter/purge",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  })
-
-/**
- * Retry notification queue dead letters
- *
- * Retry notification queue dead letters
- *
- * @deprecated
- */
-export const retryNotificationDeadLetters = <ThrowOnError extends boolean = false>(
-  options: Options<RetryNotificationDeadLettersData, ThrowOnError>
-): RequestResult<
-  RetryNotificationDeadLettersResponses,
-  RetryNotificationDeadLettersErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    RetryNotificationDeadLettersResponses,
-    RetryNotificationDeadLettersErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/notifications/admin/dead-letter/retry",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
   })
 
 /**

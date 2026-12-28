@@ -64,7 +64,6 @@ _VALID_STAT_KINDS: frozenset[str] = frozenset({"attendance", "grades", "particip
 async def _handle_stats_query(
     kind: str,
     period: str,
-    skip_cache: bool,
     if_none_match: str | None,
     request: Request,
     response: Response,
@@ -85,7 +84,7 @@ async def _handle_stats_query(
         period_days=days,
         locale=locale,
         if_none_match=if_none_match,
-        skip_cache=skip_cache,
+        skip_cache=False,
     )
     result = await handler.handle(query)
 
@@ -109,14 +108,12 @@ async def attendance_summary(
     response: Response,
     handler: Annotated[GetStatsHandler, FromComponent(READ_COMPONENT)],
     period: str = Query("30d"),
-    skip_cache: bool = Query(False, alias="skip_cache"),
     if_none_match: str | None = Header(default=None),
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> Response | dict[str, Any]:
     return await _handle_stats_query(
         kind="attendance",
         period=period,
-        skip_cache=skip_cache,
         if_none_match=if_none_match,
         request=request,
         response=response,
@@ -136,14 +133,12 @@ async def grade_summary(
     response: Response,
     handler: Annotated[GetStatsHandler, FromComponent(READ_COMPONENT)],
     period: str = Query("30d"),
-    skip_cache: bool = Query(False, alias="skip_cache"),
     if_none_match: str | None = Header(default=None),
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> Response | dict[str, Any]:
     return await _handle_stats_query(
         kind="grades",
         period=period,
-        skip_cache=skip_cache,
         if_none_match=if_none_match,
         request=request,
         response=response,
@@ -163,14 +158,12 @@ async def participation_summary(
     response: Response,
     handler: Annotated[GetStatsHandler, FromComponent(READ_COMPONENT)],
     period: str = Query("30d"),
-    skip_cache: bool = Query(False, alias="skip_cache"),
     if_none_match: str | None = Header(default=None),
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> Response | dict[str, Any]:
     return await _handle_stats_query(
         kind="participation",
         period=period,
-        skip_cache=skip_cache,
         if_none_match=if_none_match,
         request=request,
         response=response,
@@ -190,7 +183,6 @@ async def stats_summary(
     response: Response,
     handler: Annotated[GetStatsHandler, FromComponent(READ_COMPONENT)],
     period: str = Query("30d"),
-    skip_cache: bool = Query(False, alias="skip_cache"),
     if_none_match: str | None = Header(default=None),
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> Response | dict[str, Any]:
@@ -214,7 +206,7 @@ async def stats_summary(
             locale=locale,
             # Pass if_none_match only for the combined etag check below.
             if_none_match=None,
-            skip_cache=skip_cache,
+            skip_cache=False,
         )
 
     attendance_r, grades_r, participation_r = await handler.handle_summary(

@@ -352,7 +352,6 @@ SEARCHED = frozenset(
     news_media_assets.storage_url
     notification_deliveries.channel notification_deliveries.detail
     notification_deliveries.status
-    notification_queue_jobs.last_error
     notifications.body notifications.body_en notifications.dedupe_key
     notifications.title notifications.title_en notifications.type
     notifications.url
@@ -561,8 +560,12 @@ def test_a_new_column_is_searched_before_anyone_names_it() -> None:
 def test_postgresql_tables_without_a_model_are_searched_too(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The retired queue table has no model; PostgreSQL still keeps and searches it.
+    postgresql_names = SEARCHED | {"notification_queue_jobs.last_error"}
     assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED
-    assert _names(event_image_cleanup._reference_tables("postgresql")) == SEARCHED
+    assert (
+        _names(event_image_cleanup._reference_tables("postgresql")) == postgresql_names
+    )
 
     def _with_retained_table(
         metadata: sa.MetaData, *, dialect_name: str
@@ -586,7 +589,8 @@ def test_postgresql_tables_without_a_model_are_searched_too(
     event_image_cleanup._reference_tables.cache_clear()
     try:
         retained = (
-            _names(event_image_cleanup._reference_tables("postgresql")) - SEARCHED
+            _names(event_image_cleanup._reference_tables("postgresql"))
+            - postgresql_names
         )
         assert retained == {"retired_notes.body", "retired_notes.meta"}
         assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED

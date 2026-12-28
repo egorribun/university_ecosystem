@@ -65,7 +65,6 @@ async def test_cache_free_security_revocation_always_writes_tombstones(
     if operation == "backend":
         backend = await redis_session.get_session_backend()
         await backend.revoke_session(session.jti, session.expires_at)
-        assert not await backend.is_session_valid(session.jti)
     elif operation == "cleanup":
         await revoke_sessions_matching(
             db=db_session, whereclause=ActiveSession.id == session.id
@@ -495,24 +494,6 @@ async def test_optional_metadata_invalidation_does_not_require_cache(
         client.assert_not_awaited()
     else:
         client.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_cache_free_validity_check_fails_closed_when_revocation_store_is_down(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.auth import redis_session
-    from app.core.config import settings
-
-    monkeypatch.setattr(settings, "session_storage_backend", "memory")
-    backend = await redis_session.get_session_backend()
-    with patch.object(
-        redis_session,
-        "get_revocation_redis_client",
-        AsyncMock(side_effect=OSError("revocation unavailable")),
-    ):
-        with pytest.raises(OSError, match="revocation unavailable"):
-            await backend.is_session_valid("session")
 
 
 @pytest.mark.asyncio

@@ -78,38 +78,6 @@ class TestCleanupTasks:
             mock_cleanup.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_cleanup_dead_letter_jobs_enabled(self) -> None:
-        with (
-            patch("app.tasks.cleanups.settings") as mock_settings,
-            patch(
-                "app.tasks.cleanups.notification_queue", new_callable=MagicMock
-            ) as mock_queue,
-        ):
-            mock_settings.notification_queue_dead_letter_retention_days = 7
-            mock_queue.cleanup_dead_lettered_jobs = AsyncMock()
-            from app.tasks.cleanups import cleanup_dead_letter_jobs_task
-
-            await cleanup_dead_letter_jobs_task()
-            mock_queue.cleanup_dead_lettered_jobs.assert_awaited_once_with(
-                retention_days=7
-            )
-
-    @pytest.mark.asyncio
-    async def test_cleanup_dead_letter_jobs_disabled(self) -> None:
-        with (
-            patch("app.tasks.cleanups.settings") as mock_settings,
-            patch(
-                "app.tasks.cleanups.notification_queue", new_callable=MagicMock
-            ) as mock_queue,
-        ):
-            mock_settings.notification_queue_dead_letter_retention_days = 0
-            mock_queue.cleanup_dead_lettered_jobs = AsyncMock()
-            from app.tasks.cleanups import cleanup_dead_letter_jobs_task
-
-            await cleanup_dead_letter_jobs_task()
-            mock_queue.cleanup_dead_lettered_jobs.assert_not_awaited()
-
-    @pytest.mark.asyncio
     async def test_cleanup_sessions_task(self) -> None:
         with patch(
             "app.tasks.cleanups.cleanup_expired_sessions", new_callable=AsyncMock

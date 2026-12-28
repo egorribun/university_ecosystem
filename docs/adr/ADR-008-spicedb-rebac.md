@@ -74,8 +74,8 @@ Adopted **SpiceDB** (authzed/spicedb) as the authorization service, using gRPC v
 
 ## 2026-11-14: event-file membership guard
 
-The two HTTP event-file read routes (`get_event_files` and
-`download_event_file`) now require current primary-database attendance before
+The HTTP event-file download route (`download_event_file`) now requires
+current primary-database attendance before
 using the `event#attendee` grant. `EventRepository.has_current_attendance`
 executes a fresh scalar query joining both tenant-visible Event and User rows;
 it does not consult an ORM relationship, identity-map membership, or a read

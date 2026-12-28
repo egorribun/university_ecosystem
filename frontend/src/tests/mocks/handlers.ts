@@ -18,18 +18,6 @@ type ResetPasswordPayload = {
   [key: string]: unknown
 }
 
-type AdminDeadLetterJob = {
-  id: string
-  kind: "event" | "news"
-  record_id: string
-  locale: string | null
-  enqueued_at: string
-  claimed_at: string | null
-  attempts: number
-  last_error: string | null
-  next_retry_at: string | null
-}
-
 export const testUser: User = {
   id: "550e8400-e29b-41d4-a716-446655440000",
   email: "user@example.com",
@@ -294,52 +282,6 @@ export const resetTestStories = () => {
 export const resetTestNews = () => {
   const news = createTestNews()
   testNewsItems.splice(0, testNewsItems.length, ...news)
-}
-
-const createAdminDeadLetterJobs = (): AdminDeadLetterJob[] => [
-  {
-    id: "550e8400-e29b-41d4-a716-446655440000",
-    kind: "event",
-    record_id: "record-1001",
-    locale: "ru",
-    enqueued_at: nowIso(),
-    claimed_at: null,
-    attempts: 3,
-    last_error: "Timeout",
-    next_retry_at: null,
-  },
-  {
-    id: "550e8400-e29b-41d4-a716-446655440002",
-    kind: "news",
-    record_id: "record-2002",
-    locale: "en",
-    enqueued_at: nowIso(),
-    claimed_at: null,
-    attempts: 2,
-    last_error: "Webhook failed",
-    next_retry_at: null,
-  },
-]
-
-const adminDeadLetterJobs: AdminDeadLetterJob[] = createAdminDeadLetterJobs()
-
-const applyAdminQueueMutation = (jobIds: unknown): string[] => {
-  const ids = Array.isArray(jobIds)
-    ? new Set(jobIds.filter((id): id is string => typeof id === "string"))
-    : new Set<string>()
-  const affectedIds = adminDeadLetterJobs.filter((job) => ids.has(job.id)).map((job) => job.id)
-  for (let index = adminDeadLetterJobs.length - 1; index >= 0; index -= 1) {
-    const job = adminDeadLetterJobs[index]
-    if (!job) continue
-    if (ids.has(job.id)) {
-      adminDeadLetterJobs.splice(index, 1)
-    }
-  }
-  return affectedIds
-}
-
-export const resetAdminDeadLetterJobs = () => {
-  adminDeadLetterJobs.splice(0, adminDeadLetterJobs.length, ...createAdminDeadLetterJobs())
 }
 
 resetTestMfa()
@@ -609,42 +551,6 @@ export const handlers = [
       cursor: decodedCursor ? cursorParam : null,
       next_cursor: hasMore ? nextCursor : null,
       has_more: hasMore,
-    })
-  }),
-  http.get("*/notifications/admin/dead-letter", () =>
-    HttpResponse.json({
-      items: adminDeadLetterJobs,
-      total: adminDeadLetterJobs.length,
-    })
-  ),
-  http.post("*/notifications/admin/dead-letter/retry", async ({ request }) => {
-    let payload: unknown
-    try {
-      payload = await request.json()
-    } catch {
-      payload = null
-    }
-    const jobIds = (payload as { job_ids?: unknown } | null)?.job_ids
-    const affectedIds = applyAdminQueueMutation(jobIds)
-    return HttpResponse.json({
-      success: true,
-      affected_count: affectedIds.length,
-      job_ids: affectedIds,
-    })
-  }),
-  http.post("*/notifications/admin/dead-letter/purge", async ({ request }) => {
-    let payload: unknown
-    try {
-      payload = await request.json()
-    } catch {
-      payload = null
-    }
-    const jobIds = (payload as { job_ids?: unknown } | null)?.job_ids
-    const affectedIds = applyAdminQueueMutation(jobIds)
-    return HttpResponse.json({
-      success: true,
-      affected_count: affectedIds.length,
-      job_ids: affectedIds,
     })
   }),
   http.post("*/auth/register", async ({ request }) => {

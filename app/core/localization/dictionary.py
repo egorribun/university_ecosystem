@@ -389,17 +389,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
             "Remove the existing app before starting a new setup."
         ),
     },
-    "errors.mfa.enrollment_pending": {
-        "ru": "У вас уже есть незавершенная настройка MFA.",
-        "en": (
-            "A TOTP enrollment is already pending. "
-            "Confirm or reuse it before starting a new one."
-        ),
-    },
-    "errors.auth.user_deactivated": {
-        "ru": "Пользователь деактивирован",
-        "en": "User account is deactivated",
-    },
     "errors.auth.password_policy": {
         "ru": "Пароль не соответствует требованиям безопасности.",
         "en": "Password does not meet the security requirements.",
@@ -608,17 +597,9 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Настройка TOTP уже начата и ожидает подтверждения",
         "en": "A TOTP enrollment is already pending confirmation",
     },
-    "errors.profile_cache.envelope_expired": {
-        "ru": "Срок действия кэша профиля истёк",
-        "en": "The profile cache envelope has expired",
-    },
     "errors.profile_cache.invalid_expires_at": {
         "ru": "Некорректный срок действия кэша профиля",
         "en": "The profile cache expiry is invalid",
-    },
-    "errors.profile_cache.missing_envelope": {
-        "ru": "Отсутствует конверт кэша профиля",
-        "en": "The profile cache envelope is missing",
     },
     "errors.users.confirmation_required": {
         "ru": "Требуется подтверждение действия",
@@ -684,10 +665,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Уведомление не найдено",
         "en": "Notification not found",
     },
-    "errors.notifications.admin_required": {
-        "ru": "Доступно только администраторам",
-        "en": "Administrator privileges are required",
-    },
     "errors.push.not_configured": {
         "ru": "Web push не настроен",
         "en": "Web push is not configured",
@@ -745,17 +722,9 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Запись расписания конфликтует с существующим событием",
         "en": "Schedule entry conflicts with an existing event",
     },
-    "errors.schedule.group_not_found": {
-        "ru": "Группа не найдена",
-        "en": "Group not found",
-    },
     "errors.endpoint.not_found": {
         "ru": "Эндпоинт не найден",
         "en": "Endpoint not found",
-    },
-    "errors.group.not_found": {
-        "ru": "Группа не найдена",
-        "en": "Group not found",
     },
     "errors.image.not_found": {
         "ru": "Изображение не найдено",
@@ -809,10 +778,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Не удалось обновить данные пользователя",
         "en": "Failed to update user",
     },
-    "errors.users.invite_required": {
-        "ru": "Необходим уникальный код для регистрации преподавателя/админа",
-        "en": "A unique invite code is required to register a teacher or admin",
-    },
     "errors.users.invalid_invite": {
         "ru": "Неверный или неактивный код",
         "en": "Invite code is invalid or inactive",
@@ -832,10 +797,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "errors.grades.not_found": {
         "ru": "Оценка не найдена",
         "en": "Grade not found",
-    },
-    "errors.sessions.not_found": {
-        "ru": "Сессия не найдена",
-        "en": "Session not found",
     },
     "errors.sessions.signing_key_missing": {
         "ru": "Активная сессия не содержит ключ подписи",
@@ -904,10 +865,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "schedule.lesson.type.project": {
         "ru": "Проектная работа",
         "en": "Project work",
-    },
-    "schedule.lesson.default_type": {
-        "ru": "Лекция",
-        "en": "Lecture",
     },
     "schedule.weekday.monday": {"ru": "Понедельник", "en": "Monday"},
     "schedule.weekday.tuesday": {"ru": "Вторник", "en": "Tuesday"},

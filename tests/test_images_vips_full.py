@@ -1,9 +1,8 @@
 """Full coverage tests for app/utils/images_vips.py.
 
 Targets UNCOVERED branches not addressed by tests/test_images_vips.py:
-  - VIPS_AVAILABLE=False path for both functions (RuntimeError)
+  - VIPS_AVAILABLE=False path for optimize_image_vips (RuntimeError)
   - optimize_image_vips with pyvips.Error specific exception type
-  - get_image_dimensions_vips exception propagation (pyvips error)
   - webpsave_buffer returning memoryview / bytes-like buffer
   - autorot chained call verified explicitly
   - VIPS_AVAILABLE module-level=False (ImportError simulation)
@@ -37,7 +36,7 @@ def _make_mock_pyvips() -> MagicMock:
 
 
 class TestOptimizeImageVipsVipsAvailableFalse:
-    """When VIPS_AVAILABLE is False, both functions raise RuntimeError."""
+    """When VIPS_AVAILABLE is False, optimize_image_vips raises RuntimeError."""
 
     def test_optimize_raises_runtime_error(self):
         # Re-use the module already in sys.modules (pyvips is mocked there)
@@ -46,13 +45,6 @@ class TestOptimizeImageVipsVipsAvailableFalse:
         with patch("app.utils.images_vips.VIPS_AVAILABLE", False):
             with pytest.raises(RuntimeError, match="pyvips is not available"):
                 iv.optimize_image_vips(b"data")
-
-    def test_get_dimensions_raises_runtime_error(self):
-        import app.utils.images_vips as iv
-
-        with patch("app.utils.images_vips.VIPS_AVAILABLE", False):
-            with pytest.raises(RuntimeError, match="pyvips is not available"):
-                iv.get_image_dimensions_vips(b"data")
 
 
 class TestOptimizeImageVipsWithPyvipsMocked:
@@ -219,59 +211,15 @@ class TestOptimizeImageVipsWithPyvipsMocked:
             iv.optimize_image_vips(b"data")
 
 
-class TestGetImageDimensionsVips:
-    """Tests for get_image_dimensions_vips."""
-
-    @pytest.fixture(autouse=True)
-    def setup_pyvips_mock(self):
-        self.mock_pyvips = _make_mock_pyvips()
-        self.mock_image = MagicMock()
-        self.mock_image.width = 1280
-        self.mock_image.height = 720
-        self.mock_pyvips.Image.new_from_buffer.return_value = self.mock_image
-
-        with patch("app.utils.images_vips.pyvips", self.mock_pyvips):
-            with patch("app.utils.images_vips.VIPS_AVAILABLE", True):
-                yield
-
-    def test_returns_width_and_height(self):
-        """Returns (width, height) tuple from the loaded image."""
-        import app.utils.images_vips as iv
-
-        w, h = iv.get_image_dimensions_vips(b"image-bytes")
-        assert w == 1280
-        assert h == 720
-
-    def test_calls_new_from_buffer_with_empty_options(self):
-        """new_from_buffer must be called with empty option string."""
-        import app.utils.images_vips as iv
-
-        iv.get_image_dimensions_vips(b"image-bytes")
-        self.mock_pyvips.Image.new_from_buffer.assert_called_once_with(
-            b"image-bytes", ""
-        )
-
-    def test_pyvips_error_propagates(self):
-        """Exceptions from new_from_buffer propagate uncaught (no try/except in that fn)."""
-        import app.utils.images_vips as iv
-
-        self.mock_pyvips.Image.new_from_buffer.side_effect = RuntimeError(
-            "corrupt image"
-        )
-        with pytest.raises(RuntimeError, match="corrupt image"):
-            iv.get_image_dimensions_vips(b"bad-data")
-
-
 class TestModulePublicApi:
     """Tests that the module's public API is correctly exported."""
 
     def test_all_exports(self):
-        """__all__ must contain the three expected symbols."""
+        """__all__ must contain the two expected symbols."""
         import app.utils.images_vips as iv
 
         assert "VIPS_AVAILABLE" in iv.__all__
         assert "optimize_image_vips" in iv.__all__
-        assert "get_image_dimensions_vips" in iv.__all__
 
     def test_vips_available_is_bool(self):
         """VIPS_AVAILABLE must be a bool, not truthy-any."""

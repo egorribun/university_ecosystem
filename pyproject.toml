@@ -376,7 +376,6 @@ dev = [
   "jsonschema>=4.25.1,<5",
   "maturin>=1.13.1,<2",
   "mypy>=2.4.0,<2.5",
-  "pyright>=1.1.408",
   "pre-commit>=4.5.1",
   "bandit[toml]>=1.9.4",
   "pytest>=9.0.3",
@@ -487,25 +486,6 @@ override-dependencies = [
 
 [tool.uv.sources]
 rust_ext = { workspace = true }
-
-[tool.pyright]
-# MOD-05: Pyright runs alongside mypy as an additional type checker.
-# mypy remains the authoritative CI type gate.
-pythonVersion = "3.14"
-pythonPlatform = "Linux"
-typeCheckingMode = "standard"
-# Paths to check
-include = ["app"]
-exclude = ["app/deps", "**/migrations", "**/__pycache__", "**/*.pyi"]
-# Use virtual environment
-venvPath = "."
-venv = ".venv"
-# Strict settings for new code
-reportMissingImports = true
-reportMissingTypeStubs = false
-reportUnusedImport = true
-reportUnusedVariable = "warning"
-reportDuplicateImport = true
 
 [tool.bandit]
 # Bandit static analysis security scanner.
@@ -849,7 +829,6 @@ pytest_add_cli_args = [
     # of an incomplete SIGXCPU mutation shard.
     "--timeout=120",
     "--timeout-method=signal",
-    "--ignore=tests/integration/test_migration_data.py",
     # Schemathesis dynamically generates tests that pytest cannot collect individually by node ID,
     # causing exit code 4 / BadTestExecutionCommandsException. Ignore them under mutmut.
     "--ignore=tests/test_schemathesis_api.py",

@@ -537,7 +537,6 @@ async def test_periodic_scheduler_loop_jitter_stop() -> None:
             2,
             {
                 "cleanup_notifications_task",
-                "cleanup_dead_letter_jobs_task",
                 "cleanup_privacy_artifacts_task",
                 "cleanup_event_images_task",
             },
@@ -559,7 +558,6 @@ async def test_periodic_scheduler_loop_hours(
     optional = {
         "cleanup_sessions_task",
         "cleanup_notifications_task",
-        "cleanup_dead_letter_jobs_task",
         "cleanup_privacy_artifacts_task",
         "cleanup_event_images_task",
     }
@@ -1098,7 +1096,6 @@ async def test_periodic_scheduler_loop_execution() -> None:
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_sessions_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
-        patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
         patch("app.core.metrics.record_background_task_error") as mock_record,
@@ -1344,7 +1341,6 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_sessions_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
-        patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
     ):
@@ -1364,7 +1360,6 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_sessions_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
-        patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
     ):
@@ -2365,7 +2360,6 @@ async def test_periodic_scheduler_loop_deduplicates_within_same_hour_and_runs_sc
     six_hour = ("cleanup_sessions_task",)
     hour_two = (
         "cleanup_notifications_task",
-        "cleanup_dead_letter_jobs_task",
         "cleanup_privacy_artifacts_task",
         "cleanup_event_images_task",
     )

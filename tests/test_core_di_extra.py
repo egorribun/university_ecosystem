@@ -130,7 +130,6 @@ async def test_chat_provider():
     mock_attachments = AsyncMock()
     mock_notifications = AsyncMock()
 
-    assert provider.chat_repository(db=mock_db) is not None
     assert provider.chat_attachment_service() is not None
     assert provider.chat_ws_notification_service(db=mock_db) is not None
     assert provider.chat_query_service(uow=mock_uow) is not None
@@ -165,19 +164,13 @@ async def test_infrastructure_provider():
     assert provider.secure_audit_service() is not None
     assert provider.redis_session_service() is not None
 
-    # Geolocation and session backend
+    # Geolocation
     with patch(
         "app.services.geolocation.get_geolocation_service_instance",
         new_callable=AsyncMock,
     ) as mock_geo:
         mock_geo.return_value = AsyncMock()
         assert await provider.geolocation_service() is not None
-
-    with patch(
-        "app.auth.redis_session.get_session_backend", new_callable=AsyncMock
-    ) as mock_backend:
-        mock_backend.return_value = AsyncMock()
-        assert await provider.session_backend() is not None
 
     # db connection generator
     mock_session_factory = MagicMock()

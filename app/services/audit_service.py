@@ -45,42 +45,20 @@ logger = get_stdlib_logger("app.audit")
 class SecurityEvent(StrEnum):
     """Standardized security event types for audit logging."""
 
-    # Authentication events
-    AUTH_LOGIN_SUCCESS = "auth.login.success"
-    AUTH_LOGIN_FAILURE = "auth.login.failure"
-    AUTH_LOGOUT = "auth.logout"
-    AUTH_LOGOUT_REVOKED = "auth.logout.revoked"
-    AUTH_REGISTER = "auth.register"
-    AUTH_TOKEN_REFRESH = "auth.token.refresh"  # nosec B105
-
     # MFA events
-    MFA_ENROLL_START = "mfa.enroll.start"
-    MFA_ENROLL_COMPLETE = "mfa.enroll.complete"
-    MFA_VERIFY_SUCCESS = "mfa.verify.success"
-    MFA_VERIFY_FAILURE = "mfa.verify.failure"
-    MFA_DISABLE = "mfa.disable"
     MFA_RECOVERY_CODE_USED = "mfa.recovery_code.used"
-
-    # Password events
-    PASSWORD_CHANGE = "password.change"  # nosec B105
-    PASSWORD_RESET_REQUEST = "password.reset.request"  # nosec B105
-    PASSWORD_RESET_COMPLETE = "password.reset.complete"  # nosec B105
 
     # User events
     USER_PROFILE_UPDATE = "users.profile.update"
-    USER_EMAIL_CHANGE = "users.email.change"
-    USER_AVATAR_UPLOAD = "users.avatar.upload"
     USER_DELETE = "users.delete"
 
     # Admin events
     ADMIN_USER_CREATE = "admin.user.create"
     ADMIN_USER_MODIFY = "admin.user.modify"
     ADMIN_USER_DELETE = "admin.user.delete"
-    ADMIN_ROLE_CHANGE = "admin.role.change"
 
     # Access events
     ACCESS_DENIED = "access.denied"
-    RATE_LIMIT_EXCEEDED = "access.rate_limit"
 
 
 class AuditService:
@@ -203,23 +181,6 @@ class AuditService:
         target_logger = self._select_logger(event_str)
         target_logger.log(
             level, json.dumps(redacted_payload, default=str), extra=redacted_payload
-        )
-
-    # Convenience methods for common security events
-
-    def logout(self, request: Request, user_id: UUID) -> None:
-        """Log user logout."""
-        self.log(SecurityEvent.AUTH_LOGOUT, request, user_id)
-
-    def rate_limit_exceeded(
-        self, request: Request, user_id: UUID | None = None
-    ) -> None:
-        """Log rate limit exceeded event."""
-        self.log(
-            SecurityEvent.RATE_LIMIT_EXCEEDED,
-            request,
-            user_id,
-            level=logging.WARNING,
         )
 
 

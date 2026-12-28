@@ -34,7 +34,7 @@ async def delete_sessions_matching(
     """Delete sessions (and their MFA challenges) matching *whereclause*."""
 
     # Db.get_bind was removed in SQLAlchemy 2.0; detect dialect from
-    # the database URL string instead (same approach used in app/core/health.py).
+    # the database URL string instead.
     from app.core.config import settings
 
     _is_sqlite = "sqlite" in settings.database_url.lower()

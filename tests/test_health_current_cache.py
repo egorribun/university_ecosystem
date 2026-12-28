@@ -31,7 +31,6 @@ def available_dependencies(monkeypatch: pytest.MonkeyPatch):
         "settings",
         SimpleNamespace(environment="testing", event_file_scanner_enabled=False),
     )
-    monkeypatch.setattr(health, "_check_queue", AsyncMock())
     monkeypatch.setattr(health, "_probe_storage", AsyncMock(return_value=("ok", 0.0)))
     monkeypatch.setattr(health, "get_pool_health_metrics", lambda: {"size": 3})
     monkeypatch.setattr(health, "record_health_probe", MagicMock())
@@ -45,15 +44,12 @@ def available_dependencies(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["redis", "tiered", "cluster"])
+@pytest.mark.parametrize("kind", ["redis", "tiered"])
 async def test_http_cache_failure_when_real_redis_adapter_cannot_delete(
     available_dependencies, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
-    adapter_type = (
-        cache_module.RedisClusterCache if kind == "cluster" else cache_module.RedisCache
-    )
-    shared = adapter_type("redis://localhost:6379/0", default_ttl=60)
+    shared = cache_module.RedisCache("redis://localhost:6379/0", default_ttl=60)
     shared._client = redis
     cache = (
         cache_module.TieredCache(cache_module.MemoryCache(), shared)
@@ -101,46 +97,6 @@ async def test_http_cache_failure_when_real_redis_adapter_cannot_delete(
             assert recovered.json()["cache"] == "ok"
     finally:
         await redis.aclose()
-
-
-@pytest.mark.asyncio
-async def test_http_cache_failure_when_real_nats_adapter_cannot_delete(
-    available_dependencies, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class KV:
-        def __init__(self) -> None:
-            self.values: dict[str, bytes] = {}
-            self.fail_delete = True
-
-        async def put(self, key: str, value: bytes) -> None:
-            self.values[key] = value
-
-        async def get(self, key: str) -> SimpleNamespace | None:
-            value = self.values.get(key)
-            return None if value is None else SimpleNamespace(value=value)
-
-        async def delete(self, key: str) -> None:
-            if self.fail_delete:
-                raise OSError("probe cleanup unavailable")
-            self.values.pop(key, None)
-
-    kv = KV()
-    cache = cache_module.NatsKVCache(bucket="health-test", default_ttl=60)
-    cache._kv = kv
-    monkeypatch.setattr(health, "get_cache", lambda: cache)
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
-        failed = await client.get("/healthz")
-        assert failed.status_code == 503
-        assert failed.json()["cache"] == "error"
-        assert len(kv.values) == 1
-        kv.fail_delete = False
-        health.reset_health_cache()
-        recovered = await client.get("/healthz")
-        assert recovered.status_code == 200
-        assert recovered.json()["cache"] == "ok"
-        assert len(kv.values) == 1
 
 
 @pytest.mark.asyncio

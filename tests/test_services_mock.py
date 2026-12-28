@@ -237,62 +237,6 @@ async def test_log_all_events(caplog: pytest.LogCaptureFixture) -> None:
 
 
 @pytest.mark.asyncio
-async def test_handle_user_created(caplog: pytest.LogCaptureFixture) -> None:
-    from app.services.event_handlers import handle_user_created
-
-    mock_event = MagicMock()
-    mock_event.user_id = 42
-    mock_event.email = "test@example.com"
-
-    with caplog.at_level(logging.INFO, logger="app.services.event_handlers"):
-        await handle_user_created(mock_event)
-
-    assert "New user registered: user_id=42" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_handle_user_logged_in_with_ip(caplog: pytest.LogCaptureFixture) -> None:
-    from app.services.event_handlers import handle_user_logged_in
-
-    mock_event = MagicMock()
-    mock_event.user_id = 1
-    mock_event.ip_address = "127.0.0.1"
-
-    with caplog.at_level(logging.DEBUG, logger="app.services.event_handlers"):
-        await handle_user_logged_in(mock_event)
-
-    assert "User login: user_id=1, ip=127.0.0.1" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_handle_user_logged_in_no_ip(caplog: pytest.LogCaptureFixture) -> None:
-    from app.services.event_handlers import handle_user_logged_in
-
-    mock_event = MagicMock()
-    mock_event.user_id = 1
-    mock_event.ip_address = None
-
-    with caplog.at_level(logging.DEBUG, logger="app.services.event_handlers"):
-        await handle_user_logged_in(mock_event)
-
-    assert "User login: user_id=1, ip=unknown" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_handle_mfa_enabled(caplog: pytest.LogCaptureFixture) -> None:
-    from app.services.event_handlers import handle_mfa_enabled
-
-    mock_event = MagicMock()
-    mock_event.user_id = 5
-    mock_event.method = "totp"
-
-    with caplog.at_level(logging.INFO, logger="app.services.event_handlers"):
-        await handle_mfa_enabled(mock_event)
-
-    assert "MFA enabled: user_id=5, method=totp" in caplog.text
-
-
-@pytest.mark.asyncio
 async def test_handle_event_created(caplog: pytest.LogCaptureFixture) -> None:
     from app.services.event_handlers import handle_event_created
 
@@ -305,38 +249,6 @@ async def test_handle_event_created(caplog: pytest.LogCaptureFixture) -> None:
         await handle_event_created(mock_event)
 
     assert "Event created: event_id=100, organizer=1, title=Lecture 1" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_handle_event_registration(caplog: pytest.LogCaptureFixture) -> None:
-    from app.services.event_handlers import handle_event_registration
-
-    mock_event = MagicMock()
-    mock_event.event_id_entity = 100
-    mock_event.user_id = 42
-
-    with caplog.at_level(logging.DEBUG, logger="app.services.event_handlers"):
-        await handle_event_registration(mock_event)
-
-    assert "Event registration: event_id=100, user_id=42" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_handle_notification_sent(caplog: pytest.LogCaptureFixture) -> None:
-    from app.services.event_handlers import handle_notification_sent
-
-    mock_event = MagicMock()
-    mock_event.notification_id = str(uuid.uuid4())
-    mock_event.user_id = 3
-    mock_event.notification_type = "news"
-
-    with caplog.at_level(logging.DEBUG, logger="app.services.event_handlers"):
-        await handle_notification_sent(mock_event)
-
-    assert (
-        f"Notification sent: notification_id={mock_event.notification_id}, "
-        "user_id=3, type=news"
-    ) in caplog.text
 
 
 @pytest.mark.asyncio

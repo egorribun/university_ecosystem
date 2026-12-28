@@ -103,7 +103,7 @@ class StatsFillFence:
 
     Memory safety is process-local and requires one event loop. For TieredCache,
     the Redis L2 is authoritative and L1 is populated only by normal read-through.
-    Other backends, including NATS KV, are unsupported: callers compute the
+    Other backends are unsupported: callers compute the
     stats without caching them. Successful invalidation is a prerequisite; this
     adapter cannot repair a failed delete.
     """

@@ -255,11 +255,14 @@ def test_runtime_configuration_is_bound_to_exact_ids_services_and_project() -> N
     settings = broker.extract_effective_nats_settings(_configured_project())
     assert settings is not None
 
-    assert broker.runtime_nats_configuration_matches(
-        stdout,
-        expected_containers=ids,
-        project_name=PROJECT,
-        expected=settings,
+    assert (
+        broker._decode_runtime_inspections(
+            stdout,
+            expected_containers=ids,
+            project_name=PROJECT,
+            expected=settings,
+        )
+        is not None
     )
 
 
@@ -287,11 +290,14 @@ def test_runtime_configuration_rejects_foreign_duplicate_or_changed_rows(
     settings = broker.extract_effective_nats_settings(_configured_project())
     assert settings is not None
 
-    assert not broker.runtime_nats_configuration_matches(
-        stdout,
-        expected_containers=ids,
-        project_name=PROJECT,
-        expected=settings,
+    assert (
+        broker._decode_runtime_inspections(
+            stdout,
+            expected_containers=ids,
+            project_name=PROJECT,
+            expected=settings,
+        )
+        is None
     )
 
 
@@ -307,11 +313,17 @@ def test_runtime_configuration_rejects_duplicate_and_stale_id_sets() -> None:
         json.dumps(rows[0]).encode() + b"\n" + json.dumps(rows[0]).encode() + b"\n"
     )
     stale = json.dumps(rows[0]).encode() + b"\n"
-    assert not broker.runtime_nats_configuration_matches(
-        duplicate, expected_containers=ids, project_name=PROJECT, expected=settings
+    assert (
+        broker._decode_runtime_inspections(
+            duplicate, expected_containers=ids, project_name=PROJECT, expected=settings
+        )
+        is None
     )
-    assert not broker.runtime_nats_configuration_matches(
-        stale, expected_containers=ids, project_name=PROJECT, expected=settings
+    assert (
+        broker._decode_runtime_inspections(
+            stale, expected_containers=ids, project_name=PROJECT, expected=settings
+        )
+        is None
     )
 
 
@@ -825,15 +837,21 @@ def test_runtime_inspection_binds_restored_nats_id_and_health() -> None:
     settings = broker.extract_effective_nats_settings(_configured_project())
     assert settings is not None
 
-    assert broker.runtime_nats_configuration_matches(
-        stdout, expected_containers=ids, project_name=PROJECT, expected=settings
+    assert (
+        broker._decode_runtime_inspections(
+            stdout, expected_containers=ids, project_name=PROJECT, expected=settings
+        )
+        is not None
     )
     rows[-1]["Labels"]["com.docker.compose.oneoff"] = "True"
     changed = b"".join(
         json.dumps(row, separators=(",", ":")).encode() + b"\n" for row in rows
     )
-    assert not broker.runtime_nats_configuration_matches(
-        changed, expected_containers=ids, project_name=PROJECT, expected=settings
+    assert (
+        broker._decode_runtime_inspections(
+            changed, expected_containers=ids, project_name=PROJECT, expected=settings
+        )
+        is None
     )
 
 

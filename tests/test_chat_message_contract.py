@@ -22,7 +22,7 @@ from app.api.websocket import (
 )
 from app.core.config.storage import StorageSettings
 from app.models.chat import Message
-from app.schemas.chat import MessageCreate, MessageResponse
+from app.schemas.chat import MessageResponse
 
 EXPECTED_LIMIT = 32_768
 
@@ -52,26 +52,6 @@ def test_message_limit_is_one_canonical_backend_value() -> None:
     assert bounds["ck_messages_content_max_length"] == (
         f"length(content) <= {EXPECTED_LIMIT}"
     )
-
-
-@pytest.mark.parametrize("size", [EXPECTED_LIMIT - 1, EXPECTED_LIMIT])
-def test_message_create_accepts_limit_minus_one_and_limit(size: int) -> None:
-    assert len(MessageCreate(content="x" * size).content) == size
-
-
-def test_message_create_rejects_limit_plus_one_without_truncation() -> None:
-    with pytest.raises(ValidationError):
-        MessageCreate(content="x" * (EXPECTED_LIMIT + 1))
-
-
-def test_message_create_uses_unicode_code_points_for_the_limit() -> None:
-    content = "😀" * EXPECTED_LIMIT
-
-    assert len(content) == EXPECTED_LIMIT
-    assert MessageCreate(content=content).content == content
-
-    with pytest.raises(ValidationError):
-        MessageCreate(content=content + "😀")
 
 
 def test_message_response_accepts_legacy_rows_through_current_limit() -> None:

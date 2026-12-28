@@ -199,14 +199,7 @@ async def test_process_push_results_deduplicates_status_updates() -> None:
     session = AsyncMock()
     factory = MagicMock()
     factory.return_value.__aenter__.return_value = session
-    with (
-        patch.object(webpush_module, "async_session", factory),
-        patch.object(
-            webpush_module,
-            "_ensure_async_sessionmaker",
-            new=AsyncMock(),
-        ),
-    ):
+    with patch.object(webpush_module, "async_session", factory):
         await process_push_results([result, result])
 
     assert session.execute.await_count == 1

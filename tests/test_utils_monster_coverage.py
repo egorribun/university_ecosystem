@@ -93,7 +93,6 @@ async def test_monster_coverage_run():
     )
 
     mock_user_service = AsyncMock()
-    mock_user_service.get_user_by_email.return_value = user
 
     mock_session_service = AsyncMock()
     mock_session_service.create_access_token.return_value = (
@@ -109,7 +108,6 @@ async def test_monster_coverage_run():
 
     mock_profile_service = AsyncMock()
     mock_profile_service.get_auth_user_by_email.return_value = user
-    mock_profile_service.get_user_by_id.return_value = user
 
     mock_auth_repo = AsyncMock()
     mock_auth_repo.db = mock_db

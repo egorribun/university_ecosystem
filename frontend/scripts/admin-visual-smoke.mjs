@@ -310,7 +310,7 @@ const ADMIN_ROUTE_HEADINGS = {
     en: "Feature Flag Diagnostics",
     ru: "Диагностика флагов функций",
   },
-  "/admin/notifications": { en: "Notification queue", ru: "Очередь уведомлений" },
+  "/admin/notifications": { en: "Notifications", ru: "Уведомления" },
   "/admin/stories": { en: "Stories management", ru: "Управление сторис" },
   "/admin/users": { en: "Users", ru: "Пользователи" },
 }
@@ -767,11 +767,16 @@ export async function smokeAdminRoute(
     const main = page.locator("main#main-content")
     await main.waitFor({ state: "visible", timeout: 15_000 })
     await main.locator("h1").first().waitFor({ state: "visible", timeout: 15_000 })
+    const hasApiExpectation = expectation.api !== null
     hasSeededData =
-      (await showsSeededData(main, expectation.markers[locale])) && guard.answered(expectation.api)
+      (await showsSeededData(main, expectation.markers[locale])) &&
+      (!hasApiExpectation || guard.answered(expectation.api))
     await guard.settle(PAGE_TIMEOUT_MS)
     if (!hasSeededData) {
-      guard.record("seeded_data_missing", { method: "GET", path: expectation.api })
+      guard.record(
+        "seeded_data_missing",
+        hasApiExpectation ? { method: "GET", path: expectation.api } : { path: routePath }
+      )
     }
 
     const viewportState = await page.evaluate(() => {

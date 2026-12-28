@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
@@ -18,24 +17,11 @@ from app.core.events import (
     EventCreated,
     EventEmitterMixin,
     EventMetadata,
-    EventRegistration,
     EventUpdated,
-    GradeAssigned,
-    GradeModified,
     MessageSent,
-    MfaEnabled,
     NewsCreated,
     NewsUpdated,
-    NotificationDeadLetterRetried,
-    NotificationSent,
     NotificationsRequested,
-    ScheduleCreated,
-    ScheduleDeleted,
-    ScheduleUpdated,
-    UserCreated,
-    UserDeleted,
-    UserLoggedIn,
-    UserUpdated,
 )
 from app.core.tenant import set_current_tenant, tenant_id_ctx
 from tests.helpers.log_events import captured_log_events
@@ -55,90 +41,28 @@ def _debug(event: str, *args: object) -> dict[str, object]:
     return entry
 
 
-def test_registry_snapshot_and_all_event_from_dict_variants() -> None:
+def test_registry_snapshot_covers_surviving_events() -> None:
     snapshot = events.get_registered_events()
-    assert snapshot["UserCreated"] is UserCreated
-    snapshot.pop("UserCreated")
-    assert events.get_registered_events()["UserCreated"] is UserCreated
+    assert snapshot["EventUpdated"] is EventUpdated
+    snapshot.pop("EventUpdated")
+    snapshot = events.get_registered_events()  # the pop changed only the copy
+    assert snapshot["EventUpdated"] is EventUpdated
 
-    cases = [
-        (EventUpdated, {"event_id_entity": str(uuid4()), "title": "updated"}),
-        (EventRegistration, {"event_id_entity": str(uuid4()), "user_id": str(uuid4())}),
-        (NewsCreated, {"news_id": str(uuid4()), "title": "news"}),
-        (NewsUpdated, {"news_id": str(uuid4()), "title": "updated"}),
-        (
-            AttachmentCleanupRequested,
-            {"chat_id": str(uuid4()), "attachment_urls": ["a"]},
-        ),
-        (
-            NotificationSent,
-            {"notification_id": "notification", "notification_type": "push"},
-        ),
-        (NotificationsRequested, {"notification_ids": ["one"], "channel": "email"}),
-        (EventCreated, {"event_id_entity": str(uuid4()), "organizer_id": str(uuid4())}),
-        (MessageSent, {"message_id": str(uuid4()), "content_preview": "hello"}),
-        (ChatDeleted, {"chat_id": str(uuid4()), "participant_id": str(uuid4())}),
-        (MfaEnabled, {"user_id": str(uuid4()), "method": "totp"}),
-        (UserDeleted, {"user_id": str(uuid4())}),
-        (UserLoggedIn, {"user_id": str(uuid4()), "ip_address": "127.0.0.1"}),
-        (UserUpdated, {"user_id": str(uuid4()), "updated_fields": ["email"]}),
-    ]
-    for event_class, payload in cases:
-        payload["_schema_version"] = 2
-        payload["unknown"] = "ignored"
-        event = event_class.from_dict(payload)
-        assert event.event_type == event_class.EVENT_TYPE
-
-
-def test_schedule_and_grade_events_filter_schema_metadata() -> None:
-    cases = [
-        (ScheduleCreated, {"schedule_id": str(uuid4()), "subject": "Math"}),
-        (ScheduleUpdated, {"schedule_id": str(uuid4()), "changes": {"room": "A"}}),
-        (GradeAssigned, {"grade_id": str(uuid4()), "score": 95.0}),
-        (GradeModified, {"grade_id": str(uuid4()), "new_score": 98.0}),
-    ]
-    for event_class, payload in cases:
-        payload["_schema_version"] = 2
-        payload["unknown"] = "ignored"
-        event = event_class.from_dict(payload)
-        assert event.event_type == event_class.EVENT_TYPE
-
-
-def test_schedule_deleted_rebuilds_trusted_envelope_and_consumes_schema_version() -> (
-    None
-):
-    forged_time = datetime(2000, 1, 1, tzinfo=UTC)
-    payload = {
-        "_schema_version": 2,
-        "event_id": "forged-event-id",
-        "occurred_at": forged_time,
-        "metadata": EventMetadata(source="forged"),
-        "schedule_id": "lesson-1",
-        "subject": "Mathematics",
-        "unknown": "ignored",
-    }
-
-    event = ScheduleDeleted.from_dict(payload)
-
-    assert event.event_id != "forged-event-id"
-    assert event.occurred_at != forged_time
-    assert event.metadata.source == "app"
-    assert event.schedule_id == "lesson-1"
-    assert event.subject == "Mathematics"
-    assert "_schema_version" not in payload
-    assert (
-        ScheduleDeleted.from_dict({"schedule_id": "lesson-2"}).schedule_id == "lesson-2"
-    )
-
-
-def test_notification_dead_letter_retry_consumes_optional_schema_version() -> None:
-    payload = {"_schema_version": 2, "batch_count": "3"}
-
-    event = NotificationDeadLetterRetried.from_dict(payload)
-
-    assert event.batch_count == 3
-    assert "_schema_version" not in payload
-    assert NotificationDeadLetterRetried.from_dict({"batch_count": 4}).batch_count == 4
+    for event_class in (
+        EventUpdated,
+        NewsCreated,
+        NewsUpdated,
+        AttachmentCleanupRequested,
+        NotificationsRequested,
+        EventCreated,
+        MessageSent,
+        ChatDeleted,
+        events.MfaEmailDeliveryRequested,
+        events.NotificationDeadLetterRetried,
+        events.NotificationDeadLetterPurged,
+    ):
+        assert snapshot[event_class.__name__] is event_class
+        assert snapshot[event_class.EVENT_TYPE] is event_class
 
 
 def test_registry_accepts_class_without_event_type_without_alias() -> None:
@@ -167,11 +91,13 @@ def test_capture_domain_events_serializes_changed_and_tracked_emitters() -> None
     tracked = Entity()
     tracked.id = UUID("019c1468-f495-7980-9ad0-d8f31705df79")
     tracked._pending_domain_events = [
-        UserCreated(user_id=uuid4(), email="user@example.com")
+        EventUpdated(event_id_entity=uuid4(), title="user@example.com")
     ]
     unsafe = Entity()
     unsafe.id = object()
-    unsafe._pending_domain_events = [UserDeleted(user_id=uuid4())]
+    unsafe._pending_domain_events = [
+        EventCreated(event_id_entity=uuid4(), organizer_id=uuid4(), title="t")
+    ]
     session = SimpleNamespace(
         new={tracked, unsafe},
         dirty=set(),
@@ -197,7 +123,7 @@ def test_record_event_tracks_session_bound_emitters_and_empty_capture_is_safe() 
     session = SimpleNamespace(info={})
     entity = Entity()
     with patch("sqlalchemy.inspect", return_value=SimpleNamespace(session=session)):
-        entity.record_event(UserCreated(email="tracked@example.com"))
+        entity.record_event(EventUpdated(title="tracked@example.com"))
     assert entity in session.info["_event_emitters"]
 
     empty_session = SimpleNamespace(new=set(), dirty=set(), deleted=set(), info={})
@@ -241,7 +167,7 @@ def test_persist_and_commit_helpers_cover_empty_and_pending_states() -> None:
 
 @pytest.mark.asyncio
 async def test_event_bus_timeout_middleware_exception_and_cancel_paths() -> None:
-    event = UserCreated(email="user@example.com")
+    event = EventUpdated(title="user@example.com")
     bus = EventBus()
 
     await EventBus().publish(event)
@@ -280,7 +206,7 @@ async def test_event_bus_timeout_middleware_exception_and_cancel_paths() -> None
 
 @pytest.mark.asyncio
 async def test_event_bus_external_cancellation_awaits_child_handler_cleanup() -> None:
-    event = UserCreated(email="cancel-cleanup@example.com")
+    event = EventUpdated(title="cancel-cleanup@example.com")
     bus = EventBus()
     handler_started = asyncio.Event()
     cleanup_complete = asyncio.Event()
@@ -313,7 +239,7 @@ async def test_event_bus_external_cancellation_awaits_child_handler_cleanup() ->
 
 @pytest.mark.asyncio
 async def test_event_bus_timeout_awaits_child_handler_cleanup() -> None:
-    event = UserCreated(email="timeout-cleanup@example.com")
+    event = EventUpdated(title="timeout-cleanup@example.com")
     bus = EventBus()
     handler_started = asyncio.Event()
     cleanup_complete = asyncio.Event()
@@ -343,7 +269,7 @@ async def test_event_bus_timeout_awaits_child_handler_cleanup() -> None:
 
 @pytest.mark.asyncio
 async def test_durable_event_requires_specific_handler_even_with_wildcard() -> None:
-    event = UserCreated(email="user@example.test")
+    event = EventUpdated(title="user@example.test")
     bus = EventBus()
     observed: list[str] = []
 
@@ -360,18 +286,18 @@ async def test_durable_event_requires_specific_handler_even_with_wildcard() -> N
 
 @pytest.mark.asyncio
 async def test_durable_event_failure_is_sanitized_and_retryable() -> None:
-    event = UserCreated(email="user@example.test")
+    event = EventUpdated(title="user@example.test")
     bus = EventBus()
     completed_event_ids: set[str] = set()
     delivered: list[str] = []
     attempts = 0
 
-    async def idempotent_handler(evt: UserCreated) -> None:
+    async def idempotent_handler(evt: EventUpdated) -> None:
         if evt.event_id not in completed_event_ids:
             delivered.append(evt.event_id)
             completed_event_ids.add(evt.event_id)
 
-    async def flaky_handler(_event: UserCreated) -> None:
+    async def flaky_handler(_event: EventUpdated) -> None:
         nonlocal attempts
         attempts += 1
         if attempts == 1:
@@ -391,7 +317,7 @@ async def test_durable_event_failure_is_sanitized_and_retryable() -> None:
 
 @pytest.mark.asyncio
 async def test_durable_event_deferral_is_not_collapsed_into_handler_failure() -> None:
-    event = UserCreated(email="user@example.test")
+    event = EventUpdated(title="user@example.test")
     bus = EventBus()
 
     async def deferred(_event: object) -> None:
@@ -404,7 +330,7 @@ async def test_durable_event_deferral_is_not_collapsed_into_handler_failure() ->
 
 @pytest.mark.asyncio
 async def test_durable_handler_cancellation_is_not_masked_as_a_failure() -> None:
-    event = UserCreated(email="user@example.test")
+    event = EventUpdated(title="user@example.test")
     bus = EventBus()
 
     async def cancelled(_event: object) -> None:
@@ -417,7 +343,7 @@ async def test_durable_handler_cancellation_is_not_masked_as_a_failure() -> None
 
 @pytest.mark.asyncio
 async def test_durable_event_timeout_is_retryable_after_child_cleanup() -> None:
-    event = UserCreated(email="user@example.test")
+    event = EventUpdated(title="user@example.test")
     bus = EventBus()
     started = asyncio.Event()
     release = asyncio.Event()
@@ -499,7 +425,7 @@ async def test_durable_attachment_cleanup_waits_for_bounded_storage_work() -> No
 
 @pytest.mark.asyncio
 async def test_event_bus_successful_chain_and_handler_registry_lifecycle() -> None:
-    event = UserCreated(email="success@example.com")
+    event = EventUpdated(title="success@example.com")
     bus = EventBus()
 
     async def successful_handler(_event: object) -> None:
@@ -518,7 +444,7 @@ async def test_event_bus_successful_chain_and_handler_registry_lifecycle() -> No
 @pytest.mark.asyncio
 async def test_safe_handle_reports_dlq_failure() -> None:
     bus = EventBus()
-    event = UserCreated(email="user@example.com")
+    event = EventUpdated(title="user@example.com")
 
     async def failing_handler(_event: object) -> None:
         raise RuntimeError("handler failed")
@@ -548,13 +474,13 @@ def test_subscriptions_and_middleware_are_reported() -> None:
     with captured_log_events(events) as logs:
         bus.add_middleware(tracing)
         bus.add_middleware(Auditing())
-        bus.subscribe("user.created", handler)
+        bus.subscribe("event.updated", handler)
         bus.subscribe_all(handler)
 
     assert logs == [
         _debug("Middleware added: %s", "tracing"),
         _debug("Middleware added: %s", "Auditing"),
-        _debug("Handler subscribed to %s", "user.created"),
+        _debug("Handler subscribed to %s", "event.updated"),
         _debug("Handler subscribed to all events"),
     ]
 
@@ -566,7 +492,7 @@ async def test_publication_is_reported_with_the_number_of_handlers() -> None:
     async def handler(event: object) -> None:
         received.append(event)
 
-    event = UserCreated(email="report@example.test")
+    event = EventUpdated(title="report@example.test")
     silent, bus = EventBus(), EventBus()
     bus.subscribe(event.event_type, handler)
     bus.subscribe_all(handler)
@@ -576,8 +502,8 @@ async def test_publication_is_reported_with_the_number_of_handlers() -> None:
         await bus.publish(event)
 
     assert logs == [
-        _debug("No handlers for event %s", "user.created"),
-        _debug("Publishing %s to %d handlers", "user.created", 2),
+        _debug("No handlers for event %s", "event.updated"),
+        _debug("Publishing %s to %d handlers", "event.updated", 2),
     ]
     assert received == [event, event]
 
@@ -593,7 +519,7 @@ async def test_middleware_passes_the_same_event_on() -> None:
     async def handler(event: object) -> None:
         seen.append(event)
 
-    event = UserCreated(email="chain@example.test")
+    event = EventUpdated(title="chain@example.test")
     bus = EventBus()
     bus.add_middleware(middleware)
     bus.add_middleware(middleware)
@@ -616,7 +542,7 @@ async def test_a_cancelled_handler_does_not_stop_the_others() -> None:
         await asyncio.sleep(0)
         finished.append("slow")
 
-    event = UserCreated(email="cancelled@example.test")
+    event = EventUpdated(title="cancelled@example.test")
     bus = EventBus()
     bus.subscribe(event.event_type, cancelled)
     bus.subscribe(event.event_type, slow)
@@ -630,7 +556,7 @@ async def test_a_cancelled_handler_does_not_stop_the_others() -> None:
 @pytest.mark.parametrize("durable", [False, True])
 @pytest.mark.parametrize(
     "event",
-    [UserCreated(), events.MfaEmailDeliveryRequested()],
+    [EventUpdated(), events.MfaEmailDeliveryRequested()],
     ids=["ordinary", "mfa-mail"],
 )
 async def test_a_dispatch_over_ten_seconds_is_reported_and_cancelled(
@@ -691,7 +617,7 @@ async def test_a_bus_without_a_dead_letter_queue_reports_only_the_failure() -> N
     async def failing_handler(_event: object) -> None:
         raise ValueError("private detail")
 
-    event = UserCreated(email="no-dlq@example.test")
+    event = EventUpdated(title="no-dlq@example.test")
     with captured_log_events(events) as logs:
         await EventBus()._safe_handle(failing_handler, event)
 
@@ -699,7 +625,7 @@ async def test_a_bus_without_a_dead_letter_queue_reports_only_the_failure() -> N
         {
             "event": "Domain event handler failed",
             "log_level": "error",
-            "event_type": "user.created",
+            "event_type": "event.updated",
             "handler_name": "failing_handler",
             "error_type": "ValueError",
         }
@@ -710,7 +636,7 @@ def test_recording_stamps_the_current_tenant_and_keeps_the_rest() -> None:
     tenant = str(uuid4())
     session = SimpleNamespace(info={})
     entity = EventEmitterMixin()
-    event = UserCreated(metadata=EventMetadata(correlation_id="corr-7"))
+    event = EventUpdated(metadata=EventMetadata(correlation_id="corr-7"))
 
     token = set_current_tenant(tenant)
     try:

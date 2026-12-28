@@ -444,9 +444,6 @@
   {{- if and (eq $environment "production") (ne .Values.ingress.issuer.kind "ClusterIssuer") -}}
     {{- fail "ingress.issuer.kind must be ClusterIssuer in production" -}}
   {{- end -}}
-  {{- if not .Values.backend.config.minioSecure -}}
-    {{- fail "backend.config.minioSecure=true is required in staging/production" -}}
-  {{- end -}}
   {{- if not .Values.backend.config.eventFileScannerEnabled -}}
     {{- fail "backend.config.eventFileScannerEnabled=true is required in staging/production" -}}
   {{- end -}}

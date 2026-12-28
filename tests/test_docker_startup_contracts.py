@@ -2601,7 +2601,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
         },
     )
     assert backend_env["MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID"]["value"] == "test-key"
-    assert backend_env["MINIO_SECURE"]["value"] == "false"
     assert backend_env["ELASTICSEARCH_URL"]["value"] == ""
     backend_volumes = backend["spec"]["template"]["spec"]["volumes"]
     assert any(
@@ -2983,7 +2982,6 @@ def _production_render_command(helm: str) -> list[str]:
 @pytest.mark.parametrize(
     ("override", "expected_error"),
     [
-        ("backend.config.minioSecure=false", "backend.config.minioSecure=true"),
         ("gateway.config.grpcUseTLS=false", "gateway.config.grpcUseTLS=true"),
         (
             "fileProcessor.config.minioSecure=false",

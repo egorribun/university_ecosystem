@@ -1,8 +1,6 @@
 """SpiceDB client provider.
 
-Provides two interfaces:
-- ``get_spicedb_client()``: legacy synchronous authzed.Client, kept for any
-  remaining sync callers (CLI, management commands).
+Provides:
 - ``get_async_spicedb_channel()``: async-native grpc.aio.Channel for use in
   FastAPI route handlers and async services. Calling synchronous gRPC stubs
   inside the asyncio event loop blocks the entire process — this factory
@@ -15,11 +13,9 @@ import asyncio
 import os
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from functools import lru_cache
 from urllib.parse import urlparse
 
 import grpc
-from authzed.api.v1 import Client, InsecureClient
 
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -51,61 +47,6 @@ def _format_target(host: str, port: int) -> str:
     if ":" in host and not host.startswith("["):
         host = f"[{host}]"
     return f"{host}:{port}"
-
-
-# ---------------------------------------------------------------------------
-# Synchronous client (legacy, kept for CLI / management commands only)
-# ---------------------------------------------------------------------------
-
-
-class SpiceDBClient:
-    """Synchronous SpiceDB client wrapper using authzed-python.
-
-    DO NOT use inside async route handlers — use get_async_spicedb_channel().
-    """
-
-    def __init__(self) -> None:
-        self.client: Client | None = None
-        self._token = settings.spicedb_preshared_key
-        self._endpoint = settings.spicedb_endpoint
-
-    def _init_client(self) -> Client:
-        if self.client:
-            return self.client
-
-        if not self._token:
-            logger.warning(
-                "SPICEDB_PRESHARED_KEY is not set. SpiceDB integration will fail."
-            )
-
-        host, port, use_ssl = _parse_endpoint(self._endpoint)
-        target = _format_target(host, port)
-
-        if use_ssl:
-            from grpcutil import bearer_token_credentials
-
-            logger.info("SpiceDB (sync): connecting with TLS to %s", target)
-            self.client = Client(
-                target=target,
-                credentials=bearer_token_credentials(self._token),
-            )
-        else:
-            logger.warning(
-                "SpiceDB (sync): connecting WITHOUT TLS to %s. "
-                "Only acceptable in local dev (SPICEDB_INSECURE=true).",
-                target,
-            )
-            self.client = InsecureClient(target=target, token=self._token)
-        return self.client
-
-    def get_client(self) -> Client:
-        return self._init_client()
-
-
-@lru_cache
-def get_spicedb_client() -> Client:
-    """Singleton synchronous SpiceDB client — CLI / management use only."""
-    return SpiceDBClient().get_client()
 
 
 # ---------------------------------------------------------------------------

@@ -204,7 +204,6 @@ def _production_auth_settings_values(
         "idempotency_hmac_secret": secrets.token_urlsafe(48),
         "elasticsearch_url": "https://search.test.invalid",
         "elasticsearch_password": secrets.token_urlsafe(32),
-        "minio_secure": True,
         "mfa_totp_encryption_keys": keyring,
         "mfa_totp_active_encryption_key_id": active_key_id,
     }

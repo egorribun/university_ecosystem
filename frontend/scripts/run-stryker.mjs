@@ -562,7 +562,6 @@ const firstAttemptSourceCostWeights = new Map([
   ["src/api/hooks/activity.ts", 120], // timeout guard weight
   ["src/api/hooks/adminAudit.ts", 60], // timeout guard weight
   ["src/api/hooks/adminFeatureFlags.ts", 60], // timeout guard weight
-  ["src/api/hooks/adminNotifications.ts", 60], // timeout guard weight
   ["src/api/hooks/adminUsers.ts", 120], // timeout guard weight
   ["src/api/hooks/sessions.ts", 60], // timeout guard weight
   ["src/api/hooks/weather.ts", 101], // timeout guard weight

@@ -2,7 +2,7 @@
 
 Each mixin addresses a single logical concern:
 - JwtSettingsMixin: JWT signing keys, key rotation, token lifetime
-- CorsSettingsMixin: CORS policy, trusted hosts, origin validation
+- CorsSettingsMixin: CORS policy, allowed hosts, origin validation
 - RateLimitSettingsMixin: Rate limit thresholds and storage backend
 - MfaSettingsMixin: TOTP/email MFA, trusted devices, password policy
 - CspSettingsMixin: CSP, HSTS, COOP, COEP, CORP, security headers

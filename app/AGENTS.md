@@ -7,7 +7,7 @@ This document defines the architectural invariants, framework constraints, secur
 ## 1. Runtime & Environment Standards
 
 - **Python Runtime**: Development and canonical CI are standardized on **Python 3.14** (`target-version = "py314"`). Package metadata and the lock currently advertise `requires-python = ">=3.12,<3.15"`; do not confuse this compatibility range with interpreter selection or claim all supported versions verified without their own evidence.
-- **Type Checking**: Strict `mypy` enforcement (`python_version = "3.14"`, `strict = true`) with plugins for `pydantic.mypy` and `strawberry.ext.mypy_plugin`. SQLAlchemy 2.0 uses its inline `Mapped` typing; the legacy `sqlalchemy.ext.mypy.plugin` is not configured. Code must also be compatible with `pyright` standard mode.
+- **Type Checking**: Strict `mypy` enforcement (`python_version = "3.14"`, `strict = true`) with plugins for `pydantic.mypy` and `strawberry.ext.mypy_plugin`. SQLAlchemy 2.0 uses its inline `Mapped` typing; the legacy `sqlalchemy.ext.mypy.plugin` is not configured.
 - **Linting & Formatting**:
   - `python -m ruff check app/`
   - `python -m ruff format app/`
@@ -154,7 +154,6 @@ except Exception as err:  # RZ-22-01-JUSTIFIED: fail-closed auth fallback with a
   - `settings.cache`
   - `settings.observability`
   - `settings.storage`
-  - `settings.notifications`
   - `settings.integrations`
   - `settings.app`
 - Phase 2 implementation returns `_NamespaceView[T]` proxy objects instead of leaking monolithic `self`.
@@ -166,7 +165,7 @@ except Exception as err:  # RZ-22-01-JUSTIFIED: fail-closed auth fallback with a
 
 ### 5.3. Cache Decorator & Clustering
 - The `@cached()` decorator forwards `_l1_ttl` parameter to the `TieredCache` in-memory L1 layer (TD-33-09).
-- `RedisClusterCache.invalidate()` supports glob patterns via `SCAN` iteration (TD-33-10).
+- `RedisCache.invalidate()` supports glob patterns via `SCAN` iteration (TD-33-10).
 - Rate limiter uses `RedisCircuitBreaker` (`app/core/ratelimit/circuit_breaker.py`) with 3-state machine and exponential backoff (PERF-30-01).
 
 ---

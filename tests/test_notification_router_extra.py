@@ -29,13 +29,6 @@ async def create_test_user(db, email="test@example.com", role="student"):
     return user
 
 
-async def override_get_current_user_factory(user):
-    async def _override():
-        return user
-
-    return _override
-
-
 @pytest.mark.asyncio
 async def test_get_vapid_public_key_success():
     async with AsyncClient(

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import Any, TypedDict
 
 from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.orm import contains_eager, selectinload
@@ -16,7 +16,6 @@ from app.auth.mfa.lifecycle import (
     invalidate_email_change_tokens,
     retire_push_subscriptions,
 )
-from app.core.protocols import AsyncDatabaseSession
 from app.models import User, UserProfile
 from app.models.user_loaders import (
     USER_AUTH_WITH_MFA_OPTIONS,
@@ -24,9 +23,6 @@ from app.models.user_loaders import (
 from app.repositories.base import BaseRepository
 from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
-
-if TYPE_CHECKING:
-    from app.core.protocols import AsyncDatabaseSession
 
 
 class _MfaEnrollmentExport(TypedDict):
@@ -118,22 +114,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             .where(func.lower(User.email) == normalized)
             .options(*USER_AUTH_WITH_MFA_OPTIONS)
         )
-        obj = result.scalars().first()
-        return UserAuthDTO.model_validate(obj) if obj else None
-
-    async def get_auth_by_id(self, id: uuid.UUID | str) -> UserAuthDTO | None:
-        """Get user authentication data by ID, eagerly loading MFA collections.
-
-        See get for rationale.
-        """
-        if isinstance(id, str):
-            try:
-                id = uuid.UUID(id)
-            except ValueError:
-                return None
-
-        stmt = select(User).where(User.id == id).options(*USER_AUTH_WITH_MFA_OPTIONS)
-        result = await self.db.execute(stmt)
         obj = result.scalars().first()
         return UserAuthDTO.model_validate(obj) if obj else None
 
@@ -276,13 +256,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         # by the JOIN (a user with multiple profile associations would appear twice).
         objs = result.unique().scalars().all()
         return [self._to_dto(obj) for obj in objs]
-
-    async def count_active(self) -> int:
-        """Count active users."""
-        result = await self.db.execute(
-            select(func.count()).where(User.is_active.is_(True))
-        )
-        return result.scalar() or 0
 
     async def get_user_sessions(
         self,
@@ -839,9 +812,4 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         return list(result.scalars().all())
 
 
-def get_user_repository(db: AsyncDatabaseSession) -> UserRepository:
-    """Factory function for dependency injection."""
-    return UserRepository(db)
-
-
-__all__ = ["UserRepository", "get_user_repository"]
+__all__ = ["UserRepository"]

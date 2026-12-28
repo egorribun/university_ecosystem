@@ -146,14 +146,8 @@ def test_redis_service_factory_constructs_service():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "admin_dependency",
-    [module.get_current_admin_user, module.get_current_admin_user_from_dishka],
-    ids=["legacy", "dishka"],
-)
-async def test_admin_dependency_success_forbidden_and_spicedb_unavailable(
-    admin_dependency,
-):
+async def test_admin_dependency_success_forbidden_and_spicedb_unavailable():
+    admin_dependency = module.get_current_admin_user_from_dishka
     user = SimpleNamespace(id=uuid4())
     request = _request()
     good_checker = MagicMock(check_admin=AsyncMock(return_value=True))

@@ -328,18 +328,10 @@ async def test_attendance_stats_uses_cache(
     assert second.headers["etag"] == first.headers["etag"]
     assert calls == 1
 
-    bypass = await async_client.get("/stats/attendance?skip_cache=true")
-    assert bypass.status_code == 200
-    assert bypass.json() == first.json()
-    assert calls == 2
-    after = await request_cache.get(key)
-    assert after is not None
-    assert (after.payload, after.etag, after.stored_at, after.ttl_seconds) == (
-        entry.payload,
-        entry.etag,
-        entry.stored_at,
-        entry.ttl_seconds,
-    )
+    ignored = await async_client.get("/stats/attendance?skip_cache=true")
+    assert ignored.status_code == 200
+    assert ignored.json() == first.json()
+    assert calls == 1
 
 
 @pytest.mark.asyncio
@@ -516,7 +508,7 @@ async def test_activity_populated_summary_combines_persisted_sections(
     for locale, label in (("ru", "За последние 90 дней"), ("en", "Last 90 days")):
         response = await async_client.get(
             "/stats/summary",
-            params={"period": "90d", "skip_cache": "true"},
+            params={"period": "90d"},
             headers={"Accept-Language": locale},
         )
         assert response.status_code == 200

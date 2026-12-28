@@ -169,7 +169,6 @@ class TestJwtSettingsMixin:
         with pytest.warns(UserWarning, match="HS256 is not recommended"):
             s = SecuritySettings()
         assert s.algorithm == "HS256"  # validate_jwt_algorithm uppercases
-        assert s.ALGORITHM == "HS256"  # cached_property delegates (J17)
 
     def test_algorithm_rs256_passthrough_uppercase(self, monkeypatch):
         monkeypatch.setenv("ALGORITHM", "rs256")
@@ -408,24 +407,14 @@ class TestCorsSettingsMixin:
         s = SecuritySettings()
         assert s.cors_allow_credentials_effective is True
 
-    def test_trusted_hosts_list_str_and_list(self, monkeypatch):
-        monkeypatch.setenv("TRUSTED_HOSTS", "a.com, b.com ,")
-        s = SecuritySettings()
-        assert s.trusted_hosts_list == ["a.com", "b.com"]
+    def test_trusted_hosts_setting_is_removed(self):
+        assert "trusted_hosts" not in SecuritySettings.model_fields
+        assert not hasattr(SecuritySettings(), "trusted_hosts_list")
 
     def test_allowed_hosts_empty_no_dev_defaults(self, monkeypatch):
         monkeypatch.setenv("ALLOWED_HOSTS", "")
         s = SecuritySettings()  # no is_development → result stays []
         assert s.allowed_hosts_list == []
-
-    def test_allowed_vs_trusted_hosts_are_distinct(self, monkeypatch):
-        # Middleware reads allowed_hosts_list, NOT trusted_hosts_list (CLAUDE.md gotcha).
-        monkeypatch.setenv("TRUSTED_HOSTS", "trusted.example")
-        monkeypatch.setenv("ALLOWED_HOSTS", "allowed.example")
-        s = SecuritySettings()
-        assert s.trusted_hosts_list == ["trusted.example"]
-        assert s.allowed_hosts_list == ["allowed.example"]
-        assert s.allowed_hosts_list != s.trusted_hosts_list
 
     def test_internal_allowed_ips_list(self, monkeypatch):
         monkeypatch.setenv("INTERNAL_ALLOWED_IPS", "10.0.0.1, 10.0.0.2 ,")

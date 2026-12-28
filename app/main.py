@@ -49,7 +49,7 @@ get_profiler().configure()
 
 # Disable interactive API documentation in non-development environments to
 # reduce attack surface (schema enumeration, PoC generation by attackers).
-_is_dev = settings.is_development_environment
+_is_dev = settings.is_development
 app = FastAPI(
     title="University Ecosystem API",
     description=(
@@ -162,9 +162,6 @@ app.include_router(health_router)
 app.include_router(well_known_router, prefix="/.well-known", include_in_schema=False)
 app.include_router(public_api_router)
 app.include_router(admin_api_router, prefix=API_V1_PREFIX, include_in_schema=True)
-# The unprefixed admin routes are removed in the next change. The OpenAPI
-# compatibility check accepts that only when the base branch marks them.
-app.include_router(admin_api_router, deprecated=True, include_in_schema=True)
 app.include_router(internal_api_router, include_in_schema=False)
 app.include_router(websocket_router)
 app.include_router(ws_ticket_router)  # POST /ws/ticket

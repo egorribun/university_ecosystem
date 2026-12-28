@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.repositories.news_repository import NewsRepository, get_news_repository
+from app.repositories.news_repository import NewsRepository
 
 
 @pytest.fixture
@@ -119,26 +119,6 @@ async def test_list_news_cursor(news_repo, mock_db):
 
 
 @pytest.mark.asyncio
-async def test_get_with_interactions(news_repo, mock_db):
-    # Mock return values for the two queries
-    # Since interactions query happens in one go or multiple?
-    # Actually get_with_interactions runs two execute calls
-
-    mock_result1 = MagicMock()
-    mock_result1.scalar.return_value = 10
-
-    mock_result2 = MagicMock()
-    mock_result2.scalar.return_value = True
-
-    mock_db.execute.side_effect = [mock_result1, mock_result2]
-
-    likes, is_liked = await news_repo.get_with_interactions(1, current_user_id=123)
-
-    assert likes == 10
-    assert is_liked is True
-
-
-@pytest.mark.asyncio
 async def test_toggle_like_add(news_repo, mock_db):
     # INSERT ON CONFLICT DO NOTHING inserts new row -> rowcount=1 -> returns True
     mock_result = MagicMock()
@@ -163,10 +143,3 @@ async def test_toggle_like_remove(news_repo, mock_db):
 
     assert result is False
     assert mock_db.execute.call_count == 2
-
-
-def test_get_news_repository_factory():
-    db = MagicMock()
-    repo = get_news_repository(db)
-    assert isinstance(repo, NewsRepository)
-    assert repo.db == db

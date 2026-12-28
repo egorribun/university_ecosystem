@@ -544,7 +544,6 @@ HOURLY = {
 SIX_HOURLY = {"cleanup_sessions_task"}
 NIGHTLY = {
     "cleanup_notifications_task",
-    "cleanup_dead_letter_jobs_task",
     "cleanup_privacy_artifacts_task",
     "cleanup_event_images_task",
 }

@@ -4,7 +4,7 @@
   "deniedToNormalUser": [
     "/api/v1/admin/audit",
     "/api/v1/admin/feature-flags",
-    "/api/v1/notifications/admin/dead-letter",
+    "/api/v1/push/admin/topics/00000000-0000-0000-0000-000000000000",
     "/api/v1/users"
   ],
   "routes": {
@@ -16,10 +16,10 @@
       "api": "/api/v1/admin/feature-flags"
     },
     "/admin/notifications": {
-      "api": "/api/v1/notifications/admin/dead-letter",
+      "api": null,
       "markers": {
-        "en": "bfb7ef28-6e48-593f-aebd-a59b829d723d",
-        "ru": "bfb7ef28-6e48-593f-aebd-a59b829d723d"
+        "en": "User topics",
+        "ru": "Темы уведомлений"
       }
     },
     "/admin/stories": {

@@ -11,7 +11,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
-from redis.exceptions import ResponseError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -291,52 +290,6 @@ async def test_be_core_021_cache_version_uses_passed_redis_cache() -> None:
 
 
 @pytest.mark.asyncio
-async def test_be_core_021_multilayer_cache_propagates_response_error_and_omits_zero_ttl() -> (
-    None
-):
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
-    from app.core.cache import MultiLayerCache
-
-    fake_redis = AsyncMock()
-    fake_redis.set = AsyncMock(side_effect=RedisConnectionError("down"))
-    fake_redis.get = AsyncMock(side_effect=RedisConnectionError("down"))
-    cache = MultiLayerCache(l1_ttl=10.0, l2_ttl=0.0, redis_client=fake_redis)
-
-    await cache.set("k1", {"a": 1})
-    assert fake_redis.set.await_args is not None
-    assert "ex" not in fake_redis.set.await_args.kwargs
-
-    cache.l1.clear()
-    assert await cache.get("k1") is None
-
-    fake_redis.set = AsyncMock(side_effect=ResponseError("WRONGTYPE"))
-    with pytest.raises(ResponseError):
-        await cache.set("k2", {"a": 2})
-
-
-@pytest.mark.asyncio
-async def test_be_core_021_nats_kv_cache_enforces_per_key_ttl() -> None:
-    from app.core import json_codec
-    from app.deps.cache import NatsKVCache
-
-    kv_cache = NatsKVCache(bucket="test", default_ttl=10)
-    expired_payload = json_codec.dumps(
-        {
-            "etag": "abc",
-            "payload": {"v": 1},
-            "stored_at": time.time() - 120.0,
-            "ttl_seconds": 60.0,
-        }
-    )
-    fake_kv = AsyncMock()
-    fake_kv.get = AsyncMock(return_value=SimpleNamespace(value=expired_payload))
-    kv_cache._kv = fake_kv
-
-    assert await kv_cache.get("k:expired") is None
-
-
-@pytest.mark.asyncio
 async def test_be_core_021_shutdown_cache_closes_tiered_l2_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -494,9 +447,8 @@ def test_be_core_024_environment_helpers_and_staging_ci_guard(
     from app.core.config import settings
     from app.core.settings_sources import should_allow_development_defaults
 
-    assert hasattr(settings, "is_development_environment")
+    assert hasattr(settings, "is_development")
     assert hasattr(settings, "is_testing_environment")
-    assert hasattr(settings, "is_production_like")
 
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("CI", "true")
@@ -646,38 +598,19 @@ def test_be_core_030_totp_window_reads_settings_dynamically(
 
 
 # ---------------------------------------------------------------------------
-#  Non-mutating DomainEvent.from_dict & idempotent listener reg
+#  Idempotent listener registration
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_be_core_031_domain_event_from_dict_non_mutating_and_listeners_idempotent() -> (
-    None
-):
+async def test_be_core_031_listeners_idempotent() -> None:
     from sqlalchemy import event as sa_event
     from sqlalchemy.orm import Session
 
     from app.core.events import (
-        ChatDeleted,
-        ChatParticipantCacheInvalidation,
         capture_domain_events,
         register_event_listeners,
     )
-
-    raw: dict[str, Any] = {
-        "_schema_version": 1,
-        "chat_id": str(uuid.uuid4()),
-        "participant_ids": [],
-    }
-    expected_remaining = {k: v for k, v in raw.items() if k != "_schema_version"}
-    ev = ChatParticipantCacheInvalidation.from_dict(raw)
-    assert raw == expected_remaining
-    assert ev.chat_id == expected_remaining["chat_id"]
-
-    raw2: dict[str, Any] = {"_schema_version": 1, "chat_id": None}
-    expected_remaining2 = {"chat_id": None}
-    ChatDeleted.from_dict(raw2)
-    assert raw2 == expected_remaining2
 
     await register_event_listeners()
     await register_event_listeners()
@@ -726,7 +659,7 @@ async def test_perf_007_require_mvp_tenant_caches_active_lookup(
 
 # ---------------------------------------------------------------------------
 # Additional branch coverage for RateLimitMiddleware Redis circuit breaker,
-# tenant cache hit/expiry, and RedisClusterCache.get_client
+# and tenant cache hit/expiry
 # ---------------------------------------------------------------------------
 
 
@@ -816,26 +749,6 @@ async def test_be_core_020_middleware_redis_circuit_breaker_paths(
     await mw(scope, _receive, _send)
     err_cb.record_failure.assert_called_once()
     err_cb.abandon_request.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_be_core_021_redis_cluster_get_client_and_cache_ttl_zero(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.core.cache import MultiLayerCache
-    from app.deps.cache import RedisClusterCache
-
-    cluster = RedisClusterCache(url="redis://localhost:6379/0", default_ttl=60)
-    sentinel = object()
-    monkeypatch.setattr(cluster, "_get_client", AsyncMock(return_value=sentinel))
-    assert await cluster.get_client() is sentinel
-
-    # MultiLayerCache.set with l2_ttl <= 0 omits ex= kwarg
-    fake_redis = MagicMock()
-    fake_redis.set = AsyncMock()
-    ml = MultiLayerCache(l2_ttl=0, redis_client=fake_redis)
-    await ml.set("k", {"v": 1})
-    assert "ex" not in fake_redis.set.await_args.kwargs
 
 
 @pytest.mark.asyncio

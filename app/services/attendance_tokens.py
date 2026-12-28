@@ -75,14 +75,6 @@ def secret_material_updates(attendance: Any) -> dict[str, str]:
     return {"qr_secret": new_secret, "qr_hmac": compute_secret_hmac(new_secret)}
 
 
-def ensure_secret_material(attendance: Any) -> bool:
-    """Repair a mutable attendance ORM row; DTO callers persist explicit updates."""
-    updates = secret_material_updates(attendance)
-    for field, value in updates.items():
-        setattr(attendance, field, value)
-    return bool(updates)
-
-
 @dataclass(slots=True)
 class AttendanceTokenPayload:
     purpose: str
@@ -277,7 +269,6 @@ __all__ = [
     "AttendanceTokenInvalid",
     "AttendanceTokenPayload",
     "compute_secret_hmac",
-    "ensure_secret_material",
     "generate_secret",
     "issue_short_code",
     "issue_ticket",

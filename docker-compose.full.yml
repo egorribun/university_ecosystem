@@ -30,10 +30,6 @@ services:
       # endpoint reachable from frontend, gateway, ws-hub via service-DNS.
       # `gateway` added so Go gateway's reverse-proxy requests are accepted
       # (httputil.ReverseProxy forwards the incoming Host header unchanged).
-      # NOTE: middleware reads ALLOWED_HOSTS (not TRUSTED_HOSTS) — see
-      # app/core/middleware/setup.py:154 + cors_settings.py:25 + 154 (the
-      # `trusted_hosts_list` property is a separate read-only computation,
-      # `allowed_hosts_list` is what TrustedHostMiddleware consumes).
       ALLOWED_HOSTS: "localhost,127.0.0.1,backend,caddy,gateway,0.0.0.0,testserver"
       # dev-only — bump max sessions per user from 5 to 50 so
       # repeated smoke runs during diagnostic don't hit the per-user cap.
@@ -48,7 +44,6 @@ services:
       RATE_LIMIT_STORAGE_URI: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - run start-docker.ps1}@redis:6379/1"
       MINIO_ENDPOINT: minio:9000
       MINIO_BUCKET: uploads
-      MINIO_SECURE: "false"
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       AUTO_CREATE_SCHEMA: "false"
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"

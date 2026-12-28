@@ -33,7 +33,7 @@ describe("getNavigationConfig", () => {
     const items = getNavigationConfig(t, "admin")
 
     expect(items.slice(6).map(({ to, label }) => ({ to, label }))).toEqual([
-      { to: "/admin/notifications", label: "Notification queue" },
+      { to: "/admin/notifications", label: "Notifications" },
       { to: "/admin/stories", label: "Stories" },
       { to: "/admin/users", label: "Users" },
       { to: "/admin/feature-flags", label: "Feature flags" },

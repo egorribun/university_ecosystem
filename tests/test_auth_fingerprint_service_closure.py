@@ -455,9 +455,6 @@ async def test_missing_stored_and_peer_addresses_are_not_a_mismatch(monkeypatch)
         ("testing", {"environment": "production"}, False),
         (None, {"environment": "production", "ENVIRONMENT": "development"}, True),
         (None, {"environment": "development", "ENVIRONMENT": "production"}, False),
-        (None, {"environment": None, "ENVIRONMENT": "testing"}, False),
-        (None, {"ENVIRONMENT": "development"}, False),
-        (None, {"environment": None, "ENVIRONMENT": "production"}, True),
         (None, {}, True),
     ],
 )

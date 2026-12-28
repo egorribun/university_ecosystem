@@ -21,10 +21,7 @@ from app.core.ratelimit import fastapi as fastapi_module
 from app.core.ratelimit import logic as rate_limit_logic
 from app.core.ratelimit.circuit_breaker import RedisCircuitBreaker
 from app.core.ratelimit.exceptions import RateLimitExceeded, RateLimitStorageUnavailable
-from app.core.ratelimit.fastapi import (
-    get_progressive_delay_tracker,
-    sensitive_route_limit,
-)
+from app.core.ratelimit.fastapi import sensitive_route_limit
 from app.core.ratelimit.logic import (
     check_rate_limit,
     enforce_rate_limit,
@@ -194,16 +191,6 @@ async def test_sensitive_route_limit_storage_unavailable(monkeypatch):
     ):
         with pytest.raises(RateLimitStorageUnavailable):
             await dependency(mock_request)
-
-
-# ── 7. get_progressive_delay_tracker exception ──────────────────────────────
-
-
-def test_get_progressive_delay_tracker_exception(monkeypatch):
-    # line 106-110: raise settings error, verify None is used
-    with patch("app.core.ratelimit.fastapi.settings", None):
-        tracker = get_progressive_delay_tracker()
-        assert tracker._redis_url is None
 
 
 # ── 8. check_rate_limit ─────────────────────────────────────────────────────
@@ -905,31 +892,3 @@ async def test_sensitive_route_refusal_is_localized_and_names_the_caller(
             "positional_args": ("ip", "192.0.2.7", "/sensitive", 3),
         }
     ]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("backend", "contacted"),
-    [("redis", ["redis://delays.test/1"]), ("memory", [])],
-)
-async def test_progressive_delay_is_shared_only_through_the_redis_backend(
-    backend, contacted, monkeypatch
-):
-    monkeypatch.setattr(settings, "rate_limit_storage_backend", backend)
-    monkeypatch.setattr(settings, "rate_limit_storage_uri", "redis://delays.test/1")
-    pipeline = MagicMock()
-    pipeline.execute = AsyncMock(return_value=[1, True])
-    client = MagicMock()
-    client.pipeline.return_value = pipeline
-    urls: list[str] = []
-
-    async def shared_client(url: str):
-        urls.append(url)
-        return client
-
-    monkeypatch.setattr("app.core.ratelimit.delay.get_shared_client", shared_client)
-
-    info = await get_progressive_delay_tracker().record_failure(f"delay-{uuid.uuid4()}")
-
-    assert urls == contacted
-    assert info.failures == 1

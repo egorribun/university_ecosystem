@@ -12,15 +12,16 @@ from app.core.config.cache import CacheSettings
 
 
 def test_cache_backend_validator_accepts_all_modes_and_normalizes():
-    for backend in ("redis", "memory", "tiered", "none", "nats"):
+    for backend in ("redis", "memory", "tiered", "none"):
         settings = CacheSettings(cache_backend=f"  {backend.upper()}  ")
         assert settings.cache_backend == backend
         assert settings.cache_backend_normalized == backend
 
 
-def test_cache_backend_validator_rejects_unknown_mode():
+@pytest.mark.parametrize("backend", ["filesystem", "nats"])
+def test_cache_backend_validator_rejects_unknown_mode(backend):
     with pytest.raises(ValidationError, match="CACHE_BACKEND must be"):
-        CacheSettings(cache_backend="filesystem")
+        CacheSettings(cache_backend=backend)
 
 
 def test_revocation_redis_url_validator_rejects_blank_value():
@@ -33,32 +34,6 @@ def test_cache_ttl_validators_reject_invalid_values():
         CacheSettings(stats_cache_ttl_seconds=0)
     with pytest.raises(ValidationError, match="CACHE_WARMUP_MAX_AGE_SECONDS"):
         CacheSettings(cache_warmup_max_age_seconds=-1)
-
-
-@pytest.mark.parametrize(
-    "field",
-    (
-        "cache_user_max_size",
-        "cache_config_max_size",
-        "cache_news_l1_max_size",
-    ),
-)
-@pytest.mark.parametrize("value", (0, -1))
-def test_cache_l1_capacity_rejects_non_positive_values(field, value):
-    with pytest.raises(ValidationError, match="greater than zero"):
-        CacheSettings(**{field: value})
-
-
-@pytest.mark.parametrize(
-    "field",
-    (
-        "cache_user_max_size",
-        "cache_config_max_size",
-        "cache_news_l1_max_size",
-    ),
-)
-def test_cache_l1_capacity_accepts_positive_boundary(field):
-    assert getattr(CacheSettings(**{field: 1}), field) == 1
 
 
 def test_nats_auth_token_file_is_loaded(monkeypatch):

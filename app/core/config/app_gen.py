@@ -167,16 +167,8 @@ class AppGeneralSettings(BaseAppSettings):
         return str(self.environment).lower() in _DEVELOPMENT_ENVIRONMENTS
 
     @property
-    def is_development_environment(self) -> bool:
-        return str(self.environment).lower() in _DEVELOPMENT_ENVIRONMENTS
-
-    @property
     def is_testing_environment(self) -> bool:
         return str(self.environment).lower() in {"test", "testing"}
-
-    @property
-    def is_production_like(self) -> bool:
-        return str(self.environment).lower() in {"production", "staging"}
 
     @property
     def metrics_allowlist_entries(self) -> list[str]:

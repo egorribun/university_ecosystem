@@ -27,12 +27,11 @@ defined in [`app/core/versioning.py`](../app/core/versioning.py).
 - Infrastructure endpoints must keep stable paths unless every in-repository
   and deployed consumer is migrated together.
 
-## Marked for removal (2026-12-28)
+## Removed in 1.1 (2026-12-28)
 
-These operations are still served and behave as before. The OpenAPI document
-marks them `deprecated` because the next change removes them, and the
-compatibility check lets an operation disappear only after the released document
-marks it:
+These operations are gone. The OpenAPI document marked them `deprecated` one
+change earlier: the compatibility check lets an operation disappear only after
+the base branch marks it, so that change reaches `main` first:
 
 - `GET /admin/audit` and `GET /admin/feature-flags`, the copies without the
   `/api/v1` prefix. The `/api/v1/admin/*` routes stay.
@@ -98,6 +97,25 @@ The owner decided to remove semantic search. `GET /api/v1/news/search/semantic`
 and `GET /api/v1/events/search/semantic` no longer exist. The frontend never
 called them. `GET /api/v1/search` and the `search` parameter of
 `GET /api/v1/events` stay. This exception is specific to these two routes.
+
+## v1 route removal: notification dead-letter queue (2026-12-27)
+
+The owner decided to remove the unused notification dead-letter queue backed by
+`notification_queue_jobs`. `GET /api/v1/notifications/admin/dead-letter`,
+`POST /api/v1/notifications/admin/dead-letter/retry`, and
+`POST /api/v1/notifications/admin/dead-letter/purge` no longer exist. The general
+dead-letter queue (`/admin/dlq`, `dead_letter_jobs`) stays. Revision
+`202612270002` erases the rows of `notification_queue_jobs`; a later release
+drops the empty table. This exception is specific to these three routes.
+
+## v1 route removal: event file list and unused parameters (2026-12-27)
+
+The owner decided to remove what the site, the tests and the tools never used.
+`GET /api/v1/events/{event_id}/files` no longer exists; an event's files still
+come with the event and are downloaded by name. The administrative routes are
+served only under `/api/v1/admin`, no longer also under `/admin`. The
+`skip_cache` query parameter of the `/api/v1/stats` routes is ignored. This
+exception is specific to these removals.
 
 ## Enforcement
 

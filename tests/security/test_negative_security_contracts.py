@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException, Request
 
-from app.api.deps.auth import get_current_admin_user
+from app.api.deps.auth import get_current_admin_user_from_dishka
 from app.models.enums import UserRole
 from app.services.auth.token_service import AuthTokenService
 
@@ -19,8 +19,8 @@ def _request() -> Request:
         {
             "type": "http",
             "method": "GET",
-            "path": "/admin/audit",
-            "raw_path": b"/admin/audit",
+            "path": "/api/v1/admin/audit",
+            "raw_path": b"/api/v1/admin/audit",
             "headers": [],
             "query_string": b"",
         }
@@ -46,7 +46,7 @@ async def test_local_admin_role_does_not_bypass_spicedb_denial() -> None:
     checker = SimpleNamespace(check_admin=AsyncMock(return_value=False))
 
     with pytest.raises(HTTPException) as exc_info:
-        await get_current_admin_user(_request(), user, checker)
+        await get_current_admin_user_from_dishka(_request(), user, checker)
 
     assert exc_info.value.status_code == 403
     checker.check_admin.assert_awaited_once_with(str(user.id), user=user)

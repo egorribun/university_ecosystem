@@ -1,7 +1,6 @@
 import contextlib
 import uuid
 from datetime import datetime
-from typing import Any, cast
 
 from app.core.logging import get_logger
 from app.repositories.unit_of_work import UnitOfWork
@@ -124,21 +123,6 @@ class NewsService:
             liked = await self.repo.toggle_like(news_id, user_id)
             await self.uow.commit()
         return bool(liked)
-
-    async def get_news(
-        self, news_id: uuid.UUID, user_id: uuid.UUID | None = None
-    ) -> NewsDTO | None:
-        likes_count, is_liked = await self.repo.get_with_interactions(news_id, user_id)
-        news: Any = await self.repo.get(news_id)
-        if news is None:
-            return None
-        if isinstance(news, NewsDTO):
-            return news.model_copy(
-                update={"likes_count": likes_count, "is_liked": is_liked}
-            )
-        news.likes_count = likes_count
-        news.is_liked = is_liked
-        return cast("NewsDTO", news)
 
     async def get_news_item(self, news_id: uuid.UUID) -> NewsDTO | None:
         return await self.repo.get(news_id)

@@ -93,9 +93,6 @@ from app.models.notifications import (
     NotificationDeliveryOnce as NotificationDeliveryOnce,
 )
 from app.models.notifications import (
-    NotificationQueueJob as NotificationQueueJob,
-)
-from app.models.notifications import (
     PushSubscription as PushSubscription,
 )
 from app.models.notifications import (

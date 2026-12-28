@@ -25,7 +25,7 @@ from app.models import (
     UserProfile,
 )
 from app.models.enums import UserRole
-from app.repositories.user_repository import UserRepository, get_user_repository
+from app.repositories.user_repository import UserRepository
 from app.schemas import schemas
 from tests.fixtures.auth.auth_fixtures import create_access_token
 
@@ -150,11 +150,7 @@ async def test_get_variants_and_auth_queries():
     assert (await repo.get(str(user.id), with_for_update=True)).id == user.id
     assert (await repo.get_by_email(" REPO@EXAMPLE.COM ")).id == user.id
     assert (await repo.get_auth_by_email(user.email)).id == user.id
-    assert (await repo.get_auth_by_id(str(user.id))).id == user.id
-    db.results.append(_Result(obj=user))
-    assert (await repo.get_auth_by_id(user.id)).id == user.id
     assert await repo.get("invalid") is None
-    assert await repo.get_auth_by_id("invalid") is None
 
 
 @pytest.mark.asyncio
@@ -301,13 +297,6 @@ async def test_create_with_invite_and_sensitive_delete():
     before = len(db.executed)
     await repo.delete_sensitive_data("invalid")
     assert len(db.executed) == before
-
-    assert isinstance(
-        __import__(
-            "app.repositories.user_repository", fromlist=["get_user_repository"]
-        ).get_user_repository(db),
-        UserRepository,
-    )
 
 
 @pytest.mark.asyncio
@@ -480,12 +469,6 @@ async def test_mfa_export_summary_orders_by_created_at_before_id(
     }
 
 
-def test_factory_binds_the_repository_to_the_given_session():
-    session = _DB()
-
-    assert get_user_repository(session).db is session
-
-
 @pytest.mark.asyncio
 async def test_lookups_by_identifier_accept_text_and_miss_unknown_accounts(
     db_session, user_factory
@@ -494,9 +477,7 @@ async def test_lookups_by_identifier_accept_text_and_miss_unknown_accounts(
     repo = UserRepository(db_session)
 
     assert (await repo.get(str(user.id))).id == user.id
-    assert (await repo.get_auth_by_id(str(user.id))).id == user.id
     assert await repo.get(uuid4()) is None
-    assert await repo.get_auth_by_id(uuid4()) is None
     assert await repo.get_by_email("nobody@example.com") is None
     assert await repo.get_auth_by_email("nobody@example.com") is None
 
@@ -590,7 +571,7 @@ async def test_password_change_needs_the_verified_hash_and_advances_the_epoch(
     await db_session.commit()
     db_session.expunge_all()
 
-    stored = await repo.get_auth_by_id(user.id)
+    stored = await repo.get_auth_by_email(user.email)
     assert stored.hashed_password == second
     assert stored.mfa_epoch == 5
 
@@ -658,7 +639,6 @@ async def test_listing_is_ordered_by_identifier_and_capped_at_two_hundred(db_ses
     listed = await repo.list_users(unchecked)
 
     assert [user.id for user in listed] == sorted(ids)[:200]
-    assert await repo.count_active() == 201
 
 
 @pytest.mark.asyncio

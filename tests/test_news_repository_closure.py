@@ -8,10 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from sqlalchemy.dialects import postgresql, sqlite
 
-from app.repositories.news_repository import (
-    NewsRepository,
-    get_news_repository,
-)
+from app.repositories.news_repository import NewsRepository
 
 
 def _news_item(news_id: uuid.UUID) -> MagicMock:
@@ -86,19 +83,6 @@ async def test_toggle_like_adds_and_removes_and_factory_and_cache_key():
     db.execute.side_effect = [SimpleNamespace(rowcount=0), MagicMock()]
     assert await repo.toggle_like(uuid.uuid4(), uuid.uuid4()) is False
     assert db.execute.await_count == 3
-
-    assert get_news_repository(db).db is db
-
-
-@pytest.mark.asyncio
-async def test_get_with_interactions_without_user_and_zero_values():
-    repo, db = _repo()
-    likes = MagicMock()
-    likes.scalar.return_value = 0
-    liked = MagicMock()
-    liked.scalar.return_value = None
-    db.execute.side_effect = [likes, liked]
-    assert await repo.get_with_interactions(uuid.uuid4()) == (0, False)
 
 
 @pytest.mark.asyncio

@@ -400,10 +400,6 @@ type Clock = Callable[[], float]
 type Sleep = Callable[[float], None]
 
 
-class PinnedDaemonDrift(RuntimeError):
-    """Observed daemon does not match the captured authority."""
-
-
 class OutageOutcome(StrEnum):
     NOT_READY = "not_ready"
     ACCEPTED = "accepted"

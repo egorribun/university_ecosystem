@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import app.workers.cdc_outbox as cdc
-from app.core.events import UserCreated
+from app.core.events import EventUpdated
 
 _CLOSE_REPLICATION_MUTANT_PREFIX = (
     "xǁCdcOutboxWorkerǁ_close_replication_connection__mutmut_"
@@ -329,16 +329,16 @@ async def test_dispatch_handles_missing_and_serialized_payload_variants() -> Non
         "stored_events",
         {
             "id": "stored-id",
-            "event_type": "UserCreated",
+            "event_type": "EventUpdated",
             "payload": json.dumps(
-                {"user_id": str(user_id), "email": "cdc@example.com"}
+                {"event_id_entity": str(user_id), "title": "cdc@example.com"}
             ),
             "metadata_": json.dumps({"event_id": event_id, "user_id": str(user_id)}),
         },
         2,
     )
     event = await worker.dispatch_insert_record(serialized)
-    assert isinstance(event, UserCreated)
+    assert isinstance(event, EventUpdated)
     assert event.event_id == event_id
     assert event.metadata.user_id == user_id
 
@@ -346,27 +346,27 @@ async def test_dispatch_handles_missing_and_serialized_payload_variants() -> Non
         1,
         "stored_events",
         {
-            "event_type": "UserCreated",
+            "event_type": "EventUpdated",
             "payload": "{invalid",
             "metadata_": {"user_id": user_id},
         },
         3,
     )
     event = await worker.dispatch_insert_record(uuid_metadata)
-    assert isinstance(event, UserCreated)
+    assert isinstance(event, EventUpdated)
     assert event.metadata.user_id == user_id
 
     no_metadata = cdc.CDCInsertRecord(
         1,
         "stored_events",
         {
-            "event_type": "UserCreated",
+            "event_type": "EventUpdated",
             "payload": {},
             "metadata_": "{invalid",
         },
         4,
     )
-    assert isinstance(await worker.dispatch_insert_record(no_metadata), UserCreated)
+    assert isinstance(await worker.dispatch_insert_record(no_metadata), EventUpdated)
 
 
 @pytest.mark.asyncio
@@ -406,7 +406,7 @@ async def test_dispatch_publish_failure_is_contained_and_counted() -> None:
     record = cdc.CDCInsertRecord(
         1,
         "stored_events",
-        {"event_type": "UserCreated", "payload": {}},
+        {"event_type": "EventUpdated", "payload": {}},
         1,
     )
     assert await worker.dispatch_insert_record(record) is None
@@ -437,7 +437,7 @@ async def test_process_wal_message_covers_failure_and_lsn_paths(
     worker._decoder.decode = MagicMock(
         return_value=cdc.CDCInsertRecord(1, "stored_events", {}, 0)
     )
-    worker.dispatch_insert_record = AsyncMock(return_value=UserCreated())
+    worker.dispatch_insert_record = AsyncMock(return_value=EventUpdated())
     events = await worker.process_wal_message(b"record")
     assert len(events) == 1
 

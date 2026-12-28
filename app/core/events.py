@@ -13,7 +13,7 @@ from collections import defaultdict
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar
 from uuid import UUID, uuid4
 
 from app.core.logging import get_logger
@@ -76,17 +76,6 @@ class DomainEvent(ABC):  # noqa: B024
         """Return the event type name (backward compatibility)."""
         return self.EVENT_TYPE
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Self:
-        """Deserialize from stored payload, consuming only schema metadata."""
-        data.pop("_schema_version", None)
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 # ── Event Registry ────────────────────────────────────────────────────────────
 
@@ -119,72 +108,7 @@ def register_domain_event[E: type[DomainEvent]](cls: E) -> E:
     return cls
 
 
-# User Events
-@register_domain_event
-@dataclass
-class UserCreated(DomainEvent):
-    """Fired when a new user is created."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    user_id: UUID | None = None
-    email: str = ""
-
-    EVENT_TYPE: ClassVar[str] = "user.created"
-
-
-@register_domain_event
-@dataclass
-class UserUpdated(DomainEvent):
-    """Fired when a user profile is updated."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    user_id: UUID | None = None
-    updated_fields: list[str] = field(default_factory=list)
-
-    EVENT_TYPE: ClassVar[str] = "user.updated"
-
-
-@register_domain_event
-@dataclass
-class UserDeleted(DomainEvent):
-    """Fired when a user is deleted."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    user_id: UUID | None = None
-
-    EVENT_TYPE: ClassVar[str] = "user.deleted"
-
-
 # Auth Events
-@register_domain_event
-@dataclass
-class UserLoggedIn(DomainEvent):
-    """Fired when a user logs in successfully."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    user_id: UUID | None = None
-    ip_address: str | None = None
-
-    EVENT_TYPE: ClassVar[str] = "auth.login"
-
-
-@register_domain_event
-@dataclass
-class MfaEnabled(DomainEvent):
-    """Fired when MFA is enabled for a user."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    user_id: UUID | None = None
-    method: str = "totp"
-
-    EVENT_TYPE: ClassVar[str] = "auth.mfa_enabled"
-
-
 @register_domain_event
 @dataclass
 class MfaEmailDeliveryRequested(DomainEvent):
@@ -249,6 +173,9 @@ class ScheduleDeleted(DomainEvent):
     EVENT_TYPE: ClassVar[str] = "SCHEDULE_DELETED"
 
 
+# Nothing records the two dead-letter events any more. An earlier release still
+# writes them during a rolling update, so they stay registered and acknowledged
+# until the revision that drops ``notification_queue_jobs``.
 @register_domain_event
 @dataclass
 class NotificationDeadLetterRetried(DomainEvent):
@@ -259,11 +186,6 @@ class NotificationDeadLetterRetried(DomainEvent):
     batch_count: int = 0
 
     EVENT_TYPE: ClassVar[str] = "NOTIFICATION_DEAD_LETTER_RETRY"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> NotificationDeadLetterRetried:
-        data.pop("_schema_version", None)
-        return cls(batch_count=int(data.get("batch_count", 0)))
 
 
 @register_domain_event
@@ -276,11 +198,6 @@ class NotificationDeadLetterPurged(DomainEvent):
     batch_count: int = 0
 
     EVENT_TYPE: ClassVar[str] = "NOTIFICATION_DEAD_LETTER_PURGE"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> NotificationDeadLetterPurged:
-        data.pop("_schema_version", None)
-        return cls(batch_count=int(data.get("batch_count", 0)))
 
 
 @register_domain_event
@@ -348,19 +265,6 @@ class EventUpdated(DomainEvent):
 
 @register_domain_event
 @dataclass
-class EventRegistration(DomainEvent):
-    """Fired when a user registers for an event."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    event_id_entity: UUID | None = None
-    user_id: UUID | None = None
-
-    EVENT_TYPE: ClassVar[str] = "event.registration"
-
-
-@register_domain_event
-@dataclass
 class NewsCreated(DomainEvent):
     """Fired when a new news article is created."""
 
@@ -382,27 +286,6 @@ class NewsCommentCreated(DomainEvent):
     comment_id: UUID | None = None
     locale: str | None = None
     EVENT_TYPE: ClassVar[str] = "news.comment_created"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> NewsCommentCreated:
-        data.pop("_schema_version", None)
-        raw_comment_id: object = data.get("comment_id")
-        if isinstance(raw_comment_id, str):
-            comment_id: UUID | None = UUID(raw_comment_id)
-        elif raw_comment_id is None or isinstance(raw_comment_id, UUID):
-            comment_id = raw_comment_id
-        else:
-            raise TypeError("comment_id must be a UUID, UUID string, or None")
-
-        known = {
-            field.name
-            for field in dataclasses.fields(cls)
-            if field.name not in ("event_id", "occurred_at", "metadata")
-        }
-        payload = {key: value for key, value in data.items() if key in known}
-        if "comment_id" in payload:
-            payload["comment_id"] = comment_id
-        return cls(**payload)
 
 
 @register_domain_event
@@ -548,8 +431,7 @@ class AttachmentCleanupRequested(DomainEvent):
     at-least-once delivery semantics so files are eventually removed even if the
     process crashes between commit and the S3 delete call.
 
-    Payload: ``attachment_urls`` is a list of relative or absolute URLs returned
-    by ``ChatAttachmentService.collect_urls()``.
+    Payload: ``attachment_urls`` is a list of relative or absolute URLs.
     """
 
     EVENT_VERSION: ClassVar[int] = 1
@@ -558,20 +440,6 @@ class AttachmentCleanupRequested(DomainEvent):
     attachment_urls: list[str] = field(default_factory=list)
 
     EVENT_TYPE: ClassVar[str] = "chat.attachment_cleanup_requested"
-
-
-@register_domain_event
-@dataclass
-class NotificationSent(DomainEvent):
-    """Fired when a notification is sent."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    notification_id: str = ""
-    user_id: UUID | None = None
-    notification_type: str = ""
-
-    EVENT_TYPE: ClassVar[str] = "notification.sent"
 
 
 @register_domain_event
@@ -1024,25 +892,18 @@ __all__ = [
     "EventHandler",
     "EventMetadata",
     "EventMiddleware",
-    "EventRegistration",
     "EventUpdated",
     "MessageDeleted",
     "MessageEdited",
     "MessageSent",
     "MfaEmailDeliveryRequested",
-    "MfaEnabled",
     "NewsCommentCreated",
     "NewsCreated",
     "NewsUpdated",
     "NotificationDeadLetterPurged",
     "NotificationDeadLetterRetried",
-    "NotificationSent",
     "NotificationsRequested",
     "ScheduleDeleted",
-    "UserCreated",
-    "UserDeleted",
-    "UserLoggedIn",
-    "UserUpdated",
     "capture_domain_events",
     "event_bus",
     "register_domain_event",

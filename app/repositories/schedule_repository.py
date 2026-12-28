@@ -13,7 +13,7 @@ from app.schemas.dtos import GroupDTO, ScheduleDTO
 
 
 class GroupRepository(
-    BaseRepository[models.Group, GroupDTO, schemas.GroupCreate, schemas.GroupUpdate]
+    BaseRepository[models.Group, GroupDTO, dict[str, Any], dict[str, Any]]
 ):
     @property
     def model(self) -> type[models.Group]:

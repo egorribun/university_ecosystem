@@ -127,15 +127,6 @@ class _DisposeTracker:
         self._real.dispose()
 
 
-def _unwrap_sqlite_conn(dbapi_connection: object) -> object:
-    conn = dbapi_connection
-    if hasattr(conn, "dbapi_connection"):
-        conn = conn.dbapi_connection
-    if hasattr(conn, "_conn"):
-        conn = conn._conn
-    return conn
-
-
 @pytest.fixture
 async def isolated_database_state() -> AsyncIterator[None]:
     saved_engine = database_module._engine
@@ -371,83 +362,6 @@ def test_log_slow_query_truncation_boundary_and_fields() -> None:
             "threshold_ms": 250.0,
         },
     }
-
-
-def test_after_cursor_execute_threshold_boundary_and_default(
-    isolated_database_state: None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    stand_in = SimpleNamespace(logger=None)
-    clock = [10.0]
-    monkeypatch.setattr(
-        database_module, "time", SimpleNamespace(perf_counter=lambda: clock[0])
-    )
-
-    with (
-        captured_log_events(stand_in) as events,
-        patch.object(database_module, "slow_query_logger", stand_in.logger),
-        patch.object(
-            database_module,
-            "settings",
-            SimpleNamespace(slow_query_threshold_ms=250.0),
-        ),
-    ):
-        database_module._after_cursor_execute(None, None, "SELECT 0", None, None, False)
-
-        database_module._before_cursor_execute(
-            None, None, "SELECT 1", None, None, False
-        )
-        assert database_module._query_start_time.get() == 10.0
-        clock[0] = 10.249
-        database_module._after_cursor_execute(None, None, "SELECT 1", None, None, False)
-        assert database_module._query_start_time.get() is None
-
-        clock[0] = 20.0
-        database_module._before_cursor_execute(None, None, "SELECT 2", None, None, True)
-        clock[0] = 20.25
-        database_module._after_cursor_execute(None, None, "SELECT 2", None, None, True)
-        assert database_module._query_start_time.get() is None
-
-    with (
-        captured_log_events(stand_in) as default_events,
-        patch.object(database_module, "slow_query_logger", stand_in.logger),
-        patch.object(database_module, "settings", SimpleNamespace()),
-    ):
-        clock[0] = 30.0
-        database_module._before_cursor_execute(
-            None, None, "SELECT 3", None, None, False
-        )
-        clock[0] = 30.5
-        database_module._after_cursor_execute(None, None, "SELECT 3", None, None, False)
-
-    assert events == [
-        {
-            "event": "Slow query detected: %.2fms",
-            "log_level": "warning",
-            "positional_args": (250.0,),
-            "extra": {
-                "elapsed_ms": 250.0,
-                "statement": "SELECT 2",
-                "statement_length": 8,
-                "executemany": True,
-                "threshold_ms": 250.0,
-            },
-        }
-    ]
-    assert default_events == [
-        {
-            "event": "Slow query detected: %.2fms",
-            "log_level": "warning",
-            "positional_args": (500.0,),
-            "extra": {
-                "elapsed_ms": 500.0,
-                "statement": "SELECT 3",
-                "statement_length": 8,
-                "executemany": False,
-                "threshold_ms": 500.0,
-            },
-        }
-    ]
 
 
 @pytest.mark.asyncio

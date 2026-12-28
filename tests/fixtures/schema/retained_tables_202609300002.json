@@ -16,5 +16,16 @@
       "CREATE INDEX ix_vector_chunks_tenant_doc ON vector_chunks (tenant_id, document_id)",
       "CREATE INDEX ix_vector_chunks_tenant_id ON vector_chunks (tenant_id)"
     ]
+  },
+  "notification_queue_jobs": {
+    "create_table": "CREATE TABLE notification_queue_jobs (\n\tkind VARCHAR(50) NOT NULL, \n\trecord_id UUID NOT NULL, \n\tlocale VARCHAR(16), \n\tenqueued_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tclaimed_at TIMESTAMP WITH TIME ZONE, \n\tattempts INTEGER DEFAULT 0 NOT NULL, \n\tlast_error TEXT, \n\tnext_retry_at TIMESTAMP WITH TIME ZONE, \n\tdead_lettered BOOLEAN DEFAULT false NOT NULL, \n\tid UUID NOT NULL, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_notification_queue_jobs_kind CHECK (kind IN ('event', 'news')), \n\tCONSTRAINT uq_notification_queue_jobs_kind_record UNIQUE (kind, record_id)\n)",
+    "indexes": [
+      "CREATE INDEX ix_notification_queue_jobs_claimed_at ON notification_queue_jobs (claimed_at)",
+      "CREATE INDEX ix_notification_queue_jobs_dead_lettered ON notification_queue_jobs (dead_lettered)",
+      "CREATE INDEX ix_notification_queue_jobs_kind ON notification_queue_jobs (kind)",
+      "CREATE INDEX ix_notification_queue_jobs_kind_record ON notification_queue_jobs (kind, record_id)",
+      "CREATE INDEX ix_notification_queue_jobs_next_retry_at ON notification_queue_jobs (next_retry_at)",
+      "CREATE INDEX ix_notification_queue_jobs_pending_claim ON notification_queue_jobs (next_retry_at, enqueued_at, id)"
+    ]
   }
 }

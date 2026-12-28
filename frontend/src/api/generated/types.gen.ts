@@ -1599,100 +1599,6 @@ export type NotificationAction = {
 }
 
 /**
- * NotificationDeadLetterJobOut
- */
-export type NotificationDeadLetterJobOut = {
-  /**
-   * Attempts
-   */
-  attempts: number
-  /**
-   * Claimed At
-   */
-  claimed_at?: string | null
-  /**
-   * Enqueued At
-   */
-  enqueued_at: string
-  /**
-   * Id
-   */
-  id: string
-  /**
-   * Kind
-   */
-  kind: string
-  /**
-   * Last Error
-   */
-  last_error?: string | null
-  /**
-   * Locale
-   */
-  locale?: string | null
-  /**
-   * Next Retry At
-   */
-  next_retry_at?: string | null
-  /**
-   * Record Id
-   */
-  record_id: string
-}
-
-/**
- * NotificationDeadLetterListOut
- */
-export type NotificationDeadLetterListOut = {
-  /**
-   * Items
-   */
-  items: Array<NotificationDeadLetterJobOut>
-  /**
-   * Total
-   */
-  total: number
-}
-
-/**
- * NotificationDeadLetterMutationOut
- */
-export type NotificationDeadLetterMutationOut = {
-  /**
-   * Affected Count
-   */
-  affected_count: number
-  /**
-   * Job Ids
-   */
-  job_ids: Array<string>
-  /**
-   * Success
-   */
-  success: true
-}
-
-/**
- * NotificationDeadLetterPurgeIn
- */
-export type NotificationDeadLetterPurgeIn = {
-  /**
-   * Job Ids
-   */
-  job_ids: Array<string>
-}
-
-/**
- * NotificationDeadLetterReplayIn
- */
-export type NotificationDeadLetterReplayIn = {
-  /**
-   * Job Ids
-   */
-  job_ids: Array<string>
-}
-
-/**
  * NotificationOut
  */
 export type NotificationOut = {
@@ -3418,88 +3324,6 @@ export type GetRootGetResponses = {
    */
   200: unknown
 }
-
-export type ListAuditLogsAdminAuditGetData = {
-  body?: never
-  path?: never
-  query?: {
-    /**
-     * Limit
-     */
-    limit?: number
-    /**
-     * Offset
-     */
-    offset?: number
-    /**
-     * Actor Id
-     */
-    actor_id?: string | null
-    /**
-     * Subject Id
-     */
-    subject_id?: string | null
-    /**
-     * Resource Type
-     */
-    resource_type?: string | null
-    /**
-     * Action
-     */
-    action?: string | null
-  }
-  url: "/admin/audit"
-}
-
-export type ListAuditLogsAdminAuditGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type ListAuditLogsAdminAuditGetError =
-  ListAuditLogsAdminAuditGetErrors[keyof ListAuditLogsAdminAuditGetErrors]
-
-export type ListAuditLogsAdminAuditGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: AuditLogListOut
-}
-
-export type ListAuditLogsAdminAuditGetResponse =
-  ListAuditLogsAdminAuditGetResponses[keyof ListAuditLogsAdminAuditGetResponses]
-
-export type ListFeatureFlagsAdminFeatureFlagsGetData = {
-  body?: never
-  path?: never
-  query?: never
-  url: "/admin/feature-flags"
-}
-
-export type ListFeatureFlagsAdminFeatureFlagsGetErrors = {
-  /**
-   * Not authenticated, or the session is invalid or expired
-   */
-  401: unknown
-  /**
-   * The authenticated user lacks the global admin permission
-   */
-  403: unknown
-}
-
-export type ListFeatureFlagsAdminFeatureFlagsGetResponses = {
-  /**
-   * Response List Feature Flags Admin Feature Flags Get
-   *
-   * Successful Response
-   */
-  200: Array<FeatureFlagOut>
-}
-
-export type ListFeatureFlagsAdminFeatureFlagsGetResponse =
-  ListFeatureFlagsAdminFeatureFlagsGetResponses[keyof ListFeatureFlagsAdminFeatureFlagsGetResponses]
 
 export type ListAuditLogsApiV1AdminAuditGetData = {
   body?: never
@@ -5452,40 +5276,6 @@ export type UpdateEventApiV1EventsEventIdPatchResponses = {
 export type UpdateEventApiV1EventsEventIdPatchResponse =
   UpdateEventApiV1EventsEventIdPatchResponses[keyof UpdateEventApiV1EventsEventIdPatchResponses]
 
-export type GetEventFilesApiV1EventsEventIdFilesGetData = {
-  body?: never
-  path: {
-    /**
-     * Event Id
-     */
-    event_id: string | number
-  }
-  query?: never
-  url: "/api/v1/events/{event_id}/files"
-}
-
-export type GetEventFilesApiV1EventsEventIdFilesGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type GetEventFilesApiV1EventsEventIdFilesGetError =
-  GetEventFilesApiV1EventsEventIdFilesGetErrors[keyof GetEventFilesApiV1EventsEventIdFilesGetErrors]
-
-export type GetEventFilesApiV1EventsEventIdFilesGetResponses = {
-  /**
-   * Response Get Event Files Api V1 Events  Event Id  Files Get
-   *
-   * Successful Response
-   */
-  200: Array<EventFileOut>
-}
-
-export type GetEventFilesApiV1EventsEventIdFilesGetResponse =
-  GetEventFilesApiV1EventsEventIdFilesGetResponses[keyof GetEventFilesApiV1EventsEventIdFilesGetResponses]
-
 export type DownloadEventFileApiV1EventsEventIdFilesFilenameGetData = {
   body?: never
   path: {
@@ -6190,128 +5980,6 @@ export type ListNotificationsApiV1NotificationsGetResponses = {
 
 export type ListNotificationsApiV1NotificationsGetResponse =
   ListNotificationsApiV1NotificationsGetResponses[keyof ListNotificationsApiV1NotificationsGetResponses]
-
-export type ListNotificationDeadLettersData = {
-  body?: never
-  path?: never
-  query?: {
-    /**
-     * Limit
-     */
-    limit?: number
-    /**
-     * Offset
-     */
-    offset?: number
-  }
-  url: "/api/v1/notifications/admin/dead-letter"
-}
-
-export type ListNotificationDeadLettersErrors = {
-  /**
-   * Authentication required
-   */
-  401: unknown
-  /**
-   * Administrator access required
-   */
-  403: unknown
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type ListNotificationDeadLettersError =
-  ListNotificationDeadLettersErrors[keyof ListNotificationDeadLettersErrors]
-
-export type ListNotificationDeadLettersResponses = {
-  /**
-   * Successful Response
-   */
-  200: NotificationDeadLetterListOut
-}
-
-export type ListNotificationDeadLettersResponse =
-  ListNotificationDeadLettersResponses[keyof ListNotificationDeadLettersResponses]
-
-export type PurgeNotificationDeadLettersData = {
-  body: NotificationDeadLetterPurgeIn
-  path?: never
-  query?: never
-  url: "/api/v1/notifications/admin/dead-letter/purge"
-}
-
-export type PurgeNotificationDeadLettersErrors = {
-  /**
-   * Authentication required
-   */
-  401: unknown
-  /**
-   * Administrator access required
-   */
-  403: unknown
-  /**
-   * Dead-letter selection is stale
-   */
-  409: unknown
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type PurgeNotificationDeadLettersError =
-  PurgeNotificationDeadLettersErrors[keyof PurgeNotificationDeadLettersErrors]
-
-export type PurgeNotificationDeadLettersResponses = {
-  /**
-   * Successful Response
-   */
-  200: NotificationDeadLetterMutationOut
-}
-
-export type PurgeNotificationDeadLettersResponse =
-  PurgeNotificationDeadLettersResponses[keyof PurgeNotificationDeadLettersResponses]
-
-export type RetryNotificationDeadLettersData = {
-  body: NotificationDeadLetterReplayIn
-  path?: never
-  query?: never
-  url: "/api/v1/notifications/admin/dead-letter/retry"
-}
-
-export type RetryNotificationDeadLettersErrors = {
-  /**
-   * Authentication required
-   */
-  401: unknown
-  /**
-   * Administrator access required
-   */
-  403: unknown
-  /**
-   * Dead-letter selection is stale
-   */
-  409: unknown
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type RetryNotificationDeadLettersError =
-  RetryNotificationDeadLettersErrors[keyof RetryNotificationDeadLettersErrors]
-
-export type RetryNotificationDeadLettersResponses = {
-  /**
-   * Successful Response
-   */
-  200: NotificationDeadLetterMutationOut
-}
-
-export type RetryNotificationDeadLettersResponse =
-  RetryNotificationDeadLettersResponses[keyof RetryNotificationDeadLettersResponses]
 
 export type CheckScheduleAndGenerateApiV1NotificationsCheckSchedulePostData = {
   body?: never
@@ -7104,10 +6772,6 @@ export type AttendanceSummaryApiV1StatsAttendanceGetData = {
      * Period
      */
     period?: string
-    /**
-     * Skip Cache
-     */
-    skip_cache?: boolean
   }
   url: "/api/v1/stats/attendance"
 }
@@ -7143,10 +6807,6 @@ export type GradeSummaryApiV1StatsGradesGetData = {
      * Period
      */
     period?: string
-    /**
-     * Skip Cache
-     */
-    skip_cache?: boolean
   }
   url: "/api/v1/stats/grades"
 }
@@ -7182,10 +6842,6 @@ export type ParticipationSummaryApiV1StatsParticipationGetData = {
      * Period
      */
     period?: string
-    /**
-     * Skip Cache
-     */
-    skip_cache?: boolean
   }
   url: "/api/v1/stats/participation"
 }
@@ -7221,10 +6877,6 @@ export type StatsSummaryApiV1StatsSummaryGetData = {
      * Period
      */
     period?: string
-    /**
-     * Skip Cache
-     */
-    skip_cache?: boolean
   }
   url: "/api/v1/stats/summary"
 }

@@ -310,8 +310,10 @@ async def test_anonymous_reader_gets_the_like_count(
     news = await _add_news(db_session)
     await news_repo_db.toggle_like(news.id, user.id)
 
-    assert await news_repo_db.get_with_interactions(news.id) == (1, False)
-    assert await news_repo_db.get_with_interactions(news.id, user.id) == (1, True)
+    anonymous = await news_repo_db.get_interactions(news.id)
+    assert (anonymous.likes_count, anonymous.is_liked) == (1, False)
+    own = await news_repo_db.get_interactions(news.id, user.id)
+    assert (own.likes_count, own.is_liked) == (1, True)
 
 
 @pytest.mark.asyncio
@@ -349,9 +351,11 @@ async def test_toggle_like_adds_once_and_removes_on_the_second_call(
     news = await _add_news(db_session)
 
     assert await news_repo_db.toggle_like(news.id, user.id) is True
-    assert await news_repo_db.get_with_interactions(news.id, user.id) == (1, True)
+    liked = await news_repo_db.get_interactions(news.id, user.id)
+    assert (liked.likes_count, liked.is_liked) == (1, True)
     assert await news_repo_db.toggle_like(news.id, user.id) is False
-    assert await news_repo_db.get_with_interactions(news.id, user.id) == (0, False)
+    unliked = await news_repo_db.get_interactions(news.id, user.id)
+    assert (unliked.likes_count, unliked.is_liked) == (0, False)
 
 
 _NOW = datetime(2026, 10, 17, 12, tzinfo=UTC)

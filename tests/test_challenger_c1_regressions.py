@@ -33,7 +33,6 @@ from app.core.ssrf import (
     is_blocked_ip,
     validate_and_resolve,
     validate_public_https_url,
-    validate_url_not_internal,
 )
 from app.models.domain_events import StoredEvent
 from app.services import audit_service as audit_module
@@ -371,8 +370,6 @@ async def test_c1_02_deps_auth_rejects_colon_session_id_and_non_dev_missing_secr
 def test_c1_03_blocks_bypass_prefixes_across_ssrf_and_webpush(bad_url: str) -> None:
     with pytest.raises(ValueError):
         validate_public_https_url(bad_url)
-    with pytest.raises(ValueError):
-        validate_url_not_internal(bad_url)
     with pytest.raises(ValueError):
         validate_and_resolve(bad_url)
     with pytest.raises(ValueError):

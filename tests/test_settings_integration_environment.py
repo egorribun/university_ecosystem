@@ -59,7 +59,6 @@ def _valid_production_settings() -> dict[str, object]:
         "idempotency_hmac_secret": secrets.token_urlsafe(48),
         "event_file_scanner_enabled": True,
         "event_file_scanner_host": "clamd.invalid",
-        "minio_secure": True,
         "elasticsearch_url": "https://search.settings.invalid",
         "elasticsearch_password": "",
         "smtp_host": "relay.invalid",

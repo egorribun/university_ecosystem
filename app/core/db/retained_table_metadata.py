@@ -11,7 +11,7 @@ from typing import cast
 
 import sqlalchemy as sa
 
-RETAINED_TABLES = frozenset({"user_stats"})
+RETAINED_TABLES = frozenset({"notification_queue_jobs", "user_stats"})
 
 # The squashed MVP baseline is the single revision that owns every migration-owned
 # object below. It replaces the historical revisions these annotations used to name.
@@ -398,4 +398,57 @@ def _register_retained_tables(metadata: sa.MetaData) -> None:
         ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("user_id"),
+    )
+    # The administration of the notification queue was removed and revision
+    # 202612270002 erased the rows.
+    notification_queue_jobs = sa.Table(
+        "notification_queue_jobs",
+        metadata,
+        sa.Column("kind", sa.String(50), nullable=False),
+        sa.Column("record_id", sa.UUID(), nullable=False),
+        sa.Column("locale", sa.String(16)),
+        sa.Column(
+            "enqueued_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
+        sa.Column("claimed_at", sa.DateTime(timezone=True)),
+        sa.Column(
+            "attempts", sa.Integer(), server_default=sa.text("0"), nullable=False
+        ),
+        sa.Column("last_error", sa.Text()),
+        sa.Column("next_retry_at", sa.DateTime(timezone=True)),
+        sa.Column(
+            "dead_lettered",
+            sa.Boolean(),
+            server_default=sa.text("false"),
+            nullable=False,
+        ),
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.CheckConstraint(
+            "kind IN ('event', 'news')", name="ck_notification_queue_jobs_kind"
+        ),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint(
+            "kind", "record_id", name="uq_notification_queue_jobs_kind_record"
+        ),
+        # Revision 202612270002 set it; the drift check compares comments.
+        comment=(
+            "The rows of the removed notification queue administration were erased; "
+            "a later revision drops this table."
+        ),
+    )
+    for name in ("claimed_at", "dead_lettered", "kind", "next_retry_at"):
+        sa.Index(f"ix_notification_queue_jobs_{name}", notification_queue_jobs.c[name])
+    sa.Index(
+        "ix_notification_queue_jobs_kind_record",
+        notification_queue_jobs.c.kind,
+        notification_queue_jobs.c.record_id,
+    )
+    sa.Index(
+        "ix_notification_queue_jobs_pending_claim",
+        notification_queue_jobs.c.next_retry_at,
+        notification_queue_jobs.c.enqueued_at,
+        notification_queue_jobs.c.id,
     )

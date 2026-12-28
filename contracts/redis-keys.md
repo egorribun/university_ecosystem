@@ -26,8 +26,7 @@ service that shares the Redis instance.
 | `{probe_id}`     | Unique health-probe identifier         |
 | `{window_minute}`| Unix-minute rate-limit window       |
 | `{ip}`           | Request IP |
-| `{identifier}`   | Caller-supplied progressive-delay identity |
-| `{prefix}`       | Configured cache or delay namespace |
+| `{prefix}`       | Configured cache namespace |
 | `{version}`      | Cache generation/version token      |
 | `{locale}`       | Normalized response locale           |
 | `{sha256}`       | Lowercase SHA-256 digest             |
@@ -157,7 +156,6 @@ It is never derived from a sliding session-cache TTL.
 | Key Pattern | TTL | Owner | Readers | Purpose |
 |-------------|-----|-------|---------|---------|
 | `rate-limit:{key}` | `window_ms` | Python `app/core/ratelimit/strategies/redis.py` | Python (same module) | Sliding-window sorted-set rate limit |
-| `{key_prefix}:{identifier}` (default `progressive_delay:{identifier}`) | Configured `ttl_seconds` (default 900s); refreshed on each failure | Python `app/core/ratelimit/delay.py` | Python (same tracker) | Progressive failed-attempt delay; prefix and TTL can be configured |
 | `rate:user:{user_id}` | On accepted requests, the dependency stores the key with `EX ceil(reset_after)` when positive; reset is derived from configured GCRA rate/burst with a 1-second period. Rejected requests do not write. | Go gateway (`services/gateway/middleware/ratelimit.go`, `redis_rate/v10`) | Go gateway rate limiter | Per-user distributed rate limit |
 | `rate:ip:{ip}` | On accepted requests, the dependency stores the key with `EX ceil(reset_after)` when positive; reset is derived from configured GCRA rate/burst with a 1-second period. Rejected requests do not write. | Go gateway (`services/gateway/middleware/ratelimit.go`, `redis_rate/v10`) | Go gateway rate limiter | IP fallback distributed rate limit |
 
@@ -291,12 +289,6 @@ counter rows above are the current Redis-backed instances. The stories
 entry uses a finite-lived opaque generation rather than a counter. The same module uses a
 backend-specific generation entry when the selected cache is not Redis, so that
 entry is not a Redis key.
-
-For stories on NATS KV, the bucket is operator-provided and individual KV
-writes do not enforce their requested TTL. Stories caching is enabled only when
-bucket status reports a positive retention of at most 300 seconds; an unknown,
-unavailable, or longer retention bypasses that cache. A shorter configured
-payload TTL is checked on reads, while physical retention follows the bucket.
 
 **ADR-007 TTL status:** Both current Redis counters are created with `INCR` or
 `SET` and no expiry. Decision 4 requires an explicit expiry for every key and

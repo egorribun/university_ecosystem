@@ -98,8 +98,6 @@ spec:
                   value: {{ .Values.backend.config.mfaTotpActiveEncryptionKeyId | quote }}
                 - name: EVENT_FILE_SCANNER_ENABLED
                   value: {{ .Values.backend.config.eventFileScannerEnabled | quote }}
-                - name: MINIO_SECURE
-                  value: {{ .Values.backend.config.minioSecure | quote }}
                 - name: ELASTICSEARCH_URL
                   value: {{ .Values.backend.config.elasticsearchURL | quote }}
                 - name: SECRET_KEY_FILE

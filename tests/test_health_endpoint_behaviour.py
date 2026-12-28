@@ -77,14 +77,11 @@ class _FakeS3Client:
 class _HealthyConnection:
     """Minimal async DB connection recording executed statements."""
 
-    def __init__(self, *, fail_queue: bool = False) -> None:
-        self.fail_queue = fail_queue
+    def __init__(self) -> None:
         self.executions = 0
 
     async def execute(self, statement: object) -> None:
         self.executions += 1
-        if self.fail_queue and self.executions >= 2:
-            raise RuntimeError("queue table unavailable")
 
 
 class _FakeEngine:
@@ -298,7 +295,6 @@ def _configure_healthy_dependencies(
     monkeypatch.setattr(settings, "health_storage_probe_enabled", False)
     monkeypatch.setattr(settings, "health_storage_probe_min_interval_seconds", 0.0)
     monkeypatch.setattr(settings, "event_file_scanner_enabled", False)
-    monkeypatch.setattr(settings, "notifications_queue_in_memory_only", False)
     monkeypatch.setattr(
         "app.core.health.check_spicedb_health",
         AsyncMock(return_value=spicedb_result),
@@ -325,11 +321,6 @@ def _reset_health_state(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     )
     monkeypatch.setattr(
         settings, "event_file_scanner_enabled", settings.event_file_scanner_enabled
-    )
-    monkeypatch.setattr(
-        settings,
-        "notifications_queue_in_memory_only",
-        settings.notifications_queue_in_memory_only,
     )
     yield
     health.reset_storage_probe_cache()
@@ -393,7 +384,6 @@ async def test_healthz_full_brief_public_and_cache_expiry(
     )
     engine = _configure_healthy_dependencies(monkeypatch, tmp_path, clock=clock)
     components = (
-        "notification_queue",
         "db",
         "cache",
         "storage",
@@ -410,13 +400,12 @@ async def test_healthz_full_brief_public_and_cache_expiry(
     assert body["status"] == "ok"
     assert body["db"] == "ok"
     assert body["db_migrations"] == "skipped"
-    assert body["notification_queue"] == "ok"
+    assert "notification_queue" not in body
     assert body["cache"] == "ok"
     assert body["storage"] == "ok"
     assert body["file_scanner"] == "disabled"
     assert body["spicedb"] == "ok"
-    assert body["notification_queue_latency_ms"] == pytest.approx(0.5)
-    assert body["db_latency_ms"] == pytest.approx(1.5)
+    assert body["db_latency_ms"] == pytest.approx(0.5)
     assert body["cache_latency_ms"] == pytest.approx(0.5)
     assert body["storage_latency_ms"] == pytest.approx(0.5)
     assert body["file_scanner_latency_ms"] == pytest.approx(0.5)
@@ -425,13 +414,8 @@ async def test_healthz_full_brief_public_and_cache_expiry(
     assert recorded_timeouts == [5.0, 5.0, 5.0, 5.0, 5.0]
     assert engine.connect_calls == 1
 
-    assert after["notification_queue"][0] - before["notification_queue"][0] == 1.0
-    assert after["notification_queue"][3] - before["notification_queue"][
-        3
-    ] == pytest.approx(0.0005)
-    assert after["notification_queue"][4] - before["notification_queue"][4] == 1.0
     assert after["db"][0] - before["db"][0] == 1.0
-    assert after["db"][3] - before["db"][3] == pytest.approx(0.0015)
+    assert after["db"][3] - before["db"][3] == pytest.approx(0.0005)
     assert after["db"][4] - before["db"][4] == 1.0
     assert after["cache"][0] - before["cache"][0] == 1.0
     assert after["cache"][3] - before["cache"][3] == pytest.approx(0.0005)
@@ -532,13 +516,11 @@ async def test_healthz_migrations_environments_db_and_queue_errors(
         "db_migrations",
         "db_migrations_current",
         "db_migrations_expected",
-        "notification_queue",
         "cache",
         "storage",
         "file_scanner",
         "spicedb",
         "db_latency_ms",
-        "notification_queue_latency_ms",
         "cache_latency_ms",
         "storage_latency_ms",
         "file_scanner_latency_ms",
@@ -566,13 +548,11 @@ async def test_healthz_migrations_environments_db_and_queue_errors(
         "status",
         "db",
         "db_migrations",
-        "notification_queue",
         "cache",
         "storage",
         "file_scanner",
         "spicedb",
         "db_latency_ms",
-        "notification_queue_latency_ms",
         "cache_latency_ms",
         "storage_latency_ms",
         "file_scanner_latency_ms",
@@ -589,7 +569,6 @@ async def test_healthz_migrations_environments_db_and_queue_errors(
     monkeypatch.setattr(
         health, "_get_storage_backend", lambda: StaticFSStorage(tmp_path)
     )
-    monkeypatch.setattr(settings, "notifications_queue_in_memory_only", True)
     real_db_resp = await health.healthz()
     assert real_db_resp.status_code == 200
     assert json.loads(real_db_resp.body)["db"] == "ok"
@@ -603,27 +582,6 @@ async def test_healthz_migrations_environments_db_and_queue_errors(
     assert db_fail.status_code == 503
     assert db_fail_body["db"] == "error"
     assert db_fail_body["db_migrations"] == "error"
-
-    health.reset_health_cache()
-    monkeypatch.setattr(settings, "environment", "testing")
-    queue_conn = _HealthyConnection(fail_queue=True)
-    _configure_healthy_dependencies(
-        monkeypatch, tmp_path, engine=_FakeEngine(conn=queue_conn)
-    )
-    queue_fail = await health.healthz()
-    assert queue_fail.status_code == 503
-    assert json.loads(queue_fail.body)["notification_queue"] == "error"
-
-    health.reset_health_cache()
-    queue_conn_mem = _HealthyConnection(fail_queue=True)
-    _configure_healthy_dependencies(
-        monkeypatch, tmp_path, engine=_FakeEngine(conn=queue_conn_mem)
-    )
-    monkeypatch.setattr(settings, "notifications_queue_in_memory_only", True)
-    queue_mem = await health.healthz()
-    assert queue_mem.status_code == 200
-    assert json.loads(queue_mem.body)["notification_queue"] == "ok"
-    assert queue_conn_mem.executions == 1
 
 
 class _SetFailCache(BaseCache):
@@ -785,7 +743,6 @@ async def test_healthz_negative_elapsed_clamps_latency_to_zero(
     clock = _Clock(now=50.0, step=-0.01)
     _configure_healthy_dependencies(monkeypatch, tmp_path, clock=clock)
     body = json.loads((await health.healthz()).body)
-    assert body["notification_queue_latency_ms"] == 0.0
     assert body["db_latency_ms"] == 0.0
     assert body["cache_latency_ms"] == 0.0
     assert body["storage_latency_ms"] == 0.0

@@ -1,4 +1,3 @@
-import type { ReactNode } from "react"
 import { cleanup, render, screen } from "@testing-library/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { I18nextProvider } from "react-i18next"
@@ -14,21 +13,8 @@ vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
 
-type NotificationsApiModule = typeof import("@/api/notifications")
-
-vi.mock("@/api/notifications", async (importOriginal) => {
-  const actual = await importOriginal<NotificationsApiModule>()
-  return {
-    ...actual,
-    fetchDeadLetterQueue: vi.fn(async () => ({ items: [], total: 0 })),
-  }
-})
-
-// The real table wrapper and release card also request the admin namespace, which would
+// The release card also requests the admin namespace, which would
 // hide whether the feature itself asks for it.
-vi.mock("../components/AdminTableScroll", () => ({
-  AdminTableScroll: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}))
 vi.mock("../components/ReleaseAnnouncementCard", () => ({
   ReleaseAnnouncementCard: () => null,
 }))
@@ -61,7 +47,7 @@ describe("AdminNotificationsFeature namespaces", () => {
     )
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Notification queue" })
+      await screen.findByRole("heading", { level: 1, name: "Notifications" })
     ).toBeInTheDocument()
     expect(requestedNamespaces).toEqual(expect.arrayContaining(["admin", "common"]))
   })

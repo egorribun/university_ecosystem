@@ -56,7 +56,7 @@ If you discover a vulnerability, do not publish technical details in an issue, p
 ## 🌐 CSRF, SSRF & Header Security
 
 - **CSRF Nonce Timing Uniformity**: `secrets.token_hex(16)` is always executed to normalize timing, and anonymous nonces are validated via compiled regex `_ANON_NONCE_RE`.
-- **SSRF Protection**: `validate_url_not_internal()` blocks internal IP ranges and unauthorized internal domain callbacks (`app/core/ssrf.py`).
+- **SSRF Protection**: `validate_and_resolve()` and `validate_public_https_url()` block internal IP ranges and unauthorized internal domain callbacks (`app/core/ssrf.py`).
 - **HTTP Security Headers**:
   - `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload`
   - The built-in production `Content-Security-Policy` uses per-response nonces and `frame-ancestors 'self'`; `X-Frame-Options` defaults to `DENY`. The Node SSR policy omits `upgrade-insecure-requests` only for plain-HTTP requests to a loopback host (`127.0.0.1`, `localhost`, `[::1]`) without an `https` forwarded protocol, which is the local preview lane.

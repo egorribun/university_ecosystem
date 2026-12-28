@@ -18,10 +18,9 @@ from app.core.logging import get_logger
 
 if TYPE_CHECKING:
     from app.core.events import DomainEvent, EventBus
-    from app.core.ratelimit.circuit_breaker import CircuitState, RedisCircuitBreaker
+    from app.core.ratelimit.circuit_breaker import RedisCircuitBreaker
 
 logger = get_logger(__name__)
-_dlq_tasks: set[asyncio.Task[Any]] = set()
 
 
 @dataclass
@@ -58,11 +57,9 @@ class DeadLetterQueue:
 
     Provides:
     - Storage for failed events with configurable max size
-    - Retrieval and inspection of failed events
-    - Replay functionality to re-process events
     - Thread-safe async operations
-    - Automated recovery replay engine with circuit breaker listener,
-      thundering herd prevention, rate limiting, and exponential backoff.
+    - Automated recovery replay engine with thundering herd prevention,
+      rate limiting, and exponential backoff.
     """
 
     def __init__(
@@ -79,7 +76,8 @@ class DeadLetterQueue:
             max_size: Maximum number of events to store. Oldest events
                       are dropped when limit is reached.
             event_bus: Optional EventBus instance for replay.
-            circuit_breaker: Optional RedisCircuitBreaker instance for auto-recovery.
+            circuit_breaker: Optional RedisCircuitBreaker; ``auto_replay`` pauses
+                             while it is open.
         """
         logger.warning(
             "DeadLetterQueue is using in-memory storage — all events will be "
@@ -91,14 +89,11 @@ class DeadLetterQueue:
         self._replay_lock = asyncio.Lock()
         self._max_size = max_size
         self._event_bus = event_bus
-        self._circuit_breaker: RedisCircuitBreaker | None = None
+        self._circuit_breaker: RedisCircuitBreaker | None = circuit_breaker
         self._is_replaying = False
         self._last_replay_at: datetime | None = None
         self._total_replayed_success = 0
         self._total_replayed_failed = 0
-
-        if circuit_breaker is not None:
-            self.attach_circuit_breaker(circuit_breaker, event_bus)
 
     @property
     def size(self) -> int:
@@ -114,45 +109,6 @@ class DeadLetterQueue:
     def is_replaying(self) -> bool:
         """Return whether automated replay is currently executing."""
         return self._is_replaying
-
-    def attach_circuit_breaker(
-        self,
-        circuit_breaker: RedisCircuitBreaker,
-        bus: EventBus | None = None,
-    ) -> None:
-        """Attach a circuit breaker to trigger automated replay on recovery."""
-        self._circuit_breaker = circuit_breaker
-        if bus is not None:
-            self._event_bus = bus
-
-        circuit_breaker.add_state_listener(self._on_circuit_state_change)
-        logger.info(
-            "Attached RedisCircuitBreaker listener to in-memory DeadLetterQueue"
-        )
-
-    def _on_circuit_state_change(
-        self,
-        old_state: CircuitState,
-        new_state: CircuitState,
-    ) -> None:
-        """Callback triggered when circuit breaker state changes."""
-        # Trigger recovery replay when circuit moves out of OPEN (HALF_OPEN or CLOSED)
-        if getattr(new_state, "name", str(new_state)) in ("HALF_OPEN", "CLOSED"):
-            if len(self._queue) > 0:
-                logger.info(
-                    "Circuit breaker recovered (%s -> %s). Triggering automated DLQ replay (%d queued events).",
-                    getattr(old_state, "name", str(old_state)),
-                    getattr(new_state, "name", str(new_state)),
-                    len(self._queue),
-                )
-                try:
-                    loop = asyncio.get_running_loop()
-                    task = loop.create_task(self.auto_replay())
-                    _dlq_tasks.add(task)
-                    task.add_done_callback(_dlq_tasks.discard)
-                except RuntimeError:
-                    # No running loop, will be picked up on next active cycle
-                    pass
 
     async def auto_replay(
         self,
@@ -339,28 +295,6 @@ class DeadLetterQueue:
                 error_type=failed.error_type,
             )
 
-    async def get_all(self) -> list[FailedEvent]:
-        """
-        Get all failed events in the queue.
-
-        Returns a copy to prevent external modification.
-        """
-        async with self._lock:
-            return list(self._queue)
-
-    async def clear(self) -> int:
-        """
-        Clear all events from the queue.
-
-        Returns:
-            Number of events cleared.
-        """
-        async with self._lock:
-            count = len(self._queue)
-            self._queue.clear()
-            logger.info("DLQ cleared: %d events removed", count)
-            return count
-
     async def remove(self, event_id: str) -> bool:
         """
         Remove a specific event from the queue.
@@ -380,104 +314,6 @@ class DeadLetterQueue:
                     )
                     return True
             return False
-
-    async def replay(
-        self,
-        bus: EventBus,
-        *,
-        event_type: str | None = None,
-        clear_on_success: bool = True,
-    ) -> tuple[int, int]:
-        """
-        Replay events from the DLQ.
-
-        Strict dispatch retains failed events and avoids recursive DLQ entries.
-        Partial successes may run again; this is not exactly-once delivery.
-
-        Args:
-            bus: The EventBus to publish events to.
-            event_type: Optional filter to replay only specific event types.
-            clear_on_success: If True, remove successfully replayed events.
-
-        Returns:
-            Tuple of (successful_count, failed_count).
-        """
-        async with self._lock:
-            if event_type:
-                events_to_replay = [
-                    f for f in self._queue if f.event.event_type == event_type
-                ]
-            else:
-                events_to_replay = list(self._queue)
-
-        success_count = 0
-        fail_count = 0
-        success_ids: set[str] = set()
-
-        for failed in events_to_replay:
-            try:
-                await bus.publish(failed.event, durable=True)
-                success_count += 1
-                success_ids.add(failed.event.event_id)
-                logger.info(
-                    "DLQ event replayed successfully",
-                    event_type=failed.event.event_type,
-                )
-            except Exception as e:  # RZ-22-01-JUSTIFIED: handler-nak — continues replaying remaining DLQ events on failure
-                fail_count += 1
-                logger.error(
-                    "DLQ replay failed",
-                    event_type=failed.event.event_type,
-                    error_type=type(e).__name__,
-                )
-
-        # Remove successfully replayed events
-        if clear_on_success and success_ids:
-            async with self._lock:
-                self._queue = deque(
-                    (f for f in self._queue if f.event.event_id not in success_ids),
-                    maxlen=self._max_size,
-                )
-
-        logger.info(
-            "DLQ replay complete: %d succeeded, %d failed",
-            success_count,
-            fail_count,
-        )
-        return success_count, fail_count
-
-    async def get_stats(self) -> dict[str, Any]:
-        """Get statistics about the DLQ."""
-        async with self._lock:
-            events = list(self._queue)
-
-        if not events:
-            return {
-                "size": 0,
-                "max_size": self._max_size,
-                "oldest_event": None,
-                "newest_event": None,
-                "by_type": {},
-                "by_error": {},
-            }
-
-        by_type: dict[str, int] = {}
-        by_error: dict[str, int] = {}
-
-        for failed in events:
-            by_type[failed.event.event_type] = (
-                by_type.get(failed.event.event_type, 0) + 1
-            )
-            by_error[failed.error_type] = by_error.get(failed.error_type, 0) + 1
-
-        return {
-            "size": len(events),
-            "max_size": self._max_size,
-            "oldest_event": events[0].failed_at.isoformat() if events else None,
-            "newest_event": events[-1].failed_at.isoformat() if events else None,
-            "by_type": by_type,
-            "by_error": by_error,
-        }
 
 
 # Global DLQ instance

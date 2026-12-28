@@ -4,7 +4,7 @@ Covers:
 - decode_token: unknown kid, missing kid, valid HS256 payload, expired token,
   wrong audience, missing required claims.
 - RedisSessionBackend: register_session with already-expired TTL (no-op),
-  is_session_valid with missing vs present key, revoke_session Lua path
+  revoke_session Lua path
   vs pipeline fallback path.
 - get_session_backend: redis vs null backend selection, fail-closed
   production guard.
@@ -293,33 +293,11 @@ async def test_redis_session_register_expired_ttl_is_noop():
     assert result is None, "Expired session MUST NOT be written to Redis"
 
 
-async def test_redis_session_is_valid_present_and_absent():
-    """Branch: is_session_valid returns True when key exists, False when absent.
-
-    WHY: the revocation model relies on key presence; a missing key means the
-    session was revoked or expired — both cases must return False.
-    """
-    import fakeredis.aioredis
-
-    from app.auth.redis_session import RedisSessionBackend
-
-    fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
-    backend = RedisSessionBackend(fake)
-    jti = str(uuid4())
-
-    # Key absent → False
-    assert await backend.is_session_valid(jti) is False
-
-    # Create the key manually
-    await fake.set(f"session:{jti}", json.dumps({"user_id": "u1"}), ex=300)
-    assert await backend.is_session_valid(jti) is True
-
-
 async def test_redis_session_revoke_removes_key():
     """Branch: revoke_session (happy path) removes the session key via Lua script.
 
-    WHY: after revoking a session the is_session_valid check must return False,
-    confirming the Lua script (or fallback pipeline) executed the DEL correctly.
+    WHY: after revoking a session its key must be gone, confirming the Lua
+    script (or fallback pipeline) executed the DEL correctly.
     """
     import fakeredis.aioredis
 
@@ -332,10 +310,10 @@ async def test_redis_session_revoke_removes_key():
     # Register then immediately revoke
     future = datetime.now(UTC) + timedelta(minutes=30)
     await backend.register_session("user-1", jti, future)
-    assert await backend.is_session_valid(jti) is True
+    assert await fake.get(f"session:{jti}") is not None
 
     await backend.revoke_session(jti)
-    assert await backend.is_session_valid(jti) is False, (
+    assert await fake.get(f"session:{jti}") is None, (
         "After revocation the session key MUST be removed"
     )
 
@@ -384,7 +362,7 @@ async def test_redis_session_revoke_ordered_fallback(monkeypatch):
     fail_eval.assert_awaited_once()
     assert operations == [("set", tombstone_key), ("delete", session_key)]
     assert await fake.get(tombstone_key) == "1"
-    assert await backend.is_session_valid(jti) is False
+    assert await fake.get(session_key) is None
 
 
 # ---------------------------------------------------------------------------
@@ -398,33 +376,9 @@ async def test_get_session_backend_null_in_testing(monkeypatch):
     WHY: in test environments a NullSessionBackend is acceptable; the function
     must not raise even when the Redis cache is unavailable.
     """
-    from app.auth.redis_session import get_session_backend
+    from app.auth.redis_session import NullSessionBackend, get_session_backend
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "session_storage_backend", "memory")
     backend = await get_session_backend()
-    # An unrevoked JTI is accepted by the cache-free revocation check.
-    assert await backend.is_session_valid("any-jti") is True
-
-
-async def test_get_session_backend_null_warns_once(monkeypatch, caplog):
-    """Branch: NullSessionBackend emits a warning on first is_session_valid call.
-
-    WHY: operators must know when session caching is disabled;
-    the single-warning guard prevents log spam while keeping visibility.
-    """
-    import logging
-
-    # Create fresh class-level state (class variable is shared across tests)
-    # We directly instantiate to test the warning branch in isolation
-    from app.auth import redis_session as rs
-
-    # Inline a fresh NullSessionBackend class by calling get_session_backend
-    monkeypatch.setattr(rs.settings, "session_storage_backend", "memory")
-
-    backend = await rs.get_session_backend()
-    # Reset the warned flag by re-obtaining the class and toggling
-    # The warning fires on the very first call
-    with caplog.at_level(logging.WARNING):
-        result = await backend.is_session_valid("jti-test")
-    assert result is True
+    assert isinstance(backend, NullSessionBackend)

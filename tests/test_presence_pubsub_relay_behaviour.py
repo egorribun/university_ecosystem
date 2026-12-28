@@ -122,7 +122,6 @@ def _configure_presence(monkeypatch: pytest.MonkeyPatch, *, url: str | None) -> 
         presence_pubsub_enabled=True,
         presence_pubsub_channel="presence:test",
         cache_redis_url=url,
-        redis_pool_size=5,
     )
     monkeypatch.setattr(presence, "settings", configured)
 
@@ -505,11 +504,11 @@ async def test_shutdown_closes_owned_client_once_and_allows_clean_restart(
     assert len(opened) == 2
     assert opened[0] == (
         "redis://cache.invalid/0",
-        {"decode_responses": True, "max_connections": 5},
+        {"decode_responses": True, "max_connections": 20},
     )
     assert opened[1] == (
         "redis://cache.invalid/0",
-        {"decode_responses": True, "max_connections": 5},
+        {"decode_responses": True, "max_connections": 20},
     )
     assert second.closed == 1
     assert started_tasks() == set()

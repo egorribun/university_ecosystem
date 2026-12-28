@@ -1,4 +1,4 @@
-"""CORS and trusted-host configuration mixin."""
+"""CORS and allowed-host configuration mixin."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from app.core.config.base import _coerce_str_list
 
 
 class CorsSettingsMixin:
-    """CORS policy, trusted hosts, and origin validation.
+    """CORS policy, allowed hosts, and origin validation.
 
     Computes effective allow-lists from the raw string/list settings,
     enforcing HTTPS-only origins in production (strict_security_headers_enabled).
@@ -30,7 +30,6 @@ class CorsSettingsMixin:
     # then follow FRONTEND_ORIGIN instead of a localhost default that a
     # production deployment would otherwise inherit.
     app_base_url: str = ""
-    trusted_hosts: str | list[str] = "localhost,127.0.0.1"
     allowed_hosts: str | list[str] = ""
 
     cors_allow_credentials: bool = True
@@ -149,14 +148,6 @@ class CorsSettingsMixin:
                 if scheme != "https":
                     return False
         return True
-
-    @cached_property
-    def trusted_hosts_list(self) -> list[str]:
-        if isinstance(self.trusted_hosts, list | tuple | set):
-            items = [str(v).strip() for v in self.trusted_hosts]
-        else:
-            items = [p.strip() for p in str(self.trusted_hosts).split(",")]
-        return [host for host in items if host]
 
     @cached_property
     def allowed_hosts_list(self) -> list[str]:

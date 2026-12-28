@@ -12,6 +12,7 @@ import shutil
 import signal
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -24,7 +25,6 @@ from scripts.quality.gitleaks_ci import (
     GitleaksGateError,
     build_gitleaks_command,
     execute_scan,
-    prepare_scan,
 )
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +36,27 @@ UPLOAD_ARTIFACT_ACTION = (
     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 )
 SYNTHETIC_RESOLUTION_MARKER = "merge-resolution-only-contract-marker"
+
+
+def _prepare_scan_for_event(
+    repository: Path,
+    event_environment: Mapping[str, str],
+) -> gitleaks_ci.ScanPlan:
+    """Validate event, checkout, and graph identity before any scanner invocation."""
+
+    try:
+        resolved_repository = repository.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise GitleaksGateError("GitHub checkout identity is unavailable") from exc
+    temporary, git_environment = gitleaks_ci._git_environment_for(
+        resolved_repository, event_environment
+    )
+    try:
+        return gitleaks_ci._prepare_scan(
+            resolved_repository, event_environment, git_environment
+        )
+    finally:
+        temporary.cleanup()
 
 
 def _workflow_triggers(workflow: dict[object, object]) -> dict[str, object]:
@@ -349,7 +370,7 @@ def test_pr_scan_covers_complete_graph_and_merge_resolution_delta(
     tmp_path: Path,
 ) -> None:
     repo, base_sha, head_sha, checkout_sha = _create_pull_request_graph(tmp_path)
-    plan = prepare_scan(
+    plan = _prepare_scan_for_event(
         repo, _pull_request_environment(base_sha, head_sha, checkout_sha, repo)
     )
 
@@ -386,7 +407,7 @@ def test_pr_scan_rejects_checkout_tree_drift_and_dirty_worktree(tmp_path: Path) 
 
     (repo / "uncommitted.txt").write_text("uncommitted\n", encoding="utf-8")
     with pytest.raises(GitleaksGateError, match="working tree"):
-        prepare_scan(repo, env)
+        _prepare_scan_for_event(repo, env)
 
     _git(repo, "checkout", "--", ".")
     (repo / "uncommitted.txt").unlink(missing_ok=True)
@@ -412,7 +433,7 @@ def test_pr_scan_rejects_checkout_tree_drift_and_dirty_worktree(tmp_path: Path) 
     _git(repo, "switch", "--detach", drifted_sha)
 
     with pytest.raises(GitleaksGateError, match="tree"):
-        prepare_scan(
+        _prepare_scan_for_event(
             repo, _pull_request_environment(base_sha, head_sha, drifted_sha, repo)
         )
 
@@ -439,7 +460,7 @@ def test_pr_scan_rejects_reordered_synthetic_merge_parents(tmp_path: Path) -> No
     event = _pull_request_environment(base_sha, head_sha, reversed_checkout, repo)
 
     with pytest.raises(GitleaksGateError, match="parents"):
-        prepare_scan(repo, event)
+        _prepare_scan_for_event(repo, event)
 
 
 def test_push_scan_requires_nonzero_ancestor_before_and_exact_checkout(
@@ -454,12 +475,12 @@ def test_push_scan_requires_nonzero_ancestor_before_and_exact_checkout(
         "GITHUB_SHA": head_sha,
         "GITHUB_WORKSPACE": str(repo),
     }
-    plan = prepare_scan(repo, valid_env)
+    plan = _prepare_scan_for_event(repo, valid_env)
     assert plan.base_sha == base_sha
     assert plan.event_head_sha == head_sha
 
     with pytest.raises(GitleaksGateError, match="commit"):
-        prepare_scan(
+        _prepare_scan_for_event(
             repo,
             {
                 **valid_env,
@@ -468,7 +489,7 @@ def test_push_scan_requires_nonzero_ancestor_before_and_exact_checkout(
         )
 
     with pytest.raises(GitleaksGateError, match="ancestor"):
-        prepare_scan(
+        _prepare_scan_for_event(
             repo,
             {
                 **valid_env,
@@ -477,7 +498,7 @@ def test_push_scan_requires_nonzero_ancestor_before_and_exact_checkout(
         )
 
     with pytest.raises(GitleaksGateError, match="checkout"):
-        prepare_scan(
+        _prepare_scan_for_event(
             repo,
             {
                 **valid_env,
@@ -490,7 +511,7 @@ def test_scan_command_uses_exact_range_redaction_and_sarif_report(
     tmp_path: Path,
 ) -> None:
     repo, base_sha, head_sha, checkout_sha = _create_pull_request_graph(tmp_path)
-    plan = prepare_scan(
+    plan = _prepare_scan_for_event(
         repo, _pull_request_environment(base_sha, head_sha, checkout_sha, repo)
     )
     report_path = tmp_path / "reports" / "results.sarif"
@@ -579,7 +600,7 @@ def test_prepare_scan_uses_closed_git_calls_and_external_isolated_config(
 
     monkeypatch.setattr(gitleaks_ci.asyncio, "create_subprocess_exec", observe_spawn)
     monkeypatch.setattr(gitleaks_ci.asyncio, "wait_for", observe_wait_for)
-    prepare_scan(repo, event)
+    _prepare_scan_for_event(repo, event)
 
     assert calls
     assert waits and all(wait is not None and 0 < wait <= 10 for wait in waits)
@@ -645,7 +666,7 @@ def test_execute_scan_runs_quietly_with_deadline_and_validates_redacted_sarif(
 
 def test_gitleaks_rejects_sarif_output_inside_source_checkout(tmp_path: Path) -> None:
     repo, base_sha, head_sha, checkout_sha = _create_pull_request_graph(tmp_path)
-    plan = prepare_scan(
+    plan = _prepare_scan_for_event(
         repo, _pull_request_environment(base_sha, head_sha, checkout_sha, repo)
     )
     with pytest.raises(GitleaksGateError, match="outside the checkout"):
@@ -749,7 +770,7 @@ def test_prepare_scan_refuses_a_checkout_made_shallow_by_base_fetch(
     assert _git(full_clone, "rev-parse", "--is-shallow-repository").stdout.strip() == (
         "false"
     )
-    prepare_scan(full_clone, event)
+    _prepare_scan_for_event(full_clone, event)
     _git(full_clone, "fetch", "--no-tags", "--depth=1", "origin", base_sha)
     assert _git(full_clone, "rev-parse", "--is-shallow-repository").stdout.strip() == (
         "true"
@@ -769,7 +790,7 @@ def test_prepare_scan_refuses_a_checkout_made_shallow_by_base_fetch(
 
     monkeypatch.setattr(gitleaks_ci, "_run_silent", unexpected_scan)
     with pytest.raises(GitleaksGateError, match="shallow"):
-        prepare_scan(full_clone, event)
+        _prepare_scan_for_event(full_clone, event)
     with pytest.raises(GitleaksGateError, match="shallow"):
         execute_scan(
             {

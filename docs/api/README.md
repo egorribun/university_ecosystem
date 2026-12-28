@@ -61,14 +61,14 @@ models.
 | Stories | `/api/v1/stories`, `/api/v1/stories/{story_id}`, and cover upload |
 | Schedule | `/api/v1/schedule`, `/api/v1/schedule/{id}`, `/api/v1/schedule/mine`, `/api/v1/schedule/teacher-accounts`, `/api/v1/schedule/unlinked-teachers`, and `POST /api/v1/schedule/teacher-links` |
 | Chats | `/api/v1/chats`, `/api/v1/chats/{chat_id}`, messages, attachments, participants, reactions, read/typing, clear, forward, and group-chat operations |
-| Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, `POST /api/v1/notifications/check-schedule`, and notification dead-letter operations |
+| Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, and `POST /api/v1/notifications/check-schedule` |
 | Push | `/api/v1/push/subscribe`, `/api/v1/push/unsubscribe`, `/api/v1/push/topics`, VAPID key, test, release announcements and admin topic operations; at most ten devices per account |
 | Search and statistics | `/api/v1/search`, `/api/v1/stats/{summary,attendance,grades,participation}` |
 | Security and media | `POST /api/v1/csp-report` and `GET /api/v1/img/{path}` |
 | WebSocket bootstrap | `POST /ws/ticket` issues a short-lived upgrade ticket; connect to `/ws/chat` on the same Caddy origin (`/ws` is the upstream path) |
-| Admin read routes (both prefixes) | `GET /admin/audit`, `GET /admin/feature-flags`, `GET /api/v1/admin/audit`, and `GET /api/v1/admin/feature-flags` |
+| Admin read routes | `GET /api/v1/admin/audit` and `GET /api/v1/admin/feature-flags` |
 
-The two listed admin read routes appear under both the unversioned root and `/api/v1`. The feature-flags PATCH route at `/admin/feature-flags/{name}` (also `/api/v1/admin/feature-flags/{name}`) is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend has no GraphQL endpoint; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
+Only `/api/v1/admin/*` is mounted. The feature-flags PATCH route at `/api/v1/admin/feature-flags/{name}` is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend has no GraphQL endpoint; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
 
 ## Personal data export
 
