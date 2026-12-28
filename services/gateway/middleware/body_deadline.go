@@ -14,7 +14,8 @@ import (
 // either cuts off slow uploads or leaves every other request exposed to slow
 // bodies. The policy instead scales the deadline with the declared body size.
 type BodyReadPolicy struct {
-	// Base is the allowance for requests with no body or an undeclared length.
+	// Base is the allowance for a body of undeclared length, and what every
+	// declared length starts from.
 	Base time.Duration
 	// MinBytesPerSecond is the slowest sustained upload rate that still gets
 	// through; each started second of this rate adds one second to Base.
@@ -50,12 +51,22 @@ func (p BodyReadPolicy) Timeout(contentLength int64) time.Duration {
 	return min(p.Base+time.Duration(extra)*time.Second, p.Max)
 }
 
-// BodyReadDeadline sets the connection read deadline for each request from its
-// declared body size. It replaces http.Server.ReadTimeout, which must stay zero
-// so one value does not bound uploads and ordinary requests alike;
+// BodyReadDeadline sets the connection read deadline of each request that has a
+// body, from its declared size. It replaces http.Server.ReadTimeout, which must
+// stay zero so one value does not bound uploads and ordinary requests alike;
 // ReadHeaderTimeout still protects the header phase.
+//
+// A request without a body must get no deadline. There is nothing to wait for,
+// and net/http is then already reading the connection, to notice a client that
+// leaves. A deadline ends that read, which cancels the context of the whole
+// connection: the answer under way is cut, and every later request on the same
+// connection fails.
 func BodyReadDeadline(policy BodyReadPolicy, logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if c.Request.Body == nil || c.Request.Body == http.NoBody {
+			c.Next()
+			return
+		}
 		deadline := time.Now().Add(policy.Timeout(c.Request.ContentLength))
 		if err := http.NewResponseController(c.Writer).SetReadDeadline(deadline); err != nil {
 			// Only a wrapper that hides the connection fails here; the

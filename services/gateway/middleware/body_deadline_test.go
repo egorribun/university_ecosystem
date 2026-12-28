@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"io"
@@ -9,7 +10,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -154,11 +158,164 @@ func TestBodyReadDeadlineLogsAndContinuesWhenDeadlinesAreUnsupported(t *testing.
 	recorder := httptest.NewRecorder()
 	ctx, engine := gin.CreateTestContext(deadlineBlindWriter{ResponseWriter: recorder})
 	engine.Use(BodyReadDeadline(DefaultBodyReadPolicy, logger))
-	engine.GET("/", func(c *gin.Context) { c.Status(http.StatusNoContent) })
-	ctx.Request = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	engine.POST("/", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	ctx.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader("a"))
 
 	engine.HandleContext(ctx)
 
 	assert.Equal(t, http.StatusNoContent, ctx.Writer.Status())
 	assert.Contains(t, logs.String(), "request body read deadline unavailable")
+}
+
+// onePipeListener hands the server one end of a net.Pipe. A pipe keeps the
+// deadlines of a connection like a socket does and, unlike a socket, runs on the
+// fake clock of a synctest bubble.
+type onePipeListener struct {
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *onePipeListener) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.conns:
+		return conn, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *onePipeListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *onePipeListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+// keptConnection is one client connection to a server behind the middleware with
+// the production policy. It must be used inside a synctest bubble.
+type keptConnection struct {
+	conn    net.Conn
+	answers *bufio.Reader
+}
+
+func newKeptConnection(t *testing.T, register func(*gin.Engine)) *keptConnection {
+	t.Helper()
+	router := gin.New()
+	router.Use(BodyReadDeadline(DefaultBodyReadPolicy, slog.New(slog.DiscardHandler)))
+	register(router)
+
+	client, server := net.Pipe()
+	listener := &onePipeListener{conns: make(chan net.Conn, 1), closed: make(chan struct{})}
+	listener.conns <- server
+	srv := &http.Server{Handler: router, ReadHeaderTimeout: 5 * time.Second}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(listener) }()
+	t.Cleanup(func() {
+		assert.NoError(t, client.Close())
+		assert.NoError(t, srv.Close())
+		assert.ErrorIs(t, <-served, http.ErrServerClosed)
+		// net/http lingers before it closes a connection whose body it did not
+		// read; the fake clock passes that at once.
+		<-time.After(time.Second)
+	})
+	return &keptConnection{conn: client, answers: bufio.NewReader(client)}
+}
+
+// send writes raw request bytes and returns the status and body of the answer.
+func (k *keptConnection) send(t *testing.T, method, request string) (int, string) {
+	t.Helper()
+	_, err := io.WriteString(k.conn, request)
+	require.NoError(t, err)
+	response, err := http.ReadResponse(k.answers, &http.Request{Method: method})
+	require.NoError(t, err)
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	return response.StatusCode, string(body)
+}
+
+// A request without a body has nothing to wait for. A read deadline on it ends
+// the background read of net/http instead, which cancels the context of the
+// connection: the answer is cut, and so is every later one on that connection.
+func TestBodyReadDeadlineLeavesARequestWithoutABodyAndItsConnectionAlone(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	// Each answer takes far longer than any body deadline of a small request.
+	const answerTime = 4 * time.Minute
+
+	tests := []struct {
+		name     string
+		method   string
+		request  string
+		wantBody string
+	}{
+		{name: "read", method: http.MethodGet, request: "GET /slow HTTP/1.1\r\nHost: gateway\r\n\r\n", wantBody: "firstlast"},
+		{name: "head", method: http.MethodHead, request: "HEAD /slow HTTP/1.1\r\nHost: gateway\r\n\r\n"},
+		{name: "delete", method: http.MethodDelete, request: "DELETE /slow HTTP/1.1\r\nHost: gateway\r\n\r\n", wantBody: "firstlast"},
+		{name: "preflight", method: http.MethodOptions, request: "OPTIONS /slow HTTP/1.1\r\nHost: gateway\r\n\r\n", wantBody: "firstlast"},
+		{name: "declared empty body", method: http.MethodPost, request: "POST /slow HTTP/1.1\r\nHost: gateway\r\nContent-Length: 0\r\n\r\n", wantBody: "firstlast"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				connection := newKeptConnection(t, func(router *gin.Engine) {
+					// A download or event stream: the first part, a long pause, the
+					// rest. A proxy stops copying when the request context ends.
+					router.Any("/slow", func(c *gin.Context) {
+						_, _ = c.Writer.WriteString("first")
+						c.Writer.Flush()
+						select {
+						case <-c.Request.Context().Done():
+						case <-time.After(answerTime):
+							_, _ = c.Writer.WriteString("last")
+						}
+					})
+				})
+
+				for _, attempt := range []string{"first request", "next request on the same connection"} {
+					status, body := connection.send(t, tc.method, tc.request)
+					assert.Equal(t, http.StatusOK, status, attempt)
+					assert.Equal(t, tc.wantBody, body, attempt)
+				}
+			})
+		})
+	}
+}
+
+// Skipping requests without a body must not loosen anything for a body: a client
+// that stops sending is still dropped exactly at the deadline of the policy.
+func TestBodyReadDeadlineStillCutsAStalledBodyAtTheDeadlineOfThePolicy(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tests := []struct {
+		name    string
+		request string
+		want    time.Duration
+	}{
+		{name: "declared length", request: "POST /upload HTTP/1.1\r\nHost: gateway\r\nContent-Length: 100\r\n\r\nx", want: 16 * time.Second},
+		{name: "undeclared length", request: "POST /upload HTTP/1.1\r\nHost: gateway\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n", want: 15 * time.Second},
+		{name: "a body on a read", request: "GET /upload HTTP/1.1\r\nHost: gateway\r\nContent-Length: 100\r\n\r\nx", want: 16 * time.Second},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var waited time.Duration
+				connection := newKeptConnection(t, func(router *gin.Engine) {
+					router.Any("/upload", func(c *gin.Context) {
+						started := time.Now()
+						_, err := io.Copy(io.Discard, c.Request.Body)
+						waited = time.Since(started)
+						var networkError net.Error
+						if assert.ErrorAs(t, err, &networkError) && networkError.Timeout() {
+							c.Status(http.StatusRequestTimeout)
+						}
+					})
+				})
+
+				status, _ := connection.send(t, http.MethodPost, tc.request)
+
+				assert.Equal(t, http.StatusRequestTimeout, status)
+				assert.Equal(t, tc.want, waited)
+			})
+		})
+	}
 }
