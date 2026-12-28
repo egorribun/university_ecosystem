@@ -62511,7 +62511,9 @@ def test_renewal_adds_no_identity() -> None:
     ledger = json.loads(_renewal_live_bytes(_RENEWAL_LEDGER))
     assert len(ledger["dispositions"]) == _RENEWAL_ROWS
     baseline = _apitrim_restore_identities(
-        _nosemantic_baseline(_renewal_live_bytes(".secrets.baseline"))
+        _nosemantic_baseline(
+            _staleaudit_restore_baseline(_renewal_live_bytes(".secrets.baseline"))
+        )
     )
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
@@ -71661,13 +71663,19 @@ def _apitrim_restore_identities(baseline: dict[str, Any]) -> dict[str, Any]:
 
 def _apitrim_baseline(root: Path) -> dict[str, Any]:
     return _apitrim_restore_identities(
-        _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
+        _nosemantic_baseline(
+            _staleaudit_restore_baseline((root / ".secrets.baseline").read_bytes())
+        )
     )
 
 
 def test_apitrim_puts_back_only_the_two_removed_identities() -> None:
     # This layer pinned the baseline that the newer removal layer gives back.
-    live = _nosemantic_baseline((_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes())
+    live = _nosemantic_baseline(
+        _staleaudit_restore_baseline(
+            (_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes()
+        )
+    )
     restored = _apitrim_baseline(_CLEANUP1212_ROOT)
     added = [
         finding
@@ -72401,7 +72409,9 @@ def _nosemantic_baseline(raw: bytes) -> dict[str, Any]:
 
 
 def test_nosemantic_retires_exactly_two_baseline_identities() -> None:
-    raw = (_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes()
+    raw = _staleaudit_restore_baseline(
+        (_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes()
+    )
     live = json.loads(raw)
     assert sum(len(findings) for findings in live["results"].values()) == 237
     restored = _nosemantic_baseline(raw)
@@ -81997,7 +82007,10 @@ def _devdrop_live_bytes(path: str) -> bytes:
 
 def _profilelang_live_bytes(path: str) -> bytes:
     # The site view of a file that both stacks changed.
-    return _pr3site_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    raw = (_CLEANUP1212_ROOT / path).read_bytes()
+    if path == ".secrets.baseline":
+        raw = _staleaudit_restore_baseline(raw)
+    return _pr3site_source_if_current(path, raw)
 
 
 @pytest.mark.parametrize("path", sorted(_DEVDROP_PINS))
@@ -82371,8 +82384,8 @@ _PR3JOIN_PINS = {
             " 4c 55 cb 10 5d 2a f8 42 fe 51 c3 92 b2 02 9a b8"
         ),
         bytes.fromhex(
-            "2c 59 46 d5 48 a9 05 da c7 1f db fd e9 e4 30 0a"
-            " e8 90 63 89 22 ca da f9 05 d2 ba b6 c9 04 47 6d"
+            "6d 18 be ea 45 da dc d4 54 e0 b9 53 8c 15 c6 ff"
+            " 44 0b 67 21 b5 e8 ff 34 a1 8c 4c 2d 3d 15 53 6c"
         ),
     ),
     _PR3JOIN_LEDGER: (
@@ -82434,8 +82447,8 @@ _PR3SITE_PINS = {
             " 21 04 2b 4e db 1a bf a0 b9 91 34 16 af be f9 a1"
         ),
         bytes.fromhex(
-            "2c 59 46 d5 48 a9 05 da c7 1f db fd e9 e4 30 0a"
-            " e8 90 63 89 22 ca da f9 05 d2 ba b6 c9 04 47 6d"
+            "6d 18 be ea 45 da dc d4 54 e0 b9 53 8c 15 c6 ff"
+            " 44 0b 67 21 b5 e8 ff 34 a1 8c 4c 2d 3d 15 53 6c"
         ),
     ),
     _PR3JOIN_LEDGER: (
@@ -82504,7 +82517,7 @@ _PR3JOIN_HUNKS = {
         "78 da 8b 8e 36 b2 34 d5 31 d2 89 8e 8d 8d 05 00 14 ac 03 53"
     ),
     _PR3JOIN_ADR: bytes.fromhex(
-        "78 da 8b 8e 36 31 35 34 d3 31 32 d0 89 8e 8d 8d 05 00 1a 82 03 b3"
+        "78 da 8b 8e 36 31 35 34 d3 31 36 d0 89 8e 8d 8d 05 00 1a 89 03 b4"
     ),
     _PR3JOIN_LEDGER: bytes.fromhex(
         "78 da 7d cd 3d 6a 03 41 0c 40 e1 ab 84 ad b7 d0 ef 48 93 ab ec 2e 41 9a"
@@ -82640,7 +82653,8 @@ _PR3SITE_HUNKS = {
         " 75 0c 0d 60 c2 86 3a a6 20 66 2c 00 06 32 0b 8a"
     ),
     _PR3JOIN_ADR: bytes.fromhex(
-        "78 da 8b 8e 36 31 b6 b0 d4 31 d7 89 8e 8d 8d 05 00 17 de 03 90"
+        "78 da 8b 8e 36 31 b6 b0 d4 31 d7 89 8e 8d d5 89 36 31 35 36 d3 31 34 00"
+        " 71 62 01 59 07 06 b7"
     ),
     _PR3JOIN_LEDGER: bytes.fromhex(
         "78 da bd 95 4b 8a 24 47 0c 86 af 62 7a 3d 0b 3d 43 0a 5f a5 bb 31 0a 29"
@@ -84077,3 +84091,53 @@ def test_deadnodes_drops_the_selector_of_a_removed_test(
     live = _deadnodes_live_bytes(path)
     assert gone not in live
     assert _deadnodes_source_if_current(path, live).count(gone) == mentions
+
+
+# The password audit events left the audit service and their test, so the
+# detect-secrets hook dropped five stale entries. Older layers count the
+# inventory with them; this newest restore-only layer puts them back. No policy
+# record belonged to them and no identity is added.
+_STALEAUDIT_RETIRED = {
+    "app/services/audit_service.py": (
+        ("password.change", 65),
+        ("password.reset.request", 66),
+        ("password.reset.complete", 67),
+    ),
+    "tests/test_audit_service.py": (
+        ("password.change", 39),
+        ("password.reset.request", 40),
+    ),
+}
+
+
+def _staleaudit_restore_baseline(raw: bytes) -> bytes:
+    baseline = json.loads(raw)
+    for name, retired in _STALEAUDIT_RETIRED.items():
+        assert name not in baseline["results"], "a retired audit identity is back"
+        baseline["results"][name] = [
+            {
+                "type": "Secret Keyword",
+                "filename": name,
+                _HASHED_FIELD: hashlib.sha1(
+                    value.encode("utf-8"), usedforsecurity=False
+                ).hexdigest(),
+                "is_verified": False,
+                "line_number": line,
+                "is_secret": False,
+            }
+            for value, line in retired
+        ]
+    return json.dumps(baseline).encode("utf-8")
+
+
+def test_staleaudit_retires_exactly_five_baseline_identities() -> None:
+    raw = (_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes()
+    live = json.loads(raw)["results"]
+    assert sum(len(findings) for findings in live.values()) == 232
+    restored = _staleaudit_restore_baseline(raw)
+    previous = json.loads(restored)["results"]
+    assert sum(len(findings) for findings in previous.values()) == 237
+    assert {name: rows for name, rows in previous.items() if name in live} == live
+    assert sorted(set(previous) - set(live)) == sorted(_STALEAUDIT_RETIRED)
+    with pytest.raises(AssertionError, match="retired audit identity is back"):
+        _staleaudit_restore_baseline(restored)

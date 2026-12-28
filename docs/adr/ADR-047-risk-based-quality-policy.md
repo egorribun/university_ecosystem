@@ -4533,3 +4533,13 @@ the bound files and of both ledgers, and puts the retired identity back for olde
 layers. The inventory is 237 baseline identities, 524 dispositions, 27 Gitleaks
 fingerprints and 15 Semgrep rows. This record adds no identity and is not scanner,
 hosted-check or release evidence.
+
+### Stale password audit entries left the baseline
+
+The password audit events left `app/services/audit_service.py` and the test that
+named them changed with them, so the detect-secrets hook dropped their five
+entries: 237 to 232 identities. No identity was added and no policy record
+belonged to them. The newest layer of `tests/test_verify_secrets_baseline.py`
+puts them back for older layers. The inventory is 232 baseline identities, 524
+dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record is not
+scanner, hosted-check or release evidence.
