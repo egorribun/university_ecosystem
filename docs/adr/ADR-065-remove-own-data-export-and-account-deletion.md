@@ -20,9 +20,10 @@ person could reach them only with a request written by hand.
 Both operations are removed without a replacement.
 
 - The two routes are deleted, and with them what only they used: the service
-  methods, the export queries of the user repository, the response models, the
-  confirmation error text and the `users.delete` audit event. Part of this lives
-  in the protected `compliance_service.py`, which only the owner changes.
+  methods, the export queries of the user repository, the request and response
+  models, the confirmation error text and the audit events `users.data_export`
+  and `users.delete`. Part of this lives in the protected
+  `compliance_service.py`, which only the owner changes.
 - What an administrator can do with accounts does not change.
   `DELETE /api/v1/users/{id}` still anonymises an account, ends its sessions,
   erases the same personal records and removes the avatar.
@@ -39,4 +40,6 @@ Both operations are removed without a replacement.
   built-in tool that produces the copy, so whoever operates the service has to
   answer such a request outside the product.
 - Both routes were marked deprecated one release earlier, which the OpenAPI
-  compatibility check requires for a removal.
+  compatibility check requires for a removal. The removal is a one-time
+  exception to the v1 compatibility policy, recorded in
+  [API versioning](../api_versioning.md).

@@ -347,7 +347,8 @@ class UserProfile(Base):
     department: Mapped[str | None] = mapped_column(String(256), nullable=True)
 
     # Not a column: revision 202612260001 dropped it. The protected
-    # compliance_service.py still reads the name; its owner patch removes both.
+    # compliance_service.py still reads the name, and only the owner changes that
+    # file, so the name goes together with it.
     cover_url: ClassVar[None] = None
 
     # Hot-path name search indexes restored by the MVP baseline.
