@@ -215,6 +215,16 @@ class Settings(
                 "must retain the revocation capability"
             )
 
+        # Delivery treats Web Push as off unless both halves of the VAPID pair
+        # are set, so report a lone half at start-up, in every environment.
+        has_vapid_public = bool(getattr(self, "vapid_public_key", ""))
+        if has_vapid_public != bool(getattr(self, "vapid_private_key", "")):
+            _logger.warning(
+                "Web Push is off: only %s is set. Set both VAPID_PUBLIC_KEY and "
+                "VAPID_PRIVATE_KEY, or neither.",
+                "VAPID_PUBLIC_KEY" if has_vapid_public else "VAPID_PRIVATE_KEY",
+            )
+
         if env in _DEVELOPMENT_ENVIRONMENTS:
             return self
 

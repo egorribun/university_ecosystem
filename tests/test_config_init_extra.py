@@ -85,6 +85,29 @@ def test_auto_create_schema_false_skips_production_warning():
     )
 
 
+@pytest.mark.parametrize(
+    ("public", "private", "reported"),
+    [
+        ("half-a-pair", "", "VAPID_PUBLIC_KEY"),
+        ("", "half-a-pair", "VAPID_PRIVATE_KEY"),
+        ("half-a-pair", "half-a-pair", None),
+        ("", "", None),
+    ],
+)
+def test_half_a_vapid_pair_is_reported_at_start(public, private, reported):
+    with patch("app.core.config._logger") as mock_logger:
+        Settings(
+            _allow_missing=True, vapid_public_key=public, vapid_private_key=private
+        )
+
+    reports = [
+        call.args[1]
+        for call in mock_logger.warning.call_args_list
+        if str(call.args[0]).startswith("Web Push is off")
+    ]
+    assert reports == ([] if reported is None else [reported])
+
+
 def test_config_dependent_settings_warnings():
     """Test low pool size and identical read replica warnings in production."""
     settings = Settings(_allow_missing=True)
