@@ -21,6 +21,8 @@ const CONFIRM_URL = "/users/me/email/confirm"
 const linkClassName =
   "inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-solid px-4 py-2 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:ring-2 focus-visible:ring-brand"
 const buttonClassName = cn(linkClassName, "cursor-pointer")
+const secondaryLinkClassName =
+  "inline-flex min-h-11 items-center justify-center rounded-lg px-4 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
 
 type ConfirmState =
   | { status: "confirming" }
@@ -40,11 +42,11 @@ const holdToken = (token: string) => {
 }
 
 export default function EmailConfirm() {
-  const { t } = useTranslation(["settings", "common"])
+  const { t } = useTranslation(["settings", "common", "auth"])
   const navigate = useNavigate()
   const captureOperation = useProfileSessionGuard()
   const refreshUser = useSessionProfileRefresh()
-  const { user, loading } = useAuth()
+  const { user, loading, endExpiredSession } = useAuth()
   const signedOut = !loading && !user
   // A server-rendered or restored user is not yet the account that may confirm.
   const identityPending = useConfirmedIdentityPending()
@@ -118,10 +120,21 @@ export default function EmailConfirm() {
     if (token) queueMicrotask(() => void confirm())
   }, [confirm, identityPending, token])
 
-  const settingsLink = (
-    <Link to="/settings" search={{ tab: "security" }} className={linkClassName}>
+  const securityLink = (className: string) => (
+    <Link to="/settings" search={{ tab: "security" }} className={className}>
       {t("settings:emailConfirm.toSecurity")}
     </Link>
+  )
+  const settingsLink = securityLink(linkClassName)
+  // The server has signed every device out: ending the session here too leads to
+  // the sign-in page, which the still remembered user would otherwise be sent from.
+  const signInActions = (
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      <button type="button" className={buttonClassName} onClick={() => endExpiredSession()}>
+        {t("auth:actions.signIn")}
+      </button>
+      {securityLink(secondaryLinkClassName)}
+    </div>
   )
 
   return (
@@ -144,7 +157,7 @@ export default function EmailConfirm() {
                   ? t("settings:emailConfirm.success.body", { email: state.email })
                   : undefined
               }
-              action={settingsLink}
+              action={signInActions}
             />
           </div>
         ) : null}

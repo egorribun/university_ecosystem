@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next"
 import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import enAuth from "@/i18n/locales/en/auth.json"
 import enCommon from "@/i18n/locales/en/common.json"
 import enSettings from "@/i18n/locales/en/settings.json"
 import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
@@ -84,13 +85,14 @@ afterEach(() => {
 })
 
 describe("EmailConfirm edge cases", () => {
-  it("loads settings and common translations, shows failure guidance, and retries after a session epoch update", async () => {
+  it("loads its translations, shows failure guidance, and retries after a session epoch update", async () => {
     const user = userEvent.setup()
     const failedNamespaces: string[] = []
     const lazyI18n = createLazyI18n(
       {
         settings: enSettings,
         common: enCommon,
+        auth: enAuth,
       },
       { ...SUSPENDING_LAZY_I18N, failedNamespaces }
     )
@@ -140,6 +142,7 @@ describe("EmailConfirm edge cases", () => {
       {
         settings: enSettings,
         common: enCommon,
+        auth: enAuth,
       },
       { ...SUSPENDING_LAZY_I18N, failedNamespaces }
     )
@@ -165,7 +168,10 @@ describe("EmailConfirm edge cases", () => {
 })
 
 const renderPage = () => {
-  const i18n = createLazyI18n({ settings: enSettings, common: enCommon }, SUSPENDING_LAZY_I18N)
+  const i18n = createLazyI18n(
+    { settings: enSettings, common: enCommon, auth: enAuth },
+    SUSPENDING_LAZY_I18N
+  )
   const page = () => (
     <StrictMode>
       <I18nextProvider i18n={i18n}>
