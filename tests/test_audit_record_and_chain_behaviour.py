@@ -654,7 +654,8 @@ async def _seed_pages(db_session, signer: SecureAuditService) -> list[UUID]:
     for number in (9, 4, 7, 2, 5, 8, 1, 6, 3):
         db_session.add(rows[number])
     await db_session.flush()
-    return [UUID(int=number) for number in range(1, 10)]
+    # The chain records, chain by chain; the outbox rows 6-9 are not read.
+    return [UUID(int=number) for number in (1, 4, 2, 5, 3)]
 
 
 @pytest.mark.parametrize("batch_size", [1, 2, 3, 0, -5])
@@ -686,8 +687,8 @@ async def test_one_page_holds_a_thousand_rows_by_default(
 
     await signer.verify_chain_integrity(SimpleNamespace(execute=execute))
 
-    # A page of records, then a page of head marks.
-    assert [list(s.compile().params.values()) for s in statements] == [[1000], [1000]]
+    # A page of records, then the marks of chains that no page could hold.
+    assert [list(s.compile().params.values()) for s in statements] == [[1000], []]
 
 
 # --- writing into the chain ---------------------------------------------------

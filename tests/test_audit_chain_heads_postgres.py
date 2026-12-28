@@ -18,11 +18,13 @@ import psycopg
 import pytest
 from alembic.config import Config
 from psycopg import errors
+from sqlalchemy.dialects.postgresql import psycopg as psycopg_dialect
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from alembic import command
 from app.management import audit_chain
+from app.models.domain_events import StoredEvent
 from app.services.audit_service import (
     AuditChainReport,
     AuditHeadFault,
@@ -565,11 +567,71 @@ def test_a_row_without_a_position_does_not_stop_the_audited_writes(
     assert stand.marks() == {"g-1": 3}
 
 
+def test_verification_reads_the_chains_through_their_index(stand: _Stand) -> None:
+    for name in ("g-1", "g-2", "g-3"):
+        stand.commit("ue_app", lambda db, name=name: _write(db, name, 3))
+    statements = []
+
+    async def verify(db: AsyncSession) -> AuditChainReport:
+        execute = db.execute
+
+        async def recording(statement, *args, **kwargs):
+            statements.append(statement)
+            return await execute(statement, *args, **kwargs)
+
+        db.execute = recording
+        return await _SIGNER.verify_chains(db, batch_size=2)
+
+    report = stand.commit("ue_app", verify)
+    assert (report.is_valid, report.chains) == (True, 3)
+    pages = [
+        statement
+        for statement in statements
+        if statement.column_descriptions[0]["entity"] is StoredEvent
+    ]
+    with stand.login("ue_app") as connection:
+        # What else could answer is made expensive: what stays is what an index
+        # allows. A condition that does not match the partial index leaves it
+        # unused.
+        for option in ("seqscan", "bitmapscan", "sort", "incremental_sort"):
+            connection.execute(f"SET enable_{option} = off")
+        plans = []
+        for statement in pages[:2]:
+            compiled = statement.compile(
+                dialect=psycopg_dialect.dialect(),
+                compile_kwargs={"render_postcompile": True},
+            )
+            rows = connection.execute(f"EXPLAIN {compiled}", compiled.params)
+            plans.append("\n".join(row[0] for row in rows.fetchall()))
+
+    for plan in plans:
+        assert "ix_stored_events_chain_order" in plan, plan
+        assert "Sort" not in plan, plan
+    # The second page starts where the first one ended, not at the first chain.
+    assert "Index Cond" in plans[1], plans[1]
+
+
+def test_a_row_with_a_nul_escape_is_stored_and_verified(stand: _Stand) -> None:
+    """The index condition reads the metadata of every new row."""
+    with stand.login("ue_app") as connection:
+        connection.execute(
+            "INSERT INTO public.stored_events (id, event_type, aggregate_type, "
+            "aggregate_id, payload, metadata, version, status, error_count, "
+            "created_at) VALUES (gen_random_uuid(), 'RAW', 'raw', 'n-1', '{}', "
+            "%s::json, 1, 'pending', 0, now())",
+            ('{"note": "a\\u0000b"}',),
+        )
+
+    assert stand.verify().is_valid
+
+
 def test_marks_saved_before_a_downgrade_load_back_after_the_upgrade(
     stand: _Stand, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The way back the runbook gives for a rolled-back release."""
     stand.commit("ue_app", lambda db: _write(db, "kept", 2))
+    stand.commit("ue_app", lambda db: _write(db, "old", 2, marked=False))
+    stand.commit("ue_migrator", lambda db: _SIGNER.mark_chain(db, ("grade", "old")))
     with stand.login("ue_migrator") as owner:
         saved = owner.execute(
             "SELECT aggregate_type, aggregate_id, last_sequence, last_hash, "
@@ -586,14 +648,19 @@ def test_marks_saved_before_a_downgrade_load_back_after_the_upgrade(
         command.downgrade(config, "202612220005")
     finally:
         _upgrade_and_maintain(stand.server, stand.passwords["ue_migrator"], monkeypatch)
+    # An application started before the marks are loaded: a chain whose records
+    # carry the flag keeps no mark, one that only ``mark`` marked gets a new one.
+    for name in ("kept", "old"):
+        stand.commit("ue_app", lambda db, name=name: _write(db, name))
     with stand.login("ue_migrator") as owner:
         for mark in saved:
             owner.execute(
                 "INSERT INTO public.audit_chain_heads (aggregate_type, "
                 "aggregate_id, last_sequence, last_hash, signature) "
-                "VALUES (%s, %s, %s, %s, %s)",
+                "VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
                 mark,
             )
 
-    assert stand.verify().is_valid
-    assert stand.marks() == {"kept": 2}
+    report = stand.verify()
+    assert (report.is_valid, report.behind) == (True, 1)
+    assert stand.marks() == {"kept": 2, "old": 1}

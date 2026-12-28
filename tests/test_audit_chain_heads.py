@@ -594,6 +594,158 @@ async def test_a_broken_chain_hides_no_fault_of_another(
     ]
 
 
+# --- chain by chain -------------------------------------------------------------
+
+
+class _Reading:
+    """Run the queries on a real session and remember the records each one read."""
+
+    def __init__(self, session) -> None:
+        self._session = session
+        self.read: list[UUID] = []
+
+    async def execute(self, statement):
+        result = await self._session.execute(statement)
+        if statement.column_descriptions[0]["entity"] is not StoredEvent:
+            return result
+        rows = list(result.scalars().all())
+        self.read.extend(row.id for row in rows)
+        assert len(self.read) < 100, "the pages never end"
+        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: rows))
+
+
+def _bare_row(
+    number: int, chain: tuple[str, str], sequence: int | None, minute: int
+) -> StoredEvent:
+    """A row with a chain's fields that no key signed."""
+    return StoredEvent(
+        id=UUID(int=number),
+        event_type="RAW",
+        aggregate_type=chain[0],
+        aggregate_id=chain[1],
+        payload={},
+        sequence_number=sequence,
+        prev_hash=_ZERO,
+        hash=f"{number:064d}",
+        created_at=_at(minute),
+    )
+
+
+async def test_the_check_holds_the_state_of_one_chain_at_a_time(
+    db_session, signer: SecureAuditService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(6):
+        await _write(signer, db_session, 2, chain=("grade", f"g-{number}"))
+    held: list[int] = []
+    verify = signer._verify_events_batch
+
+    def counting(events, agg_state, flagged=None):
+        outcome = verify(events, agg_state, flagged)
+        held.append(len(agg_state))
+        return outcome
+
+    monkeypatch.setattr(signer, "_verify_events_batch", counting)
+
+    report = await signer.verify_chains(db_session, batch_size=3)
+
+    assert (report.is_valid, report.chains) == (True, 6)
+    # A chain's state goes when the chain ends, however many chains there are.
+    assert set(held) == {1}
+
+
+@pytest.mark.parametrize("batch_size", [1, 2, 3, 4, 1000])
+async def test_every_record_is_read_once_chain_by_chain(
+    db_session, signer: SecureAuditService, batch_size: int
+) -> None:
+    first, second, third = ("grade", "x"), ("grade", "y"), ("schedule", "a")
+    rows = [
+        _bare_row(9, first, None, 0),
+        _bare_row(8, third, 1, 0),
+        _bare_row(2, first, 2, 2),
+        _bare_row(4, first, 2, 1),
+        _bare_row(5, first, None, 1),
+        _bare_row(1, first, None, 0),
+        _bare_row(7, first, 1, 3),
+        _bare_row(3, first, 2, 1),
+        _bare_row(6, second, 1, 0),
+    ]
+    rows.append(
+        StoredEvent(
+            id=UUID(int=10),
+            event_type="NOTIFY",
+            aggregate_type=first[0],
+            aggregate_id=first[1],
+            payload={},
+            created_at=_at(0),
+        )
+    )
+    db_session.add_all(rows)
+    await db_session.flush()
+    reading = _Reading(db_session)
+
+    report = await signer.verify_chains(reading, batch_size=batch_size)
+
+    # By chain, then position (rows without one last), time and id; no outbox row.
+    assert reading.read == [UUID(int=n) for n in (7, 3, 4, 2, 1, 9, 5, 6, 8)]
+    # One failure per chain; which record a failure names depends on the page.
+    assert (report.chains, len(report.chain_failures)) == (3, 3)
+
+
+async def test_a_mark_is_judged_whatever_rows_are_left_of_its_chain(
+    db_session, signer: SecureAuditService
+) -> None:
+    await _remove(db_session, *await _write(signer, db_session, 2))
+    # An outbox row, whose metadata the query for chain rows cannot tell apart.
+    db_session.add(
+        StoredEvent(
+            event_type="NOTIFY",
+            aggregate_type=_CHAIN[0],
+            aggregate_id=_CHAIN[1],
+            payload={},
+            metadata_={"note": "actor_id"},
+            created_at=_at(9),
+        )
+    )
+    await db_session.flush()
+
+    report = await signer.verify_chains(db_session)
+
+    assert [(p.chain, p.fault) for p in report.head_problems] == [
+        (_CHAIN, AuditHeadFault.SHORTENED)
+    ]
+    assert report.chains == 0
+
+
+async def test_a_chain_stripped_to_its_actors_is_reported_once(
+    db_session, signer: SecureAuditService
+) -> None:
+    await _write(signer, db_session, 2)
+    await db_session.execute(
+        update(StoredEvent).values(sequence_number=None, prev_hash=None, hash=None)
+    )
+    db_session.expire_all()
+
+    report = await signer.verify_chains(db_session)
+
+    assert [(p.chain, p.fault) for p in report.head_problems] == [
+        (_CHAIN, AuditHeadFault.SHORTENED)
+    ]
+    assert len(report.chain_failures) == 1
+
+
+async def test_a_check_of_one_chain_names_no_other_removed_chain(
+    db_session, signer: SecureAuditService
+) -> None:
+    gone = await _write(signer, db_session, chain=("grade", "gone"))
+    await _write(signer, db_session, chain=("grade", "kept"))
+    await _remove(db_session, *gone)
+
+    assert (await signer.verify_chains(db_session, "grade", "kept")).is_valid
+    assert await _faults(signer, db_session, aggregate_type="grade") == [
+        (("grade", "gone"), AuditHeadFault.SHORTENED)
+    ]
+
+
 # --- signing keys ---------------------------------------------------------------
 
 

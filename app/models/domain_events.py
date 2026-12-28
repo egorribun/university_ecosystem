@@ -11,6 +11,7 @@ from sqlalchemy import (
     Integer,
     String,
     func,
+    text,
 )
 from sqlalchemy import UUID as SAUUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -90,9 +91,24 @@ class StoredEvent(Base, UUID7PrimaryKeyMixin):
         max_length_check("stored_events", "last_error", 4096),
         # Outbox poll index restored by the MVP baseline.
         Index("ix_stored_events_pending", "status", "created_at"),
+        # The audit verification reads the chains in this order (ADR-068). Its
+        # condition is the filter of that read, so the outbox rows stay out.
+        Index(
+            "ix_stored_events_chain_order",
+            "aggregate_type",
+            "aggregate_id",
+            "sequence_number",
+            "created_at",
+            "id",
+            postgresql_where=text(
+                "sequence_number IS NOT NULL OR prev_hash IS NOT NULL "
+                "OR hash IS NOT NULL OR replace(CAST(metadata AS TEXT), "
+                "'\"actor_id\"', '') != CAST(metadata AS TEXT)"
+            ),
+        ),
     )
 
-    # Partial indexes are migration-owned rather than runtime-model
+    # The outbox partial indexes are migration-owned rather than runtime-model
     # indexes. Alembic's cloned metadata represents their dialect-specific DDL
     # in app/core/db/retained_table_metadata.py (migration 202603140002):
     #   ix_stored_events_pending_created          (created_at, id) WHERE processed_at IS NULL

@@ -7,6 +7,10 @@ Revises: 202612270010
 and hash of its newest record, signed with the audit key (ADR-068). Verification
 then reports a chain that no longer holds that record.
 
+``ix_stored_events_chain_order`` holds the chain records of ``stored_events`` in
+the order verification reads them, chain by chain. It is built concurrently, so
+writes go on while it is built; outbox rows are not in it.
+
 The table starts empty. A chain without a row is "not yet marked", which is never
 an error; it gets its row with its next record, or when the schema owner runs
 ``python -m app.management.audit_chain mark``. Instances of an earlier release
@@ -18,10 +22,10 @@ for a record that the same transaction inserted, and only forward. The runtime
 roles' column grants are in ``bootstrap-narrow-grants.sql``, which partition
 maintenance applies right after the migrations.
 
-Downgrade drops the table: the marks are lost, and after a later upgrade the
-chains written with a mark are reported until
-``audit_chain mark --accept-missing-marks`` has run. Stop the application first:
-an instance that writes the table fails without it.
+Downgrade drops the index and the table: the marks are lost, and after a later
+upgrade the chains written with a mark are reported as missing for good unless
+the marks were saved and loaded again (``docs/runbooks/audit-chain.md``). Stop
+the application first: an instance that writes the table fails without it.
 """
 
 from __future__ import annotations
@@ -36,6 +40,18 @@ branch_labels = None
 depends_on = None
 
 _TABLE = "audit_chain_heads"
+_CHAIN_INDEX = "ix_stored_events_chain_order"
+# The condition is the filter of the verification's read (app/services/audit_service.py):
+# chain records, and rows whose metadata still names an actor. The metadata is
+# compared as text, because a JSON operator raises on a document with \u0000.
+_CREATE_CHAIN_INDEX = (
+    "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_stored_events_chain_order "
+    "ON public.stored_events "
+    "(aggregate_type, aggregate_id, sequence_number, created_at, id) "
+    "WHERE sequence_number IS NOT NULL OR prev_hash IS NOT NULL "
+    "OR hash IS NOT NULL OR replace(CAST(metadata AS TEXT), "
+    "'\"actor_id\"', '') != CAST(metadata AS TEXT)"
+)
 
 # A record of this transaction carries its identifier, or after a savepoint the
 # identifier of a subtransaction, which is higher (modulo 2^32). Of the higher ones
@@ -136,8 +152,21 @@ def upgrade() -> None:
     op.execute(_GUARD_FUNCTION)
     op.execute(_GUARD_TRIGGER)
 
+    with op.get_context().autocommit_block():
+        # A statement outside a transaction has none to scope SET LOCAL to.
+        op.execute("SET lock_timeout = '10s'")
+        op.execute("SET statement_timeout = '15min'")
+        try:
+            # An interrupted concurrent build leaves an invalid index behind.
+            op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS public.{_CHAIN_INDEX}")
+            op.execute(_CREATE_CHAIN_INDEX)
+        finally:
+            op.execute("SET lock_timeout = DEFAULT")
+            op.execute("SET statement_timeout = DEFAULT")
+
 
 def downgrade() -> None:
     _set_timeouts()
+    op.execute(f"DROP INDEX IF EXISTS public.{_CHAIN_INDEX}")
     op.drop_table(_TABLE, schema="public", if_exists=True)
     op.execute("DROP FUNCTION IF EXISTS public.audit_chain_heads_guard()")
