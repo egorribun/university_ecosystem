@@ -26242,7 +26242,10 @@ def _assert_n3_source_bindings(
     pending_by_identity = {_identity_key(row): row for row in _N3_PENDING_OWNER_RECORDS}
     source_bytes_by_path: dict[str, bytes] = {}
     for relative_path, expected_digest in source_sha256.items():
-        source_bytes = (repository_root / relative_path).read_bytes()
+        # The newer conflict-check layer restores its exact predecessor first.
+        source_bytes = _onecheck_source_if_current(
+            relative_path, (repository_root / relative_path).read_bytes()
+        )
         assert hashlib.sha256(source_bytes).digest() == expected_digest, (
             f"N3 source file SHA-256 changed: {relative_path}"
         )
@@ -33608,6 +33611,8 @@ def test_nov14_image_pull_projection_leaves_other_paths_unchanged(path: str) -> 
 
 
 def _live_e2e_historical_source_bytes(path: str, actual: bytes) -> bytes:
+    # The newest layer restores its exact predecessor first.
+    actual = _onecheck_source_if_current(path, actual)
     actual = _mvp_rebind_source_if_current(path, actual)
     actual = _helm_values_source_predecessor(path, actual)
     actual = _campus_timezone_source_predecessor(path, actual)
@@ -75547,6 +75552,8 @@ _K8SLEFT_HUNKS = {
 
 
 def _k8sleft_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer conflict-check layer restores its exact predecessor first.
+    actual = _onecheck_source_if_current(path, actual)
     pins = _K8SLEFT_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -75566,6 +75573,8 @@ def _k8sleft_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _k8sleft_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer conflict-check layer restores its exact predecessor first.
+    actual = _onecheck_source_if_current(path, actual)
     actual = _stageage_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -75577,7 +75586,10 @@ def _k8sleft_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _k8sleft_live_bytes(path: str) -> bytes:
-    return _stageage_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer conflict-check layer restores its exact predecessor first.
+    actual = _onecheck_source_if_current(path, actual)
+    return _stageage_source_if_current(path, actual)
 
 
 @pytest.mark.parametrize("path", sorted(_K8SLEFT_PINS))
@@ -77335,6 +77347,8 @@ _SCORELOG_REVERSAL = (
 
 
 def _scorelog_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer sign-in removal layer restores its exact predecessor first.
+    actual = _signindead_source_if_current(path, actual)
     pins = _SCORELOG_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -77353,6 +77367,8 @@ def _scorelog_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _scorelog_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer sign-in removal layer restores its exact predecessor first.
+    actual = _signindead_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SCORELOG_PINS
@@ -77363,7 +77379,9 @@ def _scorelog_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _scorelog_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _SCORELOG_SOURCE).read_bytes()
+    actual = (_CLEANUP1212_ROOT / _SCORELOG_SOURCE).read_bytes()
+    # The newer sign-in removal layer restores its exact predecessor first.
+    return _signindead_source_if_current(_SCORELOG_SOURCE, actual)
 
 
 def test_scorelog_restores_the_exact_predecessor() -> None:
@@ -78544,6 +78562,8 @@ _QUEUEDROP_HUNKS = {
 
 
 def _queuedrop_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer checksum switch restores its exact predecessor first.
+    actual = _signinrebind_source_if_current(path, actual)
     pins = _QUEUEDROP_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -78563,6 +78583,8 @@ def _queuedrop_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _queuedrop_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer checksum switch restores its exact predecessor first.
+    actual = _signinrebind_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _QUEUEDROP_PINS
@@ -78578,7 +78600,8 @@ def _queuedrop_live_bytes(path: str) -> bytes:
         live = _frozen_rc_read_policy(_CLEANUP1212_ROOT)
     else:
         live = (_CLEANUP1212_ROOT / path).read_bytes()
-    return live
+    # The newer checksum switch restores its exact predecessor first.
+    return _signinrebind_source_if_current(path, live)
 
 
 @pytest.mark.parametrize("path", sorted(_QUEUEDROP_PINS))
@@ -78678,3 +78701,608 @@ def test_queuedrop_ledger_changes_only_companion_digests() -> None:
                 rebound.append(path)
         assert {key for key in before if before[key] != after[key]} <= {"companions"}
     assert sorted(rebound) == sorted(_QUEUEDROP_RECORDS.values())
+
+
+# The batch conflict detector and the optimal-slot search are gone: the README
+# named their thread pool and the seed test called the batch detector. Restore
+# only: each older layer gets the exact previous bytes, and no record or
+# identity changes.
+_ONECHECK_README = "README.md"
+_ONECHECK_SEEDTEST = "tests/test_seed_demo_data.py"
+# path -> (exact predecessor digest, exact current digest)
+_ONECHECK_PINS = {
+    _ONECHECK_README: (
+        bytes.fromhex(
+            "f4 32 87 cb b7 5f 94 b1 2d 64 a3 93 f3 fa de 45"
+            " bd 5b 03 35 78 a9 ce b0 b7 8b 6f 0f 1e 98 c9 dc"
+        ),
+        bytes.fromhex(
+            "c6 d9 11 0a fb 1b f9 59 d3 12 59 d7 3f 96 80 4a"
+            " 62 02 28 9d bb c8 c7 fe d8 22 09 12 85 35 54 b6"
+        ),
+    ),
+    _ONECHECK_SEEDTEST: (
+        bytes.fromhex(
+            "33 a2 aa fb 28 57 6a 18 74 1e 68 91 43 42 7d dd"
+            " 1a 5b 55 94 a3 a6 47 fa 96 47 c1 c3 e3 a3 65 2a"
+        ),
+        bytes.fromhex(
+            "b9 6a 83 90 da b6 32 dd 46 19 ba d9 ad 18 27 d5"
+            " 49 66 e0 cc f0 b2 e6 b1 6d 90 10 41 77 ce 56 0b"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs
+_ONECHECK_REVERSALS = {
+    _ONECHECK_README: (
+        (
+            (
+                b"- \xf0\x9f\x93\x85 **Dynamic Academic Engine** \xe2\x80\x93 Real-time scheduling powered by a **Rust (PyO3)** native extension that checks timetables for conflicts.\n"
+            ),
+            (
+                b"- \xf0\x9f\x93\x85 **Dynamic Academic Engine** \xe2\x80\x93 Real-time scheduling powered by a **Rust (PyO3)** native extension using Rayon parallel threads for timetable conflict resolution.\n"
+            ),
+        ),
+        (
+            (
+                b"\xe2\x94\x9c\xe2\x94\x80\xe2\x94\x80 native/            # \xf0\x9f\xa6\x80 Rust Extensions (PyO3) - High-Performance Hot Path\n"
+            ),
+            (
+                b"\xe2\x94\x9c\xe2\x94\x80\xe2\x94\x80 native/            # \xf0\x9f\xa6\x80 Rust Extensions (PyO3/Rayon) - High-Performance Hot Path\n"
+            ),
+        ),
+        (
+            (
+                b"- **Rust (PyO3)**: Integrated directly into Python for CPU-heavy hot paths such as timetable conflict checks and partition management.\n"
+            ),
+            (
+                b"- **Rust (PyO3 & Rayon)**: Integrated directly into Python for CPU-heavy hot paths such as timetable conflict resolution and partition management.\n"
+            ),
+        ),
+        (
+            (b'        Optimizer["\xf0\x9f\xa6\x80 Rust Optimizer (PyO3)"]\n'),
+            (b'        Optimizer["\xf0\x9f\xa6\x80 Rust Optimizer (PyO3 / Rayon)"]\n'),
+        ),
+        (
+            (
+                b"| **Native Performance**| Rust, PyO3, Maturin | Schedule conflict check & HMAC | Policy target: 100%; fresh-SHA evidence required |\n"
+            ),
+            (
+                b"| **Native Performance**| Rust, PyO3, Rayon, Maturin | Schedule conflict solver & HMAC | Policy target: 100%; fresh-SHA evidence required |\n"
+            ),
+        ),
+    ),
+    _ONECHECK_SEEDTEST: (
+        (
+            (
+                b"    optimizer = ScheduleOptimizerService()\n"
+                b"    for index, item in enumerate(items):\n"
+                b"        assert await optimizer.detect_conflicts(item, items[index + 1 :]) == []\n"
+            ),
+            (
+                b"    conflicts = await ScheduleOptimizerService().batch_detect_conflicts(items)\n"
+                b"\n"
+                b"    assert conflicts == []\n"
+            ),
+        ),
+    ),
+}
+
+
+def _onecheck_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _ONECHECK_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _ONECHECK_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _onecheck_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _ONECHECK_PINS
+        and hashlib.sha256(actual).digest() == _ONECHECK_PINS[path][1]
+    ):
+        return _onecheck_source_predecessor(path, actual)
+    return actual
+
+
+def _onecheck_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_ONECHECK_PINS))
+def test_onecheck_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _ONECHECK_PINS[path]
+    live = _onecheck_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _onecheck_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _onecheck_source_predecessor(path, restored) == restored
+    assert _onecheck_source_if_current(path, live) == restored
+    assert _onecheck_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _onecheck_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _onecheck_source_predecessor("unrelated", b"same") == b"same"
+    assert _onecheck_source_if_current("unrelated", b"same") == b"same"
+
+
+@pytest.mark.parametrize("path", sorted(_ONECHECK_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_onecheck_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _onecheck_live_bytes(path)
+    current_fragment, predecessor_fragment = _ONECHECK_REVERSALS[path][0]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _onecheck_source_predecessor(path, changed)
+    previous, _current = _ONECHECK_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _ONECHECK_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _onecheck_source_predecessor(path, changed)
+
+
+# The unused factor predicates, the second TOTP check and verify-and-update
+# are gone from the security module, with their assertions in the concurrency
+# tests and the security tier tests. Restore only: each older layer gets the
+# exact previous bytes, and no record or identity changes.
+_SIGNINDEAD_SECURITY = "app/auth/security.py"
+_SIGNINDEAD_CONCURRENCY = "tests/test_auth_concurrency_extra.py"
+_SIGNINDEAD_TIER0 = "tests/test_security_tier0.py"
+# path -> (exact predecessor digest, exact current digest)
+_SIGNINDEAD_PINS = {
+    _SIGNINDEAD_SECURITY: (
+        bytes.fromhex(
+            "80 e7 79 17 11 81 4b 9a 7d fd c2 80 78 e9 1c 46"
+            " d9 06 84 42 46 72 a4 58 75 d7 f6 b3 18 ae 96 eb"
+        ),
+        bytes.fromhex(
+            "86 e9 52 02 63 7e 24 40 fb ab 1d 23 92 cf 37 3c"
+            " a7 72 e1 45 dc 1d df 8f 5f 76 03 c3 cc a1 0e 14"
+        ),
+    ),
+    _SIGNINDEAD_CONCURRENCY: (
+        bytes.fromhex(
+            "41 d0 49 43 1f 74 f9 00 c9 fc 7d d3 30 f4 7b 44"
+            " da 1c 63 69 38 dc 94 b0 0b 83 3e 8c 8b e6 ae 5f"
+        ),
+        bytes.fromhex(
+            "91 4e a5 e7 0d ea eb 54 de b8 c5 03 51 60 aa 19"
+            " d0 cf 1f 4e f4 9d 25 b5 39 d5 dd fa 14 6d 61 6a"
+        ),
+    ),
+    _SIGNINDEAD_TIER0: (
+        bytes.fromhex(
+            "9e c2 64 4b 14 e5 28 75 2f 02 35 34 52 79 7a 17"
+            " ca a7 25 77 3f 21 4d b3 b5 8f a4 82 d5 83 2d 4a"
+        ),
+        bytes.fromhex(
+            "05 55 67 b1 41 f5 36 61 52 60 8a fd 33 51 91 f4"
+            " af e0 52 e4 d4 4f b3 03 1e 93 44 e6 58 a2 98 f8"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs
+_SIGNINDEAD_REVERSALS = {
+    _SIGNINDEAD_SECURITY: (
+        (
+            (
+                b"            _auth_executor, _verify_against_dummy_sync, plain_password\n"
+                b"        )\n"
+                b"\n"
+                b"\n"
+            ),
+            (
+                b"            _auth_executor, _verify_against_dummy_sync, plain_password\n"
+                b"        )\n"
+                b"\n"
+                b"\n"
+                b"def verify_and_update_password_sync(\n"
+                b"    plain_password: str, hashed_password: str\n"
+                b") -> tuple[bool, str | None]:\n"
+                b'    """Synchronous verify and update (CPU blocking)."""\n'
+                b"    # Check if we should upgrade/verify with native argon2 first\n"
+                b'    if hashed_password.startswith("$argon2id$"):\n'
+                b"        try:\n"
+                b"            argon2_hasher.verify(hashed_password, plain_password)\n"
+                b"            # Check if rehash is needed\n"
+                b"            if argon2_hasher.check_needs_rehash(hashed_password):\n"
+                b"                return True, argon2_hasher.hash(plain_password)\n"
+                b"            return True, None\n"
+                b"        except VerifyMismatchError:\n"
+                b"            return False, None\n"
+                b"        except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth \xe2\x80\x94 malformed or unknown Argon2 errors reject authentication\n"
+                b"            _logger.warning(\n"
+                b'                "argon2 verify-and-update failed closed: %s",\n'
+                b"                type(exc).__name__,\n"
+                b"            )\n"
+                b"            return False, None\n"
+                b"\n"
+                b"    _warn_unsupported_password_hash()\n"
+                b"    return False, None\n"
+                b"\n"
+                b"\n"
+                b"async def verify_and_update_password(\n"
+                b"    plain_password: str, hashed_password: str\n"
+                b") -> tuple[bool, str | None]:\n"
+                b'    """Asynchronous verify and update offloaded to thread pool with backpressure."""\n'
+                b"    async with _get_argon2_semaphore():\n"
+                b"        loop = asyncio.get_running_loop()\n"
+                b"        return await loop.run_in_executor(\n"
+                b"            _auth_executor,\n"
+                b"            verify_and_update_password_sync,\n"
+                b"            plain_password,\n"
+                b"            hashed_password,\n"
+                b"        )\n"
+                b"\n"
+                b"\n"
+            ),
+        ),
+    ),
+    _SIGNINDEAD_CONCURRENCY: (
+        (
+            (b"import uuid\n"),
+            (b"import uuid\nfrom datetime import UTC, datetime\n"),
+        ),
+        (
+            (b'        assert "example.com" in uri\n\n'),
+            (
+                b'        assert "example.com" in uri\n'
+                b"\n"
+                b"    def test_verify_totp_invalid(self):\n"
+                b"        from app.auth.mfa.totp import verify_totp\n"
+                b"\n"
+                b'        assert verify_totp("JBSWY3DPEHPK3PXP", "000000") is False\n'
+                b"\n"
+            ),
+        ),
+        (
+            (b"        assert result is False\n"),
+            (
+                b"        assert result is False\n"
+                b"\n"
+                b"    def test_user_has_confirmed_no_factors(self):\n"
+                b"        from app.auth.mfa.lifecycle import user_has_confirmed_interactive_factor\n"
+                b"\n"
+                b"        user = MagicMock()\n"
+                b"        user.mfa_default_method = None\n"
+                b"        user.totp_enrollments = []\n"
+                b"        user.email_mfa_enabled_at = None\n"
+                b"        assert user_has_confirmed_interactive_factor(user) is False\n"
+                b"\n"
+                b"    def test_user_has_confirmed_rejects_stale_default_method(self):\n"
+                b"        from app.auth.mfa.lifecycle import user_has_confirmed_interactive_factor\n"
+                b"\n"
+                b"        user = MagicMock()\n"
+                b'        user.mfa_default_method = "totp"\n'
+                b"        user.totp_enrollments = []\n"
+                b"        user.email_mfa_enabled_at = None\n"
+                b"        assert user_has_confirmed_interactive_factor(user) is False\n"
+                b"\n"
+                b"    def test_user_has_confirmed_with_totp(self):\n"
+                b"        from app.auth.mfa.lifecycle import user_has_confirmed_interactive_factor\n"
+                b"\n"
+                b"        enrollment = MagicMock()\n"
+                b"        enrollment.confirmed_at = datetime.now(UTC)\n"
+                b"        enrollment.revoked_at = None\n"
+                b"\n"
+                b"        user = MagicMock()\n"
+                b"        user.mfa_default_method = None\n"
+                b"        user.totp_enrollments = [enrollment]\n"
+                b"        assert user_has_confirmed_interactive_factor(user) is True\n"
+                b"\n"
+                b"    def test_user_has_confirmed_with_revoked_totp(self):\n"
+                b"        from app.auth.mfa.lifecycle import user_has_confirmed_interactive_factor\n"
+                b"\n"
+                b"        enrollment = MagicMock()\n"
+                b"        enrollment.confirmed_at = datetime.now(UTC)\n"
+                b"        enrollment.revoked_at = datetime.now(UTC)  # Revoked!\n"
+                b"\n"
+                b"        user = MagicMock()\n"
+                b"        user.mfa_default_method = None\n"
+                b"        user.totp_enrollments = [enrollment]\n"
+                b"        user.email_mfa_enabled_at = None\n"
+                b"        assert user_has_confirmed_interactive_factor(user) is False\n"
+            ),
+        ),
+    ),
+    _SIGNINDEAD_TIER0: (
+        (
+            (
+                b'        assert await security.verify_password("password", "hash") is True\n'
+                b"\n"
+                b"    with patch.object(\n"
+                b"        security,\n"
+            ),
+            (
+                b'        assert await security.verify_password("password", "hash") is True\n'
+                b"\n"
+                b"    with patch.object(\n"
+                b"        security,\n"
+                b'        "verify_and_update_password_sync",\n'
+                b"        return_value=(True, None),\n"
+                b"    ):\n"
+                b'        assert await security.verify_and_update_password("password", "hash") == (\n'
+                b"            True,\n"
+                b"            None,\n"
+                b"        )\n"
+                b"\n"
+                b"    with patch.object(\n"
+                b"        security,\n"
+            ),
+        ),
+        (
+            (
+                b'        assert security.verify_password_sync("password", "$argon2id$valid") is True\n'
+            ),
+            (
+                b'        assert security.verify_password_sync("password", "$argon2id$valid") is True\n'
+                b"\n"
+                b"\n"
+                b"def test_verify_and_update_rehashes_valid_argon2_hash() -> None:\n"
+                b"    from app.auth import security\n"
+                b"\n"
+                b"    mock_hasher = MagicMock()\n"
+                b"    mock_hasher.check_needs_rehash.return_value = True\n"
+                b'    mock_hasher.hash.return_value = "$argon2id$new"\n'
+                b'    with patch.object(security, "argon2_hasher", mock_hasher):\n'
+                b"        assert security.verify_and_update_password_sync(\n"
+                b'            "password", "$argon2id$old"\n'
+                b'        ) == (True, "$argon2id$new")\n'
+                b"\n"
+                b"\n"
+                b"def test_verify_and_update_keeps_current_argon2_hash() -> None:\n"
+                b"    from app.auth import security\n"
+                b"\n"
+                b"    mock_hasher = MagicMock()\n"
+                b"    mock_hasher.check_needs_rehash.return_value = False\n"
+                b'    with patch.object(security, "argon2_hasher", mock_hasher):\n'
+                b"        assert security.verify_and_update_password_sync(\n"
+                b'            "password", "$argon2id$current"\n'
+                b"        ) == (True, None)\n"
+            ),
+        ),
+    ),
+}
+
+
+def _signindead_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SIGNINDEAD_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _SIGNINDEAD_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _signindead_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SIGNINDEAD_PINS
+        and hashlib.sha256(actual).digest() == _SIGNINDEAD_PINS[path][1]
+    ):
+        return _signindead_source_predecessor(path, actual)
+    return actual
+
+
+def _signindead_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_SIGNINDEAD_PINS))
+def test_signindead_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _SIGNINDEAD_PINS[path]
+    live = _signindead_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _signindead_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _signindead_source_predecessor(path, restored) == restored
+    assert _signindead_source_if_current(path, live) == restored
+    assert _signindead_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _signindead_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _signindead_source_predecessor("unrelated", b"same") == b"same"
+    assert _signindead_source_if_current("unrelated", b"same") == b"same"
+
+
+@pytest.mark.parametrize("path", sorted(_SIGNINDEAD_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_signindead_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _signindead_live_bytes(path)
+    current_fragment, predecessor_fragment = _SIGNINDEAD_REVERSALS[path][0]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _signindead_source_predecessor(path, changed)
+    previous, _current = _SIGNINDEAD_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _SIGNINDEAD_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _signindead_source_predecessor(path, changed)
+
+
+# The companion checksums of the sign-in removal layer are switched in the
+# ledger, and records 436 and 437 follow them. Restore only: the older layers
+# keep judging the generation they pinned; no identity is added.
+_SIGNINREBIND_LEDGER = "quality/semgrep-dispositions.json"
+_SIGNINREBIND_POLICY = "quality/security-false-positive-dispositions.json"
+# policy record -> rebound companion
+_SIGNINREBIND_RECORDS = {
+    436: _SIGNINDEAD_TIER0,
+    437: _SIGNINDEAD_CONCURRENCY,
+}
+_SIGNINREBIND_NOTE = (
+    " Rebound one to one on 2026-12-28 under the 2026-12-22 approval for "
+    "v1.1 after the tests of the removed factor predicates left this file; "
+    "reason, category, approval date and expiry are unchanged."
+)
+# path -> (exact predecessor digest, exact current digest)
+_SIGNINREBIND_PINS = {
+    _SIGNINREBIND_LEDGER: (
+        bytes.fromhex(
+            "0b 00 c1 86 02 0d 05 4b 2a a6 a1 0a c5 aa d1 0d"
+            " b8 13 09 0a e1 72 aa ca cd 1f 0f 32 75 45 67 b7"
+        ),
+        bytes.fromhex(
+            "30 90 e5 4c bd 44 36 23 5e 8f 72 a5 24 55 23 eb"
+            " 55 da 00 dd be 9c ed 53 9e 5d 4a 3c bd 1c 18 c8"
+        ),
+    ),
+    _SIGNINREBIND_POLICY: (
+        bytes.fromhex(
+            "6a a9 05 af 31 ac 01 92 76 16 bc 8f 8e 68 58 b4"
+            " a1 e6 5a db 86 07 b5 4a 3b db 56 3f fe 24 5f 86"
+        ),
+        bytes.fromhex(
+            "7e 70 36 07 25 2a d5 aa 54 1c 94 26 8d 32 4e c5"
+            " 70 fe f7 ec 76 b0 4a 44 fa 61 78 9e 91 b2 d6 58"
+        ),
+    ),
+}
+
+
+def _signinrebind_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SIGNINREBIND_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    document = json.loads(actual)
+    if path == _SIGNINREBIND_LEDGER:
+        for row in document["dispositions"]:
+            for item in row["companions"]:
+                if item["path"] in _SIGNINREBIND_RECORDS.values():
+                    item["sha256"] = _SIGNINDEAD_PINS[item["path"]][0].hex()
+    else:
+        for record, companion in _SIGNINREBIND_RECORDS.items():
+            row = document["records"][record]
+            assert row["evidence"].endswith(_SIGNINREBIND_NOTE), message
+            row["evidence"] = row["evidence"].removesuffix(_SIGNINREBIND_NOTE)
+            row["identity"]["hashed_secret_bytes"] = _nov15_identity(
+                _SIGNINDEAD_PINS[companion][0].hex()
+            )
+    restored = _cleanup1212_canonical(document)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _signinrebind_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SIGNINREBIND_PINS
+        and hashlib.sha256(actual).digest() == _SIGNINREBIND_PINS[path][1]
+    ):
+        return _signinrebind_source_predecessor(path, actual)
+    return actual
+
+
+def _signinrebind_live_bytes(path: str) -> bytes:
+    # Without a release freeze's own record.
+    if path == _SIGNINREBIND_POLICY:
+        return _frozen_rc_read_policy(_CLEANUP1212_ROOT)
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_SIGNINREBIND_PINS))
+def test_signinrebind_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _SIGNINREBIND_PINS[path]
+    live = _signinrebind_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _signinrebind_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _signinrebind_source_predecessor(path, restored) == restored
+    assert _signinrebind_source_if_current(path, live) == restored
+    assert _signinrebind_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _signinrebind_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _signinrebind_source_predecessor("unrelated", b"same") == b"same"
+    assert _signinrebind_source_if_current("unrelated", b"same") == b"same"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _signinrebind_source_predecessor(path, live + b"\n")
+
+
+def test_signinrebind_changes_two_identities_and_adds_none() -> None:
+    live = _signinrebind_live_bytes(_SIGNINREBIND_POLICY)
+    after = json.loads(live)["records"]
+    before = json.loads(_signinrebind_source_predecessor(_SIGNINREBIND_POLICY, live))[
+        "records"
+    ]
+    changed = [
+        index
+        for index, (old, new) in enumerate(zip(before, after, strict=True))
+        if old != new
+    ]
+    assert changed == sorted(_SIGNINREBIND_RECORDS)
+    for record, companion in _SIGNINREBIND_RECORDS.items():
+        old, new = before[record], after[record]
+        for row, digest in zip((old, new), _SIGNINDEAD_PINS[companion], strict=True):
+            assert row["identity"]["path"] == _SIGNINREBIND_LEDGER
+            assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
+                digest.hex()
+            )
+        assert {key for key in old if old[key] != new[key]} == {
+            "evidence",
+            "identity",
+        }
+        assert new["evidence"] == old["evidence"] + _SIGNINREBIND_NOTE
+
+
+def test_signinrebind_ledger_changes_only_companion_digests() -> None:
+    live = _signinrebind_live_bytes(_SIGNINREBIND_LEDGER)
+    after = json.loads(live)["dispositions"]
+    before = json.loads(_signinrebind_source_predecessor(_SIGNINREBIND_LEDGER, live))[
+        "dispositions"
+    ]
+    rebound: set[str] = set()
+    for old, new in zip(before, after, strict=True):
+        assert {key for key in old if old[key] != new[key]} <= {"companions"}
+        for was, now in zip(old["companions"], new["companions"], strict=True):
+            if was != now:
+                assert was["path"] == now["path"]
+                assert [was["sha256"], now["sha256"]] == [
+                    digest.hex() for digest in _SIGNINDEAD_PINS[now["path"]]
+                ]
+                rebound.add(now["path"])
+    assert rebound == set(_SIGNINREBIND_RECORDS.values())

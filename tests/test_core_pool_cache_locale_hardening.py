@@ -605,29 +605,6 @@ def test_be_core_027_namespace_view_dir_and_cpu_cap(
 
 
 # ---------------------------------------------------------------------------
-#  PolicyViolation handler mapping
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_be_core_028_policy_violation_mapped_to_403() -> None:
-    from app.core.exceptions.domain import PolicyViolation
-    from app.core.exceptions.handlers import domain_exception_handler
-
-    scope: dict[str, Any] = {
-        "type": "http",
-        "method": "POST",
-        "path": "/api/v1/resource",
-        "headers": [],
-        "query_string": b"",
-    }
-    req = Request(scope)
-    resp = await domain_exception_handler(req, PolicyViolation("errors.forbidden"))
-    assert resp.status_code == 403
-    assert resp.media_type == "application/problem+json"
-
-
-# ---------------------------------------------------------------------------
 #  Quarantine created_at Python UTC callable & News dead constant
 # ---------------------------------------------------------------------------
 
@@ -662,10 +639,10 @@ def test_be_core_030_totp_window_reads_settings_dynamically(
     past_code = pyotp.TOTP(secret).at(int(time.time()) - 60)
 
     monkeypatch.setattr(totp_mod.settings, "mfa_totp_initial_skew_windows", 0)
-    assert totp_mod.verify_totp(secret, past_code) is False
+    assert totp_mod._ct_match_totp_timecode(secret, past_code) is None
 
     monkeypatch.setattr(totp_mod.settings, "mfa_totp_initial_skew_windows", 2)
-    assert totp_mod.verify_totp(secret, past_code) is True
+    assert totp_mod._ct_match_totp_timecode(secret, past_code) is not None
 
 
 # ---------------------------------------------------------------------------

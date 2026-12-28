@@ -92,36 +92,6 @@ def build_totp_uri(secret: str, *, account_name: str, issuer: str | None = None)
     )
 
 
-def verify_totp(secret: str, code: str, *, window: int | None = None) -> bool:
-    normalized = "".join(ch for ch in code if ch.isdigit())
-    if len(normalized) != _TOTP_DIGITS:
-        logger.warning(
-            "TOTP verification failed: length mismatch",
-            extra={
-                "event": "mfa.totp.verify_failed",
-                "reason": "digit_length_mismatch",
-            },
-        )
-        return False
-    totp = pyotp.TOTP(secret, digits=_TOTP_DIGITS)
-    valid_window = _default_totp_valid_window() if window is None else window
-
-    result = totp.verify(
-        normalized,
-        valid_window=valid_window,
-        for_time=None,
-    )
-    if not result:
-        logger.warning(
-            "TOTP verification failed",
-            extra={
-                "event": "mfa.totp.verify_failed",
-                "reason": "invalid_code",
-            },
-        )
-    return bool(result)
-
-
 def _ct_verify_totp(secret: str, code: str, *, valid_window: int | None = None) -> bool:
     """P0-W5-02: Constant-time TOTP verification.
 

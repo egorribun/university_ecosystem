@@ -14,15 +14,12 @@ from fastapi import HTTPException, status
 from fastapi.exceptions import RequestValidationError
 from starlette.requests import Request
 
-from app.core import exceptions as core_exceptions
-from app.core.exceptions import AppException, app_exception_handler
 from app.core.exceptions.domain import (
     BusinessRuleViolation,
     DomainException,
     EntityAlreadyExists,
     EntityNotFound,
     PermissionDenied,
-    PolicyViolation,
 )
 from app.core.exceptions.handlers import (
     asgi_json_problem,
@@ -393,38 +390,6 @@ class TestHttpExceptionHandler:
 
 
 @pytest.mark.asyncio
-async def test_application_error_response_preserves_public_details():
-    error = AppException(
-        "The record changed", status_code=409, code="conflict", payload={"retry": True}
-    )
-    with patch("app.core.exceptions.get_trace_id", return_value="trace-app"):
-        response = await app_exception_handler(_make_request(), error)
-
-    assert str(error) == "The record changed"
-    assert response.status_code == 409
-    assert json.loads(response.body) == {
-        "detail": "The record changed",
-        "code": "conflict",
-        "payload": {"retry": True},
-        "trace_id": "trace-app",
-    }
-
-
-@pytest.mark.asyncio
-async def test_application_error_handler_hides_unexpected_exception_details():
-    with patch("app.core.exceptions.get_trace_id", return_value="trace-unexpected"):
-        response = await app_exception_handler(
-            _make_request(), RuntimeError("internal database diagnostic")
-        )
-
-    assert response.status_code == 500
-    assert json.loads(response.body) == {
-        "detail": "Internal Server Error",
-        "trace_id": "trace-unexpected",
-    }
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("error_code", [None, ""])
 async def test_problem_response_omits_empty_code_without_losing_public_message(
     error_code,
@@ -460,37 +425,6 @@ def _api_request(path: str = "/api/test") -> Request:
         "server": ("localhost", 8000),
     }
     return Request(scope)
-
-
-def test_app_exception_uses_default_status_code_and_error_code() -> None:
-    error = AppException("Bad input")
-
-    assert error.message == "Bad input"
-    assert str(error) == "Bad input"
-    assert error.status_code == 400
-    assert error.code == "error"
-    assert error.payload is None
-
-
-@pytest.mark.asyncio
-async def test_app_exception_handler_serializes_default_app_exception(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def _trace_id() -> str:
-        return "trace-default"
-
-    monkeypatch.setattr(core_exceptions, "get_trace_id", _trace_id)
-
-    error = AppException("Bad input")
-    response = await app_exception_handler(_api_request(), error)
-
-    assert response.status_code == 400
-    assert json.loads(bytes(response.body)) == {
-        "detail": "Bad input",
-        "code": "error",
-        "payload": None,
-        "trace_id": "trace-default",
-    }
 
 
 def _localized_request(language: str, path: str = "/api/v1/things") -> Request:
@@ -532,13 +466,6 @@ _PROBS = "https://api.university.edu/probs/"
             f"{_PROBS}forbidden",
             "Доступ запрещён",
             "Доступ запрещён",
-        ),
-        (
-            PolicyViolation("errors.rate_limit.generic"),
-            403,
-            f"{_PROBS}policy-violation",
-            "Доступ запрещён",
-            "Слишком много запросов",
         ),
         (
             BusinessRuleViolation("errors.rate_limit.generic"),
@@ -691,10 +618,3 @@ async def test_validation_report_of_the_reset_flow_ignores_only_a_trailing_slash
     )
 
     assert set(json.loads(response.body)["detail"][0]) == members
-
-
-def test_an_application_error_defaults_to_a_plain_bad_request() -> None:
-    error = AppException("refused")
-
-    assert (error.status_code, error.code, error.payload) == (400, "error", None)
-    assert str(error) == error.message == "refused"

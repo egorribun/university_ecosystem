@@ -13,7 +13,6 @@ crate-type = ["cdylib", "rlib"]  # rlib needed for cargo-fuzz and #[cfg(test)]
 pyo3 = { version = "0.29", features = ["abi3-py311", "time"] }  # RUSTSEC-2026-0176/-0177: patched in >=0.29.0
 # Pin exact versions for reproducible builds of
 # security-critical FFI code. Updates are made by hand.
-rayon = "=1.12.0"
 # Keep signed historical partition years supported while retaining the prior
 # date-range guard in the scheduler and retention code.
 time = { version = "=0.3.55", features = ["large-dates"] }

@@ -38,9 +38,8 @@ fuzz_target!(|input: FuzzInput| {
     let reverse = rust_ext::check_conflict_proto(&second, &first);
     assert_eq!(forward, reverse);
 
-    let mut batch = Vec::with_capacity(2 + input.extra.len().min(64));
-    batch.push(first);
-    batch.push(second);
-    batch.extend(input.extra.into_iter().take(64).map(Into::into));
-    let _ = rust_ext::batch_detect_conflicts(batch);
+    let mut existing = Vec::with_capacity(1 + input.extra.len().min(64));
+    existing.push(second);
+    existing.extend(input.extra.into_iter().take(64).map(Into::into));
+    let _ = rust_ext::detect_conflicts(first, existing);
 });

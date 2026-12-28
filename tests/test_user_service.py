@@ -435,7 +435,7 @@ async def test_get_users_non_admin_no_search(service, mock_db, mock_user, mock_r
     """Test get_users fails for non-admin without search."""
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
         with pytest.raises(PermissionDenied):
-            await service.profile.get_users(mock_request, mock_user)
+            await service.profile.get_users(mock_user)
 
 
 @pytest.mark.asyncio
@@ -446,7 +446,7 @@ async def test_get_users_non_admin_with_search(
 
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
         result = await service.profile.get_users(
-            mock_request, mock_user, filters=schemas.UserSearchFilter(search="test")
+            mock_user, filters=schemas.UserSearchFilter(search="test")
         )
 
     assert result == []
@@ -461,7 +461,7 @@ async def test_get_users_admin(service, mock_db, mock_admin_user, mock_request):
 
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
         result = await service.profile.get_users(
-            mock_request, mock_admin_user, filters=schemas.UserSearchFilter()
+            mock_admin_user, filters=schemas.UserSearchFilter()
         )
 
     assert len(result) == 2

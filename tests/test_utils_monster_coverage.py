@@ -153,11 +153,6 @@ async def test_monster_coverage_run():
             return_value=True,
         ),
         patch(
-            "app.services.auth.mfa_coordinator.mfa.user_has_active_factor",
-            new_callable=AsyncMock,
-            return_value=False,
-        ),
-        patch(
             "app.services.auth.login_session_manager.extract_fingerprint",
             return_value=MagicMock(accept_language="en", fingerprint_hash="h"),
         ),

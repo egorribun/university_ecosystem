@@ -17,7 +17,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import event, select, update
 
-from app.auth.mfa import lifecycle
 from app.models import (
     EducationPath,
     MfaTotpEnrollment,
@@ -276,20 +275,6 @@ async def test_mfa_loader_keeps_a_pending_change_on_the_user(db_session, user_fa
         await db_session.scalar(select(User.mfa_required).where(User.id == owner_id))
         is True
     )
-
-
-@pytest.mark.asyncio
-async def test_a_loaded_empty_factor_list_counts_as_no_factor(db_session, user_factory):
-    owner = await user_factory()
-    user = await _reload(db_session, owner.id)
-    with pytest.raises(RuntimeError, match="unloaded noload totp_enrollments"):
-        lifecycle.user_has_confirmed_interactive_factor(user)
-
-    await user_loaders.ensure_mfa_relationships_loaded(
-        db_session, user, USER_TOTP_RELATIONSHIP_NAMES
-    )
-
-    assert lifecycle.user_has_confirmed_interactive_factor(user) is False
 
 
 @pytest.mark.asyncio

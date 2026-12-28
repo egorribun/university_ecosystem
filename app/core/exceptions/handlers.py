@@ -14,7 +14,6 @@ from app.core.exceptions.domain import (
     EntityAlreadyExists,
     EntityNotFound,
     PermissionDenied,
-    PolicyViolation,
 )
 from app.core.localization import resolve_locale, translate
 from app.core.observability import get_trace_id
@@ -99,11 +98,6 @@ async def domain_exception_handler(request: Request, exc: Exception) -> JSONResp
         title_key = "titles.forbidden"
         detail = translate("errors.forbidden", locale=locale)
         error_type = "https://api.university.edu/probs/forbidden"
-    elif isinstance(exc, PolicyViolation):
-        status_code = status.HTTP_403_FORBIDDEN
-        title_key = "titles.forbidden"
-        detail = translate(exc.message, locale=locale)
-        error_type = "https://api.university.edu/probs/policy-violation"
     elif isinstance(exc, BusinessRuleViolation):
         status_code = status.HTTP_400_BAD_REQUEST
         title_key = "titles.bad_request"

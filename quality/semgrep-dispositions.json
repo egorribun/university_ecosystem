@@ -414,11 +414,11 @@
         },
         {
           "path": "tests/test_security_tier0.py",
-          "sha256": "9ec2644b14e528752f02353452797a17caa725773f214db3b58fa482d5832d4a"
+          "sha256": "055567b141f5366152608afd335191f4afe052e4d44fb3031e9344e658a298f8"
         },
         {
           "path": "tests/test_auth_concurrency_extra.py",
-          "sha256": "41d049431f74f900c9fc7dd330f47b44da1c636938dc94b00b833e8c8be6ae5f"
+          "sha256": "914ea5e70deaeb54deb8c5035160aa19d0cf1f4ef49d25b539d5ddfa146d616a"
         }
       ],
       "expires": "2027-03-15",

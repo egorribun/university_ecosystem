@@ -144,22 +144,18 @@ class LoginService:
         self, *, user: User, session: Any
     ) -> schemas.TokenWithProfile:
         """Return the current profile without elevating or replacing its session."""
-        return await self.session_manager.build_token_response(
-            user, "", session, self.db, include_token=False
-        )
+        return await self.session_manager.build_token_response(user, session, self.db)
 
     async def complete_step_up(
         self,
         *,
         user: User,
         session: Any,
-        request: Request,
         method: str,
     ) -> schemas.TokenWithProfile:
         return await self.session_manager.complete_step_up(
             user=user,
             session=session,
-            request=request,
             db_session=self.db,
             method=method,
         )

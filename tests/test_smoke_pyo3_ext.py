@@ -69,21 +69,11 @@ def test_detect_conflicts_respects_parity():
 
 
 @requires_rust_ext
-def test_batch_detect_conflicts_finds_overlapping_pair():
-    a = rust_ext.ScheduleItem("monday", 0, 3600, "both")
-    b = rust_ext.ScheduleItem("monday", 1800, 5400, "both")
-    c = rust_ext.ScheduleItem("tuesday", 0, 3600, "both")
-    pairs = rust_ext.batch_detect_conflicts([a, b, c])
-    assert len(pairs) == 1, "exactly one overlapping pair (a, b)"
-
-
-@requires_rust_ext
-def test_find_optimal_slot_avoids_existing():
-    existing = [rust_ext.ScheduleItem("monday", 0, 3600, "both")]
-    # 60-minute slot somewhere in Monday's 09:00–12:00 window.
-    slot = rust_ext.find_optimal_slot(60, existing, [("monday", [9, 10, 11])])
-    assert slot is not None, "an open slot exists in the available block"
-    assert slot.weekday == "monday"
+def test_the_extension_offers_only_the_lesson_conflict_check():
+    # The batch detector and the slot search had no caller in the application.
+    assert not hasattr(rust_ext, "batch_detect_conflicts")
+    assert not hasattr(rust_ext, "find_optimal_slot")
+    assert not hasattr(rust_ext, "MAX_CONFLICT_PAIRS")
 
 
 @requires_rust_ext
@@ -128,10 +118,10 @@ def test_rust_ext_invalid_types_raise_type_error():
     with pytest.raises(TypeError):
         rust_ext.verify_audit_signature("not-a-list", "data", "sig")  # type: ignore[arg-type]
 
-    # 6. batch_detect_conflicts size limit error
+    # 6. detect_conflicts size limit error
     huge_items = [rust_ext.ScheduleItem("monday", 0, 3600, "both") for _ in range(2501)]
     with pytest.raises(ValueError):
-        rust_ext.batch_detect_conflicts(huge_items)
+        rust_ext.detect_conflicts(huge_items[0], huge_items)
 
 
 @requires_rust_ext
@@ -148,9 +138,9 @@ def test_rust_ext_multithreading_safety():
     def run_fuzz():
         try:
             for _ in range(50):
-                # Call batch_detect_conflicts concurrently from multiple threads
-                pairs = rust_ext.batch_detect_conflicts(items)
-                assert isinstance(pairs, list)
+                # Call detect_conflicts concurrently from multiple threads
+                found = rust_ext.detect_conflicts(items[0], items)
+                assert len(found) == 1
         except Exception as e:
             errors.append(e)
 

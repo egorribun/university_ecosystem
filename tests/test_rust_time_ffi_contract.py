@@ -1,6 +1,6 @@
 """Native time behavior at the Python ABI boundary."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -35,24 +35,6 @@ def test_partition_dates_and_errors_remain_python_compatible() -> None:
         rust_ext.is_partition_expired("events_y2020m01", "events", "30")
     with pytest.raises(ValueError, match="month_offset"):
         rust_ext.get_partition_info("events", 121)
-
-
-def test_slot_uses_utc_next_weekday_and_preserves_integer_validation() -> None:
-    before = datetime.now(UTC).date()
-    slot = rust_ext.find_optimal_slot(60, [], [("Sunday", [256, 24, 9])])
-    after = datetime.now(UTC).date()
-    assert slot is not None
-    start = datetime.fromtimestamp(slot.start_time, UTC)
-    assert start.date() in {
-        today + timedelta(days=(6 - today.weekday()) % 7) for today in (before, after)
-    }
-    assert (start.hour, start.minute, start.second) == (9, 0, 0)
-    assert slot.end_time - slot.start_time == 3_600
-    assert slot.weekday == "Sunday"
-    with pytest.raises(OverflowError):
-        rust_ext.find_optimal_slot(-1, [], [])
-    with pytest.raises(OverflowError):
-        rust_ext.find_optimal_slot(60, [], [("Sunday", [2**32])])
 
 
 def test_dst_fold_instants_remain_distinct_through_native_items() -> None:

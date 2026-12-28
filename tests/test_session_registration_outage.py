@@ -100,6 +100,7 @@ async def test_http_login_survives_cache_outage_without_bypassing_revocation(
     cache = FakeRedis(decode_responses=True)
     monkeypatch.setattr(mock_cache_backend, "_client", cache)
     monkeypatch.setattr(settings, "session_storage_backend", "redis")
+    monkeypatch.setattr(settings, "max_sessions_per_user", 2)
     monkeypatch.setattr(settings, "cache_redis_url", "redis://cache.invalid/0")
     monkeypatch.setattr(
         session_cache, "_get_shared_client", AsyncMock(return_value=cache)

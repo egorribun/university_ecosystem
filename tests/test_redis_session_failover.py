@@ -122,7 +122,6 @@ async def test_redis_session_backend_empty_url() -> None:
     ):
         await backend.create_session(jti, user_id, None, None)
         assert await backend.get_session(jti) is None
-        await backend.update_last_seen(jti)
         await backend.revoke_session(jti)
 
     revocation_client.set.assert_awaited_once()
@@ -164,28 +163,6 @@ async def test_redis_session_backend_get_session_fails() -> None:
         # Should catch exception and return None (fail open)
         data = await backend.get_session(jti)
         assert data is None
-
-
-@pytest.mark.asyncio
-async def test_redis_session_backend_update_last_seen_fails() -> None:
-    backend = RedisSessionService(redis_url="redis://localhost:6379/0")
-    jti = "jti-123"
-
-    mock_client = AsyncMock()
-    mock_client.eval.side_effect = RedisError("redis connection failed")
-
-    with patch(
-        "app.services.auth.redis_session._get_shared_client", return_value=mock_client
-    ):
-        # Should catch exception silently
-        await backend.update_last_seen(jti)
-
-    mock_client.eval.assert_awaited_once()
-    args = mock_client.eval.await_args.args
-    assert args[1] == 1
-    assert args[2] == f"session:v2:{jti}"
-    assert datetime.fromisoformat(args[3]).tzinfo == UTC
-    mock_client.expire.assert_not_awaited()
 
 
 @pytest.mark.asyncio

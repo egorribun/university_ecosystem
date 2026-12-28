@@ -2,7 +2,7 @@
 
 Targets the previously-uncovered branches of ``create_notifications_for_users``:
 user_filter exclusion, push-disabled early return, skipped_no_subscription,
-payload badge/tag/actions normalization, skipped_topic, sent/error/exception
+payload tag/actions normalization, skipped_topic, sent/error/exception
 delivery rows and the grade-cache invalidation hook.
 
 Harness mirrors tests/test_notifications_service.py (``configured_push_settings``
@@ -276,7 +276,6 @@ async def test_sent_path_normalizes_payload(
         title="Rich",
         body="Body",
         url="/rich",
-        badge="/badge.png",
         tag="rich-tag",
         payload_data={"extra": "value", "recipientUserId": "spoofed-recipient"},
         actions=[
@@ -296,7 +295,6 @@ async def test_sent_path_normalizes_payload(
 
     assert len(payloads) == 1
     sent_payload = payloads[0]
-    assert sent_payload["badge"] == "/badge.png"
     assert sent_payload["tag"] == str(sent_payload["data"]["notificationId"])
     assert sent_payload["data"] == {
         "extra": "value",
@@ -906,7 +904,6 @@ def _spy_inserted_rows(
                 "url": "/rich",
                 "type": "news",
                 "topic": " System.Release ",
-                "badge": "/badge.png",
                 "tag": "caller-tag",
                 "actions": [
                     {"action": "no-title"},
@@ -925,7 +922,6 @@ def _spy_inserted_rows(
                 "url": "/rich",
                 "type": "news",
                 "topic": "system.release",
-                "badge": "/badge.png",
                 "actions": [
                     {"action": "open", "title": "Open", "icon": "/i.png", "url": "/go"}
                 ],

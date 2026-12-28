@@ -322,7 +322,8 @@ async def test_get_locale_header_fallback(mock_request):
 @pytest.mark.asyncio
 async def test_require_fresh_mfa_confirmed(mock_request, db_session):
     user = MagicMock(spec=User)
-    with patch("app.auth.mfa.user_has_confirmed_interactive_factor", return_value=True):
+    user.email_mfa_enabled_at = None
+    with patch("app.auth.mfa.has_totp_enabled", new=AsyncMock(return_value=True)):
         with patch("app.models.user_loaders.ensure_mfa_relationships_loaded"):
             with patch("app.api.deps.auth._enforce_fresh_mfa") as mock_enforce:
                 from app.api.deps import require_fresh_mfa

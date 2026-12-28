@@ -317,28 +317,6 @@ async def test_graphql_events_skips_count_when_total_count_not_selected() -> Non
 
 
 @pytest.mark.asyncio
-async def test_redis_session_update_last_seen_skips_hset_when_key_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Cover app/services/auth/redis_session.py:158->exit (Tier 0)."""
-    from app.services.auth import redis_session as rs_module
-
-    fake_client = SimpleNamespace(
-        exists=AsyncMock(return_value=0),
-        hset=AsyncMock(),
-    )
-    monkeypatch.setattr(
-        rs_module, "_get_shared_client", AsyncMock(return_value=fake_client)
-    )
-
-    svc = rs_module.RedisSessionService(redis_url="redis://localhost:6379/0")
-    await svc.update_last_seen("missing-jti")
-
-    fake_client.exists.assert_awaited_once_with("session:v2:missing-jti")
-    fake_client.hset.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_set_user_topics_upsert_handles_missing_identity_map() -> None:
     """Cover app/services/push_topics.py:255->260."""
     from app.services.push_topics import upsert_user_topics

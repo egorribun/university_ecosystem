@@ -157,7 +157,6 @@ async def _resolve_current_user(
         # Redis supplies only a hint; its user must match the authenticated identity.
         if cached_session["user_id"] != str(user_id):
             raise_unauthorized(locale, "errors.auth.credentials_invalid")
-        await redis_service.update_last_seen(jti)
 
     # Authenticate both cache hits and misses against the same authoritative row.
     session_repo = ActiveSessionRepository(db)

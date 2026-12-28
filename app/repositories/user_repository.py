@@ -438,9 +438,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         )
         return await self.db.scalar(stmt) is not None
 
-    async def get_invite_code(
-        self, code: str, *, with_for_update: bool = True
-    ) -> models.InviteCode | None:
+    async def get_invite_code(self, code: str) -> models.InviteCode | None:
         """Get invite code by value.
 
         Uses SELECT FOR UPDATE without skip_locked.
@@ -455,8 +453,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         See PostgreSQL 17 §13.3.4 "Table-Level Locks".
         """
         stmt = select(models.InviteCode).where(models.InviteCode.code == code)
-        if with_for_update:
-            stmt = stmt.with_for_update()  # Wait for the current invite owner.
+        stmt = stmt.with_for_update()  # Wait for the current invite owner.
         result = await self.db.execute(stmt)
         return result.scalars().first()
 

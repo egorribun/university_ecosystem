@@ -7,8 +7,11 @@ trends; the required comparisons never read it.
 
 ## Native optimizer
 
-`native/rust_ext/benches/conflict_bench.rs` measures conflict detection for
-10, 50, 100, and 500 schedule items with Criterion's bencher output. The
+`native/rust_ext/benches/conflict_bench.rs` measures `detect_conflicts`, the
+check that creating or changing a lesson runs: one lesson against 10, 50, 100,
+and 500 existing ones, with Criterion's bencher output. The benchmark ids keep
+the group name `batch_detect_conflicts`, under which the gate pairs base and
+candidate. The
 `rust-native-regression` job compares 12 paired base/candidate observations.
 For non-zero baselines, the comparison fails a named benchmark only when both
 its paired median ratio and one-sided 95% bootstrap lower bound exceed 1.10.

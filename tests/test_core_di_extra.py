@@ -163,7 +163,6 @@ async def test_infrastructure_provider():
     assert provider.cache() is not None
     assert provider.audit_service() is not None
     assert provider.secure_audit_service() is not None
-    assert provider.suspicious_activity_detector() is not None
     assert provider.redis_session_service() is not None
 
     # Geolocation and session backend

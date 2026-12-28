@@ -93,7 +93,6 @@ class LoginSessionManager:
         token, session = await self.session_service.create_access_token(
             sub=user.id,
             metadata=metadata,
-            bg_tasks=bg_tasks,
             extra_claims={
                 "is_active": bool(user.is_active),
                 "role": user.role.value,
@@ -133,19 +132,15 @@ class LoginSessionManager:
         )
         metrics.record_login_success(method=method)
 
-        result = await self.build_token_response(
-            user, token, session, db_session, include_token=False
-        )
+        result = await self.build_token_response(user, session, db_session)
         signal_csrf_rotation(request, session_id=str(session.jti))
         return result
 
     async def build_token_response(
         self,
         user: User | UserAuthDTO | UserDTO,
-        token: str,
         session: ActiveSession | ActiveSessionDTO | None,
         db_session: Any,
-        include_token: bool = True,
     ) -> schemas.TokenWithProfile:
         user = cast(
             Any,
@@ -185,7 +180,6 @@ class LoginSessionManager:
         )
 
         return schemas.TokenWithProfile(
-            access_token=token if include_token else None,
             user=UserOut.model_validate(public_user_input).model_copy(
                 update={"recovery_codes_left": recovery_codes_left}
             ),
@@ -197,7 +191,6 @@ class LoginSessionManager:
         *,
         user: User,
         session: ActiveSession,
-        request: Request,
         db_session: Any,
         method: str,
     ) -> schemas.TokenWithProfile:
@@ -211,13 +204,7 @@ class LoginSessionManager:
             method=method,
         )
         session.mfa_epoch = int(user.mfa_epoch)
-        return await self.build_token_response(
-            user,
-            "",
-            session,
-            db_session,
-            include_token=False,
-        )
+        return await self.build_token_response(user, session, db_session)
 
     async def publish_completed_step_up(
         self,

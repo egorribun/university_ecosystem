@@ -140,9 +140,7 @@ class NewsService:
         news.is_liked = is_liked
         return cast("NewsDTO", news)
 
-    async def get_news_item(
-        self, news_id: uuid.UUID, user_id: uuid.UUID | None = None
-    ) -> NewsDTO | None:
+    async def get_news_item(self, news_id: uuid.UUID) -> NewsDTO | None:
         return await self.repo.get(news_id)
 
     async def update_news(

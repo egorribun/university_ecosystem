@@ -60,8 +60,6 @@ async def test_mfa_check_helpers(db_session, user_factory):
 
     # Initially no MFA
     assert await mfa.has_totp_enabled(db_session, user) is False
-    assert await mfa.user_has_active_factor(db_session, user) is False
-    assert mfa.user_has_confirmed_interactive_factor(user) is False
 
     # Add unconfirmed TOTP
     secret = pyotp.random_base32()
@@ -77,9 +75,7 @@ async def test_mfa_check_helpers(db_session, user_factory):
     )
     user = result.scalars().first()
 
-    assert (
-        await mfa.user_has_active_factor(db_session, user) is False
-    )  # is_active=False
+    assert await mfa.has_totp_enabled(db_session, user) is False  # is_active=False
 
     # Activate enrollment
     enrollment_result = await db_session.execute(
@@ -98,8 +94,7 @@ async def test_mfa_check_helpers(db_session, user_factory):
         .options(selectinload(models.User.totp_enrollments))
     )
     user = result.scalars().first()
-    assert await mfa.user_has_active_factor(db_session, user) is True
-    assert mfa.user_has_confirmed_interactive_factor(user) is False  # not confirmed_at
+    assert await mfa.has_totp_enabled(db_session, user) is False  # not confirmed_at
 
     # Confirm TOTP
     enrollment_result = await db_session.execute(
@@ -119,7 +114,6 @@ async def test_mfa_check_helpers(db_session, user_factory):
     )
     user = result.scalars().first()
     assert await mfa.has_totp_enabled(db_session, user) is True
-    assert mfa.user_has_confirmed_interactive_factor(user) is True
 
 
 async def test_issue_and_get_challenge(db_session, test_user):
@@ -274,25 +268,25 @@ async def test_trusted_device_flow(db_session, test_user):
     )
     assert token is not None
 
-    is_valid = await mfa.verify_trusted_device_token(
+    rotated = await mfa.verify_and_rotate_trusted_device_token(
         db_session,
         user=test_user,
         token=token,
         request_ip="192.0.2.20",
         request_ua="pytest",
     )
-    assert is_valid is True
+    assert rotated is not None
 
     # Invalid token
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=test_user,
             token="invalid",
             request_ip="192.0.2.20",
             request_ua="pytest",
         )
-        is False
+        is None
     )
 
     # Expired token (manual update)
@@ -304,14 +298,14 @@ async def test_trusted_device_flow(db_session, test_user):
     await db_session.commit()
 
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=test_user,
-            token=token,
+            token=rotated,
             request_ip="192.0.2.20",
             request_ua="pytest",
         )
-        is False
+        is None
     )
 
 
@@ -404,8 +398,14 @@ async def test_record_mfa_success_with_session(db_session, user_factory):
 async def test_trusted_device_edge_cases(db_session, test_user):
     # Empty token
     assert (
-        await mfa.verify_trusted_device_token(db_session, user=test_user, token="")
-        is False
+        await mfa.verify_and_rotate_trusted_device_token(
+            db_session,
+            user=test_user,
+            token="",
+            request_ip="192.168.1.1",
+            request_ua="Mozilla/5.0",
+        )
+        is None
     )
 
     # A digest backend failure must not authenticate the token.
@@ -413,10 +413,14 @@ async def test_trusted_device_edge_cases(db_session, test_user):
         "app.auth.mfa.trusted_device._token_digest", side_effect=Exception("fail")
     ):
         assert (
-            await mfa.verify_trusted_device_token(
-                db_session, user=test_user, token="any"
+            await mfa.verify_and_rotate_trusted_device_token(
+                db_session,
+                user=test_user,
+                token="any",
+                request_ip=None,
+                request_ua=None,
             )
-            is False
+            is None
         )
 
     # IP and UA mismatch
@@ -428,14 +432,14 @@ async def test_trusted_device_edge_cases(db_session, test_user):
     )
     # Verify with wrong IP
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=test_user,
             token=token,
             request_ip="192.168.1.2",
             request_ua="Mozilla/5.0",
         )
-        is False
+        is None
     )
     # A mismatch invalidates the token. Issue a fresh token for each probe.
     token, _ = await mfa.create_trusted_device_token(
@@ -446,14 +450,14 @@ async def test_trusted_device_edge_cases(db_session, test_user):
     )
     # Verify with wrong UA
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=test_user,
             token=token,
             request_ip="192.168.1.1",
             request_ua="Firefox/5.0",
         )
-        is False
+        is None
     )
     token, _ = await mfa.create_trusted_device_token(
         db_session,
@@ -463,14 +467,14 @@ async def test_trusted_device_edge_cases(db_session, test_user):
     )
     # Verify with correct IP and correct UA
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=test_user,
             token=token,
             request_ip="192.168.1.1",
             request_ua="Mozilla/5.0",
         )
-        is True
+        is not None
     )
 
 
@@ -637,7 +641,6 @@ async def test_mfa_db_fallbacks(db_session, user_factory):
     user.totp_enrollments = None
 
     assert await mfa.has_totp_enabled(db_session, user) is False
-    assert await mfa.user_has_active_factor(db_session, user) is False
 
 
 async def test_base64_and_totp_edge_cases(db_session):
@@ -647,7 +650,7 @@ async def test_base64_and_totp_edge_cases(db_session):
     assert decoded == b"any carnal pleasure."
 
     # TOTP length mismatch
-    assert mfa.verify_totp("JBSWY3DPEHPK3PXP", "123") is False
+    assert _ct_verify_totp("JBSWY3DPEHPK3PXP", "123") is False
 
 
 async def test_enrollment_secret_none(db_session, user_factory):
@@ -660,22 +663,21 @@ async def test_enrollment_secret_none(db_session, user_factory):
     db_session.add(enrollment)
     await db_session.commit()
 
-    with patch("app.auth.mfa.verify_totp", return_value=True):
-        # We need to simulate enrollment.secret being None during runtime
-        with patch.object(
-            models.MfaTotpEnrollment, "secret", new_callable=PropertyMock
-        ) as mock_secret:
-            mock_secret.return_value = None
+    # We need to simulate enrollment.secret being None during runtime
+    with patch.object(
+        models.MfaTotpEnrollment, "secret", new_callable=PropertyMock
+    ) as mock_secret:
+        mock_secret.return_value = None
 
-            # complete_totp_enrollment failure
-            with pytest.raises(HTTPException):
-                await mfa.complete_totp_enrollment(
-                    db_session, enrollment=enrollment, code="123456", locale="en"
-                )
+        # complete_totp_enrollment failure
+        with pytest.raises(HTTPException):
+            await mfa.complete_totp_enrollment(
+                db_session, enrollment=enrollment, code="123456", locale="en"
+            )
 
-            # verify_totp_for_user skipping — also enforce challenge requirement
-            with pytest.raises(ValueError, match="challenge_token is required"):
-                await mfa.verify_totp_for_user(db_session, user=user, code="123456")
+        # verify_totp_for_user skipping — also enforce challenge requirement
+        with pytest.raises(ValueError, match="challenge_token is required"):
+            await mfa.verify_totp_for_user(db_session, user=user, code="123456")
 
 
 async def test_legacy_enrollment_check(db_session, user_factory):
@@ -963,131 +965,12 @@ from app.auth.mfa.lifecycle import (
     MfaResetStats,
     has_totp_enabled,
     reset_user_mfa,
-    user_has_active_factor,
-    user_has_confirmed_interactive_factor,
 )
 
 
 async def test_mfa_reset_stats_changed_no_changes():
     stats = MfaResetStats()
     assert stats.changed is False
-
-
-async def test_user_has_confirmed_interactive_factor_relationship_not_loaded(
-    db_session, user_factory
-):
-    user = await user_factory()
-    await db_session.commit()
-
-    # Expire totp_enrollments collection specifically to put it in NEVER_SET state
-    db_session.expire(user, ["totp_enrollments"])
-
-    with pytest.raises(RuntimeError):
-        user_has_confirmed_interactive_factor(user)
-
-
-async def test_user_has_confirmed_interactive_factor_rejects_plain_noload_select(
-    db_session, user_factory
-):
-    """Plain SELECT under lazy='noload' must fail closed, not return False."""
-    from sqlalchemy.orm import noload, selectinload
-
-    from app.models.user_loaders import (
-        USER_AUTH_LOAD_OPTIONS,
-        USER_TOTP_RELATIONSHIP_NAMES,
-        ensure_mfa_relationships_loaded,
-    )
-
-    user = await user_factory()
-    enrollment = models.MfaTotpEnrollment(
-        user_id=user.id,
-        secret=pyotp.random_base32(),
-        is_active=True,
-        confirmed_at=datetime.now(UTC),
-    )
-    db_session.add(enrollment)
-    await db_session.commit()
-
-    # Detach and re-query with plain SELECT (lazy='noload' materializes [])
-    db_session.expunge_all()
-    plain_user = (
-        await db_session.execute(select(models.User).where(models.User.id == user.id))
-    ).scalar_one()
-    with pytest.raises(RuntimeError, match="unloaded noload totp_enrollments"):
-        user_has_confirmed_interactive_factor(plain_user)
-
-    # Re-query with unrelated load options (USER_AUTH_LOAD_OPTIONS) -> still fails closed
-    db_session.expunge_all()
-    auth_only_user = (
-        await db_session.execute(
-            select(models.User)
-            .where(models.User.id == user.id)
-            .options(*USER_AUTH_LOAD_OPTIONS)
-        )
-    ).scalar_one()
-    with pytest.raises(RuntimeError, match="unloaded noload totp_enrollments"):
-        user_has_confirmed_interactive_factor(auth_only_user)
-
-    # Explicit noload(User.totp_enrollments) -> still fails closed
-    db_session.expunge_all()
-    noload_user = (
-        await db_session.execute(
-            select(models.User)
-            .where(models.User.id == user.id)
-            .options(noload(models.User.totp_enrollments))
-        )
-    ).scalar_one()
-    with pytest.raises(RuntimeError, match="unloaded noload totp_enrollments"):
-        user_has_confirmed_interactive_factor(noload_user)
-
-    # ensure_mfa_relationships_loaded without totp_enrollments -> still fails closed
-    await ensure_mfa_relationships_loaded(db_session, noload_user, ("recovery_codes",))
-    with pytest.raises(RuntimeError, match="unloaded noload totp_enrollments"):
-        user_has_confirmed_interactive_factor(noload_user)
-
-    # Loading totp_enrollments via ensure_mfa_relationships_loaded succeeds and finds factor
-    await ensure_mfa_relationships_loaded(
-        db_session, noload_user, USER_TOTP_RELATIONSHIP_NAMES
-    )
-    assert user_has_confirmed_interactive_factor(noload_user) is True
-
-    # User with zero enrollments loaded via ensure_mfa_relationships_loaded -> cleanly False
-    empty_user = await user_factory()
-    await db_session.commit()
-    db_session.expunge_all()
-    reloaded_empty = (
-        await db_session.execute(
-            select(models.User).where(models.User.id == empty_user.id)
-        )
-    ).scalar_one()
-    with pytest.raises(RuntimeError, match="unloaded noload totp_enrollments"):
-        user_has_confirmed_interactive_factor(reloaded_empty)
-    await ensure_mfa_relationships_loaded(
-        db_session, reloaded_empty, USER_TOTP_RELATIONSHIP_NAMES
-    )
-    assert user_has_confirmed_interactive_factor(reloaded_empty) is False
-
-    # Fresh SELECT with selectinload(User.totp_enrollments) on 0-enrollment user -> cleanly False
-    db_session.expunge_all()
-    eager_empty = (
-        await db_session.execute(
-            select(models.User)
-            .where(models.User.id == empty_user.id)
-            .options(selectinload(models.User.totp_enrollments))
-        )
-    ).scalar_one()
-    assert user_has_confirmed_interactive_factor(eager_empty) is False
-
-
-async def test_user_has_confirmed_interactive_factor_non_orm():
-    # Inspection error fallback
-    class DummyUser:
-        totp_enrollments = None
-        mfa_default_method = None
-        email_mfa_enabled_at = None
-
-    dummy = DummyUser()
-    assert user_has_confirmed_interactive_factor(dummy) is False
 
 
 async def test_fallback_to_db_in_mfa_enabled_checks(db_session, user_factory):
@@ -1116,7 +999,6 @@ async def test_fallback_to_db_in_mfa_enabled_checks(db_session, user_factory):
 
     # Call methods which should fallback to DB queries and return True
     assert await has_totp_enabled(db_session, db_user) is True
-    assert await user_has_active_factor(db_session, db_user) is True
 
 
 async def test_reset_user_mfa_value_error(db_session):

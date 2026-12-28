@@ -195,18 +195,18 @@ async def test_build_token_response_handles_pending_email_and_signing_key() -> N
         ),
     ):
         with_pending = await manager.build_token_response(
-            user, "token", session, _recovery_count_db(7), include_token=False
+            user, session, _recovery_count_db(7)
         )
         # An empty scalar result still reports zero codes.
         without_pending = await manager.build_token_response(
-            user, "token", None, _recovery_count_db(None), include_token=True
+            user, None, _recovery_count_db(None)
         )
 
     assert with_pending.access_token is None
     assert with_pending.user.pending_email == "new@example.com"
     assert with_pending.user.recovery_codes_left == 7
     assert with_pending.session.signing_key == "key-1"
-    assert without_pending.access_token == "token"
+    assert without_pending.access_token is None
     assert without_pending.user.recovery_codes_left == 0
     assert without_pending.session is None
 
@@ -249,9 +249,7 @@ async def test_build_token_response_accepts_bounded_education_dto() -> None:
         "app.services.auth_service.attach_pending_email",
         AsyncMock(return_value=None),
     ):
-        response = await manager.build_token_response(
-            user, "token", None, _recovery_count_db(0)
-        )
+        response = await manager.build_token_response(user, None, _recovery_count_db(0))
 
     assert response.user.id == user_id
     assert response.user.recovery_codes_left == 0
@@ -461,7 +459,6 @@ async def test_a_login_opens_a_session_bound_to_the_request_and_reports_it(
     signing_in.sessions.create_access_token.assert_awaited_once_with(
         sub=user.id,
         metadata=metadata,
-        bg_tasks=background,
         extra_claims={"is_active": True, "role": "teacher", "mfa_epoch": 4},
     )
     assert set(response.headers["set-cookie"].split("; ")) == {
@@ -493,9 +490,7 @@ async def test_a_login_opens_a_session_bound_to_the_request_and_reports_it(
         "auth.login.success", request, user_id=user.id, reason="authenticated"
     )
     signing_in.metrics.record_login_success.assert_called_once_with(method="totp")
-    manager.build_token_response.assert_awaited_once_with(
-        user, "signed-token", session, db, include_token=False
-    )
+    manager.build_token_response.assert_awaited_once_with(user, session, db)
     signing_in.rotation.assert_called_once_with(request, session_id=str(session.jti))
 
 
@@ -534,7 +529,6 @@ async def test_a_step_up_elevates_the_current_session(signing_in, monkeypatch) -
     result = await manager.complete_step_up(
         user=user,
         session=session,
-        request=_browser_request(),
         db_session=db,
         method="totp",
     )
@@ -542,9 +536,7 @@ async def test_a_step_up_elevates_the_current_session(signing_in, monkeypatch) -
     assert result is manager.build_token_response.return_value
     record.assert_awaited_once_with(db, user=user, session=session, method="totp")
     assert session.mfa_epoch == 9
-    manager.build_token_response.assert_awaited_once_with(
-        user, "", session, db, include_token=False
-    )
+    manager.build_token_response.assert_awaited_once_with(user, session, db)
 
 
 async def test_login_history_without_client_details_is_recorded_as_unknown(
@@ -663,20 +655,18 @@ async def test_a_second_factor_login_stamps_the_account_and_the_session(
 
 
 @pytest.mark.asyncio
-async def test_a_token_response_carries_the_token_unless_told_otherwise(
-    db_session, user_factory
-):
+async def test_a_token_response_never_carries_the_token(db_session, user_factory):
     from app.schemas.schemas import UserOut
 
     user = await user_factory()
     manager, _ = _login_manager(None)
-    first = await manager.build_token_response(user, "signed-token", None, db_session)
-    assert first.access_token == "signed-token"
+    first = await manager.build_token_response(user, None, db_session)
+    assert first.access_token is None
 
     # A transfer object is accepted like the stored account.
     copied = UserOut.model_validate(user)
-    again = await manager.build_token_response(copied, "t", None, db_session)
-    assert (again.access_token, again.user.email) == ("t", user.email)
+    again = await manager.build_token_response(copied, None, db_session)
+    assert (again.access_token, again.user.email) == (None, user.email)
 
 
 @pytest.mark.asyncio
@@ -731,7 +721,7 @@ async def test_a_transfer_object_keeps_its_name_and_shows_the_awaited_address(
     account = UserAuthDTO.model_validate(user).model_copy(update={"profile": None})
     manager, _ = _login_manager(None)
 
-    result = await manager.build_token_response(account, "t", None, db_session)
+    result = await manager.build_token_response(account, None, db_session)
 
     assert result.user.full_name == "Kept Name"
     assert result.user.pending_email == new_address

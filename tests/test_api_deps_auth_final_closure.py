@@ -94,7 +94,7 @@ async def test_get_current_user_cached_invalid_session_id_falls_back_to_db():
     ):
         assert await get_current_user(request, "token", db, redis_session) is user
 
-    redis_session.update_last_seen.assert_awaited_once_with(jti)
+    redis_session.get_session.assert_awaited_once_with(jti)
     assert request.state.active_session is session
 
 

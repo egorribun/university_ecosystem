@@ -474,7 +474,6 @@ async def get_users(
     """
     is_admin = await _is_spicedb_admin(checker, current_user)
     users = await service.get_users(
-        request,
         current_user,
         filters=filters,
         is_admin=is_admin,
