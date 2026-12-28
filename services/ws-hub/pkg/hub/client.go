@@ -147,6 +147,7 @@ var (
 	chMutexes                = make(map[chan []byte]*chEntry)
 	chMu                     sync.RWMutex
 	safeSendAfterLockHook    = func(chan []byte, *chEntry) {}
+	beforeAdmissionWaitHook  = func(*Client) {}
 	unsubscribePullFunc      = func(sub *nats.Subscription) error { return sub.Unsubscribe() }
 	ackOfflineMessageFunc    = func(msg *nats.Msg) error { return msg.Ack() }
 	nakOfflineMessageFunc    = func(msg *nats.Msg, delay time.Duration) error { return msg.NakWithDelay(delay) }
@@ -436,6 +437,7 @@ func (c *Client) handleHeartbeatPing(data []byte) {
 	// The limits are checked after the upgrade and the browser takes a pong for
 	// admission: answer once the Run loop has decided. A refused connection has
 	// its Send channel closed by then.
+	beforeAdmissionWaitHook(c)
 	c.registrationWG.Wait()
 	_ = safeSend(c.Send, frame)
 }
