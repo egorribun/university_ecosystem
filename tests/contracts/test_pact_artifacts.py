@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -145,12 +147,16 @@ def test_pact_artifact_preserves_current_ws_hub_messages(
     assert {path.name for path in output.glob("*.json")} == {
         "ws-hub-university-backend.json",
         "ws-hub-cache-invalidation.json",
+        "ws-hub-presence.json",
         "gateway-university-backend.json",
         "university-backend-file-processor.json",
     }
     wire_fixture = json.loads((output / "ws-hub-cache-invalidation.json").read_text())
     assert len(wire_fixture["events"]) == 3
     assert wire_fixture["test_hmac_key"]
+    presence_fixture = json.loads((output / "ws-hub-presence.json").read_text())
+    assert len(presence_fixture["events"]) == 1
+    assert presence_fixture["test_hmac_key"]
     for name in (
         "gateway-university-backend.json",
         "university-backend-file-processor.json",
@@ -277,7 +283,8 @@ def test_pact_workflow_replays_only_the_current_generated_artifacts() -> None:
         f"{directory}/university-backend-file-processor.json",
     }
     assert all(
-        "ws-hub-cache-invalidation.json" not in step.get("with", {}).get("path", "")
+        name not in step.get("with", {}).get("path", "")
+        for name in ("ws-hub-cache-invalidation.json", "ws-hub-presence.json")
         for step in steps
         if "actions/upload-artifact@" in step.get("uses", "")
     )
@@ -335,7 +342,19 @@ def test_pact_workflow_replays_only_the_current_generated_artifacts() -> None:
     assert wire_step["env"]["WS_HUB_WIRE_FIXTURES"] == (
         f"{wire_directory}/ws-hub-cache-invalidation.json"
     )
-    assert "-run '^TestPython(CacheInvalidation|Presence)Wire$'" in wire_step["run"]
+    selector = "^TestPython(CacheInvalidation|Presence)Wire$"
+    assert f"-run '{selector}'" in wire_step["run"]
+    # go test passes when -run selects nothing, and each wire file needs a reader.
+    go_reader = (
+        CONTRACTS.parents[1] / "services/ws-hub/pkg/hub/python_contract_test.go"
+    ).read_text(encoding="utf-8")
+    go_tests = re.findall(r"^func (TestPython\w+)\(", go_reader, re.MULTILINE)
+    assert sorted(go_tests) == [
+        "TestPythonCacheInvalidationWire",
+        "TestPythonPresenceWire",
+    ]
+    assert all(re.fullmatch(selector, name) for name in go_tests)
+    assert '"ws-hub-presence.json"' in go_reader
     assert 'chmod 600 "$WS_HUB_WIRE_FIXTURES"' in wire_step["run"]
     assert provider_steps.index(wire_producer) < provider_steps.index(wire_step)
     assert all(
@@ -350,3 +369,29 @@ def test_pact_workflow_replays_only_the_current_generated_artifacts() -> None:
     )
     assert replay["env"]["PACT_DIR"] == directory
     assert '--pact-file "$PACT_DIR/gateway-university-backend.json"' in replay["run"]
+
+
+def test_pact_workflow_runs_when_a_source_of_the_wire_files_changes() -> None:
+    """A contract that is not triggered cannot turn a pull request red."""
+    root = CONTRACTS.parents[1]
+    workflow = yaml.safe_load(
+        (root / ".github/workflows/contract-tests.yml").read_text(encoding="utf-8")
+    )
+    producer = ast.parse((CONTRACTS / "test_ws_hub_contract.py").read_text("utf-8"))
+    sources = {
+        f"{node.module.replace('.', '/')}.py"
+        for node in ast.walk(producer)
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("app.")
+    }
+    assert "app/schemas/presence.py" in sources
+    triggers = workflow.get("on", workflow.get(True))
+    for event in ("push", "pull_request"):
+        paths = triggers[event]["paths"]
+        covered = {
+            source
+            for source in sources
+            for pattern in paths
+            if source == pattern
+            or (pattern.endswith("/**") and source.startswith(pattern[:-2]))
+        }
+        assert covered == sources, (event, sorted(sources - covered))

@@ -20,6 +20,8 @@ on:
     paths:
       - "app/services/ws_hub_client.py"
       - "app/core/nats_broker.py"
+      - "app/core/internal_access.py"
+      - "app/services/presence_service.py"
       - "pyproject.toml"
       - "uv.lock"
       - "app/api/ws/**"
@@ -59,6 +61,8 @@ on:
     paths:
       - "app/services/ws_hub_client.py"
       - "app/core/nats_broker.py"
+      - "app/core/internal_access.py"
+      - "app/services/presence_service.py"
       - "pyproject.toml"
       - "uv.lock"
       - "app/api/ws/**"
