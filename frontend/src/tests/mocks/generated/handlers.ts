@@ -611,36 +611,6 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
-  http.post(`${baseURL}/api/v1/users/me/delete`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getDeleteCurrentUserAccountApiV1UsersMeDeletePost200Response(),
-        { status: 200 },
-      ],
-      [
-        await getDeleteCurrentUserAccountApiV1UsersMeDeletePost422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`post /api/v1/users/me/delete`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
   http.post(`${baseURL}/api/v1/users/me/email`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -659,36 +629,6 @@ export const handlers = [
 
     const [body, init] =
       resultArray[next(`post /api/v1/users/me/email`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.post(`${baseURL}/api/v1/users/me/export`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getExportCurrentUserDataApiV1UsersMeExportPost200Response(),
-        { status: 200 },
-      ],
-      [undefined, { status: 401 }],
-      [undefined, { status: 403 }],
-      [undefined, { status: 428 }],
-      [undefined, { status: 429 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`post /api/v1/users/me/export`) % resultArray.length];
     const responseJson =
       requestJson && body && typeof body === "object" && !Array.isArray(body)
         ? { ...body, ...requestJson }
@@ -11195,46 +11135,6 @@ export function getUploadAvatarApiV1UsersMeAvatarPost422Response() {
   };
 }
 
-export function getDeleteCurrentUserAccountApiV1UsersMeDeletePost200Response() {
-  return {
-    anonymized_email: faker.internet.email(),
-    deleted: faker.datatype.boolean(),
-  };
-}
-
-export function getDeleteCurrentUserAccountApiV1UsersMeDeletePost422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
 export function getChangeEmailApiV1UsersMeEmailPost200Response() {
   return {
     about: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -11641,45 +11541,6 @@ export function getVerifyEmailChangeApiV1UsersMeEmailConfirmPost422Response() {
         msg: faker.lorem.words(),
         type: faker.lorem.words(),
       }));
-    })(),
-  };
-}
-
-export function getExportCurrentUserDataApiV1UsersMeExportPost200Response() {
-  return {
-    access_logs: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({}));
-    })(),
-    mfa_challenge_count: faker.number.int(),
-    mfa_enrollments: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({}));
-    })(),
-    notifications: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({}));
-    })(),
-    profile: {},
-    sessions: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({}));
     })(),
   };
 }

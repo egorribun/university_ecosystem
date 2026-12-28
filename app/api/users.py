@@ -331,46 +331,6 @@ async def change_password(
 
 
 @users_router.post(
-    "/me/export",
-    deprecated=True,
-    response_model=schemas.DataExportOut,
-    dependencies=[Depends(sensitive_route_limit())],
-    responses=combine(
-        UNAUTHENTICATED,
-        CSRF_REJECTED,
-        {403: {"description": "The request has no active session for MFA step-up"}},
-        {428: {"description": "A fresh MFA verification is required first"}},
-        RATE_LIMITED,
-    ),
-)
-@inject
-async def export_current_user_data(
-    request: Request,
-    service: FromDishka[UserComplianceService],
-    _: None = Depends(require_fresh_mfa),
-    user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
-) -> schemas.DataExportOut:
-    return await service.export_user_data(user, request)
-
-
-@users_router.post(
-    "/me/delete",
-    deprecated=True,
-    response_model=schemas.DataDeletionOut,
-    dependencies=[Depends(sensitive_route_limit())],
-)
-@inject
-async def delete_current_user_account(
-    payload: schemas.DataDeletionRequest,
-    request: Request,
-    service: FromDishka[UserComplianceService],
-    _: None = Depends(require_fresh_mfa),
-    user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
-) -> schemas.DataDeletionOut:
-    return await service.delete_user_data(user, request, confirm=payload.confirm)
-
-
-@users_router.post(
     "/me/avatar",
     response_model=schemas.UserOut,
     dependencies=[

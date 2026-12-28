@@ -54,7 +54,7 @@ models.
 | --- | --- |
 | Auth and MFA | `/api/v1/auth/login`, `/api/v1/auth/login/json`, `/api/v1/auth/logout`, `/api/v1/auth/register`, `/api/v1/auth/csrf-cookie`; MFA enrollment/verification under `/api/v1/auth/mfa/{email,totp,recovery-codes,step-up,verify}`; sessions under `/api/v1/auth/sessions` and `GET /api/v1/auth/session/signing-key` |
 | Password | `POST /api/v1/password/forgot`, `POST /api/v1/password/reset` |
-| Users and groups | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/groups`, including profile, avatar, email, password, data export, and deletion operations |
+| Users and groups | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/groups`, including profile, avatar, email and password operations, and the administrator's account operations |
 | Campus and grades | `GET /api/v1/campus/config`, `POST /api/v1/grades`, and `PATCH /api/v1/grades/{grade_id}` |
 | Events | `/api/v1/events`, `/api/v1/events/{event_id}`, `/api/v1/events/my`, `/api/v1/events/my/page`, `/api/v1/events/attendance`, the attendee's own check-in ticket at `/api/v1/events/{event_id}/ticket`, and event file/image operations |
 | News | `/api/v1/news`, `/api/v1/news/{id}`, comments, likes, interactions, and image upload operations |
@@ -69,13 +69,6 @@ models.
 | Admin read routes | `GET /api/v1/admin/audit` and `GET /api/v1/admin/feature-flags` |
 
 Only `/api/v1/admin/*` is mounted. The feature-flags PATCH route at `/api/v1/admin/feature-flags/{name}` is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend has no GraphQL endpoint; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
-
-## Personal data export
-
-`POST /api/v1/users/me/export` lists, among the account's data, the access-log
-events in which it is the actor or the subject. `ip_address`, `user_agent` and
-`context` are filled only for the account's own actions. Where somebody else
-acted, for example by finding the person in the member search, they are `null`.
 
 ## Teacher accounts on lessons
 

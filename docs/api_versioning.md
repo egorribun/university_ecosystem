@@ -246,3 +246,15 @@ nothing reads the stored observations any more. Both operations were marked
 Revision `202612260001` drops the `cwv_observations` table; downgrade recreates
 it empty. This exception is limited to these two operations and does not
 authorize other breaking v1 changes.
+
+## One-time v1 removal exception: own data export and account deletion (2026-12-27)
+
+The owner decided that a person's own data export and own account deletion
+leave the product
+([ADR-065](adr/ADR-065-remove-own-data-export-and-account-deletion.md)).
+`POST /api/v1/users/me/export` and `POST /api/v1/users/me/delete` are no longer
+served, no replacement is offered, and the site never called them. Both were
+marked `deprecated` in the change before the removal. Their old addresses are
+answered like any other request without an operation of its own: HTTP 404.
+Administrators keep `DELETE /api/v1/users/{id}`. This exception is limited to
+these two operations and does not authorize other breaking v1 changes.

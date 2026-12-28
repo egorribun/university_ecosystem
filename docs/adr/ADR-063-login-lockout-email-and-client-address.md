@@ -5,6 +5,9 @@
 Accepted (owner decision, 2026-12-22). Supersedes
 [ADR-056](ADR-056-account-lockout-keyed-on-email.md).
 
+Note of 2026-12-27: the personal-data export that the text below mentions was
+removed ([ADR-065](ADR-065-remove-own-data-export-and-account-deletion.md)).
+
 ## Date
 
 2026-12-22

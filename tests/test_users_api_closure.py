@@ -297,23 +297,6 @@ async def test_email_password_compliance_and_media_adapters() -> None:
     assert result.ok is True
     assert result.revoked_sessions == 2
 
-    compliance = MagicMock()
-    compliance.export_user_data = AsyncMock(return_value={"ok": True})
-    assert await call_injected(
-        api.export_current_user_data,
-        request=request,
-        user=user,
-        provides={"UserComplianceService": compliance},
-    ) == {"ok": True}
-    compliance.delete_user_data = AsyncMock(return_value={"deleted": True})
-    assert await call_injected(
-        api.delete_current_user_account,
-        schemas.DataDeletionRequest(confirm=True),
-        request=request,
-        user=user,
-        provides={"UserComplianceService": compliance},
-    ) == {"deleted": True}
-
     media = MagicMock()
     media.upload_avatar = AsyncMock(return_value=user)
     media.delete_avatar = AsyncMock(return_value=user)

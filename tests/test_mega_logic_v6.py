@@ -166,57 +166,6 @@ async def test_user_service_mega():
         with pytest.raises(PermissionDenied):
             await service.compliance.admin_delete_user(3, request, student_user)
 
-    # 7. data_export - full
-    repo.get.return_value = UserDTO.model_validate(student_user, from_attributes=True)
-    repo.get_user_sessions.return_value = [
-        MagicMock(
-            id=uuid.uuid4(),
-            ip_address="1.1.1.1",
-            created_at=datetime.datetime.now(datetime.UTC),
-            expires_at=None,
-            revoked_at=None,
-            user_agent="Mock",
-            last_seen_at=None,
-            mfa_completed_at=None,
-        )
-    ]
-    repo.get_user_notifications.return_value = [
-        MagicMock(
-            id=uuid.uuid4(), title="T", created_at=datetime.datetime.now(datetime.UTC)
-        )
-    ]
-    repo.get_user_access_logs.return_value = [
-        MagicMock(
-            id=uuid.uuid4(),
-            resource_type="users",
-            action="access",
-            created_at=datetime.datetime.now(datetime.UTC),
-        )
-    ]
-    repo.get_user_mfa_export_summary.return_value = (0, [])
-    repo.get_user_mfa_challenges.return_value = []
-    repo.get_user_totp_enrollments.return_value = []
-    with (
-        patch(
-            "app.services.user.compliance_service.log_data_access",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            "app.services.user.profile_service.attach_pending_email",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            "app.schemas.schemas.UserOut.model_validate",
-            return_value=MagicMock(model_dump=lambda: {}),
-        ),
-    ):
-        export = await service.compliance.export_user_data(student_user, request)
-        assert len(export.sessions) == 1
-        assert len(export.notifications) == 1
-        assert len(export.access_logs) == 1
-        assert export.mfa_challenge_count == 0
-        assert export.mfa_enrollments == []
-
 
 @pytest.mark.asyncio
 async def test_service_advanced_branches():

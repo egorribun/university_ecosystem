@@ -92,9 +92,6 @@ import type {
   DeleteCommentApiV1NewsCommentsCommentIdDeleteData,
   DeleteCommentApiV1NewsCommentsCommentIdDeleteErrors,
   DeleteCommentApiV1NewsCommentsCommentIdDeleteResponses,
-  DeleteCurrentUserAccountApiV1UsersMeDeletePostData,
-  DeleteCurrentUserAccountApiV1UsersMeDeletePostErrors,
-  DeleteCurrentUserAccountApiV1UsersMeDeletePostResponses,
   DeleteEventApiV1EventsEventIdDeleteData,
   DeleteEventApiV1EventsEventIdDeleteErrors,
   DeleteEventApiV1EventsEventIdDeleteResponses,
@@ -137,9 +134,6 @@ import type {
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchData,
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchErrors,
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchResponses,
-  ExportCurrentUserDataApiV1UsersMeExportPostData,
-  ExportCurrentUserDataApiV1UsersMeExportPostErrors,
-  ExportCurrentUserDataApiV1UsersMeExportPostResponses,
   ForgotPasswordApiV1PasswordForgotPostData,
   ForgotPasswordApiV1PasswordForgotPostErrors,
   ForgotPasswordApiV1PasswordForgotPostResponses,
@@ -3329,37 +3323,6 @@ export const uploadAvatarApiV1UsersMeAvatarPost = <ThrowOnError extends boolean 
   })
 
 /**
- * Delete Current User Account
- *
- * Delete Current User Account
- *
- * @deprecated
- */
-export const deleteCurrentUserAccountApiV1UsersMeDeletePost = <
-  ThrowOnError extends boolean = false,
->(
-  options: Options<DeleteCurrentUserAccountApiV1UsersMeDeletePostData, ThrowOnError>
-): RequestResult<
-  DeleteCurrentUserAccountApiV1UsersMeDeletePostResponses,
-  DeleteCurrentUserAccountApiV1UsersMeDeletePostErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    DeleteCurrentUserAccountApiV1UsersMeDeletePostResponses,
-    DeleteCurrentUserAccountApiV1UsersMeDeletePostErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/users/me/delete",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  })
-
-/**
  * Change Email
  *
  * Change Email
@@ -3411,31 +3374,6 @@ export const verifyEmailChangeApiV1UsersMeEmailConfirmPost = <ThrowOnError exten
       "Content-Type": "application/json",
       ...options.headers,
     },
-  })
-
-/**
- * Export Current User Data
- *
- * Export Current User Data
- *
- * @deprecated
- */
-export const exportCurrentUserDataApiV1UsersMeExportPost = <ThrowOnError extends boolean = false>(
-  options?: Options<ExportCurrentUserDataApiV1UsersMeExportPostData, ThrowOnError>
-): RequestResult<
-  ExportCurrentUserDataApiV1UsersMeExportPostResponses,
-  ExportCurrentUserDataApiV1UsersMeExportPostErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).post<
-    ExportCurrentUserDataApiV1UsersMeExportPostResponses,
-    ExportCurrentUserDataApiV1UsersMeExportPostErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/users/me/export",
-    ...options,
   })
 
 /**
