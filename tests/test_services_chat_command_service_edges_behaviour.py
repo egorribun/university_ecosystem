@@ -264,6 +264,33 @@ async def test_removal_finishes_the_cache_repair_before_it_reports_a_broken_hub(
     assert repaired == [chat.id]
 
 
+@pytest.mark.asyncio
+async def test_removal_succeeds_and_warns_while_jetstream_is_unavailable(
+    db_session: AsyncSession,
+    user_factory: UserFactory,
+    log: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner, member = await user_factory(), await user_factory()
+    chat = await _group(db_session, owner, member)
+    monkeypatch.setattr(
+        command_service,
+        "invalidate_participant_caches_strict",
+        AsyncMock(return_value="shared"),
+    )
+    monkeypatch.setattr(
+        "app.services.ws_hub_client.invalidate_ws_hub_cache",
+        AsyncMock(side_effect=RuntimeError("NATS JetStream not available")),
+    )
+
+    await _maintenance(uow_from_session(db_session)).remove_participant(
+        chat.id, owner, member.id, "en"
+    )
+
+    assert not await ChatRepository(db_session).check_participant(chat.id, member.id)
+    assert _warnings(log) == ["chat_membership_hub_eviction_deferred"]
+
+
 # ── editing, deleting, clearing ──────────────────────────────────────────────
 
 
