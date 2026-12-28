@@ -11,6 +11,7 @@ from weakref import WeakKeyDictionary
 import pytest
 
 from app.core.ratelimit.models import RateLimitInfo
+from app.core.ratelimit.strategies import base as rate_limit_base
 from app.core.ratelimit.strategies import redis as redis_strategy
 from app.core.ratelimit.strategies.base import (
     _shared_clients,
@@ -22,6 +23,8 @@ _LIMITER_URL = "redis://example-limiter:6379/0"
 _FIXED_NOW_SECONDS = 1700000000.25
 _FIXED_NOW_MS = "1700000000250"
 _SCRIPT_DIGEST = "synthetic-sha-value"
+# Upper bound for a hand-over between tasks; each wait ends on its event.
+_WAIT_LIMIT_SECONDS = 10.0
 
 
 class _FakeRedisClient:
@@ -50,7 +53,7 @@ class _FakeRedisClient:
         if self.load_started is not None:
             self.load_started.set()
         if self.load_release is not None:
-            await self.load_release.wait()
+            await asyncio.wait_for(self.load_release.wait(), _WAIT_LIMIT_SECONDS)
         return self.sha
 
     async def evalsha(self, sha: str, numkeys: int, key: str, *args: str) -> list[int]:
@@ -94,8 +97,11 @@ def _isolated_redis_strategy_state(monkeypatch: pytest.MonkeyPatch) -> Iterator[
     _shared_clients.clear()
     monkeypatch.setattr(redis_strategy, "_RATE_LIMIT_SHA", None)
     monkeypatch.setattr(redis_strategy, "_SHA_LOCKS", WeakKeyDictionary())
+    # Put back the factory the session installed, not the real Redis pool.
+    monkeypatch.setattr(
+        rate_limit_base, "_redis_factory", rate_limit_base._redis_factory
+    )
     yield
-    set_rate_limit_client_factory(None)
     _shared_clients.clear()
     _shared_clients.update(original_clients)
 
@@ -217,7 +223,7 @@ async def test_warm_script_sha_fast_path_bypasses_contended_lock(
     try:
         task_a = asyncio.create_task(strategy.check("a", 5, 60))
         pending.append(task_a)
-        await load_started.wait()
+        await asyncio.wait_for(load_started.wait(), _WAIT_LIMIT_SECONDS)
 
         task_b = asyncio.create_task(strategy.check("b", 5, 60))
         pending.append(task_b)

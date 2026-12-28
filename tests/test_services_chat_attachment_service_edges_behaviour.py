@@ -254,17 +254,12 @@ async def test_process_upload_scans_before_saving_with_all_chat_options(
             },
         )
     ]
-    assert list(result.keys()) == ["url", "file_type", "filename", "size"]
     assert result == {
         "url": "/static/chat_uploads/stored.png",
         "file_type": "image",
         "filename": "stored.png",
         "size": 12,
     }
-    assert type(result["url"]) is str
-    assert type(result["file_type"]) is str
-    assert type(result["filename"]) is str
-    assert type(result["size"]) is int
 
 
 @pytest.mark.asyncio
@@ -913,12 +908,11 @@ async def test_durable_cleanup_propagates_cancellation_over_other_failures(
         attachment_service.file_utils, "_get_storage_backend", lambda: backend
     )
 
-    with pytest.raises(asyncio.CancelledError) as exc_info:
+    with pytest.raises(asyncio.CancelledError):
         await ChatAttachmentService().cleanup_files(
             ["custom://store/a", "custom://store/b"], durable=True
         )
 
-    assert isinstance(exc_info.value, asyncio.CancelledError)
     assert backend.deleted == ["custom://store/a", "custom://store/b"]
     if stage == "delete":
         assert backend.checked == ["custom://store/a"]

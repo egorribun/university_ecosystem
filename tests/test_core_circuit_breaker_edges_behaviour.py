@@ -11,6 +11,9 @@ from app.core.circuit_breaker import (
     CircuitBreakerState,
 )
 
+# Upper bound for a hand-over between threads; each wait ends on its event.
+_WAIT_LIMIT_SECONDS = 10.0
+
 
 def _run_loop_tick(loop: asyncio.AbstractEventLoop) -> None:
     loop.call_soon(loop.stop)
@@ -43,7 +46,8 @@ def test_release_after_closed_waiter_wakes_live_loop() -> None:
         events.append((service, old_state, new_state))
         if new_state is CircuitBreakerState.OPEN:
             holder_entered.set()
-            holder_release.wait()
+            if not holder_release.wait(_WAIT_LIMIT_SECONDS):
+                holder_errors.append(TimeoutError("the holder was never released"))
 
     breaker = CircuitBreaker(
         "closed-loop-skip",
@@ -66,14 +70,14 @@ def test_release_after_closed_waiter_wakes_live_loop() -> None:
         finally:
             holder_entered.set()
 
-    holder_thread = threading.Thread(target=run_holder)
+    holder_thread = threading.Thread(target=run_holder, daemon=True)
     closed_loop: asyncio.AbstractEventLoop | None = None
     live_loop: asyncio.AbstractEventLoop | None = None
     live_task: asyncio.Task[None] | None = None
 
     holder_thread.start()
     try:
-        holder_entered.wait()
+        assert holder_entered.wait(_WAIT_LIMIT_SECONDS)
         assert holder_errors == []
         assert breaker.state is CircuitBreakerState.OPEN
 
@@ -89,7 +93,7 @@ def test_release_after_closed_waiter_wakes_live_loop() -> None:
         assert not live_task.done()
 
         holder_release.set()
-        holder_thread.join()
+        holder_thread.join(_WAIT_LIMIT_SECONDS)
         assert holder_errors == []
         assert not holder_thread.is_alive()
 
@@ -116,7 +120,7 @@ def test_release_after_closed_waiter_wakes_live_loop() -> None:
         ]
     finally:
         holder_release.set()
-        holder_thread.join()
+        holder_thread.join(_WAIT_LIMIT_SECONDS)
         _drain_and_close_loop(live_loop, live_task)
         if closed_loop is not None and not closed_loop.is_closed():
             closed_loop.close()
@@ -136,7 +140,8 @@ def test_release_wakes_two_queued_live_loops() -> None:
         events.append((service, old_state, new_state))
         if new_state is CircuitBreakerState.OPEN:
             holder_entered.set()
-            holder_release.wait()
+            if not holder_release.wait(_WAIT_LIMIT_SECONDS):
+                holder_errors.append(TimeoutError("the holder was never released"))
 
     breaker = CircuitBreaker(
         "dual-live-loops",
@@ -163,7 +168,7 @@ def test_release_wakes_two_queued_live_loops() -> None:
         async with breaker:
             return "ok"
 
-    holder_thread = threading.Thread(target=run_holder)
+    holder_thread = threading.Thread(target=run_holder, daemon=True)
     first_loop: asyncio.AbstractEventLoop | None = None
     second_loop: asyncio.AbstractEventLoop | None = None
     first_task: asyncio.Task[None] | None = None
@@ -171,7 +176,7 @@ def test_release_wakes_two_queued_live_loops() -> None:
 
     holder_thread.start()
     try:
-        holder_entered.wait()
+        assert holder_entered.wait(_WAIT_LIMIT_SECONDS)
         assert holder_errors == []
         assert breaker.state is CircuitBreakerState.OPEN
 
@@ -186,7 +191,7 @@ def test_release_wakes_two_queued_live_loops() -> None:
         assert not second_task.done()
 
         holder_release.set()
-        holder_thread.join()
+        holder_thread.join(_WAIT_LIMIT_SECONDS)
         assert holder_errors == []
         assert not holder_thread.is_alive()
 
@@ -219,6 +224,6 @@ def test_release_wakes_two_queued_live_loops() -> None:
         ]
     finally:
         holder_release.set()
-        holder_thread.join()
+        holder_thread.join(_WAIT_LIMIT_SECONDS)
         _drain_and_close_loop(first_loop, first_task)
         _drain_and_close_loop(second_loop, second_task)

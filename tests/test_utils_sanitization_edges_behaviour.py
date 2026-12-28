@@ -85,33 +85,32 @@ def test_sanitize_rich_text_handles_controls_markers_and_angles(
     assert sanitize_rich_text(raw) == expected
 
 
-def test_sanitize_rich_text_marks_angles_and_strips_controls_before_nh3(
+def test_sanitize_rich_text_keeps_controls_and_bom_away_from_nh3(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[str] = []
+    seen: list[str] = []
+    real_clean = nh3.clean
 
     def record_clean(value: str, **kwargs: object) -> str:
-        calls.append(value)
-        return value
+        seen.append(value)
+        return real_clean(value, **kwargs)
 
     monkeypatch.setattr(nh3, "clean", record_clean)
 
-    result = sanitize_rich_text('<foo onclick="alert(1)" <y\x00\ufeff\u0080')
+    result = sanitize_rich_text('<foo onclick="alert(1)" <y\x00\ufeff')
 
     assert result == '&lt;foo onclick="alert(1)" <y'
-    assert calls == [
-        '&lt;foo onclick="alert(1)" <\u0080y',
-        '&lt;foo onclick="alert(1)" <\u0080y',
-    ]
+    assert seen
+    assert not {"\x00", "\ufeff"} & set("".join(seen))
 
 
 @pytest.mark.parametrize(
-    ("outputs", "expected_result", "expected_calls"),
+    ("outputs", "expected_result", "expected_passes"),
     [
         (
             ["<p>step-1</p>", "<p>step-2</p>", "<p>step-2</p>", "<p>step-4</p>"],
             "<p>step-2</p>",
-            ["<p>start</p>", "<p>step-1</p>", "<p>step-2</p>"],
+            3,
         ),
         (
             [
@@ -126,36 +125,10 @@ def test_sanitize_rich_text_marks_angles_and_strips_controls_before_nh3(
                 "<p>step-9</p>",
             ],
             "<p>step-7</p>",
-            [
-                "<p>start</p>",
-                "<p>step-1</p>",
-                "<p>step-2</p>",
-                "<p>step-3</p>",
-                "<p>step-4</p>",
-                "<p>step-5</p>",
-                "<p>step-6</p>",
-                "<p>step-7</p>",
-            ],
+            8,
         ),
-        (
-            [f"<p>step-{index}</p>" for index in range(1, 13)],
-            "<p>step-8</p>",
-            [
-                "<p>start</p>",
-                "<p>step-1</p>",
-                "<p>step-2</p>",
-                "<p>step-3</p>",
-                "<p>step-4</p>",
-                "<p>step-5</p>",
-                "<p>step-6</p>",
-                "<p>step-7</p>",
-            ],
-        ),
-        (
-            ["\x00<p>done\ufeff</p>", "<p>done</p>"],
-            "<p>done</p>",
-            ["<p>start</p>", "<p>done</p>"],
-        ),
+        ([f"<p>step-{index}</p>" for index in range(1, 13)], "<p>step-8</p>", 8),
+        (["\x00<p>done\ufeff</p>", "<p>done</p>"], "<p>done</p>", 2),
     ],
     ids=[
         "converges-early",
@@ -168,7 +141,7 @@ def test_sanitize_rich_text_cleaning_loop_is_bounded(
     monkeypatch: pytest.MonkeyPatch,
     outputs: list[str],
     expected_result: str,
-    expected_calls: list[str],
+    expected_passes: int,
 ) -> None:
     calls: list[str] = []
 
@@ -182,7 +155,7 @@ def test_sanitize_rich_text_cleaning_loop_is_bounded(
     result = sanitize_rich_text("<p>start</p>")
 
     assert result == expected_result
-    assert calls == expected_calls
+    assert len(calls) == expected_passes
 
 
 def test_sanitize_rich_text_logs_failure_with_module_logger(

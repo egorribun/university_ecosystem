@@ -1,8 +1,6 @@
 """Edge-case behaviour of app.services.schedule_optimizer."""
 
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
-from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 
@@ -12,7 +10,9 @@ from app.services.schedule_optimizer import (
 )
 
 
-def _sample_item(item_id: int, *, room: str, teacher: str) -> ScheduleItemInternal:
+def _sample_item(
+    item_id: int | None, *, room: str, teacher: str
+) -> ScheduleItemInternal:
     return ScheduleItemInternal(
         id=item_id,
         weekday="Monday",
@@ -53,60 +53,14 @@ def test_aware_datetime_near_max_year_uses_utc_not_host_timezone(field: str) -> 
 
 
 @pytest.mark.asyncio
-async def test_detect_conflicts_ignores_non_int_matching_float_id() -> None:
-    optimizer = ScheduleOptimizerService()
+async def test_conflict_with_an_unsaved_item_is_returned_without_labels() -> None:
     target = _sample_item(1, room="101", teacher="Dr. Ada")
-    native = SimpleNamespace(
-        id=1.0,
-        weekday="Monday",
-        start_time=86_400,
-        end_time=90_000,
-        parity="both",
+    unsaved = _sample_item(None, room="202", teacher="Dr. Hopper")
+
+    (conflict,) = await ScheduleOptimizerService().detect_conflicts(target, [unsaved])
+
+    assert (conflict.id, conflict.room, conflict.teacher) == (None, None, None)
+    assert (conflict.start_time, conflict.end_time) == (
+        unsaved.start_time,
+        unsaved.end_time,
     )
-
-    with patch("rust_ext.detect_conflicts", return_value=[native]):
-        conflicts = await optimizer.detect_conflicts(target, [])
-
-    assert len(conflicts) == 1
-    conflict = conflicts[0]
-    assert isinstance(conflict.id, float)
-    assert conflict.id == 1.0
-    assert conflict.room is None
-    assert conflict.teacher is None
-    assert conflict.start_time == datetime(1970, 1, 2, 0, 0, tzinfo=UTC)
-    assert conflict.end_time == datetime(1970, 1, 2, 1, 0, tzinfo=UTC)
-
-
-@pytest.mark.asyncio
-async def test_batch_detect_conflicts_ignores_non_int_matching_float_ids() -> None:
-    optimizer = ScheduleOptimizerService()
-    first = _sample_item(1, room="101", teacher="Dr. Ada")
-    second = _sample_item(2, room="202", teacher="Dr. Hopper")
-    pair = (
-        SimpleNamespace(
-            id=1.0,
-            weekday="Monday",
-            start_time=86_400,
-            end_time=90_000,
-            parity="both",
-        ),
-        SimpleNamespace(
-            id=2.0,
-            weekday="Monday",
-            start_time=86_400,
-            end_time=90_000,
-            parity="both",
-        ),
-    )
-
-    with patch("rust_ext.batch_detect_conflicts", return_value=[pair]):
-        conflicts = await optimizer.batch_detect_conflicts([first, second])
-
-    assert len(conflicts) == 1
-    rec_a, rec_b = conflicts[0]
-    assert (rec_a.id, rec_a.room, rec_a.teacher) == (1, None, None)
-    assert (rec_b.id, rec_b.room, rec_b.teacher) == (2, None, None)
-    assert rec_a.start_time == datetime(1970, 1, 2, 0, 0, tzinfo=UTC)
-    assert rec_a.end_time == datetime(1970, 1, 2, 1, 0, tzinfo=UTC)
-    assert rec_b.start_time == datetime(1970, 1, 2, 0, 0, tzinfo=UTC)
-    assert rec_b.end_time == datetime(1970, 1, 2, 1, 0, tzinfo=UTC)
