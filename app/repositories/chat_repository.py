@@ -413,6 +413,8 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 .filter(
                     Message.read_status == False,  # noqa: E712
                     Message.sender_id != user_id,
+                    # A filter, not a WHERE: a deleted message still dates the chat.
+                    Message.deleted_at.is_(None),
                 )
                 .label("unread_count"),
                 func.max(Message.created_at).label("last_message_at"),
@@ -490,6 +492,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             )
             .where(
                 Message.sender_id != user_id,
+                Message.deleted_at.is_(None),
                 or_(
                     ChatReadReceipt.last_read_at.is_(None),
                     Message.created_at > ChatReadReceipt.last_read_at,
@@ -955,6 +958,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 .where(
                     Message.chat_id == chat_id,
                     Message.sender_id != user_id,
+                    Message.deleted_at.is_(None),
                     or_(
                         ChatReadReceipt.last_read_at.is_(None),
                         Message.created_at > ChatReadReceipt.last_read_at,
@@ -970,6 +974,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 Message.chat_id == chat_id,
                 Message.read_status == False,  # noqa: E712
                 Message.sender_id != user_id,
+                Message.deleted_at.is_(None),
             )
         )
         return (await self.db.execute(query)).scalar_one()

@@ -660,3 +660,27 @@ async def test_a_postgresql_read_is_bound_to_the_asking_user(method, arguments):
     )
 
     assert session.execute.await_args_list[0].args[1] == {"uid": str(user_id)}
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_message_is_not_unread_and_still_dates_its_chat(
+    user_factory, make_chat, post, repo
+):
+    me, peer = await user_factory(), await user_factory()
+    direct = await make_chat(me, peer, kind="dm")
+    group = await make_chat(me, peer, name="group")
+    other = await make_chat(me, peer, name="other")
+    for chat, seconds in ((direct, 9), (group, 8)):
+        deleted_at = _BASE + timedelta(seconds=seconds + 1)
+        await post(chat, peer, seconds=seconds, deleted_at=deleted_at)
+    await post(other, peer, seconds=5)
+
+    items, _, _ = await repo.get_chats_for_user(me.id, None, 20)
+
+    assert [(dto.id, unread) for dto, unread, _ in items] == [
+        (direct.id, 0),
+        (group.id, 0),
+        (other.id, 1),
+    ]
+    assert await repo.get_unread_count(direct.id, me.id) == 0
+    assert await repo.get_unread_count(group.id, me.id, "group") == 0
