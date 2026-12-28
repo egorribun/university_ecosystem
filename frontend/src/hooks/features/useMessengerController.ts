@@ -400,14 +400,15 @@ export const useMessengerController = () => {
   // ContactList can render a fetch-failure error state with retry button.
   // Previously fetch failures resulted in the empty-state "No conversations
   // yet" branch flashing wrongly — the user had no way to distinguish
-  // "no chats" from "network error".
+  // "no chats" from "network error". Only a list that never arrived is an error:
+  // a failed reread keeps the one on screen.
   const messageQueryOptions = messagesQueryOptions(selectedChatId)
   const {
     data: canonicalChats,
     isLoading: chatsLoading,
     isFetching: chatsFetching,
     isFetchedAfterMount: chatsFetchedAfterMount,
-    isError: chatsError,
+    isLoadingError: chatsError,
     refetch: refetchChats,
   } = useQuery({
     ...chatsQueryOptions(queryClient),
