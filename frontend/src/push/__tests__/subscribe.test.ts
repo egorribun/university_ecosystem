@@ -579,6 +579,21 @@ describe("subscribe", () => {
   })
 
   describe("resolveServiceWorkerRegistration", () => {
+    // The on-demand registration belongs to the production build, as in main.tsx.
+    beforeEach(() => {
+      vi.stubEnv("PROD", true)
+    })
+
+    it("does not register a worker outside a production build", async () => {
+      // The development server serves no `/sw.js`.
+      vi.stubEnv("PROD", false)
+      mockSWContainer.ready = Promise.resolve(null)
+
+      await expect(mod.resolveServiceWorkerRegistration()).resolves.toBeNull()
+      expect(registerServiceWorker).not.toHaveBeenCalled()
+      expect(mockSWContainer.getRegistration).toHaveBeenCalledTimes(2)
+    })
+
     it("returns immediate registration if provided", async () => {
       const dummyReg: any = {}
       const res = await mod.resolveServiceWorkerRegistration(dummyReg)

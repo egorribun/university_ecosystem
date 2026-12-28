@@ -347,12 +347,16 @@ export async function resolveServiceWorkerRegistration(
     clearTimeout(readinessTimeoutId)
   }
 
-  try {
-    const { registerServiceWorker } = await import("./register-sw")
-    const registered = await registerServiceWorker()
-    if (registered) return registered
-  } catch (error) {
-    logWarning("Failed to auto-register service worker", error)
+  // Registration is production-only, as in `main.tsx`: only a build has a
+  // `/sw.js` to register.
+  if (import.meta.env.PROD) {
+    try {
+      const { registerServiceWorker } = await import("./register-sw")
+      const registered = await registerServiceWorker()
+      if (registered) return registered
+    } catch (error) {
+      logWarning("Failed to auto-register service worker", error)
+    }
   }
 
   try {
