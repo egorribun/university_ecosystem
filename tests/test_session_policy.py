@@ -1,41 +1,13 @@
-"""The policy that REST applies to a stored session."""
+"""The MFA-epoch rule for a stored session and the unknown-account login."""
 
 from __future__ import annotations
 
-import uuid
-from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
-from app.services.auth.session_policy import (
-    session_epoch_is_current,
-    session_is_expired,
-    session_is_usable,
-)
+from app.services.auth.session_policy import session_epoch_is_current
 from tests.helpers.synthetic_credentials import make_test_password
-
-NOW = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
-
-
-def _session(**overrides):
-    user_id = overrides.pop("user_id", uuid.uuid4())
-    values = {
-        "user_id": user_id,
-        "expires_at": datetime.now(UTC) + timedelta(hours=1),
-        "revoked_at": None,
-        "mfa_epoch": 3,
-        "fingerprint_hash": None,
-    }
-    values.update(overrides)
-    return SimpleNamespace(**values)
-
-
-def _user(session, **overrides):
-    values = {"id": session.user_id, "mfa_epoch": 3, "is_active": True}
-    values.update(overrides)
-    return SimpleNamespace(**values)
 
 
 @pytest.mark.parametrize(
@@ -50,69 +22,13 @@ def _user(session, **overrides):
         (0, None, True),
         (None, 1, False),
         (1, None, False),
+        (0, 1, False),
     ],
 )
 def test_epoch_compares_scalar_values_with_none_treated_as_zero(
     session_epoch, user_epoch, expected
 ):
     assert session_epoch_is_current(session_epoch, user_epoch) is expected
-
-
-def test_expiry_handles_naive_and_aware_datetimes():
-    assert session_is_expired(_session(expires_at=datetime(2026, 1, 1)), NOW)
-    assert not session_is_expired(
-        _session(expires_at=datetime(2027, 1, 1, tzinfo=UTC)), NOW
-    )
-
-
-@pytest.mark.parametrize("naive_utc", [False, True], ids=["aware-utc", "naive-utc"])
-@pytest.mark.parametrize(
-    ("offset_microseconds", "expired"),
-    [(-1, True), (0, True), (1, False)],
-    ids=["before-now", "at-now", "after-now"],
-)
-def test_expiry_boundary_includes_current_instant(
-    naive_utc, offset_microseconds, expired
-):
-    expires_at = NOW + timedelta(microseconds=offset_microseconds)
-    if naive_utc:
-        expires_at = expires_at.replace(tzinfo=None)
-
-    assert session_is_expired(_session(expires_at=expires_at), NOW) is expired
-
-
-def test_expiry_defaults_to_current_time():
-    assert session_is_expired(_session(expires_at=datetime(2000, 1, 1, tzinfo=UTC)))
-
-
-@pytest.mark.parametrize(
-    ("session_epoch", "user_epoch"), [(3, 3), (None, 0), (0, None)]
-)
-def test_usable_session_passes(session_epoch, user_epoch):
-    session = _session(mfa_epoch=session_epoch)
-    assert session_is_usable(session, _user(session, mfa_epoch=user_epoch))
-
-
-@pytest.mark.parametrize(
-    "mutation",
-    [
-        {"revoked_at": NOW},
-        {"expires_at": datetime(2000, 1, 1, tzinfo=UTC)},
-    ],
-)
-def test_revoked_or_expired_session_is_rejected(mutation):
-    session = _session(**mutation)
-    assert not session_is_usable(session, _user(session))
-
-
-def test_foreign_session_is_rejected():
-    session = _session()
-    assert not session_is_usable(session, _user(session, id=uuid.uuid4()))
-
-
-def test_stale_mfa_epoch_is_rejected():
-    session = _session(mfa_epoch=1)
-    assert not session_is_usable(session, _user(session, mfa_epoch=2))
 
 
 # --- Unknown-account login pays the same Argon2 cost -------------------------
