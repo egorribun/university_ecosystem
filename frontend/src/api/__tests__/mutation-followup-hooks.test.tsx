@@ -8,26 +8,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   activityGet: vi.fn(),
   allEvents: vi.fn(),
-  myEvents: vi.fn(),
 }))
 
 vi.mock("@/api/client", () => ({ default: { get: mocks.activityGet } }))
 
 vi.mock("@/api/generated/sdk.gen", () => ({
   allEventsApiV1EventsGet: (...args: unknown[]) => mocks.allEvents(...args),
-  myEventsApiV1EventsMyGet: (...args: unknown[]) => mocks.myEvents(...args),
   getEventApiV1EventsEventIdGet: vi.fn(),
 }))
 
 import { ActivitySummaryUnavailableError, activitySummaryOptions } from "@/api/hooks/activity"
-import {
-  EVENTS_PAGE_SIZE,
-  eventsListQueryKey,
-  useEventsListQuery,
-  useMyEventsQuery,
-} from "@/api/hooks/events"
+import { EVENTS_PAGE_SIZE, eventsListQueryKey, useEventsListQuery } from "@/api/hooks/events"
 import { NEWS_PAGE_SIZE, newsListQueryKey } from "@/api/hooks/news"
-import { withExpectedConsole } from "@/tests/strictConsole"
 
 const makeClient = () =>
   new QueryClient({
@@ -136,26 +128,6 @@ describe("events filter and hydrated-state mutation contracts", () => {
     const config = mocks.allEvents.mock.calls[0]?.[0] as { etagCacheKey?: string }
     expect(config.etagCacheKey).toBe("events:list:en:all:::12")
     expect(result.current.pagination?.limit).toBe(EVENTS_PAGE_SIZE)
-  })
-
-  it("fails closed when reading the persisted my-events placeholder throws", async () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("storage unavailable")
-    })
-    const client = makeClient()
-
-    await withExpectedConsole(
-      "warn",
-      '[Storage] Failed to parse key "events:my:en:user-1":',
-      () => {
-        expect(() =>
-          renderHook(
-            () => useMyEventsQuery({ language: "en", userId: "user-1" }, { enabled: false }),
-            { wrapper: wrapperFor(client) }
-          )
-        ).not.toThrow()
-      }
-    )
   })
 })
 

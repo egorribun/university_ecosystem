@@ -20,14 +20,12 @@ import {
   purgeNotificationDeadLetters,
   retryNotificationDeadLetters,
   subscribeApiV1PushSubscribePost,
-  sendTestApiV1PushTestPost,
   updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch,
 } from "@/api/generated"
 import type {
   AdminUserTopicsResponse,
   PushSubscriptionResponse,
   PushTopicsResponse,
-  SendTestNotificationResponse,
 } from "@/types/notifications"
 import { ensureValidResponse } from "./validation"
 
@@ -272,14 +270,6 @@ export async function deleteSubscription(endpoint: string): Promise<void> {
 export async function fetchSessionUserId(): Promise<string> {
   const { data } = await meApiV1UsersMeGet({ throwOnError: true })
   return String(data.id)
-}
-
-export async function sendTest(): Promise<SendTestNotificationResponse> {
-  const { data } = await sendTestApiV1PushTestPost({ throwOnError: true })
-  if (!data) {
-    throw new Error("Failed to send test notification")
-  }
-  return data
 }
 
 export async function getVapidPublicKey(): Promise<string | null> {

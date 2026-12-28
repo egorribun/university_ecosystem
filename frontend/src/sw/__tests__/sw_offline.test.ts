@@ -15,6 +15,7 @@ import {
   STORES,
 } from "../offline"
 import { warn } from "../logger"
+import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 vi.mock("../logger", () => ({
   log: vi.fn(),
@@ -239,50 +240,59 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
     expect(await readPendingReports()).toHaveLength(1)
   })
 
-  it("retains legacy news interactions without network requests", async () => {
+  it("retains unbound reports without network requests", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({ ok: true, status: 200 })
       .mockResolvedValueOnce({ ok: false, status: 500 })
     vi.stubGlobal("fetch", fetchMock)
-    await addRecord(STORES.NEWS_INTERACTION, {
-      url: "http://localhost/api/news/read",
-      method: "GET",
-      payload: { id: "read-1" },
-    })
-    await addRecord(STORES.NEWS_INTERACTION, {
-      url: "http://localhost/api/news/bookmark",
-      method: "POST",
-      payload: { id: "bookmark-1" },
-    })
+    await addRecord(
+      STORES.REPORT,
+      reportRecord({
+        url: "http://localhost/api/news/read",
+        method: "GET",
+        payload: { id: "read-1" },
+      })
+    )
+    await addRecord(
+      STORES.REPORT,
+      reportRecord({
+        url: "http://localhost/api/news/bookmark",
+        method: "POST",
+        payload: { id: "bookmark-1" },
+      })
+    )
 
     await processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
     const db = await openDB("notification-interactions", NOTIFICATION_INTERACTIONS_DB_VERSION)
-    expect(await db.getAll(STORES.NEWS_INTERACTION)).toEqual([
+    expect(await db.getAll(STORES.REPORT)).toEqual([
       expect.objectContaining({ method: "GET", payload: { id: "read-1" } }),
       expect.objectContaining({ method: "POST", payload: { id: "bookmark-1" } }),
     ])
     db.close()
   })
 
-  it("does not replay or log an unbound news interaction", async () => {
+  it("does not replay or log an unbound report", async () => {
     const failure = new Error("news endpoint unavailable")
     const fetchMock = vi.fn().mockRejectedValue(failure)
     vi.stubGlobal("fetch", fetchMock)
-    await addRecord(STORES.NEWS_INTERACTION, {
-      url: "http://localhost/api/news/rejected",
-      method: "POST",
-      payload: { id: "rejected" },
-    })
+    await addRecord(
+      STORES.REPORT,
+      reportRecord({
+        url: "http://localhost/api/news/rejected",
+        method: "POST",
+        payload: { id: "rejected" },
+      })
+    )
 
     await processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()
     const db = await openDB("notification-interactions", NOTIFICATION_INTERACTIONS_DB_VERSION)
-    expect(await db.getAll(STORES.NEWS_INTERACTION)).toEqual([
+    expect(await db.getAll(STORES.REPORT)).toEqual([
       expect.objectContaining({ payload: { id: "rejected" } }),
     ])
     db.close()

@@ -15,10 +15,7 @@
     --sched-card-bg: color-mix(in srgb, var(--bg-surface) 95%, var(--color-stone-100) 5%);
     --sched-card-border: color-mix(in srgb, var(--color-stone-300) 40%, transparent);
 
-    /* ── Lesson type — accent + tinted background ──────── */
-    --lt-lecture-accent: var(--color-blue-500);
-    --lt-practice-accent: var(--color-emerald-500);
-    --lt-lab-accent: var(--color-amber-500);
+    /* ── Lesson type — tinted background ───────────────── */
 
     --lt-lecture-bg: color-mix(in srgb, var(--color-blue-500) 5%, var(--sched-card-bg));
     --lt-practice-bg: color-mix(in srgb, var(--color-emerald-500) 5%, var(--sched-card-bg));
@@ -27,7 +24,6 @@
 
     /* Badge colors — solid fills (: standardized to 600-series for uniform contrast) */
     --lt-lecture-badge: var(--color-blue-600);
-    --lt-practice-badge: var(--color-emerald-600);
 
     /* ── Current day accent ─────────────────────────────── */
     --sched-current-border: var(--color-sky-400);
@@ -70,10 +66,6 @@
     --sched-card-bg: color-mix(in srgb, var(--bg-surface) 82%, var(--color-graphite-600) 18%);
     --sched-card-border: color-mix(in srgb, var(--color-graphite-500) 25%, transparent);
 
-    --lt-lecture-accent: var(--color-blue-400);
-    --lt-practice-accent: var(--color-emerald-400);
-    --lt-lab-accent: var(--color-amber-400);
-
     /* Lesson-type tints stay in the warm graphite family: a few percent of
        each hue over the card. Lectures take the dark accent (cobalt) and
        practice a sage green (emerald warmed with amber) instead of the cool
@@ -86,7 +78,6 @@
     --lt-project-bg: color-mix(in srgb, var(--color-violet-400) 6%, var(--sched-card-bg));
 
     --lt-lecture-badge: var(--color-blue-400);
-    --lt-practice-badge: var(--color-emerald-400);
 
     --sched-current-border: var(--color-sky-300);
 
@@ -821,27 +812,6 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   LIST VIEW — CONTAINER + STICKY HEADERS
-   ═══════════════════════════════════════════════════════ */
-
-.schedule-list-container {
-  container-type: inline-size;
-  container-name: sched-list;
-}
-
-.sched-list-day-header {
-  transition:
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-@container sched-list (max-width: 480px) {
-  .sched-list-day-header {
-    padding: 0.5rem 0.75rem;
-  }
-}
-
-/* ═══════════════════════════════════════════════════════
    @supports FALLBACK — CONTAINER QUERIES (Phase 4)
    Browsers without container query support get viewport
    media query fallbacks instead.
@@ -858,12 +828,6 @@
     }
     .sched-time-badge {
       font-size: 0.5625rem;
-    }
-  }
-
-  @media (max-width: 480px) {
-    .sched-list-day-header {
-      padding: 0.5rem 0.75rem;
     }
   }
 }
@@ -923,17 +887,12 @@
   .schedule-theme.schedule-theme [role="tablist"] {
     display: none;
   }
-
-  .schedule-theme.schedule-theme .sched-list-day-header {
-    position: static;
-    break-after: avoid;
-  }
 }
 
 /* ═══════════════════════════════════════════════════════
    REDUCED MOTION
    Covers ALL schedule animations
-   card/column entrance, list headers, flip countdown
+   card/column entrance, flip countdown
    (flaps+colon+urgent), progress ring, type badge,
    calendar hover, confetti dots.
    ═══════════════════════════════════════════════════════ */
@@ -945,10 +904,6 @@
     opacity: 1;
     transform: none;
     will-change: auto; /*: release compositor layer when not animating */
-  }
-
-  .sched-list-day-header {
-    animation: none;
   }
 
   .sched-cal-day {

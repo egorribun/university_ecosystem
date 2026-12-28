@@ -2,7 +2,7 @@ import { useMemo } from "react"
 import type { QueryClient } from "@tanstack/react-query"
 
 import type { NewsItem } from "@/api/news"
-import { useNewsListQuery, newsListQueryKey } from "@/api/hooks/news"
+import { useNewsListQuery } from "@/api/hooks/news"
 import type { SupportedLanguage } from "@/contexts/LanguageContext"
 
 const DASHBOARD_NEWS_LIMIT = 4
@@ -41,8 +41,4 @@ export const prefetchDashboardNews = async (
   _language: SupportedLanguage
 ) => {
   // Prefetching optimization temporarily disabled during refactor
-}
-
-export const dashboardNewsQueryKey = (language: SupportedLanguage) => {
-  return newsListQueryKey({ language, limit: DASHBOARD_NEWS_LIMIT })
 }

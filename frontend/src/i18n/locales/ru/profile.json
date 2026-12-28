@@ -1,13 +1,9 @@
 {
-  "pageTitle": "Мой профиль",
   "aria": {
     "page": "Профиль",
     "copyEmail": "Скопировать email",
     "copyTelegram": "Скопировать ник в Telegram",
     "avatarFallback": "Аватар пользователя"
-  },
-  "menu": {
-    "copy": "Скопировать"
   },
   "buttons": {
     "viewQR": "Показать QR",

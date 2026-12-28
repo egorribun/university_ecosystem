@@ -874,23 +874,25 @@ describe("service worker media cache controls", () => {
     db4.close()
   })
 
-  test("the worker retains unbound news interactions without fetching", async () => {
+  test("the worker retains unbound reports without fetching", async () => {
     const offline = await import("@/sw/offline")
     const idb = await import("idb")
     const db = await idb.openDB("notification-interactions", NOTIFICATION_INTERACTIONS_DB_VERSION)
-    await db.clear(offline.STORES.NEWS_INTERACTION)
+    await db.clear(offline.STORES.REPORT)
 
-    await db.add(offline.STORES.NEWS_INTERACTION, {
+    await db.add(offline.STORES.REPORT, {
       url: "https://example.com/api/news/1/like",
+      reportUrl: "https://example.com/api/news/1/like",
       method: "POST",
       payload: { value: true },
     })
-    await db.add(offline.STORES.NEWS_INTERACTION, {
+    await db.add(offline.STORES.REPORT, {
       url: "https://example.com/api/news/2/like",
+      reportUrl: "https://example.com/api/news/2/like",
       method: "POST",
       payload: { value: true },
     })
-    const before = await db.getAll(offline.STORES.NEWS_INTERACTION)
+    const before = await db.getAll(offline.STORES.REPORT)
 
     server.use(
       http.post("https://example.com/api/news/1/like", () => HttpResponse.json({ ok: true })),
@@ -903,13 +905,12 @@ describe("service worker media cache controls", () => {
     scope.navigator.setOnline(true)
     const fetchMock = vi.spyOn(globalThis, "fetch")
 
-    // Clear navigation and reports to isolate news interaction queue test
+    // Clear navigations to isolate the report queue
     await db.clear(offline.STORES.NAVIGATION)
-    await db.clear(offline.STORES.REPORT)
 
     await offline.processOfflineQueues()
 
-    const remaining = await db.getAll(offline.STORES.NEWS_INTERACTION)
+    const remaining = await db.getAll(offline.STORES.REPORT)
     expect(fetchMock).not.toHaveBeenCalled()
     expect(remaining).toEqual(before)
   })
@@ -1029,12 +1030,11 @@ describe("service worker media cache controls", () => {
     await expect(offline.processPendingReports()).resolves.toBeUndefined()
   })
 
-  test("storePendingReport keeps its default method and the worker holds unbound GET news", async () => {
+  test("storePendingReport keeps its default method and the worker holds an unbound GET report", async () => {
     const offline = await import("@/sw/offline")
     const idb = await import("idb")
     const db = await idb.openDB("notification-interactions", NOTIFICATION_INTERACTIONS_DB_VERSION)
     await db.clear(offline.STORES.REPORT)
-    await db.clear(offline.STORES.NEWS_INTERACTION)
 
     // Test default POST method when not specified
     await offline.storePendingReport({
@@ -1046,8 +1046,12 @@ describe("service worker media cache controls", () => {
     expect(reports[0]!.method).toBe("POST")
 
     // A legacy GET is also held because its origin session is unknown.
-    await db.add(offline.STORES.NEWS_INTERACTION, {
+    // Clear navigations and the report above to isolate
+    await db.clear(offline.STORES.NAVIGATION)
+    await db.clear(offline.STORES.REPORT)
+    await db.add(offline.STORES.REPORT, {
       url: "https://example.com/api/news/get-test",
+      reportUrl: "https://example.com/api/news/get-test",
       method: "GET",
       payload: { value: true },
     })
@@ -1056,14 +1060,10 @@ describe("service worker media cache controls", () => {
     const scope = self as unknown as TestServiceWorkerScope
     scope.navigator.setOnline(true)
 
-    // Clear navigation and reports to isolate
-    await db.clear(offline.STORES.NAVIGATION)
-    await db.clear(offline.STORES.REPORT)
-
     await offline.processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(await db.getAll(offline.STORES.NEWS_INTERACTION)).toEqual([
+    expect(await db.getAll(offline.STORES.REPORT)).toEqual([
       expect.objectContaining({ method: "GET", payload: { value: true } }),
     ])
 

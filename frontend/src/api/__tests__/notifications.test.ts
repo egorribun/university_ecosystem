@@ -18,7 +18,6 @@ vi.mock("@/api/generated", () => ({
   purgeNotificationDeadLetters: vi.fn(),
   retryNotificationDeadLetters: vi.fn(),
   subscribeApiV1PushSubscribePost: vi.fn(),
-  sendTestApiV1PushTestPost: vi.fn(),
   updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch: vi.fn(),
   meApiV1UsersMeGet: vi.fn(),
 }))
@@ -45,7 +44,6 @@ import {
   purgeDeadLetterJobs,
   retryDeadLetterJobs,
   saveSubscription,
-  sendTest,
   updateAdminUserTopics,
   updatePushTopics,
 } from "../notifications"
@@ -409,7 +407,7 @@ describe("updatePushTopics", () => {
   })
 })
 
-describe("deleteSubscription + sendTest", () => {
+describe("deleteSubscription", () => {
   it("deleteSubscription posts the endpoint and surfaces failures", async () => {
     await deleteSubscription("https://push.example/y")
     expect(gen.unsubscribeApiV1PushUnsubscribePost).toHaveBeenCalledWith({
@@ -443,14 +441,6 @@ describe("deleteSubscription + sendTest", () => {
 
     await expect(fetchSessionUserId()).resolves.toBe("42")
     expect(gen.meApiV1UsersMeGet).toHaveBeenCalledWith({ throwOnError: true })
-  })
-
-  it("sendTest returns data + throws when empty", async () => {
-    vi.mocked(gen.sendTestApiV1PushTestPost).mockResolvedValue({ data: { sent: 2 } } as never)
-    expect(await sendTest()).toEqual({ sent: 2 })
-    vi.mocked(gen.sendTestApiV1PushTestPost).mockResolvedValue({ data: undefined } as never)
-    await expect(sendTest()).rejects.toThrow("Failed to send test notification")
-    expect(gen.sendTestApiV1PushTestPost).toHaveBeenCalledWith({ throwOnError: true })
   })
 })
 

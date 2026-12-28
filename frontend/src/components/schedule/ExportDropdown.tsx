@@ -266,7 +266,7 @@ export function ExportDropdown({
                   id === "gcal" && !googleCalendarUrl ? googleCalendarReasonId : undefined
                 }
                 title={id === "gcal" && !googleCalendarUrl ? googleCalendarReason : undefined}
-                disabled={disabled || exporting === id}
+                disabled={disabled}
                 onClick={onClick}
                 className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-brand"
               >

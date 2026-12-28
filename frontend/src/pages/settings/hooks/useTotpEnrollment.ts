@@ -48,6 +48,7 @@ export interface UseTotpEnrollmentReturn {
   handleConfirmTotp: (code: string) => Promise<void>
   handleCancelTotp: () => Promise<void>
   handleDisableTotp: (enrollmentId: string) => void
+  clearTotpError: () => void
   formatDateTime: (value: string | null) => string | null
 }
 
@@ -82,6 +83,8 @@ export function useTotpEnrollment({
     setTotpBusy(false)
     setTotpError(null)
   }, [captureOperation])
+
+  const clearTotpError = useCallback(() => setTotpError(null), [])
 
   const resolveDetailMessage = useCallback((error: unknown, fallback: string) => {
     const apiError = extractApiError(error)
@@ -157,6 +160,22 @@ export function useTotpEnrollment({
   }, [formatDateTime, t, user?.mfa_last_verified_at])
 
   // Handlers
+  // The change is saved by now: a failed profile reload must not read as a
+  // failed action.
+  const reloadAfterSave = useCallback(
+    async (isCurrent: () => boolean) => {
+      const refreshed = await refreshUser(isCurrent).catch(() => null)
+      if (!isCurrent()) return false
+      if (refreshed) return true
+      setSnackbar({
+        text: t("settings:security.snackbar.totpSavedRefreshFailed"),
+        severity: "warning",
+      })
+      return false
+    },
+    [refreshUser, setSnackbar, t]
+  )
+
   const handleStartTotp = useCallback(
     async (options?: { skipStepUp?: boolean; payload?: TotpEnrollmentStartPayload }) => {
       const isCurrent = captureOperation()
@@ -228,7 +247,7 @@ export function useTotpEnrollment({
   }, [identityReady, pendingTotpEnrollment, totpBusy, totpDraft, totpLimitReached, user?.id])
 
   const handleConfirmTotp = useCallback(
-    async (code: string) => {
+    async (code: string, options?: { skipStepUp?: boolean }) => {
       const isCurrent = captureOperation()
       const enrollmentId = totpDraft?.enrollment.id ?? pendingTotpId
       if (!enrollmentId || !isCurrent()) return
@@ -238,7 +257,7 @@ export function useTotpEnrollment({
         await confirmTotpEnrollment({ enrollment_id: enrollmentId, code })
         if (!isCurrent()) return
         setTotpDraft(null)
-        if (!(await refreshUser(isCurrent)) || !isCurrent()) return
+        if (!(await reloadAfterSave(isCurrent))) return
         setSnackbar({ text: t("settings:security.snackbar.totpEnabled"), severity: "success" })
       } catch (error) {
         if (!isCurrent()) return
@@ -247,6 +266,13 @@ export function useTotpEnrollment({
           return
         }
         setTotpError(resolveDetailMessage(error, t("settings:security.snackbar.totpConfirmFailed")))
+        // The error empties the digit boxes, so they cannot send the code again
+        // on their own while the step-up dialog is open.
+        if (!options?.skipStepUp && isStepUpError(error)) {
+          openStepUpFor(async () => {
+            if (isCurrent()) await handleConfirmTotp(code, { skipStepUp: true })
+          })
+        }
       } finally {
         if (isCurrent()) setTotpBusy(false)
       }
@@ -254,8 +280,9 @@ export function useTotpEnrollment({
     [
       captureOperation,
       endExpiredSession,
+      openStepUpFor,
       pendingTotpId,
-      refreshUser,
+      reloadAfterSave,
       resolveDetailMessage,
       setSnackbar,
       t,
@@ -273,7 +300,7 @@ export function useTotpEnrollment({
       await deletePendingTotpEnrollment(enrollmentId)
       if (!isCurrent()) return
       setTotpDraft(null)
-      await refreshUser(isCurrent)
+      await reloadAfterSave(isCurrent)
     } catch (error) {
       if (!isCurrent()) return
       const message = resolveDetailMessage(error, t("settings:security.snackbar.totpCancelFailed"))
@@ -285,7 +312,7 @@ export function useTotpEnrollment({
   }, [
     captureOperation,
     pendingTotpId,
-    refreshUser,
+    reloadAfterSave,
     resolveDetailMessage,
     setSnackbar,
     t,
@@ -315,7 +342,7 @@ export function useTotpEnrollment({
                 : previous
             )
           }
-          if (!(await refreshUser(isCurrent)) || !isCurrent()) return
+          if (!(await reloadAfterSave(isCurrent))) return
           setSnackbar({ text: t("settings:security.snackbar.totpDisabled"), severity: "success" })
         } catch (error) {
           if (!isCurrent()) return
@@ -332,7 +359,7 @@ export function useTotpEnrollment({
     [
       captureOperation,
       openStepUpFor,
-      refreshUser,
+      reloadAfterSave,
       resolveDetailMessage,
       setSnackbar,
       setUser,
@@ -357,6 +384,7 @@ export function useTotpEnrollment({
     handleConfirmTotp,
     handleCancelTotp,
     handleDisableTotp,
+    clearTotpError,
     formatDateTime,
   }
 }

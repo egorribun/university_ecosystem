@@ -46,7 +46,12 @@ describe("LivePushToasts unsupported messages", () => {
     expect(busState.subscriber).toBeTypeOf("function")
     act(() => {
       busState.subscriber?.(
-        { data: { type: "UNRELATED" } } as MessageEvent<unknown>,
+        {
+          data: {
+            type: "UNRELATED",
+            toast: { id: "unrelated-toast", title: "Ignored title", body: "Ignored body" },
+          },
+        } as MessageEvent<unknown>,
         "unknown-test-user"
       )
     })

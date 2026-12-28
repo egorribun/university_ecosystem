@@ -88,6 +88,13 @@ function publishAccount(id: string | null) {
   })
 }
 
+/** A sign-in drops other accounts' leftovers; wait for that before leaving new ones. */
+async function signInAndSettle(id: string) {
+  publishAccount(id)
+  setQueryCacheIdentity(id)
+  await idbPersister.removeClient()
+}
+
 function snapshot(owner: string, profileKey: QueryKey = ["users", "me"]): PersistedClient {
   const source = createQueryClient()
   source.setQueryData(profileKey, { ...testUser, id: owner })
@@ -935,8 +942,7 @@ describe("profile persistence boundaries", () => {
     target.clear()
   })
   it("sanitizes a dormant legacy v2 profile before restoring offline state", async () => {
-    publishAccount("A")
-    setQueryCacheIdentity("A")
+    await signInAndSettle("A")
     acceptBrowserSessionGeneration()
 
     const legacy = snapshot("B")
@@ -1038,8 +1044,7 @@ describe("profile persistence boundaries", () => {
   })
 
   it("stops dormant-key migration when cache ownership changes during enumeration", async () => {
-    publishAccount("A")
-    setQueryCacheIdentity("A")
+    await signInAndSettle("A")
     acceptBrowserSessionGeneration()
     const dormant = snapshot("B")
     await set(accountKey("B"), dormant)
@@ -1147,8 +1152,7 @@ describe("profile persistence boundaries", () => {
     expect(await get<PersistedClient>(key)).toEqual(withoutCurrentUserProfile(nextSnapshot))
   })
   it("does not write a restore-time sanitized snapshot after its owner changes", async () => {
-    publishAccount("A")
-    setQueryCacheIdentity("A")
+    await signInAndSettle("A")
     acceptBrowserSessionGeneration()
     const key = accountKey("A")
     const lateLegacySnapshot = snapshot("A")
@@ -1443,10 +1447,10 @@ describe("offline data left at rest by an account", () => {
   })
 
   it("drops recent searches on sign-out and keeps only the incoming account's on a switch", async () => {
+    publishAccount("A")
     localStorage.setItem("ue:recent-searches", JSON.stringify(["shared"]))
     localStorage.setItem("ue:recent-searches:A", JSON.stringify(["a query"]))
     localStorage.setItem("ue:recent-searches:B", JSON.stringify(["b query"]))
-    publishAccount("A")
 
     publishAccount("B")
     expect(localStorage.getItem("ue:recent-searches")).toBeNull()
@@ -1470,6 +1474,9 @@ describe("offline data left at rest by an account", () => {
       publishAccount(null)
 
       await vi.waitFor(async () => expect(await leftAtRest()).toEqual(["unrelated"]))
+
+      publishAccount("A")
+      expect(await leftAtRest()).toEqual(["unrelated"])
     })
 
     it("keeps only the incoming account's notes on a switch", async () => {
@@ -1529,6 +1536,16 @@ describe("offline data left at rest by an account", () => {
 
     expect(await leftAtRest()).toEqual([accountKey("A")])
     expect(purgeOfflineDatabase).not.toHaveBeenCalled()
+  })
+
+  it("drops another account's leftovers when an account signs in", async () => {
+    await set(accountKey("A"), snapshot("A"))
+    await set(accountKey("B"), snapshot("B"))
+
+    publishAccount("B")
+
+    await vi.waitFor(async () => expect(await leftAtRest()).toEqual([accountKey("B")]))
+    expect(purgeOfflineDatabase).toHaveBeenCalledOnce()
   })
 
   it("sweeps every snapshot when a visit settles signed out", async () => {

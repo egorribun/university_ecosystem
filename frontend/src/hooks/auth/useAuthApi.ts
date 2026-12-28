@@ -31,11 +31,10 @@ import {
   clearLogoutNotice,
   clearLogoutStateForSignIn,
   markLogoutUnconfirmed,
-  markOfflineChangesDiscarded,
   markSessionEnded,
   markSignedOut,
 } from "@/stores/logoutNoticeStore"
-import { captureOfflineSession, discardOfflineSession } from "@/api/offlineMutationQueue"
+import { captureOfflineSession, discardOfflineSession } from "@/api/offlineSession"
 import { incrementSessionEpoch } from "@/api/interceptors/etagCache"
 
 type TokenWithProfileResponse = {
@@ -326,11 +325,8 @@ export const useAuthApi = (
       const ownsOutcome = () => ownsSession() || (serverSignedOut && transition.isCleared())
       let requestFailed = false
       try {
-        // Owner decision 2026-11-24: sign-out discards the session's unsent offline changes
-        // and says so. Do it first: a confirmed logout's Clear-Site-Data wipes them silently.
-        if (endingOfflineSession && (await discardOfflineSession(endingOfflineSession))) {
-          if (ownsSession()) markOfflineChangesDiscarded()
-        }
+        // Owner decision 2026-11-24: sign-out discards what the session left in the offline queue.
+        if (endingOfflineSession) await discardOfflineSession(endingOfflineSession)
         if (user) {
           // Detach this browser from the account on the server while the session
           // is still valid; the confirmed sign-out then removes the browser

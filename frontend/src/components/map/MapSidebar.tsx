@@ -34,8 +34,6 @@ interface MapSidebarProps {
   todayLessons?: TodayLesson[]
 }
 
-type OverlaySetter = (id: string, state: { scrollLocked: boolean; blurred: boolean } | null) => void
-
 export function getViewportHeight(): number {
   return typeof window === "undefined" ? 800 : window.innerHeight
 }
@@ -43,31 +41,6 @@ export function getViewportHeight(): number {
 /** Safe-area fallback used by the mobile sheet on notched devices. */
 export function getMobileSheetSafeAreaPadding(): string {
   return "env(safe-area-inset-bottom, 0px)"
-}
-
-/** Stable dependency contracts are named so they can be audited independently. */
-export function getSnapPointMemoDeps(): readonly unknown[] {
-  return []
-}
-
-export function getOverlayEffectDeps(
-  isMobile: boolean,
-  isOpen: boolean,
-  setOverlayState: OverlaySetter
-): readonly unknown[] {
-  return [isMobile, isOpen, setOverlayState]
-}
-
-export function getSnapToNearestDeps(
-  snapPeek: number,
-  snapHalf: number,
-  snapFull: number
-): readonly unknown[] {
-  return [snapPeek, snapHalf, snapFull]
-}
-
-export function getDragMoveDeps(): readonly unknown[] {
-  return []
 }
 
 export function getInitialSheetReadyState(): boolean {

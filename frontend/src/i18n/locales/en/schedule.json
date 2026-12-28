@@ -201,9 +201,6 @@
     "compactMode": "Compact cards",
     "showPast": "Show past lessons"
   },
-  "list": {
-    "noLessons": "No lessons this week"
-  },
   "snackbar": {
     "updated": "Changes saved",
     "updateError": "Couldn't save changes",
@@ -231,13 +228,6 @@
     "pdfTitle": "Schedule",
     "lessonFallback": "Lesson",
     "typePrefix": "Type: {{type}}"
-  },
-  "notes": {
-    "hasNote": "Has a note"
-  },
-  "reminder": {
-    "title": "Upcoming lesson",
-    "body": "{{subject}} — in {{minutes}} min"
   },
   "error": {
     "loadFailed": "Failed to load schedule",

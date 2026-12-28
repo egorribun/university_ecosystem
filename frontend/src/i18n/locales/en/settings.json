@@ -217,7 +217,8 @@
       "emailMfaResendFailed": "Couldn't send a new verification code",
       "emailMfaDisabled": "Email verification codes disabled",
       "emailMfaDisableFailed": "Couldn't disable email verification codes",
-      "emailMfaSavedRefreshFailed": "Your email security change was saved, but your profile could not refresh. Reload the page to see the current settings."
+      "emailMfaSavedRefreshFailed": "Your email security change was saved, but your profile could not refresh. Reload the page to see the current settings.",
+      "totpSavedRefreshFailed": "Your authenticator app change was saved, but your profile could not refresh. Reload the page to see the current settings."
     },
     "recovery": {
       "title": "Recovery codes",

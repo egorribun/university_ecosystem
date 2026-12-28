@@ -80,23 +80,6 @@ export function formatRelativeTime(input: DateInput, locale = "en-US", now = new
 }
 
 /**
- * Formats a date for use in <input type="datetime-local">.
- * Output: YYYY-MM-DDTHH:mm
- */
-export function formatForInput(input: DateInput): string {
-  const date = toDate(input)
-  if (isNaN(date.getTime())) return ""
-
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  const day = String(date.getDate()).padStart(2, "0")
-  const hours = String(date.getHours()).padStart(2, "0")
-  const minutes = String(date.getMinutes()).padStart(2, "0")
-
-  return `${year}-${month}-${day}T${hours}:${minutes}`
-}
-
-/**
  * Adds or subtracts units from a date.
  */
 export function add(
@@ -123,28 +106,4 @@ export function add(
       break
   }
   return date
-}
-
-/**
- * Helper to check if a date is after another.
- */
-export function isAfter(a: DateInput, b: DateInput): boolean {
-  return toDate(a).getTime() > toDate(b).getTime()
-}
-
-/**
- * Formats a date to local date and time string.
- */
-export function formatLocalDateTime(input: DateInput, locale = "en-US"): string {
-  return formatDate(
-    input,
-    {
-      weekday: "long",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    },
-    locale
-  )
 }

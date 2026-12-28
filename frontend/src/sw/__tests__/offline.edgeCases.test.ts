@@ -16,12 +16,12 @@ import {
   addRecord,
   initOfflineQueue,
   processOfflineQueues,
-  readPendingMutations,
   readPendingReports,
   sanitizeReportPayload,
-  storePendingMutation,
   storePendingReport,
   STORES,
+  readPendingNavigations,
+  storePendingNavigation,
 } from "../offline"
 import { REQUEST_OFFLINE_REPLAY_CREDENTIALS_V2 } from "../replayCredentials"
 import { REPLAY_ACTIVE_ATTEMPT_KEY, REPLAY_LEASE_KEY, REPLAY_LEASE_STORE } from "../replayLease"
@@ -33,6 +33,7 @@ import {
   REPLAY_MAX_ATTEMPTS,
   REPLAY_REQUEST_TIMEOUT_MS,
 } from "../replayPolicy"
+import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
 
@@ -84,12 +85,12 @@ function stubAnsweringWindow(
   return { client, matchAll }
 }
 
-function mutationInput(overrides: Partial<Parameters<typeof storePendingMutation>[0]> = {}) {
+function queuedInput(overrides: Record<string, unknown> = {}) {
   return {
     url: "/api/v1/profile",
     method: "PATCH" as const,
     payload: { displayName: "Ada" },
-    mutationId: "m-edge-1",
+    label: "m-edge-1",
     idempotencyKey: "idem-edge-1",
     timestamp: NOW,
     sessionNonce: SESSION,
@@ -134,36 +135,15 @@ describe("Service Worker offline queue edge cases", () => {
   })
 
   describe("schema indexes and database connection lifecycle", () => {
-    it("configures non-unique report dedupeKey and exact mutation index keyPaths on fresh creation", async () => {
-      await addRecord(STORES.MUTATION, {
-        mutationId: "m-indexed",
-        url: "/api/v1/news",
-        method: "POST",
-        payload: { ok: true },
-        timestamp: NOW,
-        idempotencyKey: "idem-indexed",
-        dedupeKey: "dk-indexed",
-        retryCount: 0,
-        category: "news",
-        sessionNonce: SESSION,
-      })
+    it("configures a non-unique report dedupeKey index on fresh creation", async () => {
+      await addRecord(STORES.REPORT, reportRecord({ url: "/api/v1/news", dedupeKey: "dk-indexed" }))
 
       const db = await openDB(DB_NAME, DB_VERSION)
       try {
         const reportIndex = db.transaction(STORES.REPORT).store.index("dedupeKey")
         expect(reportIndex.unique).toBe(false)
         expect(reportIndex.keyPath).toBe("dedupeKey")
-
-        const mutationStore = db.transaction(STORES.MUTATION).store
-        expect(mutationStore.index("mutationId").keyPath).toBe("mutationId")
-        expect(mutationStore.index("category").keyPath).toBe("category")
-        expect(mutationStore.index("dedupeKey").keyPath).toBe("dedupeKey")
-
-        expect(await db.getFromIndex(STORES.MUTATION, "mutationId", "m-indexed")).toMatchObject({
-          mutationId: "m-indexed",
-        })
-        expect(await db.getAllFromIndex(STORES.MUTATION, "category", "news")).toHaveLength(1)
-        expect(await db.getAllFromIndex(STORES.MUTATION, "dedupeKey", "dk-indexed")).toHaveLength(1)
+        expect(await db.getAllFromIndex(STORES.REPORT, "dedupeKey", "dk-indexed")).toHaveLength(1)
       } finally {
         db.close()
       }
@@ -175,11 +155,6 @@ describe("Service Worker offline queue edge cases", () => {
         upgrade(database) {
           database.createObjectStore(STORES.NAVIGATION, { keyPath: "id", autoIncrement: true })
           database.createObjectStore(STORES.REPORT, { keyPath: "id", autoIncrement: true })
-          database.createObjectStore(STORES.NEWS_INTERACTION, {
-            keyPath: "id",
-            autoIncrement: true,
-          })
-          database.createObjectStore(STORES.MUTATION, { keyPath: "id", autoIncrement: true })
         },
       })
       legacy.close()
@@ -221,7 +196,7 @@ describe("Service Worker offline queue edge cases", () => {
       })
 
       try {
-        await readPendingMutations()
+        await readPendingReports()
         expect(openedConnections.length).toBeGreaterThan(0)
         for (const connection of openedConnections) {
           let error: unknown
@@ -241,7 +216,7 @@ describe("Service Worker offline queue edge cases", () => {
     })
   })
 
-  describe("report deduplication, payload sanitization, and mutation defaults", () => {
+  describe("report deduplication, payload sanitization, and idempotency keys", () => {
     it("deduplicates identical DELETE reports", async () => {
       const report = {
         url: `${ORIGIN}/news`,
@@ -314,18 +289,16 @@ describe("Service Worker offline queue edge cases", () => {
       expect(cursor).toBe("[truncated]")
     })
 
-    it("generates UUIDs for omitted mutationId and idempotencyKey via crypto.randomUUID", async () => {
-      await storePendingMutation({
+    it("generates the idempotency key of a queued POST report via crypto.randomUUID", async () => {
+      await storePendingReport({
         url: "/api/v1/profile",
-        method: "POST",
-        payload: { name: "Ada" },
+        reportUrl: "/api/v1/notifications/report",
+        timestamp: NOW,
         sessionNonce: SESSION,
       })
 
-      const [stored] = await readPendingMutations()
-      expect(stored.mutationId).toMatch(UUID_PATTERN)
+      const [stored] = await readPendingReports()
       expect(stored.idempotencyKey).toMatch(UUID_PATTERN)
-      expect(stored.mutationId).not.toBe(stored.idempotencyKey)
     })
   })
 
@@ -333,7 +306,7 @@ describe("Service Worker offline queue edge cases", () => {
     it("skips queue replay entirely when navigator.onLine is false", async () => {
       onlineSpy.mockReturnValue(false)
       const { matchAll } = stubAnsweringWindow()
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
       const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
       vi.stubGlobal("fetch", fetchMock)
 
@@ -341,7 +314,7 @@ describe("Service Worker offline queue edge cases", () => {
 
       expect(matchAll).not.toHaveBeenCalled()
       expect(fetchMock).not.toHaveBeenCalled()
-      expect(await readPendingMutations()).toHaveLength(1)
+      expect(await readPendingReports()).toHaveLength(1)
     })
 
     it("waits REPLAY_LEASE_POLL_MS before re-checking a held lease", async () => {
@@ -349,7 +322,7 @@ describe("Service Worker offline queue edge cases", () => {
         toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
       })
       stubAnsweringWindow()
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
       const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
       vi.stubGlobal("fetch", fetchMock)
 
@@ -392,7 +365,7 @@ describe("Service Worker offline queue edge cases", () => {
         await pass
 
         expect(fetchMock).toHaveBeenCalledOnce()
-        expect(await readPendingMutations()).toEqual([])
+        expect(await readPendingReports()).toEqual([])
       } finally {
         await observer.delete(REPLAY_LEASE_STORE, REPLAY_LEASE_KEY)
         await vi.advanceTimersByTimeAsync(REPLAY_LEASE_POLL_MS)
@@ -405,7 +378,7 @@ describe("Service Worker offline queue edge cases", () => {
       vi.useFakeTimers({
         toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
       })
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
       const paused = createGate<void>()
       const resume = createGate<Array<ReturnType<typeof createWindowClient>>>()
       const client = createWindowClient()
@@ -483,7 +456,7 @@ describe("Service Worker offline queue edge cases", () => {
       vi.useFakeTimers({
         toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
       })
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
       const paused = createGate<void>()
       const resume = createGate<Array<ReturnType<typeof createWindowClient>>>()
       const client = createWindowClient()
@@ -518,13 +491,12 @@ describe("Service Worker offline queue edge cases", () => {
 
   describe("replay slot readiness, claim fencing, and stop propagation", () => {
     it("stops iterating subsequent stores when an expired other-session delete loses the lease", async () => {
-      await storePendingReport({
+      await storePendingNavigation({
         url: `${ORIGIN}/page`,
-        reportUrl: `${ORIGIN}/api/v1/report`,
         timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
         sessionNonce: "session-old",
       })
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
 
       const client = createWindowClient()
       const matchAll = vi.fn().mockImplementation(async () => {
@@ -540,12 +512,12 @@ describe("Service Worker offline queue edge cases", () => {
       expect(matchAll).toHaveBeenCalledOnce()
       expect(fetchMock).not.toHaveBeenCalled()
       expect(warn).not.toHaveBeenCalled()
+      expect(await readPendingNavigations()).toHaveLength(1)
       expect(await readPendingReports()).toHaveLength(1)
-      expect(await readPendingMutations()).toHaveLength(1)
     })
 
     it("stops at replayAttemptSlotReady on exact lease expiry without requesting per-record credentials", async () => {
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
       const client = createWindowClient()
       const matchAll = vi.fn().mockImplementation(async () => {
         clock = NOW + REPLAY_LEASE_TTL_MS
@@ -559,14 +531,14 @@ describe("Service Worker offline queue edge cases", () => {
 
       expect(matchAll).toHaveBeenCalledOnce()
       expect(fetchMock).not.toHaveBeenCalled()
-      expect(await readPendingMutations()).toHaveLength(1)
+      expect(await readPendingReports()).toHaveLength(1)
     })
 
     it("waits for a live active attempt marker before asking a window for per-record credentials", async () => {
       vi.useFakeTimers({
         toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
       })
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
       const markerExpiresAt = NOW + 10_000
       const observer = await openDB(DB_NAME, DB_VERSION)
       await observer.put(REPLAY_LEASE_STORE, {
@@ -610,7 +582,7 @@ describe("Service Worker offline queue edge cases", () => {
 
         expect(askedWhileMarkerLive).toBe(false)
         expect(fetchMock).toHaveBeenCalledOnce()
-        expect(await readPendingMutations()).toEqual([])
+        expect(await readPendingReports()).toEqual([])
       } finally {
         clock = markerExpiresAt
         await observer.delete(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)
@@ -624,7 +596,7 @@ describe("Service Worker offline queue edge cases", () => {
       vi.useFakeTimers({
         toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
       })
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
       const observer = await openDB(DB_NAME, DB_VERSION)
       await observer.put(REPLAY_LEASE_STORE, {
         id: REPLAY_ACTIVE_ATTEMPT_KEY,
@@ -655,7 +627,7 @@ describe("Service Worker offline queue edge cases", () => {
         expect(settled).toBe(true)
         expect(matchAll).toHaveBeenCalledTimes(2)
         expect(fetchMock).toHaveBeenCalledOnce()
-        expect(await readPendingMutations()).toEqual([])
+        expect(await readPendingReports()).toEqual([])
       } finally {
         if (!settled) {
           await observer.delete(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)
@@ -668,7 +640,7 @@ describe("Service Worker offline queue edge cases", () => {
 
     it("refuses to send when the lease hits exact expiry during claimReplayAttempt", async () => {
       stubAnsweringWindow()
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
 
       const nativeGet = FakeIDBObjectStore.prototype.get
       let triggered = false
@@ -679,7 +651,7 @@ describe("Service Worker offline queue edge cases", () => {
         const request = nativeGet.call(this, key)
         if (
           !triggered &&
-          this.name === STORES.MUTATION &&
+          this.name === STORES.REPORT &&
           this.transaction.mode === "readwrite" &&
           this.transaction.objectStoreNames.contains(REPLAY_LEASE_STORE)
         ) {
@@ -702,16 +674,18 @@ describe("Service Worker offline queue edge cases", () => {
 
       expect(triggered).toBe(true)
       expect(fetchMock).not.toHaveBeenCalled()
-      expect(await readPendingMutations()).toHaveLength(1)
+      expect(await readPendingReports()).toHaveLength(1)
     })
 
-    it("continues replaying subsequent mutations after a retryable failure commits", async () => {
+    it("continues replaying subsequent records after a retryable failure commits", async () => {
       stubAnsweringWindow()
-      await storePendingMutation(
-        mutationInput({ mutationId: "m-retry-first", idempotencyKey: "idem-first" })
+      await addRecord(
+        STORES.REPORT,
+        reportRecord(queuedInput({ label: "m-retry-first", idempotencyKey: "idem-first" }))
       )
-      await storePendingMutation(
-        mutationInput({ mutationId: "m-deliver-second", idempotencyKey: "idem-second" })
+      await addRecord(
+        STORES.REPORT,
+        reportRecord(queuedInput({ label: "m-deliver-second", idempotencyKey: "idem-second" }))
       )
 
       const fetchMock = vi
@@ -723,8 +697,8 @@ describe("Service Worker offline queue edge cases", () => {
       await processOfflineQueues()
 
       expect(fetchMock).toHaveBeenCalledTimes(2)
-      expect(await readPendingMutations()).toEqual([
-        expect.objectContaining({ mutationId: "m-retry-first", retryCount: 1 }),
+      expect(await readPendingReports()).toEqual([
+        expect.objectContaining({ label: "m-retry-first", retryCount: 1 }),
       ])
     })
 
@@ -736,11 +710,13 @@ describe("Service Worker offline queue edge cases", () => {
       "stops the pass before the next record when attempt ownership is lost during a $label commit",
       async ({ status }) => {
         stubAnsweringWindow()
-        await storePendingMutation(
-          mutationInput({ mutationId: "m-stop-1", idempotencyKey: "idem-stop-1" })
+        await addRecord(
+          STORES.REPORT,
+          reportRecord(queuedInput({ label: "m-stop-1", idempotencyKey: "idem-stop-1" }))
         )
-        await storePendingMutation(
-          mutationInput({ mutationId: "m-stop-2", idempotencyKey: "idem-stop-2" })
+        await addRecord(
+          STORES.REPORT,
+          reportRecord(queuedInput({ label: "m-stop-2", idempotencyKey: "idem-stop-2" }))
         )
 
         const entered = createGate<void>()
@@ -763,7 +739,7 @@ describe("Service Worker offline queue edge cases", () => {
           await pass
 
           expect(fetchMock).toHaveBeenCalledOnce()
-          expect(await readPendingMutations()).toHaveLength(2)
+          expect(await readPendingReports()).toHaveLength(2)
         } finally {
           responseGate.resolve(new Response(null, { status: 204 }))
           await pass
@@ -774,13 +750,16 @@ describe("Service Worker offline queue edge cases", () => {
 
     it("keeps a DELETE row rewritten mid-flight from undefined to an unserializable BigInt payload", async () => {
       stubAnsweringWindow()
-      await storePendingMutation(
-        mutationInput({
-          method: "DELETE",
-          payload: undefined,
-          mutationId: "m-unserializable-rewrite",
-          idempotencyKey: "idem-unserializable-rewrite",
-        })
+      await addRecord(
+        STORES.REPORT,
+        reportRecord(
+          queuedInput({
+            method: "DELETE",
+            payload: undefined,
+            label: "m-unserializable-rewrite",
+            idempotencyKey: "idem-unserializable-rewrite",
+          })
+        )
       )
 
       const entered = createGate<void>()
@@ -797,14 +776,14 @@ describe("Service Worker offline queue edge cases", () => {
       const pass = processOfflineQueues()
       try {
         await entered.promise
-        const [row] = await readPendingMutations()
-        await observer.put(STORES.MUTATION, { ...row, payload: { big: BigInt(1) } })
+        const [row] = await readPendingReports()
+        await observer.put(STORES.REPORT, { ...row, payload: { big: BigInt(1) } })
         responseGate.resolve(new Response(null, { status: 204 }))
         await pass
 
-        expect(await readPendingMutations()).toEqual([
+        expect(await readPendingReports()).toEqual([
           expect.objectContaining({
-            mutationId: "m-unserializable-rewrite",
+            label: "m-unserializable-rewrite",
             payload: { big: BigInt(1) },
           }),
         ])
@@ -820,7 +799,7 @@ describe("Service Worker offline queue edge cases", () => {
     it.each(["lease", "attempt"] as const)(
       "refuses the CSRF retry when the %s expires at the exact revalidation timestamp",
       async (target) => {
-        await storePendingMutation(mutationInput())
+        await addRecord(STORES.REPORT, reportRecord(queuedInput()))
         const observer = await openDB(DB_NAME, DB_VERSION)
         stubAnsweringWindow((message, port) => {
           const msg = message as { type?: string }
@@ -852,7 +831,7 @@ describe("Service Worker offline queue edge cases", () => {
         try {
           await processOfflineQueues()
           expect(fetchMock).toHaveBeenCalledOnce()
-          expect(await readPendingMutations()).toHaveLength(1)
+          expect(await readPendingReports()).toHaveLength(1)
         } finally {
           observer.close()
         }
@@ -860,7 +839,7 @@ describe("Service Worker offline queue edge cases", () => {
     )
 
     it("extends the active attempt marker by adding REPLAY_REQUEST_TIMEOUT_MS before the CSRF retry", async () => {
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
       stubAnsweringWindow((message, port) => {
         const msg = message as { type?: string }
         if (msg.type === REQUEST_OFFLINE_REPLAY_CREDENTIALS_V2) {
@@ -891,7 +870,7 @@ describe("Service Worker offline queue edge cases", () => {
         })
         retryResponse.resolve(new Response(null, { status: 204 }))
         await pass
-        expect(await readPendingMutations()).toEqual([])
+        expect(await readPendingReports()).toEqual([])
       } finally {
         retryResponse.resolve(new Response(null, { status: 204 }))
         await pass
@@ -908,12 +887,15 @@ describe("Service Worker offline queue edge cases", () => {
         }
         port?.postMessage({ csrfToken: CSRF, sessionNonce: SESSION })
       })
-      await storePendingMutation(
-        mutationInput({
-          url: `${ORIGIN}/api/v1/items#section-1`,
-          mutationId: "m-hash-csrf-retry",
-          idempotencyKey: "idem-hash-csrf-retry",
-        })
+      await addRecord(
+        STORES.REPORT,
+        reportRecord(
+          queuedInput({
+            url: `${ORIGIN}/api/v1/items#section-1`,
+            label: "m-hash-csrf-retry",
+            idempotencyKey: "idem-hash-csrf-retry",
+          })
+        )
       )
       const fetchMock = vi
         .fn<typeof fetch>()
@@ -936,7 +918,7 @@ describe("Service Worker offline queue edge cases", () => {
         expect.objectContaining({ type: OFFLINE_DEAD_LETTER_MESSAGE_TYPE })
       )
       expect(warn).not.toHaveBeenCalled()
-      expect(await readPendingMutations()).toEqual([])
+      expect(await readPendingReports()).toEqual([])
     })
 
     it("does not treat a non-403 response with X-CSRF-Rejected: 1 as a CSRF rejection", async () => {
@@ -948,7 +930,7 @@ describe("Service Worker offline queue edge cases", () => {
         }
         port?.postMessage({ csrfToken: CSRF, sessionNonce: SESSION })
       })
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
       const fetchMock = vi
         .fn()
         .mockResolvedValueOnce(responseWithUrl(400, { headers: { [CSRF_REJECTED_HEADER]: "1" } }))
@@ -963,7 +945,7 @@ describe("Service Worker offline queue edge cases", () => {
           ([msg]) => (msg as { type?: string }).type === REQUEST_OFFLINE_REPLAY_CREDENTIALS_V2
         )
       ).toBe(false)
-      expect(await readPendingMutations()).toEqual([])
+      expect(await readPendingReports()).toEqual([])
     })
 
     it("does not treat a same-URL 403 without the X-CSRF-Rejected: 1 header as a CSRF rejection", async () => {
@@ -975,7 +957,7 @@ describe("Service Worker offline queue edge cases", () => {
         }
         port?.postMessage({ csrfToken: CSRF, sessionNonce: SESSION })
       })
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
       const fetchMock = vi
         .fn()
         .mockResolvedValueOnce(responseWithUrl(403))
@@ -990,31 +972,34 @@ describe("Service Worker offline queue edge cases", () => {
           ([msg]) => (msg as { type?: string }).type === REQUEST_OFFLINE_REPLAY_CREDENTIALS_V2
         )
       ).toBe(false)
-      expect(await readPendingMutations()).toEqual([])
+      expect(await readPendingReports()).toEqual([])
     })
 
     it("dead-letters an exhausted network failure with reason retries-exhausted:network", async () => {
       const { client } = stubAnsweringWindow()
-      await storePendingMutation(
-        mutationInput({
-          mutationId: "m-net-exhausted",
-          retryCount: REPLAY_MAX_ATTEMPTS - 1,
-        })
+      await addRecord(
+        STORES.REPORT,
+        reportRecord(
+          queuedInput({
+            label: "m-net-exhausted",
+            retryCount: REPLAY_MAX_ATTEMPTS - 1,
+          })
+        )
       )
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")))
 
       await processOfflineQueues()
 
-      expect(await readPendingMutations()).toEqual([])
+      expect(await readPendingReports()).toEqual([])
       expect(client.postMessage).toHaveBeenCalledWith({
         type: OFFLINE_DEAD_LETTER_MESSAGE_TYPE,
-        store: STORES.MUTATION,
+        store: STORES.REPORT,
         reason: "retries-exhausted:network",
       })
       expect(warn).toHaveBeenCalledWith(
         "Dead-lettered offline record",
         expect.objectContaining({
-          store: STORES.MUTATION,
+          store: STORES.REPORT,
           reason: "retries-exhausted:network",
         })
       )
@@ -1025,7 +1010,7 @@ describe("Service Worker offline queue edge cases", () => {
         toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
       })
       stubAnsweringWindow()
-      await storePendingMutation(mutationInput())
+      await addRecord(STORES.REPORT, reportRecord(queuedInput()))
       let capturedSignal: AbortSignal | null | undefined
       vi.stubGlobal(
         "fetch",

@@ -45,6 +45,8 @@ describe("useLocalSearch: a failed load of the campus data", () => {
       expect(view.result.current.isPending).toBe(false)
     }
 
+    // The campus data is still on its way.
+    expect(view.result.current.isPending).toBe(true)
     await failed(1)
     view.rerender({ query: "гук" })
     await failed(1)

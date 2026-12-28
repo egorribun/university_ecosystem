@@ -1,8 +1,7 @@
 /**
- * IndexedDB database shared by the page (useNewsInteraction) and the service
- * worker (sw/offline). Both must open the same version: once the service worker
- * upgrades the database, a page that still opens an older version fails with
- * VersionError and its offline queue stops working.
+ * IndexedDB database of the service worker's offline queue (sw/offline). The page
+ * opens it only to discard what a signing-out session left there, through the same
+ * module, so both always ask for this version.
  */
 export const NOTIFICATION_INTERACTIONS_DB_NAME = "notification-interactions"
 /** Version 5 adds the replay-lease store used when Web Locks are unavailable. */

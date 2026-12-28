@@ -24,20 +24,6 @@ function makeLesson(overrides: Partial<Lesson> = {}): Lesson {
 }
 
 describe("LessonCard", () => {
-  it("omits the note indicator by default on a full card", () => {
-    render(
-      <LessonCard
-        lesson={makeLesson()}
-        isConflict={false}
-        onDelete={vi.fn()}
-        getLessonTypeColor={() => "#6366f1"}
-        getLessonTypeLabel={(value) => value ?? "Lesson"}
-      />
-    )
-
-    expect(screen.queryByTitle("Has a note")).not.toBeInTheDocument()
-  })
-
   it("gives the open button no tooltip when the card has nothing to put into it", () => {
     render(
       <LessonCard
@@ -179,18 +165,16 @@ describe("LessonCard", () => {
   })
 
   it.each([
-    [false, false, "Linear Algebra"],
-    [true, false, "Linear Algebra · Schedule conflict"],
-    [false, true, "Linear Algebra · Has a note"],
+    [false, "Linear Algebra"],
+    [true, "Linear Algebra · Schedule conflict"],
   ])(
-    "keeps the hidden texts in the tooltip of the open button (conflict %s, note %s)",
-    (isConflict, hasNote, tooltip) => {
+    "keeps the hidden texts in the tooltip of the open button (conflict %s)",
+    (isConflict, tooltip) => {
       // The button covers the card, so only its own tooltip can appear.
       render(
         <LessonCard
           lesson={makeLesson()}
           isConflict={isConflict}
-          hasNote={hasNote}
           onOpen={vi.fn()}
           onDelete={vi.fn()}
           getLessonTypeColor={() => "#6366f1"}

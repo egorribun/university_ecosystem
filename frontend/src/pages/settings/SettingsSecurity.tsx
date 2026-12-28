@@ -96,6 +96,7 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
     handleCancelTotp,
     handleDisableTotp,
     formatDateTime,
+    clearTotpError,
   } = useTotpEnrollment({
     setSnackbar,
     openStepUpFor,
@@ -113,6 +114,7 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
     handleResendEmailMfa,
     handleCancelEmailMfa,
     handleDisableEmailMfa,
+    clearEmailMfaError,
   } = useEmailMfa({
     setSnackbar,
     openStepUpFor,
@@ -235,6 +237,7 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
                         loading={totpBusy}
                         onSubmit={identityPending ? ignoreOtpSubmit : handleConfirmTotp}
                         error={totpError}
+                        onErrorClear={clearTotpError}
                       />
                     </SecurityOtpFieldset>
 
@@ -296,6 +299,7 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
                       method="email_otp"
                       loading={emailMfaBusy}
                       error={emailMfaError}
+                      onErrorClear={clearEmailMfaError}
                       onSubmit={identityPending ? ignoreOtpSubmit : handleConfirmEmailMfa}
                     />
                   </SecurityOtpFieldset>

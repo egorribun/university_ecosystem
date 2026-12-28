@@ -10,7 +10,6 @@
  *   - useAdminUsersQuery(): success, loading, error, enabled states,
  *     keyset paging via the after_id cursor
  *   - useAdminGroupsQuery(): success, error states
- *   - invalidateAdminUsers(): scoped invalidation
  *   - invalidateAllAdminUsers(): prefix-match invalidation
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -30,7 +29,6 @@ import {
   adminGroupsQueryOptions,
   adminUsersQueryKey,
   adminUsersQueryOptions,
-  invalidateAdminUsers,
   invalidateAllAdminUsers,
   useAdminGroupsQuery,
   useAdminUsersQuery,
@@ -350,27 +348,6 @@ describe("useAdminGroupsQuery", () => {
     await waitFor(() => expect(result.current.isError).toBe(true))
 
     expect(result.current.error?.message).toBe("403 Forbidden")
-  })
-})
-
-// ── invalidateAdminUsers ────────────────────────────────────────────────────
-describe("invalidateAdminUsers", () => {
-  it("invalidates the specific filter-scoped cache slot", async () => {
-    const client = new QueryClient()
-    const spy = vi.spyOn(client, "invalidateQueries")
-
-    await invalidateAdminUsers(client, FILLED_FILTERS)
-
-    expect(spy).toHaveBeenCalledWith({
-      queryKey: adminUsersQueryKey(FILLED_FILTERS),
-    })
-  })
-
-  it("returns the underlying invalidateQueries promise (awaitable)", async () => {
-    const client = new QueryClient()
-    const result = invalidateAdminUsers(client, EMPTY_FILTERS)
-    expect(result).toBeInstanceOf(Promise)
-    await expect(result).resolves.toBeUndefined()
   })
 })
 

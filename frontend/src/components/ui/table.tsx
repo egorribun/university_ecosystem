@@ -35,23 +35,6 @@ const TableBody = React.forwardRef<
   React.HTMLAttributes<HTMLTableSectionElement>
 >(TableBodyImpl)
 
-function TableFooterImpl(
-  { className, ...props }: React.HTMLAttributes<HTMLTableSectionElement>,
-  ref: React.ForwardedRef<HTMLTableSectionElement>
-) {
-  return (
-    <tfoot
-      ref={ref}
-      className={cn("border-t bg-surface/50 font-medium [&>tr]:last:border-b-0", className)}
-      {...props}
-    />
-  )
-}
-const TableFooter = React.forwardRef<
-  HTMLTableSectionElement,
-  React.HTMLAttributes<HTMLTableSectionElement>
->(TableFooterImpl)
-
 function TableRowImpl(
   { className, ...props }: React.HTMLAttributes<HTMLTableRowElement>,
   ref: React.ForwardedRef<HTMLTableRowElement>
@@ -109,17 +92,4 @@ const TableCell = React.forwardRef<
   React.TdHTMLAttributes<HTMLTableCellElement>
 >(TableCellImpl)
 
-function TableCaptionImpl(
-  { className, ...props }: React.HTMLAttributes<HTMLTableCaptionElement>,
-  ref: React.ForwardedRef<HTMLTableCaptionElement>
-) {
-  return (
-    <caption ref={ref} className={cn("mt-4 text-sm text-text-tertiary", className)} {...props} />
-  )
-}
-const TableCaption = React.forwardRef<
-  HTMLTableCaptionElement,
-  React.HTMLAttributes<HTMLTableCaptionElement>
->(TableCaptionImpl)
-
-export { Table, TableHeader, TableBody, TableFooter, TableHead, TableRow, TableCell, TableCaption }
+export { Table, TableHeader, TableBody, TableHead, TableRow, TableCell }

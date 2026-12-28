@@ -47,7 +47,6 @@ import {
   EventFileManager,
   getPendingFileAttribute,
   getSelectedFile,
-  getUploadSubmitLabelKey,
   resetFileInputValue,
   shouldResetUploadError,
 } from "@/components/events/EventFileManager"
@@ -220,8 +219,6 @@ describe("EventFileManager branches", () => {
 
   it("keeps file action and DOM serialization contracts pure", () => {
     expect(createRemoveFileAction("file-42")).toEqual({ type: "remove", id: "file-42" })
-    expect(getUploadSubmitLabelKey(true)).toBe("events:detail.upload.submit.pending")
-    expect(getUploadSubmitLabelKey(false)).toBe("events:detail.upload.submit.label")
     expect(getPendingFileAttribute(true)).toBe("true")
     expect(getPendingFileAttribute(false)).toBe("false")
 

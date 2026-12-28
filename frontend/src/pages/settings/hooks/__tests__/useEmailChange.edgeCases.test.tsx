@@ -57,6 +57,26 @@ function createHttpError(status: number, detail?: unknown): AxiosError {
   })
 }
 
+const SESSION_GENERATION_KEY = "ecosystem.session.generation.v1"
+
+function withOtherTabSession(run: () => Promise<void> | void) {
+  const previous = localStorage.getItem(SESSION_GENERATION_KEY)
+  localStorage.setItem(SESSION_GENERATION_KEY, JSON.stringify({ nonce: "other-tab", hash: null }))
+  const restore = () => {
+    if (previous === null) localStorage.removeItem(SESSION_GENERATION_KEY)
+    else localStorage.setItem(SESSION_GENERATION_KEY, previous)
+  }
+  try {
+    const result = run()
+    if (result instanceof Promise) return result.finally(restore)
+    restore()
+    return result
+  } catch (error) {
+    restore()
+    throw error
+  }
+}
+
 function createSettingsI18n() {
   return createSyncI18n(
     { en: { settings: enSettings } },
@@ -158,6 +178,29 @@ describe("useEmailChange edge cases", () => {
     expect(within(ssrContainer).getByRole("textbox", { name: "New email" })).toHaveValue(
       "ssr-user@example.test"
     )
+  })
+
+  it("initializes the pending email in server-rendered markup before client effects run", async () => {
+    mocks.user = makeUser("user-1", "ssr-user@example.test", "pending@example.test")
+    const syncI18n = await createSettingsI18n()
+    const queryClient = new QueryClient()
+
+    function PendingEmailSnapshot() {
+      const { pendingEmail } = useEmailChange({ setSnackbar: vi.fn() })
+      return <span data-testid="pending">{pendingEmail ?? "none"}</span>
+    }
+
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={syncI18n}>
+          <PendingEmailSnapshot />
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+    const ssrContainer = document.createElement("div")
+    ssrContainer.innerHTML = html
+
+    expect(within(ssrContainer).getByTestId("pending")).toHaveTextContent("pending@example.test")
   })
 
   it("clears draft password, validation errors, and busy state when switching accounts", async () => {
@@ -346,6 +389,45 @@ describe("useEmailChange edge cases", () => {
       text: enSettings.security.email.failed,
       severity: "error",
     })
+
+    mocks.post.mockRejectedValueOnce(new AxiosError("network error without response"))
+    await act(async () => {
+      await result.current.handleEmailSubmit()
+    })
+    expect(openStepUpFor).not.toHaveBeenCalled()
+    expect(result.current.emailError).toBe(enSettings.security.email.failed)
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: enSettings.security.email.failed,
+      severity: "error",
+    })
+
+    mocks.post.mockRejectedValueOnce(
+      Object.assign(new Error("spoofed"), {
+        response: { data: { detail: "Not from Axios" } },
+      })
+    )
+    await act(async () => {
+      await result.current.handleEmailSubmit()
+    })
+    expect(result.current.emailError).toBe(enSettings.security.email.failed)
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: enSettings.security.email.failed,
+      severity: "error",
+    })
+
+    mocks.post.mockRejectedValueOnce(
+      Object.assign(new Error("spoofed array"), {
+        response: { data: { detail: [{ msg: "Not from Axios array" }] } },
+      })
+    )
+    await act(async () => {
+      await result.current.handleEmailSubmit()
+    })
+    expect(result.current.emailError).toBe(enSettings.security.email.failed)
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: enSettings.security.email.failed,
+      severity: "error",
+    })
   })
 
   it("falls back to an error message instead of re-entering step-up when a step-up retry returns 428 again", async () => {
@@ -470,5 +552,289 @@ describe("useEmailChange edge cases", () => {
       await activeOp
     })
     expect(result.current.emailBusy).toBe(false)
+  })
+
+  it("ignores submit at entry when the browser session belongs to another tab", async () => {
+    const setSnackbar = vi.fn()
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result } = renderHook(() => useEmailChange({ setSnackbar }), { wrapper })
+
+    act(() => {
+      result.current.setEmailValue("")
+      result.current.setEmailPassword("")
+    })
+    await withOtherTabSession(async () => {
+      await act(async () => {
+        await result.current.handleEmailSubmit()
+      })
+    })
+    expect(result.current.emailError).toBeNull()
+    expect(result.current.emailPasswordError).toBeNull()
+    expect(mocks.post).not.toHaveBeenCalled()
+
+    const enteredCredential = ["current", "example", "pass"].join("-")
+    act(() => {
+      result.current.setEmailValue("next@example.test")
+      result.current.setEmailPassword(enteredCredential)
+    })
+    await withOtherTabSession(async () => {
+      await act(async () => {
+        await result.current.handleEmailSubmit()
+      })
+    })
+    expect(mocks.post).not.toHaveBeenCalled()
+    expect(setSnackbar).not.toHaveBeenCalled()
+    expect(result.current.emailBusy).toBe(false)
+  })
+
+  it("trims the submitted address, stores lowercase pending email, and rejects resubmitting it", async () => {
+    const setSnackbar = vi.fn()
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result } = renderHook(() => useEmailChange({ setSnackbar }), { wrapper })
+    const enteredCredential = ["current", "example", "pass"].join("-")
+
+    act(() => {
+      result.current.setEmailValue("  NEW@Example.TEST  ")
+      result.current.setEmailPassword(enteredCredential)
+    })
+    await act(async () => {
+      await result.current.handleEmailSubmit()
+    })
+
+    expect(mocks.post).toHaveBeenCalledOnce()
+    expect(mocks.post).toHaveBeenCalledWith("/users/me/email", {
+      email: "NEW@Example.TEST",
+      password: enteredCredential,
+    })
+    expect(result.current.pendingEmail).toBe("new@example.test")
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: enSettings.security.email.confirmationSent.replace("{{email}}", "NEW@Example.TEST"),
+      severity: "success",
+    })
+
+    act(() => {
+      result.current.setEmailValue("NEW@example.test")
+      result.current.setEmailPassword(enteredCredential)
+    })
+    await act(async () => {
+      await result.current.handleEmailSubmit()
+    })
+
+    expect(mocks.post).toHaveBeenCalledOnce()
+    expect(result.current.emailError).toBe(
+      enSettings.security.email.pendingSame.replace("{{email}}", "new@example.test")
+    )
+  })
+
+  it("compares addresses case-insensitively against mixed-case current and pending emails", async () => {
+    mocks.user = makeUser("user-1", "Current@Example.TEST", "Pending@Example.TEST")
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result } = renderHook(() => useEmailChange({ setSnackbar: vi.fn() }), { wrapper })
+    const enteredCredential = ["current", "example", "pass"].join("-")
+
+    act(() => {
+      result.current.setEmailValue("current@example.test")
+      result.current.setEmailPassword(enteredCredential)
+    })
+    await act(async () => {
+      await result.current.handleEmailSubmit()
+    })
+    expect(result.current.emailError).toBe(enSettings.security.email.noChange)
+
+    act(() => {
+      result.current.setEmailValue("pending@example.test")
+    })
+    await act(async () => {
+      await result.current.handleEmailSubmit()
+    })
+    expect(result.current.emailError).toBe(
+      enSettings.security.email.pendingSame.replace("{{email}}", "Pending@Example.TEST")
+    )
+    expect(mocks.post).not.toHaveBeenCalled()
+  })
+
+  it("syncs email and pending email when they update for the same account ID", async () => {
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result, rerender } = renderHook(() => useEmailChange({ setSnackbar: vi.fn() }), {
+      wrapper,
+    })
+    expect(result.current.emailValue).toBe("current@example.test")
+    expect(result.current.pendingEmail).toBeNull()
+
+    mocks.user = makeUser("user-1", "updated@example.test", "waiting@example.test")
+    rerender()
+    expect(result.current.emailValue).toBe("updated@example.test")
+    expect(result.current.pendingEmail).toBe("waiting@example.test")
+
+    mocks.user = makeUser("user-1", "waiting@example.test", null)
+    rerender()
+    expect(result.current.emailValue).toBe("waiting@example.test")
+    expect(result.current.pendingEmail).toBeNull()
+  })
+
+  it("empties the address field when the account signs out", async () => {
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result, rerender } = renderHook(() => useEmailChange({ setSnackbar: vi.fn() }), {
+      wrapper,
+    })
+    expect(result.current.emailValue).toBe("current@example.test")
+
+    mocks.user = null
+    rerender()
+
+    expect(result.current.emailValue).toBe("")
+  })
+
+  it("ignores a resolved submit from an earlier account without overwriting the new account", async () => {
+    const pendingPost = deferred<{ data: object }>()
+    mocks.post.mockReturnValueOnce(pendingPost.promise)
+    const setSnackbar = vi.fn()
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result, rerender } = renderHook(() => useEmailChange({ setSnackbar }), { wrapper })
+    const oldCredential = ["old", "example", "pass"].join("-")
+    const nextCredential = ["next", "example", "pass"].join("-")
+
+    act(() => {
+      result.current.setEmailValue("next-a@example.test")
+      result.current.setEmailPassword(oldCredential)
+    })
+    let obsoleteOp!: Promise<void>
+    act(() => {
+      obsoleteOp = result.current.handleEmailSubmit()
+    })
+
+    rotateBrowserSession()
+    mocks.user = makeUser("user-2", "second@example.test", null)
+    rerender()
+    act(() => {
+      result.current.setEmailPassword(nextCredential)
+    })
+
+    await act(async () => {
+      pendingPost.resolve({ data: {} })
+      await obsoleteOp
+    })
+
+    expect(result.current.pendingEmail).toBeNull()
+    expect(result.current.emailPassword).toBe(nextCredential)
+    expect(mocks.fetchCurrentUser).not.toHaveBeenCalled()
+    expect(mocks.setUser).not.toHaveBeenCalled()
+    expect(setSnackbar).not.toHaveBeenCalled()
+  })
+
+  it("suppresses step-up, errors, and snackbar when an earlier account's submit rejects after switching", async () => {
+    const pending428 = deferred<{ data: object }>()
+    const pending400 = deferred<{ data: object }>()
+    const activePending = deferred<{ data: object }>()
+    mocks.post
+      .mockReturnValueOnce(pending428.promise)
+      .mockReturnValueOnce(pending400.promise)
+      .mockReturnValueOnce(activePending.promise)
+    const openStepUpFor = vi.fn()
+    const setSnackbar = vi.fn()
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result, rerender } = renderHook(() => useEmailChange({ setSnackbar, openStepUpFor }), {
+      wrapper,
+    })
+    const enteredCredential = ["current", "example", "pass"].join("-")
+
+    act(() => {
+      result.current.setEmailValue("next-a@example.test")
+      result.current.setEmailPassword(enteredCredential)
+    })
+    let obsolete428!: Promise<void>
+    act(() => {
+      obsolete428 = result.current.handleEmailSubmit()
+    })
+
+    rotateBrowserSession()
+    mocks.user = makeUser("user-2", "second@example.test")
+    rerender()
+    await act(async () => {
+      pending428.reject(createHttpError(428))
+      await obsolete428
+    })
+    expect(openStepUpFor).not.toHaveBeenCalled()
+    expect(result.current.emailError).toBeNull()
+    expect(result.current.emailPasswordError).toBeNull()
+    expect(setSnackbar).not.toHaveBeenCalled()
+
+    act(() => {
+      result.current.setEmailValue("next-b@example.test")
+      result.current.setEmailPassword(enteredCredential)
+    })
+    let obsolete400!: Promise<void>
+    act(() => {
+      obsolete400 = result.current.handleEmailSubmit()
+    })
+
+    rotateBrowserSession()
+    mocks.user = makeUser("user-3", "third@example.test")
+    rerender()
+    act(() => {
+      result.current.setEmailValue("next-c@example.test")
+      result.current.setEmailPassword(enteredCredential)
+    })
+    let activeOp!: Promise<void>
+    act(() => {
+      activeOp = result.current.handleEmailSubmit()
+    })
+    expect(result.current.emailBusy).toBe(true)
+
+    try {
+      await act(async () => {
+        pending400.reject(createHttpError(400, "Stale account error"))
+        await obsolete400
+      })
+      expect(result.current.emailError).toBeNull()
+      expect(result.current.emailPasswordError).toBeNull()
+      expect(setSnackbar).not.toHaveBeenCalled()
+      expect(result.current.emailBusy).toBe(true)
+    } finally {
+      await act(async () => {
+        activePending.resolve({ data: {} })
+        await activeOp
+      })
+    }
+    expect(result.current.emailBusy).toBe(false)
+  })
+
+  it("routes the localized invalid-password detail to the password field and other strings to the email field", async () => {
+    const setSnackbar = vi.fn()
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result } = renderHook(() => useEmailChange({ setSnackbar }), { wrapper })
+    const enteredCredential = ["wrong", "example", "pass"].join("-")
+
+    mocks.post.mockRejectedValueOnce(
+      createHttpError(400, enSettings.security.email.errors.invalidPassword)
+    )
+    act(() => {
+      result.current.setEmailValue("next@example.test")
+      result.current.setEmailPassword(enteredCredential)
+    })
+    await act(async () => {
+      await result.current.handleEmailSubmit()
+    })
+    expect(result.current.emailPasswordError).toBe(enSettings.security.email.errors.invalidPassword)
+    expect(result.current.emailError).toBeNull()
+    expect(setSnackbar).not.toHaveBeenCalled()
+
+    mocks.post.mockRejectedValueOnce(createHttpError(400, "Domain not allowed"))
+    await act(async () => {
+      await result.current.handleEmailSubmit()
+    })
+    expect(result.current.emailError).toBe("Domain not allowed")
+    expect(result.current.emailPasswordError).toBeNull()
+    expect(setSnackbar).not.toHaveBeenCalled()
+
+    mocks.post.mockRejectedValueOnce(createHttpError(428))
+    await act(async () => {
+      await result.current.handleEmailSubmit()
+    })
+    expect(result.current.emailError).toBe(enSettings.security.email.failed)
+    expect(setSnackbar).toHaveBeenCalledWith({
+      text: enSettings.security.email.failed,
+      severity: "error",
+    })
   })
 })

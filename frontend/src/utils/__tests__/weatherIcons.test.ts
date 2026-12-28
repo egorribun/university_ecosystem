@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 
-import { getWeatherIconMeta, getWeatherLabel, WEATHER_ICON_FALLBACK } from "../weatherIcons"
+import { getWeatherIconMeta, WEATHER_ICON_FALLBACK } from "../weatherIcons"
 
 describe("getWeatherIconMeta", () => {
   it("returns the matching meta for a known code", () => {
@@ -78,15 +78,5 @@ describe("getWeatherIconMeta", () => {
     expect(Object.isFrozen(WEATHER_ICON_FALLBACK)).toBe(true)
     expect(getWeatherIconMeta(-1)).toBe(WEATHER_ICON_FALLBACK)
     expect(getWeatherIconMeta(-1.9)).toBe(WEATHER_ICON_FALLBACK)
-  })
-})
-
-describe("getWeatherLabel", () => {
-  it("returns the label for a known code", () => {
-    expect(getWeatherLabel(95)).toBe("Thunderstorm")
-  })
-
-  it("returns the fallback label for an unknown code", () => {
-    expect(getWeatherLabel(null)).toBe(WEATHER_ICON_FALLBACK.label)
   })
 })

@@ -39,43 +39,7 @@
     "clearConfirmTitle": "Delete all notifications?"
   },
   "map": {
-    "title": "Campus map",
-    "openInYandex": "Open in Yandex Maps",
-    "reset": "Reset",
-    "iframeTitle": "GUU campus map",
-    "loadError": "Could not load the map",
-    "layer": {
-      "map": "Map",
-      "hybrid": "Satellite"
-    },
-    "layerAria": {
-      "map": "Map view",
-      "hybrid": "Satellite view"
-    },
-    "traffic": {
-      "label": "Traffic",
-      "show": "Show traffic",
-      "hide": "Hide traffic"
-    },
-    "fallback": {
-      "title": "Campus overview",
-      "description": {
-        "preferences": "Interactive maps are disabled to respect your privacy or reduced motion settings.",
-        "load": "We couldn't load the interactive map. Browse the campus highlights below while you're offline."
-      },
-      "instructions": "Use Tab or the arrow keys to move between campus points and hear details.",
-      "offlineNotice": "The interactive map requires third-party embeds and a live connection, but this list stays available offline.",
-      "listLabel": "Campus points",
-      "retry": "Try loading the map again",
-      "tags": {
-        "services": "Student services",
-        "study": "Study spaces",
-        "events": "Events hub",
-        "sports": "Sports",
-        "housing": "Housing",
-        "food": "Dining"
-      }
-    }
+    "title": "Campus map"
   },
   "weather": {
     "conditions": {

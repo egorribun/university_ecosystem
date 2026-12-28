@@ -28,6 +28,7 @@ import { hmac } from "@noble/hashes/hmac.js"
 import { sha256 } from "@noble/hashes/sha2.js"
 
 import api, { resetEtagCache, type ApiRequestConfig } from "@/api/client"
+import { isAlreadySignedOutResponse } from "@/api/signedOutResponse"
 import { clearCachesOnLogout } from "@/api/interceptors/etagCache"
 import { currentUserQueryOptions } from "@/api/hooks/users"
 import type { User } from "@/types/User"
@@ -128,13 +129,6 @@ export const shouldBeginAutoFetch = ({
   attempted,
 }: AutoFetchState): boolean =>
   userState === null && hasCache === false && initializing === false && attempted === false
-
-/** Return whether an already-attempted, settled fetch should be skipped. */
-export const shouldSkipAutoFetch = ({
-  attempted,
-  initializing,
-}: Pick<AutoFetchState, "attempted" | "initializing">): boolean =>
-  attempted === true && initializing === false
 
 /** Combine the initial bootstrap and explicit auth-operation loading flags. */
 export const resolveAuthLoading = (initializing: boolean, authOperation: boolean): boolean =>
@@ -1059,20 +1053,17 @@ export const resolveInitialUserState = (options: InitialUserStateOptions): UserS
 }
 
 type InitializingStateOptions = {
-  lhci: boolean
   isServer: boolean
   ssrAuthHint?: SsrAuthHint
   userState: UserState
 }
 
-type InitializingStateWithoutLhciOptions = Omit<InitializingStateOptions, "lhci">
-
 /** Resolve the initial loading flag alongside `resolveInitialUserState`. */
-const resolveInitialInitializingStateWithoutLhci = ({
+export const resolveInitialInitializingStateWithoutLhci = ({
   isServer,
   ssrAuthHint,
   userState,
-}: InitializingStateWithoutLhciOptions): boolean => {
+}: InitializingStateOptions): boolean => {
   if (isServer) return resolveSsrInitialInitializing(ssrAuthHint)
   // A synthetic Lighthouse identity is intentionally not an authoritative
   // profile snapshot. If the compile-time LHCI guard is removed or the runtime
@@ -1081,11 +1072,6 @@ const resolveInitialInitializingStateWithoutLhci = ({
   if (userState?.id?.startsWith(LHCI_USER_ID_PREFIX)) return true
   if (userState !== null) return false
   return true
-}
-
-export const resolveInitialInitializingState = (options: InitializingStateOptions): boolean => {
-  if (options.lhci) return false
-  return resolveInitialInitializingStateWithoutLhci(options)
 }
 
 export const useProfileSync = (
@@ -1354,6 +1340,8 @@ export const useProfileSync = (
       updatePendingMfa(null, { broadcast })
       setAuthOperation(false)
       setInitializing(false)
+      // A 401 or a sign-out: the question is answered.
+      useAuthStore.setState({ sessionUnknown: false })
       if (shouldBroadcastProfileUnauthorized(broadcast)) {
         broadcastProfileEvent({
           type: "unauthorized",
@@ -1371,6 +1359,7 @@ export const useProfileSync = (
       loading: resolveAuthLoading(initializing, authOperation),
       pendingMfa: pendingMfaState,
       authOperation,
+      sessionUnknown: userState === null && useAuthStore.getState().sessionUnknown,
       setUser,
       setLoading: setInitializing,
       setPendingMfa: setPendingMfaState,
@@ -1426,12 +1415,16 @@ export const useProfileSync = (
         actionSequence === profileRevisionSequenceRef.current &&
         revision === profileRevisionRef.current &&
         key === sessionSigningKeyRef.current
-      const clearCurrentProfile = () =>
+      const clearCurrentProfile = () => {
+        // A cache that is gone or unreadable says nothing about the session:
+        // this tab leaves its account and erases nothing.
+        useAuthStore.setState({ sessionUnknown: true })
         applyUserState(null, {
           ...noPersistenceOptions,
           expectedRevision: revision,
           forceCommit: true,
         })
+      }
       const cached = await readCachedUserAsync(key)
       if (!isLocallyCurrent()) return
       if (!ownsSession()) {
@@ -1723,6 +1716,7 @@ export const useProfileSync = (
       mountedRef.current === true && profileOwnershipRef.current === ownership
     const ownsProfile = () => ownsLocalProfile() && generation === getBrowserSessionGeneration()
     ;(async () => {
+      let serverAnswered = false
       try {
         // Confirmed owners share the canonical users/me cache with route loaders.
         // A cold bootstrap has no committed owner yet, so fetch to an ephemeral,
@@ -1821,6 +1815,7 @@ export const useProfileSync = (
           loading: false,
         })
         if (!ownsProfile() || (latestIdentity !== null && latestIdentity !== profile.id)) return
+        serverAnswered = true
         if (!areDeepEqual(userStateRef.current, profile)) {
           setUser(profile as User)
         }
@@ -1836,6 +1831,9 @@ export const useProfileSync = (
           handleUnauthorized()
           return
         }
+        // A revoked session is an answer too; an outage or a refusal about
+        // something else leaves open whose data this browser holds.
+        serverAnswered = isAlreadySignedOutResponse(error)
         const apiError = extractApiError(error)
         logError("Failed to fetch current user", {
           message: apiError.message,
@@ -1856,6 +1854,10 @@ export const useProfileSync = (
             queryKey: bootstrapQueryKey,
             exact: true,
           })
+        }
+        // Ownership moves on a sign-in or sign-out here, which decided already.
+        if (!serverAnswered && ownsLocalProfile()) {
+          useAuthStore.setState({ sessionUnknown: true })
         }
         setBootstrapPending(false)
         setInitializing(false)

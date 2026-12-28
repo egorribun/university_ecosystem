@@ -1,11 +1,6 @@
-import type {
-  AdminUserTopicsResponse,
-  PushSubscriptionOut,
-  SendTestResponse,
-} from "@/api/generated"
+import type { AdminUserTopicsResponse, PushSubscriptionOut } from "@/api/generated"
 
 export type PushSubscriptionResponse = PushSubscriptionOut
-export type SendTestNotificationResponse = SendTestResponse
 
 export type PushTopicsResponse = {
   /** Digests of the registered endpoints; a browser not named has been replaced. */

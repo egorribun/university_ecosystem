@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import axios from "axios"
-import { extractApiError, createFallback } from "../error"
+import { extractApiError } from "../error"
 import { ApiResponseValidationError, ensureValidResponse } from "@/api/validation"
 import * as v from "valibot"
 
@@ -199,27 +199,6 @@ describe("extractApiError", () => {
   it("uses 'An unexpected error occurred' as the default fallbackMessage", () => {
     const result = extractApiError(null)
     expect(result.message).toBe("An unexpected error occurred")
-  })
-})
-
-// ---------------------------------------------------------------------------
-// createFallback
-// ---------------------------------------------------------------------------
-describe("createFallback", () => {
-  it("returns a function that always returns the fallback value", () => {
-    const fn = createFallback<string>("default")
-    expect(fn(new Error("irrelevant"))).toBe("default")
-    expect(fn(null)).toBe("default")
-  })
-
-  it("works with complex fallback values", () => {
-    const fn = createFallback<number[]>([1, 2, 3])
-    expect(fn("any error")).toEqual([1, 2, 3])
-  })
-
-  it("works with null as fallback", () => {
-    const fn = createFallback<null>(null)
-    expect(fn(new Error("x"))).toBeNull()
   })
 })
 

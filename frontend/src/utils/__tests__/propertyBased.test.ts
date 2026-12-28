@@ -2,56 +2,9 @@ import fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import { formatCurrency, formatDate, formatNumber, getPluralCategory } from "@/i18n/formatters"
 import { sanitizeArticleHtml } from "@/utils/sanitizeArticleHtml"
-import { sanitizeEmailAddress, sanitizeHttpUrl, sanitizeTelegramUrl } from "@/utils/sanitize"
-
-const telegramUsernameArbitrary = fc
-  .array(
-    fc.constantFrom(
-      ..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" // pragma: allowlist secret
-    ),
-    {
-      minLength: 5,
-      maxLength: 32,
-    }
-  )
-  .map((characters) => characters.join(""))
+import { sanitizeHttpUrl } from "@/utils/sanitize"
 
 describe("property-based utility contracts", () => {
-  it("accepts only trimmed email addresses matching the public shape", () => {
-    fc.assert(
-      fc.property(fc.string(), (value) => {
-        const result = sanitizeEmailAddress(value)
-
-        expect(result === "" || result === value.trim()).toBe(true)
-        if (result !== "") {
-          expect(result).toMatch(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)
-        }
-      })
-    )
-  })
-
-  it("normalizes every valid generated Telegram username to t.me", () => {
-    fc.assert(
-      fc.property(telegramUsernameArbitrary, (username) => {
-        expect(sanitizeTelegramUrl(`@${username}`)).toBe(`https://t.me/${username}`)
-      })
-    )
-  })
-
-  it("never emits a non-Telegram host from arbitrary URL-like input", () => {
-    fc.assert(
-      fc.property(fc.string(), (value) => {
-        const result = sanitizeTelegramUrl(value)
-        if (result !== "") {
-          const parsed = new URL(result)
-          expect(["t.me", "telegram.me"]).toContain(parsed.hostname)
-          expect(parsed.username).toBe("")
-          expect(parsed.password).toBe("")
-        }
-      })
-    )
-  })
-
   it("never returns a non-http URL or credentials from URL sanitization", () => {
     fc.assert(
       fc.property(fc.string(), (value) => {

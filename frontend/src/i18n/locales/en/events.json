@@ -117,9 +117,7 @@
     },
     "actions": {
       "register": "Register",
-      "unregister": "Cancel registration",
-      "openQr": "Show QR code",
-      "closeQr": "Close"
+      "unregister": "Cancel registration"
     },
     "statuses": {
       "ended": "Event ended",
@@ -176,7 +174,6 @@
       "aboutUpdateFailed": "Couldn't update the description",
       "linkCopied": "Link copied",
       "shareFailed": "Could not share the event. You can copy the link from the address bar.",
-      "deleted": "Event deleted",
       "deleteFailed": "Couldn't delete the event"
     },
     "upload": {

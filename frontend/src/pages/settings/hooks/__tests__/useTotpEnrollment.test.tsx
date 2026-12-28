@@ -755,3 +755,118 @@ describe("useTotpEnrollment — a session that ended while the code was typed", 
     expect(setSnackbar).not.toHaveBeenCalled()
   })
 })
+
+describe("useTotpEnrollment — confirmation that needs step-up", () => {
+  const stepUp = { status: 428, message: "Step-up required" }
+
+  const confirmUntilStepUp = async () => {
+    let retry: (() => Promise<void>) | undefined
+    const openStepUpFor = vi.fn((action: () => Promise<void>) => {
+      retry = action
+    })
+    const hook = renderTotpHook(openStepUpFor)
+    await act(async () => {
+      await hook.result.current.handleStartTotp()
+    })
+    await waitFor(() => expect(hook.result.current.totpDraft).not.toBeNull())
+    await act(async () => {
+      await hook.result.current.handleConfirmTotp("123456")
+    })
+    return { ...hook, retry: () => act(async () => retry?.()) }
+  }
+
+  it("opens step-up and then sends the same code again", async () => {
+    mocks.confirmTotpEnrollment.mockRejectedValueOnce(stepUp)
+
+    const { result, setSnackbar, openStepUpFor, retry } = await confirmUntilStepUp()
+
+    expect(openStepUpFor).toHaveBeenCalledOnce()
+    // The error empties the digit boxes, so they cannot send the code on their own.
+    expect(result.current.totpError).toBe("Step-up required")
+
+    await retry()
+
+    expect(mocks.confirmTotpEnrollment).toHaveBeenCalledTimes(2)
+    expect(mocks.confirmTotpEnrollment).toHaveBeenLastCalledWith({
+      enrollment_id: "totp-1",
+      code: "123456",
+    })
+    expect(setSnackbar).toHaveBeenCalledWith({
+      text: "settings:security.snackbar.totpEnabled",
+      severity: "success",
+    })
+    expect(result.current.totpError).toBeNull()
+  })
+
+  it("asks for step-up only once", async () => {
+    mocks.confirmTotpEnrollment.mockRejectedValueOnce(stepUp).mockRejectedValueOnce(stepUp)
+
+    const { openStepUpFor, retry } = await confirmUntilStepUp()
+    await retry()
+
+    expect(mocks.confirmTotpEnrollment).toHaveBeenCalledTimes(2)
+    expect(openStepUpFor).toHaveBeenCalledOnce()
+  })
+
+  it("sends nothing after step-up once the session has changed", async () => {
+    mocks.confirmTotpEnrollment.mockRejectedValueOnce(stepUp)
+
+    const { retry } = await confirmUntilStepUp()
+    act(() => {
+      rotateBrowserSession()
+    })
+    await retry()
+
+    expect(mocks.confirmTotpEnrollment).toHaveBeenCalledOnce()
+  })
+})
+
+describe("useTotpEnrollment — a saved change whose profile reload fails", () => {
+  type Hook = ReturnType<typeof renderTotpHook>["result"]
+
+  it.each([
+    ["confirmation", (hook: Hook) => hook.current.handleConfirmTotp("123456")],
+    ["cancellation", (hook: Hook) => hook.current.handleCancelTotp()],
+    ["removal", (hook: Hook) => hook.current.handleDisableTotp("totp-1")],
+  ])("warns about the reload and reports no failure after a %s", async (_name, run) => {
+    const openStepUpFor = vi.fn((action: () => Promise<void>) => void action())
+    const { result, setSnackbar } = renderTotpHook(openStepUpFor)
+    await act(async () => {
+      await result.current.handleStartTotp()
+    })
+    await waitFor(() => expect(result.current.totpDraft).not.toBeNull())
+    mocks.fetchQuery.mockRejectedValue({ status: 503, message: "Unavailable" })
+
+    await act(async () => {
+      await run(result)
+    })
+
+    await waitFor(() => expect(result.current.totpBusy).toBe(false))
+    expect(setSnackbar.mock.calls).toEqual([
+      [{ text: "settings:security.snackbar.totpSavedRefreshFailed", severity: "warning" }],
+    ])
+    expect(result.current.totpError).toBeNull()
+  })
+
+  it.each([
+    ["cancellation", (hook: Hook) => hook.current.handleCancelTotp()],
+    ["removal", (hook: Hook) => hook.current.handleDisableTotp("totp-1")],
+  ])("says nothing when the session changes during the reload of a %s", async (_name, run) => {
+    const openStepUpFor = vi.fn((action: () => Promise<void>) => void action())
+    const { result, setSnackbar } = renderTotpHook(openStepUpFor)
+    await act(async () => {
+      await result.current.handleStartTotp()
+    })
+    await waitFor(() => expect(result.current.totpDraft).not.toBeNull())
+    mocks.fetchQuery.mockImplementation(async () => {
+      rotateBrowserSession()
+      throw new Error("Unavailable")
+    })
+
+    await act(async () => {
+      await run(result)
+    })
+
+    expect(setSnackbar).not.toHaveBeenCalled()
+  })
+})

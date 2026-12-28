@@ -35,10 +35,11 @@ export function useEmailMfa({ setSnackbar, openStepUpFor }: UseEmailMfaOptions) 
 
   useEffect(() => {
     setEmailChallenge(null)
-    setEmailMode(null)
     setEmailMfaBusy(false)
     setEmailMfaError(null)
   }, [captureOperation])
+
+  const clearEmailMfaError = useCallback(() => setEmailMfaError(null), [])
 
   const resolveMessage = useCallback(
     (error: unknown, fallbackKey: string) => {
@@ -176,7 +177,6 @@ export function useEmailMfa({ setSnackbar, openStepUpFor }: UseEmailMfaOptions) 
 
   const handleCancelEmailMfa = useCallback(() => {
     setEmailChallenge(null)
-    setEmailMode(null)
     setEmailMfaError(null)
   }, [])
 
@@ -189,7 +189,6 @@ export function useEmailMfa({ setSnackbar, openStepUpFor }: UseEmailMfaOptions) 
       setEmailMfaBusy(true)
       try {
         await disableEmailMfa()
-        if (!isCurrent()) return
         const refreshedUser = await refreshUser(isCurrent).catch(() => null)
         if (!isCurrent()) return
         if (!refreshedUser) {
@@ -226,5 +225,6 @@ export function useEmailMfa({ setSnackbar, openStepUpFor }: UseEmailMfaOptions) 
     handleResendEmailMfa,
     handleCancelEmailMfa,
     handleDisableEmailMfa,
+    clearEmailMfaError,
   } as const
 }

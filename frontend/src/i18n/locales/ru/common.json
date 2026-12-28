@@ -12,10 +12,6 @@
   "prev": "Назад",
   "today": "Сегодня",
   "next": "Далее",
-  "sync": {
-    "offline": "Нет сети (в очереди: {{count}})",
-    "online": "Всё синхронизировано"
-  },
   "time": {
     "minuteShort": "мин"
   },
@@ -42,21 +38,9 @@
       "content": "Новости и события"
     }
   },
-  "ai": {
-    "summaryBadge": "Сводка ИИ",
-    "showLess": "Свернуть",
-    "readMore": "Читать далее"
-  },
   "theme": {
     "switchToLight": "Включить светлую тему",
     "switchToDark": "Включить тёмную тему"
-  },
-  "notifications": {
-    "relevance": {
-      "high": "Высокая важность",
-      "medium": "Средняя важность",
-      "low": "Низкая важность"
-    }
   },
   "errorBoundary": {
     "title": "Что-то пошло не так",
@@ -141,17 +125,12 @@
     "unlike": "Убрать лайк",
     "addBookmark": "Сохранить",
     "removeBookmark": "Убрать из сохранённых",
-    "loadingProfile": "Загрузка профиля",
-    "loadingSchedule": "Загрузка расписания",
     "loadingUserMenu": "Загрузка меню пользователя",
     "loadingGreeting": "Загрузка приветствия",
     "loadingTime": "Загрузка времени",
     "loadingWeather": "Загрузка погоды",
     "loadingDate": "Загрузка даты",
-    "loadingStory": "Загрузка истории",
-    "loadingAvatar": "Загрузка аватара",
-    "loadingName": "Загрузка имени",
-    "loadingSubject": "Загрузка предмета"
+    "loadingStory": "Загрузка истории"
   },
   "cta": {
     "learnMore": "Подробнее"

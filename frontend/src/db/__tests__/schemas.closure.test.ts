@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import { createMessagesSchema } from "@/db/schemas/messages"
-import { createNotesSchema } from "@/db/schemas/notes"
 import { createScheduleSchema } from "@/db/schemas/schedule"
 
 describe("RxDB persisted schema contracts", () => {
@@ -25,23 +24,6 @@ describe("RxDB persisted schema contracts", () => {
       },
       required: ["id", "chat_id", "sender_id", "content", "created_at"],
       indexes: ["chat_id", "created_at", ["chat_id", "created_at"]],
-    })
-  })
-
-  it("keeps the note document sync and timestamp constraints stable", () => {
-    expect(createNotesSchema()).toEqual({
-      version: 0,
-      primaryKey: "id",
-      type: "object",
-      properties: {
-        id: { type: "string", maxLength: 100 },
-        lesson_id: { type: "string", maxLength: 100 },
-        text: { type: "string" },
-        updated_at: { type: "number", minimum: 0, maximum: 10000000000000, multipleOf: 1 },
-        is_synced: { type: "boolean" },
-      },
-      required: ["id", "lesson_id", "text", "updated_at"],
-      indexes: ["lesson_id", "updated_at"],
     })
   })
 

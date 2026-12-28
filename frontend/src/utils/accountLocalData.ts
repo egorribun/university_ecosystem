@@ -43,13 +43,8 @@ export const eventRegistrationKey = (eventId: string, userId: number | string) =
 export const eventQrKey = (eventId: string, userId: number | string | undefined) =>
   `${EVENT_QR_PREFIX}${eventId}:${userId ?? "anon"}`
 
-// idb-keyval
+// idb-keyval (retired lesson notes; prefix retained so sign-out still wipes older entries)
 const LESSON_NOTE_PREFIX = "schedule:notes:"
-
-/** One account's note for one lesson; the id is what the notes hook keys its state by. */
-export const lessonNoteId = (owner: string, lesson: string) => JSON.stringify([owner, lesson])
-/** Notes saved before they were scoped to an account were keyed by lesson alone. */
-export const lessonNoteKey = (noteId: string) => `${LESSON_NOTE_PREFIX}v2:${noteId}`
 
 type LocalFamily = {
   prefix: string
@@ -72,21 +67,24 @@ const LOCAL_STORAGE_FAMILIES: readonly LocalFamily[] = [
 /**
  * Deletes every account's own data from localStorage except `keepOwner`'s:
  * recent searches, bookmarks, the offline news list snapshots (every language)
- * and event registration flags with their QR tokens.
+ * and event registration flags with their QR tokens. `keepKey` stays too.
+ * Returns whether anything was found to delete.
  * Idempotent, and a blocked storage is a no-op.
  */
-export function clearAccountLocalStorage(keepOwner: string | null): void {
+export function clearAccountLocalStorage(keepOwner: string | null, keepKey?: string): boolean {
   try {
     const stale: string[] = []
     const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
     for (const key of keys) {
-      if (key === null) continue
+      if (key === null || key === keepKey) continue
       const family = LOCAL_STORAGE_FAMILIES.find(({ prefix }) => key.startsWith(prefix))
       if (family && !(keepOwner !== null && family.isOwnedBy(key, keepOwner))) stale.push(key)
     }
     for (const key of stale) localStorage.removeItem(key)
+    return stale.length > 0
   } catch {
     // Storage is blocked: there is nothing stored to clear.
+    return false
   }
 }
 
@@ -110,5 +108,5 @@ export function isStaleLessonNoteKey(key: IDBValidKey, keepOwner: string | null)
   if (typeof key !== "string" || !key.startsWith(LESSON_NOTE_PREFIX)) return false
   if (keepOwner === null) return true
   const ownerPrefix = JSON.stringify([keepOwner]).slice(0, -1)
-  return !key.startsWith(lessonNoteKey(`${ownerPrefix},`))
+  return !key.startsWith(`${LESSON_NOTE_PREFIX}v2:${ownerPrefix},`)
 }

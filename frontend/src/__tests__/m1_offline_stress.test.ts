@@ -4,17 +4,16 @@ import { IDBFactory } from "fake-indexeddb"
 import { openDB } from "idb"
 import {
   initOfflineQueue,
-  storePendingMutation,
-  readPendingMutations,
-  processPendingMutations,
+  readPendingReports,
+  processPendingReports,
   addRecord,
   STORES,
-  type PendingMutationRecord,
 } from "@/sw/offline"
 import { getDatabase, type AppDatabase } from "@/db"
 import { createQueryClient } from "@/app/queryClient"
 import type { PersistedClient } from "@tanstack/react-query-persist-client"
 import { withExpectedConsole } from "@/tests/strictConsole"
+import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 // Expected terminal queue outcomes are asserted as data below; keep logger
 // output from being mistaken for an unhandled test diagnostic by strictConsole.
@@ -45,9 +44,7 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
     // Clear all pending stores between tests to prevent test pollution
     try {
       const db = await openDB(CLICK_DB_NAME, NOTIFICATION_INTERACTIONS_DB_VERSION)
-      await db.clear(STORES.MUTATION)
       await db.clear(STORES.REPORT)
-      await db.clear(STORES.NEWS_INTERACTION)
       await db.clear(STORES.NAVIGATION)
       db.close()
     } catch {
@@ -62,7 +59,7 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
     globalThis.indexedDB = new IDBFactory() as unknown as typeof globalThis.indexedDB
   })
 
-  describe("1. RxDB Collection Operations & Rapid Mutations", () => {
+  describe("1. RxDB Collection Operations", () => {
     it("initializes RxDB database with schedule, notes, and messages collections", async () => {
       // Expecting getDatabase() to succeed or fail cleanly
       let db: AppDatabase | null = null
@@ -85,8 +82,8 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
     })
   })
 
-  describe("2. Service Worker Offline Mutation Queue — Edge Cases", () => {
-    it("preserves every timestamped mutation without replaying it", async () => {
+  describe("2. Service Worker Offline Queue — Edge Cases", () => {
+    it("preserves every timestamped record without replaying it", async () => {
       const m1 = {
         url: "/api/test",
         method: "POST" as const,
@@ -101,29 +98,32 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
         timestamp: 1500,
       }
 
-      await storePendingMutation(m1)
-      await storePendingMutation(m2)
-      await storePendingMutation(m3)
+      await addRecord(STORES.REPORT, reportRecord(m1))
+      await addRecord(STORES.REPORT, reportRecord(m2))
+      await addRecord(STORES.REPORT, reportRecord(m3))
 
       const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingMutations()
+      await processPendingReports()
 
       expect(fetchMock).not.toHaveBeenCalled()
-      expect(await readPendingMutations()).toEqual([
+      expect(await readPendingReports()).toEqual([
         expect.objectContaining(m1),
         expect.objectContaining(m2),
         expect.objectContaining(m3),
       ])
     })
 
-    it("holds an unbound mutation without a 4xx request or payload broadcast", async () => {
-      await storePendingMutation({
-        url: "/api/invalid-resource",
-        method: "PUT",
-        payload: { invalid: true },
-      })
+    it("holds an unbound record without a 4xx request or payload broadcast", async () => {
+      await addRecord(
+        STORES.REPORT,
+        reportRecord({
+          url: "/api/invalid-resource",
+          method: "PUT",
+          payload: { invalid: true },
+        })
+      )
 
       const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 404 })
       vi.stubGlobal("fetch", fetchMock)
@@ -138,57 +138,66 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
       }
       vi.stubGlobal("BroadcastChannel", MockChannel)
 
-      await processPendingMutations()
+      await processPendingReports()
 
-      const remaining = await readPendingMutations()
+      const remaining = await readPendingReports()
       expect(fetchMock).not.toHaveBeenCalled()
       expect(remaining).toEqual([expect.objectContaining({ payload: { invalid: true } })])
       expect(channelMessages).toEqual([])
     })
 
-    it("does not attempt or increment retry counts for an unbound rate-limited mutation", async () => {
-      await storePendingMutation({
-        url: "/api/rate-limited",
-        method: "POST",
-        payload: { action: "like" },
-      })
+    it("does not attempt or increment retry counts for an unbound rate-limited record", async () => {
+      await addRecord(
+        STORES.REPORT,
+        reportRecord({
+          url: "/api/rate-limited",
+          method: "POST",
+          payload: { action: "like" },
+        })
+      )
 
       const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 429 })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingMutations()
+      await processPendingReports()
 
-      const remaining = (await readPendingMutations()) as PendingMutationRecord[]
+      const remaining = await readPendingReports()
       expect(remaining).toHaveLength(1)
       expect(fetchMock).not.toHaveBeenCalled()
       expect(remaining[0]!.retryCount).toBe(0)
     })
 
-    it("preserves an unbound mutation without attempting a server request", async () => {
-      await storePendingMutation({
-        url: "/api/server-error",
-        method: "POST",
-        payload: { data: "test" },
-      })
+    it("preserves an unbound record without attempting a server request", async () => {
+      await addRecord(
+        STORES.REPORT,
+        reportRecord({
+          url: "/api/server-error",
+          method: "POST",
+          payload: { data: "test" },
+        })
+      )
 
       const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 503 })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingMutations()
+      await processPendingReports()
 
-      const remaining = (await readPendingMutations()) as PendingMutationRecord[]
+      const remaining = await readPendingReports()
       expect(remaining).toHaveLength(1)
       expect(fetchMock).not.toHaveBeenCalled()
       expect(remaining[0]!.retryCount).toBe(0)
     })
 
-    it("retains exhausted unbound mutations without broadcasting their payload", async () => {
-      await storePendingMutation({
-        url: "/api/permanent-fail",
-        method: "POST",
-        payload: { data: "test" },
-        retryCount: 5,
-      })
+    it("retains exhausted unbound records without broadcasting their payload", async () => {
+      await addRecord(
+        STORES.REPORT,
+        reportRecord({
+          url: "/api/permanent-fail",
+          method: "POST",
+          payload: { data: "test" },
+          retryCount: 5,
+        })
+      )
 
       const fetchMock = vi.fn()
       vi.stubGlobal("fetch", fetchMock)
@@ -203,34 +212,37 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
       }
       vi.stubGlobal("BroadcastChannel", MockChannel)
 
-      await processPendingMutations()
+      await processPendingReports()
 
       expect(fetchMock).not.toHaveBeenCalled()
-      const remaining = await readPendingMutations()
+      const remaining = await readPendingReports()
       expect(remaining).toEqual([expect.objectContaining({ retryCount: 5 })])
       expect(channelMessages).toEqual([])
     })
 
-    it("holds unbound mutations both offline and after reconnection", async () => {
-      await storePendingMutation({
-        url: "http://localhost/api/offline-test",
-        method: "POST",
-        payload: { text: "offline" },
-      })
+    it("holds unbound records both offline and after reconnection", async () => {
+      await addRecord(
+        STORES.REPORT,
+        reportRecord({
+          url: "http://localhost/api/offline-test",
+          method: "POST",
+          payload: { text: "offline" },
+        })
+      )
 
       onlineSpy.mockReturnValue(false)
       const fetchMock = vi.fn().mockResolvedValue({ ok: true })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingMutations()
+      await processPendingReports()
       expect(fetchMock).not.toHaveBeenCalled()
-      expect(await readPendingMutations()).toHaveLength(1)
+      expect(await readPendingReports()).toHaveLength(1)
 
       // Toggle online
       onlineSpy.mockReturnValue(true)
-      await processPendingMutations()
+      await processPendingReports()
       expect(fetchMock).not.toHaveBeenCalled()
-      const remainingMutations = await readPendingMutations()
+      const remainingMutations = await readPendingReports()
       expect(remainingMutations).toEqual([
         expect.objectContaining({ payload: { text: "offline" } }),
       ])
@@ -278,17 +290,6 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
         vi.doUnmock("idb-keyval")
         vi.resetModules()
       }
-    })
-  })
-
-  describe("4. Queue Depth & Multi-Store Aggregation", () => {
-    it("accurately calculates total queued items across all offline stores", async () => {
-      await addRecord(STORES.NEWS_INTERACTION, { payload: "news-1" })
-      await addRecord(STORES.REPORT, { reportUrl: "/api/rep", method: "POST", timestamp: 1 })
-      await storePendingMutation({ url: "/api/mut", method: "POST", payload: "mut-1" })
-
-      const mutations = await readPendingMutations()
-      expect(mutations).toHaveLength(1)
     })
   })
 })
