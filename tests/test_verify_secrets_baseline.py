@@ -76363,6 +76363,8 @@ _ERRORFIELD_REVERSALS = {
 
 
 def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer checksum switch of the search removal restores first.
+    actual = _esrebind_source_if_current(path, actual)
     pins = _ERRORFIELD_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -76381,6 +76383,8 @@ def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _errorfield_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer checksum switch of the search removal restores first.
+    actual = _esrebind_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _ERRORFIELD_PINS
@@ -76412,7 +76416,7 @@ def _errorfield_current_view(records: list[dict[str, Any]]) -> list[dict[str, An
 
 def test_errorfield_rebind_restores_exact_predecessors() -> None:
     for path, (previous, current) in _ERRORFIELD_PINS.items():
-        live = (_CLEANUP1212_ROOT / path).read_bytes()
+        live = _esrebind_live_bytes(path)
         assert hashlib.sha256(live).digest() == current
         restored = _errorfield_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -76428,7 +76432,7 @@ def test_errorfield_rebind_restores_exact_predecessors() -> None:
 
 
 def test_errorfield_rebind_changes_one_identity_and_adds_none() -> None:
-    live = (_CLEANUP1212_ROOT / _ERRORFIELD_POLICY).read_bytes()
+    live = _esrebind_live_bytes(_ERRORFIELD_POLICY)
     records = json.loads(live)["records"]
     previous = json.loads(_errorfield_source_predecessor(_ERRORFIELD_POLICY, live))[
         "records"
@@ -77666,3 +77670,155 @@ def test_noelastic_rejects_an_unreviewed_edit(
 def test_noelastic_leaves_other_sources_alone() -> None:
     assert _noelastic_source_predecessor("unrelated", b"same") == b"same"
     assert _noelastic_source_if_current("unrelated", b"same") == b"same"
+
+
+# The companion checksums of the deploy workflow and of the redaction contract
+# are switched in the ledger after the search server left them, and records 417
+# and 476 follow. Restore only: the older layers keep judging the generation they
+# pinned, and no record or identity is added.
+_ESREBIND_LEDGER = "quality/semgrep-dispositions.json"
+_ESREBIND_POLICY = "quality/security-false-positive-dispositions.json"
+_ESREBIND_DEPLOY = ".github/workflows/deploy.yml"
+_ESREBIND_REDACTION = "tests/test_logging_pii_redaction_contract.py"
+# policy record -> rebound companion
+_ESREBIND_RECORDS = {
+    417: _ESREBIND_REDACTION,
+    476: _ESREBIND_DEPLOY,
+}
+_ESREBIND_NOTES = {
+    _ESREBIND_REDACTION: " Rebound one to one on 2026-12-28 under the 2026-12-22 approval for v1.1 after the redaction contract lost the Elasticsearch password; reason, category, approval date and expiry are unchanged.",
+    _ESREBIND_DEPLOY: " Rebound one to one on 2026-12-28 under the 2026-12-22 approval for v1.1 after the search server left the workflow.",
+}
+# path -> (exact predecessor digest, exact current digest)
+_ESREBIND_PINS = {
+    _ESREBIND_LEDGER: (
+        bytes.fromhex(
+            "6e 57 30 ac ce ae 73 24 ef 44 82 66 b7 a8 40 50"
+            " 72 da 0f 0c 4a 5d a8 bd 16 9e 28 86 95 67 55 15"
+        ),
+        bytes.fromhex(
+            "3c dd 60 20 65 23 3b 9b ee 46 80 1c 5b 15 6f bd"
+            " f7 42 63 26 f9 2e 93 b2 41 e7 2d 43 94 35 40 90"
+        ),
+    ),
+    _ESREBIND_POLICY: (
+        bytes.fromhex(
+            "fa d4 78 82 2c 49 53 43 d5 24 48 61 2b 42 df 06"
+            " 6e fd 92 2c 10 24 38 c1 e1 99 c3 42 30 82 d3 14"
+        ),
+        bytes.fromhex(
+            "87 28 fa 1a 9e 85 48 9f f5 c5 ea 00 c1 48 b3 13"
+            " ba 7a 78 6c 07 5e 36 12 1e f5 0a 16 1a 14 8c 30"
+        ),
+    ),
+}
+
+
+def _esrebind_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _ESREBIND_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    document = json.loads(actual)
+    if path == _ESREBIND_LEDGER:
+        for row in document["dispositions"]:
+            for item in row["companions"]:
+                if item["path"] in _ESREBIND_RECORDS.values():
+                    item["sha256"] = _NOELASTIC_PINS[item["path"]][0].hex()
+    else:
+        for record, companion in _ESREBIND_RECORDS.items():
+            row = document["records"][record]
+            note = _ESREBIND_NOTES[companion]
+            assert row["evidence"].endswith(note), message
+            row["evidence"] = row["evidence"].removesuffix(note)
+            row["identity"]["hashed_secret_bytes"] = _nov15_identity(
+                _NOELASTIC_PINS[companion][0].hex()
+            )
+    restored = _cleanup1212_canonical(document)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _esrebind_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _ESREBIND_PINS
+        and hashlib.sha256(actual).digest() == _ESREBIND_PINS[path][1]
+    ):
+        return _esrebind_source_predecessor(path, actual)
+    return actual
+
+
+def _esrebind_live_bytes(path: str) -> bytes:
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _esrebind_source_if_current(path, actual)
+
+
+def _esrebind_current_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_ESREBIND_PINS))
+def test_esrebind_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _ESREBIND_PINS[path]
+    live = _esrebind_current_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _esrebind_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _esrebind_source_predecessor(path, restored) == restored
+    assert _esrebind_source_if_current(path, live) == restored
+    assert _esrebind_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _esrebind_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _esrebind_source_predecessor("unrelated", b"same") == b"same"
+    assert _esrebind_source_if_current("unrelated", b"same") == b"same"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _esrebind_source_predecessor(path, live + b"\n")
+
+
+def test_esrebind_changes_two_identities_and_adds_none() -> None:
+    live = _esrebind_current_bytes(_ESREBIND_POLICY)
+    after = json.loads(live)["records"]
+    before = json.loads(_esrebind_source_predecessor(_ESREBIND_POLICY, live))["records"]
+    changed = [
+        index
+        for index, (old, new) in enumerate(zip(before, after, strict=True))
+        if old != new
+    ]
+    assert changed == sorted(_ESREBIND_RECORDS)
+    for record, companion in _ESREBIND_RECORDS.items():
+        old, new = before[record], after[record]
+        for row, digest in zip((old, new), _NOELASTIC_PINS[companion], strict=True):
+            assert row["identity"]["path"] == _ESREBIND_LEDGER
+            assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
+                digest.hex()
+            )
+        assert {key for key in old if old[key] != new[key]} == {
+            "evidence",
+            "identity",
+        }
+        assert new["evidence"] == old["evidence"] + _ESREBIND_NOTES[companion]
+
+
+def test_esrebind_ledger_changes_only_companion_digests() -> None:
+    live = _esrebind_current_bytes(_ESREBIND_LEDGER)
+    after = json.loads(live)["dispositions"]
+    before = json.loads(_esrebind_source_predecessor(_ESREBIND_LEDGER, live))[
+        "dispositions"
+    ]
+    rebound: set[str] = set()
+    for old, new in zip(before, after, strict=True):
+        assert {key for key in old if old[key] != new[key]} <= {"companions"}
+        for was, now in zip(old["companions"], new["companions"], strict=True):
+            if was != now:
+                assert was["path"] == now["path"]
+                assert [was["sha256"], now["sha256"]] == [
+                    digest.hex() for digest in _NOELASTIC_PINS[now["path"]]
+                ]
+                rebound.add(now["path"])
+    assert rebound == set(_ESREBIND_RECORDS.values())
