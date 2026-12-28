@@ -982,6 +982,10 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 			return
 		}
 		proxyFn(c)
+		// The proxy only records the status of a bodyless answer. For a 404 that
+		// is still unwritten here, gin adds its own "404 page not found", past
+		// the Content-Length of the backend, and net/http drops the connection.
+		c.Writer.WriteHeaderNow()
 	})
 
 	if ownedLifecycle {

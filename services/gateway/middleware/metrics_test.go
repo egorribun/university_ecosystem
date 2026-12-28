@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -144,6 +145,20 @@ func TestRequestMetricsMeasureSizesWithoutReadingADeclaredBody(t *testing.T) {
 	assert.Equal(t, 5, read)
 	assert.InDelta(t, head("/read")+5, requestBytes, 0, "what the handler read")
 	assert.InDelta(t, 3, responseBytes, 0)
+}
+
+// The declared length is a number the client chooses. An absurd one must not
+// overflow the sum or add more than a body could weigh.
+func TestRequestMetricsBoundTheDeclaredLength(t *testing.T) {
+	router := metricsRouter(t)
+	router.POST("/refused", func(c *gin.Context) { c.Status(http.StatusUnauthorized) })
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/refused", strings.NewReader(""))
+	request.Header = http.Header{}
+	request.ContentLength = math.MaxInt64
+	head := float64(len("POST") + len("/refused") + len("HTTP/1.1") + len("example.com"))
+	before := sampleSum(t, httpRequestSize)
+	router.ServeHTTP(httptest.NewRecorder(), request)
+	assert.InDelta(t, head+float64(maxMeasuredBodyBytes), sampleSum(t, httpRequestSize)-before, 0)
 }
 
 type meteredBody struct {

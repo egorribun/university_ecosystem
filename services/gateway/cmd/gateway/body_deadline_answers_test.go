@@ -23,8 +23,10 @@ import (
 func TestRouterKeepsSlowAnswersAndTheConnectionAfterTheBodyDeadline(t *testing.T) {
 	const allowance = 200 * time.Millisecond
 	original := bodyReadPolicy
-	bodyReadPolicy = middleware.BodyReadPolicy{Base: allowance, MinBytesPerSecond: 1, Max: 10 * time.Second}
+	bodyReadPolicy = middleware.BodyReadPolicy{Base: allowance, MinBytesPerSecond: 1, Max: allowance}
 	t.Cleanup(func() { bodyReadPolicy = original })
+	// The uploaded bytes add nothing: every answer below outlasts its deadline.
+	require.Equal(t, allowance, bodyReadPolicy.Timeout(int64(len("file"))))
 
 	// outlast returns once the answer is older than the allowance, or false when
 	// the gateway gave the request up before that.

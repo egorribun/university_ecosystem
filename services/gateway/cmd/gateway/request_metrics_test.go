@@ -34,7 +34,6 @@ func (b *zeroBody) Read(p []byte) (int, error) {
 // must not become metric series of its own.
 func TestRouterMetricsNeitherReadAnUnsignedBodyNorLetTheClientNameSeries(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// With a body: for an empty 404 gin would add its own page to the answer.
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(backend.Close)

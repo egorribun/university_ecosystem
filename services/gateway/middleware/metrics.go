@@ -47,6 +47,10 @@ const (
 	unmatchedRoute = "unmatched"
 )
 
+// The declared length is added to the size sum up to this: a client chooses the
+// number and need not send the bytes, and it must not overflow the sum.
+const maxMeasuredBodyBytes = 64 << 20
+
 // RequestMetrics counts requests and measures their duration and sizes. It runs
 // before sign-in, so it never reads a request body: an unsigned request must not
 // cost memory in proportion to it. Every label comes from a set the gateway
@@ -66,7 +70,7 @@ func RequestMetrics(allowedOrigins []string) gin.HandlerFunc {
 			streamed = &countingBody{ReadCloser: c.Request.Body}
 			c.Request.Body = streamed
 		} else {
-			size += c.Request.ContentLength
+			size += min(c.Request.ContentLength, maxMeasuredBodyBytes)
 		}
 
 		c.Next()
