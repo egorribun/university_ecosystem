@@ -77287,8 +77287,8 @@ _NOELASTIC_PINS = {
             " 7a 1c cb 49 7d d7 00 77 5e a2 57 6d fe 2c 1d 0d"
         ),
         bytes.fromhex(
-            "bb 6d d3 72 6b 24 5a 70 1d 86 5a dd d1 b3 a8 bf"
-            " cd d8 5c 7a 6f 70 74 0d de 1b 99 ff d5 12 7e e8"
+            "4c 99 a2 81 0f 56 9c f5 51 1f 48 c8 59 7c fa 74"
+            " df 92 79 f5 a0 45 19 d0 36 9e 3f 38 5f 1a d7 24"
         ),
     ),
     "scripts/quality/helm_rendered_target_overlay.py": (
@@ -77487,9 +77487,11 @@ _NOELASTIC_HUNKS = {
         " 77 3e 13 53 7b 7f 57 ab d5 1f 06 7e 81 71"
     ),
     "scripts/kind/internal_mtls_proof.sh": bytes.fromhex(
-        "78 da 8b 8e 36 b4 34 d4 31 d0 89 56 52 00 82 d4 9c c4 e2 92 cc e4 e2 d4"
-        " c4 a2 e4 8c 80 c4 e2 e2 f2 fc a2 14 2b 85 18 25 15 8d a2 c4 bc 94 fc dc"
-        " f8 8c d4 0a cd 18 25 a5 d8 d8 58 00 0e 59 12 ae"
+        "78 da 25 8c b1 0a 02 31 10 05 7f e5 11 2d 14 82 a8 9d f6 f6 f6 b9 20 21"
+        " b7 9a 40 cc 1e bb e1 f4 fe de a8 53 bc 69 1e e3 dc e1 b4 b7 47 eb 0c 3a"
+        " 2b 5c 66 92 05 4a 51 a8 21 91 10 b2 42 42 1d f9 89 be 28 79 26 05 d7 b2"
+        " 20 28 0a d7 c7 d7 2d f5 d7 24 cc f7 9d b1 bf 12 95 a0 2d 47 a5 20 31 5d"
+        " 83 ea 8b 65 3c 63 30 eb cd bf 76 4b f4 de 0e c6 78 ef 3f ed d5 2b 70"
     ),
     "scripts/quality/helm_rendered_target_overlay.py": bytes.fromhex(
         "78 da 85 8e 31 0b c2 30 14 84 ff 8a 64 52 68 53 07 a9 56 70 52 41 c1 a1"

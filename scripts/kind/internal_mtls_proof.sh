@@ -188,7 +188,8 @@ backend:
     internalHMACSecret: "$(random_hex)"
     wsHubInternalSecret: "$(random_hex)"
     csrfHMACSecret: "$(random_hex)"
-    # Every secret here is random and lives only as long as this proof.
+    # Every secret below comes from random_hex: it is new in each run and lives
+    # only as long as this proof.
     spicedbPresharedKey: "$(random_hex)"
     auditLogSecret: "$(random_hex)"
     tokenHMACSecret: "$(random_hex)"
