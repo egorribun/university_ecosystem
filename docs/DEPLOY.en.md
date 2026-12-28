@@ -616,13 +616,16 @@ reconciliation proof, and an explicit rollout applies the new values.
 - For databases already at `202612270010`, apply `202612270020` before starting
   the upgraded application. News and events are then searched in PostgreSQL.
   **PostgreSQL 17 or newer is required**: the last step uses
-  `ALTER COLUMN ... SET EXPRESSION`, and an older server is refused before
-  anything changes (the Compose files already run PostgreSQL 17). The migration
-  role must not be filtered by row-level security (`ue_migrator` is a superuser
-  and is not); any such role is refused before anything changes too. The revision adds `news.search_vector` with the trigger `ue_search_vector`, fills
+  `ALTER COLUMN ... SET EXPRESSION`. The migration run refuses an older server
+  before the first revision changes anything (the Compose files already run
+  PostgreSQL 17). The migration role must not be filtered by row-level security
+  (`ue_migrator` is a superuser and is not); this revision refuses such a role
+  before it changes anything. The revision adds `news.search_vector` with the
+  trigger `ue_search_vector`, fills
   it in committed batches of 500 rows and drops the unused index
   `ix_events_search_vector`. Its last step changes the generated
-  `events.search_vector`, which rewrites `events` under an exclusive lock. It
+  `events.search_vector`, which rewrites `events` under an exclusive lock (about
+  20 seconds for 100,000 events). It
   waits at most 10 seconds for a lock and lets the fill run for 15 minutes and
   every other statement for 60 seconds; run it again after a failure. Previous
   instances that are already running keep working (they cannot restart). After
@@ -686,6 +689,9 @@ the upgrade. The API is unavailable from step 2 until the new pods are ready.
 (`HELM_RELEASE_NAME` and `K8S_NAMESPACE` of the `deploy.yml` environment).
 
 1. Before anything changes:
+   - The application database must run PostgreSQL 17 or newer (`SHOW
+     server_version;`): the migration of this release refuses an older server
+     before it changes anything.
    - With `deploy.yml`, make sure that its environment has a required reviewer
      (repository settings, Environments), and add one before you start a run.
      Without a reviewer the `deploy` job does not wait: it upgrades under the
@@ -817,7 +823,10 @@ upgrade only if the downgrade fails: everything written after it is lost.
    `--history-max 10` keeps ten revisions, so return before that one is pruned.
 
 The 1.0 pods need the `spotify-token-secret` and `elasticsearch-password`
-entries of the external Secret.
+entries of the external Secret. After the return, rebuild the search indices
+of 1.0 with content writes paused (`python -m app.cli search reindex` in a
+backend pod): they miss what was written on 1.1 and still hold what was
+deleted or hidden there.
 
 ### Database connection pool
 
