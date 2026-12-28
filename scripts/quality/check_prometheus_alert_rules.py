@@ -160,22 +160,26 @@ def backup_cases() -> list[dict[str, object]]:
 
 
 def audit_cases() -> list[dict[str, object]]:
-    """Damage fires until a later intact check; so does a check that stops."""
+    """Damage fires until a later intact check; more damage and no check fire too."""
     worker = 'instance="notifications-worker:9101",job="notifications-worker"'
     metric = "ue_audit_chain_check_timestamp_seconds"
     intact = f'{metric}{{{worker},result="intact"}}'
     damaged = f'{metric}{{{worker},result="damaged"}}'
+    faulty = f'ue_audit_chain_faulty_chains{{{worker},part="records"}}'
     # The value is the time of the check, so here it is the time of its series.
     old_then_gone = "60+0x4 stale"
     newer_later = "_x5 120+0x20"
 
     def case(
-        name: str, series: dict[str, str], checks: list[tuple[str, str, int]]
+        name: str,
+        series: dict[str, str],
+        checks: list[tuple[str, str, int]],
+        interval: str = "30s",
     ) -> dict[str, object]:
         alert = name.split("-", 1)[0]
         return {
             "name": name,
-            "interval": "30s",
+            "interval": interval,
             "input_series": [
                 {"series": key, "values": values} for key, values in series.items()
             ],
@@ -195,12 +199,44 @@ def audit_cases() -> list[dict[str, object]]:
         case(
             "AuditChainDamaged-restarted",
             {damaged: old_then_gone},
-            [("30m", "firing", 1)],
+            [("30m", "firing", 1), ("6d", "firing", 1)],
         ),
         case(
             "AuditChainDamaged-low",
             {damaged: old_then_gone, intact: newer_later},
             [("5m", "firing", 0)],
+        ),
+        # Days later the newer intact check still counts.
+        case(
+            "AuditChainDamaged-repaired-low",
+            {damaged: old_then_gone, intact: "_x5 120+0x4 stale"},
+            [("6d", "firing", 0)],
+        ),
+        # One chain was faulty, then a second one: the first alert said it all
+        # along, this one says that there is more.
+        case(
+            "AuditChainDamageGrew-high",
+            {faulty: "1+0x5 2+0x20"},
+            [("2m", "firing", 0), ("5m", "firing", 1)],
+        ),
+        # A lasting fault, and one that was repaired, are no new damage.
+        case(
+            "AuditChainDamageGrew-low",
+            {faulty: "2+0x5 1+0x20"},
+            [("2m", "firing", 0), ("5m", "firing", 0)],
+        ),
+        # The worker stopped after the check that found more.
+        case(
+            "AuditChainDamageGrew-stopped-high",
+            {faulty: "1+0x1 2+0x1 stale"},
+            [("30m", "firing", 1)],
+        ),
+        # A week after the count last was lower it is the known damage.
+        case(
+            "AuditChainDamageGrew-week-low",
+            {faulty: "1+0x1 2+0x200"},
+            [("6d", "firing", 1), ("8d", "firing", 0)],
+            interval="1h",
         ),
         # The worker stopped after one check: 36 h after it, then the pending time.
         case(

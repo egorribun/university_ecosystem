@@ -631,6 +631,44 @@
         "x": 8,
         "y": 113
       }
+    },
+    {
+      "type": "stat",
+      "title": "Audit chain: faulty chains",
+      "targets": [
+        {
+          "expr": "max by (part) (ue_audit_chain_faulty_chains)",
+          "legendFormat": "{{part}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        }
+      },
+      "options": {
+        "textMode": "value_and_name"
+      },
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 113
+      }
     }
   ]
 }

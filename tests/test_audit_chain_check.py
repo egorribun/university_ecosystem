@@ -16,7 +16,11 @@ from sqlalchemy.pool import NullPool
 
 from app.models.domain_events import AuditChainHead, StoredEvent
 from app.services import audit_chain_check
-from app.services.audit_chain_check import METRIC, AuditChainCheck
+from app.services.audit_chain_check import (
+    FAULTY_METRIC,
+    METRIC,
+    AuditChainCheck,
+)
 from app.services.audit_service import SecureAuditService
 from app.workers import notifications as notifications_worker
 from tests.helpers.log_events import captured_log_events
@@ -44,23 +48,34 @@ class _Stand:
             registry=self.registry, sessions=self.sessions, service=self.signer
         )
 
-    async def write(self, count: int) -> None:
+    async def write(self, count: int, chain: str = _CHAIN) -> None:
         async with self.sessions() as db, db.begin():
             for number in range(count):
                 await self.signer.record_domain_event(
                     db,
                     event_type="GRADE_ASSIGNED",
                     aggregate_type="grade",
-                    aggregate_id=_CHAIN,
+                    aggregate_id=chain,
                     payload={"score": number},
                     created_at=_AT,
                 )
 
-    async def remove_record(self, sequence: int) -> None:
+    async def remove_record(self, sequence: int, chain: str = _CHAIN) -> None:
         async with self.sessions() as db, db.begin():
             await db.execute(
-                delete(StoredEvent).where(StoredEvent.sequence_number == sequence)
+                delete(StoredEvent).where(
+                    StoredEvent.aggregate_id == chain,
+                    StoredEvent.sequence_number == sequence,
+                )
             )
+
+    def faulty(self) -> dict[str, float]:
+        return {
+            sample.labels["part"]: sample.value
+            for family in self.registry.collect()
+            for sample in family.samples
+            if sample.name == FAULTY_METRIC
+        }
 
     def results(self) -> dict[str, float]:
         return {
@@ -85,6 +100,8 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 
 async def test_nothing_is_published_before_a_complete_check(stand: _Stand) -> None:
     assert stand.results() == {}
+    # No zero either: it would look like a repair to the alert on new damage.
+    assert stand.faulty() == {}
     assert METRIC.encode() in generate_latest(stand.registry)
 
 
@@ -145,6 +162,26 @@ async def test_a_repaired_chain_replaces_the_damaged_result(stand: _Stand) -> No
     await stand.check.run_once()
 
     assert set(stand.results()) == {"intact"}
+
+
+async def test_more_damage_raises_the_count_while_old_damage_stays(
+    stand: _Stand,
+) -> None:
+    await stand.write(3)
+    await stand.write(2, chain="another")
+    await stand.check.run_once()
+    assert stand.faulty() == {"records": 0, "head_marks": 0}
+
+    await stand.remove_record(2)
+    await stand.check.run_once()
+    assert stand.faulty() == {"records": 1, "head_marks": 0}
+
+    # The result was "damaged" already; only the count says that more is wrong.
+    await stand.remove_record(2, chain="another")
+    await stand.check.run_once()
+
+    assert set(stand.results()) == {"damaged"}
+    assert stand.faulty() == {"records": 1, "head_marks": 1}
 
 
 async def test_a_check_that_fails_publishes_nothing_new(

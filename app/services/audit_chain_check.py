@@ -1,9 +1,10 @@
 """The nightly check of the audit hash chains and their head marks (ADR-068).
 
 It runs in the notifications worker, reads what ``python -m
-app.management.audit_chain verify`` reads and publishes one metric: the time of
-the last complete check, labelled with its result. A check that fails or does not
-finish publishes nothing, so the time grows old and the alert fires.
+app.management.audit_chain verify`` reads and publishes the time of the last
+complete check, labelled with its result, and how many chains it found faulty. A
+check that fails or does not finish publishes nothing, so the time grows old and
+the alert fires.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 __all__ = [
+    "FAULTY_METRIC",
     "METRIC",
     "AuditChainCheck",
     "read_from_one_snapshot",
@@ -38,10 +40,11 @@ __all__ = [
 ]
 
 METRIC = "ue_audit_chain_check_timestamp_seconds"
+FAULTY_METRIC = "ue_audit_chain_faulty_chains"
 _NIGHT_HOUR_UTC = 2
 _START_DELAY_SECONDS = 60
 _RETRY_SECONDS = 3600
-# Every page sorts the rows that are left, so fewer, larger pages cost less.
+# A page is one range of the chain index and is held in memory as a whole.
 _BATCH_SIZE = 5000
 _TRY_LOCK = text(
     "SELECT pg_catalog.pg_try_advisory_xact_lock("
@@ -86,6 +89,13 @@ class AuditChainCheck:
             ["result"],
             registry=registry,
         )
+        # Damage that stays keeps the result "damaged"; more of it shows here.
+        self._faulty = Gauge(
+            FAULTY_METRIC,
+            "Chains with a bad record or head mark in the last complete check",
+            ["part"],
+            registry=registry,
+        )
 
     async def run_once(self) -> bool:
         """Check every chain; False when another replica is doing it."""
@@ -110,6 +120,8 @@ class AuditChainCheck:
         self._checked.labels(result=result).set(time.time())
         with suppress(KeyError):
             self._checked.remove(other)
+        self._faulty.labels(part="records").set(len(report.chain_failures))
+        self._faulty.labels(part="head_marks").set(len(report.head_problems))
         # Counts only: the name of a chain can be the id of a person.
         log(
             "Audit chain check complete",
