@@ -1,4 +1,4 @@
-use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
 use rust_ext::{detect_conflicts, ScheduleItem};
 use std::hint::black_box;
 
@@ -38,9 +38,13 @@ fn bench_detect_conflicts(c: &mut Criterion) {
                 parity: "both".to_string(),
             };
             assert!(matches!(detect_conflicts(target.clone(), items.clone()), Ok(conflicts) if conflicts.is_empty()));
-            b.iter(|| {
-                let _ = detect_conflicts(black_box(target.clone()), black_box(items.clone()));
-            });
+            // The inputs are built outside the measurement: the check takes them
+            // by value, and copying them is no part of the function measured here.
+            b.iter_batched(
+                || (target.clone(), items.clone()),
+                |(target, items)| detect_conflicts(black_box(target), black_box(items)),
+                BatchSize::LargeInput,
+            );
         });
     }
     group.finish();
