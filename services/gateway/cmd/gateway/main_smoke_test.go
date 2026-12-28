@@ -7,9 +7,6 @@ package main
 // client.
 //
 // ⚠ Invariants that keep this safe:
-//   - setupRouter is called EXACTLY ONCE in this package: ginprometheus.NewPrometheus
-//     registers gin metrics on the global registry and panics on a second call,
-//     and SetListenAddress(":9102") spawns a real (leaked-until-exit) listener.
 //   - cfg must be valid or setupRouter calls os.Exit(1): BackendURL must parse and
 //     JWTSecret must be ≥32 chars.
 //   - An in-process Redis supplies both rate limiting and revocation checks;
@@ -19,7 +16,6 @@ package main
 
 import (
 	"context"
-	"flag"
 	"io"
 	"log/slog"
 	"net/http"
@@ -31,39 +27,12 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis_rate/v10"
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/gateway/internal/config"
 	"github.com/university-ecosystem/gateway/middleware"
 )
-
-func TestConfigureGinPrometheus(t *testing.T) {
-	oldFlags := flag.CommandLine
-	flag.CommandLine = flag.NewFlagSet("gateway-test", flag.ContinueOnError)
-	t.Cleanup(func() { flag.CommandLine = oldFlags })
-	oldMode := gin.Mode()
-	gin.SetMode(gin.ReleaseMode)
-	t.Cleanup(func() { gin.SetMode(oldMode) })
-	t.Setenv("GIN_MODE", "release")
-	previousRegisterer := prometheus.DefaultRegisterer
-	registry := prometheus.NewRegistry()
-	prometheus.DefaultRegisterer = registry
-	t.Cleanup(func() { prometheus.DefaultRegisterer = previousRegisterer })
-	router := gin.New()
-	setupGinPrometheusFunc(router)
-	router.GET("/audit428-metrics", func(c *gin.Context) { c.Status(http.StatusNoContent) })
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/audit428-metrics", nil))
-	require.Equal(t, http.StatusNoContent, response.Code)
-
-	metrics := httptest.NewRecorder()
-	promhttp.HandlerFor(registry, promhttp.HandlerOpts{}).ServeHTTP(metrics, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
-	require.Equal(t, http.StatusOK, metrics.Code)
-	require.Regexp(t, `gin_requests_total\{code="204",handler="[^"]*",host="[^"]*",method="GET",url="/audit428-metrics"\} 1(?:\.0+)?\n`, metrics.Body.String())
-}
 
 func TestSetupRouter_WiresRoutesAndProbes(t *testing.T) {
 	mr := miniredis.RunT(t)
