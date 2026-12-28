@@ -96,7 +96,6 @@ async def redis(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         cache_module, "get_cache_client", AsyncMock(return_value=client)
     )
-    monkeypatch.setattr(command_service.ws_manager, "is_online", lambda _user_id: False)
     yield client
     await client.aclose()
 

@@ -6,7 +6,7 @@ contract. Reactions ride the same rail with three differences from edit/delete:
   - NOT author-gated (any participant); a missing message is a clean 404 via an
     explicit message_exists_in_chat check (add only), not affected == 0.
   - DELTA frame {type:reaction_changed, user_id, emoji, action} carrying the actor,
-    broadcast with exclude_user_id (the FE self-echo guard handles the NATS mirror).
+    broadcast to the whole chat (the FE self-echo guard drops the actor's copy).
   - Idempotent: a duplicate add (is_new == False) / a remove of a non-existent
     reaction (affected == 0) commits but does NOT broadcast (no state change).
 
@@ -101,9 +101,6 @@ class TestAddReaction:
         assert frame["user_id"] == str(user.id)
         assert frame["emoji"] == "👍"
         assert frame["action"] == "added"
-        # Delta frame excludes the actor in-process; the FE self-echo guard
-        # handles the NATS mirror (the actor already patched optimistically).
-        assert call.kwargs.get("exclude_user_id") == user.id
 
     @pytest.mark.asyncio
     async def test_duplicate_commits_but_no_broadcast(self) -> None:
@@ -209,7 +206,6 @@ class TestRemoveReaction:
         assert frame["user_id"] == str(user.id)
         assert frame["emoji"] == "👍"
         assert frame["action"] == "removed"
-        assert call.kwargs.get("exclude_user_id") == user.id
 
     @pytest.mark.asyncio
     async def test_nonexistent_commits_but_no_broadcast(self) -> None:

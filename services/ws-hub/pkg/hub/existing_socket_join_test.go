@@ -460,3 +460,46 @@ func TestExistingSocketsRejectSingleFlightAllowAcrossReset(t *testing.T) {
 	require.False(t, first.isInRoom(rdRoom))
 	require.False(t, waiter.isInRoom(rdRoom))
 }
+
+// TestJoinDuringAnInvalidationJoinsOnTheSameSocket: a member whose join meets a
+// running invalidation joins once it ends, without a new connection.
+func TestJoinDuringAnInvalidationJoinsOnTheSameSocket(t *testing.T) {
+	_, rc := newMiniredisClient(t)
+	deleted, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	rc.AddHook(targetedInvalidationDeleteHook{after: func() {
+		close(deleted)
+		<-release
+	}})
+	server, calls := backendAnswer(t, http.StatusOK)
+	auth := mustNewTestAuthClient(t, server.URL, "", rc)
+	waiting := make(chan struct{})
+	var waitingOnce sync.Once
+	auth.barrierWait = func(ctx context.Context, lifted <-chan struct{}) bool {
+		waitingOnce.Do(func() { close(waiting) })
+		return waitForRoomBarrier(ctx, lifted)
+	}
+	h := setupTestHub()
+	h.authClient = auth
+	h.authCacheTracked.Store(true)
+	h.revocationConnected = func(*nats.Conn) bool { return true }
+	t.Cleanup(h.Stop)
+	client, socket := admissionSocket(t, h, "join-during-invalidation")
+	invalidated := make(chan error, 1)
+	go func() {
+		invalidated <- auth.invalidateRoomAuthorizationCache(context.Background(), rdUser, rdRoom)
+	}()
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	waitRoomMembershipSignal(t, deleted, "invalidation did not reach DEL")
+
+	sendJoin(t, socket, rdRoom)
+	waitRoomMembershipSignal(t, waiting, "the join did not wait for the invalidation")
+	require.False(t, client.isInRoom(rdRoom))
+	releaseOnce.Do(func() { close(release) })
+	require.NoError(t, <-invalidated)
+
+	// The pong follows the join on the same, still open socket.
+	waitForJoin(t, client)
+	require.True(t, client.isInRoom(rdRoom))
+	require.EqualValues(t, 1, calls.Load())
+}

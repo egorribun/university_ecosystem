@@ -83483,6 +83483,8 @@ def _esremoval_reversals(path: str) -> tuple[tuple[bytes, bytes, int], ...]:
 def _esremoval_source_predecessor(path: str, actual: bytes) -> bytes:
     # The join of both stacks restores its server view first.
     actual = _pr3join_source_if_current(path, actual)
+    # The newer Python socket removal layer restores its exact predecessor first.
+    actual = _pysocket_source_if_current(path, actual)
     bound = _cleanup1212_live_path(path)
     pins = _ESREMOVAL_PINS.get(bound)
     if isinstance(actual, _ProjectedDigest) or pins is None:
@@ -83513,6 +83515,8 @@ def _esremoval_source_predecessor(path: str, actual: bytes) -> bytes:
 def _esremoval_source_if_current(path: str, actual: bytes) -> bytes:
     # The join of both stacks restores its server view first.
     actual = _pr3join_source_if_current(path, actual)
+    # The newer Python socket removal layer restores its exact predecessor first.
+    actual = _pysocket_source_if_current(path, actual)
     pins = _ESREMOVAL_PINS.get(_cleanup1212_live_path(path))
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -83524,7 +83528,9 @@ def _esremoval_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _esremoval_live_bytes(path: str) -> bytes:
-    return _pr3join_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    # The newer Python socket removal layer restores its exact predecessor first.
+    live = _pysocket_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    return _pr3join_source_if_current(path, live)
 
 
 @pytest.mark.parametrize("path", sorted(_ESREMOVAL_PINS))
@@ -83564,3 +83570,263 @@ def test_esremoval_rejects_an_unreviewed_edit(
 def test_esremoval_leaves_other_sources_alone() -> None:
     assert _esremoval_source_predecessor("unrelated", b"same") == b"same"
     assert _esremoval_source_if_current("unrelated", b"same") == b"same"
+
+
+# The Python /ws/chat endpoint is gone (ADR-067). The CI workflow no longer selects
+# its two consumer tests, and the scoped audit job no longer names the seven
+# dispatcher cases or their four files: 22 cases instead of 29. The borrowed
+# session runner names four cases by their new names. Both are bound sources, so
+# this newest restore-only layer gives every older layer the exact previous bytes.
+# No ledger row, identity or expiry changes.
+_PYSOCKET_CI = ".github/workflows/ci.yml"
+_PYSOCKET_RUNNER = "scripts/quality/run_borrowed_postgres.py"
+# path -> (exact predecessor digest, exact current digest)
+_PYSOCKET_PINS = {
+    _PYSOCKET_CI: (
+        bytes.fromhex(
+            "ac 02 02 89 20 ab 5a d5 64 22 d4 64 78 4e d0 d4"
+            " eb 93 24 7d 7c fa 23 57 d8 f7 1a 0c 70 40 5b 4b"
+        ),
+        bytes.fromhex(
+            "f1 2d 78 75 2d ce ff a1 fa 91 c7 04 74 64 34 b9"
+            " b4 a8 67 72 1d 7f 66 d3 0f c8 6d 85 3b df b7 54"
+        ),
+    ),
+    _PYSOCKET_RUNNER: (
+        bytes.fromhex(
+            "0b c4 ec 64 17 be 1d 72 cf 47 00 6d b7 b8 08 4f"
+            " 64 b1 c4 17 95 ce 28 a8 2f 6b 7e 69 2b 90 e0 91"
+        ),
+        bytes.fromhex(
+            "65 d3 40 91 6a 28 01 ea ae 6e b0 3e 1e a3 9b e6"
+            " 94 74 0c 2e 49 15 48 07 37 2b f7 42 58 7a 54 f6"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_PYSOCKET_HUNKS = {
+    _PYSOCKET_CI: bytes.fromhex(
+        "78 da cd 56 6d 6f da 30 10 fe 2b 1e 5f 00 29 2b"
+        " 34 ac 0c 22 f5 d3 8a 26 ed cb 26 b5 93 26 11 64"
+        " 39 c9 41 bd 06 3b f2 39 d0 68 da 7f df e5 85 42"
+        " 46 28 5b 47 27 82 e4 58 17 df 3d cf d9 e7 e7 98"
+        " 4e dd ab a1 eb f4 9d 69 8b ed 3c 16 d0 62 2f 1f"
+        " f9 1a 79 a8 95 82 d0 4a ad f8 52 28 b1 00 c3 c3"
+        " 58 63 6a e0 22 c9 3c af 58 86 a0 22 6e 35 4f 91"
+        " be d2 80 dc 80 88 f9 1a 02 d4 e1 03 58 fe 1d c9"
+        " 3d d0 a9 8a 84 c9 98 ef b7 66 33 67 ea 0e dd e1"
+        " b3 e0 4f ee 5b c0 27 df 91 3b da f3 65 cc 6f 89"
+        " 24 e9 89 44 f6 d6 d8 8b 24 26 c2 86 f7 60 c8 d1"
+        " 6f 39 f4 3b b8 7a 03 55 ad 2c 21 06 fd 46 88 fa"
+        " fe 6c 51 f8 3c 8d e3 7a 80 77 cf 04 98 cb 47 4b"
+        " 49 61 8f 36 6d 25 43 9a 6c 13 de 7c db 8d 36 76"
+        " df 37 44 eb ec 65 b5 83 71 71 88 e4 1d d9 6f 2a"
+        " db 47 b0 9f 55 2c 15 34 6d d1 36 18 17 d1 52 2a"
+        " be 00 8b 5c 17 eb 79 2c d1 36 39 75 f7 4d ff 8f"
+        " a6 a2 4a 2b a9 46 a0 24 44 67 47 10 ad 88 a1 a2"
+        " 68 34 4d 25 56 54 79 90 71 4c a8 14 a2 e0 fc 58"
+        " 97 bc 78 aa c4 4a c8 58 04 44 7c 4e 13 2c 2e 27"
+        " 71 5f 4b 7b af 53 7b d6 b5 b1 94 88 52 2d 38 5d"
+        " fb 5c d7 ac 20 17 53 4b e3 ec 28 27 05 5f 92 57"
+        " 52 d4 88 47 9a ea db d2 1c 75 bc 02 9e 80 29 52"
+        " a2 92 27 14 52 0e f3 9a fc 8f 30 dd aa 97 a1 3a"
+        " 80 b2 0f d4 77 9a f8 e6 02 b2 a9 91 b9 11 4b 38"
+        " c0 b8 94 bc d1 c0 b9 dc 93 3c ab e9 06 21 bb 66"
+        " 3f 2a c2 7e cb 23 12 ee 98 42 d1 3b 3f ce 5c 3b"
+        " 4b 6b bf 34 82 31 da d4 4d f8 20 93 24 3f f1 ca"
+        " f6 73 83 79 d5 80 99 3f 46 48 04 76 9b a1 85 e5"
+        " e4 51 da 8e df ba 0d 35 85 60 22 8d a4 65 9f be"
+        " 2a 1a 2b 76 c2 00 a3 a3 62 f0 28 42 1b 67 cc ae"
+        " 41 d9 ec ad a2 bc 59 22 10 73 7e dd 0d e2 a8 01"
+        " 51 ce 59 0c aa a3 83 bc 3d 40 d4 65 6f ae 99 3b"
+        " 66 da 30 04 5b 37 4f be 7d 99 7c b8 9b dc 78 45"
+        " bc 41 df bd dc 6b 14 ed 63 4d cb f3 1a ab b3 6a"
+        " f0 cd da df ce bb b1 73 4a 9c df c5 fb f4 08 7f"
+        " a4 be af 00 fb 02 f9 3c 3d 8b e3 fa 77 7a cc bf"
+        " 14 b0 97 11 f8 17 01 6a 97 ff 29 67 bf 00 ff 4c"
+        " 62 03"
+    ),
+    _PYSOCKET_RUNNER: bytes.fromhex(
+        "78 da 65 8f c1 4e c4 30 0c 44 7f 05 f5 9c 0b 45"
+        " 48 fc 4b b7 1a b9 8d 69 23 a5 71 64 3b bb 2c 5f"
+        " 4f 2a 10 20 f0 69 c6 92 df 78 a6 69 7c 0a 8f 61"
+        " 1a 1e fa 5c 06 67 73 28 53 c4 2a c7 91 dc 39 76"
+        " 7b a5 9c 22 79 92 d2 8d 55 5e dd a0 d9 40 25 a2"
+        " f6 0d eb 95 0d 31 a9 df d1 e4 76 19 c2 30 cf 61"
+        " 1a 9f c3 f8 97 5c 99 9c 96 cc 5f 21 54 8a 38 a8"
+        " f9 2e 9a de 19 a2 a8 6d c9 c9 f6 13 12 7e df fa"
+        " bd a6 b2 fd 64 96 95 bb 90 ad 6b 43 2b 91 15 46"
+        " de 94 ce 9f ab 48 fe 7e e3 e5 7f c1 43 7a 27 c4"
+        " a6 27 32 95 d7 9c b6 dd d1 a1 11 8b 74 98 81 df"
+        " aa 58 53 86 0b 7c 27 c7 a2 42 71 25 f3 4f ee fc"
+        " 01 e7 f4 73 36"
+    ),
+}
+
+
+def _pysocket_source_predecessor(path: str, actual: bytes) -> bytes:
+    # Older layers still name the runner by its path before the cleanup.
+    key = _cleanup1212_live_path(path)
+    pins = _PYSOCKET_PINS.get(key)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_PYSOCKET_HUNKS[key]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _pysocket_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _PYSOCKET_PINS.get(_cleanup1212_live_path(path))
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _pysocket_source_predecessor(path, actual)
+    return actual
+
+
+def _pysocket_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_PYSOCKET_PINS))
+def test_pysocket_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _PYSOCKET_PINS[path]
+    live = _pysocket_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _pysocket_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _pysocket_source_predecessor(path, restored) == restored
+    assert _pysocket_source_if_current(path, live) == restored
+    assert _pysocket_source_if_current(path, restored) == restored
+    # The older name of a renamed source gives back the same bytes.
+    older_name = _cleanup1212_previous_path(path)
+    assert _pysocket_source_if_current(older_name, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _pysocket_source_if_current(path, live + b"\n") == live + b"\n"
+
+
+@pytest.mark.parametrize("path", sorted(_PYSOCKET_PINS))
+def test_pysocket_layer_heads_the_source_chain(path: str) -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    live = _pysocket_live_bytes(path)
+    restored = _pysocket_source_predecessor(path, live)
+    for layer in (
+        _esremoval_source_if_current,
+        _rumsender_source_if_current,
+        _readyrest_source_if_current,
+        _ssrfcohort_source_if_current,
+        _cwvdrop_source_if_current,
+        _cleanup1212_source_if_current,
+        _helper1275_source_if_current,
+    ):
+        assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize("path", sorted(_PYSOCKET_PINS))
+def test_pysocket_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _pysocket_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pysocket_source_predecessor(path, changed)
+    previous, _current = _PYSOCKET_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _PYSOCKET_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pysocket_source_predecessor(path, changed)
+
+
+def test_pysocket_leaves_other_sources_alone() -> None:
+    assert _pysocket_source_predecessor("unrelated", b"same") == b"same"
+    assert _pysocket_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_pysocket_drops_seven_cases_and_counts_twenty_two() -> None:
+    live = _pysocket_live_bytes(_PYSOCKET_CI)
+    rebuilt = _pysocket_source_predecessor(_PYSOCKET_CI, live).decode("utf-8")
+    dropped = [
+        f"            {node} \\\n"
+        for node in (
+            "tests/test_ws_connection_manager_closure.py"
+            "::test_send_to_user_uses_real_websocket_json_boundary",
+            "tests/test_websocket_closure.py",
+        )
+    ] + [
+        f'              "{evidence}",\n'
+        for evidence in (
+            "app/api/ws/dispatcher.py",
+            "app/api/websocket.py",
+            "tests/test_ws_dispatcher_full.py",
+            "tests/fixtures/services/websocket_fixtures.py",
+        )
+    ]
+    gated = "TestDispatchGetOnline"
+    for owner, name in (
+        (gated, "test_admin_gets_online_list"),
+        (gated, "test_non_admin_denied"),
+        (gated, "test_stale_admin_role_is_denied_by_spicedb"),
+        (gated, "test_spicedb_unavailable_fails_closed_without_online_list"),
+        (gated, "test_missing_app_container_fails_closed"),
+        (gated, "test_ping_and_read_do_not_resolve_permission_checker"),
+        ("", "test_websocket_route_uses_app_container_per_get_online_frame"),
+    ):
+        module = ".".join(filter(None, ("tests.test_ws_dispatcher_full", owner)))
+        node = "::".join(filter(None, (owner, name)))
+        dropped.append(
+            "              (\n"
+            f'                  "{module}",\n'
+            f'                  "{name}",\n'
+            "              ),\n"
+        )
+        dropped.append(f"            'tests/test_ws_dispatcher_full.py::{node}' \\\n")
+    for text in dropped:
+        assert rebuilt.count(text) == 1, text
+        rebuilt = rebuilt.replace(text, "")
+    for old, new in (
+        ('"tests": "29"', '"tests": "22"'),
+        ("exactly twenty-nine passes", "exactly twenty-two passes"),
+        ("len(observed) != 29", "len(observed) != 22"),
+    ):
+        assert rebuilt.count(old) == 1
+        rebuilt = rebuilt.replace(old, new)
+    assert rebuilt == live.decode("utf-8")
+
+
+def test_pysocket_only_renames_four_borrowed_cases() -> None:
+    live = _pysocket_live_bytes(_PYSOCKET_RUNNER)
+    rebuilt = _pysocket_source_predecessor(_PYSOCKET_RUNNER, live).decode("utf-8")
+    for old, new in (
+        (
+            "test_read_committed_revalidation_respects_rls_and_preserves_dirty_uow",
+            "test_borrowed_roster_read_leaves_the_unit_of_work_alone",
+        ),
+        (
+            "test_repeatable_read_cannot_authorize_or_publish",
+            "test_repeatable_read_cannot_publish",
+        ),
+        (
+            "test_typing_and_presence_progress_under_saturated_pool",
+            "test_typing_progresses_under_saturated_pool",
+        ),
+        (
+            "test_removal_during_inflight_send_bounds_exposure_to_that_broadcast",
+            "test_removal_during_inflight_publish_bounds_exposure_to_that_broadcast",
+        ),
+    ):
+        assert rebuilt.count(old) == 1
+        rebuilt = rebuilt.replace(old, new)
+    assert rebuilt == live.decode("utf-8")

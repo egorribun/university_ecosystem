@@ -31,11 +31,14 @@ async def test_internal_routes_require_token(root_client: AsyncClient):
         assert response.json()["detail"] == "Internal API access denied"
 
 
-def test_chat_participant_endpoint_is_the_only_public_chat_internal_prefix():
-    """The ws-hub callback is internal without covering the public chat API."""
+def test_only_the_hub_callbacks_are_internal_under_the_chat_prefix():
+    """The ws-hub callbacks are internal without covering the public chat API."""
 
-    assert "/api/v1/chat/check-participant" in INTERNAL_ROUTE_PREFIXES
-    assert "/api/v1/chat" not in INTERNAL_ROUTE_PREFIXES
+    assert [
+        prefix
+        for prefix in INTERNAL_ROUTE_PREFIXES
+        if prefix.startswith("/api/v1/chat")
+    ] == ["/api/v1/chat/check-participant", "/api/v1/chat/presence-changes"]
 
 
 @pytest.mark.asyncio

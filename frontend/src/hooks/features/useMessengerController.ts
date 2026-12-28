@@ -10,10 +10,10 @@ import {
 } from "react"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { isAxiosError } from "axios"
 import { useTranslation } from "react-i18next"
 import type { TFunction } from "i18next"
 import { CSRF_REJECTED_HEADER } from "@/constants/serviceWorkerMessages"
-import { isAxiosError } from "axios"
 import { extractApiError } from "@/utils/error"
 import { presets } from "@/utils/date"
 import { formatCampusDate, getCampusDateKey, getCampusRelativeDay } from "@/utils/campusTimezone"
@@ -40,7 +40,7 @@ import {
   fetchLoadedChats,
   messagesQueryOptions,
 } from "@/api/hooks/messenger"
-import type { UserPublicOut } from "@/api/generated"
+import type { ChatParticipant, UserPublicOut } from "@/api/generated"
 import { chatDisplayInfo } from "@/components/messenger/chatDisplay"
 import type { Message as UiMessage, Contact } from "@/components/messenger"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
@@ -56,6 +56,7 @@ import {
   useTabVisible,
 } from "@/hooks/chatReading"
 import { useUnreadDivider } from "@/hooks/features/useUnreadDivider"
+import { onRoomRevocation } from "@/hooks/roomRevocation"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { useAccountContentKey } from "@/hooks/useAccountContentKey"
 import {
@@ -73,6 +74,19 @@ import {
 
 const OPERATION_RECEIPT = Symbol("messenger operation")
 type ReceiptCarrier = { [OPERATION_RECEIPT]?: object }
+
+/** The display name the server gives an erased account. */
+const ERASED_ACCOUNT_NAME = "Deleted User"
+
+/**
+ * Whether the group goes when this member leaves, judged as the server does: an
+ * erased account keeps its place on the roster but is not a member any more.
+ */
+function isLastMember(participants: readonly ChatParticipant[], userId: string): boolean {
+  return participants.every(
+    (p) => p.id === userId || (p.is_active === false && p.full_name === ERASED_ACCOUNT_NAME)
+  )
+}
 
 // dayjs.extend(utc) removed in favor of native Intl utility
 
@@ -423,14 +437,15 @@ export const useMessengerController = () => {
   // ContactList can render a fetch-failure error state with retry button.
   // Previously fetch failures resulted in the empty-state "No conversations
   // yet" branch flashing wrongly — the user had no way to distinguish
-  // "no chats" from "network error".
+  // "no chats" from "network error". Only a list that never arrived is an error:
+  // a failed reread keeps the one on screen.
   const messageQueryOptions = messagesQueryOptions(selectedChatId)
   const {
     data: canonicalChats,
     isLoading: chatsLoading,
     isFetching: chatsFetching,
     isFetchedAfterMount: chatsFetchedAfterMount,
-    isError: chatsError,
+    isLoadingError: chatsError,
     refetch: refetchChats,
   } = useQuery({
     ...chatsQueryOptions(queryClient),
@@ -1276,6 +1291,28 @@ export const useMessengerController = () => {
   }, [readingChatId])
   useEffect(() => onChatReadRequested(markAsRead), [markAsRead])
 
+  // The hub took the open chat's room away. When the server says the chat no
+  // longer exists, the view closes it; otherwise the usual queries decide.
+  useEffect(() => {
+    if (!selectedChatId) return undefined
+    let current = true
+    const unsubscribe = onRoomRevocation((revokedChatId) => {
+      if (revokedChatId !== selectedChatId) return
+      chatApi.getChat(revokedChatId).then(undefined, (error: unknown) => {
+        if (!current || !isAxiosError(error) || error.response?.status !== 404) return
+        // Leave first: queries removed under an open view would be fetched again.
+        void Promise.resolve(navigate({ to: "/messenger", ignoreBlocker: true })).then(() => {
+          queryClient.removeQueries({ queryKey: ["messages", revokedChatId] })
+          queryClient.removeQueries({ queryKey: ["chats", revokedChatId] })
+        })
+      })
+    })
+    return () => {
+      current = false
+      unsubscribe()
+    }
+  }, [selectedChatId, navigate, queryClient])
+
   // Room membership follows the logical account/room, not transport liveness.
   // sendJoin records the desired room while offline; the socket hook rejoins
   // it on open. A transient disconnect must not call sendLeave and erase the
@@ -1511,18 +1548,35 @@ export const useMessengerController = () => {
     const chatId = selectedChatId
     if (!chatId) return
     const isSelf = userId === user?.id
-    setConfirmDialog({
+    const dialog = {
       open: true,
       title: isSelf ? t("messenger:leaveGroup") : t("messenger:removeMemberTitle"),
-      message: isSelf ? t("messenger:confirmLeaveGroup") : t("messenger:confirmRemoveMember"),
-      variant: "danger",
+      message: isSelf
+        ? t("messenger:confirmLeaveGroupUnchecked")
+        : t("messenger:confirmRemoveMember"),
+      variant: "danger" as const,
       confirmText: isSelf ? t("messenger:leaveGroup") : t("messenger:removeMemberConfirm"),
       cancelText: t("common:buttons.cancel"),
       onConfirm: () => {
         removeParticipantMutation.mutate({ chatId, userId })
         setConfirmDialog(null)
       },
-    })
+    }
+    setConfirmDialog(dialog)
+    if (!isSelf) return
+    // Nothing tells the members who stay that the others have left, so a cached
+    // roster may be out of date. Until the server answers, and if it does not,
+    // the wording above is true either way.
+    chatApi.getCurrentChat(chatId).then(
+      ({ participants }) => {
+        const message = isLastMember(participants, userId)
+          ? t("messenger:confirmLeaveGroupLast")
+          : t("messenger:confirmLeaveGroup")
+        // Only the dialog that asked: it may be closed or replaced by now.
+        setConfirmDialog((shown) => (shown === dialog ? { ...dialog, message } : shown))
+      },
+      () => undefined
+    )
   }
 
   const handleClearChat = () => {

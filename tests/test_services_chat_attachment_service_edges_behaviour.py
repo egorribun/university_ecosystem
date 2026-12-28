@@ -201,7 +201,7 @@ def _write_file(root: Path, relative: str, content: bytes = b"data") -> Path:
     ("locale", "upload_size"),
     [("en", 12), ("ru", 7), (None, None), ("en", 0)],
 )
-async def test_process_upload_scans_before_saving_with_all_chat_options(
+async def test_process_upload_hands_the_upload_to_save_attachment_with_all_chat_options(
     monkeypatch: pytest.MonkeyPatch,
     locale: str | None,
     upload_size: int | None,
@@ -209,8 +209,6 @@ async def test_process_upload_scans_before_saving_with_all_chat_options(
     monkeypatch.setattr(attachment_service, "settings", _make_settings())
     chat_id = uuid.uuid4()
     upload = _make_upload(size=upload_size)
-    order: list[str] = []
-    scan_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
     save_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
     meta = {
         "url": "/static/chat_uploads/stored.png",
@@ -219,16 +217,10 @@ async def test_process_upload_scans_before_saving_with_all_chat_options(
         "size": 12,
     }
 
-    async def fake_scan(*args: object, **kwargs: object) -> None:
-        order.append("scan")
-        scan_calls.append((args, kwargs))
-
     async def fake_save(*args: object, **kwargs: object) -> dict[str, object]:
-        order.append("save")
         save_calls.append((args, kwargs))
         return meta
 
-    monkeypatch.setattr(attachment_service, "scan_for_malware", fake_scan)
     monkeypatch.setattr(attachment_service, "save_attachment", fake_save)
 
     try:
@@ -238,8 +230,6 @@ async def test_process_upload_scans_before_saving_with_all_chat_options(
     finally:
         await upload.close()
 
-    assert order == ["scan", "save"]
-    assert scan_calls == [((upload,), {"locale": locale, "size_bytes": upload_size})]
     assert save_calls == [
         (
             (upload, "chat_uploads", f"chat_{chat_id}"),
@@ -263,16 +253,13 @@ async def test_process_upload_scans_before_saving_with_all_chat_options(
 
 
 @pytest.mark.asyncio
-async def test_process_upload_stops_before_saving_when_scan_fails(
+async def test_process_upload_passes_a_rejection_of_save_attachment_through(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(attachment_service, "settings", _make_settings())
     upload = _make_upload(size=4)
     rejection = HTTPException(status_code=400, detail="Rejected by scanner")
-    save = AsyncMock()
-    monkeypatch.setattr(
-        attachment_service, "scan_for_malware", AsyncMock(side_effect=rejection)
-    )
+    save = AsyncMock(side_effect=rejection)
     monkeypatch.setattr(attachment_service, "save_attachment", save)
 
     try:
@@ -286,7 +273,7 @@ async def test_process_upload_stops_before_saving_when_scan_fails(
     assert exc_info.value is rejection
     assert exc_info.value.status_code == 400
     assert exc_info.value.detail == "Rejected by scanner"
-    save.assert_not_awaited()
+    save.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -309,7 +296,6 @@ async def test_process_upload_rejects_non_dict_metadata_with_localized_500(
 ) -> None:
     monkeypatch.setattr(attachment_service, "settings", _make_settings())
     upload = _make_upload(size=3)
-    monkeypatch.setattr(attachment_service, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(
         attachment_service, "save_attachment", AsyncMock(return_value=meta)
     )
@@ -357,7 +343,6 @@ async def test_process_upload_classifies_file_type_with_detected_type_precedence
 ) -> None:
     monkeypatch.setattr(attachment_service, "settings", _make_settings())
     upload = _make_upload(size=10)
-    monkeypatch.setattr(attachment_service, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(
         attachment_service, "save_attachment", AsyncMock(return_value=meta)
     )
@@ -432,7 +417,6 @@ async def test_process_upload_applies_url_filename_and_size_fallbacks(
 ) -> None:
     monkeypatch.setattr(attachment_service, "settings", _make_settings())
     upload = _make_upload(filename=upload_filename, size=1)
-    monkeypatch.setattr(attachment_service, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(
         attachment_service, "save_attachment", AsyncMock(return_value=meta)
     )
@@ -623,7 +607,6 @@ async def test_custom_storage_backend_urls_are_accepted_for_cleanup_and_forward(
     monkeypatch.setattr(
         attachment_service.file_utils, "_get_storage_backend", lambda: backend
     )
-    monkeypatch.setattr(attachment_service, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(
         attachment_service,
         "save_attachment",
@@ -944,12 +927,10 @@ async def test_copy_for_forward_rejects_invalid_size_before_storage_access(
 ) -> None:
     monkeypatch.setattr(attachment_service, "settings", _make_settings(max_size=64))
     get_backend = MagicMock()
-    scan = AsyncMock()
     save = AsyncMock()
     monkeypatch.setattr(
         attachment_service.file_utils, "_get_storage_backend", get_backend
     )
-    monkeypatch.setattr(attachment_service, "scan_for_malware", scan)
     monkeypatch.setattr(attachment_service, "save_attachment", save)
 
     with pytest.raises(HTTPException) as exc_info:
@@ -960,7 +941,6 @@ async def test_copy_for_forward_rejects_invalid_size_before_storage_access(
     assert exc_info.value.status_code == 413
     assert exc_info.value.detail == expected_detail
     get_backend.assert_not_called()
-    scan.assert_not_awaited()
     save.assert_not_awaited()
 
 
@@ -977,14 +957,12 @@ async def test_copy_for_forward_rejects_unmanaged_static_url(
 ) -> None:
     backend = StaticFSStorage(tmp_path, base_url="/static")
     read_spy = AsyncMock()
-    scan = AsyncMock()
     save = AsyncMock()
     monkeypatch.setattr(attachment_service, "settings", _make_settings(max_size=64))
     monkeypatch.setattr(
         attachment_service.file_utils, "_get_storage_backend", lambda: backend
     )
     monkeypatch.setattr(backend, "read_file", read_spy)
-    monkeypatch.setattr(attachment_service, "scan_for_malware", scan)
     monkeypatch.setattr(attachment_service, "save_attachment", save)
 
     with pytest.raises(AttachmentCopyError) as exc_info:
@@ -994,7 +972,6 @@ async def test_copy_for_forward_rejects_unmanaged_static_url(
 
     assert str(exc_info.value) == "Attachment copy failed"
     read_spy.assert_not_awaited()
-    scan.assert_not_awaited()
     save.assert_not_awaited()
 
 
@@ -1015,13 +992,11 @@ async def test_copy_for_forward_rejects_unmanaged_s3_url(
         base_url="https://objects.example.test",
         client=client,
     )
-    scan = AsyncMock()
     save = AsyncMock()
     monkeypatch.setattr(attachment_service, "settings", _make_settings(max_size=64))
     monkeypatch.setattr(
         attachment_service.file_utils, "_get_storage_backend", lambda: backend
     )
-    monkeypatch.setattr(attachment_service, "scan_for_malware", scan)
     monkeypatch.setattr(attachment_service, "save_attachment", save)
 
     with pytest.raises(AttachmentCopyError) as exc_info:
@@ -1031,7 +1006,6 @@ async def test_copy_for_forward_rejects_unmanaged_s3_url(
 
     assert str(exc_info.value) == "Attachment copy failed"
     assert client.gets == []
-    scan.assert_not_awaited()
     save.assert_not_awaited()
 
 
@@ -1040,13 +1014,11 @@ async def test_copy_for_forward_hides_storage_read_error_text(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     backend = _CustomStorageBackend(read_error=OSError("provider-secret-path"))
-    scan = AsyncMock()
     save = AsyncMock()
     monkeypatch.setattr(attachment_service, "settings", _make_settings(max_size=64))
     monkeypatch.setattr(
         attachment_service.file_utils, "_get_storage_backend", lambda: backend
     )
-    monkeypatch.setattr(attachment_service, "scan_for_malware", scan)
     monkeypatch.setattr(attachment_service, "save_attachment", save)
 
     with pytest.raises(AttachmentCopyError) as exc_info:
@@ -1061,7 +1033,6 @@ async def test_copy_for_forward_hides_storage_read_error_text(
     assert exc_info.value.__cause__ is None
     assert exc_info.value.__suppress_context__ is True
     assert backend.read_calls == [("custom://store/src", 64)]
-    scan.assert_not_awaited()
     save.assert_not_awaited()
 
 
@@ -1078,13 +1049,11 @@ async def test_copy_for_forward_rejects_mismatched_stored_length(
 ) -> None:
     _write_file(tmp_path, "chat/source.png", stored_bytes)
     backend = StaticFSStorage(tmp_path, base_url="/static")
-    scan = AsyncMock()
     save = AsyncMock()
     monkeypatch.setattr(attachment_service, "settings", _make_settings(max_size=64))
     monkeypatch.setattr(
         attachment_service.file_utils, "_get_storage_backend", lambda: backend
     )
-    monkeypatch.setattr(attachment_service, "scan_for_malware", scan)
     monkeypatch.setattr(attachment_service, "save_attachment", save)
 
     with pytest.raises(AttachmentCopyError) as exc_info:
@@ -1093,7 +1062,6 @@ async def test_copy_for_forward_rejects_mismatched_stored_length(
         )
 
     assert str(exc_info.value) == "Attachment copy failed"
-    scan.assert_not_awaited()
     save.assert_not_awaited()
 
 
@@ -1113,21 +1081,12 @@ async def test_copy_for_forward_reads_bounded_bytes_and_forwards_context(
     backend = StaticFSStorage(tmp_path, base_url="/static")
     real_read = backend.read_file
     read_calls: list[tuple[str, int | None]] = []
-    scan_calls: list[tuple[UploadFile, str | None, int | None]] = []
     save_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
     read_payloads: list[bytes] = []
 
     async def spy_read(url: str, *, max_bytes: int | None = None) -> bytes:
         read_calls.append((url, max_bytes))
         return await real_read(url, max_bytes=max_bytes)
-
-    async def fake_scan(
-        upload: UploadFile,
-        *,
-        locale: str | None = None,
-        size_bytes: int | None = None,
-    ) -> None:
-        scan_calls.append((upload, locale, size_bytes))
 
     async def fake_save(
         upload: UploadFile,
@@ -1150,7 +1109,6 @@ async def test_copy_for_forward_reads_bounded_bytes_and_forwards_context(
         attachment_service.file_utils, "_get_storage_backend", lambda: backend
     )
     monkeypatch.setattr(backend, "read_file", spy_read)
-    monkeypatch.setattr(attachment_service, "scan_for_malware", fake_scan)
     monkeypatch.setattr(attachment_service, "save_attachment", fake_save)
 
     chat_id = uuid.uuid4()
@@ -1166,15 +1124,13 @@ async def test_copy_for_forward_reads_bounded_bytes_and_forwards_context(
     )
 
     assert read_calls == [("/static/chat/source.mp4", 64)]
-    assert len(scan_calls) == 1
-    uploaded, seen_locale, seen_size = scan_calls[0]
+    assert len(save_calls) == 1
+    uploaded = save_calls[0][0][0]
     assert isinstance(uploaded, UploadFile)
     assert isinstance(uploaded.headers, Headers)
     assert uploaded.filename == "clip.mp4"
     assert uploaded.size == size
     assert uploaded.file.closed is True
-    assert seen_locale == locale
-    assert seen_size == size
     assert read_payloads == [payload]
     assert save_calls == [
         (
@@ -1235,7 +1191,6 @@ async def test_copy_for_forward_reads_s3_object_and_returns_metadata(
     monkeypatch.setattr(
         attachment_service.file_utils, "_get_storage_backend", lambda: backend
     )
-    monkeypatch.setattr(attachment_service, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(attachment_service, "save_attachment", fake_save)
 
     result = await ChatAttachmentService().copy_for_forward(
@@ -1273,29 +1228,19 @@ async def test_copy_for_forward_closes_upload_when_processing_fails(
         else RuntimeError("storage write failed")
     )
 
-    async def failing_scan(
-        upload: UploadFile,
-        *,
-        locale: str | None = None,
-        size_bytes: int | None = None,
-    ) -> None:
-        uploaded_files.append(upload)
-        if failure_kind == "cancellation":
-            raise failure
-
     async def failing_save(
         upload: UploadFile,
         subdir: str,
         prefix: str,
         **kwargs: object,
     ) -> dict[str, object]:
+        uploaded_files.append(upload)
         raise failure
 
     monkeypatch.setattr(attachment_service, "settings", _make_settings(max_size=64))
     monkeypatch.setattr(
         attachment_service.file_utils, "_get_storage_backend", lambda: backend
     )
-    monkeypatch.setattr(attachment_service, "scan_for_malware", failing_scan)
     monkeypatch.setattr(attachment_service, "save_attachment", failing_save)
 
     with pytest.raises(type(failure)) as exc_info:

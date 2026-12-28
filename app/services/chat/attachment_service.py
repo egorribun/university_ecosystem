@@ -26,7 +26,6 @@ if TYPE_CHECKING:
 
 from app.api.validation import raise_http_error
 from app.core.config import settings
-from app.services.file_scanner import scan_for_malware
 from app.services.storage import S3Storage, StaticFSStorage, StorageBackend
 from app.utils import files as file_utils
 from app.utils.files import delete_static_file, save_attachment
@@ -155,8 +154,10 @@ class ChatAttachmentService:
     async def process_upload(
         self, upload: UploadFile, chat_id: uuid.UUID, *, locale: str | None
     ) -> dict[str, str | int]:
-        """Save a single attachment and return its metadata."""
-        await scan_for_malware(upload, locale=locale, size_bytes=upload.size)
+        """Save a single attachment and return its metadata.
+
+        ``save_attachment`` scans the bytes and quarantines an infected file.
+        """
         meta: str | dict[str, object] = await save_attachment(
             upload,
             "chat_uploads",

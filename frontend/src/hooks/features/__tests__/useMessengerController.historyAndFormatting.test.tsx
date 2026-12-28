@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   chatApi: {
     getChats: vi.fn(),
     getChat: vi.fn(),
+    getCurrentChat: vi.fn(),
     getMessages: vi.fn(),
     sendMessage: vi.fn(),
     markRead: vi.fn(),
@@ -164,6 +165,7 @@ beforeEach(async () => {
     next_cursor: null,
   })
   mocks.chatApi.getChat.mockResolvedValue(makeChat("chat-1"))
+  mocks.chatApi.getCurrentChat.mockResolvedValue(makeChat("chat-1"))
   mocks.chatApi.getMessages.mockResolvedValue({
     items: [],
     has_more: false,

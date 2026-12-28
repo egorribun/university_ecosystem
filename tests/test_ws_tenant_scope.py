@@ -124,24 +124,3 @@ async def test_upgrade_restores_existing_context_in_the_calling_task(
     finally:
         bypass_rls_ctx.reset(bypass_token)
         tenant_id_ctx.reset(tenant_token)
-
-
-@pytest.mark.parametrize("query", ["", "?ticket=invalid"])
-def test_tenant_binding_does_not_authenticate_the_actual_chat_route(
-    query: str,
-) -> None:
-    from app.api import websocket as websocket_api
-
-    tenant = uuid4()
-    app = FastAPI()
-    app.add_middleware(TenantContextMiddleware, mvp_tenant_id=tenant)
-    app.include_router(websocket_api.router)
-    with TestClient(app) as client:
-        with (
-            pytest.raises(WebSocketDisconnect) as refused,
-            client.websocket_connect(
-                "/ws/chat" + query, headers={"x-tenant-id": str(uuid4())}
-            ),
-        ):
-            pytest.fail("An unauthenticated socket must never be accepted")
-    assert refused.value.code == 4001

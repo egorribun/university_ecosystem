@@ -12,6 +12,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from app.api.internal import INTERNAL_ROUTE_PREFIXES
 from app.core.csrf import CSRFMiddleware
 from app.core.internal_access import (
+    PRESENCE_CALLBACK_PATH,
     ROOM_JOIN_CALLBACK_PATH,
     InternalAccessMiddleware,
     has_valid_internal_token,
@@ -97,6 +98,8 @@ def _configure_csrf_middleware(app: FastAPI, settings: Settings) -> None:
         exempt_prefixes=(
             "/internal",
             "/api/v1/csp-report",
+            # ws-hub posts with the internal token and no cookie.
+            PRESENCE_CALLBACK_PATH,
         ),
         cookie_secure=settings.cookie_secure,
         cookie_samesite=settings.cookie_samesite,
@@ -161,21 +164,24 @@ def _configure_rate_limiting(app: FastAPI, settings: Settings) -> None:
         headers_enabled=settings.rate_limit_headers_enabled,
         storage_backend=storage_backend,
         endpoint_limits=tuple(endpoint_limits),
-        uncounted=_hub_room_join_lookup(settings),
+        uncounted=_hub_callback(settings),
     )
 
 
-def _hub_room_join_lookup(settings: Settings) -> Callable[[Request], bool]:
-    """Recognise the hub's room-join lookups by their internal token.
+def _hub_callback(settings: Settings) -> Callable[[Request], bool]:
+    """Recognise the hub's callbacks by their internal token.
 
     Every user of a hub replica reaches the backend from the hub's one address,
-    so counted lookups let one user spend everybody's joins.  Without the token
-    the callback is limited like any route, which bounds guessing it.
+    so counted calls let one user spend everybody's joins and presence.  Without
+    the token a callback is limited like any route, which bounds guessing it.
     """
 
     def has_token(request: Request) -> bool:
         path = str(request.scope.get("path", "")).rstrip("/")
-        return path == ROOM_JOIN_CALLBACK_PATH and has_valid_internal_token(
+        return path in (
+            ROOM_JOIN_CALLBACK_PATH,
+            PRESENCE_CALLBACK_PATH,
+        ) and has_valid_internal_token(
             dict(request.scope.get("headers", [])),
             settings.internal_auth_header,
             settings.internal_auth_token,

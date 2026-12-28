@@ -651,6 +651,11 @@ reconciliation proof, and an explicit rollout applies the new values.
   has no stored language until its next sign-in or a switch in the settings
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column and
   the stored choices; stop the upgraded application first.
+- Update the backend before ws-hub. The new ws-hub reports presence to the
+  backend ([ADR-067](adr/ADR-067-presence-under-ws-hub.md)); the previous backend
+  refuses those reports and still counts them against ws-hub's chat rate limit,
+  so room joins can be refused until the backend is updated. When you go back,
+  put the old ws-hub back before the old backend.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
@@ -1297,6 +1302,22 @@ Development and direct-mode renders do not require ingress proxy ranges.
 - The standalone worker binds health and Prometheus metrics to `127.0.0.1:9101` by default, at `/healthz` and `/metrics`. Configure the address with `NOTIFICATIONS_WORKER_METRICS_HOST` and the port with `NOTIFICATIONS_WORKER_METRICS_PORT`; port `0` disables the listener. `docker-compose.yml` binds inside the container and publishes host access on `127.0.0.1:9102`; `docker-compose.full.yml` does not publish a worker host port.
 - docker-compose already includes a `notifications-worker` service with the `unless-stopped` restart policy.
 - The same worker checks the audit chains after its start and every night at 02:00 UTC ([nightly check](runbooks/audit-chain.md#nightly-check)).
+
+## Files that could not be removed from storage
+
+The files of deleted messages and chats (a cleared history, a deleted chat, a
+group whose last member left) are removed by the outbox worker after the
+database commit (event `chat.attachment_cleanup_requested`). While the storage
+cannot be reached, the worker makes `OUTBOX_MAX_RETRIES` attempts (5 by default,
+within seconds) and then moves the event to the dead-letter table. Nothing tries
+it again by itself: the chat and its messages are gone, the files stay in the
+storage until an administrator requeues the event.
+
+- Where it shows: `GET /api/v1/admin/dlq/outbox` lists the open entries, newest
+  first; the worker logs `OutboxWorker: event moved to DLQ`.
+- How to requeue: once the storage works again, call
+  `POST /api/v1/admin/dlq/outbox/{failure_id}/requeue` for each entry (an
+  administrator's request with the `X-Internal-Token` header).
 
 ## Periodic cleanup schedule
 

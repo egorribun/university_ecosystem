@@ -23,7 +23,6 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "app/api/ws/**"
-      - "app/api/websocket.py"
       - "app/services/chat/command_service.py"
       - "app/services/chat/notification_service.py"
       - "frontend/src/api/schemas/wsMessage.ts"
@@ -63,7 +62,6 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "app/api/ws/**"
-      - "app/api/websocket.py"
       - "app/services/chat/command_service.py"
       - "app/services/chat/notification_service.py"
       - "frontend/src/api/schemas/wsMessage.ts"
@@ -262,7 +260,7 @@ jobs:
       - name: Run Python-to-ws-hub wire contract
         run: |
           chmod 600 "$WS_HUB_WIRE_FIXTURES"
-          go test -tags contract ./pkg/hub -run '^TestPythonCacheInvalidationWire$' -count=1 -timeout 5m
+          go test -tags contract ./pkg/hub -run '^TestPython(CacheInvalidation|Presence)Wire$' -count=1 -timeout 5m
         working-directory: services/ws-hub
         env:
           WS_HUB_WIRE_FIXTURES: ${{ runner.temp }}/ws-hub-wire-${{ github.run_id }}-${{ github.run_attempt }}/ws-hub-cache-invalidation.json

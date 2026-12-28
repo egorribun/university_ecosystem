@@ -1,5 +1,5 @@
 import { render, renderHook, waitFor, act } from "@testing-library/react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useEffect, type ReactNode } from "react"
 
@@ -477,6 +477,49 @@ describe("MessengerContext", () => {
       expect(result.current.presenceMap["user-500"]).toEqual({ active: true, last_seen_at: null })
       expect(result.current.presenceMap["user-501"]).toEqual({ active: true, last_seen_at: null })
     })
+
+    it("shows the state at load, follows a live frame and trusts the refetch after a reconnect", async () => {
+      const chats = (active: boolean, lastSeen: string) => ({
+        items: [
+          {
+            id: "chat-1",
+            participants: [{ id: "peer" }],
+            unread_count: 0,
+            presence: { peer: { active, last_seen_at: lastSeen } },
+          },
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+      mocks.chatApi.getChats.mockResolvedValue(chats(false, "2026-12-27T08:00:00Z"))
+      const { result } = renderHook(() => useMessenger(), { wrapper })
+      await waitFor(() =>
+        expect(result.current.presenceMap.peer).toEqual({
+          active: false,
+          last_seen_at: "2026-12-27T08:00:00Z",
+        })
+      )
+      const onPresenceUpdate = mocks.useChatWebSocket.mock.calls[0]![0].onPresenceUpdate as (
+        userId: string,
+        active: boolean,
+        lastSeen: string | null
+      ) => void
+
+      act(() => onPresenceUpdate("peer", true, "2026-12-27T09:00:00+00:00"))
+      await waitFor(() => expect(result.current.presenceMap.peer?.active).toBe(true))
+
+      // The person leaves while this socket is down, so no frame arrives. On
+      // reconnect the socket hook invalidates the chats.
+      mocks.chatApi.getChats.mockResolvedValue(chats(false, "2026-12-27T09:30:00Z"))
+      await act(() => currentQueryClient!.invalidateQueries({ queryKey: ["chats"] }))
+
+      await waitFor(() =>
+        expect(result.current.presenceMap.peer).toEqual({
+          active: false,
+          last_seen_at: "2026-12-27T09:30:00Z",
+        })
+      )
+    })
   })
 
   describe("onRead cache updates", () => {
@@ -768,6 +811,82 @@ describe("MessengerContext", () => {
         active: true,
         last_seen_at: null,
       })
+    })
+  })
+
+  describe("presence refresh", () => {
+    afterEach(() => {
+      focusManager.setFocused(undefined)
+      vi.useRealTimers()
+    })
+
+    it("rereads the chat list every minute, and not in a hidden tab", async () => {
+      vi.useFakeTimers()
+      renderHook(() => useMessenger(), { wrapper })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(mocks.chatApi.getChats).toHaveBeenCalledTimes(1)
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(mocks.chatApi.getChats).toHaveBeenCalledTimes(2)
+
+      focusManager.setFocused(false)
+      await act(() => vi.advanceTimersByTimeAsync(180_000))
+      expect(mocks.chatApi.getChats).toHaveBeenCalledTimes(2)
+    })
+
+    it("runs one timer, stops it while the tab is hidden and on sign-out", async () => {
+      vi.useFakeTimers()
+      const started = vi.spyOn(window, "setInterval")
+      const stopped = vi.spyOn(window, "clearInterval")
+      const running = () => {
+        const ids = started.mock.results
+          .filter((_, call) => started.mock.calls[call]?.[1] === 60_000)
+          .map((result) => result.value)
+        const cleared = stopped.mock.calls.map(([id]) => id)
+        return ids.filter((id) => !cleared.includes(id)).length
+      }
+      const { rerender } = renderHook(() => useMessenger(), { wrapper })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(running()).toBe(1)
+
+      // A second report of the same visibility starts no second timer.
+      act(() => focusManager.onFocus())
+      expect(running()).toBe(1)
+
+      act(() => focusManager.setFocused(false))
+      expect(running()).toBe(0)
+
+      act(() => focusManager.setFocused(true))
+      expect(running()).toBe(1)
+
+      mocks.useAuth.mockReturnValue({ isAuth: false, user: null })
+      rerender()
+      expect(running()).toBe(0)
+
+      // Signed out, a visibility change must not start it again.
+      act(() => focusManager.setFocused(false))
+      act(() => focusManager.setFocused(true))
+      expect(running()).toBe(0)
+    })
+
+    it("keeps rereading while live events write the chat list", async () => {
+      vi.useFakeTimers()
+      let presence: ((id: string, active: boolean, at: string | null) => void) | undefined
+      mocks.useChatWebSocket.mockImplementation(
+        (options: { onPresenceUpdate: typeof presence }) => {
+          presence = options.onPresenceUpdate
+          return { isConnected: true, getTypingUsersForChat: vi.fn().mockReturnValue([]) }
+        }
+      )
+      renderHook(() => useMessenger(), { wrapper })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+
+      // An event every 45 seconds: the list is still read at 60 and 120 seconds.
+      for (const active of [true, false, true]) {
+        await act(() => vi.advanceTimersByTimeAsync(45_000))
+        act(() => presence?.("somebody", active, null))
+      }
+      expect(mocks.chatApi.getChats).toHaveBeenCalledTimes(3)
     })
   })
 })

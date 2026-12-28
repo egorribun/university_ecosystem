@@ -16,6 +16,7 @@ from app.schemas.dtos.session import ActiveSessionDTO
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from app.core.protocols import AsyncDatabaseSession
 
@@ -79,13 +80,12 @@ class SessionRepository(
         await self.db.flush()
         return int(getattr(result, "rowcount", 0) or 0)
 
-    async def touch_by_jti(self, jti: str) -> None:
-        """Update last_seen_at timestamp for a session by its JTI."""
-        now = datetime.now(UTC)
+    async def touch_by_jtis(self, jtis: Sequence[str], seen_at: datetime) -> None:
+        """Update last_seen_at of several sessions at once."""
         await self.db.execute(
             update(ActiveSession)
-            .where(ActiveSession.jti == jti)
-            .values(last_seen_at=now)
+            .where(ActiveSession.jti.in_(jtis))
+            .values(last_seen_at=seen_at)
         )
         await self.db.flush()
 

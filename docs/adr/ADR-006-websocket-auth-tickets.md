@@ -19,8 +19,8 @@ Replaced JWT-in-header with a **one-time upgrade ticket (OTT)** pattern:
 1. Frontend calls `POST /ws/ticket` (authenticated via HttpOnly session cookie) to obtain a short-lived ticket.
 2. Backend generates a cryptographically random ticket, stores `{user_id}:{jti}:{expires_at_unix_seconds}` under Redis key `ott:ws:{ticket}` with TTL=15s.
 3. Frontend includes the ticket as a query parameter: `wss://host/ws?ticket={ticket}`.
-4. ws-hub (Go) and Python WS handler consume the ticket atomically via Redis `GETDEL` — first consumer wins, replays are rejected.
-5. After consumption, each handler checks `revoked:jti:{jti}` in the dedicated revocation store and fails closed if that store is unavailable. A ticket minted before logout therefore cannot outlive its JWT session.
+4. ws-hub (Go) consumes the ticket atomically via Redis `GETDEL` — the first upgrade wins, replays are rejected. (The Python WebSocket handler, a second consumer, was removed on 2026-12-28; see ADR-067.)
+5. After consumption, ws-hub checks `revoked:jti:{jti}` in the dedicated revocation store and fails closed if that store is unavailable. A ticket minted before logout therefore cannot outlive its JWT session.
 
 **Redis key contract:** `ott:ws:{ticket}` → `{user_id}:{jti}:{expires_at_unix_seconds}`, TTL 15s. The third field is the session's positive signed-int64 UTC Unix expiry; consumers reject expired, malformed and legacy two-field values. See `contracts/redis-keys.md`.
 
@@ -63,7 +63,6 @@ It records ordering, not completed live/security acceptance.
 ## Implementation
 
 - `app/api/ws/ticket.py` — ticket issuance endpoint
-- `app/api/ws/auth.py` — `get_user_from_ticket()` (Python WS handler)
 - `services/ws-hub/pkg/hub/handlers.go` — ticket validation (Go)
 - `app/auth/revocation.py` — durable, tombstone-first cross-service revocation contract
 - `frontend/src/hooks/useChatWebSocket.ts` — ticket fetch with proper 401/403 handling

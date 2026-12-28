@@ -16,7 +16,6 @@ from sqlalchemy.exc import IntegrityError
 import app.api.auth.mfa as mfa_api
 import app.api.notifications as notifications_api
 import app.api.users as users_api
-import app.api.websocket as websocket_api
 import app.core.database as database_core
 import app.core.metrics as metrics_core
 import app.core.observability as observability_core
@@ -451,11 +450,6 @@ def test_observability_resolve_current_trace_id_fallback():
         assert tid is None
 
 
-# ----------------------------------------------------
-# 7. app/core/database.py
-# ----------------------------------------------------
-
-
 def test_database_set_sqlite_pragma():
     conn = MagicMock()
     cursor = MagicMock()
@@ -466,70 +460,6 @@ def test_database_set_sqlite_pragma():
         cursor.execute.assert_any_call("PRAGMA journal_mode=WAL")
         cursor.execute.assert_any_call("PRAGMA foreign_keys=ON")
         cursor.close.assert_called_once()
-
-
-# ----------------------------------------------------
-# 8. app/api/websocket.py
-# ----------------------------------------------------
-
-
-def test_websocket_audit_context():
-    ws = MagicMock()
-    ws.url.path = "/ws/chat"
-    ws.client = None
-    ctx = websocket_api._get_websocket_audit_context(ws)
-    assert ctx["ws_path"] == "/ws/chat"
-    assert ctx["ws_client"] is None
-
-
-@pytest.mark.asyncio
-async def test_websocket_chat_connect_rejected():
-    ws = MagicMock()
-    ws.headers = {}
-    ws.query_params = {}
-    ws.cookies = {}
-    ws.close = AsyncMock()
-    from app.models import User
-
-    user = User(id=uuid.uuid4())
-    session_jti = "some-session-jti"
-    existing_connection = MagicMock()
-    active_connections = websocket_api.manager.active_connections
-    assert user.id not in active_connections
-    active_connections[user.id] = {existing_connection}
-
-    authenticate_upgrade = AsyncMock(return_value=(user, session_jti, None))
-    connect = AsyncMock(wraps=websocket_api.manager.connect)
-    update_last_seen = AsyncMock()
-    broadcast_presence = AsyncMock()
-
-    try:
-        with (
-            patch(
-                "app.api.ws.authenticator.authenticator.authenticate_upgrade",
-                authenticate_upgrade,
-            ),
-            patch.object(websocket_api.manager, "connect", new=connect),
-            patch("app.api.ws.connection_manager.settings") as ws_settings,
-            patch("app.api.websocket._update_last_seen", update_last_seen),
-            patch.object(
-                websocket_api.manager, "broadcast_presence", new=broadcast_presence
-            ),
-        ):
-            ws_settings.ws_max_connections_per_user = 1
-            await websocket_api.websocket_chat(ws)
-
-        authenticate_upgrade.assert_awaited_once_with(ws)
-        connect.assert_awaited_once_with(
-            ws, user.id, subprotocol=None, session_jti=session_jti
-        )
-        ws.close.assert_awaited_once_with(code=1008, reason="Connection limit exceeded")
-        ws.accept.assert_not_called()
-        update_last_seen.assert_not_awaited()
-        broadcast_presence.assert_not_awaited()
-        assert active_connections[user.id] == {existing_connection}
-    finally:
-        active_connections.pop(user.id, None)
 
 
 # ----------------------------------------------------
