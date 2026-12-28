@@ -69495,6 +69495,8 @@ def _imgproxy_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _imgproxy_source_if_current(path: str, actual: bytes) -> bytes:
+    # The search server removal layer restores its exact predecessor first.
+    actual = _noelastic_source_if_current(path, actual)
     # The newer database error field layer restores its exact predecessor first.
     actual = _errorfield_source_if_current(path, actual)
     # The newer load profile layer restores its exact predecessor first.
@@ -69550,7 +69552,10 @@ def _imgproxy_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]
 def _imgproxy_live_bytes(path: str) -> bytes:
     # The newer load profile layer restores its predecessor first.
     # The newer database error field layer restores its predecessor first.
-    live = _errorfield_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The search server removal layer restores its exact predecessor first.
+    actual = _noelastic_source_if_current(path, actual)
+    live = _errorfield_source_if_current(path, actual)
     return _profiledrop_source_if_current(path, live)
 
 
@@ -70194,6 +70199,8 @@ def _kindedge_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _kindedge_source_if_current(path: str, actual: bytes) -> bytes:
+    # The search server removal layer restores its exact predecessor first.
+    actual = _noelastic_source_if_current(path, actual)
     # The newer server logger layer restores its exact predecessor first.
     actual = _shardctl_source_if_current(path, actual)
     # The newer push ledger layer restores its exact predecessor first.
@@ -70210,7 +70217,10 @@ def _kindedge_source_if_current(path: str, actual: bytes) -> bytes:
 
 def _kindedge_live_bytes(path: str) -> bytes:
     # The newer removal layers restore their exact predecessors first.
-    return _gofuzz_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The search server removal layer restores its exact predecessor first.
+    actual = _noelastic_source_if_current(path, actual)
+    return _gofuzz_source_if_current(path, actual)
 
 
 def test_kindedge_rebind_restores_exact_predecessors() -> None:
@@ -75888,6 +75898,8 @@ def _stageage_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _stageage_source_if_current(path: str, actual: bytes) -> bytes:
+    # The search server removal layer restores its exact predecessor first.
+    actual = _noelastic_source_if_current(path, actual)
     # The newer database search layer restores its exact predecessor first.
     actual = _pgsearch_source_if_current(path, actual)
     # The newer scoped audit cohort layer restores its exact predecessor first.
@@ -76506,6 +76518,8 @@ def _tempooverlay_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _tempooverlay_source_if_current(path: str, actual: bytes) -> bytes:
+    # The search server removal layer restores its exact predecessor first.
+    actual = _noelastic_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _TEMPOOVERLAY_PINS
@@ -76516,7 +76530,9 @@ def _tempooverlay_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _tempooverlay_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _TEMPOOVERLAY_CONTRACT).read_bytes()
+    actual = (_CLEANUP1212_ROOT / _TEMPOOVERLAY_CONTRACT).read_bytes()
+    # The search server removal layer restores its exact predecessor first.
+    return _noelastic_source_if_current(_TEMPOOVERLAY_CONTRACT, actual)
 
 
 def test_tempooverlay_restores_the_exact_predecessor() -> None:
@@ -76887,6 +76903,8 @@ def _readyrest_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _readyrest_source_if_current(path: str, actual: bytes) -> bytes:
+    # The search server removal layer restores its exact predecessor first.
+    actual = _noelastic_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _READYREST_PINS
@@ -76897,7 +76915,9 @@ def _readyrest_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _readyrest_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The search server removal layer restores its exact predecessor first.
+    return _noelastic_source_if_current(path, actual)
 
 
 @pytest.mark.parametrize("path", sorted(_READYREST_PINS))
@@ -77182,3 +77202,464 @@ def test_pgsearch_rejects_an_unreviewed_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _pgsearch_source_predecessor(path, changed)
+
+
+# Elasticsearch leaves the project (owner decision, 2026-12-27):
+# the chart, the deployment script, the workflows, the proof scripts and the
+# contract tests lose their search server lines. This newest restore-only layer
+# gives every older layer the exact previous bytes. No record or identity
+# changes.
+# path -> (exact predecessor digest, exact current digest)
+_NOELASTIC_PINS = {
+    ".github/scripts/deploy-helm.sh": (
+        bytes.fromhex(
+            "42 c2 37 5c 8b 76 c6 f7 61 71 9d de 24 40 69 15"
+            " 60 48 10 fc a3 ea 57 ca 59 60 5e ed d4 4e e4 13"
+        ),
+        bytes.fromhex(
+            "17 b0 23 b3 8c 0a fc 8e 47 b7 32 cb aa 39 eb 7d"
+            " aa 75 7c d0 da 3e ed 25 4b 23 2d e6 86 f9 3c ec"
+        ),
+    ),
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "33 b2 ba 1e a1 a9 68 32 a2 be fb 29 36 cd 8b d7"
+            " 55 b4 56 a4 90 75 53 0a c5 c0 ca 0f 9d ba 9c 67"
+        ),
+        bytes.fromhex(
+            "3c b5 44 8a b0 5c 2c ec a0 6a d5 b0 03 5c 10 35"
+            " d1 2b 1f 68 68 ff d8 77 a1 3c 7f c2 43 be f3 71"
+        ),
+    ),
+    ".github/workflows/deploy.yml": (
+        bytes.fromhex(
+            "08 f5 38 a3 52 3f 76 0c f3 eb af 88 5f d0 34 fc"
+            " d7 fc 63 02 b2 b6 ad ce d4 02 ce 74 2c 41 68 49"
+        ),
+        bytes.fromhex(
+            "f0 d5 6d 8e 02 d8 50 7f b0 04 db 5e d4 e9 09 8d"
+            " a3 50 17 15 05 9f 61 b6 96 54 10 d6 64 97 63 eb"
+        ),
+    ),
+    "charts/university-ecosystem/templates/backend-deployment.yaml": (
+        bytes.fromhex(
+            "9d 2a 03 1d d0 e2 2b 05 2f 56 c1 03 7a b6 75 8b"
+            " 34 68 cf fe 7f 89 b5 fb b9 25 57 95 c8 35 42 c5"
+        ),
+        bytes.fromhex(
+            "77 34 8e b8 89 6f f5 f8 42 87 ee 6b 21 fe b2 88"
+            " 72 25 f1 86 8b 80 95 88 3e b7 df 45 51 3b bf cd"
+        ),
+    ),
+    "charts/university-ecosystem/values-staging.yaml": (
+        bytes.fromhex(
+            "9f 3e 5b b6 f1 30 df 6e 28 66 9e 58 db 27 6f b1"
+            " 99 9f 4b 83 d4 d4 6a b6 f3 15 da 0d aa 5d d7 b0"
+        ),
+        bytes.fromhex(
+            "80 61 51 e1 a6 29 55 79 5d 25 b8 09 7b 79 e8 b4"
+            " 41 25 f6 bf db 90 27 46 29 53 5f fa 3a 77 2b ba"
+        ),
+    ),
+    "charts/university-ecosystem/values.schema.json": (
+        bytes.fromhex(
+            "28 bc 81 c6 6d ab 59 a3 29 92 8f c2 69 ad 17 46"
+            " 3d fd 2d cc 0a 6d 3f 96 eb 09 80 d9 0c 9e fb 58"
+        ),
+        bytes.fromhex(
+            "03 b3 71 41 ba 59 00 a8 a4 94 8b cc 75 a0 b3 68"
+            " 48 dd 05 20 69 82 d0 6b 01 23 3f 39 9f dc ba e9"
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        bytes.fromhex(
+            "26 d9 4b f7 e9 a8 6b 0a 00 60 30 ea a9 de 7f 7e"
+            " 7a 59 72 f5 5a 95 bb 9e 50 09 ac 40 a5 30 bd 72"
+        ),
+        bytes.fromhex(
+            "31 7e 7f 7a 90 b6 07 e9 ad 9e d4 45 fd 4d 7d 9c"
+            " 2a af 39 ce 35 4d 36 a5 1f 50 bb 21 48 d3 51 ef"
+        ),
+    ),
+    "scripts/kind/internal_mtls_proof.sh": (
+        bytes.fromhex(
+            "8b 80 9f 99 77 42 c8 bd 0a a6 41 92 7c df 62 ca"
+            " 7a 1c cb 49 7d d7 00 77 5e a2 57 6d fe 2c 1d 0d"
+        ),
+        bytes.fromhex(
+            "bb 6d d3 72 6b 24 5a 70 1d 86 5a dd d1 b3 a8 bf"
+            " cd d8 5c 7a 6f 70 74 0d de 1b 99 ff d5 12 7e e8"
+        ),
+    ),
+    "scripts/quality/helm_rendered_target_overlay.py": (
+        bytes.fromhex(
+            "04 f7 c0 24 e3 a7 e1 09 ec 39 12 16 12 0c 99 3d"
+            " 53 bf c2 c6 0f 10 e0 ae a1 e4 1a 5f da 5e 54 5b"
+        ),
+        bytes.fromhex(
+            "f4 20 73 73 0b a4 5f 45 cb 2b 6a 8f 5e d8 4c 1a"
+            " a9 ea f0 23 27 fe 87 33 25 1e bd 66 fa 4f af 07"
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "72 9c 30 64 82 c9 70 36 73 d8 29 f8 48 f4 d4 75"
+            " 4c 6b 3c 87 03 40 83 cc 4d 3c 6f 23 96 e2 b8 8d"
+        ),
+        bytes.fromhex(
+            "4d 19 eb 7b 3e da ca 79 67 f0 e5 e6 d0 00 82 83"
+            " d5 83 b4 62 f5 ad b1 92 f9 3d df 8e e6 ac 33 f4"
+        ),
+    ),
+    "tests/test_helm_staging_contract.py": (
+        bytes.fromhex(
+            "8d 38 3b 52 6d 4c d1 9a 14 48 89 09 d3 10 d4 44"
+            " 81 f6 a3 f2 a7 28 16 e7 27 9b cc 01 de a3 ac fa"
+        ),
+        bytes.fromhex(
+            "ea 4d c3 66 2c 0c 36 fc b1 04 61 53 c3 57 28 d4"
+            " a1 1a f1 cc 8f 4a 79 21 d2 0f 92 61 4c 33 9f d9"
+        ),
+    ),
+    "tests/test_logging_pii_redaction_contract.py": (
+        bytes.fromhex(
+            "9e 53 55 dd 77 cd 2a 80 fd 2e 54 aa 02 d1 96 ba"
+            " eb 4c 26 39 11 f2 14 42 01 3b ec 7f 52 d5 7b 61"
+        ),
+        bytes.fromhex(
+            "79 e6 ac 88 6e 47 a9 68 5f cd 2b 8a 0a 5c cd 4c"
+            " 06 90 ed ea c9 58 d1 f0 e9 bd 4b 9e 4b 7e b3 e9"
+        ),
+    ),
+    "tests/test_mfa_helm_contract.py": (
+        bytes.fromhex(
+            "df 90 48 79 67 e7 9f 14 1d a6 64 f0 82 4b d0 26"
+            " 75 45 99 36 53 95 2b b1 e5 ae f4 58 50 40 7a 35"
+        ),
+        bytes.fromhex(
+            "b4 b1 d2 ea 1f b3 55 b6 48 3e 0e ce 3c bf df 28"
+            " 8c a5 33 7a 8a be 3f 70 33 a7 1a 34 9b 51 4c b1"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_NOELASTIC_HUNKS = {
+    ".github/scripts/deploy-helm.sh": bytes.fromhex(
+        "78 da 8d 52 61 6f da 30 10 fd 2b b7 0c 51 50 13 28 83 4e 15 90 69 51 9a"
+        " 02 12 b4 28 49 b5 0f 21 b2 dc e4 a0 56 a9 8d ec 74 65 5b f7 df 67 4c 52"
+        " d6 75 9d 96 0f 89 ce be 7b ef dd 7b 49 92 d3 33 bb 63 27 16 e8 27 9e 46"
+        " 24 0a fc 30 88 c9 a5 37 0b c0 0f c2 98 cc bc 4b 6f 14 84 64 12 45 d7 fa"
+        " 63 2e 82 a9 17 c5 13 3f 0a bc d0 1f 93 eb 70 0a 17 53 6f 74 4e c6 57 51"
+        " 6c a5 a9 9d 9c 75 ed 93 12 d4 71 14 16 8e 2a 24 e3 2b 58 58 37 34 bb 43"
+        " 9e b7 32 c1 97 6c d5 c2 35 55 05 cb 14 52 99 dd 6a 20 b7 f6 0a 7b 61 19"
+        " c8 4e e7 b4 14 fa 1e 82 6d 81 92 d3 35 cc 18 9f 5c 01 e5 39 04 bf 03 81"
+        " 66 d8 08 c6 0b 05 1c 31 07 f1 c8 51 3a 39 66 6b 2a 75 19 fb 73 e8 f5 ba"
+        " 7b d8 ee c7 52 2a 5b 3e 8f 11 a6 08 56 1c 0b eb 6f 9a a0 5e 87 24 01 e7"
+        " fb ee fe c7 cb 86 60 14 06 51 44 fc c9 79 18 f5 9d 9f ba 39 4d 07 50 dc"
+        " 22 b7 6c e3 09 66 b7 42 cf bd b6 91 29 a8 78 07 a0 7d 83 b7 81 a1 10 90"
+        " 89 fb 7b aa fd dd 50 49 8b e7 3d bf a2 64 4b a6 cb 5d 9f 82 a5 90 d5 c6"
+        " 2d 2d e5 53 fd 43 a5 62 cb 0a e8 98 62 c9 f6 66 f4 aa dc 72 c1 d1 dc 4c"
+        " 2e 22 f7 c8 3e 02 89 34 07 47 82 43 e1 45 66 04 57 12 95 22 19 cb a5 82"
+        " e1 70 f8 3f 7e 18 64 54 44 3c 68 ab f3 ad 7b b2 17 a1 85 32 9e e3 56 bf"
+        " 0d ca bb b7 99 92 cf a9 c6 19 68 9d e5 32 bb 53 77 37 f4 8f 99 9a 41 4f"
+        " db ed 24 e9 ab 0d cd b0 9f a6 ed 4a 0e 98 38 0d f1 ae db 84 06 4f 4f da"
+        " 63 5e 30 fe 80 65 93 c4 35 52 85 84 ca 95 3a 76 1b 7f fc dd 1c 8b 47 21"
+        " ef e6 62 cd b2 6f 2d bd de 8d d8 7e d1 07 28 c7 71 3c 8f 02 a3 a6 b5 17"
+        " 65 d2 49 6a 07 1b 52 b7 64 6e 56 01 1d 1c aa 35 1a 87 0a 8e a1 d3 6c ea"
+        " c4 d2 5f c5 1b 2b b9"
+    ),
+    ".github/workflows/ci.yml": bytes.fromhex(
+        "78 da 8b 8e 36 32 37 32 d4 31 d4 89 56 52 40 02 25 a9 c5 25 c5 fa 20 32"
+        " be 38 35 b1 28 39 23 3e 33 2f 25 b5 22 b5 48 af a0 52 21 26 46 29 36 36"
+        " 16 00 c3 0a 11 76"
+    ),
+    ".github/workflows/deploy.yml": bytes.fromhex(
+        "78 da b5 92 4f 6f 82 30 18 87 bf ca 3b c2 6d 4c c7 bf 09 5d 76 20 d8 81"
+        " 09 ba a5 ad a7 5a 1b 66 6a f4 20 10 60 cb 16 e3 3e fb 08 07 a3 23 db 09"
+        " 7a 79 d3 fe 9a e7 7d fa a6 9c 3b be 6b dc 1b 5c 83 f3 c2 49 40 d9 2c a4"
+        " 38 20 61 2c 97 24 41 a0 1f 8f f0 91 96 d5 a8 93 c1 e9 a4 09 61 70 d7 9a"
+        " 18 e6 15 06 80 25 54 52 1c 12 cc e4 22 98 63 08 31 61 72 1e 2c 82 08 13"
+        " 39 a3 74 d9 94 36 e8 52 9f 93 20 9a ca f8 85 b2 96 fe 60 5a bf 24 01 d4"
+        " e7 be 06 53 33 2e 0e b7 fb ab ed 7e 0b 9c c3 0d ac 34 bd d3 61 a5 c1 d3"
+        " 37 ac 77 75 5d 54 68 3c e6 6b 8e aa 22 dd 28 24 c4 ad 0e 42 3c 42 bd 53"
+        " d9 15 ae 69 b9 d9 e5 0d 0d 21 55 96 79 89 50 d7 fb f0 5e d5 f0 a6 20 85"
+        " 2c cf ee d4 a1 a8 bf 20 66 ec 95 42 93 8e 56 5a fb 1a cf f6 fa 18 b9 e7"
+        " 58 ff 62 70 44 30 a5 32 9c 4d 09 fd 93 77 79 e9 0c ee e7 4b 78 be 3f 8c"
+        " 9f 69 db bd 08 36 9c a1 0c 5d c7 ee c5 d0 75 26 43 18 8a 1f 2f 1c 0f b5"
+    ),
+    "charts/university-ecosystem/templates/backend-deployment.yaml": bytes.fromhex(
+        "78 da b5 57 db 6e e2 48 10 fd 15 0b cd 43 22 41 b4 c9 48 ab dd 91 f6 a1"
+        " b1 0b dc 1b df d4 dd 86 61 92 a8 e5 18 27 58 43 80 b5 61 46 a3 ec fc fb"
+        " 96 2f f8 da 66 9e 96 07 84 eb 9c ae aa ae ae 3e 2e 1e 1e ee ee c6 bf 8d"
+        " 1f 46 9a f6 38 8a b6 41 7a 8c c3 34 0a 92 70 33 39 04 69 fa 7d 9f ac 1f"
+        " 47 a3 a7 a7 f1 c3 ed c7 db f1 6d 4e ac 3f ef ef 13 2d 7e d1 82 dd 5a bb"
+        " da 45 da d5 e9 70 88 12 ed c3 d7 e8 c7 35 ba 33 5d 1b 1e 47 d7 08 ed 8f"
+        " da d5 26 48 73 44 bb da c6 e9 11 61 83 08 32 25 1c a4 cf ac c7 11 1a 74"
+        " a2 9b 20 19 18 94 57 36 06 0b 57 27 82 ba 4e 17 20 02 a4 45 6d 2a 24 17"
+        " 2e 23 73 90 53 a2 df 83 63 0c c1 3e a3 17 20 39 a3 16 e4 b8 43 44 1d 26"
+        " 7f 20 be 30 a5 70 d1 79 6e 03 67 41 99 eb d8 e0 88 fc 59 30 9f 0b 30 a4"
+        " c7 dc cf 14 78 6e 23 ba 0e 9c 17 8b 24 7c f6 28 03 69 53 c7 17 25 ce 41"
+        " 67 20 e4 3d ac 0a ba 35 77 19 15 a6 9d 3f fd bd 14 18 d3 a0 e0 e8 50 19"
+        " 28 e7 3e b0 ea d1 63 74 91 6d 04 3d 48 8f 08 33 07 a8 23 80 39 c4 92 a6"
+        " 4d 74 59 c4 c8 81 25 97 a6 3f 95 15 de 80 2a 5b 67 97 3a 67 b3 9e 1f b0"
+        " 08 17 54 e7 40 98 6e 62 5c ce 97 2e 2b 2a ce 3d aa 83 31 c5 c4 80 9b 04"
+        " 0f ab de 1c 6e 45 48 cb 9d 37 3d 15 95 e9 fa a7 06 d8 9e 2b 70 e3 ab 1e"
+        " a6 2f 17 92 f9 b6 e4 74 ee 50 67 de 85 6c e2 f8 b8 0b 2c 30 ee 47 fa 1c"
+        " bf a8 c1 5b 2b c1 21 53 0b 8c da 06 16 64 0d 88 f9 56 b6 19 9e 2c c6 37"
+        " 24 b5 b3 ce 30 e8 1c 1d 56 a8 01 9e e5 ae b2 93 47 87 0e 06 18 42 88 10"
+        " b8 13 e5 c2 aa dd d1 4c 2c cb 5d 62 a9 f0 f0 e7 d4 29 b2 b5 67 04 8f 41"
+        " 78 98 ae ce 56 5e de fb 58 ca 0e 48 74 41 17 d0 e1 9c 13 ca 58 60 13 6a"
+        " c9 8c 9a 17 b2 e5 a1 c6 4a 37 67 4a df 81 01 16 12 d8 0a d1 7b 3e 84 95"
+        " 5e 90 72 76 a0 ba 93 67 1b ff 28 a7 3e 9a 45 d7 ca 60 8e 1b e9 5a cb ab"
+        " d4 c8 ae 01 96 f7 a8 e6 74 09 18 dc 73 69 a3 ec cd 2c 9a ea 83 b7 93 ba"
+        " 99 3f 9f 81 a2 d7 cf 34 58 64 67 98 89 85 e4 3a 71 1c 6c b3 66 5b 29 60"
+        " d3 2d 1b 48 81 79 2e 2b 30 e2 79 ed 74 aa 3e 2c 5a 43 65 2b 9b 9b d8 9e"
+        " 8f 4a 43 6d f8 e2 3a 45 ea f6 c2 c3 8b e0 10 0c d7 68 d1 fe e5 a9 45 6f"
+        " f8 06 d5 9c a6 60 37 56 b6 55 bb 06 54 d2 dd 57 d9 8e a5 16 a1 1a a8 b5"
+        " b2 b6 a9 94 ae 46 d5 72 a7 58 ad 0a d7 15 be 1a 51 ab 5f 23 51 95 04 d6"
+        " 70 57 07 6b a4 27 86 8d 54 d5 8a 58 13 86 e4 42 c1 18 d2 8c 36 55 21 1c"
+        " 43 84 be 7a a8 98 2d 09 b9 48 68 e9 48 67 03 e5 4b d6 80 05 16 79 28 b5"
+        " 0e eb 52 7e 43 0a a3 64 f4 64 a6 64 5d 5f 37 c7 9b d6 fc 73 1e 73 fe bf"
+        " 41 a5 be 03 02 cf c2 16 16 6f 49 91 02 c6 2b 8d 75 96 d8 a7 b3 19 9c a5"
+        " 41 c1 3b bf 96 74 8b 66 92 55 f1 f9 b9 cd b3 c7 4a 59 b9 5b 88 79 56 8c"
+        " 9f 3f 8b 61 f1 cf 3f 94 c3 62 12 ec 5e 23 ed c3 b7 20 89 83 e7 6d 34 2e"
+        " 26 c2 4f 7f 69 eb 38 3c 5e 1a 60 e2 dd 31 4a 76 c1 76 b2 79 0b c2 49 1a"
+        " 85 49 74 fc d5 64 f3 3d 9d 6c 4e cf 93 6a 69 63 d5 d0 d0 73 61 89 72 1e"
+        " 0a d3 e4 a5 97 d2 85 21 69 68 c2 be 38 3f a5 87 38 8c d6 cf 93 43 12 a5"
+        " 9b 20 89 d6 13 2c da f0 64 15 9c d6 f1 71 b2 dd bf 36 73 52 8f 5b c7 fd"
+        " d7 68 d7 cb ff d2 10 16 af a3 b7 c3 fe 18 ed c2 1f 9d 75 e5 c9 df dd fd"
+        " 5e fe 9f a8 3f 13 6d 17 bc 45 9f b4 de 1b 75 34 6e f1 34 ed 5b b0 3d 21"
+        " f1 fd 5d bb 59 64 3f d3 9b e7 20 c4 1c d7 37 e1 7e f7 12 bf de b4 0a 88"
+        " 1e b4 7f b5 7f 4e 98 4f 11 fe e9 3f a8 25 c1 67"
+    ),
+    "charts/university-ecosystem/values-staging.yaml": bytes.fromhex(
+        "78 da 8b 8e b6 b0 d0 31 d0 89 56 52 00 82 d4 9c c4 e2 92 cc e4 e2 d4 c4"
+        " a2 e4 8c d0 20 1f 2b 85 8c 92 92 82 62 2b 7d fd 20 d7 c0 50 cf 20 57 97"
+        " 78 57 1f c7 e0 10 4f e7 60 57 c7 20 67 8f 78 0f ff e0 10 a5 d8 d8 58 00"
+        " ef 9b 15 70"
+    ),
+    "charts/university-ecosystem/values.schema.json": bytes.fromhex(
+        "78 da bd 55 5b 4b c3 30 14 fe 2b 12 7c 58 21 d3 b6 6b 75 f6 45 c4 0b 0a"
+        " 82 63 2a 3e b4 11 e2 76 a6 d5 d9 cc 24 a2 a3 ed 7f 37 ed bc f4 92 cd 0c"
+        " c1 3c 24 39 a7 5f be 73 be e4 70 1a 86 8e ed 7b d8 c6 21 da a8 8c 08 c1"
+        " 94 0a 19 8f 04 50 3e 7a 18 50 21 de 18 1f 47 28 d8 48 11 ae 41 0b b0 9c"
+        " cf a0 f8 16 21 21 79 9c dc 47 a8 01 ca 31 22 04 ab 58 fd 7e 2b 96 29 01"
+        " 5e 95 e1 f5 f0 7c 91 5c 19 a6 bf 6b d7 c2 44 88 bd ca 3b f6 7e c3 f8 13"
+        " f0 d3 ab ab c1 e5 f1 3d 07 21 da 82 aa b9 b0 bb 47 18 c9 08 e1 06 82 8e"
+        " c7 b1 8c 59 42 a7 03 ce 66 c0 65 0c 25 d3 84 4e 05 34 c1 1c 5e 5e 63 0e"
+        " e5 dd 85 6d 11 65 1a 87 67 47 43 d1 d0 4c 9a 44 b3 5a ac 74 35 d5 6f ef"
+        " 44 39 a7 f3 a6 b2 05 28 96 f0 bc 84 41 ff 54 58 8b 63 09 5c 4c 74 a2 17"
+        " 23 d5 7a 4b 9d 54 4a e0 c9 22 c6 6d a7 e3 fa a1 dd f5 49 e6 aa c5 23 6a"
+        " da 23 99 53 2e a9 9b 67 a1 a3 36 fb a5 69 45 6a 6c 59 69 2f 5f e3 cc 76"
+        " a7 b4 94 cf fd c4 f5 d4 e2 12 6b b3 55 83 4b 2a 71 4d 3d 45 90 83 ee 09"
+        " ed 4e 48 ea 60 2f ef 04 4d 8f 95 ee e6 59 10 18 21 6d bc 93 5b fb 99 29"
+        " 34 08 5a d0 20 30 3b ec e7 46 51 1c 63 42 cf 8c d0 35 26 ec 99 11 f6 8c"
+        " 09 5d 33 42 f3 3b 74 cc 08 7d 0d 61 a5 50 d5 fc 5d d1 ce d7 b6 a8 f4 fe"
+        " 8a aa d5 78 49 cb d7 44 d5 ed aa f5 d5 d0 f7 1c 4f db d0 97 b5 48 d3 9e"
+        " f2 b7 d4 30 5a f2 9b f8 ef 7e 1f a1 84 3e 83 98 d1 11 5c c2 54 91 33 ae"
+        " e8 8b a6 c0 c6 3f 8e b5 5b bd 86 f4 b7 86 af d7 f6 5f 8f d5 fe 7b d7 2e"
+        " c0 3c 79 42 c8 07 12 86 27 c3"
+    ),
+    "charts/university-ecosystem/values.yaml": bytes.fromhex(
+        "78 da 85 53 4b 8f da 30 10 fe 2b 23 38 74 2b 25 88 45 db 87 d8 63 8b d4"
+        " 4a 95 8a d8 ad f6 c0 72 18 9c 81 58 18 3b f5 18 02 aa fa df 3b b1 0d 25"
+        " bd 34 a7 24 9e f9 e6 7b 8c 97 cb 77 1f 8a fb 62 39 18 02 19 e4 a0 15 13"
+        " 7a 55 97 0d 32 b7 ce 57 05 70 a3 15 55 eb b2 f1 c4 35 7a aa ca 1d 9d 8b"
+        " c1 6a 55 2c 27 93 87 62 2c cd 20 4f af 7d 9e bb a7 f0 3a 78 1d a4 da 87"
+        " f1 b5 76 08 b3 7d 13 ce 50 69 c6 b5 21 86 50 13 cc 6e 01 40 db 40 5b 8f"
+        " 41 3b 3b 82 b9 77 d5 41 75 ef f0 63 f1 8d 61 7f e0 00 07 a6 41 91 e1 be"
+        " 3c 3f cf 9f 1e 23 0c 36 8d d1 2a 36 c2 11 8d ae 30 c4 01 9a 01 03 70 40"
+        " 1f 0e cd 28 77 f6 48 0b f4 0d df f7 e3 49 e6 3b 84 05 fd 3c 68 51 0e 6d"
+        " 4d 16 dc 21 ac dd a9 14 7d 3b f2 e0 09 55 2d 13 d0 02 9d 02 79 8b 26 d1"
+        " 01 b2 55 e3 44 c7 f4 f6 2c 0e 1e c2 1a d5 4e ce 47 ca d9 8d de 8e fe e5"
+        " 01 77 96 da 0e b3 02 3a 92 15 de 17 57 2a 3a 69 bb 7d 3b 82 67 d1 aa 24"
+        " 8f 90 11 37 a8 8d e8 74 42 48 8a 7c a2 1a 6a d1 7c e1 01 46 86 32 7c fa"
+        " fa 79 c1 8f 1d 27 6d 4b 65 c4 4a a9 ee 99 9f 11 2d 51 95 a2 b1 14 3a b5"
+        " 73 27 ce 9e fb 64 85 99 21 15 9c 67 81 13 28 ac c0 6d d2 8c 51 c6 f9 de"
+        " 5a f2 e5 91 bc de 68 f1 30 9e 81 b3 e6 5c 40 ab 43 1d 27 30 ee 09 64 c3"
+        " 36 fa 04 46 ef 75 10 f1 7c 51 a6 0d c9 06 28 62 76 3e 5a 3b db ca 2e 66"
+        " fc 94 c6 4b 0c e3 e6 70 7a 49 38 7e c5 99 53 58 ae 52 b4 f7 1f af d1 f6"
+        " b7 ae 71 51 b1 98 d6 0f 79 8f e7 14 b4 f0 8e 7c 25 a3 37 2c e5 3e 14 99"
+        " 65 27 28 99 fe bf 6c 35 df 3a 7f 87 c0 92 a8 a1 d2 e0 9a 0c d4 4e 76 db"
+        " f9 8c 8a e9 5b a7 a9 5e bc 46 96 3c c4 2d 6e 50 91 ec 41 ba 49 7f 53 e8"
+        " f6 20 17 77 7b 10 17 25 83 f5 b5 5e c0 e2 65 c2 4a 3c 4f b7 a4 93 6c 9c"
+        " e4 28 43 bb 1c 5c 6b 45 68 4c 3e e2 f4 f4 5c 6c be 32 7a ca 44 a6 f0 eb"
+        " 77 3e 13 53 7b 7f 57 ab d5 1f 06 7e 81 71"
+    ),
+    "scripts/kind/internal_mtls_proof.sh": bytes.fromhex(
+        "78 da 8b 8e 36 b4 34 d4 31 d0 89 56 52 00 82 d4 9c c4 e2 92 cc e4 e2 d4"
+        " c4 a2 e4 8c 80 c4 e2 e2 f2 fc a2 14 2b 85 18 25 15 8d a2 c4 bc 94 fc dc"
+        " f8 8c d4 0a cd 18 25 a5 d8 d8 58 00 0e 59 12 ae"
+    ),
+    "scripts/quality/helm_rendered_target_overlay.py": bytes.fromhex(
+        "78 da 85 8e 31 0b c2 30 14 84 ff 8a 64 52 68 53 07 a9 56 70 52 41 c1 a1"
+        " d4 8a 43 d3 21 4d 9f 6d 68 48 4a 5e 44 fd f7 46 11 a1 2e be e5 e0 dd f1"
+        " dd 15 45 3c 5b 04 d3 a0 20 a3 cf 31 52 71 d1 81 ae a9 30 fa 22 1b 0a 8a"
+        " a3 93 02 81 5b d1 9e b2 03 23 4b 1f 6a 9d eb 71 19 45 03 97 a2 e3 8d d4"
+        " 0d 95 da 81 d5 5c 31 12 90 b2 0c 8a 78 9e fc 94 68 70 37 63 bb d4 28 29"
+        " 1e d4 5c 5d 65 ee 67 ff 00 bb cb f3 f4 b8 6d 2c 20 52 78 cb 7a bf c9 f0"
+        " 8b 4a e2 01 6a cc 48 18 22 38 ef ff d9 9e 72 44 df 59 af 84 0c 7b c5 05"
+        " b4 46 d5 60 19 99 bc c8 e5 13 7d 52 56 7f"
+    ),
+    "tests/test_docker_startup_contracts.py": bytes.fromhex(
+        "78 da ad 92 5b 6b 83 30 18 86 ff 8a e4 aa 82 8a 1a eb 61 e0 85 74 85 0d"
+        " 0a 2b ba b1 0b 15 c9 62 da ca e2 01 63 1d fb f7 8b d4 b6 ea 60 b3 d0 5c"
+        " 85 2f 6f 9e ef c9 21 0c 0d 6d 29 a9 52 08 84 7e 44 60 bd f1 82 d7 e7 55"
+        " b2 f5 82 e0 fd c5 7f 8c 80 04 e2 58 0a 4d 53 9f 99 b4 a1 36 49 12 8a 58"
+        " 93 61 46 50 8d 0f e7 98 63 3b 73 62 9a aa c3 59 39 db b1 67 0a ea ba ae"
+        " 5e a2 13 9c 5c 21 c6 be ca 3a bd 86 0d 78 43 d8 bc 21 0c 2d 6b 62 2c cb"
+        " 8c 34 dd ba 34 28 7e 20 fc 49 8a 54 c1 65 b1 cb f6 ca 08 ba ed 99 2e ce"
+        " e4 8a 22 4c 0e 25 4d 49 7d 69 61 38 c6 a8 c5 e8 62 82 b5 e7 af 9e 06 d7"
+        " f3 f0 bf f3 d2 32 ef 0c 74 ae bf 85 af 91 ba 11 fa 03 27 a4 68 c3 29 fb"
+        " cd df 44 20 e6 e5 16 d1 23 e1 53 c1 75 79 93 08 9c 68 96 6a df 55 0f 42"
+        " cb 9e ea 2d 06 af c3 0b 6d 86 09 0b 7f fd ca ce 31 cb d1 be 73 1c 6c e0"
+        " b6 8b 04 97 79 55 32 b2 88 40 5a f2 a3 d6 72 5f 50 76 47 4a 95 ef 9c 46"
+        " 40 e4 db cf f0 13 ec 0f be d8 37 10 b9 73 fc 03 ea 8a 18 57"
+    ),
+    "tests/test_helm_staging_contract.py": bytes.fromhex(
+        "78 da cd 58 51 6f db 36 10 fe 2b 84 f7 50 7b b0 94 38 4d 9b d6 85 07 64"
+        " 9e b7 06 c8 b2 c0 76 b1 07 d9 10 18 e9 6c 73 96 49 95 a4 9a 18 81 ff fb"
+        " 8e 22 a5 48 72 ec a6 ed c3 96 c4 b0 44 91 c7 e3 77 df 7d 77 4a 10 bc 3d"
+        " eb 9e 76 83 16 71 3f b3 d6 1d 8d d6 c0 63 3f 12 7c c1 96 3e 24 54 69 16"
+        " 29 a0 32 5a 7d 1a 5f cf 5a 7d 9c b4 d2 3a 55 fd 93 93 da 53 5f 69 ba 64"
+        " 7c e9 33 ae 41 72 9a cc 5a dd d6 7c de 0d de 9d 77 5f bb 3d 7e 22 d3 15"
+        " 10 37 91 2c d8 83 ce 24 10 89 1b 82 54 04 1e ec 42 f2 27 e3 57 7f 11 ca"
+        " 63 32 aa ee 40 70 5e 2a d0 bc ea 92 fb 15 8b 56 b8 81 b5 2a e1 73 c6 d0"
+        " 92 b8 e7 20 bd 18 a2 84 4a 88 c9 74 78 4b ce cf 5f 93 e1 d5 6f 63 e5 93"
+        " 31 28 90 5f cc f8 68 32 f5 6e 46 53 af 57 f8 50 5a 12 3c d9 7e 20 1c be"
+        " 80 24 99 02 42 15 a1 24 86 34 11 db 0d 70 9d 9b f2 f3 63 f5 4e 7b dd 33"
+        " 77 ae 85 90 64 0d 5b c2 38 69 3b 53 16 4e 0e fa 5e c8 f5 ad 48 58 b4 f5"
+        " 17 2c 81 5b 29 22 50 4a c8 8f d3 e9 ed 64 b4 94 78 e3 43 fe 95 bb 69 50"
+        " 3b 6c 41 64 fa 4e 3c fc 8d 03 f0 75 03 9d 7e c5 12 95 4b 9c 86 08 f3 b8"
+        " dd 9e b5 3c 4f 81 f6 fe 51 82 e3 7c b2 98 b5 1e d1 ff dd e0 d1 8c f8 71"
+        " b6 49 55 3b 78 d5 7b 7f e6 9f fa f8 39 39 3b 7f 35 ef ec 66 ad 4e c7 9e"
+        " fd fc ed bb 92 38 c7 49 73 4b 95 c2 03 c4 03 c6 13 c6 a1 20 c5 eb 37 6f"
+        " 2c f5 ae 6e c2 e1 f5 a7 c9 74 34 0e 47 d7 97 93 e9 d5 70 32 ba 1c 0f 3f"
+        " 86 97 e3 3f 26 64 50 e2 59 b8 ac b4 44 ee 3c 1d f2 ab 94 1d 3c cb d6 fe"
+        " fb b3 d3 d3 aa 95 43 d6 eb f8 d7 19 cf e9 06 54 4a 23 98 40 02 91 16 d2"
+        " 5f 67 77 48 61 d0 a0 66 f8 e3 33 71 b2 01 4d 63 aa 69 7e 6f 16 0c 32 ce"
+        " 90 5d 8a e9 ad 07 91 50 5b a5 61 f3 a3 9e a4 22 2e 7d a0 69 9a 6f b6 ef"
+        " 4b be 7d 6d a1 b5 df c1 8f fd 8b 61 41 42 4b b2 f0 3e 67 59 98 e6 fb b5"
+        " 91 5f 22 93 48 dd 3e 49 98 d2 41 cc 22 1d a0 93 5d 72 c9 b7 f3 79 87 78"
+        " bf 90 fa 58 c1 3e 09 98 61 1c 73 ea 41 57 93 a3 30 58 19 32 69 54 0c 9b"
+        " 5c 2a f7 ac cc 61 8b 72 d8 5f 82 46 2a af 19 8f 91 99 64 30 40 90 6e aa"
+        " 20 cd 5a d5 04 40 39 29 56 06 b3 56 19 97 d6 1c ef 0c 32 78 65 6d 38 7d"
+        " f2 90 50 5a d2 48 7b 16 10 cf 02 e2 a5 75 db 75 f0 10 6d 1d 32 1e 46 49"
+        " 86 71 95 61 0d ed 90 c6 1b a6 55 68 44 26 2c 54 0a 01 8e cd 50 68 9e a4"
+        " 42 ea 76 8e e5 8d e0 d0 2f 63 6f 7e 2f 39 62 e2 39 c3 0d 65 44 24 8c 50"
+        " a1 29 24 8f e1 01 aa 9c cc 12 54 44 5c 84 8f 30 0f 88 b1 ed 5b 53 ce ae"
+        " 3d 09 26 d9 f3 21 0f ad 30 87 0e 8f f6 cf 47 73 b5 d3 29 ac 82 11 f3 01"
+        " 09 aa c1 46 5f 9a 81 36 ee 61 90 ed 66 18 03 95 42 64 a3 61 d5 0c af 1b"
+        " 71 c7 15 2e e6 e6 2c ca 05 3d 78 c4 7b 29 b4 88 44 62 eb 13 ea be 51 35"
+        " 3b cd 0c 99 64 df 15 d6 8a 6f 14 26 90 ba 70 b7 ee ef 63 e5 da 46 40 0b"
+        " 63 28 68 8c 3f 37 b7 a2 dd 4d 7d 30 26 0e 4d b7 4b 36 54 47 ab 6b 7a 07"
+        " 89 fa da 64 bb e0 29 cb ab 6a e3 5b 42 1b 30 9e 97 9b 23 76 77 07 9e ed"
+        " ba 07 0f 5a 91 9f 6f 3f e2 ac 85 8a e5 d7 cf f1 e4 7e 43 ae be c9 b9 e6"
+        " e4 79 77 2f ac 8e 48 fd 97 b3 a8 6a 63 57 a1 54 43 03 8a 66 a6 a1 00 6b"
+        " 80 54 85 11 8b 65 68 e8 ac 42 94 a5 90 0b 23 02 a1 61 e2 a1 e4 37 7d 53"
+        " d9 1f e1 26 34 4b 34 61 8a 64 3c 5a 51 be c4 74 37 fa 46 e3 58 11 2e aa"
+        " 3a 61 8c fe 50 d6 97 79 ed f2 85 0b fd bf 4f ed 52 82 cc c5 8b 5d ca 27"
+        " e6 2b 4c ed 79 f2 c8 a4 7e 97 04 f3 4e 43 39 d0 39 96 fe 9a 88 68 ed 78"
+        " 6c c2 6a dd ac 76 4e 48 da 5d be b5 71 aa ac 89 09 50 05 61 a9 10 e8 ec"
+        " 63 ad ef db cf 92 ef cc f4 82 a3 bb e3 61 2c 91 2a 00 b0 18 62 6c 72 06"
+        " 59 24 9e 11 b4 3c 4e 7b c7 39 9c 17 07 6b e3 3d d3 2b 24 64 a5 2e e2 be"
+        " e1 82 b2 44 39 4a be ac 30 9a 52 67 6c 99 3c 28 df 04 f2 43 6d 70 02 31"
+        " 06 49 94 08 05 71 3d 2d f2 35 e9 d6 38 e9 4b ca 14 a8 b6 ca ee 52 db ae"
+        " fb 43 9a 24 10 bb e6 7d 24 a5 90 b5 ee ba 99 34 7b 3a d3 68 ea 7e b0 6d"
+        " ad 98 ff 96 f6 c3 bd 26 19 d1 41 7d 4a 31 13 98 3e de 72 90 5a 3f 65 61"
+        " e4 00 a8 32 38 37 ef 28 3e 10 8d d2 84 22 84 9c ca 01 36 c4 5a 66 88 12"
+        " 36 1e ff 21 c2 7b cf bf 0b ef 7d 43 c7 9b a0 e0 ac 5f 2b 10 45 74 f2 57"
+        " 9e 8b 37 e7 f9 1b 63 19 28 e7 52 e8 3a 7b a7 c0 21 02 21 ee 55 b8 48 e8"
+        " 32 ce eb c3 a1 80 1e 0a db d5 cd ef e3 4b ef b4 d7 eb 13 b7 85 6b 5a 31"
+        " 80 d2 74 a0 24 b7 4d 96 e3 db 61 5e 37 10 93 98 69 26 4c 71 39 d4 63 16"
+        " b1 74 47 b9 a8 fd e3 e0 38 2a ee 95 ef e2 a2 57 5b 54 d5 65 2b c2 8d 3a"
+        " 72 4c 8b 2b dd 77 45 d5 28 df b6 1b a2 56 96 95 4a 8b d2 25 8f bb 8e 7b"
+        " 50 13 da 4e 65 31 ea da f7 f7 26 06 d5 17 16 af c6 09 5d fd b3 87 9c cf"
+        " e7 ff 02 74 e2 61 d6"
+    ),
+    "tests/test_logging_pii_redaction_contract.py": bytes.fromhex(
+        "78 da 8b 8e 36 b2 34 d4 31 d4 89 56 52 80 82 18 a5 d4 9c c4 e2 92 cc e4"
+        " e2 d4 c4 a2 e4 8c f8 82 c4 e2 e2 f2 fc a2 94 18 25 1d a5 d8 58 9d 68 53"
+        " 53 63 1d 03 12 d4 9b 19 98 c0 cd 07 4a a5 16 95 28 e4 a4 e6 69 c4 07 bb"
+        " fa 05 7b 86 78 86 b9 c6 bb 79 fa b8 c6 3b fb fb b9 79 ba 87 06 39 86 78"
+        " fa fb 01 85 5c 7d 5c 82 35 15 6c 6d 15 8c 4c 81 c6 c4 02 00 27 52 31 0c"
+    ),
+    "tests/test_mfa_helm_contract.py": bytes.fromhex(
+        "78 da 8b 8e 36 31 d7 31 d0 89 56 52 00 82 18 a5 d4 9c c4 e2 92 cc e4 e2"
+        " d4 c4 a2 e4 0c dd 82 c4 e2 e2 f2 fc a2 94 18 25 1d a5 d8 58 9d 68 73 53"
+        " 43 b8 5a 88 7a 57 1f c7 e0 10 4f e7 60 57 c7 20 67 8f f8 d0 20 9f 18 25"
+        " 2b a0 70 46 49 49 41 b1 95 be 3e 8a 71 7a c5 25 89 e9 99 79 e9 7a 99 79"
+        " 25 a9 45 79 89 39 08 63 8d f1 1a eb ea 1e e4 1a 1c 1c ef ec e9 12 14 0c"
+        " 31 df d0 d2 48 cf 40 0f 88 f5 8d 4c 20 a6 c4 02 00 24 4e 38 e8"
+    ),
+}
+
+
+def _noelastic_source_predecessor(path: str, actual: bytes) -> bytes:
+    bound = _cleanup1212_live_path(path)
+    pins = _NOELASTIC_PINS.get(bound)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_NOELASTIC_HUNKS[bound]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _noelastic_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _NOELASTIC_PINS.get(_cleanup1212_live_path(path))
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _noelastic_source_predecessor(path, actual)
+    return actual
+
+
+def _noelastic_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_NOELASTIC_PINS))
+def test_noelastic_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _NOELASTIC_PINS[path]
+    live = _noelastic_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _noelastic_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _noelastic_source_predecessor(path, restored) == restored
+    assert _noelastic_source_if_current(path, live) == restored
+    assert _noelastic_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _noelastic_source_if_current(path, live + b"\n") == live + b"\n"
+
+
+@pytest.mark.parametrize("path", sorted(_NOELASTIC_PINS))
+def test_noelastic_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _noelastic_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _noelastic_source_predecessor(path, changed)
+    previous, _current = _NOELASTIC_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _NOELASTIC_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _noelastic_source_predecessor(path, changed)
+
+
+def test_noelastic_leaves_other_sources_alone() -> None:
+    assert _noelastic_source_predecessor("unrelated", b"same") == b"same"
+    assert _noelastic_source_if_current("unrelated", b"same") == b"same"
