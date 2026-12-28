@@ -84,6 +84,16 @@ and `GET /api/v1/events/search/semantic` no longer exist. The frontend never
 called them. `GET /api/v1/search` and the `search` parameter of
 `GET /api/v1/events` stay. This exception is specific to these two routes.
 
+## v1 route removal: notification dead-letter queue (2026-12-27)
+
+The owner decided to remove the unused notification dead-letter queue backed by
+`notification_queue_jobs`. `GET /api/v1/notifications/admin/dead-letter`,
+`POST /api/v1/notifications/admin/dead-letter/retry`, and
+`POST /api/v1/notifications/admin/dead-letter/purge` no longer exist. The general
+dead-letter queue (`/admin/dlq`, `dead_letter_jobs`) stays. Revision
+`202612270002` drops `notification_queue_jobs`. This exception is specific to
+these three routes.
+
 ## Enforcement
 
 The canonical OpenAPI snapshot is

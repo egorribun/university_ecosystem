@@ -1315,7 +1315,7 @@ def test_openapi_extra_negative_result_in_one_target_fails_exact_count(
 
 _OPENAPI_TESTED_URLS = [
     "http://127.0.0.1:8000/api/v1/news",
-    "http://127.0.0.1:8000/api/v1/notifications/admin/dead-letter/retry",
+    "http://127.0.0.1:8000/api/v1/admin/audit",
     "http://127.0.0.1:8000/healthz?brief=false",
 ]
 

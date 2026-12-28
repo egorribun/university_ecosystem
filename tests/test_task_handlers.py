@@ -216,27 +216,6 @@ class TestCleanupPrivacyArtifactsTask:
             mock_cleanup.assert_called_once()
 
 
-class TestCleanupDeadLetterJobsTask:
-    @pytest.mark.asyncio
-    async def test_runs_when_retention_positive(self):
-        from app.tasks import cleanups
-
-        with (
-            patch("app.tasks.cleanups.settings") as mock_settings,
-            patch("app.tasks.cleanups.notification_queue") as mock_nq,
-        ):
-            mock_settings.notification_queue_dead_letter_retention_days = 7
-            mock_nq.cleanup_dead_lettered_jobs = AsyncMock()
-            inner = getattr(
-                cleanups.cleanup_dead_letter_jobs_task,
-                "__wrapped__",
-                cleanups.cleanup_dead_letter_jobs_task,
-            )
-            if callable(inner):
-                await inner()
-            mock_nq.cleanup_dead_lettered_jobs.assert_called_once_with(retention_days=7)
-
-
 # ---------------------------------------------------------------------------
 # app/tasks/email.py
 # ---------------------------------------------------------------------------

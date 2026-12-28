@@ -72,7 +72,6 @@ describe("OpenAPI contractValidator & global test baselines", () => {
       "/auth/sessions",
       "/auth/mfa/totp",
       "/auth/session/signing-key",
-      "/notifications/admin/dead-letter",
     ]
     for (const path of getPaths) {
       const response = await fetch(`http://localhost${path}`)

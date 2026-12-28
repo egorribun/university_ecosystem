@@ -25,18 +25,6 @@ type MfaState = {
   stepUpChallenge: PendingMfaResponse | null
 }
 
-type AdminDeadLetterJob = {
-  id: string
-  kind: "event" | "news"
-  record_id: string
-  locale: string | null
-  enqueued_at: string
-  claimed_at: string | null
-  attempts: number
-  last_error: string | null
-  next_retry_at: string | null
-}
-
 type SessionMock = {
   id: string
   user_id: string
@@ -60,7 +48,6 @@ type MockState = {
   profile: User
   totp: TotpState
   mfa: MfaState
-  deadLetterJobs: AdminDeadLetterJob[]
 }
 
 type MockApiOptions = {
@@ -99,8 +86,6 @@ const DEV_BASE_API_ROOTS = new Set([
 const MOCK_TOTP_SECRET = "JBSW Y3DP EHJK" // pragma: allowlist secret
 export const MOCK_NEWS_ID = "11111111-1111-4111-8111-111111111111"
 const MOCK_SECOND_NEWS_ID = "22222222-2222-4222-8222-222222222222"
-export const MOCK_DEAD_LETTER_ID_1 = "33333333-3333-4333-8333-333333333331"
-export const MOCK_DEAD_LETTER_ID_2 = "33333333-3333-4333-8333-333333333332"
 
 const createBaseProfile = (): User => ({
   id: "uuid-1",
@@ -204,31 +189,6 @@ const mockEvents = Array.from({ length: MOCK_EVENTS_COUNT }, (_, index) => {
     my_qr_token: null,
   }
 })
-
-const createDeadLetterJobs = (): AdminDeadLetterJob[] => [
-  {
-    id: MOCK_DEAD_LETTER_ID_1,
-    kind: "event",
-    record_id: "44444444-4444-4444-8444-444444444441",
-    locale: "ru",
-    enqueued_at: new Date(now.getTime() - 5 * 60 * 1000).toISOString(),
-    claimed_at: null,
-    attempts: 3,
-    last_error: "Timeout",
-    next_retry_at: null,
-  },
-  {
-    id: MOCK_DEAD_LETTER_ID_2,
-    kind: "news",
-    record_id: "44444444-4444-4444-8444-444444444442",
-    locale: "en",
-    enqueued_at: new Date(now.getTime() - 2 * 60 * 1000).toISOString(),
-    claimed_at: null,
-    attempts: 2,
-    last_error: "Webhook failed",
-    next_retry_at: null,
-  },
-]
 
 // Keep the fixture deterministic while making the page independent of the
 // runner's calendar date. The Schedule page opens on today's weekday, so a
@@ -481,8 +441,15 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
         sessionId: "session-42",
       }),
     },
-    deadLetterJobs: createDeadLetterJobs(),
   }
+  const adminUserTopics = new Map<string, string[]>()
+  const allowedPushTopics = [
+    "news.published",
+    "schedule.changed",
+    "events.published",
+    "chat.message.created",
+    "system.release",
+  ]
 
   const requestedPreserveServiceWorker = options.serviceWorker === "preserve"
   const browserName = page.context().browser()?.browserType().name()
@@ -1344,7 +1311,8 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
     }
 
     // --- Notifications & Admin ---
-    if (normPath.includes("api/notifications/admin/dead-letter")) {
+    const adminTopicsMatch = /^api\/push\/admin\/topics\/([^/]+)$/u.exec(normPath)
+    if (adminTopicsMatch && (method === "GET" || method === "PUT")) {
       const authHeader = request.headers()["authorization"] || request.headers()["Authorization"]
       const cookieHeader = request.headers()["cookie"] || request.headers()["Cookie"] || ""
       const hasAuth =
@@ -1368,89 +1336,27 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
         return
       }
 
-      if (normPath.includes("retry")) {
-        const body = route.request().postDataJSON() as { job_ids?: unknown }
-        const jobIds = Array.isArray(body.job_ids) ? body.job_ids : []
-        const uniqueJobIds = new Set(jobIds)
-        const selectionIsValid =
-          jobIds.length >= 1 &&
-          jobIds.length <= 100 &&
-          uniqueJobIds.size === jobIds.length &&
-          jobIds.every((id) => state.deadLetterJobs.some((job) => job.id === id))
-        if (!selectionIsValid) {
-          await route.fulfill({
-            status: jobIds.length >= 1 && jobIds.length <= 100 ? 409 : 422,
-            contentType: "application/json",
-            body: JSON.stringify({ detail: "Dead-letter selection is stale" }),
-          })
-          return
-        }
-        state.deadLetterJobs = state.deadLetterJobs.filter((job) => !uniqueJobIds.has(job.id))
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            success: true,
-            affected_count: jobIds.length,
-            job_ids: jobIds,
-          }),
-        })
-        return
-      }
-      if (normPath.includes("purge")) {
-        const body = route.request().postDataJSON() as { job_ids?: unknown }
-        const jobIds = Array.isArray(body.job_ids) ? body.job_ids : []
-        const uniqueJobIds = new Set(jobIds)
-        const selectionIsValid =
-          jobIds.length >= 1 &&
-          jobIds.length <= 100 &&
-          uniqueJobIds.size === jobIds.length &&
-          jobIds.every((id) => state.deadLetterJobs.some((job) => job.id === id))
-        if (!selectionIsValid) {
-          await route.fulfill({
-            status: jobIds.length >= 1 && jobIds.length <= 100 ? 409 : 422,
-            contentType: "application/json",
-            body: JSON.stringify({ detail: "Dead-letter selection is stale" }),
-          })
-          return
-        }
-        state.deadLetterJobs = state.deadLetterJobs.filter((job) => !uniqueJobIds.has(job.id))
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            success: true,
-            affected_count: jobIds.length,
-            job_ids: jobIds,
-          }),
-        })
-        return
-      }
-
-      const limit = Number(url.searchParams.get("limit") ?? "20")
-      const offset = Number(url.searchParams.get("offset") ?? "0")
-      if (
-        !Number.isSafeInteger(limit) ||
-        limit < 1 ||
-        limit > 100 ||
-        !Number.isSafeInteger(offset) ||
-        offset < 0 ||
-        offset > 10_000
-      ) {
-        await route.fulfill({
-          status: 422,
-          contentType: "application/json",
-          body: JSON.stringify({ detail: "Validation error" }),
-        })
-        return
+      const targetUserId = adminTopicsMatch[1]!
+      if (method === "PUT") {
+        const body = (route.request().postDataJSON() ?? {}) as { topics?: unknown }
+        const nextTopics = Array.isArray(body.topics)
+          ? body.topics.filter(
+              (topic): topic is string =>
+                typeof topic === "string" && allowedPushTopics.includes(topic)
+            )
+          : []
+        adminUserTopics.set(targetUserId, nextTopics)
       }
 
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          items: state.deadLetterJobs.slice(offset, offset + limit),
-          total: state.deadLetterJobs.length,
+          user_id: targetUserId,
+          email: "student@example.com",
+          allowed_topics: allowedPushTopics,
+          topics: adminUserTopics.get(targetUserId) ?? ["news.published"],
+          updated_at: null,
         }),
       })
       return

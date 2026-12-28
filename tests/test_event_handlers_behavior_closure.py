@@ -617,8 +617,6 @@ async def test_audit_only_producers_have_explicit_durable_acknowledgement(
         "SCHEDULE_CREATED",
         "GRADE_ASSIGNED",
         "GRADE_MODIFIED",
-        "NOTIFICATION_DEAD_LETTER_RETRY",
-        "NOTIFICATION_DEAD_LETTER_PURGE",
     }
     bus = EventBus()
     acknowledge = AsyncMock()

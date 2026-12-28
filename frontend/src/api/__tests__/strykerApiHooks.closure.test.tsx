@@ -56,9 +56,6 @@ vi.mock("@/api/generated", () => ({
   listNotificationsApiV1NotificationsGet: vi.fn(),
   markAllReadApiV1NotificationsReadAllPost: vi.fn(),
   markReadSingleApiV1NotificationsNotifIdReadPatch: vi.fn(),
-  listNotificationDeadLetters: vi.fn(),
-  purgeNotificationDeadLetters: vi.fn(),
-  retryNotificationDeadLetters: vi.fn(),
   subscribeApiV1PushSubscribePost: (...args: unknown[]) => mocks.subscribe(...args),
   sendTestApiV1PushTestPost: vi.fn(),
 }))

@@ -491,25 +491,6 @@ override-dependencies = [
 [tool.uv.sources]
 rust_ext = { workspace = true }
 
-[tool.pyright]
-# MOD-05: Pyright runs alongside mypy as an additional type checker.
-# mypy remains the authoritative CI type gate.
-pythonVersion = "3.14"
-pythonPlatform = "Linux"
-typeCheckingMode = "standard"
-# Paths to check
-include = ["app"]
-exclude = ["app/deps", "**/migrations", "**/__pycache__", "**/*.pyi"]
-# Use virtual environment
-venvPath = "."
-venv = ".venv"
-# Strict settings for new code
-reportMissingImports = true
-reportMissingTypeStubs = false
-reportUnusedImport = true
-reportUnusedVariable = "warning"
-reportDuplicateImport = true
-
 [tool.bandit]
 # Bandit static analysis security scanner.
 # The required gate targets deployable backend code only. Test fixtures and

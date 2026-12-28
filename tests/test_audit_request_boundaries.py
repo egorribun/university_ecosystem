@@ -117,7 +117,6 @@ async def test_summary_uses_one_real_async_session_sequentially():
                 response=Response(),
                 provides={"GetStatsHandler": handler},
                 period="30d",
-                skip_cache=True,
                 if_none_match=None,
                 user=SimpleNamespace(id=uuid.uuid4()),
             )
@@ -256,7 +255,6 @@ async def test_summary_real_analytics_and_database(db_session):
                 response=response,
                 provides={"GetStatsHandler": handler},
                 period="30d",
-                skip_cache=True,
                 if_none_match=None,
                 user=SimpleNamespace(id=uuid.uuid4()),
             )

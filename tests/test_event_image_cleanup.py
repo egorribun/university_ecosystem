@@ -344,7 +344,6 @@ SEARCHED = frozenset(
     news_media_assets.storage_url
     notification_deliveries.channel notification_deliveries.detail
     notification_deliveries.status
-    notification_queue_jobs.last_error
     notifications.body notifications.body_en notifications.dedupe_key
     notifications.title notifications.title_en notifications.type
     notifications.url

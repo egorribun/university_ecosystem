@@ -52,7 +52,7 @@ async def test_forged_admin_role_claim_cannot_elevate_student(
         headers={"kid": settings.jwt_signing_active_kid},
     )
     response = await root_client.get(
-        "/admin/audit",
+        "/api/v1/admin/audit",
         headers={"Authorization": f"Bearer {forged_token}"},
     )
 

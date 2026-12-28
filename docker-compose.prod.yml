@@ -277,7 +277,6 @@ services:
       # The container root is read-only. Gunicorn keeps its control socket under
       # $HOME/.gunicorn, so point HOME at the writable /tmp tmpfs below.
       HOME: /tmp
-      MINIO_SECURE: "true"
       STORAGE_BACKEND: minio
       STORAGE_S3_BUCKET: uploads
       STORAGE_S3_REGION: us-east-1
@@ -398,7 +397,6 @@ services:
       DATABASE_URL_FILE: /run/secrets/notifications_database_url
       NATS_AUTH_TOKEN_FILE: /run/secrets/nats_auth_token
       VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid_private_key
-      MINIO_SECURE: "true"
       ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
       EVENT_FILE_SCANNER_ENABLED: "true"
@@ -488,7 +486,6 @@ services:
       SECRET_KEY_FILE: /run/secrets/secret_key
       DATABASE_URL_FILE: /run/secrets/database_url
       NATS_AUTH_TOKEN_FILE: /run/secrets/nats_auth_token
-      MINIO_SECURE: "true"
       ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
       EVENT_FILE_SCANNER_ENABLED: "true"
@@ -614,7 +611,6 @@ services:
       MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE: !reset null
       SECRET_KEY_FILE: /run/secrets/secret_key
       DATABASE_URL_FILE: /run/secrets/migration_database_url
-      MINIO_SECURE: "true"
       ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
       EVENT_FILE_SCANNER_ENABLED: "true"

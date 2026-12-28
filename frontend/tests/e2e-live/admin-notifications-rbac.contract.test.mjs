@@ -13,12 +13,10 @@ const featureUrl = new URL(
   "../../src/features/admin/AdminNotificationsFeature.tsx",
   import.meta.url
 )
-const queryUrl = new URL("../../src/api/hooks/adminNotifications.ts", import.meta.url)
 const apiUrl = new URL("../../src/api/notifications.ts", import.meta.url)
 const sdkUrl = new URL("../../src/api/generated/sdk.gen.ts", import.meta.url)
 const versionUrl = new URL("../../../app/core/versioning.py", import.meta.url)
-const publicApiUrl = new URL("../../../app/api/public/__init__.py", import.meta.url)
-const backendRouteUrl = new URL("../../../app/api/notification_dead_letters.py", import.meta.url)
+const notificationsRouterUrl = new URL("../../../app/routers/notifications.py", import.meta.url)
 const seedUrl = new URL("../../../scripts/seed_admin_data.py", import.meta.url)
 const standUrl = new URL("../../../scripts/live_stand.py", import.meta.url)
 
@@ -30,12 +28,10 @@ const [
   adminRoute,
   adminLayout,
   feature,
-  query,
   api,
   sdk,
   version,
-  publicApi,
-  backendRoute,
+  notificationsRouter,
   seed,
   stand,
 ] = await Promise.all([
@@ -46,12 +42,10 @@ const [
   readFile(adminRouteUrl, "utf8"),
   readFile(adminLayoutUrl, "utf8"),
   readFile(featureUrl, "utf8"),
-  readFile(queryUrl, "utf8"),
   readFile(apiUrl, "utf8"),
   readFile(sdkUrl, "utf8"),
   readFile(versionUrl, "utf8"),
-  readFile(publicApiUrl, "utf8"),
-  readFile(backendRouteUrl, "utf8"),
+  readFile(notificationsRouterUrl, "utf8"),
   readFile(seedUrl, "utf8"),
   readFile(standUrl, "utf8"),
 ])
@@ -60,12 +54,12 @@ function requireMatch(source, pattern, message) {
   assert.ok(pattern.test(source), message)
 }
 
-test("live notification queue RBAC exercises the seeded admin and both non-admin roles", () => {
+test("live admin notifications RBAC exercises the seeded admin and both non-admin roles", () => {
   requireMatch(spec, /await loginAs\(page, "admin"\)/u, "admin uses the seeded live session")
   requireMatch(spec, /page\.goto\("\/admin\/notifications"\)/u, "admin page is opened directly")
   requireMatch(
     spec,
-    /Notification queue|Очередь уведомлений/u,
+    /Notifications\|Уведомления/u,
     "the visible admin page heading is asserted in both shipped locales"
   )
   const adminStart = spec.indexOf('test("admin can read the seeded notification queue')
@@ -80,74 +74,18 @@ test("live notification queue RBAC exercises the seeded admin and both non-admin
   const adminScenario = spec.slice(adminStart, nonAdminStart)
   requireMatch(
     adminScenario,
-    /const expectedOrigin = new URL\(page\.url\(\)\)\.origin[\s\S]*?const browserQueueResponsePromise = page\.waitForResponse\([\s\S]*?response\.request\(\)\.method\(\) === "GET"[\s\S]*?url\.origin === expectedOrigin[\s\S]*?url\.pathname === DEAD_LETTER_PATH/u,
-    "the admin acceptance observes the actual same-origin browser GET"
-  )
-  const responseListener = adminScenario.indexOf("page.waitForResponse")
-  const pageNavigation = adminScenario.indexOf('await page.goto("/admin/notifications")')
-  const tableAssertion = adminScenario.indexOf("await expect(queueTable).toBeVisible()")
-  assert.ok(
-    responseListener >= 0 && pageNavigation > responseListener && tableAssertion > pageNavigation,
-    "the browser response listener is installed before navigation and UI assertions"
+    /User topics\|Темы уведомлений/u,
+    "the admin scenario verifies the user push topics section"
   )
   requireMatch(
     adminScenario,
-    /const payload: unknown = await response\.json\(\)[\s\S]*?Array\.isArray\(items\)[\s\S]*?Number\.isInteger\(total\) && total >= 0/u,
-    "the actual response envelope is validated in memory without persisting its body"
-  )
-  requireMatch(
-    spec,
-    /import \{ reportLiveHttpStatus \} from "\.\/http-status-diagnostic"/u,
-    "the queue status uses the closed HTTP status diagnostic channel"
-  )
-  requireMatch(
-    adminScenario,
-    /status = response\.status\(\)\s*reportLiveHttpStatus\(testInfo\.project\.name, "admin-notifications-queue", status\)\s*const payload: unknown = await response\.json\(\)/u,
-    "the browser queue status is reported as soon as it is known, before the body is read"
-  )
-  assert.equal(
-    (spec.match(/\breportLiveHttpStatus\(/gu) ?? []).length,
-    1,
-    "only the admin queue read reports an HTTP status"
-  )
-  assert.ok(
-    adminScenario.indexOf("reportLiveHttpStatus(") < adminScenario.indexOf("expect(status,"),
-    "the status is reported before the first assertion can fail"
-  )
-  requireMatch(
-    adminScenario,
-    /No dead-lettered jobs at the moment/u,
-    "the English empty state copy is explicit"
-  )
-  requireMatch(
-    adminScenario,
-    /В отложенной очереди нет задач/u,
-    "the Russian empty state copy is explicit"
-  )
-  requireMatch(
-    adminScenario,
-    /if \(itemCount === 0\)[\s\S]*?totalCount[\s\S]*?toBe\(0\)[\s\S]*?emptyStateAlert\)\.toBeVisible\(\)[\s\S]*?queueTable\)\.toHaveCount\(0\)/u,
-    "an empty response requires the supported empty UI and no table"
-  )
-  requireMatch(
-    adminScenario,
-    /else \{[\s\S]*?queueTable\)\.toBeVisible\(\)[\s\S]*?getByRole\("row"\)\)\.toHaveCount\(itemCount \+ 1\)/u,
-    "a nonempty response requires all returned rows in the table"
-  )
-  requireMatch(
-    adminScenario,
-    /fetchErrorAlert[\s\S]*?toHaveCount\(0\)/u,
-    "both supported success states exclude the queue fetch error copy"
+    /Release announcement\|Объявление о релизе/u,
+    "the admin scenario verifies the release announcement card"
   )
   assert.doesNotMatch(
     adminScenario,
-    /page\.request\.get\(/u,
-    "the admin branch does not substitute an independent API request for browser evidence"
-  )
-  requireMatch(
-    spec,
-    /reportLiveAdminQueueState\([\s\S]*?tableVisible,[\s\S]*?progressbarVisible,[\s\S]*?alertVisible,[\s\S]*?rowCount[\s\S]*?\)\s*throw error/u,
-    "the failing UI assertion retains only fixed API and rendered-state diagnostics"
+    /dead-letter|page\.request\./u,
+    "the admin branch avoids removed dead-letter endpoints and independent API requests"
   )
   requireMatch(
     spec,
@@ -174,64 +112,26 @@ test("live notification queue RBAC exercises the seeded admin and both non-admin
   )
   requireMatch(
     spec,
-    /GET \/api\/v1\/notifications\/admin\/dead-letter status[\s\S]*?\.toBe\(\s*403\s*\)/u,
-    "the non-admin API response denies queue data"
-  )
-  requireMatch(spec, /const syntheticJobId = randomUUID\(\)/u, "action checks use a synthetic id")
-  requireMatch(
-    spec,
-    /for \(const action of \["retry", "purge"\] as const\)/u,
-    "both admin-only mutation endpoints are checked"
+    /GET \$\{ADMIN_TOPICS_PATH\}\/\{user_id\} status[\s\S]*?\.toBe\(403\)/u,
+    "the non-admin API response denies admin push topic reads"
   )
   requireMatch(
     spec,
-    /page\.request\.post\(actionPath,\s*\{\s*data:\s*\{\s*job_ids:\s*\[syntheticJobId\]\s*\},\s*headers:\s*\{\s*["']X-CSRF-Token["']:\s*csrfToken\s*\}/u,
-    "denial requests include valid CSRF and a nonexistent synthetic target"
+    /PUT \$\{ADMIN_TOPICS_PATH\}\/\{user_id\} must be forbidden[\s\S]*?\.toBe\(\s*403\s*\)/u,
+    "the non-admin API response denies admin push topic updates"
   )
   requireMatch(
     spec,
-    /POST \$\{actionPath\} must be forbidden[\s\S]*?\.toBe\(403\)/u,
-    "non-admins receive forbidden for retry and purge"
+    /POST \$\{ADMIN_RELEASES_PATH\} must be forbidden[\s\S]*?\.toBe\(403\)/u,
+    "the non-admin API response denies release announcements"
   )
+  requireMatch(spec, /const syntheticUserId = randomUUID\(\)/u, "checks use a synthetic user id")
   assert.doesNotMatch(
     spec,
-    /page\.request\.(?:put|patch|delete)\(|page\.route\(|routeWebSocket\(/u,
-    "the acceptance uses no data mutation or authorization mock"
+    /dead-letter|page\.request\.(?:patch|delete)\(|page\.route\(|routeWebSocket\(/u,
+    "the acceptance uses no dead-letter route or authorization mock"
   )
-  assert.equal(
-    [...spec.matchAll(/\.click\s*\(/gu)].length,
-    2,
-    "the only admin clicks are the two read-only pagination controls"
-  )
-  for (const name of ["nextPage", "previousPage"]) {
-    assert.equal(
-      adminScenario.split(name + ".click()").length - 1,
-      1,
-      "each read-only pagination control is clicked exactly once"
-    )
-  }
-  assert.ok(
-    adminScenario.includes(
-      'const previousPage = page.getByRole("button", { name: /^(Go to previous page|Назад)$/u })'
-    ),
-    "previousPage is the native previous-page control"
-  )
-  assert.ok(
-    adminScenario.includes(
-      'const nextPage = page.getByRole("button", { name: /^(Go to next page|Вперед)$/u })'
-    ),
-    "nextPage is the native next-page control"
-  )
-  assert.doesNotMatch(
-    spec.slice(nonAdminStart),
-    /\.click\(/u,
-    "role-denial scenarios never click mutation controls"
-  )
-  assert.equal(
-    [...spec.matchAll(/page\.request\.post\(/gu)].length,
-    1,
-    "the only POSTs are the synthetic unauthorized retry/purge checks above"
-  )
+  assert.doesNotMatch(spec, /\.click\(/u, "live RBAC spec never clicks mutation controls")
 })
 
 test("admin page-error diagnostics are scoped to these exact scenarios and preserve hard failures", () => {
@@ -290,7 +190,7 @@ test("admin page-error diagnostics are scoped to these exact scenarios and prese
   )
 })
 
-test("notification queue contracts lead from the admin route to a server-protected read endpoint", () => {
+test("admin notifications contracts lead from the admin route to server-protected push admin endpoints", () => {
   requireMatch(
     adminRoute,
     /createFileRoute\("\/_admin\/admin\/notifications"\)/u,
@@ -301,57 +201,48 @@ test("notification queue contracts lead from the admin route to a server-protect
     /beforeLoad: \(\{ context \}\) =>\s*evaluateAdminGuard\(\s*import\.meta\.env\.SSR\s*\?\s*\{\s*user: context\.auth\.isAuth \? context\.auth\.user : null,\s*loading: context\.auth\.loading,\s*\}\s*:\s*useAuthStore\.getState\(\)\s*\)/u,
     "SSR request context and client auth state both enforce the admin role"
   )
-  requireMatch(
-    feature,
-    /adminDeadLetterQueueQueryOptions\(\{\s*limit: ADMIN_DEAD_LETTER_PAGE_SIZE,\s*offset: deadLetterOffset,?\s*\}\)/u,
-    "page fetches the live queue with its bounded page size and current offset"
-  )
   requireMatch(feature, /admin:notifications\.title/u, "page renders the localized admin title")
+  requireMatch(feature, /ReleaseAnnouncementCard/u, "page renders the release announcement card")
   requireMatch(
-    query,
-    /return fetchDeadLetterQueue\(params, signal\)/u,
-    "query forwards the requested page and abort signal to the production API helper"
+    api,
+    /GET \/api\/v1\/push\/admin\/topics\/\$\{userId\}/u,
+    "API helper identifies the admin topics GET contract"
   )
   requireMatch(
     api,
-    /GET \/api\/v1\/notifications\/admin\/dead-letter/u,
-    "API helper identifies the GET contract"
+    /PUT \/api\/v1\/push\/admin\/topics\/\$\{userId\}/u,
+    "API helper identifies the admin topics PUT contract"
+  )
+  requireMatch(
+    api,
+    /POST \/api\/v1\/push\/admin\/releases/u,
+    "API helper identifies the release announcement POST contract"
+  )
+  assert.doesNotMatch(
+    api,
+    /dead-letter|DeadLetter/u,
+    "API helper contains no notification dead-letter queue exports"
   )
   requireMatch(
     sdk,
-    /"\/api\/v1\/notifications\/admin\/dead-letter"/u,
-    "generated client uses the versioned endpoint"
+    /"\/api\/v1\/push\/admin\/topics\/\{user_id\}"/u,
+    "generated client uses the versioned admin topics endpoint"
   )
   requireMatch(version, /API_V1_PREFIX[^=\n]*=\s*["']\/api\/v1["']/u, "API prefix is canonical")
   requireMatch(
-    publicApi,
-    /router\.include_router\(notification_dead_letters_router\)/u,
-    "the route is mounted"
+    notificationsRouter,
+    /@router\.get\("\/admin\/topics\/\{user_id\}"[\s\S]*?Depends\(get_current_admin_user_from_dishka\)/u,
+    "admin topics GET requires server admin auth"
   )
   requireMatch(
-    backendRoute,
-    /prefix="\/notifications\/admin\/dead-letter"/u,
-    "backend route matches the client"
+    notificationsRouter,
+    /@router\.put\("\/admin\/topics\/\{user_id\}"[\s\S]*?Depends\(get_current_admin_user_from_dishka\)/u,
+    "admin topics PUT requires server admin auth"
   )
   requireMatch(
-    backendRoute,
-    /@router\.get\([\s\S]*?async def list_notification_dead_letters/u,
-    "queue access is a GET"
-  )
-  requireMatch(
-    backendRoute,
-    /Depends\(get_current_admin_user_from_dishka\)/u,
-    "server authorization requires admin"
-  )
-  assert.equal(
-    [...backendRoute.matchAll(/Depends\(get_current_admin_user_from_dishka\)/gu)].length,
-    3,
-    "list, retry and purge endpoints all require the server admin dependency"
-  )
-  requireMatch(
-    backendRoute,
-    /list_dead_lettered_jobs\(db, limit=limit, offset=offset\)/u,
-    "list handler is read-only"
+    notificationsRouter,
+    /@router\.post\("\/admin\/releases"[\s\S]*?Depends\(get_current_admin_user_from_dishka\)/u,
+    "release announcements POST requires server admin auth"
   )
   requireMatch(
     config,

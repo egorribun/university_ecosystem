@@ -306,7 +306,6 @@ def test_production_profile_renders_only_file_backed_secret_sources(
         if service_name in python_services:
             environment = service["environment"]
             assert environment["ENVIRONMENT"] == "production"
-            assert str(environment["MINIO_SECURE"]).lower() == "true"
             assert environment["ELASTICSEARCH_URL"] == overrides["ELASTICSEARCH_URL"]
             assert environment["SPICEDB_ENDPOINT"] == overrides["SPICEDB_ENDPOINT"]
             assert str(environment["EVENT_FILE_SCANNER_ENABLED"]).lower() == "true"

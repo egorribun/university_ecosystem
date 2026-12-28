@@ -56,6 +56,9 @@ def test_registry_snapshot_covers_surviving_events() -> None:
         EventCreated,
         MessageSent,
         ChatDeleted,
+        events.MfaEmailDeliveryRequested,
+        events.NotificationDeadLetterRetried,
+        events.NotificationDeadLetterPurged,
     ):
         assert snapshot[event_class.__name__] is event_class
         assert snapshot[event_class.EVENT_TYPE] is event_class

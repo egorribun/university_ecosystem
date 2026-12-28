@@ -40,7 +40,6 @@ async def _headers(async_client, user_factory) -> dict[str, str]:
         ("GET", "/events/{id}"),
         ("PATCH", "/events/{id}"),
         ("DELETE", "/events/{id}"),
-        ("GET", "/events/{id}/files"),
         ("GET", "/events/{id}/files/report.pdf"),
         ("POST", "/events/{id}/upload_file"),
         ("DELETE", "/events/file/{id}"),
@@ -88,8 +87,9 @@ async def test_integer_event_id_never_reaches_the_uuid_column_bind() -> None:
 
     with pytest.raises(HTTPException) as exc:
         await call_injected(
-            api.get_event_files,
+            api.download_event_file,
             event_id=5,
+            filename="notes.pdf",
             request=SimpleNamespace(query_params={}, headers={}, cookies={}),
             user=SimpleNamespace(id=uuid.uuid4(), role="student"),
             checker=MagicMock(),

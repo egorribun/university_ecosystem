@@ -26,7 +26,6 @@ from app.core import observability
 from app.core.events import DurableEventDeferred
 from app.core.ratelimit import RateLimitExceeded, RateLimitInfo
 from app.models import ChallengeState
-from app.services import notification_queue
 
 NOW = datetime(2026, 8, 25, 12, 0, tzinfo=UTC)
 FINGERPRINT = "f" * 64
@@ -507,31 +506,3 @@ def test_ct_verify_totp_forwards_the_explicit_valid_window() -> None:
         assert totp._ct_verify_totp("secret", "123456", valid_window=2) is True
 
     match.assert_called_once_with("secret", "123456", valid_window=2)
-
-
-@pytest.mark.asyncio
-async def test_retry_dead_letter_audit_records_canonical_batch_count() -> None:
-    job_ids = [
-        uuid.UUID("aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa"),
-        uuid.UUID("bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb"),
-    ]
-    jobs = [SimpleNamespace(id=job_id) for job_id in job_ids]
-    lock = AsyncMock(return_value=jobs)
-    audit = MagicMock()
-    audit.record_domain_event = AsyncMock()
-    db = AsyncMock()
-
-    with patch.object(notification_queue, "_lock_dead_lettered_jobs", lock):
-        result = await notification_queue.retry_dead_lettered_jobs(
-            db,
-            job_ids,
-            audit=audit,
-            actor_id=uuid.UUID("cccccccc-cccc-7ccc-8ccc-cccccccccccc"),
-            now=NOW,
-        )
-
-    assert result == 2
-    audit.record_domain_event.assert_awaited_once()
-    assert audit.record_domain_event.await_args.kwargs["payload"] == {"batch_count": 2}
-    db.commit.assert_awaited_once()
-    db.rollback.assert_not_awaited()

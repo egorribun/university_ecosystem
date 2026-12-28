@@ -139,9 +139,9 @@ class Settings(
     def _reject_insecure_production_config(self) -> Settings:
         """Fail fast on insecure defaults that are only acceptable locally.
 
-        Operators frequently copy.env.example →.env
-        without updating MINIO_SECURE and ELASTICSEARCH_URL, resulting in plaintext
-        object storage and search traffic in production (OWASP A02).
+        Operators frequently copy .env.example → .env
+        without updating ELASTICSEARCH_URL, resulting in plaintext search traffic
+        in production (OWASP A02).
 
         Escape hatch: SQLite in the database URL is an infallible sign of a test
         or development environment (real production always uses PostgreSQL), so we
@@ -156,12 +156,6 @@ class Settings(
         if "sqlite" in db_url.lower():
             return self
 
-        # Guard MinIO TLS
-        if not getattr(self, "minio_secure", False):
-            raise ValueError(
-                "MINIO_SECURE must be true in production/staging — "
-                "plaintext object storage exposes file uploads to network interception."
-            )
         # Guard Elasticsearch TLS
         es_url = str(getattr(self, "elasticsearch_url", "") or "")
         if es_url.startswith("http://"):

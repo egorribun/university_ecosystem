@@ -42,14 +42,6 @@ class _FailingCache:
         return None
 
 
-class _FailingSession:
-    async def __aenter__(self):
-        raise RuntimeError("queue unavailable")
-
-    async def __aexit__(self, exc_type, exc, tb):
-        return False
-
-
 def _assert_latency_present(data: dict, key: str) -> None:
     assert key not in data
     internal_payload = health._health_cache["payload"]
@@ -76,14 +68,13 @@ async def test_healthcheck_reports_dependency_statuses(async_client):
     assert data["status"] == "ok"
     assert data["db"] == "ok"
     assert data["storage"] == "ok"
-    assert data["notification_queue"] == "ok"
+    assert "notification_queue" not in data
     assert "cache" in data
     assert "file_scanner" in data
     for component in [
         "db_latency_ms",
         "cache_latency_ms",
         "storage_latency_ms",
-        "notification_queue_latency_ms",
         "file_scanner_latency_ms",
     ]:
         _assert_latency_present(data, component)
@@ -306,30 +297,6 @@ async def test_healthcheck_storage_probe_recovers_errors_and_caps_success_cache(
     assert after_success_expiry.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
     assert after_success_expiry.json()["storage"] == "error"
     assert probed_statuses == ["error", "ok", "error"]
-
-
-@pytest.mark.asyncio
-async def test_healthcheck_notification_queue_failure(async_client, monkeypatch):
-    async def _failing_queue_check(conn):
-        raise RuntimeError("queue unavailable")
-
-    monkeypatch.setattr(health, "_check_queue", _failing_queue_check)
-
-    response = await async_client.get("http://testserver/healthz")
-    data = response.json()
-    assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
-    assert data["notification_queue"] == "error"
-    _assert_latency_present(data, "notification_queue_latency_ms")
-
-
-@pytest.mark.asyncio
-async def test_healthcheck_notification_queue_missing_table(async_client, monkeypatch):
-    monkeypatch.setattr(health.settings, "notifications_queue_in_memory_only", True)
-    response = await async_client.get("http://testserver/healthz")
-    data = response.json()
-    assert response.status_code == status.HTTP_200_OK
-    assert data["notification_queue"] == "ok"
-    _assert_latency_present(data, "notification_queue_latency_ms")
 
 
 @pytest.mark.asyncio

@@ -173,6 +173,9 @@ class ScheduleDeleted(DomainEvent):
     EVENT_TYPE: ClassVar[str] = "SCHEDULE_DELETED"
 
 
+# Nothing records the two dead-letter events any more. An earlier release still
+# writes them during a rolling update, so they stay registered and acknowledged
+# until the revision that drops ``notification_queue_jobs``.
 @register_domain_event
 @dataclass
 class NotificationDeadLetterRetried(DomainEvent):

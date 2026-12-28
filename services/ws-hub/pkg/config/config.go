@@ -108,9 +108,8 @@ type Config struct {
 	SpiffeMyID           string
 	BackendSpiffeID      string
 	// JetStream configuration options (delivery and deduplication)
-	NatsStreamChat          string
-	NatsStreamNotifications string
-	EnableJetStream         bool
+	NatsStreamChat  string
+	EnableJetStream bool
 	// RevocationReplayWindowSeconds bounds how far back a late-starting replica
 	// replays room membership revocations from CACHE_INVALIDATIONS. It must cover
 	// the longest access-token lifetime the backend issues
@@ -312,35 +311,34 @@ func LoadConfig() (*Config, error) {
 		// Include the port-80 Caddy edge origin used by local compose.  Explicit
 		// origins configured through ALLOWED_ORIGINS still replace this safe local
 		// default entirely.
-		AllowedOrigins:          getEnvSlice("ALLOWED_ORIGINS", []string{"http://localhost", "http://localhost:80", "http://localhost:3000", "http://localhost:5173"}),
-		TrustedProxies:          trustedProxies,
-		TrustedProxiesSet:       trustedProxiesSet,
-		TrustedCIDRs:            trustedCIDRs,
-		BackendURL:              getEnv("BACKEND_INTERNAL_URL", "http://backend:8000"),
-		JWKSURL:                 getEnv("JWKS_URL", "http://backend:8000/.well-known/jwks.json"),
-		SendBufferSize:          getEnvInt("WS_SEND_BUFFER_SIZE", 256),
-		BroadcastBufferSize:     getEnvInt("WS_BROADCAST_BUFFER_SIZE", 4096),
-		BroadcastWorkers:        min(getEnvInt("WS_BROADCAST_WORKERS", runtime.GOMAXPROCS(0)*2), 12),
-		InternalSecret:          internalSecret, // no default — empty secret allows HMAC forgery
-		InternalAuthToken:       internalAuthToken,
-		MaxClients:              getEnvInt("WS_HUB_MAX_CLIENTS", 10000),
-		MaxConnectionsPerUser:   getEnvInt("WS_HUB_MAX_CONNECTIONS_PER_USER", DefaultMaxConnectionsPerUser),
-		WSUpgradeRatePerMinute:  getEnvInt("WS_UPGRADE_RATE_PER_MINUTE", DefaultWSUpgradeRatePerMinute),
-		ClientMsgRateLimit:      getEnvFloat("WS_CLIENT_MSG_RATE_LIMIT", 10),
-		ClientMsgRateBurst:      getEnvInt("WS_CLIENT_MSG_BURST", 20),
-		TicketTTLSeconds:        getEnvInt("WS_TICKET_TTL_SECONDS", 15),
-		RedisURL:                redisURL,
-		RedisPassword:           redisPassword,
-		RedisDB:                 getEnvInt("REDIS_DB", 0),
-		RevocationRedisURL:      revocationRedisURL,
-		SpiffeEnabled:           os.Getenv("SPIFFE_ENABLED") == "true",
-		SpiffeEndpointSocket:    getEnv("SPIFFE_ENDPOINT_SOCKET", "unix:///run/spire/sockets/agent.sock"),
-		SpiffeTrustDomain:       getEnv("SPIFFE_TRUST_DOMAIN", "university.ecosystem"),
-		SpiffeMyID:              getEnv("SPIFFE_MY_ID", "spiffe://university.ecosystem/ns/default/sa/ws-hub"),
-		BackendSpiffeID:         getEnv("BACKEND_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/app"),
-		NatsStreamChat:          getEnv("NATS_STREAM_CHAT", "CHAT_EVENTS"),
-		NatsStreamNotifications: getEnv("NATS_STREAM_NOTIFICATIONS", "NOTIFICATIONS_EVENTS"),
-		EnableJetStream:         getEnvBool("ENABLE_JETSTREAM", true),
+		AllowedOrigins:         getEnvSlice("ALLOWED_ORIGINS", []string{"http://localhost", "http://localhost:80", "http://localhost:3000", "http://localhost:5173"}),
+		TrustedProxies:         trustedProxies,
+		TrustedProxiesSet:      trustedProxiesSet,
+		TrustedCIDRs:           trustedCIDRs,
+		BackendURL:             getEnv("BACKEND_INTERNAL_URL", "http://backend:8000"),
+		JWKSURL:                getEnv("JWKS_URL", "http://backend:8000/.well-known/jwks.json"),
+		SendBufferSize:         getEnvInt("WS_SEND_BUFFER_SIZE", 256),
+		BroadcastBufferSize:    getEnvInt("WS_BROADCAST_BUFFER_SIZE", 4096),
+		BroadcastWorkers:       min(getEnvInt("WS_BROADCAST_WORKERS", runtime.GOMAXPROCS(0)*2), 12),
+		InternalSecret:         internalSecret, // no default — empty secret allows HMAC forgery
+		InternalAuthToken:      internalAuthToken,
+		MaxClients:             getEnvInt("WS_HUB_MAX_CLIENTS", 10000),
+		MaxConnectionsPerUser:  getEnvInt("WS_HUB_MAX_CONNECTIONS_PER_USER", DefaultMaxConnectionsPerUser),
+		WSUpgradeRatePerMinute: getEnvInt("WS_UPGRADE_RATE_PER_MINUTE", DefaultWSUpgradeRatePerMinute),
+		ClientMsgRateLimit:     getEnvFloat("WS_CLIENT_MSG_RATE_LIMIT", 10),
+		ClientMsgRateBurst:     getEnvInt("WS_CLIENT_MSG_BURST", 20),
+		TicketTTLSeconds:       getEnvInt("WS_TICKET_TTL_SECONDS", 15),
+		RedisURL:               redisURL,
+		RedisPassword:          redisPassword,
+		RedisDB:                getEnvInt("REDIS_DB", 0),
+		RevocationRedisURL:     revocationRedisURL,
+		SpiffeEnabled:          os.Getenv("SPIFFE_ENABLED") == "true",
+		SpiffeEndpointSocket:   getEnv("SPIFFE_ENDPOINT_SOCKET", "unix:///run/spire/sockets/agent.sock"),
+		SpiffeTrustDomain:      getEnv("SPIFFE_TRUST_DOMAIN", "university.ecosystem"),
+		SpiffeMyID:             getEnv("SPIFFE_MY_ID", "spiffe://university.ecosystem/ns/default/sa/ws-hub"),
+		BackendSpiffeID:        getEnv("BACKEND_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/app"),
+		NatsStreamChat:         getEnv("NATS_STREAM_CHAT", "CHAT_EVENTS"),
+		EnableJetStream:        getEnvBool("ENABLE_JETSTREAM", true),
 
 		// Must cover the backend's access_token_expire_minutes (default 60).
 		RevocationReplayWindowSeconds: getEnvInt("WS_REVOCATION_REPLAY_WINDOW_SECONDS", 3600),

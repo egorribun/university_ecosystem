@@ -529,8 +529,8 @@ Workflow проверяет эти права до мутаций и прину�
   обновления. Downgrade удаляет таблицу, и устройства становятся неизвестными до
   следующего входа; сначала остановите обновлённое приложение.
 - Для баз с `202612220005` остановите все экземпляры прежнего релиза, примените
-  `202612260001` и следующую за ней `202612270001` (`alembic upgrade head`
-  применяет обе) и только потом запускайте новый релиз. **Это не rolling
+  `202612260001`, `202612270001` и `202612270002` (`alembic upgrade head`
+  применяет все три) и только потом запускайте новый релиз. **Это не rolling
   upgrade**, и запустить новые экземпляры первыми нельзя: приложение не
   стартует, пока база на другой ревизии. Прежний релиз читает удалённые
   колонки, поэтому после миграции он отвечает ошибкой на вход и на любой запрос,
@@ -587,6 +587,16 @@ Workflow проверяет эти права до мутаций и прину�
   учётной записи удалит их; браузер регистрируется снова после следующего входа
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade удаляет колонку;
   сначала остановите обновлённое приложение.
+- Ревизия `202612270002` удаляет неиспользуемую таблицу
+  `notification_queue_jobs` и её индексы; `dead_letter_jobs` не затрагивается.
+  Это не rolling upgrade, пока прежний релиз опрашивает
+  `notification_queue_jobs` в `/healthz` или запускает очистку dead-letter:
+  остановите все экземпляры прежнего релиза, примените `202612270002` и
+  запустите новый релиз. Downgrade воссоздаёт пустую таблицу и её базовые
+  индексы, чтобы прежний релиз мог запуститься снова; строки не
+  восстанавливаются. Переменные `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`
+  и `NOTIFICATIONS_QUEUE_IN_MEMORY_ONLY` больше не читаются — удалите их из
+  окружения.
 - Запускайте Alembic в выделенном окружении мигратора, а не с runtime-логином
   приложения:
 
@@ -1038,7 +1048,7 @@ ingress proxy не требуются.
   - Для Unix-сокета укажите путь через `EVENT_FILE_SCANNER_SOCKET` (приоритетнее хоста/порта).
   - Таймаут подключения задаётся переменной `EVENT_FILE_SCANNER_TIMEOUT` (секунды).
   - Эндпоинт `/healthz` проверяет доступность сканера лёгкой командой `PING` без загрузки тестовых данных.
-  - Он же помечает `db` как `error`, если `alembic_version` в базе не совпадает с текущим `head`, и `notification_queue` как `error`, если отсутствует таблица `notification_queue_jobs` или схема очереди не применена.
+  - Он же помечает `db` как `error`, если `alembic_version` в базе не совпадает с текущим `head`.
   - При недоступности сканера запросы загрузки файлов вернут HTTP 503, а при обнаружении угрозы — HTTP 422 с локализованным сообщением.
 - Отправка писем (например, восстановления пароля) должна выполняться неблокирующе. Backend использует `anyio.to_thread.run_sync`, чтобы SMTP-вызовы выполнялись в отдельном потоке и не блокировали event loop; при кастомизации не вызывайте SMTP напрямую из корутин.
 
@@ -1047,7 +1057,6 @@ ingress proxy не требуются.
 - Для корректной отправки push-уведомлений запустите отдельный воркер: `python -m app.workers.notifications`.
 - Отдельный воркер по умолчанию слушает `127.0.0.1:9101` для `/healthz` и `/metrics`. Адрес задаётся через `NOTIFICATIONS_WORKER_METRICS_HOST`, порт — через `NOTIFICATIONS_WORKER_METRICS_PORT`; порт `0` отключает listener. `docker-compose.yml` слушает внутри контейнера и публикует доступ на хосте через `127.0.0.1:9102`; `docker-compose.full.yml` не публикует порт воркера на хосте.
 - В docker-compose уже добавлен сервис `notifications-worker` с политикой перезапуска `unless-stopped`.
-- Задания из dead-letter очереди автоматически удаляются по истечении 30 дней (управляется `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`).
 
 ## Расписание периодической очистки
 
@@ -1057,9 +1066,9 @@ API запускает один почасовой планировщик (`app/
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | каждый час            | истёкшие stories, устаревшие токены сброса пароля, токены смены e-mail, MFA-челленджи                                                          |
 | каждые 6 часов        | истёкшие и отозванные сессии                                                                                                                   |
-| ежедневно в 02:00 UTC | устаревшие уведомления, задания notification-queue из dead-letter, privacy-артефакты, изображения событий без ссылок на них |
+| ежедневно в 02:00 UTC | устаревшие уведомления, privacy-артефакты, изображения событий без ссылок на них                                                               |
 
-Окна хранения настраиваются (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
+Окна хранения настраиваются (`NOTIFICATIONS_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
 Задачи с точкой входа модуля можно запустить вручную, например `python -m app.services.session_cleanup` или `python -m app.services.mfa_challenge_cleanup`.
 Следите за метриками `periodic_task_*_runs_total`, `_errors_total` и `_deleted_total` для задач, которые их публикуют (см. [Метрики фоновых задач](#метрики-фоновых-задач)).
 Очистка изображений событий (`app/services/event_image_cleanup.py`) не имеет точки входа `__main__` (`python -m app.services.event_image_cleanup` завершается с кодом 0 и ничего не делает), а из метрик `periodic_task_*` публикует только одну. Если row-level security фильтрует её сессию или не видно ни одного события, она ничего не удаляет, а пока какая-то старая загрузка выглядит неиспользуемой, пишет в лог `event_image_cleanup_refused` и увеличивает `periodic_task_event_image_cleanup_errors_total`; поэтому под обычными ролями приложения она ничего не удаляет (`event_image_orphans_removed` — строка запуска, который удаляет). Чтобы освободить место, запустите `python -m app.management.reclaim_event_images` с учётной записью миграций ([хранение изображений событий](runbooks/event-image-retention.md#reclaiming-by-hand), на английском).
