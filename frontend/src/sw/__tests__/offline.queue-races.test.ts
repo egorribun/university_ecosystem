@@ -7,8 +7,9 @@ import type * as IDBModule from "idb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const raceState = vi.hoisted(() => ({
-  queueSnapshotAction: null as null | "delete" | "change",
+  queueSnapshotAction: null as null | "delete" | "change" | "delete-lease" | "steal-lease",
   onQueueWrite: null as null | ((done: Promise<void>) => void),
+  onSlotRead: null as null | ((done: Promise<void>) => void),
 }))
 
 vi.mock("idb", async (importOriginal) => {
@@ -41,6 +42,14 @@ vi.mock("idb", async (importOriginal) => {
                     ...snapshot,
                     url: "/api/v1/profile?changed-after-snapshot=1",
                   })
+                } else if (action === "delete-lease") {
+                  await target.delete(REPLAY_LEASE_STORE, REPLAY_LEASE_KEY)
+                } else if (action === "steal-lease") {
+                  await target.put(REPLAY_LEASE_STORE, {
+                    id: REPLAY_LEASE_KEY,
+                    owner: "other-worker",
+                    expiresAt: NOW + REPLAY_LEASE_TTL_MS,
+                  })
                 }
               }
               return rows
@@ -53,8 +62,14 @@ vi.mock("idb", async (importOriginal) => {
                 storeNames,
                 mode
               )
+              const isReportTx = [storeNames].flat().includes(STORES.REPORT)
+              const readHook = raceState.onSlotRead
+              if (readHook && mode === "readonly" && isReportTx) {
+                raceState.onSlotRead = null
+                readHook(tx.done)
+              }
               const hook = raceState.onQueueWrite
-              if (hook && mode === "readwrite" && [storeNames].flat().includes(STORES.REPORT)) {
+              if (hook && mode === "readwrite" && isReportTx) {
                 raceState.onQueueWrite = null
                 hook(tx.done)
               }
@@ -76,7 +91,7 @@ import {
   STORES,
   addRecord,
 } from "@/sw/offline"
-import { REPLAY_ACTIVE_ATTEMPT_KEY, REPLAY_LEASE_STORE } from "@/sw/replayLease"
+import { REPLAY_ACTIVE_ATTEMPT_KEY, REPLAY_LEASE_KEY, REPLAY_LEASE_STORE } from "@/sw/replayLease"
 import { expectConsoleWarning } from "@/tests/strictConsole"
 import {
   OTHER_SESSION_RECORD_TTL_MS,
@@ -127,15 +142,15 @@ function stubWindow(
   return client
 }
 
-function queuedReport() {
+function queuedReport(suffix = "1") {
   return addRecord(
     STORES.REPORT,
     reportRecord({
       url: "/api/v1/profile",
       method: "PATCH",
       payload: { displayName: "Ada" },
-      label: "queue-race-record-1",
-      idempotencyKey: "queue-race-op-1",
+      label: `queue-race-record-${suffix}`,
+      idempotencyKey: `queue-race-op-${suffix}`,
       timestamp: 1,
       sessionNonce: SESSION,
     })
@@ -150,6 +165,7 @@ describe("offline replay snapshot and attempt fences", () => {
   beforeEach(async () => {
     raceState.queueSnapshotAction = null
     raceState.onQueueWrite = null
+    raceState.onSlotRead = null
     now = NOW
     vi.stubGlobal("indexedDB", new IDBFactory())
     vi.stubGlobal("crypto", webcrypto)
@@ -364,4 +380,53 @@ describe("offline replay snapshot and attempt fences", () => {
     )
     expect(await readPendingReports()).toHaveLength(0)
   })
+
+  it.each([
+    ["slot check", "onSlotRead", 1],
+    ["attempt claim", "onQueueWrite", 2],
+  ] as const)(
+    "sends neither record when the %s sees an expired lease, even if the clock reads earlier again",
+    async (_step, hook, credentialRequests) => {
+      const client = stubWindow()
+      await queuedReport("1")
+      await queuedReport("2")
+      const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+      vi.stubGlobal("fetch", fetchMock)
+      raceState[hook] = (done) => {
+        now = NOW + REPLAY_LEASE_TTL_MS
+        const correctClock = () => {
+          now = NOW
+        }
+        void done.then(correctClock, correctClock)
+      }
+
+      await processOfflineQueues()
+
+      // A pass that went on to the second record would find a live lease again and send it.
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(client.postMessage).toHaveBeenCalledTimes(credentialRequests)
+      expect(await readPendingReports()).toHaveLength(2)
+    }
+  )
+
+  it.each([
+    ["gone", "delete-lease"],
+    ["held by another worker", "steal-lease"],
+  ] as const)(
+    "asks no window for record credentials when the lease is %s at the slot check",
+    async (_state, action) => {
+      const client = stubWindow()
+      await queuedReport()
+      const fetchMock = vi.fn()
+      vi.stubGlobal("fetch", fetchMock)
+      raceState.queueSnapshotAction = action
+
+      await expect(processOfflineQueues()).resolves.toBeUndefined()
+
+      // Only the request that opens the pass.
+      expect(client.postMessage).toHaveBeenCalledTimes(1)
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(await readPendingReports()).toHaveLength(1)
+    }
+  )
 })

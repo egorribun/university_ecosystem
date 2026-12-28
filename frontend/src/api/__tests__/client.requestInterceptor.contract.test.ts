@@ -41,6 +41,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (globalThis as { __ssrCookieGetter__?: unknown }).__ssrCookieGetter__
+  localStorage.removeItem("ecosystem.session.generation.v1")
 })
 
 describe("request URL normalization", () => {
@@ -209,5 +210,22 @@ describe("upload timeout", () => {
     await requestHandler()(config)
 
     expect(config.timeout).toBe(3000)
+  })
+})
+
+describe("stale-session bootstrap", () => {
+  it("lets a protocol-relative same-origin profile read through while the session is stale", async () => {
+    localStorage.setItem(
+      "ecosystem.session.generation.v1",
+      JSON.stringify({ nonce: "other-tab", hash: "other-hash" })
+    )
+    const profile = requestConfig({
+      baseURL: "/other",
+      url: `//${window.location.host}/api/v1/users/me`,
+    })
+
+    // Anything but the bootstrap reads is cancelled in this state.
+    await expect(requestHandler()(requestConfig({ url: "/events" }))).rejects.toSatisfy(isCancel)
+    await expect(requestHandler()(profile)).resolves.toBe(profile)
   })
 })

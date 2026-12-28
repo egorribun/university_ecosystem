@@ -207,5 +207,7 @@ describe("event ticket refresh timing", () => {
     expect(isMissingEventTicket(httpError(404))).toBe(true)
     expect(isMissingEventTicket(httpError(500))).toBe(false)
     expect(isMissingEventTicket(new Error("offline"))).toBe(false)
+    // A request that got no answer says nothing about the registration.
+    expect(isMissingEventTicket(new AxiosError("Network Error"))).toBe(false)
   })
 })

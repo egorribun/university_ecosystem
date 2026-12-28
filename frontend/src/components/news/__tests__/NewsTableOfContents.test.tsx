@@ -95,6 +95,17 @@ describe("NewsTableOfContents", () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it("renders the table of contents when there are exactly 3 headings", () => {
+    const threeHeadings = HEADINGS.slice(0, 3)
+    render(<NewsTableOfContents headings={threeHeadings} />)
+
+    expect(screen.getByRole("navigation", { name: "news:toc.label" })).toBeInTheDocument()
+    expect(screen.getByText("3")).toBeInTheDocument()
+    for (const heading of threeHeadings) {
+      expect(screen.getByRole("button", { name: heading.text })).toBeInTheDocument()
+    }
+  })
+
   it("does not create an observer for an empty heading list", () => {
     render(<NewsTableOfContents headings={[]} />)
     expect(observerState.callbacks).toHaveLength(0)

@@ -282,6 +282,28 @@ describe("service-worker api session state edge cases", () => {
     await expect(api.ownsSession(null, fence.lineage)).resolves.toBe(false)
   })
 
+  it("resolves ownsSession to false immediately when suspended with no active session", async () => {
+    vi.useFakeTimers()
+    try {
+      const fence = api.captureSessionFence()
+      expect(fence.scope).toBeNull()
+
+      await api.suspendSessionCaches()
+
+      let settled = false
+      const pendingOwnership = api.ownsSession(fence.scope, fence.lineage).then((owned) => {
+        settled = true
+        return owned
+      })
+
+      await vi.advanceTimersByTimeAsync(0)
+      expect(settled).toBe(true)
+      await expect(pendingOwnership).resolves.toBe(false)
+    } finally {
+      await api.clearSessionCaches()
+    }
+  })
+
   describe("while a suspension is waiting for the page to publish its identity", () => {
     async function suspendedFence() {
       vi.useFakeTimers()

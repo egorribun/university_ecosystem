@@ -466,6 +466,29 @@ describe("marked CSRF recovery", () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
+  it("passes a marked rejection through unchanged when nothing names the final URL", async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal("fetch", fetchSpy)
+    const { default: client } = await import("@/api/client")
+    let sentError: AxiosError | undefined
+    let attempts = 0
+    client.defaults.adapter = async (config) => {
+      attempts += 1
+      const error = rejection(client, config)
+      if (!error.response) throw new Error("Missing synthetic response")
+      error.response.request = {}
+      Reflect.deleteProperty(error, "request")
+      sentError = error
+      throw error
+    }
+    const actualError = await client
+      .post("/api/v1/events", { title: "one" })
+      .catch((error: unknown) => error)
+    expect(actualError).toBe(sentError)
+    expect(attempts).toBe(1)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
   it("does not refresh a marked response during server rendering", async () => {
     const fetchSpy = vi.fn()
     vi.stubGlobal("fetch", fetchSpy)

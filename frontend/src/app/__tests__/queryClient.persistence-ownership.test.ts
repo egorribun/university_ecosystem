@@ -856,12 +856,21 @@ describe("profile persistence boundaries", () => {
         key: newsListQueryKey({ language: "sparse-params", limit: 12 }),
         data: { pages: [{ items: [] }], pageParams: Array(1) },
       },
+      {
+        key: newsListQueryKey({ language: "array-like-pages", limit: 12 }),
+        data: { pages: { 0: { items: [] }, length: 1 }, pageParams: [null] },
+      },
+      {
+        key: newsListQueryKey({ language: "array-like-params", limit: 12 }),
+        data: { pages: [{ items: [] }], pageParams: { 0: null, length: 1 } },
+      },
     ] as const
     const nearMisses = [
       {
         key: ["news", "list", "not-normalized"],
         data: "preserve non-list key",
       },
+      { key: ["news", "list", null], data: "preserve key without filters" },
       {
         key: ["news", "list", { language: 3, limit: 12 }],
         data: "preserve invalid language type",
@@ -1030,7 +1039,8 @@ describe("profile persistence boundaries", () => {
     acceptBrowserSessionGeneration()
 
     const malformedKeys = ["reactQuery:v2:", "reactQuery:v2:%ZZ", "reactQuery:v2:A%2fB"]
-    const saved = snapshot("A")
+    // No profile witness: only the key itself can reject these snapshots.
+    const saved = withoutCurrentUserProfile(snapshot("A"))
     for (const key of malformedKeys) await set(key, saved)
     await set(7, saved)
 
@@ -1551,6 +1561,7 @@ describe("offline data left at rest by an account", () => {
   it("sweeps every snapshot when a visit settles signed out", async () => {
     await set(accountKey("A"), snapshot("A"))
     await set(accountKey("B"), snapshot("B"))
+    await set(accountKey("null"), snapshot("null"))
     await set("reactQuery", snapshot("A"))
     await set("unrelated", "kept")
 

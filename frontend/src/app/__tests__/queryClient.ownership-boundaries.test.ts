@@ -337,4 +337,15 @@ describe("queryClient ownership and persistence boundaries", () => {
     expect(io.setCalls).toHaveLength(1)
     expect(io.setCalls[0]?.key).toBe(ownerKey)
   })
+
+  it("rejects a snapshot whose profile witness has undefined data without throwing", async () => {
+    await drainQueueFor("A")
+    const ownerKey = accountKey("A")
+    const snapshot = snapshotWithProfile("A")
+    snapshot.clientState.queries[0]!.state.data = undefined
+    store.set(ownerKey, snapshot)
+
+    await expect(idbPersister.restoreClient()).resolves.toBeUndefined()
+    expect(io.delCalls).toContain(ownerKey)
+  })
 })
