@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import json
 import secrets
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -750,3 +751,73 @@ async def test_be_svc_007_confirm_email_change_flushes_before_redis_revocation_a
     assert exc.value.status_code == 400
     assert call_order == ["lock_user", "lock_token"]
     publish_mock.assert_not_awaited()
+
+
+# (model, column, field of the create payload)
+_STORED_ACCOUNT_TEXTS = [
+    (models.UserProfile, "full_name", "full_name"),
+    (models.UserProfile, "about", "about"),
+    (models.UserProfile, "telegram", "telegram"),
+    (models.UserProfile, "status", "profile_status"),
+    (models.UserProfile, "department", "profile_department"),
+    (models.UserProfile, "position", "position"),
+    (models.UserProfile, "achievements", "achievements"),
+    (models.EducationPath, "institute", "institute"),
+    (models.EducationPath, "course", "course"),
+    (models.EducationPath, "education_level", "education_level"),
+    (models.EducationPath, "track", "track"),
+    (models.EducationPath, "program", "program"),
+    (models.EducationPath, "record_book_number", "record_book_number"),
+]
+
+
+def _new_account(**values: str) -> schemas.UserCreate:
+    return schemas.UserCreate(
+        email="new-account@example.net", password=secrets.token_urlsafe(16), **values
+    )
+
+
+def _only_error(build: Callable[[], object]) -> tuple[str, tuple[int | str, ...]]:
+    with pytest.raises(ValidationError) as exc:
+        build()
+    [error] = exc.value.errors()
+    return error["type"], error["loc"]
+
+
+@pytest.mark.parametrize(("model", "column", "field"), _STORED_ACCOUNT_TEXTS)
+def test_new_account_text_is_limited_to_its_column(
+    model: type[models.UserProfile] | type[models.EducationPath],
+    column: str,
+    field: str,
+) -> None:
+    limit = model.__table__.c[column].type.length
+
+    assert getattr(_new_account(**{field: "x" * limit}), field) == "x" * limit
+    assert _only_error(lambda: _new_account(**{field: "x" * (limit + 1)})) == (
+        "string_too_long",
+        (field,),
+    )
+
+
+def test_admin_update_limits_the_name_to_its_column() -> None:
+    limit = models.UserProfile.__table__.c.full_name.type.length
+
+    assert schemas.UserAdminUpdate(full_name=None).full_name is None
+    assert schemas.UserAdminUpdate(full_name="x" * limit).full_name == "x" * limit
+    assert _only_error(
+        lambda: schemas.UserAdminUpdate(full_name="x" * (limit + 1))
+    ) == ("string_too_long", ("full_name",))
+
+
+def test_new_account_time_zone_follows_the_profile_rule() -> None:
+    assert _new_account(timezone=" Europe/Moscow ").timezone == "Europe/Moscow"
+    assert _new_account(timezone=" ").timezone is None
+    assert _only_error(lambda: _new_account(timezone="Mars/Phobos")) == (
+        "timezone.invalid",
+        ("timezone",),
+    )
+    # The column holds 64 characters; a longer name never reaches the zone files.
+    assert _only_error(lambda: _new_account(timezone="x" * 65)) == (
+        "string_too_long",
+        ("timezone",),
+    )
