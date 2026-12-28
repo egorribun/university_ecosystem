@@ -165,19 +165,13 @@ async def test_infrastructure_provider():
     assert provider.suspicious_activity_detector() is not None
     assert provider.redis_session_service() is not None
 
-    # Geolocation and session backend
+    # Geolocation
     with patch(
         "app.services.geolocation.get_geolocation_service_instance",
         new_callable=AsyncMock,
     ) as mock_geo:
         mock_geo.return_value = AsyncMock()
         assert await provider.geolocation_service() is not None
-
-    with patch(
-        "app.auth.redis_session.get_session_backend", new_callable=AsyncMock
-    ) as mock_backend:
-        mock_backend.return_value = AsyncMock()
-        assert await provider.session_backend() is not None
 
     # db connection generator
     mock_session_factory = MagicMock()

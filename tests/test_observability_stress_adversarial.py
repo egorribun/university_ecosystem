@@ -24,6 +24,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+import structlog
 from opentelemetry import metrics, trace
 from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
@@ -39,7 +40,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 import app.core.observability as obs
 from app.core.config import settings
-from app.core.logging import bind_context, clear_context, get_logger
+from app.core.logging import bind_context, get_logger
 
 pytestmark = [
     pytest.mark.filterwarnings("ignore::DeprecationWarning:opentelemetry"),
@@ -367,7 +368,7 @@ def test_concurrency_stress_telemetry_logging():
 
     def log_worker(thread_id: int):
         try:
-            clear_context()
+            structlog.contextvars.clear_contextvars()
             bind_context(thread_id=thread_id, request_id=f"req-{thread_id}")
             for i in range(logs_per_thread):
                 logger.info(
@@ -378,7 +379,7 @@ def test_concurrency_stress_telemetry_logging():
                     secret_token=f"tok_{thread_id}_{i}",
                     data={"nested_id": f"{thread_id}:{i}"},
                 )
-            clear_context()
+            structlog.contextvars.clear_contextvars()
         except Exception as e:
             errors.append((thread_id, e))
 

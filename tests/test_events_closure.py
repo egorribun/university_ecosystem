@@ -45,7 +45,8 @@ def test_registry_snapshot_covers_surviving_events() -> None:
     snapshot = events.get_registered_events()
     assert snapshot["EventUpdated"] is EventUpdated
     snapshot.pop("EventUpdated")
-    assert events.get_registered_events()["EventUpdated"] is EventUpdated
+    snapshot = events.get_registered_events()  # the pop changed only the copy
+    assert snapshot["EventUpdated"] is EventUpdated
 
     for event_class in (
         EventUpdated,

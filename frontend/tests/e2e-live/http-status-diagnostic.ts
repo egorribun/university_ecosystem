@@ -88,7 +88,7 @@ const LIVE_HTTP_STATUS_CHECKS: ReadonlySet<LiveHttpStatusCheck> = new Set([
   "topics-cleanup-csrf",
   "topics-cleanup-retry",
 ])
-// Derived from the closed check set: projects x checks x attempts (2 x 34 x 2 = 136).
+// Derived from the closed check set: projects x checks x attempts (2 x 33 x 2 = 132).
 const MAX_RECORDS =
   LIVE_HTTP_STATUS_PROJECTS * LIVE_HTTP_STATUS_CHECKS.size * LIVE_HTTP_STATUS_ATTEMPTS
 

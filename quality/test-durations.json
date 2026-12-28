@@ -1244,7 +1244,6 @@
     "tests/test_squawk_shell_propagation_contract.py": 15.624,
     "tests/test_ssrf_blocklist.py": 1.733,
     "tests/test_ssrf_closure.py": 0.132,
-    "tests/test_ssrf_empty_dns.py": 0.975,
     "tests/test_ssrf_ipv6_unspecified.py": 0.181,
     "tests/test_start_docker_cutover.py": 36.488,
     "tests/test_start_docker_live_owner_key.py": 55.013,

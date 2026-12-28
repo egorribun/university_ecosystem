@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import structlog
 
 # Targets
 import app.core.spicedb as spicedb_module
@@ -17,7 +18,6 @@ from app.core.health import check_spicedb_health
 from app.core.logging import (
     add_otel_context,
     bind_context,
-    clear_context,
     configure_logging,
     is_logger_enabled,
 )
@@ -182,13 +182,6 @@ async def test_infrastructure_provider():
             with pytest.raises(StopAsyncIteration):
                 await gen_nats.__anext__()
 
-    # session_backend
-    with patch(
-        "app.auth.redis_session.get_session_backend", AsyncMock()
-    ) as mock_backend:
-        await provider.session_backend()
-        mock_backend.assert_called_once()
-
     # geolocation_service
     with patch(
         "app.services.geolocation.get_geolocation_service_instance", AsyncMock()
@@ -209,7 +202,6 @@ def test_users_provider():
     assert provider.user_compliance_service(uow, audit) is not None
     assert provider.user_media_service(uow) is not None
     assert provider.user_repository(db) is not None
-    assert provider.active_session_repository(db) is not None
     assert provider.session_service(uow) is not None
 
     # unit_of_work
@@ -351,7 +343,7 @@ def test_is_logger_enabled():
 
     # context management
     bind_context(request_id="123")
-    clear_context()
+    structlog.contextvars.clear_contextvars()
 
 
 # 11. app/core/middleware/content_size.py

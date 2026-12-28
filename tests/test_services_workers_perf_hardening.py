@@ -512,9 +512,10 @@ async def test_svc_033_nats_publish_serializes_uuid_and_cdc_excludes_metadata() 
         relation_name="stored_events",
         data={
             "id": str(uuid.uuid4()),
-            "event_type": "user.created",
+            "event_type": "event.updated",
             "payload": {
-                "user_id": str(uid),
+                "event_id_entity": str(uid),
+                "title": "forged envelope",
                 "metadata": {"corrupt": True},
                 "event_id": "forged",
                 "occurred_at": "forged",

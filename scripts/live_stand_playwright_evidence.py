@@ -2230,7 +2230,7 @@ _PLAYWRIGHT_HTTP_STATUS_CHECKS = {
         "topics-cleanup-retry",
     )
 }
-# Match TS MAX_RECORDS (2 projects × closed check set × 2 attempts = 136).
+# Match TS MAX_RECORDS (2 projects × closed check set × 2 attempts = 132).
 _PLAYWRIGHT_HTTP_STATUS_LIMIT = 2 * len(_PLAYWRIGHT_HTTP_STATUS_CHECKS) * 2
 
 

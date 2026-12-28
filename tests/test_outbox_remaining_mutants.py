@@ -41,9 +41,9 @@ async def test_multiple_durable_deferrals_are_excluded_from_completed_batch_coun
     bus = EventBus()
 
     async def handler(event):
-        if event.event_id_entity in deferred_users:
+        if str(event.event_id_entity) in deferred_users:
             raise DurableEventDeferred()
-        delivered_users.append(event.user_id)
+        delivered_users.append(str(event.event_id_entity))
 
     bus.subscribe("event.updated", handler)
     monkeypatch.setattr("app.workers.outbox.event_bus", bus)

@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi import HTTPException, status
 
-from app.api.deps import get_current_admin_user
+from app.api.deps import get_current_admin_user_from_dishka
 from app.auth import rbac
 from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
 
@@ -82,7 +82,7 @@ class TestSpiceDBChaos:
         mock_stub.CheckPermission.assert_called_once()
 
     async def test_admin_dependency_returns_503_on_spicedb_failure(self):
-        """When SpiceDB is unreachable, get_current_admin_user should return 503 (fail-closed)."""
+        """When SpiceDB is unreachable, get_current_admin_user_from_dishka should return 503 (fail-closed)."""
         mock_checker = AsyncMock()
         mock_checker.check_admin.side_effect = SpiceDBUnavailableError("Outage")
 
@@ -91,7 +91,9 @@ class TestSpiceDBChaos:
         mock_user.id = 123
 
         with pytest.raises(HTTPException) as exc_info:
-            await get_current_admin_user(mock_request, mock_user, mock_checker)
+            await get_current_admin_user_from_dishka(
+                mock_request, mock_user, mock_checker
+            )
 
         assert exc_info.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
         assert exc_info.value.detail["error"] == "authz_unavailable"
