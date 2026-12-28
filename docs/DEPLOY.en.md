@@ -994,6 +994,15 @@ ignored). If you ran `docker-compose.observability.yml`, remove the old
 `pyroscope` container (the upgrade does not stop it) and, when the old profiles
 are not needed, the `pyroscope-data` volume.
 
+### Upgrading: the trace volume of the observability overlay
+
+`docker-compose.observability.yml` no longer gives Tempo a volume of its own: on
+top of `docker-compose.yml` the traces are now stored in the `tempo_data` volume
+of the base file. Traces written by an earlier release are not shown after the
+upgrade. They stay on disk in the volume `tempo-data` (Compose puts the project
+name in front of it). Remove that volume when you no longer need them, unless you
+also run `docker-compose.full.yml`, which still stores its traces there.
+
 ### Upgrading from a release with the Spotify integration
 
 The integration is removed ([ADR-062](adr/ADR-062-remove-spotify-integration.md)).
