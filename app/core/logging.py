@@ -132,7 +132,6 @@ _PII_FIELD_NAMES = frozenset(
         "revocation_redis_url",
         "rate_limit_storage_uri",
         "nats_url",
-        "cwv_manual_tester_user_ids",
         "internal_signature",
         "x_internal_signature",
         "otp",
