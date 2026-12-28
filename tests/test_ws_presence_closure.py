@@ -116,7 +116,6 @@ async def test_listener_skips_malformed_last_seen_and_cleans_up_on_cancel() -> N
         (
             (user_id, True, None),
             {
-                "source": presence.PRESENCE_SOURCE_PUBSUB,
                 "force": True,
                 "publish": False,
             },
@@ -124,7 +123,6 @@ async def test_listener_skips_malformed_last_seen_and_cleans_up_on_cancel() -> N
         (
             (user_id, False, expected_last_seen),
             {
-                "source": presence.PRESENCE_SOURCE_PUBSUB,
                 "force": True,
                 "publish": False,
             },
@@ -181,7 +179,6 @@ async def test_listener_skips_non_object_json_and_continues() -> None:
         user_id,
         True,
         None,
-        source=presence.PRESENCE_SOURCE_PUBSUB,
         force=True,
         publish=False,
     )
@@ -462,7 +459,6 @@ async def test_remote_presence_is_relayed_only_to_the_connected_user(
         user_id,
         active,
         last_seen,
-        source=presence.PRESENCE_SOURCE_PUBSUB,
         force=True,
         publish=False,
     )
@@ -925,7 +921,6 @@ async def test_a_remote_update_reaches_local_listeners_without_being_sent_again(
         person,
         active,
         last_seen,
-        source="pubsub",
         force=True,
         publish=False,
     )

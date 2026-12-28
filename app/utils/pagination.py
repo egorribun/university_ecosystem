@@ -2,58 +2,14 @@
 
 from __future__ import annotations
 
-import base64
 import math
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ConfigDict, Field
-
-if TYPE_CHECKING:
-    pass
+from pydantic import BaseModel, ConfigDict
 
 
 class InvalidCursorError(ValueError):
     """A cursor decoded, but its keyset id is not one the query can bind."""
-
-
-class CursorParams(BaseModel):
-    """Pagination parameters for cursor-based pagination."""
-
-    cursor: str | None = Field(
-        default=None,
-        description="Opaque cursor for fetching next page",
-    )
-    limit: int = Field(
-        default=20,
-        ge=1,
-        le=100,
-        description="Number of items per page (max 100)",
-    )
-
-
-@dataclass
-class CursorPage[T]:
-    """A page of results with cursor-based pagination."""
-
-    items: list[T]
-    next_cursor: str | None
-    has_more: bool
-    total_count: int | None = None
-
-
-def encode_cursor(value: int | str) -> str:
-    """Encode a cursor value (typically an ID or timestamp) to opaque string."""
-    return base64.urlsafe_b64encode(str(value).encode()).decode()
-
-
-def decode_cursor(cursor: str) -> str:
-    """Decode an opaque cursor string back to the original value."""
-    try:
-        return base64.urlsafe_b64decode(cursor.encode()).decode()
-    except (ValueError, TypeError, UnicodeDecodeError):
-        return ""
 
 
 def encode_datetime_cursor(dt: datetime, secondary_id: str | int) -> str:

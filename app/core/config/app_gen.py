@@ -75,7 +75,6 @@ class AppGeneralSettings(BaseAppSettings):
     metrics_basic_auth_username: str = ""
     metrics_basic_auth_password: str = ""
     metrics_allowlist: str | list[str] = ""
-    monitoring_heavy_probe_enabled: bool = False
     presence_ping_min_interval_seconds: int = 5
     presence_pubsub_enabled: bool = False
     presence_pubsub_channel: str = "presence_updates"

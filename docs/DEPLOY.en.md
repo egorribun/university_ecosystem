@@ -18,7 +18,7 @@ _[Russian version](DEPLOY.md) · [English version](DEPLOY.en.md)_
   canonical release frontend does not enable field collection. MVP performance
   acceptance uses local Lighthouse/CI checks and current Compose/Core checks.
   Full published-image kind acceptance remains planned for v1.1 and is not
-  current certification evidence. The repository has no field CWV
+  current certification evidence. The repository has no field CWV intake or
   certification.
 - A production run of `deploy.yml` requires a successful staging run of the same
   workflow for the same commit and the same images: pass its
@@ -537,9 +537,9 @@ reconciliation proof, and an explicit rollout applies the new values.
   sign-in and on every request that loads a user, a news item or an event, and
   its `outbox-worker` fails on news and event messages.
   - The revision drops the `embedding` columns of `events` and `news` with their
-    indexes, the table `vector_chunks` (ADR-064) and the column
-    `user_profiles.cover_url`. News and events themselves do not change. The
-    dropped values are lost: back up the database first.
+    indexes, the tables `vector_chunks` (ADR-064) and `cwv_observations`, and
+    the column `user_profiles.cover_url`. News and events themselves do not
+    change. The dropped values are lost: back up the database first.
   - Compose: stop `backend`, `outbox-worker` and any active
     `notifications-worker`, run the `migrations` service, start the new
     containers.
@@ -572,10 +572,12 @@ reconciliation proof, and an explicit rollout applies the new values.
     `backend.config.storageS3Bucket` in your object store the same way.
   - Going back needs the downgrade: stop the new instances, run
     `alembic downgrade 202612220005`, then start the previous release. The
-    downgrade recreates the columns, the table and the indexes, empty. With Helm
+    downgrade recreates the columns, the tables and the indexes, empty. With Helm
     the downgrade runs as a Job, as in the section named above.
-  - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL`
-    variables are no longer read: remove them from the environment.
+  - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*`, `RATE_LIMIT_GRAPHQL` and
+    `CWV_*` variables (plus the chart `cwv` values and the
+    `cwv-manual-tester-user-ids` secret key) are no longer read: remove them
+    from the environment and values overrides.
 - Revision `202612270001` adds the nullable column
   `push_subscriptions.session_id` without rewriting the table; its brief lock
   fails after 10 seconds instead of waiting. For a database already at
@@ -847,14 +849,9 @@ The 1.0 pods need the `spotify-token-secret` entry of the external Secret.
 ### Background task metrics
 
 - `/metrics` publishes counters and histograms for background cleanup jobs:
-  - `periodic_task_email_change_cleanup_*` — cleanup of email-change tokens.
   - `periodic_task_event_image_cleanup_*` — removal of unused event images.
-  - `periodic_task_mfa_challenge_cleanup_*` — deletion of expired or consumed MFA challenges.
-  - `periodic_task_password_reset_cleanup_*` — cleanup of password reset tokens.
   - `periodic_task_privacy_cleanup_*` — cleanup of privacy artifacts.
-  - `periodic_task_session_cleanup_*` — removal of expired user sessions.
-  - `periodic_task_story_cleanup_*` — cleanup of expired stories.
-- The scheduled notification-retention cleanup has no dedicated
+- The other scheduled cleanups have no dedicated
   `periodic_task_*` metrics.
 - Each job exposes:
   - `*_runs_total` — number of successful iterations.
@@ -1186,9 +1183,9 @@ The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_lo
 
 | Cadence            | Jobs                                                                                                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| every hour         | expired stories, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges, product gauges (active users, MFA adoption) |
+| every hour         | expired stories, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges                                              |
 | every 6 hours      | expired and revoked sessions                                                                                                                |
-| daily at 02:00 UTC | stale notifications, dead-lettered notification-queue jobs, privacy artifacts (and CWV observations), unreferenced event image uploads      |
+| daily at 02:00 UTC | stale notifications, dead-lettered notification-queue jobs, privacy artifacts, unreferenced event image uploads      |
 
 Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
 Jobs with a module entry point can also be run manually, e.g. `python -m app.services.session_cleanup` or `python -m app.services.mfa_challenge_cleanup`.

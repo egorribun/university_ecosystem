@@ -348,11 +348,6 @@ class DeadLetterQueue:
         async with self._lock:
             return list(self._queue)
 
-    async def get_by_type(self, event_type: str) -> list[FailedEvent]:
-        """Get failed events of a specific type."""
-        async with self._lock:
-            return [f for f in self._queue if f.event.event_type == event_type]
-
     async def clear(self) -> int:
         """
         Clear all events from the queue.

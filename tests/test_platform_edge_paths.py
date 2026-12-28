@@ -5,14 +5,12 @@ from __future__ import annotations
 import sys
 import time
 import uuid
-from io import StringIO
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import Response
-from rich.console import Console
 from starlette.requests import Request
 from starlette.types import Message, Receive, Scope, Send
 
@@ -189,41 +187,6 @@ async def test_presence_pubsub_shutdown_handles_close_variants() -> None:
     await pubsub.shutdown()
     sync_close.assert_called_once_with()
     assert pubsub._redis is None
-
-
-@pytest.mark.asyncio
-async def test_cli_infra_handles_redis_failure_and_storage_without_exists() -> None:
-    """Cover app/cli/infra.py:60-61 and 84->88."""
-    from app.cli.infra import check_infra
-    from app.deps.cache import RedisCache
-
-    output = StringIO()
-    redis_cache = MagicMock(spec=RedisCache)
-    redis_cache.get_client = AsyncMock(side_effect=RuntimeError("redis offline"))
-    nats = SimpleNamespace(connect=AsyncMock(), close=AsyncMock())
-
-    conn_ctx = MagicMock()
-    conn_ctx.__aenter__ = AsyncMock(return_value=SimpleNamespace(execute=AsyncMock()))
-    conn_ctx.__aexit__ = AsyncMock(return_value=None)
-    fake_engine = SimpleNamespace(connect=MagicMock(return_value=conn_ctx))
-
-    with (
-        patch("app.cli.infra.engine", fake_engine),
-        patch("app.cli.infra.get_cache", return_value=redis_cache),
-        patch("app.cli.infra.get_nats_service", return_value=nats),
-        patch("app.cli.infra.settings", SimpleNamespace(storage_backend="s3")),
-        patch("app.services.storage.get_storage_backend", return_value=object()),
-        patch(
-            "app.cli.infra.console",
-            Console(file=output, no_color=True, width=120),
-        ),
-    ):
-        await check_infra()
-
-    rendered = output.getvalue()
-    assert "redis offline" in rendered
-    assert "S3 Storage" in rendered
-    assert "Backend: s3" in rendered
 
 
 def test_init_database_skips_dispose_when_replaced_engine_lacks_sync_engine(

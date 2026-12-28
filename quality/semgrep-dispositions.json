@@ -306,7 +306,7 @@
       "companions": [
         {
           "path": "app/core/observability.py",
-          "sha256": "a3a4315cb83af116d7295f286e121179aadcb35d60602af3a637d0d2441f5cae"
+          "sha256": "bea0c416a98a7a408b456afbd290ff8e0f41845c01bc5779eba42b71a2168d05"
         },
         {
           "path": "app/core/otel_logging.py",
@@ -322,7 +322,7 @@
         },
         {
           "path": "tests/test_logging_pii_redaction_contract.py",
-          "sha256": "9e5355dd77cd2a80fd2e54aa02d196baeb4c263911f21442013bec7f52d57b61"
+          "sha256": "89e516abdb81c31ac3e8348caaf5c1b1721edd9968340c101708c622dd1b4720"
         },
         {
           "path": "tests/test_otel_logging_bridge.py",
@@ -378,7 +378,7 @@
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "e4d66bcfab4c64e2eeee5fe98814667997452411b75a3e073cdbc8a5d447e911"
+          "sha256": "cc10a211f82f2197a73259286d356c5b6d3833a01c482f5be630de709a9ebc79"
         }
       ],
       "expires": "2027-03-15",
@@ -402,7 +402,7 @@
         },
         {
           "path": "app/core/config/mixins/mfa_settings.py",
-          "sha256": "8eab050af0eb6c7011df2aad55318bdcc2afce448781c962685846964581ef51"
+          "sha256": "7a67bc541261c59d08f7f6670bdadca094df2dfc2234f8ae904212b870ed8501"
         },
         {
           "path": "app/schemas/users.py",

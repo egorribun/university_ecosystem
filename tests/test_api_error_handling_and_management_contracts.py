@@ -2,7 +2,6 @@
 
 Covers:
 - sessions.py uses request.state.active_session.jti for gateway auth
-- cwv.py uses verified request.state.active_session.jti (ignores spoofed X-Session-ID)
 - schedule.py add_schedule calls raise_conflict("errors.schedule.conflict", locale)
 - errors.stories.not_found localized in ru/en and stories.py uses raise_not_found
 - health.py /ready & /health/ready enforce bounded timeout and return 503
@@ -10,8 +9,7 @@ Covers:
 - schemas/schedule.py enforces weekday/parity/length and start_time < end_time
 - GroupDTO preserves course & faculty and does not fabricate created_at
 - news.py increments news_cache_version on likes/comments and drops dead key
-- normalize_static.py rolls back disk renames on DB failure and uses os.replace
-- stories_cleanup sets RLS tenant/bypass context before deleting expired stories
+- story cleanup sets RLS tenant/bypass context before deleting expired stories
 """
 
 from __future__ import annotations
@@ -20,7 +18,6 @@ import asyncio
 import inspect
 import uuid
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -28,7 +25,6 @@ import pytest
 from fastapi import HTTPException, Request, status
 from pydantic import ValidationError
 
-from app.api import cwv as cwv_api
 from app.api import health as health_api
 from app.api import news as news_api
 from app.api import schedule as schedule_api
@@ -40,7 +36,6 @@ from app.core.config import settings
 from app.core.exceptions.domain import BusinessRuleViolation
 from app.core.localization import translate
 from app.core.tenant import get_bypass_rls, get_current_tenant
-from app.management import normalize_static, stories_cleanup
 from app.models.enums import UserRole
 from app.schemas import schemas
 from app.schemas.dtos import GroupDTO
@@ -98,35 +93,6 @@ async def test_be_api_003_sessions_uses_active_session_jti_without_jwt_header() 
 
     assert result.revoked == 2
     session_service.revoke_other_sessions.assert_awaited_once_with(user_id, active_jti)
-
-
-@pytest.mark.asyncio
-async def test_be_api_004_cwv_uses_active_session_jti_and_rejects_missing_session(
-    monkeypatch,
-) -> None:
-    user = SimpleNamespace(id=uuid.uuid4())
-    monkeypatch.setattr(cwv_api, "_manual_tester_principal", lambda _u: str(user.id))
-    monkeypatch.setattr(cwv_api, "_binding", lambda: object())
-    issue_mock = MagicMock(return_value=("e" * 32, datetime.now(UTC)))
-    monkeypatch.setattr(cwv_api, "issue_envelope", issue_mock)
-
-    spoofed_req = _http_request(
-        headers=[
-            (b"x-session-id", b"spoofed-header-id"),
-            (b"origin", b"https://s.edu"),
-        ],
-        active_session=SimpleNamespace(jti="verified-session-jti"),
-    )
-    payload = cwv_api.CwvEnvelopeRequest(pathname="/news", device_class="desktop")
-    await cwv_api.create_cwv_envelope(payload, spoofed_req, user)
-    assert issue_mock.call_args.kwargs["gateway_session_id"] == "verified-session-jti"
-
-    missing_session_req = _http_request(
-        headers=[(b"x-session-id", b"spoofed-header-id")]
-    )
-    with pytest.raises(HTTPException) as exc:
-        await cwv_api.create_cwv_envelope(payload, missing_session_req, user)
-    assert exc.value.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 @pytest.mark.asyncio
@@ -460,115 +426,6 @@ async def test_be_api_014_arch_006_news_likes_and_comments_invalidate_cache_vers
 
 
 @pytest.mark.asyncio
-async def test_be_api_015_normalize_static_rolls_back_disk_renames_on_db_failure(
-    tmp_path: Path, monkeypatch
-) -> None:
-    avatars = tmp_path / "avatars"
-    avatars.mkdir()
-    src = avatars / "Bad Name_avatar.jpg"
-    src.write_bytes(b"avatar-bytes")
-    dst = avatars / "bad-name_avatar.jpg"
-
-    class _FailingTx:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, exc_type, exc, tb):
-            return False
-
-    class _FailingSession:
-        def begin(self):
-            return _FailingTx()
-
-        async def execute(self, *_args, **_kwargs):
-            raise RuntimeError("db commit failure")
-
-        async def flush(self):
-            return None
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, exc_type, exc, tb):
-            return False
-
-    monkeypatch.setattr(normalize_static.settings, "static_dir", str(tmp_path))
-    monkeypatch.setattr(normalize_static, "async_session", lambda: _FailingSession())
-
-    with pytest.raises(RuntimeError, match="db commit failure"):
-        await normalize_static.main()
-
-    # Source file must remain intact on disk when DB update fails before rename
-    assert src.exists()
-    assert src.read_bytes() == b"avatar-bytes"
-    assert not dst.exists()
-
-    # If commit itself fails AFTER renames ran, compensating rollback restores source
-    class _CommitFailTx:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, exc_type, exc, tb):
-            if exc_type is None:
-                raise RuntimeError("commit failure")
-            return False
-
-    class _CommitFailSession:
-        def begin(self):
-            return _CommitFailTx()
-
-        async def execute(self, *_args, **_kwargs):
-            return MagicMock()
-
-        async def flush(self):
-            return None
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, exc_type, exc, tb):
-            return False
-
-    monkeypatch.setattr(normalize_static, "async_session", lambda: _CommitFailSession())
-    with pytest.raises(RuntimeError, match="commit failure"):
-        await normalize_static.main()
-
-    assert src.exists()
-    assert src.read_bytes() == b"avatar-bytes"
-    assert not dst.exists()
-
-    # Branch coverage for _apply_planned_renames OSError rollback and _rollback_renames OSError
-    second = avatars / "Bad Name 2_avatar.jpg"
-    second.write_bytes(b"second-bytes")
-    plans = normalize_static._plan_renames(tmp_path)
-    assert len(plans) == 2
-
-    real_replace = normalize_static.os.replace
-    calls = 0
-
-    def fail_on_second(a, b):
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise OSError("rename failed")
-        return real_replace(a, b)
-
-    monkeypatch.setattr(normalize_static.os, "replace", fail_on_second)
-    with pytest.raises(OSError, match="rename failed"):
-        normalize_static._apply_planned_renames(plans)
-    assert src.exists()
-    assert second.exists()
-
-    # _rollback_renames logs and continues when os.replace raises OSError
-    monkeypatch.setattr(
-        normalize_static.os,
-        "replace",
-        MagicMock(side_effect=OSError("rollback failed")),
-    )
-    normalize_static._rollback_renames([(src, dst)], OSError("commit failed"))
-
-
-@pytest.mark.asyncio
 async def test_be_api_016_stories_cleanup_binds_rls_context(monkeypatch) -> None:
     observed: list[tuple[str, bool]] = []
     tenant_id = uuid.uuid4()
@@ -607,7 +464,7 @@ async def test_be_api_016_stories_cleanup_binds_rls_context(monkeypatch) -> None
         tenant_id_ctx.reset(tok)
 
 
-def test_be_api_016_stories_cleanup_main_uses_bypass_when_no_tenant(
+def test_be_api_016_stories_cleanup_uses_bypass_when_no_tenant(
     monkeypatch,
 ) -> None:
     observed: list[tuple[str, bool]] = []
@@ -628,7 +485,7 @@ def test_be_api_016_stories_cleanup_main_uses_bypass_when_no_tenant(
     ctx.__aexit__ = AsyncMock(return_value=None)
     monkeypatch.setattr(story_cleanup, "async_session", lambda: ctx)
 
-    stories_cleanup.main()
+    asyncio.run(story_cleanup.cleanup_expired_stories())
     assert observed == [("", True)]
     assert get_current_tenant() == ""
     assert get_bypass_rls() is False

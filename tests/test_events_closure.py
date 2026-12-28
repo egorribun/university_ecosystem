@@ -276,7 +276,6 @@ async def test_event_bus_timeout_middleware_exception_and_cancel_paths() -> None
 
     bus.unsubscribe(event.event_type, handler)
     bus.unsubscribe(event.event_type, handler)
-    bus.unsubscribe_all(handler)
 
 
 @pytest.mark.asyncio
@@ -512,8 +511,6 @@ async def test_event_bus_successful_chain_and_handler_registry_lifecycle() -> No
     assert bus.get_handler_count() == 2
     await bus.publish(event)
 
-    bus.unsubscribe_all(successful_handler)
-    bus.unsubscribe_all(successful_handler)
     bus.clear()
     assert bus.get_handler_count() == 0
 

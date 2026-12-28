@@ -172,11 +172,6 @@ This review uses the pinned [Envoy Gateway v1.9 request-buffering](https://gatew
 [ClientTrafficPolicy API](https://gateway.envoyproxy.io/v1.9/api/extension_types/),
 and [v1.9.5 release notes](https://gateway.envoyproxy.io/news/releases/notes/v1.9.5/).
 
-CWV release metadata is configured only through the typed top-level `cwv`
-tree. Its release SHA and frontend digest must exactly match the immutable
-release inputs; `backend.env.CWV_*` overrides are not part of the deployment
-contract.
-
 ## Existing Secret contract
 
 `university-application` must contain:
@@ -188,8 +183,7 @@ contract.
 - `mfa-email-otp-hmac-keys`, `mfa-email-otp-active-hmac-key-id`;
 - `mfa-email-delivery-keks`, `mfa-email-delivery-active-kek-id`;
 - `mfa-trusted-device-hmac-keys`, `mfa-trusted-device-active-hmac-key-id`;
-- `cwv-manual-tester-user-ids`, `minio-access-key`, `minio-secret-key`, and
-  `temporal-api-key`.
+- `minio-access-key`, `minio-secret-key`, and `temporal-api-key`.
 
 `university-connections` must contain `database-url`, `migration-database-url`,
 `redis-backend-url`, `redis-gateway-url`, `rate-limit-storage-uri`, `redis-revocation-url`,

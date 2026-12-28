@@ -137,7 +137,6 @@ async def test_get_events_cursor_page_builds_next_cursor_without_total(
     assert result.has_more is True
     assert result.next_cursor is not None
     repo.count_search_events.assert_not_awaited()
-    repo.count_upcoming.assert_not_awaited()
     repo.count.assert_not_awaited()
 
 
@@ -156,7 +155,6 @@ async def test_get_events_non_active_first_page_uses_total_count(event_service_c
     assert kwargs["event_type"] == ""
     assert kwargs["location"] == ""
     assert kwargs["is_active"] is False
-    repo.count_upcoming.assert_not_awaited()
     repo.count.assert_not_awaited()
 
 
@@ -390,7 +388,6 @@ def collaborators():
             f"{_SERVICE}.events_cache_version",
             new=MagicMock(increment=AsyncMock()),
         ),
-        patch(f"{_SERVICE}.record_event_registration"),
         patch(
             f"{_SERVICE}.attendance_tokens.issue_token",
             side_effect=lambda attendance: f"proof-{attendance.id}",

@@ -64,7 +64,7 @@ models.
 | Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, `POST /api/v1/notifications/check-schedule`, and notification dead-letter operations |
 | Push | `/api/v1/push/subscribe`, `/api/v1/push/unsubscribe`, `/api/v1/push/topics`, VAPID key, test, release announcements and admin topic operations; at most ten devices per account |
 | Search and statistics | `/api/v1/search`, `/api/v1/stats/{summary,attendance,grades,participation}` |
-| Performance and media | `/api/v1/cwv/*`, `POST /api/v1/csp-report`, and `GET /api/v1/img/{path}` |
+| Security and media | `POST /api/v1/csp-report` and `GET /api/v1/img/{path}` |
 | WebSocket bootstrap | `POST /ws/ticket` issues a short-lived upgrade ticket; connect to `/ws/chat` on the same Caddy origin (`/ws` is the upstream path) |
 | Admin read routes (both prefixes) | `GET /admin/audit`, `GET /admin/feature-flags`, `GET /api/v1/admin/audit`, and `GET /api/v1/admin/feature-flags` |
 

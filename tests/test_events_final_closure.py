@@ -39,8 +39,7 @@ async def test_event_bus_handler_lifecycle_and_successful_publish():
     handler.assert_awaited_once_with(event)
     all_handler.assert_awaited_once_with(event)
     bus.unsubscribe(event.event_type, handler)
-    bus.unsubscribe_all(all_handler)
-    assert bus.get_handler_count() == 0
+    assert bus.get_handler_count() == 1
 
     bus.subscribe(event.event_type, handler)
     bus.clear()

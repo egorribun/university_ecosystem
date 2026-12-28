@@ -660,10 +660,6 @@ def _staging_args() -> list[str]:
         "ingress.tls[0].hosts[1]": "api.university.staging.example.org",
         "wsHub.config.allowedOrigins[0]": "https://university.staging.example.org",
         "wsHub.config.otelEndpoint": "otel-collector.staging.internal:4317",
-        "cwv.releaseSHA": "9d08136558b95d1182f889574f67b1b1d21abc9f",
-        "cwv.frontendImageDigest": digest,
-        "cwv.deploymentURL": "https://university.staging.example.org",
-        "cwv.allowedOrigins[0]": "https://university.staging.example.org",
     }
     values["redis.metrics.passwordFileInitImage.tag"] = values["global.imageTag"]
     args: list[str] = []
@@ -681,9 +677,6 @@ def _staging_args() -> list[str]:
         "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs",
     ):
         args.extend(("--set-json", f"{key}={json.dumps(['192.0.2.0/24'])}"))
-    args.extend(
-        ("--set", "cwv.deploymentRunID=123", "--set", "cwv.deploymentRunAttempt=1")
-    )
     return args
 
 

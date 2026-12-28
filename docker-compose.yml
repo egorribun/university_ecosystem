@@ -1176,7 +1176,6 @@ networks:
 volumes:
   postgres-data:
   static-data:
-  temporal_data:
   # Public root certificate of Caddy's internal CA, read-only for Temporal.
   temporal_jwks_ca:
   seaweedfs_data:

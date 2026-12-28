@@ -419,7 +419,6 @@ async def test_typing_and_presence_progress_under_saturated_pool(
                 owned_postgres.actor_id,
                 True,
                 datetime.now(UTC),
-                source="ping",
                 force=True,
                 publish=False,
             )

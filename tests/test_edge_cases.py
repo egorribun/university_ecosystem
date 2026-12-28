@@ -2,7 +2,7 @@
 
 Targets uncovered branches in:
 - app/utils/sanitization.py  (OWASP XSS vectors, URL edge cases, filename truncation)
-- app/core/ratelimit/utils.py (parse_rate_limit, _normalize_ip, resolve_client_ip)
+- app/core/ratelimit/utils.py (parse_rate_limit, resolve_client_ip)
 - app/deps/cache.py          (MemoryCache expiry/eviction/wildcard, CacheEntry XFetch, RedisCache errors)
 - app/schemas/validators.py  (invalid field combinations)
 """
@@ -276,11 +276,7 @@ def test_sanitize_optional_text_numeric(value: object, expected: str) -> None:
 # parse_rate_limit — parametrized edge cases
 # ---------------------------------------------------------------------------
 
-from app.core.ratelimit.utils import (
-    _extract_ip_from_forwarded,
-    _normalize_ip,
-    parse_rate_limit,
-)
+from app.core.ratelimit.utils import parse_rate_limit
 
 
 @pytest.mark.parametrize(
@@ -324,54 +320,6 @@ def test_parse_rate_limit(
     value: str | None, fallback: tuple[int, int], expected: tuple[int, int]
 ) -> None:
     assert parse_rate_limit(value, fallback=fallback) == expected
-
-
-# ---------------------------------------------------------------------------
-# _normalize_ip — valid IPv4, IPv6, invalid inputs
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "ip,expected",
-    [
-        ("127.0.0.1", "127.0.0.1"),
-        ("  10.0.0.1  ", "10.0.0.1"),  # strips whitespace
-        ("::1", "::1"),
-        ("2001:db8::1", "2001:db8::1"),
-        ("", None),
-        (None, None),
-        ("not-an-ip", None),
-        ("999.999.999.999", None),
-        ("256.0.0.1", None),
-    ],
-)
-def test_normalize_ip(ip: str | None, expected: str | None) -> None:
-    assert _normalize_ip(ip) == expected
-
-
-# ---------------------------------------------------------------------------
-# _extract_ip_from_forwarded — RFC 7239 Forwarded header parsing
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "header,expected",
-    [
-        ("for=192.0.2.60;proto=http;by=203.0.113.43", "192.0.2.60"),
-        (
-            'for="[2001:db8::cafe]";proto=http',
-            "2001:db8::cafe",
-        ),  # brackets stripped by strip('"[]')
-        ("FOR=192.0.2.1", "192.0.2.1"),  # case-insensitive
-        ("by=proxy;for=10.0.0.1", "10.0.0.1"),  # 'for' not first
-        ("proto=https;by=proxy", None),  # no 'for' part
-        ("", None),  # empty
-        ("for=", ""),  # for with no value
-    ],
-)
-def test_extract_ip_from_forwarded(header: str, expected: str | None) -> None:
-    result = _extract_ip_from_forwarded(header)
-    assert result == expected
 
 
 # ---------------------------------------------------------------------------

@@ -1763,8 +1763,8 @@ def test_python_source_identity_maps_coverage_source_app_aliases() -> None:
     normalizer._configure_repository_root(str(REPOSITORY_ROOT))
 
     assert (
-        normalizer._canonical_source_identity("python", "scripts/backfill_uuids.py")
-        == "app/scripts/backfill_uuids.py"
+        normalizer._canonical_source_identity("python", "services/story_cleanup.py")
+        == "app/services/story_cleanup.py"
     )
     assert (
         normalizer._canonical_source_identity("python", "core/nats_broker.py")

@@ -555,7 +555,6 @@ async def test_periodic_scheduler_loop_hours(
         "cleanup_password_reset_tokens_task",
         "cleanup_email_change_tokens_task",
         "cleanup_mfa_challenges_task",
-        "refresh_business_gauges_task",
     }
     optional = {
         "cleanup_sessions_task",
@@ -1097,7 +1096,6 @@ async def test_periodic_scheduler_loop_execution() -> None:
         patch("app.tasks.cleanups.cleanup_password_reset_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_email_change_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", AsyncMock()),
-        patch("app.tasks.cleanups.refresh_business_gauges_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_sessions_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
@@ -1344,7 +1342,6 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_password_reset_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_email_change_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", AsyncMock()),
-        patch("app.tasks.cleanups.refresh_business_gauges_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_sessions_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
@@ -1365,7 +1362,6 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_password_reset_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_email_change_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", AsyncMock()),
-        patch("app.tasks.cleanups.refresh_business_gauges_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_sessions_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
@@ -2311,7 +2307,6 @@ async def test_periodic_scheduler_loop_applies_task_timeout_and_survives_a_timeo
         "cleanup_password_reset_tokens_task",
         "cleanup_email_change_tokens_task",
         "cleanup_mfa_challenges_task",
-        "refresh_business_gauges_task",
     )
     siblings = {name: MagicMock(kick=AsyncMock()) for name in base_names}
     monkeypatch.setattr(cleanups, "cleanup_stories_task", stalled)
@@ -2348,7 +2343,7 @@ async def test_periodic_scheduler_loop_applies_task_timeout_and_survives_a_timeo
         mock_datetime.now.return_value = fixed_now
         await _periodic_scheduler_loop()
 
-    assert recorded_delays == [300, 300, 300, 300, 300]
+    assert recorded_delays == [300, 300, 300, 300]
     assert stalled.calls == 1
     assert recorded_errors == ["_StalledCleanup"]
     for task in siblings.values():
@@ -2366,7 +2361,6 @@ async def test_periodic_scheduler_loop_deduplicates_within_same_hour_and_runs_sc
         "cleanup_password_reset_tokens_task",
         "cleanup_email_change_tokens_task",
         "cleanup_mfa_challenges_task",
-        "refresh_business_gauges_task",
     )
     six_hour = ("cleanup_sessions_task",)
     hour_two = (

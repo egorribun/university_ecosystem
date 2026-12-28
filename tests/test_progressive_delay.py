@@ -145,31 +145,6 @@ class TestProgressiveDelayTrackerMemory:
         assert info2.failures == 1
 
     @pytest.mark.asyncio(loop_scope="session")
-    async def test_apply_delay_if_needed_applies_delay(self) -> None:
-        """Apply delay if needed actually waits."""
-        tracker = ProgressiveDelayTracker()
-        await tracker.record_failure("test:delay")
-
-        # start = time.time()
-        with patch.object(tracker, "get_delay") as mock_get:
-            mock_get.return_value = ProgressiveDelayInfo(
-                failures=1, delay_seconds=0.01, should_delay=True
-            )
-            with patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
-                await tracker.apply_delay_if_needed("test:delay")
-                mock_sleep.assert_called_once_with(0.01)
-
-    @pytest.mark.asyncio(loop_scope="session")
-    async def test_apply_delay_if_needed_no_delay_when_zero(self) -> None:
-        """No sleep called when delay is zero."""
-        tracker = ProgressiveDelayTracker()
-
-        with patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
-            info = await tracker.apply_delay_if_needed("test:no_failure")
-            mock_sleep.assert_not_called()
-            assert info.should_delay is False
-
-    @pytest.mark.asyncio(loop_scope="session")
     async def test_memory_pruning_on_failure(self) -> None:
         """Memory backend prunes stale items on failure recording."""
         tracker = ProgressiveDelayTracker(ttl_seconds=1)
@@ -496,27 +471,6 @@ async def test_reset_redis_passes_url_and_prefixed_key(
     client.delete.assert_awaited_once_with("progressive_delay:subject")
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_apply_delay_if_needed_looks_up_requested_identifier(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(delay_module, "_delay_memory", {})
-    monkeypatch.setattr(delay_module, "_delay_memory_last_cleanup", 0.0)
-    sleep = AsyncMock()
-    monkeypatch.setattr(delay_module.asyncio, "sleep", sleep)
-
-    tracker = ProgressiveDelayTracker()
-    await tracker.record_failure("target")
-    info = await tracker.apply_delay_if_needed("target")
-
-    assert info == ProgressiveDelayInfo(
-        failures=1,
-        delay_seconds=1.0,
-        should_delay=True,
-    )
-    sleep.assert_awaited_once_with(1.0)
-
-
 class _DelayStore:
     """A stand-in for Redis: counters with a lifetime, changed in one transaction."""
 
@@ -598,30 +552,6 @@ async def test_shared_delay_is_read_and_cleared(store: _DelayStore) -> None:
     assert (empty.failures, empty.delay_seconds, empty.should_delay) == (0, 0.0, False)
     assert (one.failures, one.delay_seconds, one.should_delay) == (1, 1.0, True)
     assert store.counts == {}
-
-
-@pytest.mark.asyncio
-async def test_apply_waits_exactly_the_delay_of_the_caller(
-    store: _DelayStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    waits: list[float] = []
-
-    async def note(seconds: float) -> None:
-        waits.append(seconds)
-
-    tracker = _shared_tracker()
-    await tracker.record_failure("who")
-    await tracker.record_failure("who")
-    monkeypatch.setattr(
-        delay_module,
-        "asyncio",
-        MagicMock(sleep=note),
-    )
-
-    info = await tracker.apply_delay_if_needed("who")
-
-    assert info.delay_seconds == 2.0
-    assert waits == [2.0]
 
 
 @pytest.mark.asyncio

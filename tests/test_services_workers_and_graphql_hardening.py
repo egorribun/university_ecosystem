@@ -5,7 +5,7 @@ Covers:
 - handle_message_sent eager-loads Message.attachments for live WS frames
 - QuarantineService bounds pending lease TTL and sweeps expired pending rows
 - sanitize_url blocks xn-- non-ASCII IDN bypass & multicast/unspecified IPs
-- FraudDetectionService, image_proxy, cache_warmup catch RedisError (+ SQLAlchemyError / str keys)
+- image_proxy and cache_warmup catch RedisError (+ SQLAlchemyError)
 - S3Storage delete_file/exists/read_file handle botocore errors & NotFound
 - EventService.get_events catches AttendanceTokenError gracefully
 - ChatMaintenanceService.add_participant enforces chat_group_max_members
@@ -30,7 +30,6 @@ import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError, HTTPClientError
 from fastapi import HTTPException, Request, status
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -52,7 +51,6 @@ from app.services import (
 from app.services.auth.graphql_token_validator import GraphQLTokenValidator
 from app.services.chat.command_service import ChatMaintenanceService
 from app.services.event_service import EventService
-from app.services.fraud_detection_service import FraudDetectionService
 from app.services.notification_service import NotificationService
 from app.services.notifications import schedule_reminders
 from app.services.quarantine import QuarantineService, QuarantineStoreUnavailable
@@ -206,26 +204,6 @@ def test_be_svc_008_sanitize_url_blocks_xn_unicode_bypass_and_multicast_ips() ->
 
 @pytest.mark.asyncio
 async def test_be_svc_009_redis_error_handling_and_str_decoding(monkeypatch) -> None:
-    redis_mock = AsyncMock()
-    redis_mock.xadd.side_effect = RedisConnectionError("redis down")
-    redis_mock.xrevrange.side_effect = RedisTimeoutError("redis timeout")
-    redis_mock.zcount.side_effect = RedisConnectionError("redis down")
-    fraud = FraudDetectionService(redis_mock)
-
-    await fraud.record_event({"severity": "high", "user_id": "u1"})
-    assert await fraud.get_recent_events(user_id="u1") == []
-    assert await fraud.count_recent_high_severity("u1") == 0
-
-    # decode_responses=True string dicts are decoded safely
-    redis_mock.xrevrange.side_effect = None
-    redis_mock.xrevrange.return_value = [
-        ("1-0", {"user_id": "u1", "severity": "high"}),
-        (b"2-0", {b"user_id": b"u1", b"severity": b"low"}),
-    ]
-    events = await fraud.get_recent_events(user_id="u1")
-    assert len(events) == 2
-    assert events[0] == {"user_id": "u1", "severity": "high"}
-
     # image_proxy catches RedisConnectionError on cache read, stale delete, corrupt delete, and cache write
     img_redis = AsyncMock()
     img_redis.get.side_effect = RedisConnectionError("cache read down")

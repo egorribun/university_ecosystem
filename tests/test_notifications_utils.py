@@ -6,7 +6,6 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.notifications import (
     _coerce_bool,
-    _coerce_int,
     _decode_cursor,
     _encode_cursor,
     _ensure_utc,
@@ -84,20 +83,6 @@ def test_coerce_bool():
     # Fallback
     assert _coerce_bool(object()) is True
     assert _coerce_bool(None) is False
-
-
-def test_coerce_int():
-    assert _coerce_int(10) == 10
-    assert _coerce_int("10") == 10
-    assert _coerce_int(True) == 1
-    assert _coerce_int(False) == 0
-    assert _coerce_int(10.5) == 10
-    assert _coerce_int("10.5") == 10
-
-    # Invalid / default
-    assert _coerce_int(None, default=5) == 5
-    assert _coerce_int("invalid", default=5) == 5
-    assert _coerce_int([], default=5) == 5
 
 
 def test_localized_notification_field():

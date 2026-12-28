@@ -19,7 +19,6 @@ from app.api.ws.auth import (
     update_last_seen,
 )
 from app.api.ws.presence import (
-    PRESENCE_SOURCE_PUBSUB,
     PresencePubSub,
     _get_presence_audience,
     _handle_presence_pubsub,
@@ -234,8 +233,9 @@ class TestHandlePresencePubSub:
 
         # Should still call broadcast_presence with last_seen=None
         mock_manager.broadcast_presence.assert_called_once()
-        call_kwargs = mock_manager.broadcast_presence.call_args
-        assert call_kwargs[1].get("source") == PRESENCE_SOURCE_PUBSUB
+        call_args = mock_manager.broadcast_presence.call_args
+        assert call_args.args == (user_id, False, None)
+        assert call_args.kwargs == {"force": True, "publish": False}
 
 
 # ===========================================================================

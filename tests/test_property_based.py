@@ -256,22 +256,6 @@ def test_filename_sanitization_length_and_safe_chars(filename: str) -> None:
 # ── 8. Pagination Property Tests ──────────────────────────────────────────────
 
 
-@hypo_settings(max_examples=50)
-@given(limit=st.integers())
-def test_cursor_params_validation(limit: int) -> None:
-    """CursorParams restricts limit to 1 <= limit <= 100."""
-    from pydantic import ValidationError
-
-    from app.utils.pagination import CursorParams
-
-    if 1 <= limit <= 100:
-        params = CursorParams(limit=limit)
-        assert params.limit == limit
-    else:
-        with pytest.raises(ValidationError):
-            CursorParams(limit=limit)
-
-
 class CircuitBreakerStateMachine(RuleBasedStateMachine):
     """Exercise circuit-breaker transitions against a deterministic clock."""
 
@@ -432,21 +416,6 @@ class LockoutLifecycleStateMachine(RuleBasedStateMachine):
 
 
 TestLockoutLifecycleStateMachine = LockoutLifecycleStateMachine.TestCase
-
-
-@hypo_settings(max_examples=50)
-@given(
-    val=st.one_of(
-        st.integers(min_value=-100000, max_value=100000), st.text(max_size=100)
-    )
-)
-def test_cursor_encoding_round_trip(val: int | str) -> None:
-    """Opaque cursor encoding is fully reversible."""
-    from app.utils.pagination import decode_cursor, encode_cursor
-
-    encoded = encode_cursor(val)
-    decoded = decode_cursor(encoded)
-    assert decoded == str(val)
 
 
 @hypo_settings(max_examples=50)

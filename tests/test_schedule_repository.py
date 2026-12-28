@@ -58,35 +58,6 @@ async def test_schedule_repository_get_by_group(db_session):
 
 
 @pytest.mark.asyncio
-async def test_schedule_repository_get_by_teacher(db_session):
-    repo = ScheduleRepository(db_session)
-    teacher_name = "Professor X"
-
-    group = models.Group(name="Teacher-Test-Group")
-    db_session.add(group)
-    await db_session.flush()
-
-    item = models.Schedule(
-        id=uuid.uuid4(),
-        group_id=group.id,
-        subject="Telepathy 101",
-        weekday="tuesday",
-        start_time=datetime(2026, 1, 1, 14, 0, tzinfo=UTC),
-        end_time=datetime(2026, 1, 1, 15, 30, tzinfo=UTC),
-        parity="even",
-        teacher=teacher_name,
-        lesson_type="seminar",
-    )
-    db_session.add(item)
-    await db_session.flush()
-
-    # Test get_by_teacher
-    items = await repo.get_by_teacher(teacher_name)
-    assert len(items) == 1
-    assert items[0].subject == "Telepathy 101"
-
-
-@pytest.mark.asyncio
 async def test_schedule_repository_create_ensures_utc(db_session):
     repo = ScheduleRepository(db_session)
 
@@ -165,16 +136,12 @@ async def two_groups(db_session):
     return mine.id, other.id
 
 
-async def test_group_and_teacher_timetables_run_by_weekday_then_start(
-    db_session, two_groups
-):
+async def test_group_timetable_runs_by_weekday_then_start(db_session, two_groups):
     repo = ScheduleRepository(db_session)
 
     of_group = await repo.get_by_group(two_groups[0])
-    of_teacher = await repo.get_by_teacher("Ada")
 
     assert [row.id for row in of_group] == _IN_ORDER
-    assert [row.id for row in of_teacher] == _IN_ORDER
 
 
 async def test_group_timetable_is_bounded_but_conflict_candidates_are_not(

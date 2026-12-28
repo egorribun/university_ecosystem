@@ -1,11 +1,6 @@
 import datetime
 
-from app.utils.pagination import decode_cursor, decode_datetime_cursor
-
-
-def test_decode_cursor_exceptions():
-    assert decode_cursor("not-base64-!") == ""
-    assert decode_cursor("//8=") == ""
+from app.utils.pagination import decode_datetime_cursor
 
 
 def test_decode_datetime_cursor_exceptions():

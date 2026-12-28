@@ -96,7 +96,7 @@ class TestDispatchPing:
             )
 
         mock_conn_manager.broadcast_presence.assert_called_once_with(
-            mock_user.id, True, now, source="ping"
+            mock_user.id, True, now
         )
 
     @pytest.mark.asyncio
@@ -639,8 +639,6 @@ async def test_websocket_route_uses_app_container_per_get_online_frame() -> None
                 "app.api.websocket._resolve_user_from_ids",
                 AsyncMock(return_value=(user, "test-jti")),
             ),
-            patch("app.api.websocket.metrics.inc_ws_connections"),
-            patch("app.api.websocket.metrics.dec_ws_connections"),
             patch(
                 "app.api.websocket._update_last_seen",
                 new=AsyncMock(return_value=last_seen),
@@ -777,7 +775,7 @@ async def test_ping_announces_the_new_last_seen_as_a_ping(
         await ws_dispatcher.dispatch(mock_websocket, mock_user, "jti", {"type": "ping"})
 
     mock_conn_manager.broadcast_presence.assert_awaited_once_with(
-        mock_user.id, True, seen, source="ping"
+        mock_user.id, True, seen
     )
 
 

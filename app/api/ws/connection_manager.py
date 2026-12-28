@@ -22,7 +22,6 @@ from app.api.ws.auth import (
 )
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.core.metrics import record_presence_event, record_presence_throttled
 from app.repositories.chat_repository import ChatRepository
 
 if TYPE_CHECKING:
@@ -463,7 +462,6 @@ class ConnectionManager:
         active: bool,
         last_seen: datetime | None,
         *,
-        source: str,
         force: bool = False,
         publish: bool = True,
     ) -> int:
@@ -471,12 +469,9 @@ class ConnectionManager:
         from app.api.ws.presence import _get_presence_audience, presence_pubsub
 
         now = datetime.now(UTC)
-        state = "active" if active else "inactive"
         if not self._should_broadcast_presence(user_id, now, force=force):
-            record_presence_throttled(state, source)
             return 0
         self._last_presence_sent_at[user_id] = now
-        record_presence_event(state, source)
 
         payload: dict[str, Any] = {
             "type": "presence",
@@ -501,10 +496,6 @@ class ConnectionManager:
             return_exceptions=True,
         )
         return sum(r for r in results if isinstance(r, int))
-
-    def get_online_users(self) -> list[uuid.UUID]:
-        """Return all currently online user IDs."""
-        return list(self.active_connections.keys())
 
 
 # Module-level singleton — assigned by lifespan before the first request.

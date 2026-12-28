@@ -74,10 +74,6 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "ingress.tls[0].hosts[1]": "api.university.staging.example.org",
         "wsHub.config.allowedOrigins[0]": "https://university.staging.example.org",
         "wsHub.config.otelEndpoint": "otel-collector.staging.internal:4317",
-        "cwv.releaseSHA": "9d08136558b95d1182f889574f67b1b1d21abc9f",  # pragma: allowlist secret
-        "cwv.frontendImageDigest": digest,
-        "cwv.deploymentURL": "https://university.staging.example.org",
-        "cwv.allowedOrigins[0]": "https://university.staging.example.org",
     }
     overrides["redis.metrics.passwordFileInitImage.tag"] = overrides["global.imageTag"]
     if gateway_jwks_cidr is not None:
@@ -105,8 +101,6 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs",
     ):
         args.extend(("--set-json", f"{key}={json.dumps(['192.0.2.0/24'])}"))
-    args.extend(("--set", "cwv.deploymentRunID=123"))
-    args.extend(("--set", "cwv.deploymentRunAttempt=1"))
     return args
 
 
@@ -3002,28 +2996,6 @@ def test_release_rejects_wrong_typed_certificate_issuer(
     assert result.returncode != 0
     normalized_error = result.stderr.lower().replace(".", "/")
     assert "ingress/issuer/kind" in normalized_error
-
-
-def test_backend_cwv_environment_is_typed_and_not_in_backend_env_values() -> None:
-    values = _values(CHART / "values.yaml")
-    assert "cwv" in values
-    assert not any(key.startswith("CWV_") for key in values["backend"]["env"])
-    resources = _render_staging(release_name="university-ecosystem")
-    backend = _component_resource(resources, "Deployment", "backend")
-    env = {
-        item["name"]: item
-        for item in backend["spec"]["template"]["spec"]["containers"][0]["env"]
-    }
-    for name in (
-        "CWV_RUM_ENABLED",
-        "CWV_RELEASE_SHA",
-        "CWV_FRONTEND_IMAGE_DIGEST",
-        "CWV_DEPLOYMENT_RUN_ID",
-        "CWV_DEPLOYMENT_RUN_ATTEMPT",
-        "CWV_DEPLOYMENT_URL",
-        "CWV_ALLOWED_ORIGINS",
-    ):
-        assert name in env
 
 
 @pytest.mark.parametrize("profile", [CHART / "values.yaml", STAGING_VALUES])

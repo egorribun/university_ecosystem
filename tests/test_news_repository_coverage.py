@@ -25,47 +25,6 @@ def news_repo(mock_db):
 
 
 @pytest.mark.asyncio
-async def test_get_published(news_repo, mock_db):
-    from app.core.cache import news_cache
-
-    await news_cache.invalidate_prefix("news:published")
-
-    now = datetime.now(UTC)
-    id1, id2 = uuid.uuid4(), uuid.uuid4()
-
-    mock_news1 = MagicMock()
-    mock_news1.id = id1
-    mock_news1.title = "title1"
-    mock_news1.content = "content1"
-    mock_news1.created_at = now
-    mock_news1.author_id = None
-    mock_news1.title_en = None
-    mock_news1.content_en = None
-    mock_news1.image_url = None
-
-    mock_news2 = MagicMock()
-    mock_news2.id = id2
-    mock_news2.title = "title2"
-    mock_news2.content = "content2"
-    mock_news2.created_at = now
-    mock_news2.author_id = None
-    mock_news2.title_en = None
-    mock_news2.content_en = None
-    mock_news2.image_url = None
-
-    mock_result = MagicMock()
-    mock_result.scalars().all.return_value = [mock_news1, mock_news2]
-    mock_db.execute.return_value = mock_result
-
-    result = await news_repo.get_published(skip=0, limit=10)
-
-    assert len(result) == 2
-    assert result[0].id == id1
-    assert result[1].id == id2
-    mock_db.execute.assert_called_once()
-
-
-@pytest.mark.asyncio
 async def test_search(news_repo, mock_db):
     id1 = uuid.uuid4()
     mock_news = MagicMock()

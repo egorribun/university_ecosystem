@@ -244,7 +244,7 @@ async def test_backend_emitters_capture_real_ws_frames(
     )
     assert (
         await connection_manager.broadcast_presence(
-            user.id, True, timestamp, source="ping", publish=False
+            user.id, True, timestamp, publish=False
         )
         == 1
     )

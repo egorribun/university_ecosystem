@@ -213,11 +213,6 @@ var (
 		Name: "gateway_revocation_listener_disconnects_total",
 		Help: "Total number of Redis pubsub disconnects in revocation listener",
 	})
-	// Track XFetch probabilistic cache refreshes.
-	l1ProbRefreshes = prometheus.NewCounter(prometheus.CounterOpts{
-		Name: "gateway_l1_cache_probabilistic_refreshes_total",
-		Help: "Total number of L1 cache entries refreshed early via XFetch algorithm",
-	})
 	metricsRegistered sync.Once
 )
 
@@ -376,7 +371,7 @@ func NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM string, redisCl
 	}
 
 	metricsRegistered.Do(func() {
-		prometheus.MustRegister(l1Hits, l1Misses, l1Evictions, redisErrors, revocationListenerDisconnects, l1ProbRefreshes)
+		prometheus.MustRegister(l1Hits, l1Misses, l1Evictions, redisErrors, revocationListenerDisconnects)
 	})
 
 	// Create LRU cache with eviction callback for observability
@@ -958,7 +953,6 @@ func (m *JWTMiddleware) checkL1Cache(key string) (exists bool, found bool) {
 			return false, false
 		}
 		if shouldRefreshProbabilistic(entry.storedAt, m.l1TTL, entry.delta, 1.0) {
-			l1ProbRefreshes.Inc()
 			// Trigger a Redis re-check by returning "not found" in cache,
 			// but the caller will still get the correct result from Redis.
 			return false, false

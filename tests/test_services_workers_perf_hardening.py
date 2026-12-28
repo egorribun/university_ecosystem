@@ -277,8 +277,7 @@ async def test_svc_023_handle_mfa_ttl_returns_cleared_flag_for_cache_invalidatio
 
 
 # ---------------------------------------------------------------------------
-#  & webpush no unused sync engine / duplicate log;
-#                           fraud_detection_service Redis timeouts
+#  & webpush no unused sync engine / duplicate log
 # ---------------------------------------------------------------------------
 
 
@@ -317,32 +316,6 @@ async def test_svc_024_perf_034_webpush_skips_sync_engine_and_duplicate_logging(
         webpush._log_event("delivered", endpoint="https://push.example.com/sub/1")
     mod_mock.log.assert_called_once()
     root_mock.log.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_perf_034_fraud_detection_redis_has_socket_timeouts(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.core.di import infrastructure as infra_mod
-
-    captured_kwargs: dict[str, Any] = {}
-    fake_client = MagicMock()
-    fake_client.aclose = AsyncMock()
-
-    def _fake_from_url(_url: str, **kwargs: Any) -> Any:
-        captured_kwargs.update(kwargs)
-        return fake_client
-
-    monkeypatch.setattr(infra_mod.aioredis, "from_url", _fake_from_url)
-    provider = infra_mod.InfrastructureProvider()
-    gen = provider.fraud_detection_service()
-    svc = await anext(gen)
-    assert svc is not None
-    assert captured_kwargs.get("socket_timeout") == 2.0
-    assert captured_kwargs.get("socket_connect_timeout") == 2.0
-    with pytest.raises(StopAsyncIteration):
-        await anext(gen)
-    fake_client.aclose.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
@@ -743,39 +716,8 @@ async def test_perf_009_dlq_quarantine_expired_uses_batched_update(
 
 
 # ---------------------------------------------------------------------------
-#  NewsRepository.get_analytics_data avoids cartesian join &
-#            GraphQL skips COUNT(*) unless selected + bounds schedule
+#  GraphQL skips COUNT(*) unless selected + bounds schedule
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_perf_032_news_analytics_uses_preaggregated_subqueries() -> None:
-    from app.repositories.news_repository import NewsRepository
-
-    captured: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        captured.append(stmt)
-        res = MagicMock()
-        res.fetchall.return_value = []
-        res.keys.return_value = [
-            "id",
-            "title",
-            "created_at",
-            "likes_count",
-            "comments_count",
-            "date",
-        ]
-        return res
-
-    db = MagicMock()
-    db.execute = AsyncMock(side_effect=_fake_execute)
-    repo = NewsRepository(db)
-    await repo.get_analytics_data()
-
-    sql = str(captured[0].compile(dialect=postgresql.dialect())).upper()
-    assert "COUNT(DISTINCT" not in sql
-    assert sql.count("GROUP BY") >= 2
 
 
 @pytest.mark.asyncio

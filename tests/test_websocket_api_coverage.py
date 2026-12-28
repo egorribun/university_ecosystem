@@ -50,8 +50,6 @@ async def test_raw_oversized_frame_is_rejected_before_rate_limit_and_dispatch() 
             "app.api.websocket._resolve_user_from_ids",
             AsyncMock(return_value=(user, "session")),
         ),
-        patch("app.api.websocket.metrics.inc_ws_connections"),
-        patch("app.api.websocket.metrics.dec_ws_connections"),
         patch("app.api.ws.dispatcher.MessageDispatcher", return_value=dispatcher),
         patch(
             "app.api.websocket._update_last_seen", new=AsyncMock(return_value=last_seen)
@@ -86,8 +84,6 @@ async def test_malformed_json_sends_error_then_cleans_up_on_disconnect() -> None
             "app.api.websocket._resolve_user_from_ids",
             AsyncMock(return_value=(user, "session")),
         ),
-        patch("app.api.websocket.metrics.inc_ws_connections"),
-        patch("app.api.websocket.metrics.dec_ws_connections"),
         patch("app.api.ws.dispatcher.MessageDispatcher", return_value=dispatcher),
         patch(
             "app.api.websocket._update_last_seen", new=AsyncMock(return_value=last_seen)
@@ -130,8 +126,6 @@ async def test_fallback_lifecycle_logs_keep_only_keyed_correlation(
         ),
         patch("app.api.websocket.logger") as log,
         patch("app.api.websocket.manager", manager),
-        patch("app.api.websocket.metrics.inc_ws_connections"),
-        patch("app.api.websocket.metrics.dec_ws_connections"),
         patch(
             "app.api.websocket._update_last_seen", new=AsyncMock(return_value=last_seen)
         ),

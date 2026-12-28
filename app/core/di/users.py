@@ -12,26 +12,12 @@ from app.services.session_service import SessionService
 from app.services.user.compliance_service import UserComplianceService
 from app.services.user.media_service import UserMediaService
 from app.services.user.profile_service import UserProfileService
-from app.services.user_service import UserService
 
 
 class UserProvider(Provider):
     # NotificationService provider removed — now provided by
     # ContentProvider only.  Dishka injects the same instance into both
-    # UserService and content services, eliminating the duplicate registration.
-
-    @provide(scope=Scope.REQUEST)
-    def user_service(
-        self,
-        uow: UnitOfWork,
-        audit: AuditService,
-        notifications: NotificationService,
-    ) -> UserService:
-        return UserService(
-            uow=uow,
-            audit=audit,
-            notifications=notifications,
-        )
+    # user and content services, eliminating the duplicate registration.
 
     @provide(scope=Scope.REQUEST)
     def user_profile_service(

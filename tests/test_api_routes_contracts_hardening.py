@@ -1086,19 +1086,16 @@ def test_api_030_schema_validator_edge_branches() -> None:
 
 
 # ---------------------------------------------------------------------------
-#  & cli/db.py and cli/infra.py hardening
+#  & cli/db.py hardening
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_api_031_and_032_cli_db_and_infra_hardening(
+async def test_api_031_cli_db_hardening(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.cli import db as cli_db
-    from app.cli import infra as cli_infra
-    from app.deps.cache import MemoryCache, RedisCache, TieredCache
     from app.models.enums import UserRole
-    from app.services.storage import S3Storage
 
     # 1. cli/db.py: capture coroutine passed to asyncio.run by create_admin
     captured_coros: list[Any] = []
@@ -1171,43 +1168,6 @@ async def test_api_031_and_032_cli_db_and_infra_hardening(
     inv_email.assert_awaited_once_with(session, user_id=existing_student.id)
     retire_push.assert_awaited_once_with(session, user_id=existing_student.id)
     session.commit.assert_awaited()
-
-    # 2. cli/infra.py unwraps TieredCache.l2 and probes S3Storage.exists
-    fake_l2 = RedisCache(url="redis://localhost:6379/0", default_ttl=60)
-    fake_redis_client = MagicMock()
-    fake_redis_client.ping = AsyncMock(return_value=True)
-    monkeypatch.setattr(
-        fake_l2, "get_client", AsyncMock(return_value=fake_redis_client)
-    )
-    tiered = TieredCache(l1=MemoryCache(), l2=fake_l2)
-    monkeypatch.setattr(cli_infra, "get_cache", lambda: tiered)
-
-    fake_nats = MagicMock()
-    fake_nats.connect = AsyncMock()
-    fake_nats.close = AsyncMock()
-    monkeypatch.setattr(cli_infra, "get_nats_service", lambda: fake_nats)
-
-    from app.services import storage as storage_mod
-
-    fake_s3 = S3Storage.__new__(S3Storage)
-    fake_s3.exists = AsyncMock(return_value=False)
-    monkeypatch.setattr(cli_infra.settings, "storage_backend", "s3")
-    monkeypatch.setattr(storage_mod, "get_storage_backend", lambda _cfg: fake_s3)
-
-    fake_conn = MagicMock()
-    fake_conn.execute = AsyncMock()
-
-    class _ConnCM:
-        async def __aenter__(self) -> Any:
-            return fake_conn
-
-        async def __aexit__(self, *_a: Any) -> None:
-            return None
-
-    monkeypatch.setattr(cli_infra, "engine", SimpleNamespace(connect=lambda: _ConnCM()))
-    await cli_infra.check_infra()
-    fake_redis_client.ping.assert_awaited_once()
-    cast(AsyncMock, fake_s3.exists).assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
@@ -1286,7 +1246,6 @@ async def test_api_diff_coverage_edge_paths(
     from app.api.ws import auth as ws_auth
     from app.api.ws.connection_manager import ConnectionManager
     from app.api.ws.presence import PresencePubSub
-    from app.cli import infra as cli_infra
     from app.core.ratelimit.exceptions import RateLimitExceeded
     from app.core.ratelimit.models import RateLimitInfo
     from app.routers import notifications as push_router
@@ -1300,7 +1259,6 @@ async def test_api_diff_coverage_edge_paths(
         ReleaseAnnouncementRequest,
     )
     from app.schemas.stories import StoryUpdate
-    from app.services.storage import S3Storage
 
     # 1. Schema None / valid branch coverage (news, notifications, stories)
     nu = NewsUpdate(title_en=None, content_en=None, image_url=None)
@@ -1379,32 +1337,7 @@ async def test_api_diff_coverage_edge_paths(
     await ps_err.shutdown()
     assert ps_err._redis is None
 
-    # 5. cli/infra S3 TimeoutError branch
-    fake_s3 = S3Storage.__new__(S3Storage)
-    fake_s3.exists = AsyncMock(side_effect=TimeoutError("s3 timeout"))
-    from app.services import storage as storage_mod
-
-    monkeypatch.setattr(cli_infra.settings, "storage_backend", "s3")
-    monkeypatch.setattr(storage_mod, "get_storage_backend", lambda _cfg: fake_s3)
-    fake_cache = MagicMock()
-    fake_cache.enabled = False
-    monkeypatch.setattr(cli_infra, "get_cache", lambda: fake_cache)
-    fake_nats = SimpleNamespace(connect=AsyncMock(), close=AsyncMock())
-    monkeypatch.setattr(cli_infra, "get_nats_service", lambda: fake_nats)
-    fake_conn = MagicMock()
-    fake_conn.execute = AsyncMock()
-
-    class _EngCM:
-        async def __aenter__(self) -> Any:
-            return fake_conn
-
-        async def __aexit__(self, *_a: Any) -> None:
-            return None
-
-    monkeypatch.setattr(cli_infra, "engine", SimpleNamespace(connect=lambda: _EngCM()))
-    await cli_infra.check_infra()
-
-    # 6. routers/notifications 429 Retry-After on subscribe/unsubscribe/send_test/release
+    # 5. routers/notifications 429 Retry-After on subscribe/unsubscribe/send_test/release
     monkeypatch.setattr(
         push_router,
         "enforce_rate_limit",
@@ -1451,7 +1384,7 @@ async def test_api_diff_coverage_edge_paths(
         assert rl_exc.value.status_code == 429
         assert rl_exc.value.headers == {"Retry-After": "7"}
 
-    # 7. ConnectionManager._get_lock() outside a running loop (sync helper below)
+    # 6. ConnectionManager._get_lock() outside a running loop (sync helper below)
     assert isinstance(ConnectionManager()._get_lock(), asyncio.Lock)
 
 
