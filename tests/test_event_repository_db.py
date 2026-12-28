@@ -5,8 +5,9 @@ against a mocked session. This file complements it with the attendance lifecycle
 event-file URLs, ``get_event_with_details``, and the non-full-text ``search_events``
 filter branches (event_type / location / is_active / cursor) — all clearer to assert
 against the real SQLite ``db_session``. ``events`` / ``event_attendance`` / ``event_files``
-are created via the conftest DDL. Search builds PostgreSQL-only expressions, which
-run over the stand-ins of ``tests/helpers/fulltext_sqlite.py``; the ranked
+are created via the conftest DDL. Search builds PostgreSQL-only expressions: on
+SQLite they run over the stand-ins of ``tests/helpers/fulltext_sqlite.py``, and
+the DB performance gate runs this file on PostgreSQL itself. The ranked
 pagination of the listing is in ``test_ranked_content_pagination.py``.
 """
 
@@ -26,7 +27,7 @@ from app.core.events import register_event_listeners
 from app.models import Event
 from app.models.domain_events import StoredEvent
 from app.repositories.event_repository import EventRepository
-from tests.helpers.fulltext_sqlite import fulltext_stand_ins
+from tests.helpers.fulltext_sqlite import fulltext_stand_ins, stored_words
 
 _NOW = datetime(2026, 10, 17, 12, tzinfo=UTC)
 # Start hour by id number. Ids and hours contradict each other and three events
@@ -648,13 +649,9 @@ async def searching(db_session: AsyncSession):
 def _searchable(number: int, *, hours: int = 1, **fields: Any) -> Event:
     """An event with its words; on PostgreSQL the column generates them."""
     fields.setdefault("title", f"Event {number}")
-    words = " ".join(
-        fields.get(name) or ""
-        for name in ("title", "title_en", "location", "description", "description_en")
-    )
-    return _fixed_event(
-        number, creator=None, hours=hours, search_vector=words, **fields
-    )
+    searched = ("title", "title_en", "location", "description", "description_en")
+    words = stored_words(*(fields.get(name) for name in searched))
+    return _fixed_event(number, creator=None, hours=hours, **words, **fields)
 
 
 async def _found(

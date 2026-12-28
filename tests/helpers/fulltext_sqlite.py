@@ -1,5 +1,7 @@
 """SQLite stand-ins for the PostgreSQL functions that search uses.
 
+On PostgreSQL nothing is installed: the database has the real functions.
+
 A document is its lowercased words. A query is a list of alternatives, each a
 list of ``(word, is_prefix)`` terms that all have to be in the document. The rank
 counts the matched words. Stemming, ranking and excerpts are PostgreSQL's own:
@@ -18,6 +20,8 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.ext.compiler import compiles, deregister
 from sqlalchemy.sql.elements import BinaryExpression
+
+from app.core import database
 
 _WORD = re.compile(r"\w+")
 
@@ -116,9 +120,23 @@ def _compile_binary(element: Any, compiler: Any, **kwargs: Any) -> str:
     return f"{name}({left}, {right})"
 
 
+def stored_words(*texts: str | None) -> dict[str, str]:
+    """The ``search_vector`` to write with a new row, if the test has to.
+
+    PostgreSQL writes its own: a trigger for news, a generated column for
+    events, which refuses a written value.
+    """
+    if database.engine.dialect.name == "postgresql":
+        return {}
+    return {"search_vector": " ".join(text or "" for text in texts)}
+
+
 @asynccontextmanager
 async def fulltext_stand_ins(session: AsyncSession) -> AsyncIterator[AsyncSession]:
-    """Let ``session`` (SQLite) run the search SQL until the block ends."""
+    """Let ``session`` run the search SQL until the block ends."""
+    if session.bind.dialect.name == "postgresql":
+        yield session
+        return
 
     def install(driver: Any, *_pool: Any) -> None:
         for name, arguments, function in _FUNCTIONS:

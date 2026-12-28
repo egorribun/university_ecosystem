@@ -31,7 +31,7 @@ from app.repositories.news_repository import NewsRepository
 from app.repositories.text_search import MARK_CLOSE, MARK_OPEN
 from app.repositories.unit_of_work import uow_from_session
 from app.services.news_service import NewsService
-from tests.helpers.fulltext_sqlite import fulltext_stand_ins
+from tests.helpers.fulltext_sqlite import fulltext_stand_ins, stored_words
 
 
 @pytest.fixture
@@ -428,11 +428,10 @@ def _searchable(number: int, *, hours: int = 0, **fields: Any) -> models.News:
     """A news item with its words; on PostgreSQL a trigger writes them."""
     fields.setdefault("title", f"News {number}")
     fields.setdefault("content", "Body")
-    words = " ".join(
-        fields.get(name) or ""
-        for name in ("title", "title_en", "content", "content_en")
+    words = stored_words(
+        *(fields.get(name) for name in ("title", "title_en", "content", "content_en"))
     )
-    return _item(number, hours=hours, search_vector=words, **fields)
+    return _item(number, hours=hours, **words, **fields)
 
 
 async def _found(
@@ -547,7 +546,9 @@ async def test_a_news_hit_is_shown_in_the_readers_language(
 
     assert (hit.title, hit.summary) == expected
     assert hit.id == _uid(1)
-    assert hit.score == 1.0
+    # One word of the title: the stand-ins count it, ts_rank weighs it as "A".
+    on_postgresql = db_session.bind.dialect.name == "postgresql"
+    assert hit.score == pytest.approx(0.6079271 if on_postgresql else 1.0)
 
 
 @pytest.mark.parametrize(
