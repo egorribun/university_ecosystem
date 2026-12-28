@@ -190,11 +190,14 @@ class CorsSettingsMixin:
     def _validate_trusted_proxies(cls, value: str | list[str]) -> str | list[str]:
         # Fail startup on a malformed entry: a silently dropped CIDR leaves its
         # clients on the proxy's own rate-limit bucket with no operator signal.
+        # A network with host bits is one: uvicorn takes it for a literal name.
         for proxy in _coerce_str_list(value):
             try:
-                ipaddress.ip_network(proxy, strict=False)
+                ipaddress.ip_network(proxy)
             except ValueError as err:
-                raise ValueError(f"invalid trusted proxy entry: {proxy!r}") from err
+                raise ValueError(
+                    f"invalid trusted proxy entry: {proxy!r} ({err})"
+                ) from err
         return value
 
     @cached_property

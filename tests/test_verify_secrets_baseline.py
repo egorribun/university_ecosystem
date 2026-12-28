@@ -83,6 +83,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_PYREMOVALS_PINS") or {}),
         **(globals().get("_DEADPARTS_PINS") or {}),
         **(globals().get("_LOGINHISTORY_PINS") or {}),
+        **(globals().get("_ACCOUNTLIMITS_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -80729,6 +80730,8 @@ _LOGINHISTORY_REVERSALS = {
 
 
 def _loginhistory_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer account limit layer restores its exact predecessor first.
+    actual = _accountlimits_source_if_current(path, actual)
     pins = _LOGINHISTORY_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -80747,6 +80750,8 @@ def _loginhistory_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _loginhistory_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer account limit layer restores its exact predecessor first.
+    actual = _accountlimits_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _LOGINHISTORY_PINS
@@ -80757,7 +80762,9 @@ def _loginhistory_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _loginhistory_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer account limit layer restores its exact predecessor first.
+    return _accountlimits_source_if_current(path, live)
 
 
 @pytest.mark.parametrize("path", sorted(_LOGINHISTORY_PINS))
@@ -80803,3 +80810,241 @@ def test_loginhistory_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _loginhistory_source_predecessor(path, changed)
+
+
+# New accounts hold each stored text to its column and check the time zone
+# (2026-12-28). app/schemas/users.py is a Semgrep companion, so its digest in the
+# ledger and the identity of policy record 434 (the SHA-1 of that hex) are
+# rebound one to one under the owner approval of 2026-12-22 for v1.1, and the
+# record gains a dated note; path, type, category, owner, dates and expiry stay.
+# This newest restore-only layer gives every older layer the exact previous
+# bytes. No identity is added: the inventory stays 524/238/27/15.
+_ACCOUNTLIMITS_SCHEMA = "app/schemas/users.py"
+_ACCOUNTLIMITS_LEDGER = "quality/semgrep-dispositions.json"
+_ACCOUNTLIMITS_POLICY = "quality/security-false-positive-dispositions.json"
+_ACCOUNTLIMITS_RECORD = 434
+_ACCOUNTLIMITS_NOTE = (
+    " Rebound one-to-one on 2026-12-28 after new accounts got the column lengths"
+    " and the time zone check, under the owner approval of 2026-12-22 for v1.1."
+)
+# path -> (exact predecessor digest, exact current digest)
+_ACCOUNTLIMITS_PINS = {
+    _ACCOUNTLIMITS_SCHEMA: (
+        bytes.fromhex(
+            "3e f3 d7 10 7f 46 f5 7f 6d 9d f2 e6 01 18 7d 89"
+            " 30 3e 46 0e e9 41 ee d7 79 26 62 11 b0 12 fe bb"
+        ),
+        bytes.fromhex(
+            "65 ee a1 eb fe 40 a3 d2 91 43 8a 0a db 82 11 7b"
+            " 9d ca d3 3e 7d e8 b4 f4 b5 22 00 a9 e5 f5 26 57"
+        ),
+    ),
+    _ACCOUNTLIMITS_LEDGER: (
+        bytes.fromhex(
+            "10 12 ea 75 d6 5c b4 a9 7b 2f 66 b6 22 3c fc 56"
+            " 4d ab 79 b2 21 88 d1 2f b6 13 84 b7 27 fd 08 9a"
+        ),
+        bytes.fromhex(
+            "6c 1e d8 c8 cd 0f 20 f2 4b 1e e9 c1 df 53 c6 db"
+            " 27 e6 0c 3e 12 16 5b 7e af 4e 95 26 5b 83 b9 d1"
+        ),
+    ),
+    _ACCOUNTLIMITS_POLICY: (
+        bytes.fromhex(
+            "c6 13 ac 3b c7 69 2d 79 70 73 b9 10 25 e3 d3 a2"
+            " fa 69 0b 9b c4 90 a6 8a e7 d8 46 d3 56 cc 46 61"
+        ),
+        bytes.fromhex(
+            "68 f8 64 43 54 42 60 a1 0c 10 07 39 94 14 ec 10"
+            " d7 a4 19 76 96 3b 2b 29 5b ce 90 9a 1c 20 aa 8d"
+        ),
+    ),
+}
+# The blocks the schema gained; the predecessor is the source without them.
+_ACCOUNTLIMITS_SCHEMA_BLOCKS = (
+    b"    ValidationInfo,\n",
+    b"".join(
+        (
+            b"# Column sizes of the texts a new account stores (app/models/users.py).\n",
+            b"_NEW_ACCOUNT_MAX_LENGTHS: dict[str, int] = {\n",
+            b'    "full_name": 256,\n',
+            b'    "about": 4096,\n',
+            b'    "telegram": 128,\n',
+            b'    "profile_status": 256,\n',
+            b'    "profile_department": 256,\n',
+            b'    "position": 256,\n',
+            b'    "achievements": 2048,\n',
+            b'    "institute": 512,\n',
+            b'    "course": 64,\n',
+            b'    "education_level": 128,\n',
+            b'    "track": 256,\n',
+            b'    "program": 512,\n',
+            b'    "record_book_number": 64,\n',
+            b'    "timezone": 64,\n',
+            b"}\n",
+            b"\n",
+            b"\n",
+            b"def _require_column_length(value: str | None, field_name: str) -> str | None:\n",
+            b'    """Refuse a text its column cannot hold, with the error of ``max_length``.\n',
+            b"\n",
+            b"    Not ``Field(max_length=...)``: the published schema stays as it is.\n",
+            b'    """\n',
+            b"    limit = _NEW_ACCOUNT_MAX_LENGTHS[field_name]\n",
+            b"    if value is not None and len(value) > limit:\n",
+            b"        raise PydanticCustomError(\n",
+            b'            "string_too_long",\n',
+            b'            "String should have at most {max_length} characters",\n',
+            b'            {"max_length": limit},\n',
+            b"        )\n",
+            b"    return value\n",
+            b"\n",
+        )
+    ),
+    b"".join(
+        (
+            b"    @field_validator(*_NEW_ACCOUNT_MAX_LENGTHS)\n",
+            b"    @classmethod\n",
+            b"    def _limit_stored_text(cls, value: str | None, info: ValidationInfo) -> str | None:\n",
+            b'        return _require_column_length(value, info.field_name or "full_name")\n',
+            b"\n",
+            b'    @field_validator("timezone")\n',
+            b"    @classmethod\n",
+            b"    def _validate_timezone(cls, value: str | None) -> str | None:\n",
+            b"        return UserPreferencesBase._validate_timezone(value)\n",
+            b"\n",
+        )
+    ),
+    b"".join(
+        (
+            b'    @field_validator("full_name")\n',
+            b"    @classmethod\n",
+            b"    def _limit_full_name(cls, value: str | None) -> str | None:\n",
+            b'        return _require_column_length(value, "full_name")\n',
+            b"\n",
+        )
+    ),
+)
+
+
+def _accountlimits_identity_lines(generation: int) -> bytes:
+    """The identity of policy record 434 as the policy file writes it."""
+    digest = _ACCOUNTLIMITS_PINS[_ACCOUNTLIMITS_SCHEMA][generation].hex()
+    return ",\n".join(f"          {byte}" for byte in _nov15_identity(digest)).encode()
+
+
+def _accountlimits_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
+    """(exact current fragment, exact predecessor fragment) of one bound file."""
+    if path == _ACCOUNTLIMITS_SCHEMA:
+        return tuple((block, b"") for block in _ACCOUNTLIMITS_SCHEMA_BLOCKS)
+    if path == _ACCOUNTLIMITS_LEDGER:
+        previous, current = _ACCOUNTLIMITS_PINS[_ACCOUNTLIMITS_SCHEMA]
+        return ((current.hex().encode(), previous.hex().encode()),)
+    return (
+        (_accountlimits_identity_lines(1), _accountlimits_identity_lines(0)),
+        (_ACCOUNTLIMITS_NOTE.encode(), b""),
+    )
+
+
+def _accountlimits_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _ACCOUNTLIMITS_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _accountlimits_reversals(path):
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _accountlimits_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _ACCOUNTLIMITS_PINS
+        and hashlib.sha256(actual).digest() == _ACCOUNTLIMITS_PINS[path][1]
+    ):
+        return _accountlimits_source_predecessor(path, actual)
+    return actual
+
+
+def _accountlimits_live_bytes(path: str) -> bytes:
+    # A release freeze appends its own record; this layer judges the policy
+    # without it, like the other layers.
+    if path == _ACCOUNTLIMITS_POLICY:
+        return _frozen_rc_read_policy(_CLEANUP1212_ROOT)
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_ACCOUNTLIMITS_PINS))
+def test_accountlimits_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _ACCOUNTLIMITS_PINS[path]
+    live = _accountlimits_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _accountlimits_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    for layer in (_accountlimits_source_predecessor, _accountlimits_source_if_current):
+        assert layer(path, restored) == restored
+        assert layer("unrelated", b"same") == b"same"
+    assert _accountlimits_source_if_current(path, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _accountlimits_source_if_current(path, changed) == changed
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _accountlimits_source_predecessor(path, changed)
+    # The layer below sees the generation it pinned.
+    assert _errorfield_source_if_current(path, live) == _errorfield_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "tail"])
+@pytest.mark.parametrize("path", sorted(_ACCOUNTLIMITS_PINS))
+def test_accountlimits_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _accountlimits_live_bytes(path)
+    current_fragment, _predecessor_fragment = _accountlimits_reversals(path)[-1]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual + b"\n"
+    previous, _current = _ACCOUNTLIMITS_PINS[path]
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(
+        _ACCOUNTLIMITS_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _accountlimits_source_predecessor(path, changed)
+
+
+def test_accountlimits_rebinds_one_record_and_adds_no_identity() -> None:
+    live = _accountlimits_live_bytes(_ACCOUNTLIMITS_POLICY)
+    records = json.loads(live)["records"]
+    previous = json.loads(
+        _accountlimits_source_predecessor(_ACCOUNTLIMITS_POLICY, live)
+    )["records"]
+    assert len(records) == len(previous) == 524
+    changed = [
+        index
+        for index, (row, prior) in enumerate(zip(records, previous, strict=True))
+        if row != prior
+    ]
+    assert changed == [_ACCOUNTLIMITS_RECORD]
+    row, prior = records[_ACCOUNTLIMITS_RECORD], previous[_ACCOUNTLIMITS_RECORD]
+    assert {key for key in row if row[key] != prior[key]} == {"identity", "evidence"}
+    assert {
+        key for key in row["identity"] if row["identity"][key] != prior["identity"][key]
+    } == {"hashed_secret_bytes"}
+    assert row["evidence"] == prior["evidence"] + _ACCOUNTLIMITS_NOTE
+    schema = _accountlimits_live_bytes(_ACCOUNTLIMITS_SCHEMA)
+    assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
+        hashlib.sha256(schema).hexdigest()
+    )

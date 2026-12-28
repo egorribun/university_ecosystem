@@ -231,7 +231,8 @@ async def test_offset_schedule_persistence_cannot_hide_duplicate_conflicts(
     group = models.Group(name="Offset normalization regression")
     db_session.add(group)
     await db_session.flush()
-    submitted = ScheduleCreate(
+    # The schema refuses an offset; storage and the optimizer must still agree on one.
+    submitted = ScheduleCreate.model_construct(
         group_id=group.id,
         subject="Time boundaries",
         weekday="monday",

@@ -265,7 +265,9 @@ def hide_database_values_in_event(event: Any, hint: Any) -> Any:
     added: they name the constraint, table and column.
     """
     cleaned = _copy_without_values(event, {})
-    error = hint.get("exc_info", (None, None))[1]
+    # "exc_info" is None for a capture outside an except block. A processor that
+    # raises is skipped, and the event would leave as it came in.
+    error = (hint.get("exc_info") or (None, None))[1]
     described = [] if error is None else database_error_texts(error)
     if described:
         cleaned.setdefault("extra", {})["database_error"] = "; ".join(described)
