@@ -249,6 +249,9 @@ type Hub struct {
 	subs            []*nats.Subscription
 	// presence records who is connected; nil without the cache Redis.
 	presence *presenceTracker
+	// presenceStamps holds, per person, the read time of the last presence event
+	// sent. Owned by the single presence subscription callback.
+	presenceStamps map[string]time.Time
 	// UpgradeLimiter caps per-IP WebSocket upgrade attempts.
 	UpgradeLimiter  *WSUpgradeRateLimiter
 	jwksCache       *jwk.Cache

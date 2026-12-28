@@ -36,6 +36,10 @@ const (
 
 	// presenceLifetimePings is how many keepalive pings an entry may miss.
 	presenceLifetimePings = 3
+	// presenceIndexLifetimes is how long, in entry lifetimes, the index outlives
+	// its last write. A running hub renews it; it is long enough for a reaper
+	// to report the people of a hub that ended.
+	presenceIndexLifetimes = 10
 	// presenceBatchSize bounds one Redis pipeline and one report.
 	presenceBatchSize = 200
 	// presenceMaxAudience matches the backend's audience limit.
@@ -44,6 +48,11 @@ const (
 	presenceRedisTimeout    = 2 * time.Second
 	presenceReportTimeout   = 3 * time.Second
 	presenceShutdownTimeout = 3 * time.Second
+	// presenceReorderWindow is how far behind a delivered event another one of
+	// the same person counts as overtaken. A wider gap means that the clock of
+	// the record moved back, and the event is delivered.
+	presenceReorderWindow = time.Minute
+	presenceStampCapacity = 100_000
 )
 
 // PresenceChange is one person whose connections to this hub changed.
@@ -252,6 +261,7 @@ func (p *presenceTracker) write(ctx context.Context, batch map[string]map[string
 				added[i] = pipe.ZAdd(opCtx, key, goredis.Z{Score: expires, Member: p.instance})
 				pipe.PExpire(opCtx, key, p.lifetime)
 				pipe.ZAddGT(opCtx, presenceIndexKey, goredis.Z{Score: expires, Member: userID})
+				pipe.PExpire(opCtx, presenceIndexKey, presenceIndexLifetimes*p.lifetime)
 				continue
 			}
 			pipe.ZRem(opCtx, key, p.instance)
@@ -465,6 +475,9 @@ func (h *Hub) deliverPresence(ctx context.Context, wire []byte) {
 		h.Logger.WarnContext(ctx, "Invalid NATS presence message dropped", "audience_size", len(data.Audience))
 		return
 	}
+	if h.presenceOvertaken(data.UserID, data.LastSeen) {
+		return
+	}
 	frame, err := hubJSONMarshalFunc(presenceFrame{Type: "presence", UserID: data.UserID, Active: data.Active, LastSeen: data.LastSeen})
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "Failed to marshal presence frame", "err", err)
@@ -477,6 +490,28 @@ func (h *Hub) deliverPresence(ctx context.Context, wire []byte) {
 		}
 		enqueueDirectBroadcast(client.Send, frame)
 	}
+}
+
+// presenceOvertaken reports that an event of this person built from a later read
+// of the record was already delivered. The backend stamps every event with the
+// time of that read, so a late "offline" cannot replace a newer "online". Only
+// the one presence subscription calls it, one message at a time.
+func (h *Hub) presenceOvertaken(userID, readAt string) bool {
+	stamp, err := time.Parse(time.RFC3339Nano, readAt)
+	if err != nil {
+		return false
+	}
+	if newest, ok := h.presenceStamps[userID]; ok {
+		if behind := newest.Sub(stamp); behind > 0 && behind < presenceReorderWindow {
+			return true
+		}
+	}
+	// Forgetting everything when full only means that a late event could pass.
+	if h.presenceStamps == nil || len(h.presenceStamps) >= presenceStampCapacity {
+		h.presenceStamps = make(map[string]time.Time)
+	}
+	h.presenceStamps[userID] = stamp
+	return false
 }
 
 func (h *Hub) clientsOfUsers(userIDs []string) []*Client {

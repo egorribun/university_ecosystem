@@ -39,16 +39,25 @@ logger = get_logger(__name__)
 _record_available = True
 
 
-async def _read_record(user_ids: Sequence[uuid.UUID]) -> set[uuid.UUID] | None:
-    """Return who has a live entry, or None when the record cannot be read."""
+async def _read_record(
+    user_ids: Sequence[uuid.UUID], *, stamped: bool = False
+) -> tuple[set[uuid.UUID], datetime] | None:
+    """Return who has a live entry and when, or None when the record cannot be read.
+
+    A stamped read takes the time from Redis in the same transaction as the
+    counts, so of two reads the later stamp has seen the later record. Without
+    it the time is this process's and orders nothing.
+    """
     global _record_available
     try:
         async with asyncio.timeout(_READ_TIMEOUT_SECONDS):
             client = await cache_deps.get_cache_client()
             after = f"({int(time.time() * 1000)}"
-            async with client.pipeline(transaction=False) as pipe:
+            async with client.pipeline(transaction=stamped) as pipe:
                 for user_id in user_ids:
                     pipe.zcount(f"{PRESENCE_USER_KEY_PREFIX}{user_id}", after, "+inf")
+                if stamped:
+                    pipe.time()
                 counts = await pipe.execute()
     # RuntimeError: the configured cache backend has no Redis client.
     except (RedisError, OSError, RuntimeError) as exc:
@@ -59,12 +68,18 @@ async def _read_record(user_ids: Sequence[uuid.UUID]) -> set[uuid.UUID] | None:
     if not _record_available:
         _record_available = True
         logger.info("presence_record_available")
-    return {user_id for user_id, count in zip(user_ids, counts, strict=True) if count}
+    read_at = datetime.now(UTC)
+    if stamped:
+        seconds, microseconds = counts.pop()
+        read_at = datetime.fromtimestamp(seconds, UTC).replace(microsecond=microseconds)
+    online = {user_id for user_id, count in zip(user_ids, counts, strict=True) if count}
+    return online, read_at
 
 
 async def online_users(user_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
     """Return who is connected, reading all of them in one round trip."""
-    return await _read_record(list(dict.fromkeys(user_ids))) or set()
+    record = await _read_record(list(dict.fromkeys(user_ids)))
+    return record[0] if record else set()
 
 
 async def is_online(user_id: uuid.UUID) -> bool:
@@ -88,9 +103,11 @@ async def apply_hub_report(
         )
     if not newly_connected:
         return
-    online = await _read_record(list(newly_connected))
-    if online is None:
+    record = await _read_record(list(newly_connected), stamped=True)
+    if record is None:
         return
+    # ws-hub drops an event whose read is older than one it has already sent.
+    online, read_at = record
     # Every new connection is announced, a closed one only when it was the last.
     tell = [
         user_id
@@ -101,4 +118,4 @@ async def apply_hub_report(
         return
     audiences = await ChatRepository(db).get_presence_audiences(tell)
     for user_id, audience in audiences.items():
-        await publish_ws_hub_presence(user_id, user_id in online, seen_at, audience)
+        await publish_ws_hub_presence(user_id, user_id in online, read_at, audience)

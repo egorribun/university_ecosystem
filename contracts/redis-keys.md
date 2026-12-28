@@ -306,14 +306,11 @@ chat/user deletion. Global physical-retention readiness remains open.
 | Key Pattern | TTL | Owner (write) | Readers | Purpose |
 |-------------|-----|---------------|---------|---------|
 | `presence:user:{user_id}` | 90s (three keepalive pings), renewed by each ping | Go ws-hub (`services/ws-hub/pkg/hub/presence.go`) | Python `app/services/presence_service.py`; Go ws-hub | Sorted set: one member per hub process holding a connection of the person, score = expiry in unix milliseconds |
-| `presence:online` | No key expiry; a member is removed when the person disconnects or by the reaper once its score has passed | Go ws-hub | Go ws-hub | Sorted set of user IDs by latest entry expiry, so that any replica finds the people of a dead one |
+| `presence:online` | 15 min (ten entry lifetimes), renewed with every write of a connected person; a member is removed when the person disconnects or by the reaper once its score has passed | Go ws-hub | Go ws-hub | Sorted set of user IDs by latest entry expiry, so that any replica finds the people of a dead one |
 
 A person is online while `ZCOUNT presence:user:{user_id} (now +inf` is above
 zero. Both services use the cache Redis database (`CACHE_REDIS_URL` and ws-hub
 `REDIS_URL`); see [ADR-067](../docs/adr/ADR-067-presence-under-ws-hub.md).
-
-**ADR-007 TTL status:** `presence:online` has no expiry. It is an index bounded
-by the connected people; no ADR-007 review is recorded for it.
 
 **Constraints:**
 - The audience is resolved from chat participants in PostgreSQL and capped at 500 users (`ChatRepository._PRESENCE_AUDIENCE_LIMIT`).
@@ -372,3 +369,4 @@ here before adding it; the generic namespace does not waive that rule.
 | 2026-10-10 | Source alignment review | Preserved ADR-007 registration and TTL rules; registered source-verified key families and marked current no-expiry implementations as policy gaps |
 | 2026-12-27 | Presence under ws-hub | Registered `presence:user:{user_id}` and `presence:online` (ADR-067) |
 | 2026-12-28 | Python socket removed | ws-hub is the only consumer of upgrade tickets; the two chat cache keys have no writer |
+| 2026-12-28 | Presence index expiry | `presence:online` expires 15 minutes after its last write (ADR-007 decision 4) |

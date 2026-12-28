@@ -43,7 +43,12 @@ a revocation or push it past the client's pending limit.
 
 - Presence is advisory. Without Redis everybody reads as offline and chat keeps
   working. A lost report or event is not repeated; the next read of the REST
-  fields corrects the screen.
+  fields corrects the screen. The messenger rereads the chat list every 60
+  seconds while its tab is visible.
+- With several backend replicas two reports can overtake each other. Each event
+  carries, as `last_seen`, the Redis time of the record read it was built from,
+  taken in one transaction with the read; ws-hub drops an event that is up to a
+  minute older than one it has already sent for the same person.
 - A socket whose send queue is half full skips presence frames, so that they
   cannot evict a slow chat client.
 - A clean hub shutdown removes its entries. After a crash, people stay online

@@ -25,6 +25,7 @@ from app.core.internal_access import InternalAccessMiddleware
 from app.core.nats_broker import broker
 from app.models.chat import Message, chat_participants
 from app.repositories.chat_repository import ChatRepository
+from app.repositories.session_repository import SessionRepository
 from app.services import presence_service
 from tests.fixtures.auth.auth_fixtures import create_access_token
 
@@ -334,6 +335,48 @@ async def test_a_person_removed_from_a_chat_is_no_longer_told(
     assert response.status_code == 204, response.text
     [(_, payload)] = published
     assert _verified(payload)["audience"] == [str(boris.id)]
+
+
+@pytest.mark.asyncio
+async def test_an_event_carries_the_time_of_its_record_read(
+    hub: httpx.AsyncClient,
+    record: Any,
+    published: list[tuple[str, dict[str, Any]]],
+    db_session: Any,
+    user_factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ws-hub drops an event older than one it has sent, so the stamp has to say
+    how fresh the record read was, not when the report arrived."""
+    anna, boris = [await user_factory() for _ in range(2)]
+    await _chat(db_session, anna, boris)
+    session = await _session(db_session, anna)
+    await _entry(record, anna.id, 60, "hub-a")
+    touch = SessionRepository.touch_by_jtis
+    between: list[datetime] = []
+
+    async def held_up(self: Any, *args: Any) -> Any:
+        # Another replica's report runs as a whole while this one waits here.
+        other = await hub.post(
+            _CALLBACK, json={"changes": [_change(anna, connected=True)]}
+        )
+        assert other.status_code == 204, other.text
+        seconds, microseconds = await record.time()
+        between.append(
+            datetime.fromtimestamp(seconds, UTC).replace(microsecond=microseconds)
+        )
+        return await touch(self, *args)
+
+    monkeypatch.setattr(SessionRepository, "touch_by_jtis", held_up)
+
+    response = await hub.post(
+        _CALLBACK, json={"changes": [_change(anna, session, connected=True)]}
+    )
+
+    assert response.status_code == 204, response.text
+    other_event, held_event = [_verified(payload) for _, payload in published]
+    assert datetime.fromisoformat(other_event["last_seen"]) <= between[0]
+    assert datetime.fromisoformat(held_event["last_seen"]) >= between[0]
 
 
 @pytest.mark.asyncio

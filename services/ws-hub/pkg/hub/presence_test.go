@@ -615,3 +615,43 @@ func TestPresenceFramesLeaveRoomForChatOnASlowSocket(t *testing.T) {
 
 	assert.Len(t, queued(client), 2, "presence may use half of the queue, not all of it")
 }
+
+// ADR-007: the index carries an expiry that a running hub renews, so that hubs
+// that ended do not leave it behind for ever.
+func TestPresenceIndexExpiresUnlessARunningHubRenewsIt(t *testing.T) {
+	store := miniredis.RunT(t)
+	replica := newPresenceReplica(t, store.Addr())
+	userID := uuid.NewString()
+	full := 10 * 3 * writePumpPingInterval
+	renewed := func() bool { return store.TTL(presenceIndexKey) == full }
+
+	replica.connect(t, userID)
+	require.Eventually(t, renewed, presenceWait, presenceTick)
+
+	store.FastForward(time.Minute)
+	assert.Less(t, store.TTL(presenceIndexKey), full)
+	replica.connect(t, userID)
+	require.Eventually(t, renewed, presenceWait, presenceTick)
+}
+
+// Two backend replicas answer two reports side by side. Every event carries the
+// time of the record read it was built from; one built from an older read must
+// not replace what a newer read already told.
+func TestPresenceOfAnOlderReadNeverReplacesANewerOne(t *testing.T) {
+	replica := newPresenceReplica(t, miniredis.RunT(t).Addr())
+	handler := presenceHandler(t, replica.hub)
+	viewer, subject, someoneElse := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	client := replica.connect(t, viewer)
+	replica.awaitClients(t, 1)
+	send := func(userID string, active bool, readAt string) []string {
+		handler(presenceMessage(t, signedPresence{Active: active, Audience: []string{viewer}, LastSeen: readAt, UserID: userID}, presenceTestSecret))
+		return queued(client)
+	}
+
+	require.Len(t, send(subject, true, "2026-12-27T18:00:05.000001+00:00"), 1)
+	assert.Empty(t, send(subject, false, "2026-12-27T18:00:05+00:00"), "a late offline must not win")
+	assert.Len(t, send(someoneElse, false, "2026-12-27T18:00:00+00:00"), 1, "each person has their own order")
+	assert.Len(t, send(subject, false, "2026-12-27T18:00:06+00:00"), 1)
+	assert.Len(t, send(subject, true, "2026-12-27T17:00:00+00:00"), 1, "the clock of the record moved back")
+	assert.Len(t, send(subject, true, ""), 1, "a value that is no time is passed on as before")
+}
