@@ -11,19 +11,19 @@ import { logWarning } from "@/app/logger"
 import { waitForConfirmedUserId } from "@/stores/authIdentity"
 import { pushConsentStorage, pushOwnerStorage, pushSubStorage } from "@/utils/storage"
 
-/** A sign-out waits no longer than this for the push code, or for its stand-in. */
-const SIGN_OUT_PUSH_TIMEOUT_MS = 3_000
+/** Neither a sign-in nor a sign-out waits longer than this for the push code. */
+const PUSH_CODE_TIMEOUT_MS = 3_000
 
 /** Sign-outs begun in this tab: a sign-in sync still waiting for the code gives way. */
 let signOuts = 0
 
 const loadPushCode = () => import("./subscribe")
 
-/** Resolves `null` when `work` takes longer than a sign-out may wait. */
-async function withinSignOutBound<T>(work: Promise<T>): Promise<T | null> {
+/** Resolves `null` when `work` takes longer than that. */
+async function withinBound<T>(work: Promise<T>): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), SIGN_OUT_PUSH_TIMEOUT_MS)
+    timer = setTimeout(() => resolve(null), PUSH_CODE_TIMEOUT_MS)
   })
   try {
     return await Promise.race([work, late])
@@ -35,7 +35,8 @@ async function withinSignOutBound<T>(work: Promise<T>): Promise<T | null> {
 async function currentSubscription() {
   if (!("serviceWorker" in navigator)) return null
   const registration = await navigator.serviceWorker.getRegistration()
-  return (await registration?.pushManager.getSubscription()) ?? null
+  // iOS Safari outside the installed app has a worker but no push manager.
+  return (await registration?.pushManager?.getSubscription()) ?? null
 }
 
 /**
@@ -72,26 +73,36 @@ async function dropForeignPush(userId: string): Promise<void> {
   await (await currentSubscription())?.unsubscribe()
 }
 
+function logFailedSync(error: unknown): void {
+  logWarning("Push sync after authentication failed", error)
+}
+
+async function syncAfterSignIn(userId: string): Promise<void> {
+  const signOutsBefore = signOuts
+  const loading = loadPushCode()
+  let push: Awaited<typeof loading> | null
+  try {
+    push = await withinBound(loading)
+    if (push === null) {
+      // Neither loaded nor failed: another account's push does not wait for it.
+      await dropForeignPush(userId).catch(logFailedSync)
+      push = await loading
+    }
+  } catch (error) {
+    logWarning("Push code could not be loaded after sign-in", error)
+    await dropForeignPush(userId)
+    return
+  }
+  if (signOuts !== signOutsBefore) return
+  await push.syncPushForConfirmedIdentity({ expectedUserId: userId })
+}
+
 /**
  * Re-binds this browser's push subscription to the account that signed in. Never
  * awaited: the account is confirmed only after the sign-in operation is done.
  */
 export function syncPushAfterSignIn(userId: string): void {
-  const signOutsBefore = signOuts
-  loadPushCode()
-    .then(
-      async (push) => {
-        if (signOuts !== signOutsBefore) return
-        await push.syncPushForConfirmedIdentity({ expectedUserId: userId })
-      },
-      async (error: unknown) => {
-        logWarning("Push code could not be loaded after sign-in", error)
-        await dropForeignPush(userId)
-      }
-    )
-    .catch((error: unknown) => {
-      logWarning("Push sync after authentication failed", error)
-    })
+  syncAfterSignIn(userId).catch(logFailedSync)
 }
 
 /**
@@ -101,12 +112,12 @@ export function syncPushAfterSignIn(userId: string): void {
  */
 export async function releasePushOnSignOut(): Promise<void> {
   signOuts += 1
-  const push = await withinSignOutBound(loadPushCode()).catch(() => null)
+  const push = await withinBound(loadPushCode()).catch(() => null)
   if (push) {
     if (push.hasPushConsent()) push.setPushConsent(false)
     await push.releasePushServerBinding()
     return
   }
   logWarning("Push code could not be loaded for sign-out")
-  await withinSignOutBound(releaseWithoutPushCode())
+  await withinBound(releaseWithoutPushCode())
 }
