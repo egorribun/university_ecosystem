@@ -276,8 +276,13 @@ class OutboxWorker:
                 OSError,
                 ConnectionError,
                 TimeoutError,
-                asyncpg.ConnectionDoesNotExistError,
+                # A server that refuses for now: lost connection, no free slot,
+                # starting up, shutting down or recovering from a crash.
+                asyncpg.PostgresConnectionError,
+                asyncpg.InsufficientResourcesError,
                 asyncpg.CannotConnectNowError,
+                asyncpg.AdminShutdownError,
+                asyncpg.CrashShutdownError,
             ) as e:  # RZ-22-01: narrowed — DB/network reconnect
                 logger.warning(
                     "OutboxWorker listen connection lost (%s), retrying: %s",

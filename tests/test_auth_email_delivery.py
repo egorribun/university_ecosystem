@@ -840,7 +840,7 @@ async def test_marked_round_trip_never_falls_back_to_legacy_delivery(
 @pytest.mark.parametrize(
     "case", ["marked_plaintext", "tampered", "missing_expiry", "rotated"]
 )
-async def test_unsafe_marked_parking_uses_existing_nak_without_plaintext(
+async def test_unprotectable_auth_mail_is_ended_without_plaintext(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     case: str,
@@ -856,8 +856,13 @@ async def test_unsafe_marked_parking_uses_existing_nak_without_plaintext(
     session = _Session()
     monkeypatch.setattr(database_module, "async_session", lambda: session)
     broker = nats_module.NatsTaskBroker()
+    broker._js = SimpleNamespace(delete_msg=AsyncMock())
     message = SimpleNamespace(
-        metadata=SimpleNamespace(num_delivered=nats_module._MAX_DELIVERIES),
+        subject="tasks.app.tasks.email.send_auth_email",
+        metadata=SimpleNamespace(
+            num_delivered=nats_module._MAX_DELIVERIES,
+            sequence=SimpleNamespace(stream=17),
+        ),
         ack=AsyncMock(),
         nak=AsyncMock(),
         term=AsyncMock(),
@@ -883,6 +888,7 @@ async def test_unsafe_marked_parking_uses_existing_nak_without_plaintext(
     message.ack.assert_not_awaited()
     session.jobs.clear()
     message.term.reset_mock()
+    broker._js.delete_msg.reset_mock()
     caplog.clear()
 
     if case == "marked_plaintext":
@@ -905,13 +911,11 @@ async def test_unsafe_marked_parking_uses_existing_nak_without_plaintext(
         await broker._retry_or_dead_letter(message, marked_task(invalid), "failed")
 
     assert len(session.jobs) == 0, "unsafe input must not create a DLQ row"
-    message.term.assert_not_awaited()
+    # The task ends here: its bytes leave the stream, and the user asks again.
+    message.term.assert_awaited_once_with()
+    message.nak.assert_not_awaited()
     message.ack.assert_not_awaited()
-    expected_delay = min(
-        nats_module._RETRY_BASE_DELAY_S * 2 ** (nats_module._MAX_DELIVERIES - 1),
-        nats_module._RETRY_MAX_DELAY_S,
-    )
-    message.nak.assert_awaited_once_with(delay=expected_delay)
+    broker._js.delete_msg.assert_awaited_once_with("TASK_QUEUE", 17)
     failure_logs = [
         record
         for record in caplog.records

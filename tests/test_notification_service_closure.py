@@ -41,6 +41,8 @@ async def test_security_notification_is_stored_through_the_outbox_only():
         db,
         title="New sign-in",
         body="A new device signed in.",
+        title_translations=None,
+        body_translations=None,
         type="security",
         user_ids=[user_id],
         push_via_outbox_only=True,
