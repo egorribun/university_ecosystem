@@ -332,6 +332,7 @@ async def change_password(
 
 @users_router.post(
     "/me/export",
+    deprecated=True,
     response_model=schemas.DataExportOut,
     dependencies=[Depends(sensitive_route_limit())],
     responses=combine(
@@ -354,6 +355,7 @@ async def export_current_user_data(
 
 @users_router.post(
     "/me/delete",
+    deprecated=True,
     response_model=schemas.DataDeletionOut,
     dependencies=[Depends(sensitive_route_limit())],
 )
