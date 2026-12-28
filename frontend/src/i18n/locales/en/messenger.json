@@ -149,6 +149,7 @@
   "removeMemberTitle": "Remove member?",
   "confirmRemoveMember": "Remove this member from the group?",
   "confirmLeaveGroup": "Leave this group? You'll need to be added again to return.",
+  "confirmLeaveGroupLast": "You are the last member. The chat will be deleted with its messages and files.",
   "dateDivider": {
     "today": "Today",
     "yesterday": "Yesterday"

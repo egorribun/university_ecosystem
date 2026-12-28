@@ -332,6 +332,8 @@ export interface UseChatWebSocketOptions {
   onRead?: (chatId: string, userId: string, readAt: string | null) => void
   onOnlineStatus?: (userId: string, status: boolean) => void
   onPresenceUpdate?: (userId: string, active: boolean, lastSeen: string | null) => void
+  /** The hub removed this account from the room of this chat. */
+  onRoomAccessRevoked?: (chatId: string) => void
   /**
    * Called when the upgrade-ticket fetch
    * returns 401 or 403, indicating the session has expired or been revoked.
@@ -408,6 +410,7 @@ export function useChatWebSocket({
   onRead = noop,
   onOnlineStatus = noop,
   onPresenceUpdate = noop,
+  onRoomAccessRevoked = noop,
   onAuthError = noop,
 }: UseChatWebSocketOptions) {
   const wsStore = useContext(WebSocketStoreContext)
@@ -465,6 +468,7 @@ export function useChatWebSocket({
   const onReadRef = useRef(onRead)
   const onOnlineStatusRef = useRef(onOnlineStatus)
   const onPresenceUpdateRef = useRef(onPresenceUpdate)
+  const onRoomAccessRevokedRef = useRef(onRoomAccessRevoked)
   const onAuthErrorRef = useRef(onAuthError)
   // Unset (falsy) until the mount effect runs.
   const mountedRef = useRef<boolean | undefined>(undefined)
@@ -607,6 +611,7 @@ export function useChatWebSocket({
     onReadRef.current = onRead
     onOnlineStatusRef.current = onOnlineStatus
     onPresenceUpdateRef.current = onPresenceUpdate
+    onRoomAccessRevokedRef.current = onRoomAccessRevoked
     onAuthErrorRef.current = onAuthError
     currentUserIdRef.current = currentUserId
     transportEnabledRef.current = enabled
@@ -1493,6 +1498,14 @@ export function useChatWebSocket({
                 ) {
                   admissionAttemptRef.current = null
                   setAdmission(null)
+                }
+                if (validated.code === "room_access_revoked" && validated.room !== undefined) {
+                  // A notice, not a fault: the member left or was removed, or the
+                  // chat is gone. The chat list and the bell are out of date.
+                  void queryClient.invalidateQueries({ queryKey: ["chats"] })
+                  void queryClient.invalidateQueries({ queryKey: ["notifications"] })
+                  onRoomAccessRevokedRef.current(validated.room)
+                  break
                 }
                 if (validated.code === "replay_join_rate_limited" && validated.room !== undefined) {
                   scheduleReplayJoinRetry(validated.room)

@@ -2,6 +2,7 @@ import { useMemo, useState, useEffect, useRef, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useChatWebSocket } from "@/hooks/useChatWebSocket"
 import { useProjectedMessengerChats } from "@/hooks/messengerProjection"
+import { announceRoomRevocation } from "@/hooks/roomRevocation"
 import { fetchLoadedChats } from "@/api/hooks/messenger"
 import { useAuth } from "./AuthContext"
 import type { PresenceStatus, ChatsListResponse, Chat } from "@/api/chat"
@@ -73,6 +74,7 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
     // For the hook's self-echo guard (drops the sender's own
     // new_message/read echo that the room fan-out sends back).
     currentUserId: user?.id,
+    onRoomAccessRevoked: announceRoomRevocation,
     onPresenceUpdate: (userId, active, lastSeen) => {
       if (!realtimeEnabledRef.current) return
       // Validate WebSocket payload before mutating React Query cache.
