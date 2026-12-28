@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { renderToString } from "react-dom/server"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { useEventsListQuery, useMyEventsQuery } from "@/api/hooks/events"
+import { useEventsListQuery } from "@/api/hooks/events"
 import { newsListQueryKey, prefetchNewsListQuery, useNewsListQuery } from "@/api/hooks/news"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { StorageItem } from "@/utils/storage"
@@ -25,9 +25,8 @@ afterEach(() => {
 const OfflineFallbackProbe = () => {
   const news = useNewsListQuery({ language: "en" })
   const events = useEventsListQuery({ language: "en" })
-  const myEvents = useMyEventsQuery({ language: "en", userId: null })
 
-  return <span>{`${news.news.length}:${events.events.length}:${String(myEvents.data)}`}</span>
+  return <span>{`${news.news.length}:${events.events.length}`}</span>
 }
 
 describe("offline query fallbacks during SSR", () => {
@@ -44,7 +43,7 @@ describe("offline query fallbacks during SSR", () => {
             <OfflineFallbackProbe />
           </QueryClientProvider>
         )
-      ).toContain("0:0:undefined")
+      ).toContain("0:0")
       expect(storageGet).not.toHaveBeenCalled()
     } finally {
       storageGet.mockRestore()

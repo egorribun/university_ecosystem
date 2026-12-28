@@ -34,8 +34,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   },
 }))
 
-import { NewsTableOfContents } from "@/components/news/NewsTableOfContents"
-import type { TocEntry } from "@/hooks/useArticleHeadings"
+import { NewsTableOfContents, type TocEntry } from "@/components/news/NewsTableOfContents"
 import { collectWindowErrors } from "@/tests/helpers/windowErrors"
 
 const HEADINGS: TocEntry[] = [

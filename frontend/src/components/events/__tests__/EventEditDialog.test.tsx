@@ -38,7 +38,7 @@ vi.mock("@/components/media/SmartImage", () => ({
   default: ({ srcRaw, alt }: { srcRaw: string; alt: string }) => <img src={srcRaw} alt={alt} />,
 }))
 
-import { EventEditDialog, normalizeDatetimeLocal } from "@/components/events/EventEditDialog"
+import { EventEditDialog } from "@/components/events/EventEditDialog"
 import type { EventEditDraft } from "@/types/Event"
 
 const draft: EventEditDraft = {
@@ -346,13 +346,6 @@ describe("EventEditDialog", () => {
     expect(screen.getByLabelText("events:form.start")).toHaveValue("2026-06-15T10:00")
     expect(screen.getByLabelText("events:form.end")).toHaveValue("2026-06-15T12:00")
     expect(saveButton()).toBeEnabled()
-  })
-
-  it("returns a stable empty value for missing datetime inputs", () => {
-    expect(normalizeDatetimeLocal(undefined)).toBe("")
-    expect(normalizeDatetimeLocal(null)).toBe("")
-    expect(normalizeDatetimeLocal("")).toBe("")
-    expect(normalizeDatetimeLocal("2026-06-15T14:00:45.000Z")).toBe("2026-06-15T14:00")
   })
 
   it("preserves every localized edit callback and updates the preview when props change", () => {

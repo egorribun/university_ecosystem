@@ -5,7 +5,6 @@ import {
   MapPin as RoomIcon,
   User as TeacherIcon,
   AlertTriangle as ConflictIcon,
-  StickyNote as NoteIcon,
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
@@ -56,8 +55,6 @@ export interface LessonCardProps {
   getLessonTypeColor: (value?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
   canEdit?: boolean
-  /** Whether this lesson has a note attached (for indicator icon) */
-  hasNote?: boolean
 }
 
 export const LessonCard = memo(function LessonCard({
@@ -72,7 +69,6 @@ export const LessonCard = memo(function LessonCard({
   getLessonTypeColor,
   getLessonTypeLabel,
   canEdit = false,
-  hasNote = false,
 }: LessonCardProps) {
   const { t } = useTranslation(["schedule"])
   const labelPrefix = useId()
@@ -82,12 +78,8 @@ export const LessonCard = memo(function LessonCard({
   const conflictId = `${labelPrefix}-conflict`
 
   // The open button covers the card, so no other tooltip can appear: its own
-  // carries the clamped subject, the conflict and the note indicator.
-  const openTitle = [
-    lesson.subject,
-    isConflict ? t("schedule:lesson.conflict") : null,
-    !compact && hasNote ? t("schedule:notes.hasNote") : null,
-  ]
+  // carries the clamped subject and the conflict indicator.
+  const openTitle = [lesson.subject, isConflict ? t("schedule:lesson.conflict") : null]
     .filter(Boolean)
     .join(" · ")
 
@@ -226,16 +218,6 @@ export const LessonCard = memo(function LessonCard({
                   <span>{lesson.room}</span>
                 </>
               )}
-            </span>
-          )}
-          {/* Note indicator */}
-          {hasNote && (
-            <span title={t("schedule:notes.hasNote")}>
-              <NoteIcon
-                size={10}
-                className="shrink-0 text-[var(--lt-lab-accent)] opacity-60"
-                aria-hidden="true"
-              />
             </span>
           )}
         </div>

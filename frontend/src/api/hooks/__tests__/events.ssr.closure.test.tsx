@@ -14,15 +14,9 @@ import type { PaginatedResponse } from "@/types/Pagination"
 
 vi.mock("@/api/generated/sdk.gen", () => ({
   allEventsApiV1EventsGet: vi.fn(),
-  myEventsApiV1EventsMyGet: vi.fn(),
 }))
 
-import {
-  eventsListQueryKey,
-  useEventNavigation,
-  useEventsListQuery,
-  useMyEventsQuery,
-} from "@/api/hooks/events"
+import { eventsListQueryKey, useEventNavigation, useEventsListQuery } from "@/api/hooks/events"
 
 const clients = new Set<QueryClient>()
 const createClient = () => {
@@ -95,8 +89,7 @@ const renderNavigation = (client: QueryClient, id: string) =>
 
 function SsrProbe() {
   const events = useEventsListQuery({ language: "en" }, { enabled: false })
-  const mine = useMyEventsQuery({ language: "en", userId: null })
-  return <span>{`${events.data === undefined}:${mine.data === undefined}`}</span>
+  return <span>{`${events.data === undefined}`}</span>
 }
 
 describe("events hooks SSR fallbacks", () => {
@@ -109,49 +102,7 @@ describe("events hooks SSR fallbacks", () => {
           <SsrProbe />
         </QueryClientProvider>
       )
-    ).toContain("<span>true:true</span>")
-  })
-
-  it("renders no browser-cached My Events for a signed-in user on the server", () => {
-    expect(typeof window).toBe("undefined")
-    const previousStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
-    // Adversarial inherited-browser-state boundary: readable storage that holds this
-    // user's cached list while `window` stays absent.
-    const cachedStorage = {
-      length: 1,
-      clear: () => undefined,
-      getItem: (key: string) =>
-        key === "events:my:en:user-1"
-          ? JSON.stringify([event("cached-1", "Cached workshop")])
-          : null,
-      key: () => null,
-      removeItem: () => undefined,
-      setItem: () => undefined,
-    } satisfies Storage
-    function MyEventsProbe() {
-      const mine = useMyEventsQuery({ language: "en", userId: "user-1" })
-      return <span>{`${mine.data === undefined}:${mine.isPlaceholderData}`}</span>
-    }
-    try {
-      Object.defineProperty(globalThis, "localStorage", {
-        configurable: true,
-        writable: true,
-        value: cachedStorage,
-      })
-      expect(
-        renderToString(
-          <QueryClientProvider client={createClient()}>
-            <MyEventsProbe />
-          </QueryClientProvider>
-        )
-      ).toContain("<span>true:false</span>")
-    } finally {
-      if (previousStorageDescriptor) {
-        Object.defineProperty(globalThis, "localStorage", previousStorageDescriptor)
-      } else {
-        Reflect.deleteProperty(globalThis, "localStorage")
-      }
-    }
+    ).toContain("<span>true</span>")
   })
 
   it("keeps an authenticated server render free of events data and requests", () => {
@@ -181,7 +132,7 @@ describe("events hooks SSR fallbacks", () => {
             <SsrProbe />
           </QueryClientProvider>
         )
-      ).toContain("<span>true:true</span>")
+      ).toContain("<span>true</span>")
       expect(allEventsApiV1EventsGet).not.toHaveBeenCalled()
 
       // Adversarial inherited-browser-state boundary, not real server storage:
@@ -208,7 +159,7 @@ describe("events hooks SSR fallbacks", () => {
             <SsrProbe />
           </QueryClientProvider>
         )
-      ).toContain("<span>true:true</span>")
+      ).toContain("<span>true</span>")
       expect(allEventsApiV1EventsGet).not.toHaveBeenCalled()
     } finally {
       useAuthStore.setState({ user: previousAuth.user, loading: previousAuth.loading })

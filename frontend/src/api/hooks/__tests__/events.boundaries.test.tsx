@@ -15,23 +15,18 @@ import type { UserState } from "@/types/Auth"
 import type { Event } from "@/types/Event"
 
 const allEventsMock = vi.fn<(...args: unknown[]) => Promise<unknown>>()
-const myEventsMock = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const getEventMock = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 
 vi.mock("@/api/generated/sdk.gen", () => ({
   allEventsApiV1EventsGet: (...args: unknown[]) => allEventsMock(...args),
-  myEventsApiV1EventsMyGet: (...args: unknown[]) => myEventsMock(...args),
   getEventApiV1EventsEventIdGet: (...args: unknown[]) => getEventMock(...args),
 }))
 
 import {
   eventDetailQueryOptions,
   eventsListQueryKey,
-  myEventsQueryKey,
   prefetchEventsListQuery,
   useEventsListQuery,
-  useMyEventsQuery,
-  useSuspenseMyEventsQuery,
 } from "@/api/hooks/events"
 
 const makeEvent = (id: string, title = `Event ${id}`): Event =>
@@ -72,7 +67,6 @@ const makeWrapper = (queryClient: QueryClient) => {
 beforeEach(() => {
   useAuthStore.setState({ user: { id: "feed-test-user" } as UserState, loading: false })
   allEventsMock.mockReset()
-  myEventsMock.mockReset()
   getEventMock.mockReset()
   window.localStorage.clear()
 })
@@ -171,68 +165,6 @@ describe("events list response boundaries", () => {
     })
 
     expect(result.current.events).toEqual([valid])
-  })
-})
-
-describe("my-events response boundaries", () => {
-  const params = { language: "ru", userId: "boundary-user" }
-
-  it.each([199, 300])("rejects a my-events response with status %i", async (status) => {
-    myEventsMock.mockResolvedValue({ status, data: [makeEvent("rejected")] })
-
-    const { result } = renderHook(() => useMyEventsQuery(params), {
-      wrapper: makeWrapper(freshClient()),
-    })
-
-    await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(result.current.error?.message).toBe("Unexpected my-events response status")
-  })
-
-  it.each([199, 300])("rejects a suspense my-events response with status %i", async (status) => {
-    const queryClient = freshClient()
-    const queryKey = myEventsQueryKey(params)
-    queryClient.setQueryData(queryKey, [makeEvent("cached")], { updatedAt: 0 })
-    myEventsMock.mockResolvedValue({ status, data: [makeEvent("rejected")] })
-
-    renderHook(() => useSuspenseMyEventsQuery(params), { wrapper: makeWrapper(queryClient) })
-
-    await waitFor(() =>
-      expect(queryClient.getQueryState(queryKey)?.error).toEqual(
-        expect.objectContaining({ message: "Unexpected my-events response status" })
-      )
-    )
-  })
-
-  it("keeps the query successful when a 304 reuses the cached list", async () => {
-    const cached = [makeEvent("cached")]
-    const queryClient = freshClient()
-    queryClient.setQueryData(myEventsQueryKey(params), cached, { updatedAt: 0 })
-    myEventsMock.mockResolvedValue({ status: 304, data: undefined })
-
-    const { result } = renderHook(() => useMyEventsQuery(params), {
-      wrapper: makeWrapper(queryClient),
-    })
-
-    await waitFor(() => expect(myEventsMock).toHaveBeenCalledOnce())
-    await waitFor(() => expect(result.current.isFetching).toBe(false))
-    expect(result.current.isError).toBe(false)
-    expect(result.current.error).toBeNull()
-    expect(result.current.data).toBe(cached)
-  })
-
-  it("keeps the suspense query successful when a 304 reuses the cached list", async () => {
-    const cached = [makeEvent("cached")]
-    const queryClient = freshClient()
-    const queryKey = myEventsQueryKey(params)
-    queryClient.setQueryData(queryKey, cached, { updatedAt: 0 })
-    myEventsMock.mockResolvedValue({ status: 304, data: undefined })
-
-    renderHook(() => useSuspenseMyEventsQuery(params), { wrapper: makeWrapper(queryClient) })
-
-    await waitFor(() => expect(myEventsMock).toHaveBeenCalledOnce())
-    await waitFor(() => expect(queryClient.getQueryState(queryKey)?.fetchStatus).toBe("idle"))
-    expect(queryClient.getQueryState(queryKey)?.status).toBe("success")
-    expect(queryClient.getQueryState(queryKey)?.error).toBeNull()
   })
 })
 

@@ -38,7 +38,6 @@ describe("ScheduleMobileView translations", () => {
             getLessonTypeLabel={(value) => value ?? ""}
             currentLesson={null}
             currentProgress={0}
-            notesMap={new Map()}
             todayComplete={false}
           />
         </SchedulePageProvider>

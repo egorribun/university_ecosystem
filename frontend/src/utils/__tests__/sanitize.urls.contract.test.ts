@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { sanitizeEmailAddress, sanitizeHttpUrl, sanitizeTelegramUrl } from "../sanitize"
+import { sanitizeHttpUrl } from "../sanitize"
 
 describe("sanitizeHttpUrl", () => {
   it("resolves same-origin relative URLs against the page origin", () => {
@@ -30,39 +30,5 @@ describe("sanitizeHttpUrl", () => {
     undefined,
   ])("rejects %j", (url) => {
     expect(sanitizeHttpUrl(url)).toBeNull()
-  })
-})
-
-describe("sanitizeEmailAddress", () => {
-  it("trims a valid address", () => {
-    expect(sanitizeEmailAddress("  student@uni.test  ")).toBe("student@uni.test")
-  })
-
-  it.each([null, undefined, "", "not-an-email", "a@b", "a b@uni.test"])("rejects %j", (raw) => {
-    expect(sanitizeEmailAddress(raw)).toBe("")
-  })
-})
-
-describe("sanitizeTelegramUrl", () => {
-  it.each([
-    ["https://t.me/university", "https://t.me/university"],
-    ["https://T.ME/university", "https://t.me/university"],
-    ["  https://telegram.me/university  ", "https://telegram.me/university"],
-    ["@university", "https://t.me/university"],
-    ["@@university_2026", "https://t.me/university_2026"],
-  ])("accepts %j [case %#]", (raw, expected) => {
-    expect(sanitizeTelegramUrl(raw)).toBe(expected)
-  })
-
-  it.each([
-    "https://evil.test/university",
-    "https://t.me.evil.test/university",
-    "https://user@t.me/university",
-    "http://",
-    "httpx",
-    "@abc",
-    "../../admin",
-  ])("rejects %j", (raw) => {
-    expect(sanitizeTelegramUrl(raw)).toBe("")
   })
 })

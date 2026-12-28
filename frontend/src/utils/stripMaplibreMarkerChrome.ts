@@ -44,14 +44,3 @@ export function useStripMaplibreMarkerChrome(markerRef: RefObject<MarkerInstance
     el.removeAttribute("tabindex")
   }, [markerRef])
 }
-
-// Non-hook variant used inside existing useEffect blocks where composing a new
-// dedicated hook is heavier than a direct call.
-export function stripMaplibreMarkerChrome(marker: MarkerInstance | null): void {
-  if (!marker) return
-  const el = marker.getElement()
-  if (!el) return
-  el.removeAttribute("role")
-  el.removeAttribute("aria-label")
-  el.removeAttribute("tabindex")
-}

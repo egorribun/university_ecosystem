@@ -52,7 +52,6 @@ describe("Login edge cases", () => {
       authOperation: false,
     })
     useLogoutNoticeStore.getState().clear()
-    useLogoutNoticeStore.getState().clearOfflineChangesDiscarded()
     useRegistrationNoticeStore.setState({ email: null })
   })
 
@@ -67,7 +66,6 @@ describe("Login edge cases", () => {
         authOperation: false,
       })
       useLogoutNoticeStore.getState().clear()
-      useLogoutNoticeStore.getState().clearOfflineChangesDiscarded()
       useRegistrationNoticeStore.setState({ email: null })
     })
   })

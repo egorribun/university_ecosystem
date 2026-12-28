@@ -1,10 +1,6 @@
 import { logError, logWarning } from "@/app/logger"
 
-import {
-  MESSAGES_SCHEMA_VERSION,
-  NOTES_SCHEMA_VERSION,
-  SCHEDULE_SCHEMA_VERSION,
-} from "./schemas/versions"
+import { MESSAGES_SCHEMA_VERSION, SCHEDULE_SCHEMA_VERSION } from "./schemas/versions"
 
 /** Name of the application's RxDB database; every IndexedDB name below derives from it. */
 export function offlineDatabaseName(): string {
@@ -27,7 +23,8 @@ function knownStorageNames(): string[] {
   return [
     `${prefix}0--_rxdb_internal`,
     `${prefix}${MESSAGES_SCHEMA_VERSION}--messages`,
-    `${prefix}${NOTES_SCHEMA_VERSION}--notes`,
+    // Legacy v0 lesson-notes collection still purged on sign-out.
+    `${prefix}0--notes`,
     `${prefix}${SCHEDULE_SCHEMA_VERSION}--schedule`,
   ]
 }

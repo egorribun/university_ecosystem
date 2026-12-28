@@ -1470,6 +1470,9 @@ describe("offline data left at rest by an account", () => {
       publishAccount(null)
 
       await vi.waitFor(async () => expect(await leftAtRest()).toEqual(["unrelated"]))
+
+      publishAccount("A")
+      expect(await leftAtRest()).toEqual(["unrelated"])
     })
 
     it("keeps only the incoming account's notes on a switch", async () => {

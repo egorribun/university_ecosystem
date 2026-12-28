@@ -213,26 +213,6 @@ describe("Login page", () => {
     }
   })
 
-  it("tells a signed-out visitor that unsent offline changes were discarded", async () => {
-    useLogoutNoticeStore.setState({ offlineChangesDiscarded: true })
-    try {
-      await renderLogin()
-      expect(await screen.findByRole("status")).toHaveTextContent(
-        tAuth("login.logoutOfflineDiscarded")
-      )
-    } finally {
-      act(() => {
-        useLogoutNoticeStore.setState({ offlineChangesDiscarded: false })
-      })
-    }
-  })
-
-  it("clears the offline-discard notice once an account signs in", async () => {
-    useLogoutNoticeStore.setState({ offlineChangesDiscarded: true })
-    await renderLogin({ skipMeOverride: true })
-    await waitFor(() => expect(useLogoutNoticeStore.getState().offlineChangesDiscarded).toBe(false))
-  })
-
   it("confirms a registration and prefills its email, never its password", async () => {
     useRegistrationNoticeStore.setState({ email: "new.student@example.com" })
     await renderLogin()

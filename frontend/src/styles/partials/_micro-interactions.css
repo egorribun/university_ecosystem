@@ -165,13 +165,8 @@
   @media (prefers-reduced-motion: reduce) {
     .btn-ripple::after,
     .check-celebrate,
-    .heart-pulse,
-    .theme-pulse-wave {
+    .heart-pulse {
       animation: none !important;
-    }
-
-    .card-hover-lift:hover {
-      transform: none;
     }
 
     .skeleton-morph-content,

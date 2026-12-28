@@ -70,7 +70,6 @@ vi.mock("@/components/schedule/LessonCard", () => ({
       >
         <span>{lesson.subject}</span>
         {Boolean(props.isConflict) && <span>schedule:lesson.conflict</span>}
-        {Boolean(props.hasNote) && <span title="schedule:notes.hasNote">note</span>}
         {Boolean(props.canEdit) && (
           <button
             type="button"
@@ -96,7 +95,6 @@ vi.mock("@/components/schedule/DraggableLessonCard", () => ({
       >
         <span>{lesson.subject}</span>
         {Boolean(props.isConflict) && <span>schedule:lesson.conflict</span>}
-        {Boolean(props.hasNote) && <span title="schedule:notes.hasNote">note</span>}
         {Boolean(props.canEdit) && (
           <button
             type="button"
@@ -160,7 +158,6 @@ const baseProps = {
   userRole: "teacher",
   userId: "teacher-1",
   conflictedIds: new Set(["l1"]),
-  notesMap: new Map([["l2", true]]),
   onAdd: vi.fn(),
   onLessonDelete: vi.fn(),
   onRetry: vi.fn(),
@@ -204,7 +201,7 @@ describe("DayColumn closure paths", () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
-  it("covers current-progress fallback, note/conflict/delete, and drag-end guards", async () => {
+  it("covers current-progress fallback, conflict/delete, and drag-end guards", async () => {
     const user = userEvent.setup()
     const onDeleteLesson = vi.fn()
     const onLessonReorder = vi.fn()
@@ -219,7 +216,6 @@ describe("DayColumn closure paths", () => {
     )
 
     expect(screen.getByText("schedule:lesson.conflict")).toBeInTheDocument()
-    expect(screen.getByTitle("schedule:notes.hasNote")).toBeInTheDocument()
     expect(document.getElementById("lesson-card-l2")).toHaveAttribute("data-progress", "0")
 
     fireEvent.click(screen.getAllByRole("button", { name: "schedule:aria.deleteLesson" })[0]!)

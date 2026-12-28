@@ -30,7 +30,6 @@ function makeBaseProps() {
     isOnline: true,
     hasSchedule: true,
     conflictedIds: new Set<string>(),
-    notesMap: new Map<string, boolean>(),
     onAdd: vi.fn(),
     onLessonDelete: vi.fn(),
     onRetry: vi.fn(),

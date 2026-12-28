@@ -55,7 +55,6 @@ type DayColumnStubProps = {
   currentLessonId?: string
   currentProgress: number
   dayComplete?: boolean
-  notesMap: Map<string, boolean>
   onAdd: () => void
   onLessonDelete: (id: string) => void
   onOpenLesson: (lesson: Lesson) => void
@@ -146,7 +145,6 @@ const baseProps: Props = {
   getLessonTypeLabel: (value?: string | null) => value ?? "Lesson",
   currentLesson: null,
   currentProgress: 0,
-  notesMap: new Map<string, boolean>(),
   todayComplete: true,
 }
 
@@ -393,7 +391,6 @@ describe("ScheduleMobileView mutation contracts", () => {
     const onDeleteLesson = vi.fn()
     const refresh = vi.fn()
     const conflictedIds = new Set(["monday-lesson"])
-    const notesMap = new Map([["monday-lesson", true]])
     const teacher: User = { ...testUser, id: "teacher-1", role: "teacher" }
     dayColumnOptions.renderControls = true
     useScheduleUIStore.setState({ compactMode: true })
@@ -404,7 +401,6 @@ describe("ScheduleMobileView mutation contracts", () => {
       isOnline: false,
       rawSchedule: [],
       conflictedIds,
-      notesMap,
       currentLesson: LESSONS[0]!,
       currentProgress: 55,
       onDeleteLesson,
@@ -422,7 +418,6 @@ describe("ScheduleMobileView mutation contracts", () => {
       compact: true,
       currentLessonId: "monday-lesson",
       currentProgress: 55,
-      notesMap,
     })
 
     await user.click(screen.getByRole("button", { name: "Add" }))

@@ -101,11 +101,6 @@ export function shouldFlushBufferedToasts(visibility: DocumentVisibilityState): 
   return visibility === "visible"
 }
 
-/** @internal Distinguishes the message branch without coupling tests to React effects. */
-export function isSyncCompleteMessage(type: string | undefined): boolean {
-  return type === "SYNC_COMPLETE"
-}
-
 /** @internal Close timers are only cleared after a timer has actually been scheduled. */
 export function hasCloseTimer(
   timer: ReturnType<typeof setTimeout> | null
@@ -379,36 +374,21 @@ export default function LivePushToasts() {
     const handleMessage = (event: MessageEvent, ownerId: string) => {
       if (ownerId !== getCurrentPushUserId()) return
       const data = event.data as ServiceWorkerMessage
-      switch (data.type) {
-        case "PUSH_NOTIFICATION": {
-          const normalized = toActiveToast(data.toast)
-          if (!normalized) return
+      if (data.type !== "PUSH_NOTIFICATION") return
 
-          const isTest = window.name === "__mock_api_initialized__"
-          if (shouldBufferPush(document.visibilityState, isTest)) {
-            bufferToast(normalized)
-            return
-          }
-          enqueue(normalized, ownerId, getCurrentPushIdentitySnapshot().revision)
-          return
-        }
-        case "SYNC_COMPLETE": {
-          const toast: ToastPayload = {
-            title: t("notifications:sync.title"),
-            body: t("notifications:sync.body"),
-            data: { severity: "success" },
-            timestamp: Date.now(),
-          }
-          const normalized = toActiveToast(toast)
-          if (normalized) enqueue(normalized, ownerId, getCurrentPushIdentitySnapshot().revision)
-          return
-        }
+      const normalized = toActiveToast(data.toast)
+      if (!normalized) return
+
+      const isTest = window.name === "__mock_api_initialized__"
+      if (shouldBufferPush(document.visibilityState, isTest)) {
+        bufferToast(normalized)
+        return
       }
-      return
+      enqueue(normalized, ownerId, getCurrentPushIdentitySnapshot().revision)
     }
 
     return subscribeToPushMessages(handleMessage)
-  }, [enqueue, t])
+  }, [enqueue])
 
   const [subscribeVisibility] = useState<(onStoreChange: () => void) => () => void>(
     () => (onStoreChange: () => void) => {

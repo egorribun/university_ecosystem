@@ -33,8 +33,6 @@ type ScheduleDesktopTableProps = Pick<
   getLessonTypeColor: (type?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
   onDeleteLesson: (id: string) => void
-  /** Lesson note indicators.: non-optional — default empty Map at source */
-  notesMap: Map<string, boolean>
 }
 
 export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
@@ -53,7 +51,6 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
   onDeleteLesson,
   currentLesson,
   currentProgress,
-  notesMap,
 }: ScheduleDesktopTableProps) {
   const { t } = useTranslation(["schedule"])
   const { openDialog, setAddDay } = useSchedulePage()
@@ -299,7 +296,6 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         currentProgress={isCurrent ? currentProgress : 0}
                         index={rowIdx * visibleDays.length + colI}
                         compact={compactMode}
-                        hasNote={notesMap.get(lesson.id) ?? false}
                         onOpen={() => openDialog("details", lesson)}
                         onDelete={() => onDeleteLesson(lesson.id)}
                         canEdit={canManageLesson(user, lesson.creator_id)}

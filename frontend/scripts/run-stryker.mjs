@@ -578,7 +578,7 @@ const firstAttemptSourceCostWeights = new Map([
   ["src/api/mfa.ts", 18], // 37 mutants / 18 tests
   ["src/api/news.ts", 14], // 65 mutants / 14 tests
   ["src/api/notifications.ts", 47], // 110 mutants / 47 tests
-  ["src/api/offlineMutationQueue.ts", 5], // 24 mutants / 5 tests
+  ["src/api/offlineSession.ts", 5], // timeout guard weight
   ["src/api/schemas/wsMessage.ts", 71], // 151 mutants / 71 tests
   ["src/api/stories.ts", 12], // 16 mutants / 12 tests
   ["src/api/validation.ts", 46], // 20 mutants / 46 tests
@@ -604,29 +604,20 @@ const firstAttemptSourceCostWeights = new Map([
   // a fresh first attempt cannot recreate that all-or-nothing graph.
   ["src/components/ui/Button.tsx", 8],
   ["src/components/ui/Card.tsx", 8],
-  ["src/components/ui/CardActionArea.tsx", 8],
   ["src/components/ui/Checkbox.tsx", 8],
   ["src/components/ui/ConfirmDialog.tsx", 8],
-  ["src/components/ui/ContentCard.tsx", 8],
-  ["src/components/ui/ContentSummary.tsx", 8],
   ["src/components/ui/Dialog.tsx", 8],
   ["src/components/ui/EmptyState.tsx", 8],
   ["src/components/ui/GlobalHapticsListener.tsx", 8],
   ["src/components/ui/Input.tsx", 8],
   ["src/components/ui/LiveRegionProvider.tsx", 8],
-  ["src/components/ui/MediaSlot.tsx", 8],
   ["src/components/ui/NewsCardSkeleton.tsx", 8],
-  ["src/components/ui/NotificationRelevanceScore.tsx", 8],
-  ["src/components/ui/ProfileCardSkeleton.tsx", 8],
   ["src/components/ui/ProgressBar.tsx", 8],
   ["src/components/ui/RadioGroup.tsx", 8],
   ["src/components/ui/data-table/DataTable.tsx", 8],
   ["src/components/ui/data-table/DataTableColumnHeader.tsx", 8],
   ["src/components/ui/data-table/DataTablePagination.tsx", 8],
   ["src/components/ui/data-table/dataTableFeatures.ts", 8],
-  ["src/components/ui/motion/FadeIn.tsx", 8],
-  ["src/components/ui/motion/ScaleIn.tsx", 8],
-  ["src/components/ui/motion/StaggerChildren.tsx", 8],
   // Run 34634679511 shard 41/64 instrumented these UI primitives and
   // reported a 1,395-test related graph with 145 static mutants. Keep the
   // sources in the first-attempt cost-aware lane so a fresh planner cannot
@@ -636,7 +627,6 @@ const firstAttemptSourceCostWeights = new Map([
   ["src/components/ui/Badge.tsx", 8],
   ["src/components/ui/SEO.tsx", 8],
   ["src/components/ui/SafeHtml.tsx", 8],
-  ["src/components/ui/ScheduleCardSkeleton.tsx", 8],
   ["src/components/ui/Select.tsx", 8],
   ["src/components/ui/Skeleton.tsx", 8],
   ["src/components/ui/SkeletonMorph.tsx", 8],
@@ -723,7 +713,6 @@ const firstAttemptStaticHotspotFiles = new Set([
   "src/api/notifications.ts",
   "src/app/hydration.ts",
   "src/components/ui/Button.tsx",
-  "src/components/ui/NotificationRelevanceScore.tsx",
   "src/components/ui/RadioGroup.tsx",
   "src/components/ui/data-table/DataTable.tsx",
   "src/components/ui/data-table/dataTableFeatures.ts",
@@ -735,7 +724,6 @@ const firstAttemptStaticHotspotFiles = new Set([
   "src/components/ui/Badge.tsx",
   "src/components/ui/SEO.tsx",
   "src/components/ui/SafeHtml.tsx",
-  "src/components/ui/ScheduleCardSkeleton.tsx",
   "src/components/ui/Select.tsx",
   "src/components/ui/Skeleton.tsx",
   "src/components/ui/SkeletonMorph.tsx",

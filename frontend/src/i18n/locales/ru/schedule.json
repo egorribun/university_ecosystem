@@ -201,9 +201,6 @@
     "compactMode": "Компактные карточки",
     "showPast": "Показывать прошедшие занятия"
   },
-  "list": {
-    "noLessons": "На этой неделе нет занятий"
-  },
   "snackbar": {
     "updated": "Изменения сохранены",
     "updateError": "Не удалось сохранить изменения",
@@ -231,13 +228,6 @@
     "pdfTitle": "Расписание",
     "lessonFallback": "Занятие",
     "typePrefix": "Тип: {{type}}"
-  },
-  "notes": {
-    "hasNote": "Есть заметка"
-  },
-  "reminder": {
-    "title": "Скоро пара",
-    "body": "{{subject}} — через {{minutes}} мин"
   },
   "error": {
     "loadFailed": "Не удалось загрузить расписание",

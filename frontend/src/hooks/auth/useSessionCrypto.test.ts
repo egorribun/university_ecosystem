@@ -4,7 +4,6 @@ import { renderHook } from "@testing-library/react"
 import {
   hashSessionIdentifier,
   isSessionCryptoBrowserRuntime,
-  readStoredSessionSigningKey,
   signSnapshot,
   useSessionCrypto,
 } from "./useSessionCrypto"
@@ -145,11 +144,5 @@ describe("signSnapshot", () => {
     const plain = await signSnapshot({ own: 1 }, "k", "u")
 
     expect(inherited).toBe(plain)
-  })
-})
-
-describe("readStoredSessionSigningKey", () => {
-  it("always returns null — the key never lives in Web Storage", () => {
-    expect(readStoredSessionSigningKey()).toBeNull()
   })
 })

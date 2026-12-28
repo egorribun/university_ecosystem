@@ -113,7 +113,6 @@ function baseProps(overrides: Partial<TableProps> = {}): TableProps {
     onDeleteLesson: vi.fn(),
     getLessonTypeColor: () => "var(--lt-lecture-badge)",
     getLessonTypeLabel: (value) => value ?? "Lecture",
-    notesMap: new Map<string, boolean>(),
     ...overrides,
   }
 }
@@ -591,26 +590,6 @@ describe("ScheduleDesktopTable behavior", () => {
     )
 
     expect(grid.querySelectorAll(".sched-today-col")).toHaveLength(0)
-  })
-
-  it("shows note indicators only for true notesMap entries", () => {
-    render(
-      <SchedulePageProvider>
-        <ScheduleDesktopTable
-          {...baseProps({
-            notesMap: new Map<string, boolean>([
-              ["l1", true],
-              ["l2", false],
-            ]),
-          })}
-        />
-      </SchedulePageProvider>
-    )
-
-    expect(within(lessonCard(/Linear Algebra/)).getByTitle("Has a note")).toBeInTheDocument()
-    expect(within(lessonCard(/Programming/)).queryByTitle("Has a note")).not.toBeInTheDocument()
-    expect(within(lessonCard(/Databases/)).queryByTitle("Has a note")).not.toBeInTheDocument()
-    expect(screen.getAllByTitle("Has a note")).toHaveLength(1)
   })
 
   it("allows teachers to add lessons and delete only lessons they created", () => {

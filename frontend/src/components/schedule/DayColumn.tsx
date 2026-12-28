@@ -40,7 +40,6 @@ function LessonList({
   conflictedIds,
   currentLessonId,
   currentProgress,
-  notesMap,
   onLessonDelete,
   onOpenLesson,
   getLessonTypeColor,
@@ -55,7 +54,6 @@ function LessonList({
   currentLessonId?: string
   /** Current lesson progress 0-100 for glow urgency */
   currentProgress?: number
-  notesMap: Map<string, boolean>
   onLessonDelete: (id: string) => void
   onOpenLesson?: (lesson: Lesson) => void
   getLessonTypeColor: (val?: string | null) => string
@@ -78,7 +76,6 @@ function LessonList({
       currentProgress: isCurrent ? (currentProgress ?? 0) : 0, //
       index: idx,
       compact,
-      hasNote: notesMap.get(lesson.id) ?? false,
       onDelete: () => onLessonDelete(lesson.id),
       canEdit,
       getLessonTypeColor,
@@ -152,8 +149,6 @@ interface DayColumnProps {
   currentProgress?: number
   /** All today's lessons are past — triggers celebration */
   dayComplete?: boolean
-  /** Map of lessonId → hasNote for note indicators */
-  notesMap: Map<string, boolean>
   /** Called when a lesson is reordered via drag-drop */
   onLessonReorder?: (lessonId: string, newIndex: number) => void
   onAdd: () => void
@@ -181,7 +176,6 @@ export function DayColumn({
   currentLessonId,
   currentProgress,
   dayComplete = false,
-  notesMap,
   onLessonReorder,
   onAdd,
   onLessonDelete,
@@ -321,7 +315,6 @@ export function DayColumn({
           conflictedIds={conflictedIds}
           currentLessonId={currentLessonId}
           currentProgress={currentProgress}
-          notesMap={notesMap}
           onLessonDelete={onLessonDelete}
           onOpenLesson={onOpenLesson}
           getLessonTypeColor={getLessonTypeColor}

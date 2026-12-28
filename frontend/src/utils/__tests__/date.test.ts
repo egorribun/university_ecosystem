@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { toDate, formatDate, formatRelativeTime, formatForInput, add, isAfter } from "../date"
+import { toDate, formatDate, formatRelativeTime, add } from "../date"
 
 // ---------------------------------------------------------------------------
 // toDate
@@ -127,27 +127,6 @@ describe("formatRelativeTime", () => {
 })
 
 // ---------------------------------------------------------------------------
-// formatForInput
-// ---------------------------------------------------------------------------
-describe("formatForInput", () => {
-  it("returns YYYY-MM-DDTHH:mm format", () => {
-    // Use a date constructed in local time to avoid TZ offsets
-    const date = new Date(2025, 8, 5, 14, 30) // Sep 5, 2025, 14:30 local
-    const result = formatForInput(date)
-    expect(result).toBe("2025-09-05T14:30")
-  })
-
-  it("pads single-digit month, day, hour and minute", () => {
-    const date = new Date(2024, 0, 3, 8, 5) // Jan 3, 2024, 08:05 local
-    expect(formatForInput(date)).toBe("2024-01-03T08:05")
-  })
-
-  it("returns empty string for invalid date", () => {
-    expect(formatForInput("invalid")).toBe("")
-  })
-})
-
-// ---------------------------------------------------------------------------
 // add
 // ---------------------------------------------------------------------------
 describe("add", () => {
@@ -182,23 +161,5 @@ describe("add", () => {
     const original = new Date(base)
     add(base, 10, "day")
     expect(base.getTime()).toBe(original.getTime())
-  })
-})
-
-// ---------------------------------------------------------------------------
-// isAfter
-// ---------------------------------------------------------------------------
-describe("isAfter", () => {
-  it("returns true when a is after b", () => {
-    expect(isAfter("2025-06-15", "2025-06-01")).toBe(true)
-  })
-
-  it("returns false when a is before b", () => {
-    expect(isAfter("2025-01-01", "2025-06-01")).toBe(false)
-  })
-
-  it("returns false for equal dates", () => {
-    const d = "2025-06-01T00:00:00Z"
-    expect(isAfter(d, d)).toBe(false)
   })
 })

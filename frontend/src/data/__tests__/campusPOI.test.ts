@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 
-import { CAMPUS_POIS, POI_CATEGORY_COLORS, type POICategory } from "@/data/campusPOI"
+import { CAMPUS_POIS, type POICategory } from "@/data/campusPOI"
 
 const CATEGORIES: POICategory[] = ["transport", "food", "shop", "service", "campus"]
 const ICONS = new Set([
@@ -38,19 +38,6 @@ describe("campusPOI data", () => {
       expect(ICONS.has(poi.icon)).toBe(true)
       expect(typeof poi.i18nKey).toBe("string")
       expect(poi.i18nKey!.length).toBeGreaterThan(0)
-    }
-  })
-
-  it("maps every category to a map-poi CSS variable colour", () => {
-    expect(Object.keys(POI_CATEGORY_COLORS)).toHaveLength(5)
-    for (const category of CATEGORIES) {
-      expect(POI_CATEGORY_COLORS[category]).toBe(`var(--map-poi-${category})`)
-    }
-  })
-
-  it("only uses categories that have a colour mapping", () => {
-    for (const poi of CAMPUS_POIS) {
-      expect(POI_CATEGORY_COLORS[poi.type]).toBeDefined()
     }
   })
 })

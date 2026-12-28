@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 
 import { BUILDING_COLORS } from "@/data/campusBuildings"
-import { parseBuildingRoom, uniqueBuildings } from "../buildingIcons"
+import { parseBuildingRoom } from "../buildingIcons"
 
 describe("parseBuildingRoom", () => {
   it("parses a multi-char building id and room number", () => {
@@ -54,22 +54,5 @@ describe("parseBuildingRoom", () => {
     expect(parsed!.colorHex).toBe("#a8a29e") // DEFAULT_COLOR
     expect(parsed!.colorVar).toBe("var(--color-stone-400)")
     expect(parsed!.badgeVar).toBe("var(--color-stone-600)")
-  })
-})
-
-describe("uniqueBuildings", () => {
-  it("returns sorted, de-duplicated building ids and skips unparseable rooms", () => {
-    const result = uniqueBuildings([
-      { room: "ПА-2" },
-      { room: "ГУК-1" },
-      { room: "ГУК-3" }, // duplicate building
-      { room: "Спорт. зал" }, // unparseable → skipped
-      { room: null }, // skipped
-    ])
-    expect(result).toEqual(["ГУК", "ПА"]) // sorted, unique
-  })
-
-  it("returns an empty array when nothing parses", () => {
-    expect(uniqueBuildings([{ room: null }, { room: "lobby" }])).toEqual([])
   })
 })

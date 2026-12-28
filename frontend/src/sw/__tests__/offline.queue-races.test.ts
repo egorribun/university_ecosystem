@@ -31,7 +31,7 @@ vi.mock("idb", async (importOriginal) => {
                 count,
               ])
               const action = raceState.queueSnapshotAction
-              if (action && storeName === STORES.MUTATION) {
+              if (action && storeName === STORES.REPORT) {
                 raceState.queueSnapshotAction = null
                 const snapshot = rows[0] as Record<string, unknown> | undefined
                 if (snapshot && action === "delete") {
@@ -54,7 +54,7 @@ vi.mock("idb", async (importOriginal) => {
                 mode
               )
               const hook = raceState.onQueueWrite
-              if (hook && mode === "readwrite" && [storeNames].flat().includes(STORES.MUTATION)) {
+              if (hook && mode === "readwrite" && [storeNames].flat().includes(STORES.REPORT)) {
                 raceState.onQueueWrite = null
                 hook(tx.done)
               }
@@ -72,9 +72,9 @@ vi.mock("idb", async (importOriginal) => {
 import {
   initOfflineQueue,
   processOfflineQueues,
-  readPendingMutations,
-  storePendingMutation,
+  readPendingReports,
   STORES,
+  addRecord,
 } from "@/sw/offline"
 import { REPLAY_ACTIVE_ATTEMPT_KEY, REPLAY_LEASE_STORE } from "@/sw/replayLease"
 import { expectConsoleWarning } from "@/tests/strictConsole"
@@ -87,6 +87,7 @@ import {
   NOTIFICATION_INTERACTIONS_DB_NAME,
   NOTIFICATION_INTERACTIONS_DB_VERSION,
 } from "@/constants/notificationInteractionsDb"
+import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 const NOW = 1_800_000_000_000
 const SESSION = "queue-race-session"
@@ -126,16 +127,19 @@ function stubWindow(
   return client
 }
 
-function queuedMutation() {
-  return storePendingMutation({
-    url: "/api/v1/profile",
-    method: "PATCH",
-    payload: { displayName: "Ada" },
-    mutationId: "queue-race-mutation-1",
-    idempotencyKey: "queue-race-op-1",
-    timestamp: 1,
-    sessionNonce: SESSION,
-  })
+function queuedReport() {
+  return addRecord(
+    STORES.REPORT,
+    reportRecord({
+      url: "/api/v1/profile",
+      method: "PATCH",
+      payload: { displayName: "Ada" },
+      label: "queue-race-record-1",
+      idempotencyKey: "queue-race-op-1",
+      timestamp: 1,
+      sessionNonce: SESSION,
+    })
+  )
 }
 
 async function openObserver() {
@@ -162,20 +166,20 @@ describe("offline replay snapshot and attempt fences", () => {
     Reflect.deleteProperty(navigator, "locks")
   })
 
-  it("replays a matching queued mutation after credentials and attempt claim", async () => {
+  it("replays a matching queued record after credentials and attempt claim", async () => {
     stubWindow()
-    await queuedMutation()
+    await queuedReport()
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 204 } as Response)
     vi.stubGlobal("fetch", fetchMock)
 
     await processOfflineQueues()
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
   })
   it("holds a snapshot when the queued row disappears before the atomic readiness read", async () => {
     const client = stubWindow()
-    await queuedMutation()
+    await queuedReport()
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
     raceState.queueSnapshotAction = "delete"
@@ -185,12 +189,12 @@ describe("offline replay snapshot and attempt fences", () => {
     expect(raceState.queueSnapshotAction).toBeNull()
     expect(client.postMessage).toHaveBeenCalledTimes(1)
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
   })
 
   it("holds a stale snapshot when replay metadata changed before the atomic readiness read", async () => {
     const client = stubWindow()
-    await queuedMutation()
+    await queuedReport()
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
     raceState.queueSnapshotAction = "change"
@@ -200,9 +204,9 @@ describe("offline replay snapshot and attempt fences", () => {
     expect(raceState.queueSnapshotAction).toBeNull()
     expect(client.postMessage).toHaveBeenCalledTimes(1)
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingMutations()).toEqual([
+    expect(await readPendingReports()).toEqual([
       expect.objectContaining({
-        mutationId: "queue-race-mutation-1",
+        label: "queue-race-record-1",
         url: "/api/v1/profile?changed-after-snapshot=1",
       }),
     ])
@@ -233,7 +237,7 @@ describe("offline replay snapshot and attempt fences", () => {
         ports[0]?.postMessage(PROOF)
       })()
     })
-    await queuedMutation()
+    await queuedReport()
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
     vi.stubGlobal("fetch", fetchMock)
     const realSetTimeout = globalThis.setTimeout.bind(globalThis)
@@ -256,12 +260,12 @@ describe("offline replay snapshot and attempt fences", () => {
 
     expect(client.postMessage).toHaveBeenCalledTimes(3)
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
   })
 
   it("rethrows the original marker-write error after a failed IndexedDB claim transaction", async () => {
     stubWindow()
-    await queuedMutation()
+    await queuedReport()
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
     const markerWriteError = new Error("Active marker write failed")
@@ -286,12 +290,12 @@ describe("offline replay snapshot and attempt fences", () => {
     await expect(processOfflineQueues()).rejects.toBe(markerWriteError)
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingMutations()).toHaveLength(1)
+    expect(await readPendingReports()).toHaveLength(1)
   })
 
   it("does not commit a response or delete a successor's different attempt marker", async () => {
     stubWindow()
-    await queuedMutation()
+    await queuedReport()
     const fetchEntered = deferred<void>()
     const response = deferred<Response>()
     const fetchMock = vi.fn(() => {
@@ -319,22 +323,25 @@ describe("offline replay snapshot and attempt fences", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(await db.get(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)).toEqual(successor)
-    expect(await readPendingMutations()).toHaveLength(1)
+    expect(await readPendingReports()).toHaveLength(1)
     db.close()
   })
 
   it("keeps the other expired records once it saw its lease lapse, even if the clock reads earlier again", async () => {
     stubWindow()
     for (const name of ["first", "second"]) {
-      await storePendingMutation({
-        url: `/api/v1/profile/${name}`,
-        method: "PATCH",
-        payload: { displayName: name },
-        mutationId: `queue-race-expired-${name}`,
-        idempotencyKey: `queue-race-expired-op-${name}`,
-        timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
-        sessionNonce: "other-session",
-      })
+      await addRecord(
+        STORES.REPORT,
+        reportRecord({
+          url: `/api/v1/profile/${name}`,
+          method: "PATCH",
+          payload: { displayName: name },
+          label: `queue-race-expired-${name}`,
+          idempotencyKey: `queue-race-expired-op-${name}`,
+          timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
+          sessionNonce: "other-session",
+        })
+      )
     }
     // The clock jumps past the lease while the first record is dropped and is corrected
     // again right after that transaction: the pass must not resume on the corrected time.
@@ -348,13 +355,13 @@ describe("offline replay snapshot and attempt fences", () => {
 
     await processOfflineQueues()
 
-    expect(await readPendingMutations()).toHaveLength(2)
+    expect(await readPendingReports()).toHaveLength(2)
     // A later pass holds a fresh lease and drops both.
     await expectConsoleWarning(
       (args) => args[1] === "Dropped expired offline record from another browser session",
       () => processOfflineQueues(),
       2
     )
-    expect(await readPendingMutations()).toHaveLength(0)
+    expect(await readPendingReports()).toHaveLength(0)
   })
 })

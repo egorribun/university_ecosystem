@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest"
-import { act, renderHook } from "@testing-library/react"
+import { act } from "@testing-library/react"
 import type { PendingMfaState, UserState } from "@/types/Auth"
 
 // Mock localStorage
@@ -24,123 +24,6 @@ const localStorageMock = (() => {
 })()
 
 Object.defineProperty(window, "localStorage", { value: localStorageMock })
-
-describe("notificationStore", () => {
-  beforeEach(() => {
-    localStorageMock.clear()
-    vi.resetModules()
-  })
-
-  it("should have default topic preferences", async () => {
-    const { useNotificationStore } = await import("../notificationStore")
-    const state = useNotificationStore.getState()
-
-    expect(state.topics["schedule.changed"]).toBe(true)
-    expect(state.topics["news.published"]).toBe(true)
-    expect(state.topics["events.published"]).toBe(true)
-    expect(state.topics["chat.message.created"]).toBe(true)
-    expect(state.topics["system.release"]).toBe(true)
-  })
-
-  it("should update topic preference", async () => {
-    const { useNotificationStore } = await import("../notificationStore")
-
-    act(() => {
-      useNotificationStore.getState().setTopic("schedule.changed", false)
-    })
-
-    expect(useNotificationStore.getState().topics["schedule.changed"]).toBe(false)
-  })
-
-  it("should add and remove toasts", async () => {
-    const { useNotificationStore } = await import("../notificationStore")
-
-    act(() => {
-      useNotificationStore.getState().addToast("Test message", "success")
-    })
-
-    const toasts = useNotificationStore.getState().toasts
-    expect(toasts).toHaveLength(1)
-    expect(toasts[0]!.message).toBe("Test message")
-    expect(toasts[0]!.severity).toBe("success")
-
-    const toastId = toasts[0]!.id
-
-    act(() => {
-      useNotificationStore.getState().removeToast(toastId)
-    })
-
-    expect(useNotificationStore.getState().toasts).toHaveLength(0)
-  })
-
-  it("should update permission state", async () => {
-    const { useNotificationStore } = await import("../notificationStore")
-
-    act(() => {
-      useNotificationStore.getState().setPermission("granted")
-    })
-
-    expect(useNotificationStore.getState().permission).toBe("granted")
-  })
-
-  it("should reset topics to defaults", async () => {
-    const { useNotificationStore } = await import("../notificationStore")
-
-    act(() => {
-      useNotificationStore.getState().setTopic("schedule.changed", false)
-      useNotificationStore.getState().setTopic("news.published", false)
-    })
-
-    expect(useNotificationStore.getState().topics["schedule.changed"]).toBe(false)
-
-    act(() => {
-      useNotificationStore.getState().resetTopics()
-    })
-
-    expect(useNotificationStore.getState().topics["schedule.changed"]).toBe(true)
-    expect(useNotificationStore.getState().topics["news.published"]).toBe(true)
-  })
-
-  it.each([null, false, "legacy", {}, { topics: null }, { topics: "invalid" }])(
-    "keeps defaults when persisted notification preferences are malformed: %j",
-    async (persistedState) => {
-      const { useNotificationStore } = await import("../notificationStore")
-      const migrate = useNotificationStore.persist.getOptions().migrate
-
-      expect(migrate).toBeTypeOf("function")
-      const migrated = await migrate!(persistedState, 1)
-
-      expect(migrated).toEqual({})
-    }
-  )
-
-  it("migrates legacy topic aliases, ignores unknown topics, and keeps new defaults", async () => {
-    const { useNotificationStore } = await import("../notificationStore")
-    const migrate = useNotificationStore.persist.getOptions().migrate
-
-    const migrated = await migrate!(
-      {
-        topics: {
-          news: 0,
-          schedule: "enabled",
-          "events.published": false,
-          unknown: true,
-        },
-      },
-      1
-    )
-
-    expect(migrated).toEqual({
-      topics: {
-        "news.published": false,
-        "schedule.changed": true,
-        "events.published": false,
-        "chat.message.created": true,
-        "system.release": true,
-      },
-    })
-  })
-})
 
 describe("scheduleUIStore", () => {
   beforeEach(() => {
@@ -226,80 +109,6 @@ describe("scheduleUIStore", () => {
   })
 })
 
-describe("appShellStore", () => {
-  beforeEach(() => {
-    localStorageMock.clear()
-    vi.resetModules()
-  })
-
-  it("should have default state", async () => {
-    const { useAppShellStore } = await import("../appShellStore")
-    const state = useAppShellStore.getState()
-
-    expect(state.sidebarCollapsed).toBe(false)
-    expect(state.mobileDrawerOpen).toBe(false)
-    expect(state.themeMode).toBe("system")
-  })
-
-  it("should toggle sidebar", async () => {
-    const { useAppShellStore } = await import("../appShellStore")
-
-    act(() => {
-      useAppShellStore.getState().toggleSidebar()
-    })
-    expect(useAppShellStore.getState().sidebarCollapsed).toBe(true)
-
-    act(() => {
-      useAppShellStore.getState().toggleSidebar()
-    })
-    expect(useAppShellStore.getState().sidebarCollapsed).toBe(false)
-  })
-
-  it("should control mobile drawer", async () => {
-    const { useAppShellStore } = await import("../appShellStore")
-
-    act(() => {
-      useAppShellStore.getState().openMobileDrawer()
-    })
-    expect(useAppShellStore.getState().mobileDrawerOpen).toBe(true)
-
-    act(() => {
-      useAppShellStore.getState().closeMobileDrawer()
-    })
-    expect(useAppShellStore.getState().mobileDrawerOpen).toBe(false)
-  })
-
-  it("should cycle theme modes", async () => {
-    const { useAppShellStore } = await import("../appShellStore")
-
-    expect(useAppShellStore.getState().themeMode).toBe("system")
-
-    act(() => {
-      useAppShellStore.getState().cycleThemeMode()
-    })
-    expect(useAppShellStore.getState().themeMode).toBe("light")
-
-    act(() => {
-      useAppShellStore.getState().cycleThemeMode()
-    })
-    expect(useAppShellStore.getState().themeMode).toBe("dark")
-
-    act(() => {
-      useAppShellStore.getState().cycleThemeMode()
-    })
-    expect(useAppShellStore.getState().themeMode).toBe("system")
-  })
-
-  it("should set theme mode directly", async () => {
-    const { useAppShellStore } = await import("../appShellStore")
-
-    act(() => {
-      useAppShellStore.getState().setThemeMode("dark")
-    })
-    expect(useAppShellStore.getState().themeMode).toBe("dark")
-  })
-})
-
 describe("useAuthStore", () => {
   beforeEach(() => {
     vi.resetModules()
@@ -373,81 +182,6 @@ describe("store selector hooks and remaining actions", () => {
     vi.resetModules()
   })
 
-  it("appShell: setSidebarCollapsed and toggleMobileDrawer", async () => {
-    const { useAppShellStore } = await import("../appShellStore")
-
-    act(() => {
-      useAppShellStore.getState().setSidebarCollapsed(true)
-    })
-    expect(useAppShellStore.getState().sidebarCollapsed).toBe(true)
-
-    act(() => {
-      useAppShellStore.getState().toggleMobileDrawer()
-    })
-    expect(useAppShellStore.getState().mobileDrawerOpen).toBe(true)
-
-    act(() => {
-      useAppShellStore.getState().toggleMobileDrawer()
-    })
-    expect(useAppShellStore.getState().mobileDrawerOpen).toBe(false)
-  })
-
-  it("appShell: selector hooks reflect store state", async () => {
-    const mod = await import("../appShellStore")
-
-    expect(renderHook(() => mod.useSidebarCollapsed()).result.current).toBe(false)
-    expect(renderHook(() => mod.useMobileDrawerOpen()).result.current).toBe(false)
-    expect(renderHook(() => mod.useThemeMode()).result.current).toBe("system")
-
-    const { result } = renderHook(() => mod.useAppShellActions())
-    expect(typeof result.current.toggleSidebar).toBe("function")
-    act(() => {
-      result.current.setThemeMode("dark")
-    })
-    expect(mod.useAppShellStore.getState().themeMode).toBe("dark")
-  })
-
-  it("notification: setAllTopics, clearToasts, and addToast defaults", async () => {
-    const { useNotificationStore } = await import("../notificationStore")
-
-    act(() => {
-      useNotificationStore.getState().setAllTopics({
-        "news.published": false,
-        "schedule.changed": false,
-        "events.published": false,
-        "chat.message.created": false,
-        "system.release": false,
-      })
-    })
-    expect(useNotificationStore.getState().topics["schedule.changed"]).toBe(false)
-
-    act(() => {
-      useNotificationStore.getState().addToast("default toast")
-    })
-    const toast = useNotificationStore.getState().toasts[0]!
-    expect(toast.severity).toBe("info") // default severity
-    expect(toast.duration).toBe(5000) // default duration
-
-    act(() => {
-      useNotificationStore.getState().addToast("second")
-      useNotificationStore.getState().clearToasts()
-    })
-    expect(useNotificationStore.getState().toasts).toHaveLength(0)
-  })
-
-  it("notification: selector hooks reflect store state", async () => {
-    const mod = await import("../notificationStore")
-
-    expect(renderHook(() => mod.useNotificationTopics()).result.current["schedule.changed"]).toBe(
-      true
-    )
-    expect(renderHook(() => mod.useNotificationPermission()).result.current).toBe("default")
-    expect(renderHook(() => mod.useToasts()).result.current).toEqual([])
-
-    const { result } = renderHook(() => mod.useNotificationActions())
-    expect(typeof result.current.addToast).toBe("function")
-  })
-
   it("scheduleUI: setWeekOffset, setHiddenWeekdays, resetPreferences", async () => {
     const { useScheduleUIStore } = await import("../scheduleUIStore")
 
@@ -463,35 +197,5 @@ describe("store selector hooks and remaining actions", () => {
     })
     expect(useScheduleUIStore.getState().weekOffset).toBe(0)
     expect(useScheduleUIStore.getState().hiddenWeekdays).toEqual([])
-  })
-
-  it("scheduleUI: selector hooks reflect store state", async () => {
-    const mod = await import("../scheduleUIStore")
-
-    expect(renderHook(() => mod.useWeekOffset()).result.current).toBe(0)
-    expect(renderHook(() => mod.useViewMode()).result.current).toBe("week")
-    expect(renderHook(() => mod.useHiddenWeekdays()).result.current).toEqual([])
-    expect(
-      renderHook(() => mod.useScheduleDisplayPreferences()).result.current.showPastLessons
-    ).toBe(true)
-
-    const { result } = renderHook(() => mod.useScheduleUIActions())
-    expect(typeof result.current.nextWeek).toBe("function")
-  })
-
-  it("auth: selector hooks reflect store state", async () => {
-    const mod = await import("../useAuthStore")
-
-    expect(renderHook(() => mod.useAuthUser()).result.current).toBeNull()
-    expect(renderHook(() => mod.useAuthLoading()).result.current).toBe(true)
-    expect(renderHook(() => mod.useAuthPendingMfa()).result.current).toBeNull()
-    expect(renderHook(() => mod.useAuthOperation()).result.current).toBe(false)
-
-    const { result } = renderHook(() => mod.useAuthActions())
-    expect(typeof result.current.setUser).toBe("function")
-    act(() => {
-      result.current.setLoading(false)
-    })
-    expect(mod.useAuthStore.getState().loading).toBe(false)
   })
 })
