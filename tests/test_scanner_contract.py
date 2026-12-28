@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import secrets
 import uuid
 from pathlib import Path
 from typing import Any
@@ -48,7 +47,6 @@ def _settings_from_environment(
     if environment in {"production", "staging"}:
         values.update(_valid_production_settings())
         del values["event_file_scanner_enabled"]
-        values["elasticsearch_password"] = secrets.token_urlsafe(32)
     else:
         values["_allow_missing"] = True
     return settings_type(**values)

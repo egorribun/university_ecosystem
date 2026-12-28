@@ -8,7 +8,6 @@ from app.core.di.content import ContentProvider
 from app.core.di.cqrs import CQRSProvider, CQRSQueryProvider
 from app.core.di.infrastructure import InfrastructureProvider
 from app.core.di.read_replica import READ_COMPONENT, ReadReplicaProvider
-from app.core.di.search import SearchProvider
 from app.core.di.spicedb import SpiceDBProvider
 from app.core.di.users import UserProvider
 
@@ -36,7 +35,6 @@ def create_dishka_container(
         ContentProvider(),
         ChatProvider(),
         CQRSProvider(),
-        SearchProvider(),
         # The same query services registered a second time against the
         # read replica.  An endpoint reaches them with
         # ``Annotated[T, FromComponent(READ_COMPONENT)]``; this is what replaced

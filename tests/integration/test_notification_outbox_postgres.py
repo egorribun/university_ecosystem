@@ -329,8 +329,6 @@ async def test_content_created_outbox_replay_is_idempotent(
     bus = EventBus()
     monkeypatch.setattr(event_handlers, "event_bus", bus)
     monkeypatch.setattr(outbox_module, "event_bus", bus)
-    monkeypatch.setattr(event_handlers, "index_event_for_search", AsyncMock())
-    monkeypatch.setattr(event_handlers, "index_news_for_search", AsyncMock())
     event_handlers.configure_event_handlers()
     worker = outbox_module.OutboxWorker()
 
@@ -475,7 +473,6 @@ async def test_legacy_news_created_without_locale_reaches_notifications(
     bus = EventBus()
     monkeypatch.setattr(event_handlers, "event_bus", bus)
     monkeypatch.setattr(outbox_module, "event_bus", bus)
-    monkeypatch.setattr(event_handlers, "index_news_for_search", AsyncMock())
     event_handlers.configure_event_handlers()
     worker = outbox_module.OutboxWorker()
     monkeypatch.setattr(

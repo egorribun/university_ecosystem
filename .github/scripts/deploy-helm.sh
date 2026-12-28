@@ -55,7 +55,7 @@ release_args=()
 if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production" ]]; then
   release_required=(
     DEPLOYMENT_URL FRONTEND_HOST API_HOST
-    TLS_SECRET_NAME CERT_MANAGER_ISSUER_NAME ELASTICSEARCH_URL FLAGD_HOST
+    TLS_SECRET_NAME CERT_MANAGER_ISSUER_NAME FLAGD_HOST
     OTLP_ENDPOINT MINIO_ENDPOINT TEMPORAL_HOST REDIS_IMAGE_DIGEST
     REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST
   )
@@ -80,7 +80,6 @@ if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production
     --set-string "nats.image.repository=nats"
     --set-string "nats.container.image.registry=docker.io"
     --set-string "nats.container.image.repository=nats"
-    --set-string "backend.config.elasticsearchURL=$ELASTICSEARCH_URL"
     --set-string "backend.config.flagdHost=$FLAGD_HOST"
     --set-string "backend.config.storageS3EndpointURL=https://$MINIO_ENDPOINT"
     --set-string "gateway.config.otelEndpoint=$OTLP_ENDPOINT"
@@ -113,7 +112,7 @@ if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production
   if [[ "$DEPLOY_ENVIRONMENT" == "production" ]]; then
     release_args+=(--set-string "backend.config.campusTimezone=Europe/Moscow")
   fi
-  # External MinIO and Elasticsearch endpoints need owner-declared TCP 443
+  # An external MinIO endpoint needs owner-declared TCP 443
   # CIDRs. Fail closed here with a clear message; never default to public egress.
   endpoint_is_external() {
     local value="$1" host
@@ -134,10 +133,6 @@ if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production
     echo "MINIO_ENDPOINT is external; set MINIO_EGRESS_CIDRS to comma-separated owner-verified CIDRs for TCP 443." >&2
     exit 1
   fi
-  if endpoint_is_external "$ELASTICSEARCH_URL" && [[ -z "${ELASTICSEARCH_EGRESS_CIDRS:-}" ]]; then
-    echo "ELASTICSEARCH_URL is external; set ELASTICSEARCH_EGRESS_CIDRS to comma-separated owner-verified CIDRs for TCP 443." >&2
-    exit 1
-  fi
   IFS=',' read -r -a minio_egress_cidrs <<< "${MINIO_EGRESS_CIDRS:-}"
   minio_out_idx=0
   for index in "${!minio_egress_cidrs[@]}"; do
@@ -145,14 +140,6 @@ if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production
     [[ -n "$cidr" ]] || continue
     release_args+=(--set-string "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs[$minio_out_idx]=$cidr")
     minio_out_idx=$((minio_out_idx + 1))
-  done
-  IFS=',' read -r -a elasticsearch_egress_cidrs <<< "${ELASTICSEARCH_EGRESS_CIDRS:-}"
-  es_out_idx=0
-  for index in "${!elasticsearch_egress_cidrs[@]}"; do
-    cidr="${elasticsearch_egress_cidrs[$index]//[[:space:]]/}"
-    [[ -n "$cidr" ]] || continue
-    release_args+=(--set-string "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs[$es_out_idx]=$cidr")
-    es_out_idx=$((es_out_idx + 1))
   done
 fi
 common_args=(

@@ -1,6 +1,6 @@
 import typer
 
-from app.cli import db, migrate_passwords, search
+from app.cli import db, migrate_passwords
 
 app = typer.Typer(
     help="University Ecosystem Unified CLI",
@@ -10,7 +10,6 @@ app = typer.Typer(
 
 # Add command groups
 app.add_typer(db.app, name="db")
-app.add_typer(search.app, name="search")
 app.add_typer(migrate_passwords.app, name="migrate-passwords")
 
 if __name__ == "__main__":

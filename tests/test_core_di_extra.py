@@ -7,7 +7,6 @@ from app.core.di.chat import ChatProvider
 from app.core.di.content import ContentProvider
 from app.core.di.cqrs import CQRSProvider
 from app.core.di.infrastructure import InfrastructureProvider
-from app.core.di.search import SearchProvider
 from app.core.di.spicedb import SpiceDBProvider
 from app.core.di.users import UserProvider
 
@@ -19,7 +18,6 @@ def test_providers_initialization():
     assert CQRSProvider()
     assert ChatProvider()
     assert ContentProvider()
-    assert SearchProvider()
     assert SpiceDBProvider()
     assert UserProvider()
 
@@ -73,34 +71,6 @@ async def test_cqrs_provider_dependencies():
     assert (
         provider.delete_schedule_handler(service=mock_service).service is mock_service
     )
-
-
-@pytest.mark.asyncio
-async def test_search_provider():
-    """Test SearchProvider search_service generator with different setting configurations."""
-    from unittest.mock import patch
-
-    provider = SearchProvider()
-
-    # Case 1: Elasticsearch password set
-    with patch("app.core.config.settings") as mock_settings:
-        mock_settings.elasticsearch_url = "http://localhost:9200"
-        mock_settings.elasticsearch_user = "elastic"
-        mock_settings.elasticsearch_password = "password"  # pragma: allowlist secret
-
-        gen = provider.search_service()
-        async for svc in gen:
-            assert svc is not None
-
-    # Case 2: Elasticsearch password empty
-    with patch("app.core.config.settings") as mock_settings:
-        mock_settings.elasticsearch_url = "http://localhost:9200"
-        mock_settings.elasticsearch_user = "elastic"
-        mock_settings.elasticsearch_password = ""
-
-        gen = provider.search_service()
-        async for svc in gen:
-            assert svc is not None
 
 
 @pytest.mark.asyncio

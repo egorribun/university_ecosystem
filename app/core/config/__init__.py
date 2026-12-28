@@ -136,36 +136,6 @@ class Settings(
         return bool(value)
 
     @model_validator(mode="after")
-    def _reject_insecure_production_config(self) -> Settings:
-        """Fail fast on insecure defaults that are only acceptable locally.
-
-        Operators frequently copy .env.example → .env
-        without updating ELASTICSEARCH_URL, resulting in plaintext search traffic
-        in production (OWASP A02).
-
-        Escape hatch: SQLite in the database URL is an infallible sign of a test
-        or development environment (real production always uses PostgreSQL), so we
-        skip infrastructure TLS checks in that case.
-        """
-        env = str(getattr(self, "environment", "production") or "production").lower()
-        if env in _DEVELOPMENT_ENVIRONMENTS:
-            return self
-
-        # SQLite database URL → test run — never used in real production.
-        db_url = str(getattr(self, "database_url", "") or "")
-        if "sqlite" in db_url.lower():
-            return self
-
-        # Guard Elasticsearch TLS
-        es_url = str(getattr(self, "elasticsearch_url", "") or "")
-        if es_url.startswith("http://"):
-            raise ValueError(
-                "ELASTICSEARCH_URL must use https:// in production/staging — "
-                "plaintext Elasticsearch exposes search queries and indexed data."
-            )
-        return self
-
-    @model_validator(mode="after")
     def _validate_security_invariants(self) -> Settings:
         # Pydantic-settings Startup Validation Hook
         if self.environment == "production":

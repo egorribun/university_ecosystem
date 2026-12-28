@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted. [ADR-066](ADR-066-search-in-postgresql.md) replaces the Search row and
+the Elasticsearch notes below: news and events are searched in PostgreSQL.
 
 ## Date
 

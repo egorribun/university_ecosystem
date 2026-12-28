@@ -1189,7 +1189,6 @@ $CoreComposeServices = [string[]]@(
 # while health-map keys are human-readable and may use a compact alias.
 $CoreOptionalComposeServices = [string[]]@(
     "redis-exporter",
-    "elasticsearch",
     "file-processor",
     "temporal-admin-tools",
     "temporal-jwks-ca",
@@ -1208,7 +1207,6 @@ $CoreOptionalComposeServices = [string[]]@(
 )
 $CoreExcludedHealthServices = [string[]]@(
     "redisexporter",
-    "elasticsearch",
     "fileprocessor",
     "temporal",
     "grafana",
@@ -2473,7 +2471,7 @@ function Assert-PreparedLiveStandConfiguration {
 
     $requiredKeys = @(
         "POSTGRES_PASSWORD", "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD",
-        "ELASTIC_PASSWORD", "NATS_USER", "NATS_PASSWORD",
+        "NATS_USER", "NATS_PASSWORD",
         "SPICEDB_PRESHARED_KEY", "WS_HUB_INTERNAL_SECRET",
         "GRAFANA_ADMIN_PASSWORD", "REDIS_PASSWORD",
         "REVOCATION_REDIS_PASSWORD", "SECRET_KEY", "INTERNAL_HMAC_SECRET",
@@ -3166,7 +3164,6 @@ if ($needsEnvDocker -and $needsEnvCompose) {
     $redisPassword     = New-Secret -Length 32
     $revocationRedisPassword = New-Secret -Length 32
     $tokenHmacSecret  = New-Secret -Length 48
-    $elasticPassword   = New-Secret -Length 32
     $natsPassword      = New-Secret -Length 32
     $spicedbKey        = New-Secret -Length 32
     $wsHubSecret       = New-Secret -Length 32
@@ -3204,7 +3201,6 @@ JWT_PRIVATE_KEY_PATH=.secrets/jwt_rs256.pem
 ACCESS_TOKEN_EXPIRE_MINUTES=30
 MINIO_ROOT_USER=minioadmin
 MINIO_ROOT_PASSWORD=$minioPassword
-ELASTIC_PASSWORD=$elasticPassword
 NATS_USER=app
 NATS_PASSWORD=$natsPassword
 SPICEDB_PRESHARED_KEY=$spicedbKey
@@ -3244,7 +3240,6 @@ JWT_ISSUER=university-ecosystem
 JWT_PRIVATE_KEY_PATH=.secrets/jwt_rs256.pem
 MINIO_ROOT_USER=minioadmin
 MINIO_ROOT_PASSWORD=$minioPassword
-ELASTIC_PASSWORD=$elasticPassword
 NATS_USER=app
 NATS_PASSWORD=$natsPassword
 SPICEDB_PRESHARED_KEY=$spicedbKey
@@ -3317,7 +3312,6 @@ if (-not $generated) {
         "POSTGRES_PASSWORD",
         "MINIO_ROOT_USER",
         "MINIO_ROOT_PASSWORD",
-        "ELASTIC_PASSWORD",
         "NATS_USER",
         "NATS_PASSWORD",
         "SPICEDB_PRESHARED_KEY",
@@ -3721,7 +3715,6 @@ $fullReadiness = [ordered]@{
     redisexporter = @{ type = "docker"; service = "redis-exporter"; ready = $false }
     flagd         = @{ type = "docker"; service = "flagd-healthprobe"; ready = $false }
     backend       = @{ type = "docker"; service = "backend"; ready = $false }
-    elasticsearch = @{ type = "docker"; service = "elasticsearch"; ready = $false }
     gateway       = @{ type = "http"; service = "gateway"; url = (Get-LocalServiceUrl -Name GATEWAY -DefaultPort 8080 -Path "/health" -ForReadiness); ready = $false }
     # SeaweedFS storage publishes no host port; its container healthcheck
     # probes the internal S3 API.
