@@ -4147,4 +4147,45 @@ describe("useMessengerController — the server's reason for a refused action", 
 
     expect(delivered).toBe(outcome)
   })
+
+  it("keeps the plain sentence for a request that got no answer", async () => {
+    mocks.chatApi.addReaction.mockRejectedValueOnce(new AxiosError("Network Error"))
+    const { result } = await renderInChat()
+
+    act(() => result.current.handleToggleReaction("message-1", "👍"))
+
+    await waitFor(() => expect(result.current.actionError).toBe("messenger:error.actionFailed"))
+  })
+
+  it.each([
+    ["clearing the chat", "clearChat"],
+    ["deleting the chat", "deleteChat"],
+    ["deleting a message", "deleteMessage"],
+    ["a reaction", "addReaction"],
+  ] as const)("says nothing when %s fails after the session has changed", async (_name, method) => {
+    let fail: (error: Error) => void = () => undefined
+    mocks.chatApi[method].mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject
+        })
+    )
+    const { result } = await renderInChat()
+    const start = {
+      clearChat: () => result.current.handleClearChat(),
+      deleteChat: () => result.current.handleDeleteChat(),
+      deleteMessage: () => result.current.handleDeleteMessage("message-1"),
+      addReaction: () => result.current.handleToggleReaction("message-1", "👍"),
+    }
+
+    act(() => start[method]())
+    act(() => result.current.confirmDialog?.onConfirm())
+    await waitFor(() => expect(mocks.chatApi[method]).toHaveBeenCalled())
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: null }))
+    })
+    await act(async () => fail(refused(403, { detail: reason })))
+
+    expect(result.current.actionError).toBeNull()
+  })
 })
