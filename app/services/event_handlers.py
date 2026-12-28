@@ -165,12 +165,12 @@ async def handle_news_comment_created_notification(event: NewsCommentCreated) ->
 
 
 async def index_news_for_search(event: NewsCreated | NewsUpdated) -> None:
-    """Make a created/updated news article findable through ``/api/v1/search``."""
+    """Write a created/updated news article to the Elasticsearch index."""
     await search_indexer.index_news(event.news_id)
 
 
 async def index_event_for_search(event: EventCreated | EventUpdated) -> None:
-    """Make a created/updated event findable (deactivated events are removed)."""
+    """Write a created/updated event to the index (deactivated ones are removed)."""
     await search_indexer.index_event(event.event_id_entity)
 
 

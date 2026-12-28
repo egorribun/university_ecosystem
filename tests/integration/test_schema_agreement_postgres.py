@@ -180,7 +180,7 @@ def test_drift_in_the_migrated_schema_is_reported(
                 "ALTER TABLE news ALTER COLUMN title DROP NOT NULL",
                 "ALTER TABLE chat_participants ALTER COLUMN joined_at DROP DEFAULT",
                 "ALTER TABLE schedule DROP CONSTRAINT fk_schedule_group_id",
-                "DROP INDEX ix_events_search_vector",
+                "DROP INDEX ix_events_event_type",
                 "ALTER TYPE userrole RENAME VALUE 'anonymous' TO 'guest'",
                 "ALTER TABLE users ALTER COLUMN is_active SET DEFAULT false",
                 # A changed predicate, and a listed difference that disappears.
@@ -215,10 +215,10 @@ def test_drift_in_the_migrated_schema_is_reported(
         "student, teacher, admin, superuser, guest",
         "foreign key schedule FOREIGN KEY (group_id) REFERENCES groups(id) "
         "ON DELETE CASCADE: models 1, migrations absent",
-        "index events.ix_events_search_vector: models CREATE INDEX "
-        "ix_events_search_vector ON public.events USING gin (search_vector), "
+        "index events.ix_events_event_type: models CREATE INDEX "
+        "ix_events_event_type ON public.events USING btree (event_type), "
         "migrations absent",
-        "index options events.ix_events_search_vector: models none, migrations absent",
+        "index options events.ix_events_event_type: models none, migrations absent",
         "index options schedule.ix_schedule_creator_id: "
         "models none, migrations WHERE (group_id IS NOT NULL)",
         "nullability news.title: models NOT NULL, migrations NULL",

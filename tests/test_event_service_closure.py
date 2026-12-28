@@ -131,7 +131,8 @@ async def test_get_events_cursor_page_builds_next_cursor_without_total(
         EventSearchResultDTO(event=_event(), participant_count=3, user_attendance=None),
     ]
 
-    result = await service.get_events(cursor="opaque", limit=1, locale="en")
+    cursor = f"1800000000000000:{uuid4()}"
+    result = await service.get_events(cursor=cursor, limit=1, locale="en")
 
     assert result.total is None
     assert result.has_more is True

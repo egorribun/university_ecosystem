@@ -26,7 +26,7 @@ from tests.test_helm_staging_contract import _render_staging
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_REVISION = "202611020000"
-CURRENT_HEAD = "202612270010"
+CURRENT_HEAD = "202612270020"
 
 _RUN = os.getenv("RUN_INTEGRATION_TESTS") == "1"
 
@@ -240,7 +240,7 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
                     "digest": "sha256:" + "b" * 64,
                 },
             )
-        command.upgrade(config, "head")
+        command.upgrade(config, "202612270010")
         dropped = _table_shape(inspection_engine, *_DATA_DROP_TABLES)
         assert not [
             item

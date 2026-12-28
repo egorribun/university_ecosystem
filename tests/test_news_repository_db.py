@@ -28,8 +28,10 @@ import app.models as models
 from app.core.events import register_event_listeners
 from app.models.domain_events import StoredEvent
 from app.repositories.news_repository import NewsRepository
+from app.repositories.text_search import MARK_CLOSE, MARK_OPEN
 from app.repositories.unit_of_work import uow_from_session
 from app.services.news_service import NewsService
+from tests.helpers.fulltext_sqlite import fulltext_stand_ins
 
 
 @pytest.fixture
@@ -317,33 +319,6 @@ async def test_anonymous_reader_gets_the_like_count(
 
 
 @pytest.mark.asyncio
-async def test_pages_of_news_from_one_instant_are_ordered_by_id(
-    news_repo_db, db_session
-):
-    """Rows of one instant need a tie-break, or pages repeat and skip them."""
-    instant = datetime(2030, 1, 1, tzinfo=UTC)
-    # Neither insertion order nor its reverse is the expected one.
-    for number in (3, 1, 5, 2, 4):
-        db_session.add(
-            models.News(
-                id=uuid.UUID(int=number),
-                title=f"Same instant {number}",
-                content="Body",
-                created_at=instant,
-            )
-        )
-    await db_session.flush()
-
-    listed = [
-        item.id.int
-        for skip in (0, 2, 4)
-        for item in await news_repo_db.search("same instant", skip=skip, limit=2)
-    ]
-
-    assert listed == [5, 4, 3, 2, 1]
-
-
-@pytest.mark.asyncio
 async def test_toggle_like_adds_once_and_removes_on_the_second_call(
     news_repo_db, db_session, user_factory
 ):
@@ -441,50 +416,164 @@ async def test_news_reads_stop_at_twenty_rows_by_default(news_repo_db, db_sessio
     newest = [_uid(n) for n in range(21, 1, -1)]
 
     assert [row.news.id for row in await news_repo_db.list_news()] == newest
-    assert [item.id for item in await news_repo_db.search("news")] == newest
-
-
-async def test_title_search_pages_newest_first(news_repo_db, db_session):
-    await _store(
-        db_session,
-        *[_item(n, hours=hours) for n, hours in ((3, 1), (1, 3), (4, 2), (2, 4))],
-    )
-
-    first = await news_repo_db.search("news", limit=3)
-    rest = await news_repo_db.search("news", skip=3, limit=3)
-
-    assert [item.id for item in first] == [_uid(n) for n in (2, 1, 4)]
-    assert [item.id for item in rest] == [_uid(3)]
 
 
 @pytest.fixture
-async def case_sensitive_like(db_session: AsyncSession):
-    """Make SQLite compare LIKE patterns with case, as PostgreSQL always does."""
-    if not _on_sqlite(db_session):
+async def searching(db_session: AsyncSession):
+    async with fulltext_stand_ins(db_session):
         yield
-        return
-    await db_session.execute(text("PRAGMA case_sensitive_like = ON"))
-    try:
-        yield
-    finally:
-        await db_session.execute(text("PRAGMA case_sensitive_like = OFF"))
+
+
+def _searchable(number: int, *, hours: int = 0, **fields: Any) -> models.News:
+    """A news item with its words; on PostgreSQL a trigger writes them."""
+    fields.setdefault("title", f"News {number}")
+    fields.setdefault("content", "Body")
+    words = " ".join(
+        fields.get(name) or ""
+        for name in ("title", "title_en", "content", "content_en")
+    )
+    return _item(number, hours=hours, search_vector=words, **fields)
+
+
+async def _found(
+    repo: NewsRepository, typed: str, *, english: bool = False, limit: int = 10
+) -> list[int]:
+    hits = await repo.search(typed, english=english, limit=limit)
+    return [hit.id.int - _uid(0).int for hit in hits]
 
 
 @pytest.mark.parametrize(
-    ("query", "expected"),
-    [("Rust", [1]), ("  ЛЕКЦИЯ ", [2]), ("0%", [3]), ("a_c", [5])],
+    ("typed", "expected"),
+    [
+        # One typed word is enough; more matched words rank higher.
+        ("rust go", [2, 1]),
+        # Only the last word may be unfinished.
+        ("pyth", [3]),
+        ("pyth zzz", []),
+        ("zzz pyth", [3]),
+        ("zzz pyth zzz", []),
+        # Punctuation around the unfinished word does not finish it.
+        ("(pytho,", [3]),
+        # One letter is a word, not a beginning; two letters are a beginning.
+        ("x", []),
+        ("xy", [4]),
+        ("", []),
+        ("   ", []),
+    ],
 )
-async def test_news_title_search_ignores_case_and_takes_wildcards_literally(
-    news_repo_db, db_session, case_sensitive_like, query, expected
+async def test_news_search_takes_any_word_and_an_unfinished_last_one(
+    news_repo_db, db_session, searching, typed, expected
 ):
-    titles = ["RUST Day", "лекция о сетях", "Sale 50%", "Room 0 seats", "a_c", "abc"]
     await _store(
-        db_session, *[_item(n, title=title) for n, title in enumerate(titles, 1)]
+        db_session,
+        _searchable(1, title="rust day"),
+        _searchable(2, title="go night", content="rust talk"),
+        _searchable(3, title="talk", content="python talk"),
+        _searchable(4, title="music", content="xylophone"),
     )
 
-    found = await news_repo_db.search(query)
+    assert await _found(news_repo_db, typed) == expected
 
-    assert [item.id for item in found] == [_uid(n) for n in expected]
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("usta", [1]),
+        ("%", [2]),
+        ("_", [4]),
+        ("\\", [6]),
+        ("ust day", [1]),
+        ("\u0451лка", [7]),
+        ("елка", [7]),
+    ],
+)
+async def test_news_search_finds_a_part_of_a_title_as_plain_text(
+    news_repo_db, db_session, searching, typed, expected
+):
+    titles = [
+        "RUSTA Day",
+        "Sale 50%",
+        "Room 0 seats",
+        "a_c",
+        "abc",
+        "a\\c",
+        "\u0451лка",
+    ]
+    await _store(
+        db_session,
+        *[_searchable(n, title=title) for n, title in enumerate(titles, 1)],
+    )
+
+    assert await _found(news_repo_db, typed) == expected
+
+
+async def test_news_search_lists_equal_matches_newest_first_up_to_the_limit(
+    news_repo_db, db_session, searching
+):
+    hours = ((3, 1), (1, 3), (4, 2), (2, 4), (5, 1))
+    await _store(
+        db_session,
+        *[_searchable(n, hours=hour, title="news") for n, hour in hours],
+    )
+
+    assert await _found(news_repo_db, "news") == [2, 1, 4, 5, 3]
+    assert await _found(news_repo_db, "news", limit=3) == [2, 1, 4]
+
+
+@pytest.mark.parametrize(
+    ("english", "title", "content", "expected"),
+    [
+        (False, "Titled", "Текст", ("Заголовок", "Текст")),
+        (True, "Titled", "Text", ("Titled", "Text")),
+        (True, None, None, ("Заголовок", "Текст")),
+        (True, "", "", ("Заголовок", "Текст")),
+    ],
+)
+async def test_a_news_hit_is_shown_in_the_readers_language(
+    news_repo_db, db_session, searching, english, title, content, expected
+):
+    await _store(
+        db_session,
+        _searchable(
+            1,
+            title="Заголовок",
+            content="Текст",
+            title_en=title and "Titled",
+            content_en="Text" if content else content,
+        ),
+    )
+
+    (hit,) = await news_repo_db.search("заголовок", english=english, limit=1)
+
+    assert (hit.title, hit.summary) == expected
+    assert hit.id == _uid(1)
+    assert hit.score == 1.0
+
+
+@pytest.mark.parametrize(
+    ("content", "summary"),
+    [
+        ("a" * 201, "a" * 200),
+        ("see rust now", f"see {MARK_OPEN}rust{MARK_CLOSE} now"),
+        # Cut inside a marked word: the mark is still closed.
+        (
+            "x" * 140 + " rust" + "y" * 100,
+            "x" * 140 + f" {MARK_OPEN}rust" + "y" * 54 + MARK_CLOSE,
+        ),
+        # Far behind a long run without a space: the cut moves to the match.
+        ("x" * 260 + " rust", "x" * 99 + f" {MARK_OPEN}rust{MARK_CLOSE}"),
+        ("x" * 196 + " rust", "x" * 99 + f" {MARK_OPEN}rust{MARK_CLOSE}"),
+        ("rust " + "y" * 300, f"{MARK_OPEN}rust{MARK_CLOSE} " + "y" * 193),
+    ],
+)
+async def test_a_news_summary_marks_the_found_words_and_stays_short(
+    news_repo_db, db_session, searching, content, summary
+):
+    await _store(db_session, _searchable(1, title="rust", content=content))
+
+    (hit,) = await news_repo_db.search("rust", english=False, limit=1)
+
+    assert hit.summary == summary
 
 
 async def test_interactions_page_comments_oldest_first_and_stay_on_one_item(

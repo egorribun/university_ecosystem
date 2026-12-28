@@ -416,3 +416,14 @@ async def test_feed_issues_a_check_in_token_for_the_callers_registration():
     attendance_tokens.verify_token(registered.my_qr_token, attendance)
     assert other.is_registered is False
     assert other.my_qr_token is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cursor", ["opaque", "12:", "r1:oops", "r1:nan:12:abc"])
+async def test_a_cursor_that_cannot_be_read_is_refused_and_is_not_page_one(cursor):
+    events, repository = _feed_service()
+
+    with pytest.raises(service.InvalidEventsCursor):
+        await events.get_events(cursor=cursor)
+
+    repository.search_events.assert_not_awaited()
