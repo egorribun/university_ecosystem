@@ -7,6 +7,8 @@ the native extension to panic or crash the Python interpreter.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 try:
@@ -57,8 +59,9 @@ class TestRustFFIPanicGates:
             rust_ext.detect_conflicts(items[0], items)
 
         # Passing non-list parameter
+        not_a_list: Any = "not-a-list"
         with pytest.raises(TypeError):
-            rust_ext.detect_conflicts(items[0], "not-a-list")  # type: ignore[arg-type]
+            rust_ext.detect_conflicts(items[0], not_a_list)
 
     def test_get_partition_info_boundaries(self) -> None:
         # month_offset boundary: 120 is maximum allowed
