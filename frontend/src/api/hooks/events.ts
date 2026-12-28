@@ -373,10 +373,6 @@ export const useEventsListQuery = (
   }
 }
 
-export const lastEventPage = (
-  data: InfiniteData<PaginatedResponse<Event>, string | null> | undefined
-): PaginatedResponse<Event> | null => data?.pages?.[data.pages.length - 1] ?? null
-
 export const prefetchEventsListQuery = (queryClient: QueryClient, filters: EventsListFilters) => {
   const blocked = () =>
     typeof window !== "undefined" &&

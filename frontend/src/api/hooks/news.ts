@@ -238,19 +238,6 @@ export const getNewsNextPageParam = (
   return lastPage.next_cursor ?? null
 }
 
-/**
- * Resolve the latest cached page without exposing an undefined array access
- * to callers.  The wider element type is intentional: persisted or manually
- * seeded query data can contain a nullish tail even though API responses are
- * validated before normal use.
- */
-export const getLatestNewsPage = (
-  pages: readonly (PaginatedResponse<NewsItem> | null | undefined)[] | undefined
-): PaginatedResponse<NewsItem> | null => {
-  if (!pages || pages.length === 0) return null
-  return pages[pages.length - 1] ?? null
-}
-
 const createNewsListQueryFn =
   (
     queryClient: QueryClient,
