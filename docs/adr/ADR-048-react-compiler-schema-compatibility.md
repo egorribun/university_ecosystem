@@ -2,9 +2,9 @@
 
 ## Status and date
 
-Accepted by the repository owner on 2026-10-24. The staged compatibility
-implementation is included; hosted compatibility and final-source validation
-remain pending. Approval is not a passing audit.
+Accepted by the repository owner on 2026-10-24. Approval is not a passing audit.
+
+Status note (2026-12-27): activated — `frontend/package.json` declares `@university-ecosystem/react-compiler-zod-compat` and overrides `zod` for `eslint-plugin-react-compiler` (see [React Compiler facade integration evidence](../testing/react-compiler-facade-integration.md)).
 
 ## Context
 

@@ -184,6 +184,7 @@ func TestAuthFunc_ValidTokenPutsSubInContext(t *testing.T) {
 
 	ctx, err := fn(metadataCtx(token))
 	require.NoError(t, err)
+	require.NotNil(t, ctx)
 	assert.Equal(t, "grpc-user", ctx.Value(userIDKey))
 }
 
@@ -215,6 +216,7 @@ func TestAuthFunc_ValidRS256PutsSubInContext(t *testing.T) {
 
 	ctx, err := authFuncWithOptions("", &rsaKey.PublicKey, testLogger(), jwtAuthOptions{RequireRS256: true})(metadataCtx(rs))
 	require.NoError(t, err)
+	require.NotNil(t, ctx)
 	assert.Equal(t, "user-42", ctx.Value(userIDKey))
 }
 

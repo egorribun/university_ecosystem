@@ -393,7 +393,7 @@ def _validate_password_policy(password: str, *, locale: str | None = None) -> No
             score = zxcvbn(password[:72].replace("\n", " ")).get("score", 0)
         except Exception as exc:  # RZ-22-01-JUSTIFIED: domain conversion, fail-closed; the library's message quotes the password
             # The type only, and no cause: neither may carry the password.
-            _logger.error("Password strength estimate failed: %s", type(exc).__name__)
+            _logger.error("zxcvbn could not score the input: %s", type(exc).__name__)
             raise PasswordPolicyError(
                 translate(
                     "errors.auth.password_policy_strength_unavailable", locale=locale

@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const state = vi.hoisted(() => ({
   user: null as null | { role: string; group_id: string },
   apiGet: vi.fn((_url?: string) => new Promise(() => undefined)),
-  fetchStories: vi.fn(() => new Promise(() => undefined)),
 }))
 
 vi.mock("react-i18next", async (importOriginal) => {
@@ -67,7 +66,6 @@ vi.mock("framer-motion", async () => {
   }
 })
 vi.mock("@/api/client", () => ({ default: { get: state.apiGet } }))
-vi.mock("@/api/stories", () => ({ fetchStories: state.fetchStories }))
 vi.mock("@/components/ui/SEO", () => ({ SEO: () => null }))
 vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main>,
@@ -152,7 +150,6 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-05T10:30:00.000Z"))
   state.user = { role: "student", group_id: "group-1" }
   state.apiGet.mockClear()
-  state.fetchStories.mockClear()
   window.sessionStorage.clear()
   window.sessionStorage.setItem("dash-cascade-done", "1")
   setQueryCacheIdentity(null)

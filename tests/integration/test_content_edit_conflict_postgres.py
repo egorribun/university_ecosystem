@@ -34,7 +34,6 @@ from app.repositories.unit_of_work import uow_from_session
 from app.schemas import schemas
 from app.services.event_service import EventService
 from app.services.news_service import NewsService
-from app.services.vector_service import VectorService
 from tests.conftest import call_injected
 from tests.fixtures import owned_baseline_postgres as owned
 from tests.helpers.owned_migrations import upgrade_to_head
@@ -95,7 +94,7 @@ def _news_service(session: Any) -> NewsService:
 
 
 def _event_service(session: Any) -> EventService:
-    return EventService(uow_from_session(session), VectorService(session))
+    return EventService(uow_from_session(session))
 
 
 class _NewsRoute:

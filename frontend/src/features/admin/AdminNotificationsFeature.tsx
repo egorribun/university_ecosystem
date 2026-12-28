@@ -287,7 +287,8 @@ export function AdminNotificationsFeature() {
     purgeMutation.mutate(idsToPurge)
   }
 
-  const isLoading = listQuery.isLoading
+  // Also pending while the query waits for the persisted cache, before any request.
+  const isLoading = listQuery.isPending
   const hasError = listQuery.isError
   const total = listQuery.data?.total ?? 0
   const pageCount = getAdminDeadLetterPageCount(total)

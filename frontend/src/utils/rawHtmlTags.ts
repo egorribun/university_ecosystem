@@ -1,6 +1,12 @@
 import type { Token } from "marked"
 
-const RAW_VOID_TAGS = new Set([
+/**
+ * Deeper than this, an article body adds no formatting. The lexer, this renderer
+ * and React recurse once per level, and a few thousand levels overflow the stack.
+ */
+export const MAX_ARTICLE_NESTING = 100
+
+export const RAW_VOID_TAGS = new Set([
   "area",
   "base",
   "br",

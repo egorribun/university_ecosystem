@@ -259,4 +259,55 @@ describe("NewsDetailEditDialog - somebody else saved first", () => {
     expect(screen.getByRole("button", { name: "editConflict.show" })).toBeInTheDocument()
     expect(save()).toBeDisabled()
   })
+
+  it("ignores a late edit conflict from a save discarded before reopening", async () => {
+    const user = userEvent.setup()
+    let rejectStaleSave: (error: unknown) => void = () => undefined
+    apiMocks.updateNews.mockReset().mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectStaleSave = reject
+        })
+    )
+    const onClose = vi.fn()
+    const view = renderDialog({
+      onClose,
+      initialData: { ...initialData, version: "v1" },
+    })
+
+    const title = screen.getByDisplayValue(initialData.title)
+    await user.clear(title)
+    await user.type(title, "My first draft")
+    await user.click(save())
+    await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
+
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <NewsDetailEditDialog
+          {...baseProps}
+          open={false}
+          onClose={onClose}
+          initialData={{ ...initialData, version: "v1" }}
+        />
+      </QueryClientProvider>
+    )
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <NewsDetailEditDialog
+          {...baseProps}
+          open
+          onClose={onClose}
+          initialData={{ ...initialData, title: "Fresh title", version: "v2" }}
+        />
+      </QueryClientProvider>
+    )
+
+    rejectStaleSave(editConflictError())
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Fresh title")).toBeInTheDocument()
+    })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(save()).toBeEnabled()
+  })
 })

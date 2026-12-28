@@ -17,6 +17,7 @@ import { useAuth } from "@/contexts/AuthContext"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useScheduleClock } from "@/hooks/useScheduleClock"
+import { useAccountContentKey } from "@/hooks/useAccountContentKey"
 import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { getSessionIdentitySnapshot, hasStaleBrowserSessionBinding } from "@/stores/sessionEpoch"
 import type { UserState } from "@/types/Auth"
@@ -455,7 +456,8 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
 export default function StoriesAdmin() {
   const { user } = useAuth()
   const session = useSessionIdentity()
-  const sessionKey = JSON.stringify([user?.id ?? null, user?.role ?? null, ...session])
+  const contentKey = useAccountContentKey({ perSession: true })
+  const sessionKey = JSON.stringify([contentKey, user?.role ?? null])
   // An unavailable storage snapshot is not proof of a foreign session; a
   // confirmed generation mismatch is, even before AuthContext catches up.
   const stale = session[2] === false && hasStaleBrowserSessionBinding()
