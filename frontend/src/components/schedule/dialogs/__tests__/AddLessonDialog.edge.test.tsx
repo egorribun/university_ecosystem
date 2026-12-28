@@ -378,9 +378,8 @@ describe("AddLessonDialog edge behavior", () => {
     await user.click(screen.getByRole("button", { name: "Add lesson" }))
     expect(apiMocks.post).toHaveBeenCalledTimes(1)
 
-    await user.click(screen.getByRole("button", { name: "Cancel" }))
-    const confirmation = screen.getByRole("alertdialog", { name: "Discard your changes?" })
-    await user.click(within(confirmation).getByRole("button", { name: "Discard changes" }))
+    // Only the page can close the form while its save runs (a group change does).
+    fireEvent.click(screen.getByRole("button", { name: "Close session" }))
     await user.click(screen.getByRole("button", { name: "Open new session" }))
     fillValidLesson("Second session")
 

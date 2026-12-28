@@ -14,7 +14,7 @@ import useMediaQuery from "@/hooks/useMediaQuery"
 import { useAccountContentKey } from "@/hooks/useAccountContentKey"
 import { breakpoints } from "@/theme/tokens"
 import { AnimatePresence, m } from "framer-motion"
-import { WifiOff } from "lucide-react"
+import { TriangleAlert, WifiOff } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { reducedMotionInitial, reducedMotionTransition } from "@/utils/reducedMotion"
@@ -74,11 +74,21 @@ function useSustainedDisconnect(isConnected: boolean) {
  * panes, so it pushes the page header down instead of covering it at any
  * width. The polite live region stays mounted and only its content changes:
  * the status is announced once per sustained outage, not per reconnect attempt.
+ * A tab the server turned away is told so at once, and why: that is not an
+ * outage, and only closing tabs ends it.
  */
-function ConnectionStatusBanner({ isConnected }: { isConnected: boolean }) {
+function ConnectionStatusBanner({
+  isConnected,
+  tooManyTabs = false,
+}: {
+  isConnected: boolean
+  tooManyTabs?: boolean
+}) {
   const { t } = useTranslation("messenger")
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const showBanner = useSustainedDisconnect(isConnected)
+  const sustained = useSustainedDisconnect(isConnected)
+  const showBanner = tooManyTabs || sustained
+  const Icon = tooManyTabs ? TriangleAlert : WifiOff
 
   return (
     <div
@@ -101,10 +111,18 @@ function ConnectionStatusBanner({ isConnected }: { isConnected: boolean }) {
             })}
             className="flex items-center justify-center gap-3 border-b border-border-subtle bg-surface px-4 py-2 text-warning-text"
           >
-            <WifiOff className="size-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+            <Icon className="size-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
             <div className="flex flex-col leading-tight">
-              <span className="text-sm font-semibold">{t("messenger:connectionStatus.lost")}</span>
-              <span className="text-xs">{t("messenger:connectionStatus.reconnecting")}</span>
+              <span className="text-sm font-semibold">
+                {tooManyTabs
+                  ? t("messenger:connectionStatus.tooManyTabs")
+                  : t("messenger:connectionStatus.lost")}
+              </span>
+              <span className="text-xs">
+                {tooManyTabs
+                  ? t("messenger:connectionStatus.closeSomeTabs")
+                  : t("messenger:connectionStatus.reconnecting")}
+              </span>
             </div>
           </m.div>
         )}
@@ -230,7 +248,7 @@ function MessengerFeatureContent() {
   // or MAX_RECONNECT_ATTEMPTS cap reached). Banner gives user
   // visual feedback that messages may be delayed; ARIA live region
   // announces status change to screen-reader users.
-  const { isConnected } = useMessenger()
+  const { isConnected, tooManyTabs } = useMessenger()
 
   // `width <` (not `max-width:`) so exactly 768 px gets the two-pane layout,
   // matching the bottom nav, which `md:hidden` already hides at 768 px.
@@ -326,7 +344,7 @@ function MessengerFeatureContent() {
           : 0,
       }}
     >
-      <ConnectionStatusBanner isConnected={isConnected} />
+      <ConnectionStatusBanner isConnected={isConnected} tooManyTabs={tooManyTabs} />
 
       {/* Mobile: one keyed pane at a time inside
           AnimatePresence mode="wait" (sidebar XOR chat-area, swap on

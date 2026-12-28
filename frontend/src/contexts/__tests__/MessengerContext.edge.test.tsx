@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   useChatWebSocket: vi.fn<
     (options: UseChatWebSocketOptions) => {
       isConnected: boolean
+      tooManyTabs?: boolean
       admittedRoom: string | null
       sendTyping: ReturnType<typeof vi.fn>
       sendJoin: ReturnType<typeof vi.fn>
@@ -878,6 +879,35 @@ describe("MessengerContext edge contracts", () => {
         last_seen_at: "2026-08-01T12:00:00Z",
       })
 
+      queryClient.clear()
+    })
+  })
+
+  describe("connection refusal", () => {
+    it("passes a refusal on when nothing else changed", () => {
+      const socket = {
+        isConnected: false,
+        admittedRoom: null,
+        sendTyping: vi.fn(),
+        sendJoin: vi.fn(),
+        sendLeave: vi.fn(),
+        getTypingUsersForChat: vi.fn().mockReturnValue([]),
+      }
+      mocks.useChatWebSocket.mockReturnValue({ ...socket, tooManyTabs: false })
+      mocks.getChats.mockReturnValue(deferred<RawChatsList>().promise)
+      const queryClient = createNoShareClient()
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <MessengerProvider>{children}</MessengerProvider>
+        </QueryClientProvider>
+      )
+      const { result, rerender } = renderHook(() => useMessenger(), { wrapper })
+      expect(result.current.tooManyTabs).toBe(false)
+
+      mocks.useChatWebSocket.mockReturnValue({ ...socket, tooManyTabs: true })
+      rerender()
+
+      expect(result.current.tooManyTabs).toBe(true)
       queryClient.clear()
     })
   })

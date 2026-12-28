@@ -478,7 +478,7 @@ describe("EventFormDialog upload cancellation", () => {
     expect(screen.getByAltText(copy.previewAlt)).toHaveAttribute("src", "blob:preview-1")
   })
 
-  it("asks before discarding on Escape during upload, keeps uploading on Keep editing, and aborts and rolls back on Discard changes", async () => {
+  it("asks nothing on Escape during upload and keeps uploading", async () => {
     const copy = COPY.en
     let capturedSignal: AbortSignal | undefined
     const pendingUpload = createDeferred<string>()
@@ -488,42 +488,22 @@ describe("EventFormDialog upload cancellation", () => {
       return pendingUpload.promise
     })
 
-    const { user, onClose, onSuccess } = await mountCreateDialog()
+    const { user, onClose } = await mountCreateDialog()
     await fillFormAndPickImage(user, copy)
     await user.click(screen.getByRole("button", { name: copy.createButton }))
     await waitFor(() => expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1))
 
     await user.keyboard("{Escape}")
-    const question = await screen.findByRole("dialog", { name: copy.discardTitle })
-    expect(question).toHaveAccessibleDescription(copy.discardDescription)
 
-    await user.click(screen.getByRole("button", { name: copy.keepEditing }))
+    expect(screen.queryByRole("dialog", { name: copy.discardTitle })).not.toBeInTheDocument()
     expect(screen.getByRole("dialog", { name: copy.createTitle })).toBeInTheDocument()
-    expect(capturedSignal).toBeInstanceOf(AbortSignal)
     expect(capturedSignal?.aborted).toBe(false)
     expect(screen.getByRole("button", { name: copy.cancelUpload })).toBeInTheDocument()
     expect(mocks.deleteEvent).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
-
-    await user.keyboard("{Escape}")
-    await screen.findByRole("dialog", { name: copy.discardTitle })
-    await user.click(screen.getByRole("button", { name: copy.discardChanges }))
-    await flushMicrotasks()
-
-    expect(capturedSignal?.aborted).toBe(true)
-    await waitFor(() =>
-      expect(mocks.deleteEvent).toHaveBeenCalledWith({
-        path: { event_id: "created-escape" },
-        throwOnError: true,
-      })
-    )
-    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(mocks.apiPatch).not.toHaveBeenCalled()
-    expect(onSuccess).not.toHaveBeenCalled()
   })
 
-  it("asks before leaving on Back during upload, and aborts, rolls back, and navigates back on Discard changes", async () => {
+  it("stays on the form on Back during upload, asking nothing", async () => {
     const copy = COPY.en
     let capturedSignal: AbortSignal | undefined
     const pendingUpload = createDeferred<string>()
@@ -533,39 +513,23 @@ describe("EventFormDialog upload cancellation", () => {
       return pendingUpload.promise
     })
 
-    const { router, user, onClose, onSuccess } = await mountCreateDialog()
+    const { router, user, onClose } = await mountCreateDialog()
     await fillFormAndPickImage(user, copy)
     await user.click(screen.getByRole("button", { name: copy.createButton }))
     await waitFor(() => expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1))
 
-    window.history.back()
-
-    const question = await screen.findByRole("dialog", { name: copy.discardTitle })
-    expect(question).toHaveAccessibleDescription(copy.discardDescription)
-    await waitFor(() => {
-      expect(window.location.pathname).toBe("/form")
-      expect(router.state.location.pathname).toBe("/form")
-    })
-
-    await user.click(screen.getByRole("button", { name: copy.discardChanges }))
-    await flushMicrotasks()
-
-    expect(capturedSignal).toBeInstanceOf(AbortSignal)
-    expect(capturedSignal?.aborted).toBe(true)
-    await waitFor(() =>
-      expect(mocks.deleteEvent).toHaveBeenCalledWith({
-        path: { event_id: "created-back" },
-        throwOnError: true,
-      })
+    const popped = new Promise((resolve) =>
+      window.addEventListener("popstate", resolve, { once: true })
     )
-    await waitFor(() => {
-      expect(window.location.pathname).toBe("/prev")
-      expect(router.state.location.pathname).toBe("/prev")
-    })
-    expect(await screen.findByText("Previous page")).toBeInTheDocument()
-    expect(onClose).toHaveBeenCalledOnce()
-    expect(mocks.apiPatch).not.toHaveBeenCalled()
-    expect(onSuccess).not.toHaveBeenCalled()
+    window.history.back()
+    await popped
+
+    await waitFor(() => expect(window.location.pathname).toBe("/form"))
+    expect(router.state.location.pathname).toBe("/form")
+    expect(screen.queryByRole("dialog", { name: copy.discardTitle })).not.toBeInTheDocument()
+    expect(capturedSignal?.aborted).toBe(false)
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it("rolls back the newly created event without patching when the upload resolves right as abort fires", async () => {

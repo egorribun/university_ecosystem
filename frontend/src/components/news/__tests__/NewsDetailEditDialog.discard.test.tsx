@@ -331,27 +331,47 @@ describe("closing the news edit form", () => {
   }
 
   it.each(CLOSE_WAYS)(
-    "asks on %s while a save is running, and lets the save finish after a discard",
+    "asks nothing on %s while a save runs, and closes once it has landed",
     async (way) => {
       const user = userEvent.setup()
       const held = holdSave()
-      const { rerenderWithProps } = renderDialog()
+      renderDialog()
       await save(user)
 
       await closeBy(user, way)
 
-      expectDiscardPrompt()
+      expect(question()).not.toBeInTheDocument()
       expect(onClose).not.toHaveBeenCalled()
-      await user.click(button("common:buttons.discardChanges"))
-      expect(onClose).toHaveBeenCalledOnce()
-      rerenderWithProps({ open: false })
+      expect(button("common:buttons.cancel")).toBeDisabled()
+      expect(button("common:buttons.saving")).toBeInTheDocument()
 
       held.finish()
-      await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated"))
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated")
       expect(onError).not.toHaveBeenCalled()
-      expect(onClose).toHaveBeenCalledOnce()
     }
   )
+
+  it("says it is saving, takes no more typing and keeps the focus", async () => {
+    const user = userEvent.setup()
+    const held = holdSave()
+    renderDialog()
+    await save(user)
+
+    const fields = screen.getByRole("dialog").querySelectorAll("input, textarea")
+    expect(fields.length).toBeGreaterThan(3)
+    for (const element of fields) expect(element).toBeDisabled()
+    expect(screen.getByRole("status")).toHaveTextContent("common:statuses.saving")
+    expect(button("common:buttons.saving")).toHaveFocus()
+    // Not natively disabled: a browser would drop the focus from it.
+    expect(button("common:buttons.saving")).toBeEnabled()
+    expect(button("common:buttons.saving")).toHaveAttribute("aria-busy", "true")
+
+    await act(async () => {
+      held.fail()
+    })
+    for (const element of fields) expect(element).toBeEnabled()
+  })
 
   it("keeps the typed text when the save then fails", async () => {
     const user = userEvent.setup()
@@ -359,13 +379,13 @@ describe("closing the news edit form", () => {
     renderDialog()
     await save(user)
     await user.keyboard("{Escape}")
-    await user.click(button("common:buttons.keepEditing"))
 
     held.fail()
 
     await waitFor(() => expect(onError).toHaveBeenCalledOnce())
     expect(field("title")).toHaveValue(`${initialData.title}!`)
     expect(onClose).not.toHaveBeenCalled()
+    expect(button("common:buttons.cancel")).toBeEnabled()
   })
 
   it("closes the form its own save was made from", async () => {
@@ -398,6 +418,29 @@ describe("closing the news edit form", () => {
     expect(field("title")).toHaveValue(`${initialData.title}?`)
   })
 
+  it("does not put a late refusal as outdated on the form opened again", async () => {
+    const user = userEvent.setup()
+    let refuse!: () => void
+    mocks.updateNews.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refuse = () => reject({ isAxiosError: true, response: { status: 412 } })
+      })
+    )
+    const { rerenderWithProps } = renderDialog()
+    await save(user)
+    rerenderWithProps({ open: false })
+    rerenderWithProps({ open: true })
+
+    await act(async () => {
+      refuse()
+    })
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(button("common:buttons.save")).toBeEnabled()
+    // The refused save is still a save that failed.
+    expect(onError).toHaveBeenCalledWith("news:notifications.savedError")
+  })
+
   it("does not close the form when language changes while an earlier save runs", async () => {
     const user = userEvent.setup()
     const held = holdSave()
@@ -421,7 +464,7 @@ describe("closing the news edit form", () => {
     const held2 = holdSave()
     const { rerenderWithProps } = renderDialog()
     await save(user)
-    expect(button("common:buttons.saving")).toBeDisabled()
+    expect(button("common:buttons.saving")).toHaveAttribute("aria-disabled", "true")
 
     rerenderWithProps({ open: false })
     rerenderWithProps({ open: true })
@@ -432,7 +475,7 @@ describe("closing the news edit form", () => {
     await user.type(field("title"), "?")
     await user.click(button("common:buttons.save"))
     await waitFor(() => expect(mocks.updateNews).toHaveBeenCalledTimes(2))
-    expect(button("common:buttons.saving")).toBeDisabled()
+    expect(button("common:buttons.saving")).toHaveAttribute("aria-disabled", "true")
 
     await act(async () => {
       held1.finish()
@@ -440,7 +483,7 @@ describe("closing the news edit form", () => {
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
     expect(onClose).not.toHaveBeenCalled()
-    expect(button("common:buttons.saving")).toBeDisabled()
+    expect(button("common:buttons.saving")).toHaveAttribute("aria-disabled", "true")
 
     await act(async () => {
       held2.finish()
@@ -485,7 +528,7 @@ describe("closing the news edit form", () => {
     await waitFor(() => expect(button("edit news")).toHaveFocus())
   })
 
-  it("gives the focus back to the opener when the save lands behind the question", async () => {
+  it("gives the focus back to the opener once a save lands that Escape could not stop", async () => {
     const user = userEvent.setup()
     const held = holdSave()
     function Page() {
@@ -516,14 +559,13 @@ describe("closing the news edit form", () => {
     await user.type(field("title"), "!")
     await user.click(button("common:buttons.save"))
     await user.keyboard("{Escape}")
-    expectDiscardPrompt()
+    expect(question()).not.toBeInTheDocument()
 
     await act(async () => {
       held.finish()
     })
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-    expect(question()).not.toBeInTheDocument()
     await waitFor(() => expect(button("edit news")).toHaveFocus())
   })
 

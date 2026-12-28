@@ -2,7 +2,7 @@ type FocusTrapModule = typeof import("focus-trap")
 type ApiClientModule = typeof import("@/api/client")
 
 import { useState, type ComponentProps } from "react"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { I18nextProvider } from "react-i18next"
@@ -359,20 +359,108 @@ describe("GroupInfoPanel discard confirmation", () => {
     expect(onRename).not.toHaveBeenCalled()
   })
 
-  it.each(["close", "backdrop", "escape"] as const)(
-    "asks on %s while a rename is running, for a failed one loses the name",
-    (trigger) => {
-      const { onClose, rerenderPanel } = renderPanel()
-      openRenameEditor("Draft Name")
-      fireEvent.click(screen.getByRole("button", { name: "Save" }))
+  function startRename(name: string) {
+    const panel = renderPanel()
+    openRenameEditor(name)
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    panel.rerenderPanel({ isRenaming: true })
+    const onRenamed = vi.mocked(panel.onRename).mock.calls[0]![1]!
+    return {
+      ...panel,
+      // The server has the name: the callback runs as the mutation settles.
+      succeed: () =>
+        act(() => {
+          onRenamed()
+          panel.rerenderPanel({ isRenaming: false })
+        }),
+      fail: () => panel.rerenderPanel({ isRenaming: false }),
+    }
+  }
 
-      rerenderPanel({ isRenaming: true })
+  it.each(["close", "backdrop", "escape"] as const)(
+    "asks nothing on %s while a rename is saved, then closes by itself",
+    (trigger) => {
+      const { onClose, succeed } = startRename("Draft Name")
+
       closeBy(trigger)
 
-      expectConfirmationOpen()
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+      expect(screen.getByRole("status")).toHaveTextContent("Saving…")
       expect(onClose).not.toHaveBeenCalled()
+
+      succeed()
+
+      expect(onClose).toHaveBeenCalledOnce()
     }
   )
+
+  it("keeps the panel and the name when the rename it waited for fails", () => {
+    const { onClose, fail } = startRename("Draft Name")
+    closeBy("close")
+
+    fail()
+
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Group name" })).toHaveValue("Draft Name")
+    closeBy("close")
+    expectConfirmationOpen()
+  })
+
+  it("forgets the wish to close once the rename it waited for fails", () => {
+    const { onClose, fail } = startRename("Draft Name")
+    closeBy("close")
+    fail()
+
+    // Giving the name up ends the editor; the panel was not asked to close again.
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Group name" }), { key: "Escape" })
+
+    expect(screen.queryByRole("textbox", { name: "Group name" })).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("stays open after a rename during which nobody asked to close", () => {
+    const { onClose, succeed } = startRename("Draft Name")
+
+    succeed()
+
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.queryByRole("textbox", { name: "Group name" })).not.toBeInTheDocument()
+  })
+
+  it("keeps a name typed since when the saved one lands", () => {
+    const { onClose, succeed } = startRename("Draft Name")
+    fireEvent.change(screen.getByRole("textbox", { name: "Group name" }), {
+      target: { value: "Newer Name" },
+    })
+    closeBy("close")
+
+    succeed()
+
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole("textbox", { name: "Group name" })).toHaveValue("Newer Name")
+  })
+
+  it("keeps the name field on Escape while the name is saved", () => {
+    const { onClose } = startRename("Draft Name")
+
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Group name" }), { key: "Escape" })
+
+    expect(screen.getByRole("textbox", { name: "Group name" })).toHaveValue("Draft Name")
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("forgets the wish to close when the panel is closed from outside", () => {
+    const { onClose, rerenderPanel, succeed } = startRename("Draft Name")
+    closeBy("close")
+
+    rerenderPanel({ open: false, isRenaming: true })
+    rerenderPanel({ open: true, isRenaming: true })
+    succeed()
+
+    expect(onClose).not.toHaveBeenCalled()
+  })
 
   it.each(["close", "backdrop", "escape"] as const)(
     "asks nothing on %s when the group is renamed by another under an untouched editor",

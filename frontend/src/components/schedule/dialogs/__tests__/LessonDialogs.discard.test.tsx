@@ -87,6 +87,9 @@ function Openers() {
       <button type="button" onClick={() => openDialog("edit")}>
         edit without lesson
       </button>
+      <button type="button" onClick={() => openDialog("edit", { ...LESSON, id: "l2" })}>
+        edit another lesson
+      </button>
       <button type="button" onClick={closeDialog}>
         close from outside
       </button>
@@ -337,31 +340,72 @@ describe("closing a lesson form, particular cases", () => {
         await user.type(screen.getByLabelText("schedule:form.endTime"), "10:00")
       }
       await user.click(button(submit))
-      await user.click(button("common:buttons.cancel"))
       return { user, pending, finish, fail }
     }
 
     const calls = () => apiMocks.post.mock.calls.length + apiMocks.patch.mock.calls.length
 
-    it("asks first, and lets the save finish after a discard", async () => {
-      const { user, pending, finish } = await save()
+    it.each(["Escape", "Cancel"])(
+      "asks nothing on %s, says it is saving, and closes once saved",
+      async (way) => {
+        const { user, pending, finish } = await save()
 
-      expect(question()).toBeInTheDocument()
-      expect(form()).toBeInTheDocument()
-      await user.click(button("common:buttons.discardChanges"))
-      expect(form()).not.toBeInTheDocument()
+        if (way === "Escape") await user.keyboard("{Escape}")
+        else await user.click(button("common:buttons.cancel"))
+
+        expect(question()).not.toBeInTheDocument()
+        expect(form()).toBeInTheDocument()
+        expect(button("common:buttons.cancel")).toBeDisabled()
+        expect(screen.getByRole("status")).toHaveTextContent("common:statuses.saving")
+
+        await act(async () => {
+          finish()
+          await pending
+        })
+        expect(form()).not.toBeInTheDocument()
+        expect(calls()).toBe(1)
+      }
+    )
+
+    it("takes no more typing while the save runs", async () => {
+      const { pending, fail } = await save()
+
+      const fields = () => form()!.querySelectorAll("input, textarea, [role=combobox]")
+      expect(fields().length).toBeGreaterThan(5)
+      for (const element of fields()) expect(element).toBeDisabled()
 
       await act(async () => {
-        finish()
-        await pending
+        fail()
+        await pending.catch(() => undefined)
       })
-      expect(calls()).toBe(1)
+      for (const element of fields()) expect(element).toBeEnabled()
     })
 
-    it("keeps the typed text when the save then fails", async () => {
-      const { user, pending, fail } = await save()
+    it("stays busy when the save of an earlier, closed form settles", async () => {
+      const first = await save()
+      await first.user.click(button("close from outside"))
+      apiMocks.post.mockReturnValue(new Promise(() => undefined))
+      apiMocks.patch.mockReturnValue(new Promise(() => undefined))
+      // One lesson cannot be saved twice at a time, so the edit form takes another one.
+      await first.user.click(button(opener === "edit lesson" ? "edit another lesson" : opener))
+      await first.user.type(subject(), " again")
+      await first.user.click(button(submit))
+      expect(calls()).toBe(2)
 
-      await user.click(button("common:buttons.keepEditing"))
+      await act(async () => {
+        first.finish()
+        await first.pending
+      })
+
+      expect(form()).toBeInTheDocument()
+      expect(button("common:buttons.cancel")).toBeDisabled()
+      expect(screen.getByRole("status")).toHaveTextContent("common:statuses.saving")
+    })
+
+    it("keeps the form and the typed text when the save then fails", async () => {
+      const { user, pending, fail } = await save()
+      await user.keyboard("{Escape}")
+
       await act(async () => {
         fail()
         await pending.catch(() => undefined)
@@ -369,11 +413,15 @@ describe("closing a lesson form, particular cases", () => {
 
       expect(form()).toBeInTheDocument()
       expect(subject()).toHaveValue("Physics")
+      expect(screen.queryByText("common:statuses.saving")).not.toBeInTheDocument()
+      expect(button("common:buttons.cancel")).toBeEnabled()
+
+      await user.keyboard("{Escape}")
+      expect(question()).toBeInTheDocument()
     })
 
-    it("gives the focus back to the opener when the save lands behind the question", async () => {
+    it("gives the focus back to the opener when the save lands", async () => {
       const { pending, finish } = await save()
-      expect(question()).toBeInTheDocument()
 
       await act(async () => {
         finish()
@@ -381,7 +429,6 @@ describe("closing a lesson form, particular cases", () => {
       })
 
       expect(form()).not.toBeInTheDocument()
-      expect(question()).not.toBeInTheDocument()
       await waitFor(() => expect(button(opener)).toHaveFocus())
     })
   })

@@ -144,6 +144,28 @@ describe("dashboard NewsCard closure paths", () => {
     expect(screen.queryByTestId("dashboard-news-list")).not.toBeInTheDocument()
   })
 
+  it.each([
+    ["news on screen after a refetch failed", { data: [{ id: "cached-news" }], isError: true }],
+    ["an empty list that was loaded", { data: [], isError: false }],
+  ])("keeps %s when the browser is offline", (_case, state) => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    dashboardNewsMock.mockReturnValue({
+      isPending: false,
+      isLoading: false,
+      isFetching: false,
+      ...state,
+    })
+
+    render(<NewsCard locale="en-US" />)
+
+    expect(screen.queryByText("common:statuses.noConnection")).not.toBeInTheDocument()
+    expect(screen.getByTestId("dashboard-news-list")).toHaveAttribute(
+      "data-count",
+      String(state.data.length)
+    )
+    onLine.mockRestore()
+  })
+
   it("keeps news already on screen when only a background refetch fails", () => {
     dashboardNewsMock.mockReturnValue({
       data: [{ id: "cached-news" }],

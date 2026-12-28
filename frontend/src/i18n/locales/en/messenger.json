@@ -66,7 +66,9 @@
   },
   "connectionStatus": {
     "reconnecting": "Reconnecting…",
-    "lost": "Connection lost"
+    "lost": "Connection lost",
+    "tooManyTabs": "Too many tabs are open.",
+    "closeSomeTabs": "Close some so that messages arrive at once."
   },
   "loading": {
     "contacts": "Loading conversations…",

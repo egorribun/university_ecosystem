@@ -112,7 +112,13 @@ stopping. For the per-user limit, refused connections also increment
 `ws_hub_auth_failures_total{reason="max_connections_per_user"}`, log a warning
 without the user ID, and reserve close code `1008`
 (`"max connections per user reached"`). `writeQueuedClose` skips writing an
-empty close frame when a control close code is already reserved. The frontend
-does not reset retry backoff on `onopen`, so immediate `1008` closes stop after
-10 retries (11 attempts); only a stable `heartbeat_pong` at >= 30 s, or an
-account switch / online event without replay rejection, resets the budget.
+empty close frame when a control close code is already reserved.
+
+The frontend tells this refusal from a lost connection by the code and the
+reason together (`useChatWebSocket.ts`), so change neither without the other. A
+refused tab says that too many tabs are open and keeps retrying at the capped
+backoff delay until a ping is answered, which also makes it "connected" again.
+Every other immediate close still stops after 10 retries (11 attempts), because
+the frontend does not reset the backoff on `onopen`; only a stable
+`heartbeat_pong` at >= 30 s, an account switch, an online event without replay
+rejection, or the end of a refusal resets the budget.

@@ -169,9 +169,24 @@ export function EventDetailEditDialog({
         update.starts_at = next.starts_at
         update.ends_at = next.ends_at
       }
-      await api.patch(`/events/${event.id}`, update, { headers: ifMatch(opened.version) })
-      await queryClient.invalidateQueries({ queryKey: ["events", "detail", event.id] })
-      await queryClient.invalidateQueries({ queryKey: ["events", "list"] })
+      const { data: saved } = await api.patch<Event>(`/events/${event.id}`, update, {
+        headers: ifMatch(opened.version),
+        params: { lang: language },
+      })
+      // The page takes the server's answer at once: the next edit starts from it
+      // and sends its version. The answer says nothing about the own registration.
+      queryClient.setQueryData<Event>(
+        ["events", "detail", event.id, language],
+        (previous) =>
+          previous && {
+            ...saved,
+            is_registered: previous.is_registered,
+            my_qr_token: previous.my_qr_token,
+          }
+      )
+      // Not awaited: saved is saved, and a refetch may wait for the connection.
+      void queryClient.invalidateQueries({ queryKey: ["events", "detail", event.id] })
+      void queryClient.invalidateQueries({ queryKey: ["events", "list"] })
       void invalidateDashboardEvents(queryClient)
 
       onSuccess(t("events:card.messages.saveSuccess"))
