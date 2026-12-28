@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import secrets
 from pathlib import Path
 
 import pytest
@@ -66,7 +65,6 @@ async def test_example_password_policy_through_deployed_hashing(
         settings_inputs = _valid_production_settings()
         settings_inputs.update(
             environment=environment,
-            elasticsearch_password=secrets.token_urlsafe(32),
             _env_file=None,
         )
         deployed = Settings(**settings_inputs)

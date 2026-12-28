@@ -525,79 +525,54 @@ def test_api_030_schema_validation_hardening() -> None:
 
 
 # ---------------------------------------------------------------------------
-#  unified_search rejects unknown type, logs ES errors, localizes
+#  unified_search rejects unknown type, fails loudly, localizes
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_api_034_unified_search_validation_logging_and_locale(
+async def test_api_034_unified_search_validation_failure_and_locale(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.api import search as search_api
+    from sqlalchemy.exc import OperationalError
 
-    search_svc = MagicMock()
-    search_svc.search = AsyncMock(side_effect=TimeoutError("es timeout"))
-    req = _make_request(
-        "/api/v1/search",
-        headers=[(b"accept-language", b"en")],
+    from app.api import search as search_api
+    from app.repositories.text_search import SearchHit
+
+    database = MagicMock()
+    database.execute = AsyncMock(
+        side_effect=OperationalError("SELECT", {}, Exception("connection lost"))
     )
     user = SimpleNamespace(id=uuid.uuid4(), preferred_locale="en")
-    listing = MagicMock()
-    listing.keep_listed = AsyncMock(side_effect=lambda _search_type, hits: hits)
 
-    invalid_res = await search_api.unified_search.__dishka_orig_func__(
-        request=req,
-        response=Response(),
-        search_svc=search_svc,
-        listing=listing,
-        chat_svc=MagicMock(),
-        q="math",
-        type="invalid_type",
-        limit=5,
-        _user=user,
-    )
-    assert invalid_res == {"query": "math", "results": {}}
+    async def search(kind: str):
+        return await search_api.unified_search.__dishka_orig_func__(
+            request=_make_request(
+                "/api/v1/search", headers=[(b"accept-language", b"en")]
+            ),
+            response=Response(),
+            db=database,
+            chat_svc=MagicMock(),
+            q="math",
+            type=kind,
+            limit=5,
+            _user=user,
+        )
 
-    warn_calls: list[object] = []
-    monkeypatch.setattr(
-        search_api.logger, "warning", lambda *a, **kw: warn_calls.append((a, kw))
-    )
-    res = await search_api.unified_search.__dishka_orig_func__(
-        request=req,
-        response=Response(),
-        search_svc=search_svc,
-        listing=listing,
-        chat_svc=MagicMock(),
-        q="math",
-        type="news",
-        limit=5,
-        _user=user,
-    )
-    assert res["results"]["news"] == []
-    assert len(warn_calls) == 1
+    assert await search("invalid_type") == {"query": "math", "results": {}}
+    database.execute.assert_not_awaited()
 
-    # Locale selection picks English fields when locale == "en"
-    hits = search_api._format_hits(
-        {
-            "hits": [
-                {
-                    "id": "1",
-                    "score": 1.0,
-                    "source": {
-                        "title": "Заголовок",
-                        "title_en": "English Title",
-                        "content": "Текст",
-                        "content_en": "English Content",
-                    },
-                    "highlights": {},
-                }
-            ]
-        },
-        "news",
-        locale="en",
+    # A failed search is not an empty group.
+    with pytest.raises(OperationalError):
+        await search("news")
+
+    asked = AsyncMock(
+        return_value=[SearchHit(uuid.UUID(int=1), "English Title", "Text", 1.0)]
     )
-    assert hits[0]["title"] == "English Title"
-    assert hits[0]["summary"] == "English Content"
+    monkeypatch.setattr(search_api.NewsRepository, "search", asked)
+    found = await search("news")
+
+    asked.assert_awaited_once_with("math", english=True, limit=5)
+    assert found["results"]["news"][0]["title"] == "English Title"
 
 
 # ---------------------------------------------------------------------------

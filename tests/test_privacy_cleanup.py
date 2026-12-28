@@ -487,7 +487,6 @@ async def test_nightly_privacy_cleanup_also_removes_groups_without_members(
     abandoned = AsyncMock(return_value=0)
     monkeypatch.setattr(cleanups, "cleanup_privacy_artifacts", AsyncMock())
     monkeypatch.setattr(cleanups, "delete_abandoned_group_chats", abandoned)
-    monkeypatch.setattr(settings, "cwv_rum_enabled", False)
 
     await cleanups.cleanup_privacy_artifacts_task()
 

@@ -414,6 +414,8 @@ class EventService:
             decoded_cursor = decode_ranked_datetime_cursor(
                 cursor
             ) or decode_datetime_cursor(cursor)
+            if cursor and decoded_cursor is None:
+                raise InvalidEventsCursor("Invalid events cursor")
         else:
             cursor_binding = _events_cursor_binding(
                 user_id=user_id,
@@ -594,10 +596,6 @@ class EventService:
         await self.repo.delete(event_id)
         async with self.uow:
             await self.uow.commit()
-
-        from app.services import search_indexer
-
-        await search_indexer.remove_document(search_indexer.EVENTS_INDEX, event_id)
 
         from app.utils.files import delete_static_file
 

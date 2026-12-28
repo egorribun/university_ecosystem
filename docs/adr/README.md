@@ -65,4 +65,5 @@ This directory contains architectural decision records (ADRs) for the University
 63. [ADR-063: Login Lockout Keyed on Email and Client Address](ADR-063-login-lockout-email-and-client-address.md) (supersedes ADR-056)
 64. [ADR-064: Removal of semantic search](ADR-064-remove-semantic-search.md)
 65. [ADR-065: Removal of self-service data export and account deletion](ADR-065-remove-own-data-export-and-account-deletion.md)
-66. [ADR-067: Presence is recorded by ws-hub](ADR-067-presence-under-ws-hub.md)
+66. [ADR-066: News and events are searched in PostgreSQL](ADR-066-search-in-postgresql.md)
+67. [ADR-067: Presence is recorded by ws-hub](ADR-067-presence-under-ws-hub.md)

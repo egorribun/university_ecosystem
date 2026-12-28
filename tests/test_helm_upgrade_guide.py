@@ -301,9 +301,13 @@ def test_the_named_values_are_the_ones_the_new_chart_refuses(document: str) -> N
         "cwv",
         "backend.config.spotifyTokenSecret",
         "backend.config.minioSecure",
+        "backend.config.elasticsearchURL",
+        "backend.config.elasticsearchPassword",
         "gateway.config.h3Enabled",
         "wsHub.config.ticketTTLSeconds",
         "wsHub.config.jetstream.notificationsStream",
+        "networkPolicy.elasticsearch",
+        "networkPolicy.outboxWorkerHTTPSEgress",
     ):
         block = schema
         *parents, removed = name.split(".")

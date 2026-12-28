@@ -48,7 +48,6 @@ from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.core.db.listeners import register_tenant_listeners
 from app.core.di.chat import ChatProvider
 from app.core.di.infrastructure import InfrastructureProvider
-from app.core.di.search import SearchProvider
 from app.core.events import AttachmentCleanupRequested, ChatDeleted
 from app.core.localization.dictionary import TRANSLATIONS
 from app.core.middleware.tenant import TenantContextMiddleware
@@ -64,8 +63,6 @@ from app.services.chat.command_service import ChatMaintenanceService
 from app.services.chat.group_deletion import delete_abandoned_group_chats
 from app.services.chat.query_service import ChatQueryService
 from app.services.event_handlers import handle_attachment_cleanup_requested
-from app.services.search import SearchService
-from app.services.search_listing import SearchListingService
 from app.services.storage import StaticFSStorage
 from app.services.user.logic import anonymize_user_data
 from tests.fixtures import owned_baseline_postgres as owned
@@ -349,17 +346,9 @@ class _ChatHTTPProvider(Provider):
 
 
 class _ChatSearchProvider(Provider):
-    @provide(scope=Scope.APP)
-    def search(self) -> SearchService:
-        return AsyncMock(spec=SearchService)
-
     @provide(scope=Scope.REQUEST)
     def chat_queries(self, uow: UnitOfWork) -> ChatQueryService:
         return ChatProvider().chat_query_service(uow)
-
-    @provide(scope=Scope.REQUEST)
-    def listing(self, db: AsyncDatabaseSession) -> SearchListingService:
-        return SearchProvider().search_listing_service(db)
 
 
 async def _operation(

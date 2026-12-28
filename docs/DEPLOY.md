@@ -96,7 +96,7 @@ Compose не отрендерит конфигурацию, пока не зад
 | `MVP_TENANT_ID`, `MVP_TENANT_NAME`, `MVP_TENANT_SLUG` | Единственная организация этого развёртывания, см. [Tenant](#tenant-организация) | |
 | `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID`, `MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID`, `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID`, `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID` | Несекретные ID; каждый называет запись своего файла-кольца | запись кольца |
 | `SMTP_HOST`, `SMTP_USER`, `MAIL_FROM` | Исходящая почта (`SMTP_PORT` 587 и `SMTP_SECURITY=starttls` по умолчанию) | |
-| `ELASTICSEARCH_URL`, `SPICEDB_ENDPOINT`, `EVENT_FILE_SCANNER_HOST` | Elasticsearch по HTTPS, SpiceDB с TLS и доступный clamd; стенд их не поднимает | |
+| `SPICEDB_ENDPOINT`, `EVENT_FILE_SCANNER_HOST` | SpiceDB с TLS и доступный clamd; стенд их не поднимает | |
 
 Файлы секретов и дублирующие их значения `.env` должны совпадать: Python-сервисы
 читают файлы, а Compose передаёт те же значения PostgreSQL, Valkey, NATS, SpiceDB,
@@ -119,13 +119,13 @@ SeaweedFS и Go-сервисам обычными переменными:
 `TOKEN_HMAC_SECRET_SOURCE_FILE`, `IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE`,
 `CSRF_HMAC_SECRET_SOURCE_FILE`, `MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE`,
 `MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE`, `MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE`,
-`MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`, `ELASTICSEARCH_PASSWORD_SOURCE_FILE`,
+`MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`,
 `SMTP_PASSWORD_SOURCE_FILE` и `VAPID_PRIVATE_KEY_SOURCE_FILE`, который может быть
 пустым, пока Web Push выключен.
 
 Скрипт ниже создаёт все файлы со случайными значениями (запускайте из корня
-репозитория на Linux-хосте с `openssl`; замените имя хоста, почту, адреса
-Elasticsearch и SpiceDB и запишите настоящие пароли в `elasticsearch_password` и
+репозитория на Linux-хосте с `openssl`; замените имя хоста, почту и адрес
+SpiceDB и запишите настоящий пароль в
 `smtp_password`). Это отправная точка, а не менеджер секретов: перенесите файлы в
 своё хранилище и не отправляйте `.env` и `.secrets/` в систему контроля версий.
 
@@ -181,7 +181,6 @@ put mfa_totp_encryption_keys "totp1:$(fernet)"
 put mfa_email_otp_hmac_keys "otp1:$(b64url)"
 put mfa_email_delivery_keks "kek1:$(b64url)"
 put mfa_trusted_device_hmac_keys "trusted1:$(b64url)"
-put elasticsearch_password "<password of your HTTPS Elasticsearch>"
 put smtp_password "<password of your SMTP account>"
 # Empty while Web Push is off.
 : > "$S/vapid_private_key"
@@ -234,7 +233,6 @@ MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID=trusted1
 SMTP_HOST=smtp.example.org
 SMTP_USER=mailer@example.org
 MAIL_FROM=no-reply@example.org
-ELASTICSEARCH_URL=https://elasticsearch.example.org:9200
 SPICEDB_ENDPOINT=grpcs://spicedb.example.org:443
 EVENT_FILE_SCANNER_HOST=clamd.example.org
 ENV
@@ -404,8 +402,8 @@ Core-режим использует тот же проверенный Compose-
 приложение и необходимые зависимости: PostgreSQL, Valkey, NATS, объектное
 хранилище SeaweedFS, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers и Caddy.
 Обработка файлов и зависящие от Temporal сценарии вложений намеренно недоступны:
-`file-processor` исключён из core-топологии. Он останавливает уже работающие контейнеры поиска, Temporal и observability
-(`redis-exporter`, Elasticsearch, Grafana, Prometheus, Tempo, Loki, Alloy,
+`file-processor` исключён из core-топологии. Он останавливает уже работающие контейнеры Temporal и observability
+(`redis-exporter`, Grafana, Prometheus, Tempo, Loki, Alloy,
 Pyroscope и их probe-контейнеры) без удаления образов или именованных томов,
 поэтому возврат к полному режиму безопасен. Health-check и Prometheus target
 проверки для намеренно не запущенных сервисов не выполняются. Core-режим
@@ -536,7 +534,7 @@ Workflow проверяет эти права до мутаций и прину�
   колонки, поэтому после миграции он отвечает ошибкой на вход и на любой запрос,
   который загружает пользователя, новость или событие, а его `outbox-worker`
   падает на сообщениях о новостях и событиях.
-  - Ревизия удаляет колонки `embedding` таблиц `events` и `news` вместе с
+  - Ревизия `202612260001` удаляет колонки `embedding` таблиц `events` и `news` вместе с
     индексами, таблицу `vector_chunks` (ADR-064) и колонку
     `user_profiles.cover_url`. Сами новости и события не меняются. Удалённые
     значения теряются: сначала сделайте резервную копию.
@@ -615,6 +613,29 @@ Workflow проверяет эти права до мутаций и прину�
   таблицу, поэтому сначала остановите все его экземпляры. Для базы, уже стоящей
   на `202612270003`, примените ревизию до запуска обновлённого приложения.
   Downgrade создаёт таблицу заново, пустой.
+- Для баз с `202612270010` примените `202612270020` перед запуском обновлённого
+  приложения. После этого новости и события ищутся в PostgreSQL. **Нужен
+  PostgreSQL 17 или новее**: последний шаг использует
+  `ALTER COLUMN ... SET EXPRESSION`. Запуск миграции отказывает более старому
+  серверу до того, как первая ревизия что-либо изменит (в Compose-файлах уже
+  PostgreSQL 17). Роль миграции не должна фильтроваться row-level security
+  (`ue_migrator` — суперпользователь и не фильтруется); такой роли эта ревизия
+  отказывает до первого изменения. Ревизия добавляет `news.search_vector` с
+  триггером `ue_search_vector`,
+  заполняет колонку пачками по 500 строк с отдельными коммитами и удаляет
+  неиспользуемый индекс `ix_events_search_vector`. Последним шагом она меняет
+  генерируемую колонку `events.search_vector`: таблица `events` переписывается
+  под эксклюзивной блокировкой (около 20 секунд на 100 000 событий). Блокировку ревизия ждёт не дольше 10 секунд,
+  заполнению даёт 15 минут, остальным командам — по 60 секунд; после сбоя
+  запустите её повторно. Уже запущенные прежние экземпляры продолжают работать
+  (перезапуститься они не смогут). После последнего шага их поиск на странице
+  событий ищет слова так, как они набраны, в колонке с основами слов, поэтому до
+  замены этих экземпляров не находит большинство слов, в том числе набранные
+  точно; ответы, закэшированные в это время, могут отдаваться ещё в течение
+  срока жизни кэша (по умолчанию 5 минут). Downgrade возвращает прежнее
+  выражение для событий и его индекс (снова переписывая `events` под
+  эксклюзивной блокировкой) и удаляет колонку новостей; сначала остановите
+  обновлённое приложение.
 - Обновляйте backend раньше ws-hub. Новый ws-hub сообщает backend о присутствии
   ([ADR-067](adr/ADR-067-presence-under-ws-hub.md)); прежний backend отклоняет
   эти сообщения и всё равно засчитывает их в лимит чата для ws-hub, поэтому до
@@ -676,6 +697,9 @@ Workflow проверяет эти права до мутаций и прину�
 `K8S_NAMESPACE` environment `deploy.yml`).
 
 1. До любых изменений:
+   - База приложения должна работать на PostgreSQL 17 или новее (`SHOW
+     server_version;`): миграция этого релиза отказывает более старому серверу
+     до первого изменения.
    - С `deploy.yml` убедитесь, что у его environment есть обязательный
      проверяющий (настройки репозитория, Environments), и добавьте его до того,
      как запускать workflow. Без проверяющего job `deploy` не ждёт: она обновляет
@@ -708,8 +732,10 @@ Workflow проверяет эти права до мутаций и прину�
 
      Values от 1.0 проверку не проходят: уберите всю секцию `cwv`,
      `backend.config.spotifyTokenSecret`, `backend.config.minioSecure`,
-     `gateway.config.h3Enabled`, `wsHub.config.ticketTTLSeconds` и
-     `wsHub.config.jetstream.notificationsStream`, если они заданы в ваших values;
+     `backend.config.elasticsearchURL`, `backend.config.elasticsearchPassword`,
+     `gateway.config.h3Enabled`, `wsHub.config.ticketTTLSeconds`,
+     `wsHub.config.jetstream.notificationsStream`, `networkPolicy.elasticsearch` и
+     `networkPolicy.outboxWorkerHTTPSEgress`, если они заданы в ваших values;
      при `internalHttpMTLS.enabled` задайте ещё новый
      `internalHttpMTLS.frontendSpiffeID`.
    - Проверьте кольцо ключей TOTP по разделу
@@ -805,7 +831,10 @@ Workflow проверяет эти права до мутаций и прину�
    `helm rollback "$RELEASE" <ревизия релиза из шага 1 обновления> --namespace "$NAMESPACE" --wait`.
    `--history-max 10` хранит десять ревизий: вернитесь, пока эта не удалена.
 
-Подам 1.0 нужна запись `spotify-token-secret` во внешнем Secret.
+Подам 1.0 нужны записи `spotify-token-secret` и `elasticsearch-password` во
+внешнем Secret. После возврата перестройте поисковые индексы 1.0, приостановив
+изменения контента (`python -m app.cli search reindex` в поде backend): в них
+нет написанного на 1.1, но есть то, что там удалили или скрыли.
 
 ### Пул соединений базы данных
 
@@ -813,13 +842,19 @@ Workflow проверяет эти права до мутаций и прину�
 - Для SQLite используется `NullPool`: каждое соединение открывается заново, а настройки размера пула, дополнительных соединений, времени ожидания и периода переоткрытия игнорируются. PostgreSQL использует настроенный пул SQLAlchemy и в development/testing, и в production; учитывайте эти процессы в общем бюджете соединений.
 - Перед деплоем на PostgreSQL или другой продакшн-базе подберите значения в пределах возможностей СУБД. Например, для сервера с ограничением в 20 подключений можно выставить `DATABASE_POOL_SIZE=5` и `DATABASE_MAX_OVERFLOW=5`, оставив запас для фоновых задач и внешних инструментов.
 
-### Поиск по событиям
+### Поиск по новостям и событиям
 
-- Поиск по событиям (`EventRepository.search_events`) использует PostgreSQL-тип
-  `tsvector` и GIN-индекс. Fallback для SQLite нет: поиск выполняется только на
-  PostgreSQL.
+- `GET /api/v1/search` и поиск на странице событий используют полнотекстовый
+  поиск PostgreSQL по хранимым колонкам: `events.search_vector` генерируется, а
+  `news.search_vector` заполняет триггер `ue_search_vector`. Формы русских и
+  английских слов находятся, опечатки не прощаются. После развёртывания или
+  восстановления базы ничего строить не нужно; fallback для SQLite нет: поиск
+  выполняется только на PostgreSQL. Индекс здесь не помогает: под row-level
+  security каждый запрос читает таблицу целиком.
+- Сервер Elasticsearch релиза 1.0 удалён, см.
+  [Обновление с релиза, где был Elasticsearch](#обновление-с-релиза-где-был-elasticsearch).
 
-### Поисковые индексы
+### Поисковый текст в трассах и журналах
 
 - Из адресов в трассах и отчётах Sentry backend и gateway убирают набранный
   текст (`q`, `search`, `query`, `full_name`, `location`, `loc`), браузер — тоже
@@ -830,17 +865,6 @@ Workflow проверяет эти права до мутаций и прину�
   `$request` и `$http_referer`): чтобы она не записывалась, задайте в ConfigMap
   контроллера свой `log-format-upstream`, где вместо `$request` стоят
   `$request_method $uri`, а поля `$http_referer` нет.
-- `GET /api/v1/search` берёт новости и события из индексов Elasticsearch `news` и
-  `events`, а чаты самого пользователя — из PostgreSQL. Индексы создают воркеры с
-  русскими и английскими анализаторами (и полем `title.suggest`) при первой
-  индексации документа, поэтому на новом развёртывании ручной шаг не нужен.
-- Контент, появившийся до первой индексации (например, восстановленная база), и
-  любое последующее изменение маппингов требуют одной перестройки в окно
-  обслуживания при остановленной записи контента:
-  `python -m app.cli search reindex` (нужен `MVP_TENANT_ID`).
-- Ревизия `202612220005` переписывает тексты новостей (см. ниже) обычным SQL,
-  которого индексы не видят. Выполните ту же перестройку один раз после этого
-  обновления, иначе в результатах поиска у старых новостей останется `&amp;`.
 
 ### Тексты новостей
 
@@ -1052,6 +1076,39 @@ Gateway отдаёт обычный HTTP; TLS и HTTP/3 — задача ingress
    от него зависит хотя бы один TOTP enrollment (см. раздел о ротации ключа TOTP
    выше), после этого удалите его и отзовите приложение в панели разработчика
    Spotify.
+
+### Обновление с релиза, где был Elasticsearch
+
+Поисковый сервер удалён
+([ADR-066](adr/ADR-066-search-in-postgresql.md)): новости и события ищутся в
+PostgreSQL, и индексы `news` и `events` больше никто не читает и не пишет. В них
+лежали копии строк, которые есть в PostgreSQL, поэтому выгружать и перестраивать
+нечего, а команды `python -m app.cli search reindex` больше нет.
+`ELASTICSEARCH_URL`, `ELASTICSEARCH_USER`, `ELASTICSEARCH_PASSWORD` вместе с
+формами `_FILE` / `_SOURCE_FILE` и `ELASTIC_PASSWORD` больше не читаются;
+оставшиеся значения игнорируются.
+
+Само обновление ничего из старого сервера не удаляет. Сделайте это вручную:
+
+- Локальный стенд (`start-docker.ps1`): старый контейнер продолжает работать и
+  держит свой том. Удалите оба:
+
+  ```bash
+  docker rm -f university_ecosystem-elasticsearch-1
+  docker volume rm university_ecosystem_elasticsearch-data
+  ```
+
+- Production Compose: поисковый сервер был вашим. Остановите его, удалите файл
+  пароля, на который указывает `ELASTICSEARCH_PASSWORD_SOURCE_FILE`, и уберите из
+  `.env` эту переменную и `ELASTICSEARCH_URL`.
+- Helm: схема чарта отвергает четыре значения, названные в шаге 1 обновления с
+  1.0. Приватный адрес из `networkPolicy.outboxWorkerHTTPSEgress`, если это не
+  поисковый сервер, перенесите в `networkPolicy.httpsEgress.privateCIDRs`
+  (публичные адреса на порту 443 и так открыты). Поисковый сервер и запись
+  `elasticsearch-password` внешнего Secret держите, пока может понадобиться
+  вернуться на 1.0, чьи поды без этой записи не стартуют; потом удалите и то и
+  другое. С `deploy.yml` тогда же удалите переменные environment
+  `ELASTICSEARCH_URL` и `ELASTICSEARCH_EGRESS_CIDRS`.
 
 ### Обновление: очистка старых текстов ошибок в базе
 

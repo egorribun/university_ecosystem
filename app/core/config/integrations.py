@@ -13,11 +13,6 @@ class IntegrationSettings(BaseAppSettings):
     flagd_host: str = "localhost"
     flagd_port: int = Field(default=8013, ge=1, le=65535)
 
-    # Elasticsearch — requires xpack.security (ELASTIC_PASSWORD must be set in production)
-    elasticsearch_url: str = "http://localhost:9200"
-    elasticsearch_user: str = "elastic"
-    elasticsearch_password: str = ""
-
     # ws-hub internal API (cache invalidation on participant removal)
     ws_hub_internal_secret: str = (
         ""  # Must match WS_HUB_INTERNAL_SECRET in ws-hub config
@@ -37,11 +32,6 @@ class IntegrationSettings(BaseAppSettings):
     @classmethod
     def _load_spicedb_key(cls, v: str | None) -> str | None:
         return _load_file_secret("SPICEDB_PRESHARED_KEY_FILE", v)
-
-    @field_validator("elasticsearch_password", mode="before")
-    @classmethod
-    def _load_es_password(cls, v: str | None) -> str | None:
-        return _load_file_secret("ELASTICSEARCH_PASSWORD_FILE", v)
 
     @field_validator("ws_hub_internal_secret", mode="before")
     @classmethod
@@ -69,24 +59,6 @@ class IntegrationSettings(BaseAppSettings):
         )
 
         errors: list[str] = []
-
-        # Enforce Elasticsearch authentication in production.
-        # An empty password means unauthenticated ES access regardless of env.
-        # Network-level isolation (docker-compose removing port 9200 from the
-        # public network) is defence-in-depth, not a substitute for auth.
-        # Developers running ES locally (outside Docker) with no password expose
-        # all indexed data on localhost:9200 without any access control.
-        # CI and dev/testing environments are exempted (no real ES instance).
-        if (
-            not self.elasticsearch_password
-            and not is_ci
-            and env_name not in _DEVELOPMENT_ENVIRONMENTS
-        ):
-            errors.append(
-                "ELASTICSEARCH_PASSWORD is required in all environments. "
-                "An empty password allows unauthenticated Elasticsearch access. "
-                "Set ELASTICSEARCH_PASSWORD in your .env or docker-compose override."
-            )
 
         if env_name in _DEVELOPMENT_ENVIRONMENTS or is_ci:
             # Remaining checks are production-only.

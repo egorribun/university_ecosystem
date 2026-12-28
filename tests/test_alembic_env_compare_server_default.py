@@ -342,7 +342,7 @@ def test_candidate_env_registers_plugin_and_keeps_native_comparator_options(
     config = Config()
     config.set_main_option("script_location", str(ENV_FILE.parent))
     config.attributes["connection"] = SimpleNamespace(
-        dialect=SimpleNamespace(name="postgresql")
+        dialect=SimpleNamespace(name="postgresql", server_version_info=(17, 0))
     )
     script = ScriptDirectory.from_config(config)
     try:

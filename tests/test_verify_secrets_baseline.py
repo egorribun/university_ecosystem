@@ -103,6 +103,8 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_ACCOUNTLIMITS_PINS") or {}),
         **(globals().get("_CWVREV_PINS") or {}),
         **(globals().get("_RUMSENDER_PINS") or {}),
+        **(globals().get("_PGSEARCH_PINS") or {}),
+        **(globals().get("_ESREMOVAL_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -81535,8 +81537,8 @@ def _rumsender_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
 
 
 def _rumsender_source_predecessor(path: str, actual: bytes) -> bytes:
-    # The newer Python socket removal layer restores its exact predecessor first.
-    actual = _pysocket_source_if_current(path, actual)
+    # The newer database search layer restores its exact predecessor first.
+    actual = _pgsearch_source_if_current(path, actual)
     pins = _RUMSENDER_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -81555,8 +81557,8 @@ def _rumsender_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _rumsender_source_if_current(path: str, actual: bytes) -> bytes:
-    # The newer Python socket removal layer restores its exact predecessor first.
-    actual = _pysocket_source_if_current(path, actual)
+    # The newer database search layer restores its exact predecessor first.
+    actual = _pgsearch_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _RUMSENDER_PINS
@@ -81566,13 +81568,17 @@ def _rumsender_source_if_current(path: str, actual: bytes) -> bytes:
     return actual
 
 
-def _rumsender_live_bytes(path: str) -> bytes:
+def _rumsender_bound_bytes(path: str) -> bytes:
     # A release freeze appends its own record; this layer judges the policy
     # without it, like the other layers.
     if path == _RUMSENDER_POLICY:
         return _frozen_rc_read_policy(_CLEANUP1212_ROOT)
-    # The newer Python socket removal layer restores its exact predecessor first.
-    return _pysocket_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def _rumsender_live_bytes(path: str) -> bytes:
+    # The newer database search layer restores its exact predecessor first.
+    return _pgsearch_source_if_current(path, _rumsender_bound_bytes(path))
 
 
 @pytest.mark.parametrize("path", sorted(_RUMSENDER_PINS))
@@ -81620,6 +81626,678 @@ def test_rumsender_structural_checks_decide_for_a_pinned_edit(
         _rumsender_source_predecessor(path, changed)
 
 
+# News and events are searched in PostgreSQL (2026-12-28): a failed search is an
+# error, so the frozen-RC step of the backend workflow selects the test that says
+# so in place of the one that expected empty results from a failing
+# Elasticsearch. This newest restore-only layer gives every older layer the exact
+# previous bytes. No line moves, and no record or identity changes.
+_PGSEARCH_WORKFLOW = ".github/workflows/reusable-backend-tests.yml"
+# path -> (exact predecessor digest, exact current digest)
+_PGSEARCH_PINS = {
+    _PGSEARCH_WORKFLOW: (
+        bytes.fromhex(
+            "7f ce de 44 f7 40 c8 9a cf 31 63 38 fb 8c 87 8b"
+            " 40 73 a2 02 14 2b 2a 1c 90 66 39 95 fb b1 7f d1"
+        ),
+        bytes.fromhex(
+            "93 b3 22 cb 9a fe f6 07 e2 bd 1c bd 1e fe 03 f5"
+            " 83 12 b7 eb 3a 7a be 61 7d 7c 74 ea e2 e9 7f b2"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs
+_PGSEARCH_REVERSALS = {
+    _PGSEARCH_WORKFLOW: (
+        (
+            (
+                b"                    tests/test_frozen_rc_manifest.py \\\n"
+                b"                    tests/test_metrics_closure.py::test_cache_metrics_probe_the_actual_redis_layer tests/test_search_api.py::test_a_failed_search_is_an_error_and_not_an_empty_group tests/test_live_stand.py::test_live_playwright_full_count_matches_collected_inventory tests/test_live_stand.py::test_live_playwright_skip_index_matches_collected_inventory tests/test_live_stand.py::test_live_playwright_skip_map_matches_current_project_guard_declarations tests/test_helm_staging_contract.py::test_frontend_service_port_matches_node_listener tests/test_observability_closure.py::test_worker_status_tracks_last_outcome_not_wall_clock tests/test_cache_closure.py::test_tiered_backfill_does_not_extend_source_or_l1_expiry tests/test_cache_closure.py::test_tiered_redis_envelope_promotion_preserves_expiry tests/test_cache_closure.py::test_tiered_non_memory_promotion_requires_unbounded_source tests/test_cache_closure.py::test_tiered_rechecks_expiry_after_awaiting_l2 tests/test_cache_closure.py::test_tiered_cache_l1_hit_l2_backfill_and_miss tests/test_cache_closure.py::test_tiered_refuses_malformed_source_metadata tests/test_cache_closure.py::test_tiered_promotion_rechecks_after_normalization tests/test_cache_closure.py::test_tiered_promotion_preserves_lru_and_payload_ownership tests/test_cache_closure.py::test_tiered_does_not_bypass_memory_subclass_set tests/test_live_acceptance_workflow.py tests/test_live_stand.py::test_nats_outage_cli_exposes_owned_state_options tests/test_live_stand.py::test_nats_outage_requires_owned_state_before_state_side_effects tests/test_owned_nats_outage.py tests/test_owned_nats_correlation.py tests/test_owned_nats_restoration.py tests/test_owned_nats_worker_policy.py tests/test_owned_nats_outbox_state.py tests/test_owned_nats_broker.py tests/test_owned_nats_deadlines.py -v tests/test_compliance_service_coverage.py::test_register_user_failure_log_omits_exception_data tests/test_user_profile_service_closure.py::test_get_users_denies_one_character_non_admin_queries tests/test_user_profile_service_closure.py::test_get_users_allows_two_character_query_and_preserves_cursor tests/test_user_profile_service_closure.py::test_get_users_validates_effective_name_before_legacy_alias tests/test_user_profile_service_closure.py::test_get_users_preserves_name_precedence_and_legacy_fallback tests/test_user_profile_service_closure.py::test_get_users_preserves_one_character_admin_search tests/test_user_profile_service_closure.py::test_get_users_preserves_internal_one_character_search tests/test_notification_task_nats_roundtrip.py::test_uuid_notification_ids_round_trip_through_nats_task_payload tests/test_auth_endpoints_coverage.py::test_register_endpoint tests/test_profile_media_ownership.py::test_s3_preserves_a_parsed_foreign_owner_key tests/test_profile_media_ownership.py::test_s3_deletes_a_parsed_current_owner_key_without_network tests/test_owned_nats_outage_coordinator.py tests/test_user_relationship_updates.py::test_update_attributes_creates_all_nested_children tests/test_user_relationship_updates.py::test_nested_updates_ignore_fields_outside_child_allowlists tests/test_user_relationship_updates.py::test_nested_profile_update_creates_missing_profile tests/test_duration_sharding_contract.py::test_duration_merge_omits_new_all_skipped_files_and_preserves_history tests/test_duration_sharding_contract.py::test_duration_merge_keeps_executed_and_mixed_file_estimates tests/services/test_chat_helpers.py::test_handle_message_sent_refreshes_preloaded_sender_profile tests/services/test_chat_helpers.py::test_notify_new_message_creates_push_for_other_participants tests/test_compare_paired_benchmarks.py::test_cli_applies_the_strict_regression_boundary tests/test_backend_api_runtime_contracts.py::test_notify_new_message_bounds_metrics_and_preserves_broadcast_ids tests/test_schedule_reminders_closure.py::test_schedule_occurrence_uses_campus_date_wall_time_and_iso_week_parity tests/test_owned_nats_process.py tests/test_schedule_repository_closure.py::test_schedule_repository_returns_current_database_rows tests/test_cqrs_schedule_handlers.py::test_create_invokes_service_with_actor_and_locale tests/test_cqrs_schedule_handlers.py::test_update_owner_delegates_group_change_to_service tests/test_cqrs_schedule_handlers.py::test_delete_owner_delegates_to_service tests/test_event_repository_db.py::test_filtered_event_total_matches_exhaustive_listing tests/test_event_service_closure.py::test_get_events_non_active_first_page_uses_total_count tests/test_event_service_closure.py::test_get_events_cursor_page_builds_next_cursor_without_total tests/test_news_localization.py::test_clearing_existing_english_translations_persists_after_reload tests/test_live_stand.py::test_live_e2e_mode_maps_to_fixed_playwright_selection tests/test_live_stand.py::test_live_playwright_emits_only_validated_failure_locations tests/test_live_stand.py::test_live_playwright_failure_source_allowlist_matches_tracked_full_suite  tests/test_live_nats_owner_file_reader.py tests/test_event_date_order_http.py tests/test_events_cursor.py tests/test_events_api_closure.py::test_all_events_and_my_events_call_services tests/test_live_nats_lifecycle_lock.py tests/test_live_stand.py::test_compose_resource_projection_full_matches_existing_wrapper tests/test_live_stand.py::test_compose_resource_projection_core_preserves_closure_and_filtering tests/test_live_stand.py::test_compose_resource_projection_legacy_preserves_schema tests/test_live_stand.py::test_compose_resource_projection_preserves_malformed_model_errors tests/test_live_stand.py::test_compose_resource_projection_preserves_core_selection_errors tests/test_live_stand.py::test_compose_resource_wrapper_preserves_preprojection_failures tests/test_fast_preflight.py tests/test_fast_preflight_descendant_pipe_timeout.py tests/test_helm_keda_hibernation.py tests/test_lifespan.py::test_shutdown_attempts_independent_finalizers_in_order tests/test_lifespan_restart_contract.py tests/test_ci_critical_path_analysis.py::test_diagnostic_bound_excludes_independent_scheduling_gap tests/test_ci_critical_path_analysis.py::test_cli_serializes_execution_bound_separately_from_wall_span tests/test_lifespan.py::test_shutdown_subsystems tests/test_lifespan.py::test_shutdown_stops_the_cdc_worker_before_cancelling_tasks tests/test_lifespan.py::test_shutdown_is_unaffected_when_no_cdc_worker_was_started tests/test_helm_staging_contract.py::test_first_party_service_names_and_references_fit_dns_labels tests/test_outbox_worker.py::test_listener_reconnects_only_for_connection_loss tests/test_outbox_worker.py::test_outbox_worker_listen_loop_exceptions tests/test_gateway_api_helm_contract.py::test_gateway_api_template_preserves_tls_redirect_and_route_dispatch tests/test_outbox_worker.py::test_outbox_worker_listen_loop tests/test_metrics_endpoint.py::test_alert_inputs_are_real_exported_gauges tests/test_database_settings_closure.py::test_deployment_pool_defaults_match_database_settings tests/test_database_settings_closure.py::test_deployment_pool_override_example_remains_explicit tests/test_observability_closure.py::test_bounded_shutdown_joins_only_started_threads_with_shared_budget --durations=30 --durations-min=0.1\n"
+                b'                  uv run --frozen --no-sync coverage report --rcfile="$rcfile" \\\n'
+            ),
+            (
+                b"                    tests/test_frozen_rc_manifest.py \\\n"
+                b"                    tests/test_metrics_closure.py::test_cache_metrics_probe_the_actual_redis_layer tests/test_search_api.py::test_unified_search_sdk_failures_fall_back_to_empty_results tests/test_live_stand.py::test_live_playwright_full_count_matches_collected_inventory tests/test_live_stand.py::test_live_playwright_skip_index_matches_collected_inventory tests/test_live_stand.py::test_live_playwright_skip_map_matches_current_project_guard_declarations tests/test_helm_staging_contract.py::test_frontend_service_port_matches_node_listener tests/test_observability_closure.py::test_worker_status_tracks_last_outcome_not_wall_clock tests/test_cache_closure.py::test_tiered_backfill_does_not_extend_source_or_l1_expiry tests/test_cache_closure.py::test_tiered_redis_envelope_promotion_preserves_expiry tests/test_cache_closure.py::test_tiered_non_memory_promotion_requires_unbounded_source tests/test_cache_closure.py::test_tiered_rechecks_expiry_after_awaiting_l2 tests/test_cache_closure.py::test_tiered_cache_l1_hit_l2_backfill_and_miss tests/test_cache_closure.py::test_tiered_refuses_malformed_source_metadata tests/test_cache_closure.py::test_tiered_promotion_rechecks_after_normalization tests/test_cache_closure.py::test_tiered_promotion_preserves_lru_and_payload_ownership tests/test_cache_closure.py::test_tiered_does_not_bypass_memory_subclass_set tests/test_live_acceptance_workflow.py tests/test_live_stand.py::test_nats_outage_cli_exposes_owned_state_options tests/test_live_stand.py::test_nats_outage_requires_owned_state_before_state_side_effects tests/test_owned_nats_outage.py tests/test_owned_nats_correlation.py tests/test_owned_nats_restoration.py tests/test_owned_nats_worker_policy.py tests/test_owned_nats_outbox_state.py tests/test_owned_nats_broker.py tests/test_owned_nats_deadlines.py -v tests/test_compliance_service_coverage.py::test_register_user_failure_log_omits_exception_data tests/test_user_profile_service_closure.py::test_get_users_denies_one_character_non_admin_queries tests/test_user_profile_service_closure.py::test_get_users_allows_two_character_query_and_preserves_cursor tests/test_user_profile_service_closure.py::test_get_users_validates_effective_name_before_legacy_alias tests/test_user_profile_service_closure.py::test_get_users_preserves_name_precedence_and_legacy_fallback tests/test_user_profile_service_closure.py::test_get_users_preserves_one_character_admin_search tests/test_user_profile_service_closure.py::test_get_users_preserves_internal_one_character_search tests/test_notification_task_nats_roundtrip.py::test_uuid_notification_ids_round_trip_through_nats_task_payload tests/test_auth_endpoints_coverage.py::test_register_endpoint tests/test_profile_media_ownership.py::test_s3_preserves_a_parsed_foreign_owner_key tests/test_profile_media_ownership.py::test_s3_deletes_a_parsed_current_owner_key_without_network tests/test_owned_nats_outage_coordinator.py tests/test_user_relationship_updates.py::test_update_attributes_creates_all_nested_children tests/test_user_relationship_updates.py::test_nested_updates_ignore_fields_outside_child_allowlists tests/test_user_relationship_updates.py::test_nested_profile_update_creates_missing_profile tests/test_duration_sharding_contract.py::test_duration_merge_omits_new_all_skipped_files_and_preserves_history tests/test_duration_sharding_contract.py::test_duration_merge_keeps_executed_and_mixed_file_estimates tests/services/test_chat_helpers.py::test_handle_message_sent_refreshes_preloaded_sender_profile tests/services/test_chat_helpers.py::test_notify_new_message_creates_push_for_other_participants tests/test_compare_paired_benchmarks.py::test_cli_applies_the_strict_regression_boundary tests/test_backend_api_runtime_contracts.py::test_notify_new_message_bounds_metrics_and_preserves_broadcast_ids tests/test_schedule_reminders_closure.py::test_schedule_occurrence_uses_campus_date_wall_time_and_iso_week_parity tests/test_owned_nats_process.py tests/test_schedule_repository_closure.py::test_schedule_repository_returns_current_database_rows tests/test_cqrs_schedule_handlers.py::test_create_invokes_service_with_actor_and_locale tests/test_cqrs_schedule_handlers.py::test_update_owner_delegates_group_change_to_service tests/test_cqrs_schedule_handlers.py::test_delete_owner_delegates_to_service tests/test_event_repository_db.py::test_filtered_event_total_matches_exhaustive_listing tests/test_event_service_closure.py::test_get_events_non_active_first_page_uses_total_count tests/test_event_service_closure.py::test_get_events_cursor_page_builds_next_cursor_without_total tests/test_news_localization.py::test_clearing_existing_english_translations_persists_after_reload tests/test_live_stand.py::test_live_e2e_mode_maps_to_fixed_playwright_selection tests/test_live_stand.py::test_live_playwright_emits_only_validated_failure_locations tests/test_live_stand.py::test_live_playwright_failure_source_allowlist_matches_tracked_full_suite  tests/test_live_nats_owner_file_reader.py tests/test_event_date_order_http.py tests/test_events_cursor.py tests/test_events_api_closure.py::test_all_events_and_my_events_call_services tests/test_live_nats_lifecycle_lock.py tests/test_live_stand.py::test_compose_resource_projection_full_matches_existing_wrapper tests/test_live_stand.py::test_compose_resource_projection_core_preserves_closure_and_filtering tests/test_live_stand.py::test_compose_resource_projection_legacy_preserves_schema tests/test_live_stand.py::test_compose_resource_projection_preserves_malformed_model_errors tests/test_live_stand.py::test_compose_resource_projection_preserves_core_selection_errors tests/test_live_stand.py::test_compose_resource_wrapper_preserves_preprojection_failures tests/test_fast_preflight.py tests/test_fast_preflight_descendant_pipe_timeout.py tests/test_helm_keda_hibernation.py tests/test_lifespan.py::test_shutdown_attempts_independent_finalizers_in_order tests/test_lifespan_restart_contract.py tests/test_ci_critical_path_analysis.py::test_diagnostic_bound_excludes_independent_scheduling_gap tests/test_ci_critical_path_analysis.py::test_cli_serializes_execution_bound_separately_from_wall_span tests/test_lifespan.py::test_shutdown_subsystems tests/test_lifespan.py::test_shutdown_stops_the_cdc_worker_before_cancelling_tasks tests/test_lifespan.py::test_shutdown_is_unaffected_when_no_cdc_worker_was_started tests/test_helm_staging_contract.py::test_first_party_service_names_and_references_fit_dns_labels tests/test_outbox_worker.py::test_listener_reconnects_only_for_connection_loss tests/test_outbox_worker.py::test_outbox_worker_listen_loop_exceptions tests/test_gateway_api_helm_contract.py::test_gateway_api_template_preserves_tls_redirect_and_route_dispatch tests/test_outbox_worker.py::test_outbox_worker_listen_loop tests/test_metrics_endpoint.py::test_alert_inputs_are_real_exported_gauges tests/test_database_settings_closure.py::test_deployment_pool_defaults_match_database_settings tests/test_database_settings_closure.py::test_deployment_pool_override_example_remains_explicit tests/test_observability_closure.py::test_bounded_shutdown_joins_only_started_threads_with_shared_budget --durations=30 --durations-min=0.1\n"
+                b'                  uv run --frozen --no-sync coverage report --rcfile="$rcfile" \\\n'
+            ),
+        ),
+    ),
+}
+
+
+def _pgsearch_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer search server removal layer restores its exact predecessor first.
+    actual = _esremoval_source_if_current(path, actual)
+    pins = _PGSEARCH_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _PGSEARCH_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _pgsearch_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer search server removal layer restores its exact predecessor first.
+    actual = _esremoval_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PGSEARCH_PINS
+        and hashlib.sha256(actual).digest() == _PGSEARCH_PINS[path][1]
+    ):
+        return _pgsearch_source_predecessor(path, actual)
+    return actual
+
+
+def _pgsearch_bound_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def _pgsearch_live_bytes(path: str) -> bytes:
+    # The newer search server removal layer restores its exact predecessor first.
+    return _esremoval_source_if_current(path, _pgsearch_bound_bytes(path))
+
+
+@pytest.mark.parametrize("path", sorted(_PGSEARCH_PINS))
+def test_pgsearch_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _PGSEARCH_PINS[path]
+    live = _pgsearch_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _pgsearch_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    for layer in (_pgsearch_source_predecessor, _pgsearch_source_if_current):
+        assert layer(path, restored) == restored
+        assert layer("unrelated", b"same") == b"same"
+    assert _pgsearch_source_if_current(path, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _pgsearch_source_if_current(path, changed) == changed
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pgsearch_source_predecessor(path, changed)
+    # The layer below sees the generation it pinned.
+    assert _rumsender_source_if_current(path, live) == _rumsender_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_PGSEARCH_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_pgsearch_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _pgsearch_live_bytes(path)
+    current_fragment, predecessor_fragment = _PGSEARCH_REVERSALS[path][-1]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _current = _PGSEARCH_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _PGSEARCH_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pgsearch_source_predecessor(path, changed)
+
+
+# Search server removed (2026-12-28). Elasticsearch left the application, the
+# chart, Compose and the deployment; the companions deploy.yml and the log
+# redaction contract were rebound one to one. This newest restore-only layer
+# gives every older layer the exact previous bytes. No identity is added.
+_ESREMOVAL_DEPLOY_HELM = ".github/scripts/deploy-helm.sh"
+_ESREMOVAL_CI = ".github/workflows/ci.yml"
+_ESREMOVAL_DEPLOY = ".github/workflows/deploy.yml"
+_ESREMOVAL_BACKEND_DEPLOYMENT = (
+    "charts/university-ecosystem/templates/backend-deployment.yaml"
+)
+_ESREMOVAL_VALUES_STAGING = "charts/university-ecosystem/values-staging.yaml"
+_ESREMOVAL_VALUES_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_ESREMOVAL_VALUES = "charts/university-ecosystem/values.yaml"
+_ESREMOVAL_KIND_PROOF = "scripts/kind/internal_mtls_proof.sh"
+_ESREMOVAL_OVERLAY = "scripts/quality/helm_rendered_target_overlay.py"
+_ESREMOVAL_DOCKER_STARTUP = "tests/test_docker_startup_contracts.py"
+_ESREMOVAL_HELM_STAGING = "tests/test_helm_staging_contract.py"
+_ESREMOVAL_REDACTION_CONTRACT = "tests/test_logging_pii_redaction_contract.py"
+_ESREMOVAL_MFA_HELM = "tests/test_mfa_helm_contract.py"
+_ESREMOVAL_LEDGER = "quality/semgrep-dispositions.json"
+_ESREMOVAL_POLICY = "quality/security-false-positive-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_ESREMOVAL_PINS = {
+    _ESREMOVAL_DEPLOY_HELM: (
+        bytes.fromhex(
+            "58 66 c0 3a d4 55 c3 15 ea 98 a5 5a 46 d8 be 13"
+            " 40 83 ab e0 a3 25 79 78 08 7b 35 be f0 a5 ab 8e"
+        ),
+        bytes.fromhex(
+            "68 c6 c5 5c e8 ea 69 86 6a 89 ba 93 06 45 f5 c8"
+            " 8f c8 0d 07 e4 70 bb 3b e0 6c 2e b6 b7 ad 8a 34"
+        ),
+    ),
+    _ESREMOVAL_CI: (
+        bytes.fromhex(
+            "ef 0c 30 60 25 10 b0 64 1b e5 8b f5 a5 d2 17 24"
+            " b4 71 e5 12 03 67 69 00 75 ee fb 16 a9 12 71 37"
+        ),
+        bytes.fromhex(
+            "ac 02 02 89 20 ab 5a d5 64 22 d4 64 78 4e d0 d4"
+            " eb 93 24 7d 7c fa 23 57 d8 f7 1a 0c 70 40 5b 4b"
+        ),
+    ),
+    _ESREMOVAL_DEPLOY: (
+        bytes.fromhex(
+            "08 f5 38 a3 52 3f 76 0c f3 eb af 88 5f d0 34 fc"
+            " d7 fc 63 02 b2 b6 ad ce d4 02 ce 74 2c 41 68 49"
+        ),
+        bytes.fromhex(
+            "f0 d5 6d 8e 02 d8 50 7f b0 04 db 5e d4 e9 09 8d"
+            " a3 50 17 15 05 9f 61 b6 96 54 10 d6 64 97 63 eb"
+        ),
+    ),
+    _ESREMOVAL_BACKEND_DEPLOYMENT: (
+        bytes.fromhex(
+            "ad d0 86 18 b4 9c 2d e8 d2 12 19 eb 91 3e 2a 9e"
+            " 87 e2 d3 9d 25 f1 7e 5a 00 44 e4 a6 5e 0b 54 33"
+        ),
+        bytes.fromhex(
+            "76 86 40 da ea b3 e4 26 7a da ea 9d d0 37 28 11"
+            " 3d 01 ac c3 ae a7 fd 6a 03 da df ec 9b 68 7a b0"
+        ),
+    ),
+    _ESREMOVAL_VALUES_STAGING: (
+        bytes.fromhex(
+            "d8 b6 0f 94 cf 85 40 59 5f 16 f4 24 af af d3 82"
+            " 8b ab 93 c7 51 24 71 a5 2d 71 74 ea 59 f3 ae 75"
+        ),
+        bytes.fromhex(
+            "84 81 19 f2 93 ae 3a 07 76 70 9a 46 d2 b3 e6 36"
+            " 15 51 36 c1 76 76 be da 35 90 dc d4 3b 6f 0e d9"
+        ),
+    ),
+    _ESREMOVAL_VALUES_SCHEMA: (
+        bytes.fromhex(
+            "5e f7 54 e7 47 b6 39 fe 0d 37 65 b2 97 3d 14 04"
+            " b0 53 53 bd 06 20 8b 5b 22 59 22 a7 d7 b9 dd a3"
+        ),
+        bytes.fromhex(
+            "45 ea 21 37 3c da d4 cb 0d 9a 78 70 3d 3c 82 25"
+            " 3a ea 35 31 8b 29 3c ef 27 12 51 ba 09 b6 ec 3e"
+        ),
+    ),
+    _ESREMOVAL_VALUES: (
+        bytes.fromhex(
+            "59 2d 74 3e a6 b2 b7 0f 31 ca 97 76 3e 24 b7 8a"
+            " 69 5d 31 de 3c c9 28 06 cc e5 6d 07 52 ce 11 a0"
+        ),
+        bytes.fromhex(
+            "1c f0 2f 57 47 0e c2 3c ab 40 3a 2b a8 21 d6 b8"
+            " 76 51 af 34 96 23 00 9e c6 b3 09 00 aa a9 cd 8f"
+        ),
+    ),
+    _ESREMOVAL_KIND_PROOF: (
+        bytes.fromhex(
+            "8b 80 9f 99 77 42 c8 bd 0a a6 41 92 7c df 62 ca"
+            " 7a 1c cb 49 7d d7 00 77 5e a2 57 6d fe 2c 1d 0d"
+        ),
+        bytes.fromhex(
+            "4c 99 a2 81 0f 56 9c f5 51 1f 48 c8 59 7c fa 74"
+            " df 92 79 f5 a0 45 19 d0 36 9e 3f 38 5f 1a d7 24"
+        ),
+    ),
+    _ESREMOVAL_OVERLAY: (
+        bytes.fromhex(
+            "22 88 bd 9d 04 ee 6d b3 ea 09 a9 e0 ee 1b 8c 5b"
+            " 7a 04 ea 40 61 e8 1a c0 fc 96 17 4c 4d 4f cd d7"
+        ),
+        bytes.fromhex(
+            "f2 46 c5 1d 1d cc 23 30 47 0e 56 4c 2f 4e 03 ca"
+            " 5d 14 3c 36 f4 e8 ad 94 de 8d 61 bf 10 de 8f 04"
+        ),
+    ),
+    _ESREMOVAL_DOCKER_STARTUP: (
+        bytes.fromhex(
+            "8a 44 a8 c9 7d 74 f1 71 e2 69 17 08 d7 3f e7 9e"
+            " 4a e4 56 04 91 06 b6 b1 6c 58 4b 20 f7 dc 39 df"
+        ),
+        bytes.fromhex(
+            "1a 00 40 dd bc 52 65 35 0d c1 fa a5 ba 77 d7 71"
+            " 8e f6 38 8b a3 90 3c 6a 30 02 c2 00 9e 50 1e 4b"
+        ),
+    ),
+    _ESREMOVAL_HELM_STAGING: (
+        bytes.fromhex(
+            "63 d5 e6 01 56 54 48 17 c2 b0 ae 50 03 d9 3a 54"
+            " 6c 07 78 50 a9 cd 89 f7 04 c2 24 90 82 1f 05 e7"
+        ),
+        bytes.fromhex(
+            "09 c3 f9 05 a3 c3 b5 b5 cb df 31 53 fe ac f4 aa"
+            " 5c e4 ea 98 7a 82 d8 bf a2 b9 d8 08 44 21 50 49"
+        ),
+    ),
+    _ESREMOVAL_REDACTION_CONTRACT: (
+        bytes.fromhex(
+            "89 e5 16 ab db 81 c3 1a c3 e8 34 8c aa f5 c1 b1"
+            " 72 1e dd 99 68 34 0c 10 17 08 c6 22 dd 1b 47 20"
+        ),
+        bytes.fromhex(
+            "c2 c4 54 17 d3 4d 48 8c 29 30 83 19 99 e7 0a 24"
+            " 3b 51 c2 9f 7c f1 2c 8e 59 a4 0c c9 06 a7 56 3c"
+        ),
+    ),
+    _ESREMOVAL_MFA_HELM: (
+        bytes.fromhex(
+            "03 e7 93 8a bb 01 66 15 59 4a f2 fc 32 dc 72 ee"
+            " 66 ad d6 cb cf 68 d0 b4 fd bf ec 3d 98 ac ed e8"
+        ),
+        bytes.fromhex(
+            "12 ca 72 d7 8e f4 55 ff fb 49 43 50 39 ef ae 86"
+            " 2e 47 46 fa 2b 58 88 81 ac bb 7e fe 0f 08 30 7d"
+        ),
+    ),
+    _ESREMOVAL_LEDGER: (
+        bytes.fromhex(
+            "67 df c9 35 2c c2 62 f2 ef f7 1f a5 bd 99 b5 b7"
+            " 03 0e 34 f5 d1 dd 45 40 be 0c 09 c4 e4 49 e8 aa"
+        ),
+        bytes.fromhex(
+            "fc 78 87 cf 61 25 52 7d b9 54 d2 cf 2a eb fe 04"
+            " 02 17 f7 f0 69 68 50 1a ee 70 d9 dd 95 0b 95 bd"
+        ),
+    ),
+    _ESREMOVAL_POLICY: (
+        bytes.fromhex(
+            "1c e6 3c 15 5e 1d bb 29 cd 73 89 47 a8 5b fc 1a"
+            " 88 2b de 00 31 d8 b5 a8 be d0 b9 fd 37 a0 60 79"
+        ),
+        bytes.fromhex(
+            "38 85 ce c9 46 d8 12 72 fd 34 c3 bc d4 26 30 0a"
+            " 69 b1 a5 0f 67 b2 37 31 80 dd 43 49 b0 a9 ef a2"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_ESREMOVAL_HUNKS = {
+    _ESREMOVAL_DEPLOY_HELM: bytes.fromhex(
+        "78 da 8d 52 61 6f da 30 10 fd 2b b7 0c 51 50 13 28 2d d5 26 20 d3 a2 d4"
+        " 05 24 68 51 92 6a 1f 42 64 b9 c9 01 56 a9 83 ec 74 65 5b f7 df 67 4c 52"
+        " d6 75 9d 96 0f 89 ce be 7b ef dd 7b 89 e3 f3 0f 76 c7 8e 2d d0 4f 34 09"
+        " 69 48 fc 80 44 f4 ca 9b 12 f0 49 10 d1 a9 77 e5 0d 49 40 c7 61 78 a3 3f"
+        " e6 82 4c bc 30 1a fb 21 f1 02 7f 44 6f 82 09 5c 4e bc e1 05 1d 5d 87 91"
+        " 95 24 76 fc f1 d4 3e 29 41 1d 47 61 e1 a8 42 72 b1 84 b9 75 cb d2 3b 14"
+        " 59 2b cd c5 82 2f 5b b8 66 aa e0 a9 42 26 d3 95 06 72 6b af b0 e7 96 81"
+        " ec 74 ba a5 d0 f7 40 b6 05 4a c1 d6 30 e5 62 7c 0d 4c 64 40 7e 07 02 cd"
+        " b0 c9 b9 28 14 08 c4 0c f2 47 81 d2 c9 30 5d 33 a9 cb c8 9f 41 b7 7b b6"
+        " 87 3d 3b 2f a5 f2 c5 f3 18 e5 8a 62 c5 31 b7 fe a6 09 ea 75 88 63 70 be"
+        " ef ee 7f bc 6c 20 c3 80 84 21 f5 c7 17 41 d8 73 7e ea e6 24 e9 43 b1 42"
+        " 61 d9 c6 13 4c 57 b9 9e 7b 6d 23 57 50 f1 f6 41 fb 06 6f 03 43 91 43 9a"
+        " df df 33 ed ef 86 49 56 3c ef f9 15 25 5f 70 5d ee fa 14 2c 72 59 6d dc"
+        " d2 52 3e d5 4f 2b 15 5b 5e 40 c7 14 0b be 37 a3 5b e5 96 e5 02 cd cd f8"
+        " 32 74 8f ec 23 90 c8 32 70 24 38 0c 5e 64 46 71 29 51 29 9a f2 4c 2a 18"
+        " 0c 06 ff e3 87 41 46 45 f3 07 6d 75 b6 75 4f f6 22 b4 50 2e 32 dc ea b7"
+        " 41 79 f7 36 53 fc 39 d1 38 7d ad b3 5c 66 77 ea ee 86 fe 31 53 33 e8 49"
+        " bb 1d c7 3d b5 61 29 f6 92 a4 5d c9 01 13 a7 21 de 75 9b d0 e0 e9 49 7b"
+        " 2c 0a 2e 1e b0 6c 92 b8 46 a6 90 32 b9 54 c7 6e e3 8f bf 5b 60 f1 98 cb"
+        " bb 59 be e6 e9 b7 96 5e ef 36 df 7e d1 07 28 47 51 34 0b 89 51 d3 da 8b"
+        " 32 e9 c4 b5 83 0d 89 5b 32 37 ab 80 0e 0e d5 1a 8d 43 05 c7 d0 69 36 75"
+        " 62 c9 2f b6 7a 2b b4"
+    ),
+    _ESREMOVAL_CI: bytes.fromhex(
+        "78 da 8b 8e 36 32 33 37 d6 31 d4 89 56 52 40 02 25 a9 c5 25 c5 fa 20 32"
+        " be 38 35 b1 28 39 23 3e 33 2f 25 b5 22 b5 48 af a0 52 21 26 46 29 36 36"
+        " 16 00 c4 4b 11 7c"
+    ),
+    _ESREMOVAL_DEPLOY: bytes.fromhex(
+        "78 da b5 92 4f 6f 82 30 18 87 bf ca 3b c2 6d 4c c7 bf 09 5d 76 20 d8 81"
+        " 09 ba a5 ad a7 5a 1b 66 6a f4 20 10 60 cb 16 e3 3e fb 08 07 a3 23 db 09"
+        " 7a 79 d3 fe 9a e7 7d fa a6 9c 3b be 6b dc 1b 5c 83 f3 c2 49 40 d9 2c a4"
+        " 38 20 61 2c 97 24 41 a0 1f 8f f0 91 96 d5 a8 93 c1 e9 a4 09 61 70 d7 9a"
+        " 18 e6 15 06 80 25 54 52 1c 12 cc e4 22 98 63 08 31 61 72 1e 2c 82 08 13"
+        " 39 a3 74 d9 94 36 e8 52 9f 93 20 9a ca f8 85 b2 96 fe 60 5a bf 24 01 d4"
+        " e7 be 06 53 33 2e 0e b7 fb ab ed 7e 0b 9c c3 0d ac 34 bd d3 61 a5 c1 d3"
+        " 37 ac 77 75 5d 54 68 3c e6 6b 8e aa 22 dd 28 24 c4 ad 0e 42 3c 42 bd 53"
+        " d9 15 ae 69 b9 d9 e5 0d 0d 21 55 96 79 89 50 d7 fb f0 5e d5 f0 a6 20 85"
+        " 2c cf ee d4 a1 a8 bf 20 66 ec 95 42 93 8e 56 5a fb 1a cf f6 fa 18 b9 e7"
+        " 58 ff 62 70 44 30 a5 32 9c 4d 09 fd 93 77 79 e9 0c ee e7 4b 78 be 3f 8c"
+        " 9f 69 db bd 08 36 9c a1 0c 5d c7 ee c5 d0 75 26 43 18 8a 1f 2f 1c 0f b5"
+    ),
+    _ESREMOVAL_BACKEND_DEPLOYMENT: bytes.fromhex(
+        "78 da b5 56 db 6e db 38 10 fd 15 c1 e8 43 02 58 c1 36 7d d8 b6 c0 3e d0"
+        " d2 d8 e2 46 37 90 94 d3 6c 12 10 8a ac c4 42 1d db 95 e4 16 45 b6 ff be"
+        " 63 49 d6 95 f2 3e d5 4f d6 9c c3 99 e1 e5 cc cc fd fd f5 f5 f4 8f e9 fd"
+        " 44 d3 1e 26 f1 26 cc f2 24 ca e2 30 8d d6 fa 3e cc b2 1f bb 74 f5 30 99"
+        " 3c 3e 4e ef df 5f 7f 9c be 2f 88 cd ef ed 4d d7 92 67 2d dc ae b4 8b 6d"
+        " ac 5d 1c f6 fb 38 d5 de 7d 8d 7f 5e a2 3b cb 73 e0 61 72 89 d0 2e d7 2e"
+        " d6 61 56 20 da c5 26 c9 72 84 4d 22 c8 8c 70 90 01 b3 1f 26 68 30 88 61"
+        " 81 64 60 52 5e db 18 2c 3d 83 08 ea b9 7d 80 08 90 36 75 a8 90 5c 78 8c"
+        " 2c 40 ce 88 71 03 ae 39 06 07 8c 9e 81 e4 9c da 50 e0 2e 11 4d 98 e2 83"
+        " 04 c2 92 c2 43 e7 85 0d dc 25 65 9e eb 80 2b 8a 6f c1 02 2e c0 94 3e f3"
+        " be 50 e0 85 8d 18 06 70 5e 2e 92 f0 c5 a7 0c a4 43 dd 40 54 38 07 83 81"
+        " 90 37 70 57 d2 ed 85 c7 a8 b0 9c e2 eb ef 5b 81 31 4d 0a ae 01 b5 81 72"
+        " 1e 00 ab 3f 7d 46 97 c7 8d a0 07 e9 13 61 15 00 75 05 30 97 d8 d2 72 88"
+        " 21 cb 18 05 70 cb a5 15 cc 64 8d b7 a0 da d6 db a5 c1 d9 7c e0 07 6c c2"
+        " 05 35 38 10 66 58 18 97 f3 5b 8f 95 27 ce 7d 6a 80 39 c3 c4 80 5b 04 2f"
+        " ab d9 1c 6e 45 48 db 5b b4 3d 95 27 d3 f7 4f 4d 70 7c 4f e0 c6 ef 06 98"
+        " 33 27 98 9e f0 25 a2 ec ce 2f de 04 86 e0 5d 90 18 82 2e a1 c7 91 d4 ac"
+        " 59 e0 10 6a cb 23 b5 08 d0 f1 d0 60 95 9b 13 65 e8 c0 04 1b 09 ec 0e d1"
+        " 1b 3e 86 55 5e 90 72 72 a0 7a ab 27 1b ff 20 67 01 9a 45 df ca 60 81 1b"
+        " e9 5b ab 27 d6 ca ae 05 56 ef ab e1 f4 09 18 dc f7 f0 ee eb 97 de ce a2"
+        " ad ca ee 95 d7 d6 25 be fe 42 33 92 1b c4 75 81 a1 47 32 b3 c1 1c 83 2d"
+        " 8f 8b 31 cc f7 58 89 11 df ef 46 9f a3 d0 f0 39 98 12 e5 b1 a0 ae ca c6"
+        " ab e2 e1 f8 01 0a 8e 3a f0 8f e7 96 b2 71 96 be 44 22 c1 70 d5 09 b5 6b"
+        " 4e a3 f8 5e e1 69 00 55 f5 19 16 8a 9e a5 d1 51 03 34 72 6f 6c 2a b1 36"
+        " a8 5a b1 8a d5 aa 70 7d ed 36 88 5a c0 ad 44 55 2a 6e e0 be 94 1b 64 a0"
+        " e7 56 aa 6a 51 37 84 31 65 2b 18 63 f2 ee 52 15 1a 1f 23 0c 85 ae 62 76"
+        " d4 7e 96 d0 91 7c 6f 03 55 9f 30 61 89 87 3c 96 5a 8f 75 2e bf b1 62 a0"
+        " 64 0c 2a 42 c5 ba bc 6c 77 e8 4e 0b 3f 75 ea df d7 6b 1b 0d 08 bc 0b 47"
+        " d8 bc 53 46 14 30 07 86 e7 2c f1 9d ce e7 70 92 b5 82 47 6c db bb c5 63"
+        " 34 6c 7a 2c 37 35 9f 9f 9e f9 f1 b3 2e 82 dc 2b eb ee f1 30 7e fd 2a e7"
+        " 9d 3f af 95 f3 4e 1a 6e 5f 62 ed dd f7 30 4d c2 a7 4d 3c 2d 87 9a cf 7f"
+        " 69 ab 24 ca cf f5 e0 64 9b c7 e9 36 dc e8 eb d7 30 d2 b3 38 4a e3 fc ff"
+        " 9a f3 8f 4c 5f 1f 9e f4 7a 69 6b d5 58 df 3e b3 44 d9 d2 a3 2c 7d 1e a4"
+        " 74 a6 cf 8f 0d 89 67 47 80 6c 9f 44 f1 ea 49 df a7 71 b6 0e d3 78 a5 e3"
+        " a1 8d 0f 07 e1 61 95 e4 fa 66 f7 d2 ce 49 3d 31 e4 bb af f1 76 90 ff b9"
+        " 39 22 59 c5 af fb 5d 1e 6f a3 9f bd 75 a7 9b ff f4 b1 1a 89 9b 9f ae 6d"
+        " c3 d7 f8 b3 36 e8 86 93 69 87 a7 69 df c3 cd 01 89 6f 6f da d5 f2 f8 37"
+        " bb 7a 0a 23 cc 71 75 15 ed b6 cf c9 cb 55 e7 00 d1 83 f6 af f6 ed 80 f9"
+        " 94 e1 1f ff 03 6c 55 64 c4"
+    ),
+    _ESREMOVAL_VALUES_STAGING: bytes.fromhex(
+        "78 da 8b 8e 36 37 d7 31 d0 89 56 52 00 82 d4 9c c4 e2 92 cc e4 e2 d4 c4"
+        " a2 e4 8c d0 20 1f 2b 85 8c 92 92 82 62 2b 7d fd 20 d7 c0 50 cf 20 57 97"
+        " 78 57 1f c7 e0 10 4f e7 60 57 c7 20 67 8f 78 0f ff e0 10 a5 d8 d8 58 00"
+        " ef 14 15 6e"
+    ),
+    _ESREMOVAL_VALUES_SCHEMA: bytes.fromhex(
+        "78 da bd 55 5b 4f c2 30 14 fe 2b a6 f1 81 25 45 77 01 c5 bd 18 e3 25 9a"
+        " 98 48 bc c4 87 ad 26 05 0e 38 85 15 db 12 35 db fe bb dd 10 65 5b 81 12"
+        " 13 fb d0 f6 9c 7d fd ce f9 da 93 b3 20 70 6c db c3 36 0e d0 ce d2 08 11"
+        " 8c a9 90 51 5f 00 e5 fd e7 2e 15 e2 9d f1 41 88 fc 9d 04 e1 12 34 07 cb"
+        " cf 29 e4 df 42 24 24 8f e2 51 88 2a a0 0c 23 42 b0 8a e5 1d d6 62 99 12"
+        " e0 75 19 3e dc 5e cf 93 2b c2 74 6c b7 14 26 44 6c 26 7b ec e3 91 f1 57"
+        " e0 97 f7 f7 dd bb f3 11 07 21 ea 82 96 73 61 bd 17 e8 cb 10 e1 0a 82 0e"
+        " 06 91 8c 58 4c c7 5d ce a6 c0 65 04 05 d3 90 8e 05 54 c1 1c de 66 11 87"
+        " e2 ee 82 ba 88 22 8d d3 ab b3 5b 51 d1 4c aa 44 d3 52 ac 64 3d d5 a6 77"
+        " a2 9c d3 cf aa b2 39 28 92 30 59 c1 a0 7f 2a ac c5 b1 18 6e 86 3a d1 f3"
+        " 91 68 bd 85 4e 2a 25 f0 78 1e e3 a9 d1 70 db 81 dd 6c 93 d4 55 4b 8b a8"
+        " e9 88 a4 4e b1 24 6e 96 06 8e da 1c 17 a6 15 aa b1 67 25 5e b6 c5 99 fd"
+        " 46 61 29 9f fb 8d f3 d4 e2 12 6b b7 56 83 2b 2a 71 4b 3d 79 90 93 e6 05"
+        " 6d 0e 49 e2 e0 56 d6 f0 ab 1e 2b 39 cc 52 df 37 42 da f8 20 b3 8e 53 53"
+        " a8 ef d7 a0 be 6f 76 b8 9d 19 45 71 8c 09 5b 66 84 ae 31 a1 67 46 e8 19"
+        " 13 ba 66 84 e6 77 e8 98 11 b6 35 84 4b 85 aa e6 9f 8a 76 16 db bc d2 3b"
+        " 6b aa 56 e3 25 35 5f 15 55 b6 97 ad 45 43 ef b4 0e b4 0d 7d 55 8b 34 ed"
+        " 29 7f 4b 0d a3 15 bf 89 ff ee f7 21 8a e9 04 c4 94 f6 e1 0e c6 8a 9c 71"
+        " 45 9f 37 05 36 f8 75 6c dd ea 35 a4 9b 1a be 5e db 7f 3d 56 fd ef 5d ba"
+        " 00 f3 e4 09 21 5f 8f 44 27 b6"
+    ),
+    _ESREMOVAL_VALUES: bytes.fromhex(
+        "78 da 85 53 4d 8f da 30 10 fd 2b 23 38 74 2b 25 68 17 69 db 2d 7b 6c 91"
+        " 5a a9 52 11 4b d5 03 cb 61 70 06 62 61 ec d4 63 08 a8 ea 7f ef c4 36 94"
+        " f4 d2 9c 92 78 e6 cd fb 18 2f 97 8f ef 8b 87 62 39 18 02 19 e4 a0 15 13"
+        " 7a 55 97 0d 32 b7 ce 57 05 70 a3 15 55 eb b2 f1 c4 35 7a aa ca 1d 9d 8b"
+        " c1 6a 55 2c c7 0f f7 c5 bd 34 83 3c bd f6 59 ee 9e c0 eb e0 75 90 6a c7"
+        " ef ae b5 43 98 ee 9b 70 86 4a 33 ae 0d 31 84 9a 60 7a 0b 00 da 06 da 7a"
+        " 0c da d9 11 cc bc ab 0e aa 7b 87 ef f3 af 0c fb 03 07 38 30 0d 8a 0c f7"
+        " 79 b1 98 bd 3c 47 18 6c 1a a3 55 6c 84 23 1a 5d 61 88 03 34 03 06 e0 80"
+        " 3e 1c 9a 51 ee ec 91 16 e8 1b be 8f 4f e3 cc 77 08 73 fa 79 d0 a2 1c da"
+        " 9a 2c b8 43 58 bb 53 29 fa 76 e4 c1 13 aa 5a 26 a0 05 3a 05 f2 16 4d a2"
+        " 03 64 ab c6 89 8e c9 ed 59 1c 3c 84 35 aa 9d 9c 8f 94 b3 1b bd 1d fd cb"
+        " 03 ee 2c b5 1d 66 05 74 24 2b bc 2f ae 54 74 d2 76 fb 76 04 0b d1 aa 24"
+        " 8f 90 11 37 a8 8d e8 74 42 48 8a 7c a2 1a 6a d1 7c e1 01 46 86 32 7c fc"
+        " f2 69 ce cf 1d 27 6d 4b 65 c4 4a a9 ee 99 9f 11 2d 51 95 a2 b1 14 3a b5"
+        " 33 27 ce 9e fb 64 85 99 21 15 9c 67 81 13 28 ac c0 6d d2 8c 51 c6 f9 d6"
+        " 5a f2 e5 91 bc de 68 f1 30 9e 81 b3 e6 5c 40 ab 43 1d 27 30 ee 09 64 c3"
+        " 36 fa 04 46 ef 75 10 f1 7c 51 a6 0d c9 06 28 62 76 3e 5a 3b dd ca 2e 66"
+        " fc 94 c6 8f 18 c6 cd e1 e4 92 70 fc 8a 33 27 b0 5c a5 68 3f 3c 5d a3 ed"
+        " 6f 5d e3 a2 62 31 ad 1f f2 1e cf 29 68 e1 1d f9 4a 46 6f 58 ca 7d 28 32"
+        " cb 4e 50 32 fd 7f d9 6a be 75 fe 0e 81 25 51 43 a5 c1 35 19 a8 9d ec b6"
+        " f3 19 15 d3 b7 4e 53 bd 78 8d 2c 79 88 5b dc a0 22 d9 83 74 93 fe a6 d0"
+        " ed 41 2e ee f6 20 2e 4a 06 eb 6b bd 80 c5 cb 84 95 78 9e 6e 49 27 d9 38"
+        " c9 51 86 76 39 b8 d6 8a d0 98 7c c4 e9 e9 b9 d8 7c 65 f4 92 89 4c e0 d7"
+        " ef 7c 26 a6 f6 fe ae 56 ab 3f 23 9d 81 7e"
+    ),
+    _ESREMOVAL_KIND_PROOF: bytes.fromhex(
+        "78 da 25 8c b1 0a 02 31 10 05 7f e5 11 2d 14 82 a8 9d f6 f6 f6 b9 20 21"
+        " b7 9a 40 cc 1e bb e1 f4 fe de a8 53 bc 69 1e e3 dc e1 b4 b7 47 eb 0c 3a"
+        " 2b 5c 66 92 05 4a 51 a8 21 91 10 b2 42 42 1d f9 89 be 28 79 26 05 d7 b2"
+        " 20 28 0a d7 c7 d7 2d f5 d7 24 cc f7 9d b1 bf 12 95 a0 2d 47 a5 20 31 5d"
+        " 83 ea 8b 65 3c 63 30 eb cd bf 76 4b f4 de 0e c6 78 ef 3f ed d5 2b 70"
+    ),
+    _ESREMOVAL_OVERLAY: bytes.fromhex(
+        "78 da 85 8e 31 0b c2 30 14 84 ff 8a 64 52 68 53 07 ad b5 e0 a4 82 82 43"
+        " a9 15 87 a6 43 9a 3e db d0 90 94 bc 88 fa ef ad 22 42 5d 7c cb c1 bb e3"
+        " bb cb f3 70 16 79 53 2f 27 a3 cf 31 52 72 d1 82 ae a8 30 fa 22 6b 0a 8a"
+        " a3 93 02 81 5b d1 9c d2 03 23 71 1f 6a 9c eb 30 0e 82 81 4b d1 f1 5a ea"
+        " 9a 4a ed c0 6a ae 18 f1 48 51 78 79 b8 98 ff 94 68 70 37 63 db c4 28 29"
+        " 1e d4 5c 5d 69 ee e7 fe 01 76 97 65 c9 71 5b 5b 40 a4 f0 96 f5 7e 93 e2"
+        " 17 15 2d 07 a8 31 23 be 8f e0 7a ff cf f6 84 23 f6 9d d5 4a 48 bf 53 5c"
+        " 40 63 54 05 96 91 c9 8b 5c 3c 01 7b 77 56 7d"
+    ),
+    _ESREMOVAL_DOCKER_STARTUP: bytes.fromhex(
+        "78 da ad 92 5f 6b 83 30 14 c5 bf 8a e4 c9 82 8a 46 eb 9f 81 0f d2 15 36"
+        " 28 ac e8 c6 1e 8c 48 16 d3 56 16 6b 31 d6 b1 6f bf 48 b5 b3 8e 6d 16 9a"
+        " a7 70 73 72 ce 2f f7 26 8e 4d 4f 57 74 25 06 52 b7 10 a0 0c f3 3a 27 6b"
+        " cc f9 47 59 65 08 28 20 49 94 d8 32 ac 91 70 b9 0a a2 e7 c7 45 ba 0e a2"
+        " e8 f5 29 bc ef 95 b6 6d 4c 54 ba e6 2f e1 9c e2 8a ec 7a 99 e7 ba 53 64"
+        " 86 0e e1 24 9d eb 39 13 01 21 34 bc b3 74 64 a7 1e 46 1d 82 d0 82 57 88"
+        " ed 2b c4 a6 63 8f 88 55 95 d3 ba 3d 57 06 c5 37 4c de e9 3e d3 48 b9 df"
+        " e4 5b ed c2 b4 9f a7 4f 72 f5 c0 30 a1 bb 92 65 b4 3a 47 58 9e 79 11 71"
+        " d1 98 68 19 84 8b 87 41 7b ee fe 67 9e 3b f3 1b 1b ba df b3 10 67 b4 aa"
+        " a5 ee c1 29 dd 37 f1 d8 fb 25 5c 21 90 88 72 83 d9 91 8a ad e4 fb 22 04"
+        " 81 93 9b a3 df 16 cf 34 1d 6b 8c 27 0f a6 23 0a 4d 4e 28 8f 7f fc ca 96"
+        " 31 2f f0 b6 65 1c 5c 10 b4 72 4a ca e2 50 72 2a 23 90 95 e2 a9 95 da 15"
+        " b4 cd 91 31 ed b3 60 08 cc c4 f5 de fc 64 f6 87 ff ac 0b 98 09 e6 e4 0b"
+        " 66 f9 23 b8"
+    ),
+    _ESREMOVAL_HELM_STAGING: bytes.fromhex(
+        "78 da cd 58 51 73 e2 36 10 fe 2b 1a fa 70 d0 c1 0e 21 e9 5d 8f 0e 9d 49"
+        " 29 ed 65 26 4d 33 c0 4d 1f 0c e3 51 ec 05 54 8c e4 4a f2 25 4c 86 ff de"
+        " 95 25 3b b6 09 5c ee ee a1 4d c2 60 cb d2 a7 d5 ee b7 df ae 13 04 6f fb"
+        " dd 5e 37 68 11 f7 33 6f dd d3 68 03 3c f6 23 c1 97 6c e5 43 42 95 66 91"
+        " 02 2a a3 f5 c7 c9 cd bc 35 c0 49 6b ad 53 35 38 3b ab 3d f5 95 a6 2b c6"
+        " 57 3e e3 1a 24 a7 c9 bc d5 6d 2d 16 dd e0 c7 5e f7 c2 ed f1 1d 99 ad 81"
+        " b8 89 64 c9 1e 75 26 81 48 dc 10 a4 22 f0 68 17 92 3f 18 bf fe 93 50 1e"
+        " 93 71 75 07 82 f3 52 81 f0 aa 4b 1e d6 2c 5a e3 06 16 55 c2 3f 19 43 24"
+        " f1 c0 41 7a 31 44 09 95 10 93 d9 e8 8e 5c 5e 5e 90 d1 f5 af 13 e5 93 09"
+        " 28 90 9f cc f8 78 3a f3 6e c7 33 ef bc b0 a1 44 12 3c d9 fd 44 38 7c 02"
+        " 49 32 05 84 2a 42 49 0c 69 22 76 5b e0 3a 87 f2 f3 63 bd 7f d7 ed bb 63"
+        " 2d 85 24 1b d8 11 c6 49 db 21 59 6f 72 d0 0f 42 6e ee 44 c2 a2 9d bf 64"
+        " 09 dc 49 11 81 52 42 7e 98 cd ee a6 e3 95 c4 1b 1f f2 af dc 4a e3 b4 e3"
+        " 08 22 d3 f7 e2 f1 2f 1c 80 cf 03 74 06 15 24 2a 57 38 0d 1d cc e3 76 7b"
+        " de f2 3c 05 da fb 5b 09 8e f3 c9 72 de 7a 42 fb f7 c3 27 33 e2 c7 d9 36"
+        " 55 ed e0 cd f9 fb be df f3 f1 73 d6 bf 7c b3 e8 ec e7 ad 4e 27 3f fa f9"
+        " e5 db f3 92 37 a7 39 73 47 95 c2 03 c4 43 c6 13 c6 a1 e0 c4 c5 0f 7d 8b"
+        " 70 7d 1b 8e 6e 3e 4e 67 e3 49 38 be b9 9a ce ae 47 d3 f1 d5 64 f4 21 bc"
+        " 9a fc 3e 25 c3 d2 9f 85 c9 4a 4b a4 ce f3 21 3f cb d8 e1 8b 64 1d bc ef"
+        " f7 7a 55 94 63 e8 75 ff d7 09 cf e9 16 54 4a 23 98 42 02 91 16 d2 df 64"
+        " f7 c8 60 d0 a0 e6 f8 e3 33 71 b6 05 4d 63 aa 69 7e 6f 16 0c 33 ce 90 5c"
+        " 8a e9 9d 07 91 50 3b a5 61 fb ad 96 a4 22 2e 6d a0 69 9a 6f 76 68 4b be"
+        " 7d 6d a1 c5 ef e0 c7 fe c5 b0 24 a1 25 59 f8 90 b3 2c 4c f3 fd da c8 2f"
+        " 91 49 a4 ee 80 24 4c e9 20 66 91 0e d0 c8 2e b9 e2 bb c5 a2 43 bc 9f 49"
+        " 7d ac 60 9f 04 4c 30 8e 29 f5 a8 ab c9 51 00 56 86 4c 1a 15 c3 26 97 ca"
+        " 3d 2b 73 d8 b2 1c f6 57 a0 91 ca 1b c6 63 64 26 19 0e d1 49 b7 55 27 cd"
+        " 5b d5 04 40 35 29 56 06 f3 56 19 97 d6 02 ef 8c 67 f0 ca 62 38 79 f2 90"
+        " 50 5a d2 48 7b d6 21 9e 75 88 97 d6 b1 eb ce 43 6f eb 90 f1 30 4a 32 8c"
+        " ab 0c 6b de 0e 69 bc 65 5a 85 46 63 c2 42 a4 d0 c1 b1 19 0a cd 93 54 48"
+        " dd ce 7d 79 2b 38 0c ca d8 9b df 2b 8e 3e f1 1c 70 43 18 d1 13 46 a7 10"
+        " 0a c9 63 78 80 22 27 b3 04 05 11 17 e1 23 cc 03 62 b0 7d 0b e5 70 ed 49"
+        " 30 c9 5e 0e 79 68 75 39 74 fe 68 7f 7f 32 57 3b 9d 02 15 8c 96 0f 49 50"
+        " 0d 36 da d2 0c b4 31 0f 83 6c 37 c3 18 a8 14 22 1b 0d ab 66 78 dd 88 3b"
+        " ae 70 31 37 67 51 2e e8 c1 13 de 4b a1 45 24 12 5b 9e 50 f6 8d aa d9 69"
+        " 66 c8 24 fb be 40 2b be 51 98 40 ea c2 dc ba bd 4f 95 6b 1b 01 2d 0c 50"
+        " d0 18 7f 69 6e 45 bb 9b fa 60 20 8e 4d b7 4b b6 54 47 eb 1b 7a 0f 89 fa"
+        " dc 64 bb e0 39 cb ab 6a e3 5b 42 1b 67 bc 2c 37 27 70 f7 47 9e ed bb 47"
+        " 0f 5a 91 9f 2f 3f e2 bc 85 8a e5 d7 cf f1 6c 7e 43 ae be c8 b8 e6 e4 45"
+        " f7 20 ac 8e 48 83 d7 b3 a8 8a b1 af 50 aa a1 01 45 2f d3 50 80 0d 40 aa"
+        " c2 88 c5 32 34 74 56 21 ca 52 c8 85 11 81 d0 30 f1 58 f2 9b b6 a9 6c 8f"
+        " 70 13 9a 25 9a 30 45 32 1e ad 29 5f 61 ba 1b 7d a3 71 ac 08 17 55 9d 30"
+        " a0 df 94 f5 65 5e bb 7c e1 42 ff ef 53 bb 94 20 73 f1 6a 93 f2 89 f9 0a"
+        " 53 7b 9e 2d 32 a9 df 25 c1 a2 d3 50 0e 34 8e a5 bf 24 22 da 38 1e 9b b0"
+        " 5a 33 ab 9d 13 92 76 9f 6f 6d 8c 2a 6b 62 02 54 41 58 2a 04 1a fb 54 eb"
+        " fb 0e b3 e4 2b 33 bd e0 e8 fe 74 18 4b 4f 15 0e b0 3e c4 d8 e4 0c b2 9e"
+        " 78 41 d0 f2 38 1d 1c e7 78 5e 1c ad 8d 0f 4c af 91 90 95 ba 88 fb 86 4b"
+        " ca 12 e5 28 f9 ba c2 68 4a 9d c1 32 79 50 be 08 e4 87 da e2 04 62 00 49"
+        " 94 08 05 71 3d 2d f2 35 e9 ce 18 e9 4b ca 14 a8 b6 ca ee 53 db ae fb 23"
+        " 9a 24 10 bb e6 7d 2c a5 90 b5 ee ba 99 34 07 3a d3 68 ea be b1 6d ad c0"
+        " 7f 49 fb e1 de 92 8c e8 a0 3e a5 98 09 4c 9f 6e 39 48 ad 9f b2 6e e4 00"
+        " a8 32 38 37 ef 28 7e 22 1a a5 09 45 08 39 95 3b d8 10 6b 95 a1 97 b0 f1"
+        " f8 0f 3d 7c f0 fc ab fc 7d 08 74 ba 09 0a fa 83 5a 81 28 a2 93 bf f2 bc"
+        " eb 5f e4 6f 8c 65 a0 9c 49 a1 eb ec 9d 02 87 e8 08 f1 a0 c2 65 42 57 71"
+        " 5e 1f 8e 05 f4 58 d8 ae 6f 7f 9b 5c 79 bd f3 f3 01 71 5b b8 a6 15 03 28"
+        " 4d 07 4a 72 6c b2 9a dc 8d f2 ba 81 3e 89 99 66 c2 14 97 63 3d 66 11 4b"
+        " 77 94 b7 b5 ff 1b 9c f6 8a 7b e5 7b 77 d9 ab 2d aa ea b2 15 e1 46 1d 39"
+        " a5 c5 95 ee bb a2 6a 94 ef da 0d 51 2b cb 4a a5 45 e9 92 a7 7d c7 3d a8"
+        " 09 6d a7 b2 18 75 ed eb 7b 13 e3 d5 57 16 af c6 09 5d fd b3 87 5c 2c 16"
+        " ff 02 de ea 61 99"
+    ),
+    _ESREMOVAL_REDACTION_CONTRACT: bytes.fromhex(
+        "78 da 8b 8e 36 b2 34 d4 31 d4 89 56 52 80 82 18 a5 d4 9c c4 e2 92 cc e4"
+        " e2 d4 c4 a2 e4 8c f8 82 c4 e2 e2 f2 fc a2 94 18 25 1d a5 d8 58 9d 68 53"
+        " 53 03 1d 03 12 d4 9b 19 20 cc 07 4a a5 16 95 28 e4 a4 e6 69 c4 07 bb fa"
+        " 05 7b 86 78 86 b9 c6 bb 79 fa b8 c6 3b fb fb b9 79 ba 87 06 39 86 78 fa"
+        " fb 01 85 5c 7d 5c 82 35 15 6c 6d 15 8c 8c 81 c6 c4 02 00 25 20 31 04"
+    ),
+    _ESREMOVAL_MFA_HELM: bytes.fromhex(
+        "78 da 8b 8e 36 31 d7 31 d0 89 56 52 00 82 18 a5 d4 9c c4 e2 92 cc e4 e2"
+        " d4 c4 a2 e4 0c dd 82 c4 e2 e2 f2 fc a2 94 18 25 1d a5 d8 58 9d 68 73 13"
+        " 4b b8 5a 88 7a 57 1f c7 e0 10 4f e7 60 57 c7 20 67 8f f8 d0 20 9f 18 25"
+        " 2b a0 70 46 49 49 41 b1 95 be 3e 8a 71 7a c5 25 89 e9 99 79 e9 7a 99 79"
+        " 25 a9 45 79 89 39 70 63 4d 0d f1 1a eb ea 1e e4 1a 1c 1c ef ec e9 12 14"
+        " 0c 31 df d0 d2 48 cf 40 0f 88 f5 8d 4c 20 a6 c4 02 00 27 fd 38 ed"
+    ),
+}
+# (bound companion, ledger rows that pin it)
+_ESREMOVAL_COMPANIONS = (
+    (_ESREMOVAL_DEPLOY, 3),
+    (_ESREMOVAL_REDACTION_CONTRACT, 1),
+)
+# The sentences of the records: (current, predecessor, occurrences).
+_ESREMOVAL_NOTES = ((b" Rebound 2026-12-28 after the search server left.", b"", 2),)
+
+
+def _esremoval_identity_lines(path: str, generation: int) -> bytes:
+    """The identity of the policy record of ``path`` as the policy file writes it."""
+    digest = _ESREMOVAL_PINS[path][generation].hex()
+    return ",\n".join(f"          {byte}" for byte in _nov15_identity(digest)).encode()
+
+
+def _esremoval_reversals(path: str) -> tuple[tuple[bytes, bytes, int], ...]:
+    """(current fragment, predecessor fragment, occurrences) of one bound file."""
+    if path == _ESREMOVAL_LEDGER:
+        return tuple(
+            (
+                _ESREMOVAL_PINS[companion][1].hex().encode(),
+                _ESREMOVAL_PINS[companion][0].hex().encode(),
+                rows,
+            )
+            for companion, rows in _ESREMOVAL_COMPANIONS
+        )
+    if path == _ESREMOVAL_POLICY:
+        return (
+            *(
+                (_esremoval_identity_lines(c, 1), _esremoval_identity_lines(c, 0), 1)
+                for c, _rows in _ESREMOVAL_COMPANIONS
+            ),
+            *_ESREMOVAL_NOTES,
+        )
+    raise AssertionError(f"no computed reversals: {path}")
+
+
+def _esremoval_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Python socket removal layer restores its exact predecessor first.
+    actual = _pysocket_source_if_current(path, actual)
+    bound = _cleanup1212_live_path(path)
+    pins = _ESREMOVAL_PINS.get(bound)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if bound in _ESREMOVAL_HUNKS:
+        lines = actual.decode("utf-8").split("\n")
+        hunks = json.loads(zlib.decompress(_ESREMOVAL_HUNKS[bound]))
+        for start, count, predecessor_lines in sorted(hunks, reverse=True):
+            lines[start : start + count] = predecessor_lines
+        restored = "\n".join(lines).encode("utf-8")
+    else:
+        restored = actual
+        for current_fragment, predecessor_fragment, times in _esremoval_reversals(
+            bound
+        ):
+            assert restored.count(current_fragment) == times, message
+            restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _esremoval_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Python socket removal layer restores its exact predecessor first.
+    actual = _pysocket_source_if_current(path, actual)
+    pins = _ESREMOVAL_PINS.get(_cleanup1212_live_path(path))
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _esremoval_source_predecessor(path, actual)
+    return actual
+
+
+def _esremoval_live_bytes(path: str) -> bytes:
+    # The newer Python socket removal layer restores its exact predecessor first.
+    return _pysocket_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+
+
+@pytest.mark.parametrize("path", sorted(_ESREMOVAL_PINS))
+def test_esremoval_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _ESREMOVAL_PINS[path]
+    live = _esremoval_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _esremoval_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _esremoval_source_predecessor(path, restored) == restored
+    assert _esremoval_source_if_current(path, live) == restored
+    assert _esremoval_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _esremoval_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layer below sees the generation it pinned.
+    assert _pgsearch_source_if_current(path, live) == _pgsearch_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_ESREMOVAL_PINS))
+def test_esremoval_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _esremoval_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _esremoval_source_predecessor(path, changed)
+    previous, _current = _ESREMOVAL_PINS[path]
+    # Pin the edited bytes as current so only the fragment and digest checks decide.
+    monkeypatch.setitem(
+        _ESREMOVAL_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _esremoval_source_predecessor(path, changed)
+
+
+def test_esremoval_leaves_other_sources_alone() -> None:
+    assert _esremoval_source_predecessor("unrelated", b"same") == b"same"
+    assert _esremoval_source_if_current("unrelated", b"same") == b"same"
+
+
 # The Python /ws/chat endpoint is gone (ADR-067). The CI workflow no longer selects
 # its two consumer tests, and the scoped audit job no longer names the seven
 # dispatcher cases or their four files: 22 cases instead of 29. The borrowed
@@ -81632,12 +82310,12 @@ _PYSOCKET_RUNNER = "scripts/quality/run_borrowed_postgres.py"
 _PYSOCKET_PINS = {
     _PYSOCKET_CI: (
         bytes.fromhex(
-            "ef 0c 30 60 25 10 b0 64 1b e5 8b f5 a5 d2 17 24"
-            " b4 71 e5 12 03 67 69 00 75 ee fb 16 a9 12 71 37"
+            "ac 02 02 89 20 ab 5a d5 64 22 d4 64 78 4e d0 d4"
+            " eb 93 24 7d 7c fa 23 57 d8 f7 1a 0c 70 40 5b 4b"
         ),
         bytes.fromhex(
-            "f5 bd 60 b7 54 04 7e 09 8e 0e b2 2f bd c1 bf 69"
-            " d1 35 ea be 7d 28 4c 01 00 34 bb 29 12 1d d7 0b"
+            "f1 2d 78 75 2d ce ff a1 fa 91 c7 04 74 64 34 b9"
+            " b4 a8 67 72 1d 7f 66 d3 0f c8 6d 85 3b df b7 54"
         ),
     ),
     _PYSOCKET_RUNNER: (
@@ -81771,6 +82449,7 @@ def test_pysocket_layer_heads_the_source_chain(path: str) -> None:
     live = _pysocket_live_bytes(path)
     restored = _pysocket_source_predecessor(path, live)
     for layer in (
+        _esremoval_source_if_current,
         _rumsender_source_if_current,
         _readyrest_source_if_current,
         _ssrfcohort_source_if_current,

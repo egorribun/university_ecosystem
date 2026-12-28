@@ -75,7 +75,6 @@ backend:
     # bucket itself remains private and is never exposed by the Ingress.
     storageS3BaseURL: /api/v1/img
     eventFileScannerEnabled: true
-    elasticsearchURL: https://REQUIRED_ELASTICSEARCH_HOST
     flagdHost: REQUIRED_FLAGD_HOST
 
 frontend:

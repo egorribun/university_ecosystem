@@ -80,7 +80,7 @@ def test_public_https_egress_excludes_cluster_private_and_link_local_ranges(
     suffix: str,
 ) -> None:
     # Without declared external endpoints, so the shared public rule is the only
-    # TCP/443 rule (staging declares outbox-worker Elasticsearch CIDRs).
+    # TCP/443 rule (staging declares MinIO CIDRs for the file processor).
     policy = _policy(_render_without_declared_external_endpoints(), suffix)
     rules = [rule for rule in policy["spec"]["egress"] if _allows_port_443(rule)]
 
@@ -135,17 +135,12 @@ def test_default_route_private_https_destination_is_rejected() -> None:
 
 
 def _render_without_declared_external_endpoints(*extra: str) -> list[dict[str, Any]]:
-    # Default-equivalent: no owner-declared CIDRs, in-cluster MinIO, and no
-    # Elasticsearch integration (the chart default is an empty URL).
+    # Default-equivalent: no owner-declared CIDRs and in-cluster MinIO.
     return _render_https_egress(
         "--set-json",
         "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs=[]",
-        "--set-json",
-        "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs=[]",
         "--set-string",
         "fileProcessor.config.minioEndpoint=minio:9000",
-        "--set-string",
-        "backend.config.elasticsearchURL=",
         *extra,
     )
 

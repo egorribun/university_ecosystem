@@ -1172,9 +1172,8 @@
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
       "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
         "FromDishka[ChatQueryService]",
-        "FromDishka[SearchListingService]",
-        "FromDishka[SearchService]",
         "inject"
       ],
       "id": "app.api.search:unified_search:GET:",

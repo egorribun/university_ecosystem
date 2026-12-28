@@ -55,7 +55,7 @@ connections:
 # chart creates <release>-secrets from the explicit values below for local/dev.
 # Required keys: jwt-secret, jwt-rsa-private-key, jwt-rsa-public-key,
 # internal-hmac-secret, ws-hub-internal-secret, csrf-hmac-secret,
-# elasticsearch-password, spicedb-preshared-key,
+# spicedb-preshared-key,
 # audit-log-secret, token-hmac-secret, idempotency-hmac-secret, all keys configured under
 # applicationSecrets.keys, minio-access-key, minio-secret-key, temporal-api-key.
 # An ExternalSecret may own this Secret; keep its refreshInterval at 1m so both
@@ -208,7 +208,6 @@ backend:
     wsHubInternalSecret: ""
     csrfHMACSecret: ""
     # spotifyTokenSecret is gone with the Spotify integration (ADR-062).
-    elasticsearchPassword: ""
     spicedbPresharedKey: ""
     auditLogSecret: ""
     tokenHMACSecret: ""
@@ -225,9 +224,6 @@ backend:
     mfaEmailDeliveryActiveKEKId: ""
     mfaTrustedDeviceHMACKeys: ""
     mfaTrustedDeviceActiveHMACKeyId: ""
-    # Empty disables the Elasticsearch integration. Production URLs must use
-    # HTTPS; the application validates this at startup.
-    elasticsearchURL: ""
     # User uploads use the local static directory only in development. Release
     # environments must select S3/MinIO so the read-only container root is not
     # used as durable storage. Credentials come from applicationSecrets.
@@ -584,14 +580,6 @@ networkPolicy:
   # prefix must be /8 to /32 (IPv4) or /16 to /128 (IPv6).
   fileProcessorHTTPSEgress:
     egressCIDRs: []
-  # Required when outbox-worker reaches an external HTTPS endpoint: an external
-  # backend.config.elasticsearchURL (news and event search indexing). The chart
-  # fails to render when that endpoint lacks CIDRs; an in-cluster Elasticsearch
-  # needs the networkPolicy.elasticsearch selectors instead of CIDRs.
-  # Owner-verified CIDRs only, with the same prefix limits as
-  # fileProcessorHTTPSEgress.
-  outboxWorkerHTTPSEgress:
-    egressCIDRs: []
   # TCP 443 egress for backup, backend and outbox-worker (Web Push) only: their declared public
   # dependencies (object storage, HIBP). Public destinations stay
   # reachable; cluster, private and link-local ranges are excepted. The listed
@@ -608,13 +596,6 @@ networkPolicy:
     exceptIPv6CIDRs:
       - fc00::/7
       - fe80::/10
-  # Elasticsearch pods that outbox-worker may reach on the URL's port,
-  # only when backend.config.elasticsearchURL is in-cluster (a single-label host or
-  # a host in the release namespace). Empty selectors fail the render. The
-  # Elasticsearch release must admit this workload in its own policy.
-  elasticsearch:
-    namespaceSelector: {}
-    podSelector: {}
   # only these Prometheus pods may scrape the ws-hub metrics listener.
   # Other pods in the monitoring namespace are denied. Override both selectors
   # when the cluster's Prometheus pods use different labels.
