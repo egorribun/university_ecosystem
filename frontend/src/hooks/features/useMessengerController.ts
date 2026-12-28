@@ -242,6 +242,13 @@ const mergeHydratedMessagePage = (
 
 const NO_CONFIRMED_SENDS: ReadonlySet<string> = new Set()
 
+type PendingOptimisticMessage = {
+  chatId: string
+  message: UiMessage
+}
+
+const NO_PENDING_SENDS: readonly PendingOptimisticMessage[] = []
+
 type SendPayloadIdentity = {
   owner: number
   chatId: string
@@ -918,11 +925,19 @@ export const useMessengerController = () => {
   // open. A confirmed optimistic row must leave at that moment, or both would render.
   const [confirmedOptimisticIds, setConfirmedOptimisticIds] =
     useState<ReadonlySet<string>>(NO_CONFIRMED_SENDS)
-  const [optimisticMessages, addOptimisticMessage] = useOptimistic(
-    transformedMessages,
-    (state: UiMessage[], newMessage: UiMessage) =>
-      confirmedOptimisticIds.has(newMessage.id) ? state : [...state, newMessage]
+  const [pendingOptimisticMessages, addOptimisticMessage] = useOptimistic(
+    NO_PENDING_SENDS,
+    (state: readonly PendingOptimisticMessage[], pending: PendingOptimisticMessage) =>
+      confirmedOptimisticIds.has(pending.message.id) ? state : [...state, pending]
   )
+  const optimisticMessages = useMemo(() => {
+    const pendingForChat = pendingOptimisticMessages
+      .filter((entry) => entry.chatId === selectedChatId)
+      .map((entry) => entry.message)
+    return pendingForChat.length > 0
+      ? [...transformedMessages, ...pendingForChat]
+      : transformedMessages
+  }, [transformedMessages, pendingOptimisticMessages, selectedChatId])
 
   const revokeOwnedBlobUrls = useCallback((urls: readonly string[]) => {
     for (const url of urls) {
@@ -1364,11 +1379,12 @@ export const useMessengerController = () => {
 
   const handleSendMessage = (text: string, files: File[]): Promise<boolean | string> => {
     if (!selectedChatId) return Promise.resolve(false)
+    const targetChatId = selectedChatId
 
     const replyToMessageId = replyingTo ? replyingTo.id : null
     const identity: SendPayloadIdentity = {
       owner: composeOwner,
-      chatId: selectedChatId,
+      chatId: targetChatId,
       content: text,
       replyToMessageId,
       // Snapshot order and object identity; the caller may keep its mutable
@@ -1432,10 +1448,10 @@ export const useMessengerController = () => {
 
     const delivered = new Promise<boolean | string>((resolve) => {
       startTransition(async () => {
-        addOptimisticMessage(optimisticMsg)
+        addOptimisticMessage({ chatId: targetChatId, message: optimisticMsg })
         try {
           await sendMessageMutation.mutateAsync({
-            chatId: selectedChatId,
+            chatId: targetChatId,
             content: text,
             files,
             replyToMessageId: replyToMessageId ?? undefined,
