@@ -77509,6 +77509,8 @@ _PYREMOVALS_HUNKS = {
 
 
 def _pyremovals_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer checksum switch restores its exact predecessor first.
+    actual = _signinrebind_source_if_current(path, actual)
     pins = _PYREMOVALS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -77528,6 +77530,8 @@ def _pyremovals_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _pyremovals_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer checksum switch restores its exact predecessor first.
+    actual = _signinrebind_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _PYREMOVALS_PINS
@@ -77538,7 +77542,9 @@ def _pyremovals_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _pyremovals_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer checksum switch restores its exact predecessor first.
+    return _signinrebind_source_if_current(path, actual)
 
 
 @pytest.mark.parametrize("path", sorted(_PYREMOVALS_PINS))
@@ -78095,3 +78101,149 @@ def test_signindead_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _signindead_source_predecessor(path, changed)
+
+
+# The companion checksums of the sign-in removal layer are switched in the
+# ledger, and records 436 and 437 follow them. Restore only: the older layers
+# keep judging the generation they pinned; no identity is added.
+_SIGNINREBIND_LEDGER = "quality/semgrep-dispositions.json"
+_SIGNINREBIND_POLICY = "quality/security-false-positive-dispositions.json"
+# policy record -> rebound companion
+_SIGNINREBIND_RECORDS = {
+    436: _SIGNINDEAD_TIER0,
+    437: _SIGNINDEAD_CONCURRENCY,
+}
+_SIGNINREBIND_NOTE = (
+    " Rebound one to one on 2026-12-28 under the 2026-12-22 approval for "
+    "v1.1 after the tests of the removed factor predicates left this file; "
+    "reason, category, approval date and expiry are unchanged."
+)
+# path -> (exact predecessor digest, exact current digest)
+_SIGNINREBIND_PINS = {
+    _SIGNINREBIND_LEDGER: (
+        bytes.fromhex(
+            "00 67 6e e5 f8 67 c3 33 bd 1e ec de 0a e3 40 85"
+            " 3a b9 b5 47 be 9f 2d 61 0e c2 7b cb 8c 82 b8 f1"
+        ),
+        bytes.fromhex(
+            "3a af ea cc f9 fe a0 e7 a2 a2 80 bc 57 0f 24 e7"
+            " b2 a5 6c 1a 5b 3b 88 e0 5d 00 ee cf a5 57 aa 3c"
+        ),
+    ),
+    _SIGNINREBIND_POLICY: (
+        bytes.fromhex(
+            "68 3e 82 79 4e 88 5c 08 19 36 11 61 2e 97 44 12"
+            " b6 1a a5 8b f1 a3 c8 c9 d9 ef 7b e6 35 2d cf ae"
+        ),
+        bytes.fromhex(
+            "f6 b5 8a 22 03 c1 40 25 00 20 2d f9 10 c7 c3 b9"
+            " ef 2d f8 45 69 1c d2 eb a8 bc c8 bc 2c 20 a6 5e"
+        ),
+    ),
+}
+
+
+def _signinrebind_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SIGNINREBIND_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    document = json.loads(actual)
+    if path == _SIGNINREBIND_LEDGER:
+        for row in document["dispositions"]:
+            for item in row["companions"]:
+                if item["path"] in _SIGNINREBIND_RECORDS.values():
+                    item["sha256"] = _SIGNINDEAD_PINS[item["path"]][0].hex()
+    else:
+        for record, companion in _SIGNINREBIND_RECORDS.items():
+            row = document["records"][record]
+            assert row["evidence"].endswith(_SIGNINREBIND_NOTE), message
+            row["evidence"] = row["evidence"].removesuffix(_SIGNINREBIND_NOTE)
+            row["identity"]["hashed_secret_bytes"] = _nov15_identity(
+                _SIGNINDEAD_PINS[companion][0].hex()
+            )
+    restored = _cleanup1212_canonical(document)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _signinrebind_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SIGNINREBIND_PINS
+        and hashlib.sha256(actual).digest() == _SIGNINREBIND_PINS[path][1]
+    ):
+        return _signinrebind_source_predecessor(path, actual)
+    return actual
+
+
+def _signinrebind_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_SIGNINREBIND_PINS))
+def test_signinrebind_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _SIGNINREBIND_PINS[path]
+    live = _signinrebind_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _signinrebind_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _signinrebind_source_predecessor(path, restored) == restored
+    assert _signinrebind_source_if_current(path, live) == restored
+    assert _signinrebind_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _signinrebind_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _signinrebind_source_predecessor("unrelated", b"same") == b"same"
+    assert _signinrebind_source_if_current("unrelated", b"same") == b"same"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _signinrebind_source_predecessor(path, live + b"\n")
+
+
+def test_signinrebind_changes_two_identities_and_adds_none() -> None:
+    live = _signinrebind_live_bytes(_SIGNINREBIND_POLICY)
+    after = json.loads(live)["records"]
+    before = json.loads(_signinrebind_source_predecessor(_SIGNINREBIND_POLICY, live))[
+        "records"
+    ]
+    changed = [
+        index
+        for index, (old, new) in enumerate(zip(before, after, strict=True))
+        if old != new
+    ]
+    assert changed == sorted(_SIGNINREBIND_RECORDS)
+    for record, companion in _SIGNINREBIND_RECORDS.items():
+        old, new = before[record], after[record]
+        for row, digest in zip((old, new), _SIGNINDEAD_PINS[companion], strict=True):
+            assert row["identity"]["path"] == _SIGNINREBIND_LEDGER
+            assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
+                digest.hex()
+            )
+        assert {key for key in old if old[key] != new[key]} == {
+            "evidence",
+            "identity",
+        }
+        assert new["evidence"] == old["evidence"] + _SIGNINREBIND_NOTE
+
+
+def test_signinrebind_ledger_changes_only_companion_digests() -> None:
+    live = _signinrebind_live_bytes(_SIGNINREBIND_LEDGER)
+    after = json.loads(live)["dispositions"]
+    before = json.loads(_signinrebind_source_predecessor(_SIGNINREBIND_LEDGER, live))[
+        "dispositions"
+    ]
+    rebound: set[str] = set()
+    for old, new in zip(before, after, strict=True):
+        assert {key for key in old if old[key] != new[key]} <= {"companions"}
+        for was, now in zip(old["companions"], new["companions"], strict=True):
+            if was != now:
+                assert was["path"] == now["path"]
+                assert [was["sha256"], now["sha256"]] == [
+                    digest.hex() for digest in _SIGNINDEAD_PINS[now["path"]]
+                ]
+                rebound.add(now["path"])
+    assert rebound == set(_SIGNINREBIND_RECORDS.values())
