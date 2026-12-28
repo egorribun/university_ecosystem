@@ -514,6 +514,15 @@ describe("fetchPushTopics defaults", () => {
     expect(gen.getPushTopicsApiV1PushTopicsGet).toHaveBeenCalledWith({ throwOnError: true })
   })
 
+  it("passes the registered device digests through", async () => {
+    vi.mocked(gen.getPushTopicsApiV1PushTopicsGet).mockResolvedValue({
+      data: { allowed: ["system"], device_fingerprints: ["0123456789ab"] },
+    } as never)
+    await expect(fetchPushTopics()).resolves.toMatchObject({
+      device_fingerprints: ["0123456789ab"],
+    })
+  })
+
   it("defaults an omitted topics array and optional preference metadata", async () => {
     vi.mocked(gen.getPushTopicsApiV1PushTopicsGet).mockResolvedValue({
       data: { allowed: ["system"] },

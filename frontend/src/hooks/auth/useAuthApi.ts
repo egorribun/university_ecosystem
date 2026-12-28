@@ -25,12 +25,7 @@ import {
 import { isAlreadySignedOutResponse } from "@/api/signedOutResponse"
 import { fetchCurrentUser, type HandleUnauthorizedOptions } from "./useProfileSync"
 import i18n from "@/i18n/config"
-import {
-  hasPushConsent,
-  releasePushServerBinding,
-  setPushConsent,
-  syncPushForConfirmedIdentity,
-} from "@/push/subscribe"
+import { releasePushOnSignOut, syncPushAfterSignIn } from "@/push/sessionPush"
 import { logWarning } from "@/app/logger"
 import {
   clearLogoutNotice,
@@ -42,17 +37,6 @@ import {
 } from "@/stores/logoutNoticeStore"
 import { captureOfflineSession, discardOfflineSession } from "@/api/offlineMutationQueue"
 import { incrementSessionEpoch } from "@/api/interceptors/etagCache"
-
-/**
- * Starts the identity-gated push sync without awaiting it: the gate resolves
- * only after the auth store publishes the confirmed account, which happens
- * after the current auth operation finishes.
- */
-const syncPushAfterAuthentication = (userId: string | number) => {
-  syncPushForConfirmedIdentity({ expectedUserId: String(userId) }).catch((error: unknown) => {
-    logWarning("Push sync after authentication failed", error)
-  })
-}
 
 type TokenWithProfileResponse = {
   user?: User
@@ -272,7 +256,7 @@ export const useAuthApi = (
           clearLogoutStateForSignIn()
           setUser(data.user)
           updatePendingMfa(null)
-          syncPushAfterAuthentication(data.user.id)
+          syncPushAfterSignIn(String(data.user.id))
 
           void prefetchDashboardData(data.user)
         }
@@ -348,13 +332,10 @@ export const useAuthApi = (
           if (ownsSession()) markOfflineChangesDiscarded()
         }
         if (user) {
-          // Keep the browser subscription so it can be recovered on the next
-          // login, but detach it from this account on the server while the
-          // session is still valid. A failed unbind must not block logout.
-          if (hasPushConsent()) {
-            setPushConsent(false)
-          }
-          await releasePushServerBinding().catch(() => {
+          // Detach this browser from the account on the server while the session
+          // is still valid; the confirmed sign-out then removes the browser
+          // subscription itself (ADR-041). A failed unbind must not block logout.
+          await releasePushOnSignOut().catch(() => {
             logWarning("Failed to release push binding on logout")
           })
           // Do not send an old account's request with a successor's cookies.
@@ -483,7 +464,7 @@ export const useAuthApi = (
           setUser(data.user)
           updatePendingMfa(null)
           if (!authenticatedStepUp) {
-            syncPushAfterAuthentication(data.user.id)
+            syncPushAfterSignIn(String(data.user.id))
             void prefetchDashboardData(data.user)
           }
           return true
@@ -567,7 +548,7 @@ export const useAuthApi = (
       if (!ownsSession()) return
       clearLogoutNotice()
       setUser(profile)
-      syncPushAfterAuthentication(profile.id)
+      syncPushAfterSignIn(String(profile.id))
     } catch (error) {
       if (!ownsSession()) return
       if (isAxiosError(error) && error.response?.status === 401) {

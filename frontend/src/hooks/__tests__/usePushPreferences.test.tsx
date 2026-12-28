@@ -1,9 +1,10 @@
 import { renderHook, render, act, fireEvent, screen, waitFor } from "@testing-library/react"
+import { AxiosError } from "axios"
 import type { PushTopicsResponse } from "@/types/notifications"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
-import type { ComponentProps, ReactNode } from "react"
+import type { ChangeEvent, ComponentProps, ReactNode } from "react"
 import { createElement } from "react"
 import {
   createMemoryHistory,
@@ -141,6 +142,9 @@ vi.mock("react-i18next", () => ({
 import { PUSH_SUBSCRIBE_TIMEOUT_MS, PushSubscribeTimeoutError } from "@/push/pushConnect"
 import { NOTIFICATION_TOPIC_KEYS, usePushPreferences } from "../usePushPreferences"
 
+// The topic handler never reads its event.
+const unusedEvent = {} as ChangeEvent<HTMLInputElement>
+
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({
     defaultOptions: {
@@ -160,6 +164,205 @@ function installNotification(permission: NotificationPermission) {
 }
 
 describe("usePushPreferences", () => {
+  // The first 12 hex characters of SHA-256 of "https://push.example/this-browser".
+  const THIS_BROWSER = "https://push.example/this-browser"
+  const THIS_BROWSER_FINGERPRINT = "93693797fd1d"
+
+  const renderOwned = async (answer: () => Promise<PushTopicsResponse>) => {
+    mockGetExistingPushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
+    mockFetchPushTopics.mockImplementation(answer)
+    const rendered = renderHook(() => usePushPreferences(), { wrapper })
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalled())
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    return rendered
+  }
+
+  it("shows push as off on a device that a newer one replaced", async () => {
+    const { result } = await renderOwned(async () => ({
+      ...serverTopics(false),
+      device_fingerprints: ["000000000000"],
+    }))
+
+    expect(result.current.notificationsEnabled).toBe(false)
+    expect(result.current.pushSubscription).toBeNull()
+    expect(mockFetchPushTopics).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ["the server lists this device", [THIS_BROWSER_FINGERPRINT]],
+    ["the answer names no devices", undefined],
+  ])("keeps push on while %s", async (_case, devices) => {
+    const { result } = await renderOwned(async () => ({
+      ...serverTopics(false),
+      device_fingerprints: devices,
+    }))
+
+    expect(result.current.notificationsEnabled).toBe(true)
+  })
+
+  it("keeps the subscription made while the server was still answering", async () => {
+    installNotification("granted")
+    let answer: (value: PushTopicsResponse) => void = () => {}
+    const { result } = await renderOwned(
+      () =>
+        new Promise<PushTopicsResponse>((resolve) => {
+          answer = resolve
+        })
+    )
+    const renewed = { endpoint: "https://push.example/renewed" }
+    mockResolveServiceWorkerRegistration.mockResolvedValue({})
+    mockEnsurePushSubscription.mockResolvedValue(renewed)
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+
+    await act(async () => {
+      answer({ ...serverTopics(false), device_fingerprints: [] })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+
+    expect(result.current.pushSubscription).toBe(renewed)
+  })
+
+  it("keeps push on when the server cannot be asked", async () => {
+    const { result } = await renderOwned(async () => {
+      throw new Error("offline")
+    })
+
+    expect(result.current.notificationsEnabled).toBe(true)
+  })
+
+  const offline = () => new AxiosError("Network Error", "ERR_NETWORK")
+  const answered = (status: number) =>
+    Object.assign(new AxiosError("Request failed"), { response: { status } })
+
+  /** Renders over an answer kept from earlier (or none) while the next request fails. */
+  const renderFailing = async (error: Error, earlier?: PushTopicsResponse) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    if (earlier) client.setQueryData(["notifications", "push-topics", "7"], earlier)
+    mockFetchPushTopics.mockRejectedValue(error)
+    const rendered = renderHook(() => usePushPreferences(), {
+      wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+    })
+    await waitFor(() => expect(rendered.result.current.topicsFetching).toBe(false))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    return rendered
+  }
+
+  const onlyNews = topicStateOf(["news.published"])
+
+  it.each([
+    ["the browser is offline", offline()],
+    ["the service worker gave up waiting", answered(504)],
+  ])("keeps the last fetched topics usable while %s", async (_case, error) => {
+    const { result } = await renderFailing(error, serverTopics(true, ["news.published"]))
+
+    expect(result.current.topicState).toEqual(onlyNews)
+    expect(result.current.topicsReady).toBe(true)
+    expect(result.current.topicsError).toBe(false)
+  })
+
+  it("only shows the topics this device remembers when nothing was fetched yet", async () => {
+    mockGetPersistedTopics.mockReturnValue(["news.published"])
+
+    const { result } = await renderFailing(offline())
+
+    expect(result.current.topicState).toEqual(onlyNews)
+    expect(result.current.topicsReady).toBe(false)
+    expect(result.current.topicsError).toBe(false)
+  })
+
+  it("never writes a choice made on the remembered topics over the server's", async () => {
+    installNotification("granted")
+    mockGetPersistedTopics.mockReturnValue(["news.published"])
+    mockResolveServiceWorkerRegistration.mockResolvedValue({})
+    mockEnsurePushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
+    mockFetchPushTopics.mockRejectedValue(offline())
+    const { result } = renderHook(() => usePushPreferences(), { wrapper })
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalled())
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    await act(async () => {
+      await result.current.handleTopicToggle("events.published")(unusedEvent, true)
+    })
+    expect(result.current.topicState).toEqual(onlyNews)
+
+    // Back online, with an opt-out stored from elsewhere: switching on sends nothing.
+    mockFetchPushTopics.mockResolvedValue(serverTopics(true, []))
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+    await waitFor(() => expect(result.current.topicState).toEqual(topicStateOf([])))
+    expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+  })
+
+  it("ignores the answer from before when a topic write cuts the device check short", async () => {
+    installNotification("granted")
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    // Fetched long before the question: this device was not registered then.
+    client.setQueryData(
+      ["notifications", "push-topics", "7"],
+      { ...serverTopics(false), device_fingerprints: [] },
+      { updatedAt: 1 }
+    )
+    mockGetExistingPushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
+    // The check is still being answered when the topic is toggled.
+    mockFetchPushTopics.mockReturnValueOnce(never()).mockResolvedValue({
+      ...serverTopics(false),
+      device_fingerprints: [THIS_BROWSER_FINGERPRINT],
+    })
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      const { result } = renderHook(() => usePushPreferences(), {
+        wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+      })
+      await waitFor(() => expect(result.current.pushSubscription).not.toBeNull())
+
+      await act(async () => {
+        await result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+      // Whatever the check still has to compute is done before the switch is judged.
+      await act(async () => {
+        await Promise.all(digest.mock.results.map((call) => call.value))
+      })
+
+      expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
+      expect(result.current.notificationsEnabled).toBe(true)
+    } finally {
+      digest.mockRestore()
+    }
+  })
+
+  it("reports the load error when no list is known", async () => {
+    const { result } = await renderFailing(offline())
+
+    expect(result.current.topicsReady).toBe(false)
+    expect(result.current.topicsError).toBe(true)
+  })
+
+  it("reports a refusal by the server even with a known list", async () => {
+    const { result } = await renderFailing(answered(500), serverTopics(true, ["news.published"]))
+
+    expect(result.current.topicsReady).toBe(false)
+    expect(result.current.topicsError).toBe(true)
+  })
+
+  it("never switches push off on an answer kept from earlier", async () => {
+    mockGetExistingPushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
+
+    const { result } = await renderFailing(offline(), {
+      ...serverTopics(false),
+      device_fingerprints: ["000000000000"],
+    })
+
+    expect(result.current.notificationsEnabled).toBe(true)
+  })
+
   const renderReady = async (options?: Parameters<typeof usePushPreferences>[0]) => {
     mockFetchPushTopics.mockResolvedValue(serverTopics(false))
     const rendered = renderHook(() => usePushPreferences(options), { wrapper })

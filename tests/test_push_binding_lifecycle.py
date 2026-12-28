@@ -732,9 +732,13 @@ async def test_only_a_change_of_owner_is_logged_without_the_endpoint(
         AsyncMock(return_value=("news",)),
     )
 
+    db = AsyncMock()
+    # No device over the limit: the delete removes no rows.
+    db.scalars.return_value.all = MagicMock(return_value=[])
+
     with captured_log_events(notifications) as entries:
         await notifications._bind_subscription_to_user(
-            AsyncMock(),
+            db,
             subscription,
             user_id=caller,
             p256dh="synthetic-p256dh",

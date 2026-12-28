@@ -3989,6 +3989,13 @@
             "title": "Allowed",
             "type": "array"
           },
+          "device_fingerprints": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Device Fingerprints",
+            "type": "array"
+          },
           "has_preferences": {
             "default": false,
             "title": "Has Preferences",
