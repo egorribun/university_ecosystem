@@ -8,11 +8,13 @@ const languageOf = (i18n: I18n | undefined) => i18n?.resolvedLanguage || i18n?.l
  * A value that rounds to zero carries no minus sign.
  */
 export function formatDecimal(value: number, digits: number, i18n: I18n | undefined): string {
-  return new Intl.NumberFormat(languageOf(i18n), {
+  const written = new Intl.NumberFormat(languageOf(i18n), {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
     useGrouping: false,
   }).format(value)
+  // Intl keeps the sign of a negative value it has rounded away.
+  return written.replace(/^-(?=[0.,]*$)/, "")
 }
 
 /** A measured value as written, with at most two decimals, in the interface language. */
