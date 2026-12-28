@@ -88,13 +88,15 @@ export default function EmailConfirm() {
       // through sign-in that follows.
       if (apiError.status === 401 && submittedRef.current === token) holdToken(token)
       if (!isCurrent() || submittedRef.current !== token) return
+      // The server holds no session: end it here too, which leads to sign-in.
+      if (apiError.status === 401) return endExpiredSession()
       setState(
         apiError.status === 400
           ? { status: "rejected", message: apiError.message }
           : { status: "failed" }
       )
     }
-  }, [captureOperation, refreshUser, token])
+  }, [captureOperation, endExpiredSession, refreshUser, token])
 
   useEffect(() => {
     const previous = strippedRef.current

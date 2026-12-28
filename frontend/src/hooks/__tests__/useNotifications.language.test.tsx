@@ -61,6 +61,34 @@ describe("useNotifications and the language", () => {
     client.clear()
   })
 
+  it("drops a first load that is still on its way in the old language", async () => {
+    const i18n = createLazyI18n({ en: { common: {} }, ru: { common: {} } }, { language: "ru" })
+    let answerRussian = () => {}
+    api.fetchNotificationsList.mockImplementationOnce(
+      () => new Promise((resolve) => (answerRussian = () => resolve(page("Новое занятие"))))
+    )
+    api.fetchNotificationsList.mockResolvedValue(page("New class"))
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+    })
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      </I18nextProvider>
+    )
+    const bell = renderHook(() => useNotifications(), { wrapper })
+    await waitFor(() => expect(api.fetchNotificationsList).toHaveBeenCalledOnce())
+
+    await act(async () => {
+      await i18n.changeLanguage("en")
+    })
+    await act(async () => answerRussian())
+
+    await waitFor(() => expect(bell.result.current.data[0]?.title).toBe("New class"))
+    bell.unmount()
+    client.clear()
+  })
+
   it("reloads a list cached in another language by a bell that is gone", async () => {
     const i18n = createLazyI18n({ en: { common: {} }, ru: { common: {} } }, { language: "ru" })
     api.fetchNotificationsList.mockImplementation(async () => page(i18n.language))

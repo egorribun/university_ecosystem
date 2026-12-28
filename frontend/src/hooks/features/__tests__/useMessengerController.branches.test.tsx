@@ -4115,6 +4115,23 @@ describe("useMessengerController — the server's reason for a refused action", 
     await waitFor(() => expect(result.current.actionError).toBe("messenger:error.actionFailed"))
   })
 
+  it("keeps the plain sentence for a CSRF rejection", async () => {
+    mocks.chatApi.addReaction.mockRejectedValueOnce(
+      Object.assign(new AxiosError("Request failed"), {
+        response: {
+          status: 403,
+          headers: { "x-csrf-rejected": "1" },
+          data: { detail: "CSRF token mismatch" },
+        },
+      })
+    )
+    const { result } = await renderInChat()
+
+    act(() => result.current.handleToggleReaction("message-1", "👍"))
+
+    await waitFor(() => expect(result.current.actionError).toBe("messenger:error.actionFailed"))
+  })
+
   it.each([
     [403, { detail: reason }, reason],
     [429, {}, "auth:messages.rateLimited"],

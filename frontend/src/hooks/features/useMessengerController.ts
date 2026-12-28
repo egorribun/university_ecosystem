@@ -12,6 +12,7 @@ import { useNavigate, useParams } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import type { TFunction } from "i18next"
+import { CSRF_REJECTED_HEADER } from "@/constants/serviceWorkerMessages"
 import { isAxiosError } from "axios"
 import { extractApiError } from "@/utils/error"
 import { presets } from "@/utils/date"
@@ -214,7 +215,7 @@ const hasSameSendPayload = (left: SendPayloadIdentity, right: SendPayloadIdentit
 // server faults and refusals named by a machine code are not; a 401 ends the
 // session, which says so itself.
 const serverRefusalReason = (error: unknown): string | null => {
-  if (!isAxiosError(error)) return null
+  if (!isAxiosError(error) || error.response?.headers?.[CSRF_REJECTED_HEADER]) return null
   const status = error.response?.status ?? 0
   const data = error.response?.data as { detail?: unknown; code?: unknown } | undefined
   if (status < 400 || status >= 500 || status === 401 || data?.code !== undefined) return null

@@ -2,7 +2,7 @@ import { StrictMode, Suspense, type ReactNode } from "react"
 import { AxiosError, AxiosHeaders } from "axios"
 import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/helpers/lazyI18n"
 import { I18nextProvider } from "react-i18next"
-import { act, render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import enAuth from "@/i18n/locales/en/auth.json"
@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   navigate: vi.fn(),
   refreshUser: vi.fn(),
+  endExpiredSession: vi.fn(),
   authUser: { id: "user-1", email: "old@example.test" } as { id: string; email: string } | null,
   authLoading: false,
 }))
@@ -51,6 +52,7 @@ vi.mock("@/contexts/AuthContext", () => ({
     user: mocks.authUser,
     loading: mocks.authLoading,
     setUser: vi.fn(),
+    endExpiredSession: mocks.endExpiredSession,
   }),
 }))
 
@@ -78,6 +80,7 @@ beforeEach(() => {
   mocks.post.mockReset().mockResolvedValue({ data: { email: "new@example.test" } })
   mocks.navigate.mockReset()
   mocks.refreshUser.mockReset().mockResolvedValue({ id: "user-1" })
+  mocks.endExpiredSession.mockReset()
 })
 
 afterEach(() => {
@@ -222,7 +225,7 @@ describe("EmailConfirm and the signed-in account", () => {
   it("keeps the token for the sign-in that follows when the server answers 401", async () => {
     mocks.post.mockRejectedValueOnce(createHttpError(401))
     const view = renderPage()
-    expect(await screen.findByRole("alert")).toHaveTextContent(enSettings.emailConfirm.failed.title)
+    await waitFor(() => expect(mocks.endExpiredSession).toHaveBeenCalledOnce())
 
     mocks.authUser = null
     view.again()
