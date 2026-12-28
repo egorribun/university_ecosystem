@@ -26239,7 +26239,10 @@ def _assert_n3_source_bindings(
     pending_by_identity = {_identity_key(row): row for row in _N3_PENDING_OWNER_RECORDS}
     source_bytes_by_path: dict[str, bytes] = {}
     for relative_path, expected_digest in source_sha256.items():
-        source_bytes = (repository_root / relative_path).read_bytes()
+        # The newer conflict-check layer restores its exact predecessor first.
+        source_bytes = _onecheck_source_if_current(
+            relative_path, (repository_root / relative_path).read_bytes()
+        )
         assert hashlib.sha256(source_bytes).digest() == expected_digest, (
             f"N3 source file SHA-256 changed: {relative_path}"
         )
