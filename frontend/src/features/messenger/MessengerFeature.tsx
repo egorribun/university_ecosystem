@@ -6,6 +6,7 @@ import {
   NewChatModal,
 } from "@/components/messenger"
 import { ProfileModal } from "@/components/messenger/ProfileModal"
+import { Alert } from "@/components/settings"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { MessengerProvider, useMessenger } from "@/contexts/MessengerContext"
 import { WebSocketProvider } from "@/hooks/useChatWebSocket"
@@ -211,6 +212,8 @@ function MessengerFeatureContent() {
     canManageChat,
     handleClearChat,
     handleDeleteChat,
+    actionError,
+    dismissActionError,
 
     // Inline message edit + soft-delete. editingMessageId/
     // editingMessageContent drive the inline editor in ChatWindow; the four
@@ -345,6 +348,11 @@ function MessengerFeatureContent() {
       }}
     >
       <ConnectionStatusBanner isConnected={isConnected} tooManyTabs={tooManyTabs} />
+      {actionError ? (
+        <Alert severity="error" onClose={dismissActionError} className="mx-3 mt-3 shrink-0">
+          {actionError}
+        </Alert>
+      ) : null}
 
       {/* Mobile: one keyed pane at a time inside
           AnimatePresence mode="wait" (sidebar XOR chat-area, swap on

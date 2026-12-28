@@ -705,13 +705,13 @@ describe("useMessengerController — branch top-up", () => {
       )
 
       mocks.chatApi.sendMessage.mockRejectedValueOnce(new Error("offline"))
-      let failed: Promise<boolean> | undefined
+      let failed: Promise<boolean | string> | undefined
       await act(async () => {
         failed = result.current.handleSendMessage("unsent draft", [])
       })
       await expect(failed).resolves.toBe(false)
 
-      let delivered: Promise<boolean> | undefined
+      let delivered: Promise<boolean | string> | undefined
       await act(async () => {
         delivered = result.current.handleSendMessage("delivered", [])
       })
@@ -907,14 +907,14 @@ describe("useMessengerController — branch top-up", () => {
       act(() => result.current.handleStartReply("msg-target"))
       mocks.chatApi.sendMessage.mockRejectedValueOnce(new Error("connection timed out"))
 
-      let failed: boolean | undefined
+      let failed: boolean | string | undefined
       await act(async () => {
         failed = await result.current.handleSendMessage("retry draft", [file])
       })
       expect(failed).toBe(false)
       expect(result.current.replyingTo?.id).toBe("msg-target")
 
-      let retried: boolean | undefined
+      let retried: boolean | string | undefined
       await act(async () => {
         retried = await result.current.handleSendMessage("retry draft", [file])
       })
@@ -1049,7 +1049,7 @@ describe("useMessengerController — branch top-up", () => {
       )
 
       act(() => result.current.handleStartReply("msg-target"))
-      let firstSend: Promise<boolean> | undefined
+      let firstSend: Promise<boolean | string> | undefined
       act(() => {
         firstSend = result.current.handleSendMessage("in-flight reply", [])
       })
@@ -1127,7 +1127,7 @@ describe("useMessengerController — branch top-up", () => {
       )
 
       act(() => result.current.handleStartReply("msg-target"))
-      let firstSend: Promise<boolean> | undefined
+      let firstSend: Promise<boolean | string> | undefined
       act(() => {
         firstSend = result.current.handleSendMessage("account transition reply", [])
       })
@@ -1160,7 +1160,7 @@ describe("useMessengerController — branch top-up", () => {
       const { result, rerender } = renderHook(() => useMessengerController(), { wrapper })
       await waitFor(() => expect(result.current.selectedChatId).toBe("chat-1"))
 
-      let firstSend: Promise<boolean> | undefined
+      let firstSend: Promise<boolean | string> | undefined
       act(() => {
         firstSend = result.current.handleSendMessage("same draft", [])
       })
@@ -1170,7 +1170,7 @@ describe("useMessengerController — branch top-up", () => {
       rerender()
       await waitFor(() => expect(result.current.selectedChatId).toBe("chat-2"))
 
-      let secondSend: Promise<boolean> | undefined
+      let secondSend: Promise<boolean | string> | undefined
       act(() => {
         secondSend = result.current.handleSendMessage("same draft", [])
       })
@@ -1182,7 +1182,7 @@ describe("useMessengerController — branch top-up", () => {
         await firstSend
       })
 
-      let retriedSecond: Promise<boolean> | undefined
+      let retriedSecond: Promise<boolean | string> | undefined
       act(() => {
         retriedSecond = result.current.handleSendMessage("same draft", [])
       })
@@ -4072,5 +4072,62 @@ describe("useMessengerController — group receipts, notifications and failures"
     await waitFor(() =>
       expect(result.current.groupActionError).toBe("messenger:error.actionFailed")
     )
+  })
+})
+
+describe("useMessengerController — the server's reason for a refused action", () => {
+  const refused = (status: number, data: unknown) =>
+    Object.assign(new AxiosError("Request failed"), { response: { status, data } })
+  const reason = "Вы не участник этого чата"
+
+  const renderInChat = async () => {
+    seedChat("chat-1")
+    const { HookWrapper } = createQueryHarness()
+    const view = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+    await waitFor(() => expect(view.result.current.activeChat?.id).toBe("chat-1"))
+    return view
+  }
+
+  it("shows the server's reason for a refused reaction until it is dismissed", async () => {
+    mocks.chatApi.addReaction.mockRejectedValueOnce(refused(403, { detail: reason }))
+    const { result } = await renderInChat()
+    expect(result.current.actionError).toBeNull()
+
+    act(() => result.current.handleToggleReaction("message-1", "👍"))
+
+    await waitFor(() => expect(result.current.actionError).toBe(reason))
+    act(() => result.current.dismissActionError())
+    expect(result.current.actionError).toBeNull()
+  })
+
+  it.each([
+    ["a server fault", 500, { detail: "Traceback (most recent call last)" }],
+    ["an ended session", 401, { detail: "credentials_invalid" }],
+    ["a refusal named by a code", 409, { detail: "retry with the same key", code: "busy" }],
+    ["a list of field errors", 422, { detail: [{ loc: ["body"], msg: "Field required" }] }],
+    ["a proxy page", 400, "<html>Bad gateway</html>"],
+  ])("keeps the plain sentence for %s", async (_name, status, data) => {
+    mocks.chatApi.addReaction.mockRejectedValueOnce(refused(status, data))
+    const { result } = await renderInChat()
+
+    act(() => result.current.handleToggleReaction("message-1", "👍"))
+
+    await waitFor(() => expect(result.current.actionError).toBe("messenger:error.actionFailed"))
+  })
+
+  it.each([
+    [403, { detail: reason }, reason],
+    [429, {}, "auth:messages.rateLimited"],
+    [500, { detail: "boom" }, false],
+  ])("tells the composer why a %s message was not sent", async (status, data, outcome) => {
+    mocks.chatApi.sendMessage.mockRejectedValueOnce(refused(status, data))
+    const { result } = await renderInChat()
+
+    let delivered: unknown
+    await act(async () => {
+      delivered = await result.current.handleSendMessage("Привет", [])
+    })
+
+    expect(delivered).toBe(outcome)
   })
 })

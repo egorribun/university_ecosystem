@@ -123,7 +123,7 @@ describe("useMessengerController while the signed-in user is being confirmed", (
     )
     const { result, answerProfile } = await renderFirstLoad()
     act(() => result.current.handleStartReply("m-1"))
-    let sent!: Promise<boolean>
+    let sent!: Promise<boolean | string>
     act(() => {
       sent = result.current.handleSendMessage("the reply", [])
     })

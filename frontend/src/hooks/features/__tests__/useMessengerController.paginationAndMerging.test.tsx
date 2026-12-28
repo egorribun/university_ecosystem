@@ -925,7 +925,7 @@ describe("useMessengerController — send retry identity and reply/edit scoping"
     await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
 
     const attachment = new File(["hello"], "pic.png", { type: "image/png" })
-    let sendPromise!: Promise<boolean>
+    let sendPromise!: Promise<boolean | string>
     act(() => {
       sendPromise = result.current.handleSendMessage("photo", [attachment])
     })

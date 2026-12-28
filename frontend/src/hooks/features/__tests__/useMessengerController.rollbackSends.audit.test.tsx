@@ -109,7 +109,7 @@ it("keeps reverse-completed sends when an unrelated optimistic edit fails", asyn
     content === "first send" ? first.promise : second.promise
   )
   const { result, unmount, queryClient } = setup(page([original], true))
-  const deliveries: Promise<boolean>[] = []
+  const deliveries: Promise<boolean | string>[] = []
   try {
     await waitFor(() => expect(result.current.messages).toHaveLength(1))
     act(() => result.current.handleEditMessage(original.id, original.content))
@@ -187,7 +187,7 @@ it("never renders a sent message twice while its transition settles", async () =
     { wrapper: Wrapper }
   )
   try {
-    let delivery: Promise<boolean> | undefined
+    let delivery: Promise<boolean | string> | undefined
     act(() => {
       delivery = result.current.handleSendMessage("only once", [])
     })

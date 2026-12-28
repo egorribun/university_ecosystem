@@ -421,6 +421,23 @@ describe("MessageInput", () => {
       expect(screen.queryByRole("alert")).toBeNull()
     })
 
+    it("shows the reason given for a refused send in place of the general notice", async () => {
+      const onSend = vi.fn<(text: string, files: File[]) => Promise<boolean | string>>()
+      onSend.mockResolvedValueOnce("Вы не участник этого чата").mockResolvedValueOnce(true)
+      render(<MessageInput onSend={onSend} />)
+      const textarea = screen.getByRole("textbox", { name: "messenger:typeMessage" })
+      fireEvent.change(textarea, { target: { value: "Keep me" } })
+
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false })
+      expect(await screen.findByRole("alert")).toHaveTextContent("Вы не участник этого чата")
+      expect(screen.getByRole("alert")).not.toHaveTextContent("messenger:error.sendFailed")
+      expect(textarea).toHaveValue("Keep me")
+
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false })
+      await waitFor(() => expect(textarea).toHaveValue(""))
+      expect(screen.queryByRole("alert")).toBeNull()
+    })
+
     it("keeps text typed while the send is still pending", async () => {
       let finishSend: (sent: boolean) => void = () => undefined
       const onSend = vi.fn(
