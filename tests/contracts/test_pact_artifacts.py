@@ -24,8 +24,6 @@ WS_HUB_INTERACTIONS = {
     "a direct chat message event",
     "a chat message_sent domain event",
     "a chat deleted event",
-    "a user.created domain event",
-    "a notification.sent event",
     "a generic NATS task envelope",
 }
 

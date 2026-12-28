@@ -544,7 +544,7 @@ def test_server_record_leaves_other_root_handlers_as_they_are(
 
 def test_in_memory_event_queue_stores_the_description() -> None:
     queue = EventDeadLetterQueue()
-    event = SimpleNamespace(event_type="user.created")
+    event = SimpleNamespace(event_type="news.created")
     asyncio.run(queue.add(event, _violation()))
     (stored,) = list(queue._queue)
     assert stored.error.startswith("UniqueViolationError: SQLSTATE 23505")
