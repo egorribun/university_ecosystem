@@ -84,8 +84,8 @@ vi.mock("@/hooks/useNewsInteraction", () => ({
 }))
 
 const BRAND_TITLE = enNavigation.brandName
-const DASHBOARD_TITLE = "Dashboard | University Ecosystem"
-const NEWS_TITLE = `${enNews.pageTitle} | University Ecosystem`
+const DASHBOARD_TITLE = `Dashboard | ${BRAND_TITLE}`
+const NEWS_TITLE = `${enNews.pageTitle} | ${BRAND_TITLE}`
 const ARTICLE: NewsItem = {
   id: "article-chemistry",
   title: "Chemistry lecture",
