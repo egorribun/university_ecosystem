@@ -570,6 +570,7 @@ func TestPresenceIsNotSentToARevokedSession(t *testing.T) {
 	_, frame, err := browser.ReadMessage()
 	var closed *websocket.CloseError
 	require.ErrorAs(t, err, &closed, "the socket got %q", frame)
+	require.NotNil(t, closed)
 	assert.Equal(t, websocket.ClosePolicyViolation, closed.Code)
 }
 
