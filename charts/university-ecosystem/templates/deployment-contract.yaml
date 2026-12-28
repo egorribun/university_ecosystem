@@ -87,8 +87,10 @@ data:
   {{- if .Values.internalGrpcMTLS.enabled }}
   internal-grpc-gateway-client-secret-name: {{ required "internalGrpcMTLS.gatewayClient.existingSecret must be set" .Values.internalGrpcMTLS.gatewayClient.existingSecret | quote }}
   internal-grpc-gateway-client-secret-keys.json: {{ list .Values.internalGrpcMTLS.gatewayClient.certKey .Values.internalGrpcMTLS.gatewayClient.privateKeyKey .Values.internalGrpcMTLS.gatewayClient.caKey | uniq | sortAlpha | toJson | quote }}
+  {{- if .Values.fileProcessor.enabled }}
   internal-grpc-file-processor-server-secret-name: {{ required "internalGrpcMTLS.fileProcessorServer.existingSecret must be set" .Values.internalGrpcMTLS.fileProcessorServer.existingSecret | quote }}
   internal-grpc-file-processor-server-secret-keys.json: {{ list .Values.internalGrpcMTLS.fileProcessorServer.certKey .Values.internalGrpcMTLS.fileProcessorServer.privateKeyKey .Values.internalGrpcMTLS.fileProcessorServer.clientCAKey | uniq | sortAlpha | toJson | quote }}
+  {{- end }}
   internal-grpc-allowed-client-uris.json: {{ .Values.internalGrpcMTLS.allowedClientURIs | uniq | sortAlpha | toJson | quote }}
   internal-grpc-gateway-identity-uri: {{ .Values.internalGrpcMTLS.gatewayIdentityURI | quote }}
   {{- end }}

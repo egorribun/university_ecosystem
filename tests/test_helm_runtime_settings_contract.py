@@ -796,3 +796,36 @@ def test_mfa_secret_keys_cannot_collide_with_delivery_secret_keys(
         )
 
     assert "must not collide with fixed application Secret keys" in error.value.stderr
+
+
+# --- the deployment contract ------------------------------------------------------
+
+
+@pytest.mark.parametrize("enabled", (True, False))
+def test_deployment_contract_asks_for_the_file_processor_secret_only_with_it(
+    enabled: bool,
+) -> None:
+    overrides = [
+        "--set",
+        "deploymentContract.enabled=true",
+        "--set",
+        f"fileProcessor.enabled={str(enabled).lower()}",
+    ]
+    if not enabled:
+        # Without the file processor there is no server certificate to name.
+        overrides += [
+            "--set-string",
+            "internalGrpcMTLS.fileProcessorServer.existingSecret=",
+        ]
+
+    (contract,) = [
+        doc
+        for doc in _render_staging(*overrides)
+        if doc["kind"] == "ConfigMap"
+        and _text(_metadata(doc)["name"]).endswith("-deployment-contract")
+    ]
+
+    keys = set(_mapping(contract["data"]))
+    server_keys = {key for key in keys if "-file-processor-server-" in key}
+    assert len(server_keys) == (2 if enabled else 0)
+    assert "internal-grpc-gateway-client-secret-name" in keys
