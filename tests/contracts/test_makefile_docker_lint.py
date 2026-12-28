@@ -25,7 +25,7 @@ _DOCKERFILES = (
     "backend.Dockerfile",
     "frontend.Dockerfile",
     "Dockerfile.test",
-    "Dockerfile.protogen",
+    "Dockerfile.sample",
     "nested service/Dockerfile",
     "containers/quality/Dockerfile.performance-rust",
 )

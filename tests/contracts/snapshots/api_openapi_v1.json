@@ -13645,6 +13645,7 @@
     },
     "/api/v1/users/me/delete": {
       "post": {
+        "deprecated": true,
         "description": "Delete Current User Account",
         "operationId": "delete_current_user_account_api_v1_users_me_delete_post",
         "requestBody": {
@@ -13786,6 +13787,7 @@
     },
     "/api/v1/users/me/export": {
       "post": {
+        "deprecated": true,
         "description": "Export Current User Data",
         "operationId": "export_current_user_data_api_v1_users_me_export_post",
         "responses": {
