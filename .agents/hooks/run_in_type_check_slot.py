@@ -63,7 +63,7 @@ def main(arguments: list[str]) -> int:
     except TypeCheckNotStarted as exc:
         _say(
             f"The type check did NOT run: {exc}. This says nothing about the code. "
-            "Commit or push again when the other check has ended or memory is free."
+            "Run it again once the cause named here is gone."
         )
         return 1
 
