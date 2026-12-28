@@ -18,7 +18,6 @@ from app.repositories.schedule_repository import GroupRepository, ScheduleReposi
 from app.repositories.story_repository import StoryRepository
 from app.repositories.unit_of_work import (
     UnitOfWork,
-    get_unit_of_work,
     uow_from_session,
 )
 from app.repositories.user_repository import UserRepository
@@ -47,7 +46,7 @@ def _assert_repositories_bound(uow: UnitOfWork, session: object) -> None:
 @pytest.mark.asyncio
 async def test_owned_unit_of_work_binds_all_repositories_and_closes_on_exit() -> None:
     session = AsyncMock(spec=AsyncSession)
-    uow = get_unit_of_work(lambda: session)
+    uow = UnitOfWork(lambda: session)
 
     with pytest.raises(RuntimeError, match="UnitOfWork not initialized"):
         _ = uow.session

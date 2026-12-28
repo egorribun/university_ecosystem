@@ -852,7 +852,6 @@ pytest_add_cli_args = [
     # of an incomplete SIGXCPU mutation shard.
     "--timeout=120",
     "--timeout-method=signal",
-    "--ignore=tests/integration/test_migration_data.py",
     # Schemathesis dynamically generates tests that pytest cannot collect individually by node ID,
     # causing exit code 4 / BadTestExecutionCommandsException. Ignore them under mutmut.
     "--ignore=tests/test_schemathesis_api.py",

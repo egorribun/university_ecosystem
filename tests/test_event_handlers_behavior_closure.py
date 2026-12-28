@@ -91,7 +91,7 @@ def _session(db: AsyncMock) -> MagicMock:
 def test_legacy_created_event_payload_defaults_locale(event_type, id_field) -> None:
     payload = {id_field: str(uuid4()), "title": "Existing source event"}
 
-    event = event_type.from_dict(payload)
+    event = event_type(**payload)
 
     assert event.locale is None
 
@@ -571,12 +571,10 @@ async def test_notification_redelivery_commits_partial_results_before_retry():
 
 @pytest.mark.asyncio
 async def test_notification_outbox_event_replays_original_payload_metadata():
-    event = NotificationsRequested.from_dict(
-        {
-            "notification_ids": [str(uuid4())],
-            "channel": "push",
-            "payload_data": {"category": "system", "version": "9.0.0"},
-        }
+    event = NotificationsRequested(
+        notification_ids=[str(uuid4())],
+        channel="push",
+        payload_data={"category": "system", "version": "9.0.0"},
     )
     assert event.payload_data == {"category": "system", "version": "9.0.0"}
 

@@ -55,27 +55,6 @@ class CacheSettings(BaseAppSettings):
     shared_redis_socket_timeout_seconds: float = 2.0
     shared_redis_connect_timeout_seconds: float = 2.0
 
-    # ── Per-cache granular tuning ─────────────────────────────────────────────
-    # Env vars: CACHE_USER_MAX_SIZE, CACHE_USER_TTL_S, etc.
-    # Defaults mirror the previous hardcoded values so behaviour is unchanged.
-    cache_user_max_size: int = 500
-    cache_user_ttl_s: float = 60.0
-    cache_config_max_size: int = 100
-    cache_config_ttl_s: float = 300.0
-    cache_news_l1_max_size: int = 200
-    cache_news_l1_ttl_s: float = 60.0
-    cache_news_l2_ttl_s: float = 3600.0
-
-    @field_validator(
-        "cache_user_max_size",
-        "cache_config_max_size",
-        "cache_news_l1_max_size",
-    )
-    @classmethod
-    def _validate_cache_l1_max_size(cls, value: int, info: ValidationInfo) -> int:
-        label = (info.field_name or "cache_l1_max_size").upper()
-        return _validate_positive_int(value, label=label)
-
     @field_validator(
         "shared_redis_socket_timeout_seconds",
         "shared_redis_connect_timeout_seconds",

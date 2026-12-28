@@ -23,7 +23,7 @@ from app.models import (
     UserProfile,
 )
 from app.models.enums import UserRole
-from app.repositories.user_repository import UserRepository, get_user_repository
+from app.repositories.user_repository import UserRepository
 from app.schemas import schemas
 
 _DIGEST = secrets.token_hex(16)
@@ -301,13 +301,6 @@ async def test_create_with_invite_and_sensitive_delete():
     await repo.delete_sensitive_data("invalid")
     assert len(db.executed) == before
 
-    assert isinstance(
-        __import__(
-            "app.repositories.user_repository", fromlist=["get_user_repository"]
-        ).get_user_repository(db),
-        UserRepository,
-    )
-
 
 @pytest.mark.asyncio
 async def test_get_user_sessions_before_dt_boundaries_and_keyset_order(
@@ -477,12 +470,6 @@ async def test_mfa_export_summary_orders_by_created_at_before_id(
         "revoked_at": None,
         "created_at": earlier_time.replace(tzinfo=None),
     }
-
-
-def test_factory_binds_the_repository_to_the_given_session():
-    session = _DB()
-
-    assert get_user_repository(session).db is session
 
 
 @pytest.mark.asyncio

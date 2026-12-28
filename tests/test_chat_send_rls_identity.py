@@ -111,10 +111,6 @@ class _NoAttachments:
         del attachment, chat_id, locale
         raise AssertionError("unexpected_attachment_forward")
 
-    async def collect_urls(self, chat: Any) -> list[str]:
-        del chat
-        return []
-
 
 @pytest.mark.asyncio
 async def test_send_message_reloads_with_authorized_postgres_rls_context() -> None:

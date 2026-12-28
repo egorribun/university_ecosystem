@@ -1,6 +1,5 @@
 """Targeted closure tests for the final one-branch backend modules."""
 
-import asyncio
 import builtins
 import importlib
 from types import SimpleNamespace
@@ -78,80 +77,6 @@ async def test_reset_mfa_changed_without_notification():
     publish_revocations.assert_awaited_once_with(pending)
     assert events == ["publish", "commit"]
     audit_cli.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_notifications_stop_does_not_clear_replaced_scheduler_task():
-    import app.workers.notifications as workers
-
-    workers._scheduler_task = None
-    stop = await workers.start_notifications_scheduler(
-        poll_seconds=60,
-        window_minutes=5,
-        max_backoff_seconds=1,
-    )
-    replacement = asyncio.create_task(asyncio.sleep(60))
-    workers._scheduler_task = replacement
-
-    await stop()
-    assert workers._scheduler_task is replacement
-
-    replacement.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await replacement
-    workers._scheduler_task = None
-
-
-def test_redis_circuit_breaker_deduplicates_and_contains_sync_listener_errors():
-    from app.core.ratelimit.circuit_breaker import CircuitState, RedisCircuitBreaker
-
-    breaker = RedisCircuitBreaker(failure_threshold=1)
-    listener = MagicMock(side_effect=RuntimeError("listener failed"))
-    breaker.add_state_listener(listener)
-    breaker.add_state_listener(listener)
-
-    breaker._transition(CircuitState.CLOSED, CircuitState.OPEN)
-
-    listener.assert_called_once_with(CircuitState.CLOSED, CircuitState.OPEN)
-    assert len(breaker._state_listeners) == 1
-
-
-def test_redis_circuit_breaker_accepts_sync_listener_without_result():
-    from app.core.ratelimit.circuit_breaker import CircuitState, RedisCircuitBreaker
-
-    breaker = RedisCircuitBreaker(failure_threshold=1)
-    listener = MagicMock(return_value=None)
-    breaker.add_state_listener(listener)
-
-    breaker._transition(CircuitState.CLOSED, CircuitState.OPEN)
-
-    listener.assert_called_once_with(CircuitState.CLOSED, CircuitState.OPEN)
-
-
-@pytest.mark.asyncio
-async def test_redis_circuit_breaker_schedules_async_listener():
-    from app.core.ratelimit.circuit_breaker import CircuitState, RedisCircuitBreaker
-
-    breaker = RedisCircuitBreaker(failure_threshold=1)
-    listener = AsyncMock()
-    breaker.add_state_listener(listener)
-
-    breaker._transition(CircuitState.CLOSED, CircuitState.OPEN)
-    await asyncio.sleep(0)
-
-    listener.assert_awaited_once_with(CircuitState.CLOSED, CircuitState.OPEN)
-
-
-def test_redis_circuit_breaker_runs_async_listener_without_loop():
-    from app.core.ratelimit.circuit_breaker import CircuitState, RedisCircuitBreaker
-
-    breaker = RedisCircuitBreaker(failure_threshold=1)
-    listener = AsyncMock()
-    breaker.add_state_listener(listener)
-
-    breaker._transition(CircuitState.CLOSED, CircuitState.OPEN)
-
-    listener.assert_awaited_once_with(CircuitState.CLOSED, CircuitState.OPEN)
 
 
 @pytest.mark.asyncio

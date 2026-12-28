@@ -5,21 +5,6 @@ from unittest.mock import AsyncMock
 import pytest
 
 
-def test_remaining_domain_event_from_dict_variants():
-    from app.core.events import (
-        GradeAssigned,
-        GradeModified,
-        ScheduleCreated,
-        ScheduleUpdated,
-    )
-
-    for event_class in (ScheduleCreated, ScheduleUpdated, GradeAssigned, GradeModified):
-        payload = {"_schema_version": 1, "unknown": "ignored"}
-        event = event_class.from_dict(payload)
-        assert event.event_type == event_class.EVENT_TYPE
-        assert "_schema_version" not in payload
-
-
 @pytest.mark.asyncio
 async def test_event_bus_handler_lifecycle_and_successful_publish():
     from app.core.events import EventBus, UserCreated

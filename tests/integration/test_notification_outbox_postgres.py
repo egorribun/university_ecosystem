@@ -723,17 +723,9 @@ def _owned_push_runtime(
 ) -> Iterator[None]:
     """Keep canonical result processing on this fixture's owned database."""
     monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
-    monkeypatch.setattr(webpush_module, "_Session", None)
-    monkeypatch.setattr(webpush_module, "_sync_engine", None)
-    monkeypatch.setattr(
-        webpush_module,
-        "_sync_url_cache",
-        postgres_app_database.url.set(drivername="postgresql+psycopg"),
-    )
     try:
         yield
     finally:
-        # These globals were isolated above; never dispose the pre-existing engine.
         webpush_module.cleanup()
 
 

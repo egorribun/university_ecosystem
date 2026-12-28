@@ -391,60 +391,6 @@ async def test_repository_get_orm_for_update(repository, mock_db):
     assert stmt._for_update_arg is not None
 
 
-@pytest.mark.asyncio
-async def test_repository_list_after_no_cursor(repository, mock_db):
-    """Test list_after without after_id."""
-    mock_users = [User(id=1, email="u1@e.com", _allow_system_managed_assignment=True)]
-    mock_result = MagicMock()
-    mock_result.scalars.return_value = mock_users
-    mock_db.execute.return_value = mock_result
-
-    result = await repository.list_after()
-    assert len(result) == 1
-
-
-@pytest.mark.asyncio
-async def test_repository_list_after_with_cursor_valid(repository, mock_db):
-    """Test list_after with a valid after_id."""
-    mock_users = [User(id=2, email="u2@e.com", _allow_system_managed_assignment=True)]
-
-    mock_db.scalar.return_value = 1
-    mock_result = MagicMock()
-    mock_result.scalars.return_value = mock_users
-    mock_db.execute.return_value = mock_result
-
-    result = await repository.list_after(after_id=1)
-    assert len(result) == 1
-    mock_db.scalar.assert_called_once()
-    mock_db.execute.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_repository_list_after_with_cursor_invalid(repository, mock_db):
-    """Test list_after returns empty list when after_id does not exist."""
-    mock_db.scalar.return_value = None
-
-    result = await repository.list_after(after_id=999)
-    assert result == []
-    mock_db.scalar.assert_called_once()
-    mock_db.execute.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_repository_list_after_filters_and_order(repository, mock_db):
-    """Test list_after with custom order column and extra filters."""
-    mock_result = MagicMock()
-    mock_result.scalars.return_value = []
-    mock_db.execute.return_value = mock_result
-
-    filters = [User.email == "test@example.com"]
-    await repository.list_after(order_column=User.email, extra_filters=filters, limit=5)
-
-    mock_db.execute.assert_called_once()
-    stmt = mock_db.execute.call_args[0][0]
-    assert stmt._limit == 5
-
-
 # ============================================================
 # Behaviour against a real database
 # ============================================================
@@ -561,45 +507,6 @@ async def test_list_pages_by_offset_order_and_limit(shelf_db) -> None:
     assert _numbers(page) == [3, 4, 5]
     reverse = await repo.list(limit=2, order_by=Book.title.desc())
     assert _numbers(reverse) == [205, 204]
-
-
-@pytest.mark.parametrize(
-    ("limit", "expected"), [(-4, 1), (0, 1), (1, 1), (3, 3), (1000, 200)]
-)
-async def test_list_after_keeps_the_page_size_in_bounds(
-    shelf_db, limit, expected
-) -> None:
-    repo = await _fill(shelf_db, 205)
-
-    page = await repo.list_after(limit=limit)
-
-    assert _numbers(page) == list(range(1, expected + 1))
-
-
-async def test_list_after_continues_behind_the_cursor_row(shelf_db) -> None:
-    repo = await _fill(shelf_db, 60)
-
-    first = await repo.list_after()
-    rest = await repo.list_after(after_id=str(first[-1].id))
-
-    assert _numbers(first) == list(range(1, 51))
-    assert _numbers(rest) == list(range(51, 61))
-    assert await repo.list_after(after_id=_book_id(99)) == []
-
-
-async def test_list_after_applies_every_filter_and_the_order_column(
-    shelf_db,
-) -> None:
-    repo = await _fill(shelf_db, 6)
-    await repo.update(_book_id(1), {"title": "z"})
-
-    page = await repo.list_after(
-        after_id=_book_id(2),
-        order_column=Book.title,
-        extra_filters=[Book.id != _book_id(3), Book.id != _book_id(5)],
-    )
-
-    assert _numbers(page) == [4, 6, 1]
 
 
 @pytest.mark.parametrize("wants_lock", [True, False])

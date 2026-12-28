@@ -5,19 +5,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.models import Event, EventFile
-from app.repositories.event_repository import EventRepository, get_event_repository
+from app.repositories.event_repository import EventRepository
 from app.utils.uuid_v7 import generate_uuid7
-
-
-@pytest.fixture
-def clean_events(db_session):
-    pass
-
-
-def test_event_repository_factory_and_properties(db_session):
-    repo = get_event_repository(db_session)
-    assert repo.model == Event
-    assert repo.db == db_session
 
 
 @pytest.mark.asyncio

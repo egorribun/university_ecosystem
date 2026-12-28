@@ -233,27 +233,6 @@ OUTBOX_CDC_EVENTS_DISPATCHED = _get_or_create_metric(
     labelnames=["event_type", "status"],
 )
 
-NATS_JETSTREAM_CONSUMER_LAG = _get_or_create_metric(
-    Gauge,
-    "nats_jetstream_consumer_lag",
-    "NATS JetStream consumer unacknowledged message lag",
-    labelnames=["stream", "consumer"],
-)
-
-NATS_JETSTREAM_ACKS_TOTAL = _get_or_create_metric(
-    Counter,
-    "nats_jetstream_acks_total",
-    "Total NATS JetStream message ACKs",
-    labelnames=["stream", "consumer"],
-)
-
-NATS_JETSTREAM_NAKS_TOTAL = _get_or_create_metric(
-    Counter,
-    "nats_jetstream_naks_total",
-    "Total NATS JetStream message NAKs",
-    labelnames=["stream", "consumer"],
-)
-
 # Business metrics for product analytics
 _LOGIN_SUCCESS = _get_or_create_metric(
     Counter,

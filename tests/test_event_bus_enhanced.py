@@ -161,7 +161,7 @@ async def test_event_bus_dlq_integration():
     await bus.publish(event)
 
     assert dlq.size == 1
-    failed_events = await dlq.get_all()
+    failed_events = list(dlq._queue)
     assert failed_events[0].event.event_id == event.event_id
     assert failed_events[0].error_type == "ValueError"
 
@@ -199,7 +199,7 @@ async def test_dlq_add_and_get():
     await dlq.add(event, error, "test_handler")
 
     assert dlq.size == 1
-    events = await dlq.get_all()
+    events = list(dlq._queue)
     assert len(events) == 1
     assert events[0].event.event_id == event.event_id
     assert events[0].error == "Test error"
@@ -216,23 +216,10 @@ async def test_dlq_max_size():
         await dlq.add(event, ValueError("error"), None)
 
     assert dlq.size == 3
-    events = await dlq.get_all()
+    events = list(dlq._queue)
     # Should have the last 3 events (oldest dropped)
     user_ids = [e.event.user_id for e in events]
     assert user_ids == [2, 3, 4]
-
-
-@pytest.mark.asyncio
-async def test_dlq_clear():
-    """Test clearing the DLQ."""
-    dlq = DeadLetterQueue()
-    event = UserCreated(user_id=1, email="test@example.com")
-    await dlq.add(event, ValueError("error"), None)
-
-    cleared = await dlq.clear()
-
-    assert cleared == 1
-    assert dlq.size == 0
 
 
 @pytest.mark.asyncio
@@ -249,46 +236,8 @@ async def test_dlq_remove():
 
     assert removed is True
     assert dlq.size == 1
-    events = await dlq.get_all()
+    events = list(dlq._queue)
     assert events[0].event.event_id == event2.event_id
-
-
-@pytest.mark.asyncio
-async def test_dlq_replay():
-    """Test replaying events from DLQ."""
-    dlq = DeadLetterQueue()
-    bus = EventBus()
-    handler = AsyncMock()
-    bus.subscribe("user.created", handler)
-
-    event = UserCreated(user_id=1, email="test@example.com")
-    await dlq.add(event, ValueError("error"), None)
-
-    success, failed = await dlq.replay(bus)
-
-    assert success == 1
-    assert failed == 0
-    assert dlq.size == 0  # Events cleared after successful replay
-    handler.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_dlq_get_stats():
-    """Test DLQ statistics."""
-    dlq = DeadLetterQueue()
-    event1 = UserCreated(user_id=1, email="test@example.com")
-    event2 = UserCreated(user_id=2, email="test2@example.com")
-
-    await dlq.add(event1, ValueError("error"), None)
-    await dlq.add(event2, TypeError("type_error"), None)
-
-    stats = await dlq.get_stats()
-
-    assert stats["size"] == 2
-    assert "user.created" in stats["by_type"]
-    assert stats["by_type"]["user.created"] == 2
-    assert "ValueError" in stats["by_error"]
-    assert "TypeError" in stats["by_error"]
 
 
 def test_failed_event_to_dict():

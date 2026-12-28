@@ -55,8 +55,6 @@ async def test_event_registry_contains_all_events():
     """Verify that all standard domain events are registered."""
     expected_events = {
         "UserCreated",
-        "UserUpdated",
-        "UserDeleted",
         "UserLoggedIn",
         "MfaEnabled",
         "EventCreated",

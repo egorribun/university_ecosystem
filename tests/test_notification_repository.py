@@ -1,9 +1,10 @@
 from app.models.notifications import Notification
 
 
-def test_notification_repository_factory_and_properties(db_session):
-    from app.repositories.notification_repository import get_notification_repository
+def test_notification_repository_properties(db_session):
+    from app.repositories.notification_repository import NotificationRepository
 
-    repo = get_notification_repository(db_session)
+    repo = NotificationRepository(db_session)
+    assert isinstance(repo, NotificationRepository)
     assert repo.model == Notification
-    assert repo.db == db_session
+    assert repo.db is db_session

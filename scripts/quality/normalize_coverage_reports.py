@@ -186,9 +186,6 @@ CANONICAL_REPORT_DECLARATIONS = frozenset(
     for component, reports in SUPPORTED_REPORTS.items()
     for report_format, path in reports
 )
-CANONICAL_RAW_ARTIFACTS = frozenset(
-    path for _, _, path in CANONICAL_REPORT_DECLARATIONS
-)
 GO_COMPONENTS = frozenset({"go-gateway", "go-ws-hub", "go-file-processor", "go-shared"})
 RUST_COMPONENTS = frozenset({"rust-native", "rust-wasm-sanitizer", "rust-crypto"})
 # ``go test -coverprofile`` records import paths rather than repository paths.

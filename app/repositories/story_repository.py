@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.models.stories import Story
 from app.repositories.base import BaseRepository
@@ -15,8 +15,6 @@ from app.schemas.dtos import StoryDTO
 
 if TYPE_CHECKING:
     import uuid
-
-    from app.core.protocols import AsyncDatabaseSession
 
 
 class StoryRepository(BaseRepository[Story, StoryDTO, dict[str, Any], dict[str, Any]]):
@@ -58,30 +56,5 @@ class StoryRepository(BaseRepository[Story, StoryDTO, dict[str, Any], dict[str, 
         objs = result.scalars().all()
         return [self._to_dto(obj) for obj in objs]
 
-    async def count_active(self) -> int:
-        """Count active, non-expired stories."""
-        now = datetime.now(UTC)
-        result = await self.db.execute(
-            select(func.count(Story.id)).where(
-                Story.is_active.is_(True),
-                Story.expires_at > now,
-            )
-        )
-        return result.scalar() or 0
 
-    async def deactivate(self, story_id: uuid.UUID) -> bool:
-        """Deactivate a story by ID."""
-        story = await self._get_orm(story_id)
-        if story is None:
-            return False
-        story.is_active = False
-        await self.db.flush()
-        return True
-
-
-def get_story_repository(db: AsyncDatabaseSession) -> StoryRepository:
-    """Factory function for dependency injection."""
-    return StoryRepository(db)
-
-
-__all__ = ["StoryRepository", "get_story_repository"]
+__all__ = ["StoryRepository"]

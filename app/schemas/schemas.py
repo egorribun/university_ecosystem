@@ -33,9 +33,7 @@ from app.schemas.grades import (
     GradeUpdate,
 )
 from app.schemas.groups import (
-    GroupCreate,
     GroupOut,
-    GroupUpdate,
 )
 from app.schemas.identity import (
     ActiveSessionOut,
@@ -68,13 +66,11 @@ from app.schemas.news import (
     PaginatedNews,
 )
 from app.schemas.notification_delivery import (
-    NotificationCreate,
     NotificationDeadLetterJobOut,
     NotificationDeadLetterListOut,
     NotificationDeadLetterMutationOut,
     NotificationDeadLetterPurgeIn,
     NotificationDeadLetterReplayIn,
-    NotificationMarkReadIn,
     NotificationOut,
     NotificationsListOut,
 )
@@ -134,9 +130,7 @@ __all__ = [
     "GradeCreate",
     "GradeOut",
     "GradeUpdate",
-    "GroupCreate",
     "GroupOut",
-    "GroupUpdate",
     "MfaChallengeOut",
     "MfaFactorStatusOut",
     "MfaTotpEnrollmentOut",
@@ -148,13 +142,11 @@ __all__ = [
     "NewsInteractionsOut",
     "NewsOut",
     "NewsUpdate",
-    "NotificationCreate",
     "NotificationDeadLetterJobOut",
     "NotificationDeadLetterListOut",
     "NotificationDeadLetterMutationOut",
     "NotificationDeadLetterPurgeIn",
     "NotificationDeadLetterReplayIn",
-    "NotificationMarkReadIn",
     "NotificationOut",
     "NotificationsListOut",
     "OrmModel",

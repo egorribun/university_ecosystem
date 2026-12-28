@@ -413,13 +413,6 @@ class Settings(
         return typing.cast(StorageSettings, _NamespaceView(self, StorageSettings))
 
     @cached_property
-    def notifications(self) -> NotificationSettings:
-        """Namespace: ``settings.notifications.smtp_host``."""
-        return typing.cast(
-            NotificationSettings, _NamespaceView(self, NotificationSettings)
-        )
-
-    @cached_property
     def integrations(self) -> IntegrationSettings:
         """Namespace: ``settings.integrations.spicedb_endpoint``."""
         return typing.cast(

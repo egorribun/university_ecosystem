@@ -1086,7 +1086,6 @@ def test_the_ledger_accepts_an_exactly_matching_survivor(tmp_path: Path) -> None
     ledger = _ledger(_fingerprinted(tmp_path))
 
     assert ledger.accept(**_ledger_mutant()) is True
-    assert ledger.accepted_count == 1
     assert ledger.stale_records() == []
 
 
@@ -1134,7 +1133,6 @@ def test_a_record_for_a_mutant_that_is_now_dead_is_stale(
     ledger = _ledger(_fingerprinted(tmp_path))
 
     assert ledger.accept(**_ledger_mutant(status=status)) is False
-    assert ledger.accepted_count == 0
     [stale] = ledger.stale_records()
     assert stale.endswith(f"(the mutant is now {status})")
 

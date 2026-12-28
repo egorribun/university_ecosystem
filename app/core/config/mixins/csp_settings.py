@@ -240,24 +240,6 @@ class CspSettingsMixin:
             return False
         return self.strict_security_headers_enabled
 
-    @cached_property
-    def strict_security_csp(self) -> str:
-        from app.core.policies.csp import ContentSecurityPolicy
-
-        connect_sources = self.security_connect_src_values + (
-            self._development_connect_overrides()
-            if getattr(self, "is_development", False)
-            else []
-        )
-        policy_gen = ContentSecurityPolicy(
-            is_development=getattr(self, "is_development", False),
-            report_only=self.security_csp_report_only_effective,
-            report_uri=self.security_csp_report_uri,
-            connect_src_extra=connect_sources,
-            custom_policy=self.security_csp,
-        )
-        return policy_gen.generate(nonce="{nonce}")
-
     def build_csp_policy(self, *, nonce: str | None, report_only: bool) -> str:
         """Backward compatibility wrapper using the new Policy engine."""
         from app.core.policies.csp import ContentSecurityPolicy

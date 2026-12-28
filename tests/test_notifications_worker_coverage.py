@@ -8,7 +8,6 @@ from app.workers.notifications import (
     NotificationsScheduler,
     _wait_for_signals,
     run_worker,
-    start_notifications_scheduler,
 )
 
 
@@ -81,26 +80,6 @@ async def test_scheduler_run_forever_failure():
         await task
 
     mock_metrics.record_failure.assert_called()
-
-
-@pytest.mark.anyio
-async def test_start_notifications_scheduler():
-    mock_metrics = MagicMock(spec=WorkerMetrics)
-
-    stop_fn = await start_notifications_scheduler(
-        poll_seconds=5, window_minutes=10, max_backoff_seconds=15, metrics=mock_metrics
-    )
-
-    assert stop_fn is not None
-
-    stop_fn2 = await start_notifications_scheduler(
-        poll_seconds=5, window_minutes=10, max_backoff_seconds=15, metrics=mock_metrics
-    )
-
-    assert stop_fn2 is not None
-
-    await stop_fn()
-    await stop_fn2()
 
 
 @pytest.mark.anyio

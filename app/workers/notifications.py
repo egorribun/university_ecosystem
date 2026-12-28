@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import signal
-from contextlib import suppress
 from typing import TYPE_CHECKING
 
 from app.core.config import settings
@@ -30,7 +29,6 @@ __all__ = [
     "async_session",
     "asyncio",
     "run_worker",
-    "start_notifications_scheduler",
 ]
 
 
@@ -97,77 +95,6 @@ class NotificationsScheduler:
         except asyncio.CancelledError:
             logger.info("Notifications scheduler loop cancelled")
             raise
-
-
-_scheduler_task: asyncio.Task[None] | None = None
-
-
-async def start_notifications_scheduler(
-    *,
-    poll_seconds: int | None = None,
-    window_minutes: int | None = None,
-    max_backoff_seconds: int | None = None,
-    metrics: WorkerMetrics | None = None,
-) -> Callable[[], Awaitable[None]]:
-    """Start the notifications scheduler in the current event loop."""
-
-    global _scheduler_task
-
-    poll = (
-        poll_seconds
-        if poll_seconds is not None
-        else settings.notifications_scheduler_poll_seconds
-    )
-    window = (
-        window_minutes
-        if window_minutes is not None
-        else settings.notifications_scheduler_window_minutes
-    )
-    backoff = (
-        max_backoff_seconds
-        if max_backoff_seconds is not None
-        else settings.notifications_scheduler_max_backoff_seconds
-    )
-
-    async def _stop_task(task: asyncio.Task[None]) -> None:
-        if task.done():
-            with suppress(
-                Exception, asyncio.CancelledError
-            ):  # RZ-22-01-JUSTIFIED: task teardown — retrieve finished task exception safely
-                task.result()
-            return
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
-
-    if _scheduler_task and not _scheduler_task.done():
-        existing = _scheduler_task
-
-        async def _stop_existing() -> None:
-            global _scheduler_task
-            await _stop_task(existing)
-            if _scheduler_task is existing:
-                _scheduler_task = None
-
-        return _stop_existing
-
-    scheduler = NotificationsScheduler(
-        poll_seconds=poll,
-        window_minutes=window,
-        max_backoff_seconds=backoff,
-        metrics=metrics,
-    )
-    loop = asyncio.get_running_loop()
-    task = loop.create_task(scheduler.run_forever())
-    _scheduler_task = task
-
-    async def _stop() -> None:
-        global _scheduler_task
-        await _stop_task(task)
-        if _scheduler_task is task:
-            _scheduler_task = None
-
-    return _stop
 
 
 async def _wait_for_signals(stop_event: asyncio.Event) -> None:

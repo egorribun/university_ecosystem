@@ -23,15 +23,6 @@ def _service():
 
 
 @pytest.mark.asyncio
-async def test_get_news_returns_none_without_enrichment():
-    service, repo = _service()
-    repo.get_with_interactions.return_value = (0, False)
-    repo.get.return_value = None
-
-    assert await service.get_news(uuid4()) is None
-
-
-@pytest.mark.asyncio
 async def test_delete_news_commits_without_static_image_cleanup():
     service, repo = _service()
     news = MagicMock()

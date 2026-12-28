@@ -7,7 +7,6 @@ from fastapi import HTTPException, status
 from app.api.deps import get_current_admin_user
 from app.auth import rbac
 from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
-from app.core.cache import MultiLayerCache
 
 
 @pytest.fixture(autouse=True)
@@ -25,44 +24,6 @@ async def reset_spicedb_state() -> AsyncIterator[None]:
     finally:
         await rbac._spicedb_breaker.reset()
         rbac._permission_cache.clear()
-
-
-@pytest.mark.asyncio
-class TestRedisChaos:
-    """Tests for Redis (L2 Cache) failure resilience."""
-
-    async def test_redis_get_failure_returns_none(self):
-        """When Redis get fails, MultiLayerCache should return None (fail-soft)."""
-        mock_redis = AsyncMock()
-        mock_redis.get.side_effect = ConnectionError("Redis connection lost")
-
-        cache = MultiLayerCache(redis_client=mock_redis)
-        result = await cache.get("test-key")
-
-        assert result is None
-        mock_redis.get.assert_called_once_with("test-key")
-
-    async def test_redis_set_failure_does_not_raise(self):
-        """When Redis set fails, MultiLayerCache should not raise (fail-soft)."""
-        mock_redis = AsyncMock()
-        mock_redis.set.side_effect = ConnectionError("Redis write failure")
-
-        cache = MultiLayerCache(redis_client=mock_redis)
-        # Should not raise
-        await cache.set("test-key", "test-value")
-
-        mock_redis.set.assert_awaited_once()
-
-    async def test_redis_invalidate_failure_does_not_raise(self):
-        """When Redis scan/delete fails, MultiLayerCache should not raise."""
-        mock_redis = AsyncMock()
-        mock_redis.scan.side_effect = ConnectionError("Redis scan failed")
-
-        cache = MultiLayerCache(redis_client=mock_redis)
-        # Should not raise
-        await cache.invalidate_prefix("test-prefix")
-
-        mock_redis.scan.assert_called_once()
 
 
 @pytest.mark.asyncio

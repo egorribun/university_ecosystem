@@ -6,18 +6,7 @@ import app.models as models
 
 
 async def _robust_invalidate(cache, *patterns):
-    """Helper to invalidate cache keys handling both Wrapper and Client objects.
-
-    Also clears L1 memory cache for multi-layer caches to ensure
-    proper cache invalidation during tests.
-    """
-    from app.core import cache as core_cache
-
-    # Clear L1 memory caches for relevant patterns
-    for pattern in patterns:
-        if pattern.startswith("news:"):
-            core_cache.news_cache.l1.invalidate_prefix("news:")
-
+    """Helper to invalidate cache keys handling both Wrapper and Client objects."""
     if hasattr(cache, "invalidate"):
         # Wrapper object (e.g. _TestingRedisCache)
         await cache.invalidate(*patterns)

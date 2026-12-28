@@ -36,13 +36,9 @@ def profile_service() -> UserProfileService:
 @pytest.mark.asyncio
 async def test_profile_lookup_delegates_to_repository(profile_service):
     user_id = uuid4()
-    profile_service.repo.get.return_value = "user"
-    profile_service.repo.get_by_email.return_value = "email-user"
     profile_service.repo.get_auth_by_email.return_value = "auth-email"
     profile_service.repo.get_auth_by_id.return_value = "auth-id"
 
-    assert await profile_service.get_user_by_id(user_id) == "user"
-    assert await profile_service.get_user_by_email("user@example.com") == "email-user"
     assert (
         await profile_service.get_auth_user_by_email("user@example.com") == "auth-email"
     )
@@ -542,11 +538,3 @@ def test_only_a_clash_on_the_address_counts_as_an_email_conflict(
     )
 
     assert check(error) is email_conflict
-
-
-@pytest.mark.asyncio
-async def test_a_user_is_looked_up_by_the_given_address(profile_service) -> None:
-    found = await profile_service.get_user_by_email("someone@example.com")
-
-    assert found is profile_service.repo.get_by_email.return_value
-    profile_service.repo.get_by_email.assert_awaited_once_with("someone@example.com")

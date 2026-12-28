@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.repositories.news_repository import NewsRepository, get_news_repository
+from app.repositories.news_repository import NewsRepository
 
 
 @pytest.fixture
@@ -163,10 +163,3 @@ async def test_toggle_like_remove(news_repo, mock_db):
 
     assert result is False
     assert mock_db.execute.call_count == 2
-
-
-def test_get_news_repository_factory():
-    db = MagicMock()
-    repo = get_news_repository(db)
-    assert isinstance(repo, NewsRepository)
-    assert repo.db == db

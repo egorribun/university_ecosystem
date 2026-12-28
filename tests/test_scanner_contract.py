@@ -195,7 +195,9 @@ def test_env_example_identifies_actual_spicedb_and_profiling_consumers(
     )
     settings = Settings(_env_file=dotenv, _allow_missing=True)
     monkeypatch.setattr(spicedb, "settings", settings)
-    assert spicedb.SpiceDBClient()._endpoint == "spicedb.synthetic.invalid:1234"
+    assert spicedb.settings.spicedb_endpoint == "spicedb.synthetic.invalid:1234"
+    host, port, _use_ssl = spicedb._parse_endpoint(spicedb.settings.spicedb_endpoint)
+    assert (host, port) == ("spicedb.synthetic.invalid", 1234)
     assert isinstance(profiling.get_profiler(), profiling.NoOpProfiler)
 
     monkeypatch.setenv("ENABLE_PROFILING", "true")

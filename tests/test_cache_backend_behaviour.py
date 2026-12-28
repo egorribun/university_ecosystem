@@ -489,8 +489,7 @@ async def test_one_client_with_bounded_timeouts_is_opened_on_first_use(
 
     if factory is RedisCache:
         monkeypatch.setattr(module.Redis, "from_url", from_url)
-        monkeypatch.setattr(module, "settings", SimpleNamespace(redis_pool_size=7))
-        options = {**options, "max_connections": 7}
+        options = {**options, "max_connections": 20}
     else:
         from redis.asyncio.cluster import RedisCluster
 

@@ -3,11 +3,10 @@
 Targets branches unreachable from a bare ``SecuritySettings`` (which has
 no ``is_development`` field):
 
-  * ``CspSettingsMixin._development_connect_overrides`` populated branch +
-    ``strict_security_csp`` dev-override path — reachable only via the FULL
-    ``Settings`` model. ``ENVIRONMENT=testing`` (set by conftest) is in
-    ``_DEVELOPMENT_ENVIRONMENTS``, so a fresh ``Settings()`` has
-    ``is_development=True`` without any extra env.
+  * ``CspSettingsMixin._development_connect_overrides`` populated branch —
+    reachable only via the FULL ``Settings`` model. ``ENVIRONMENT=testing``
+    (set by conftest) is in ``_DEVELOPMENT_ENVIRONMENTS``, so a fresh
+    ``Settings()`` has ``is_development=True`` without any extra env.
   * ``app.core.fingerprint.store_mfa_challenge_fingerprints`` Redis-error
     graceful-degradation arm.
 
@@ -70,16 +69,6 @@ class TestCspDevelopmentConnectOverrides:
         s = Settings()
         overrides = s._development_connect_overrides()
         assert overrides.count("http://localhost:5173") == 0
-
-    def test_strict_security_csp_includes_dev_connect_overrides(self):
-        from app.core.config import Settings
-
-        s = Settings()
-        csp = s.strict_security_csp
-        assert isinstance(csp, str)
-        assert "connect-src" in csp
-        # dev overrides flow into the generated connect-src directive
-        assert "localhost:5173" in csp
 
 
 # ─────────────────────────────────────────────────────────────────────────────

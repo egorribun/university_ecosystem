@@ -1,12 +1,11 @@
 import uuid
-from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from app.core.exceptions.domain import EntityNotFound
 from app.core.localization import translate
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas import schemas
-from app.schemas.dtos import GroupDTO, ScheduleDTO
+from app.schemas.dtos import ScheduleDTO
 from app.services.schedule_optimizer import (
     ScheduleItemInternal,
     ScheduleOptimizerService,
@@ -267,13 +266,3 @@ class ScheduleService:
         async with self.uow:
             await self.uow.commit()
         return True
-
-    # Group methods
-    async def list_groups(self) -> Sequence[GroupDTO]:
-        return await self.group_repo.list_groups()
-
-    async def create_group(self, data: schemas.GroupCreate) -> GroupDTO:
-        group = await self.group_repo.create(data)
-        async with self.uow:
-            await self.uow.commit()
-        return group

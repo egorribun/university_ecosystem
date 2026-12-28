@@ -424,9 +424,4 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         )
 
 
-def get_news_repository(db: AsyncDatabaseSession) -> NewsRepository:
-    """Factory function for dependency injection."""
-    return NewsRepository(db)
-
-
-__all__ = ["NewsRepository", "get_news_repository"]
+__all__ = ["NewsRepository"]

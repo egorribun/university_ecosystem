@@ -96,15 +96,6 @@ def _direct_minio_client(*, bucket: str = MINIO_BUCKET) -> MinIOClient:
     )
 
 
-def _proxy_minio_client(*, bucket: str) -> MinIOClient:
-    return MinIOClient(
-        endpoint=_host_port(MINIO_PROXY_ENDPOINT),
-        access_key=MINIO_ACCESS_KEY,
-        secret_key=MINIO_SECRET_KEY,
-        default_bucket=bucket,
-    )
-
-
 def _s3_storage(endpoint: str = MINIO_PROXY_ENDPOINT) -> S3Storage:
     endpoint_url = endpoint if "://" in endpoint else f"http://{endpoint}"
     return S3Storage(

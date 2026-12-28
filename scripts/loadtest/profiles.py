@@ -159,19 +159,6 @@ def profile_ids(data: Mapping[str, Any], scenario: str) -> list[str]:
     return list(data["scenarios"][scenario]["profiles"])
 
 
-def cohort_of_member(topology: Mapping[str, int], member: int) -> str:
-    """Cohort of a room member: member 0 is the sender, then healthy, slow, revoked."""
-    if member == 0:
-        return "sender"
-    healthy = topology["healthy_receivers_per_room"]
-    slow = topology["slow_per_room"]
-    if member <= healthy:
-        return "healthy"
-    if member <= healthy + slow:
-        return "slow"
-    return "revoked"
-
-
 def _admitted_upgrades(
     limits: Mapping[str, Any], source_ips: int, window_s: float
 ) -> float:

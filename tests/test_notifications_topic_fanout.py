@@ -96,7 +96,6 @@ async def test_topic_fanout_persists_and_dispatches(
     send = AsyncMock(side_effect=provider)
     monkeypatch.setattr(delivery, "_is_push_configured", lambda: True)
     monkeypatch.setattr(webpush, "_send_push_async", send)
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", AsyncMock())
     bus = EventBus()
     bus.subscribe(
         NotificationsRequested.EVENT_TYPE, event_handlers.handle_notifications_requested

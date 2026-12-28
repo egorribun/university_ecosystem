@@ -16,16 +16,6 @@ from app.schemas.common import BaseModel, OrmModel
 from app.schemas.validators import SanitizedInput
 
 
-class NotificationCreate(BaseModel):
-    user_id: uuid.UUID
-    title: str
-    body: str | None = None
-    title_en: SanitizedInput = None
-    body_en: SanitizedInput = None
-    type: SanitizedInput = None
-    url: SanitizedInput = None
-
-
 class NotificationOut(OrmModel):
     id: uuid.UUID
     title: str
@@ -46,11 +36,6 @@ class NotificationsListOut(BaseModel):
     unread_count: int
     has_more: bool
     next_cursor: str | None = None
-
-
-class NotificationMarkReadIn(BaseModel):
-    id: uuid.UUID | None = None
-    ids: list[str | Any] | None = None
 
 
 class NotificationDeadLetterJobOut(BaseModel):

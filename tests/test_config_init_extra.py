@@ -160,7 +160,6 @@ def test_namespace_properties():
     assert type(settings.cache).__name__ == "_NamespaceView"
     assert type(settings.observability).__name__ == "_NamespaceView"
     assert type(settings.storage).__name__ == "_NamespaceView"
-    assert type(settings.notifications).__name__ == "_NamespaceView"
     assert type(settings.integrations).__name__ == "_NamespaceView"
     assert type(settings.app).__name__ == "_NamespaceView"
 

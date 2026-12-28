@@ -641,9 +641,4 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         return list(result.scalars().all())
 
 
-def get_event_repository(db: AsyncDatabaseSession) -> EventRepository:
-    """Factory function for dependency injection."""
-    return EventRepository(db)
-
-
-__all__ = ["EventRepository", "get_event_repository"]
+__all__ = ["EventRepository"]

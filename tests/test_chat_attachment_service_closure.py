@@ -97,7 +97,7 @@ async def test_process_upload_rejects_missing_metadata():
 
 
 @pytest.mark.asyncio
-async def test_cleanup_files_skips_empty_urls_and_collects_nested_attachments():
+async def test_cleanup_files_skips_empty_urls():
     service = ChatAttachmentService()
     delete = AsyncMock()
     with patch("app.services.chat.attachment_service.delete_static_file", new=delete):
@@ -106,19 +106,6 @@ async def test_cleanup_files_skips_empty_urls_and_collects_nested_attachments():
     assert delete.await_count == 2
     delete.assert_any_await("/one")
     delete.assert_any_await("/two")
-
-    chat = SimpleNamespace(
-        messages=[
-            SimpleNamespace(
-                attachments=[
-                    SimpleNamespace(url="/one"),
-                    SimpleNamespace(url=""),
-                ]
-            ),
-            SimpleNamespace(attachments=[SimpleNamespace(url="/two")]),
-        ]
-    )
-    assert await service.collect_urls(chat) == ["/one", "/two"]
 
 
 @pytest.mark.asyncio

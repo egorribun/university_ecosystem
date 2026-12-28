@@ -6,19 +6,15 @@ import asyncio
 import socket
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 import requests
 
 import app.services.webpush as webpush
-from tests.helpers.log_events import captured_log_events
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from sqlalchemy.engine import Engine
-    from sqlalchemy.orm import Session, sessionmaker
 
 _TEST_HOST = "push.example.test"
 _TEST_ENDPOINT = f"https://{_TEST_HOST}/subscription"
@@ -302,94 +298,3 @@ class TestValidatePublicEndpointDns:
             await webpush._validate_public_endpoint_dns(_TEST_ENDPOINT)
 
         assert str(exc_info.value) == "DNS resolver returned an invalid address"
-
-
-class TestInitializeSyncResources:
-    """Lazy creation and idempotency of the synchronous engine and sessionmaker."""
-
-    def test_is_noop_when_sessionmaker_already_initialized(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        existing_sessionmaker = cast("sessionmaker[Session]", MagicMock())
-        engine_factory = MagicMock()
-        session_factory = MagicMock()
-
-        monkeypatch.setattr(webpush, "create_engine", engine_factory)
-        monkeypatch.setattr(webpush, "sessionmaker", session_factory)
-        monkeypatch.setattr(webpush, "_sync_engine", None)
-        monkeypatch.setattr(webpush, "_Session", existing_sessionmaker)
-
-        webpush._initialize_sync_resources()
-
-        engine_factory.assert_not_called()
-        session_factory.assert_not_called()
-        assert webpush._sync_engine is None
-        assert webpush._Session is existing_sessionmaker
-
-
-class TestCleanup:
-    """Reset, disposal, lock ordering, and error logging during cleanup."""
-
-    def test_noop_when_engine_and_sessionmaker_are_absent(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(webpush, "_sync_engine", None)
-        monkeypatch.setattr(webpush, "_Session", None)
-
-        webpush.cleanup()
-
-        assert webpush._sync_engine is None
-        assert webpush._Session is None
-
-    def test_resets_sessionmaker_when_only_sessionmaker_is_present(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(webpush, "_sync_engine", None)
-        monkeypatch.setattr(
-            webpush, "_Session", cast("sessionmaker[Session]", MagicMock())
-        )
-
-        webpush.cleanup()
-
-        assert webpush._sync_engine is None
-        assert webpush._Session is None
-
-    def test_disposes_engine_and_resets_when_only_engine_is_present(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        mock_engine = MagicMock()
-        monkeypatch.setattr(webpush, "_sync_engine", cast("Engine", mock_engine))
-        monkeypatch.setattr(webpush, "_Session", None)
-
-        webpush.cleanup()
-
-        assert webpush._sync_engine is None
-        assert webpush._Session is None
-        mock_engine.dispose.assert_called_once_with()
-
-    @pytest.mark.parametrize(
-        "error",
-        [
-            pytest.param(OSError("disk error"), id="os_error"),
-            pytest.param(ConnectionError("socket reset"), id="connection_error"),
-        ],
-    )
-    def test_logs_error_and_keeps_state_cleared_when_dispose_fails(
-        self, monkeypatch: pytest.MonkeyPatch, error: OSError
-    ) -> None:
-        mock_engine = MagicMock()
-        mock_engine.dispose.side_effect = error
-        monkeypatch.setattr(webpush, "_sync_engine", cast("Engine", mock_engine))
-        monkeypatch.setattr(
-            webpush, "_Session", cast("sessionmaker[Session]", MagicMock())
-        )
-
-        with captured_log_events(webpush) as events:
-            webpush.cleanup()
-
-        assert webpush._sync_engine is None
-        assert webpush._Session is None
-        mock_engine.dispose.assert_called_once_with()
-        assert [(e["event"], e["log_level"]) for e in events] == [
-            ("Failed to dispose webpush engine", "error")
-        ]

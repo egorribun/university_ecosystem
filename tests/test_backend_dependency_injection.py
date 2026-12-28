@@ -13,7 +13,7 @@ from app.core.di.infrastructure import InfrastructureProvider
 from app.core.di.search import SearchProvider
 from app.core.di.spicedb import SpiceDBProvider
 from app.core.di.users import UserProvider
-from app.core.health import check_database_connectivity, check_spicedb_health
+from app.core.health import check_spicedb_health
 from app.core.logging import (
     add_otel_context,
     bind_context,
@@ -110,7 +110,6 @@ def test_chat_provider():
     notifications = MagicMock()
     cache = MagicMock()
 
-    assert provider.chat_repository(db) is not None
     assert provider.chat_attachment_service() is not None
     assert provider.chat_ws_notification_service(db) is not None
     assert provider.chat_query_service(uow) is not None
@@ -259,21 +258,6 @@ async def test_spicedb_provider(monkeypatch):
 
 
 # 9. app/core/health.py
-@pytest.mark.asyncio
-async def test_check_database_connectivity_failures():
-    db = AsyncMock()
-
-    # 1. TimeoutError
-    db.execute.side_effect = TimeoutError()
-    res = await check_database_connectivity(db, timeout_ms=10)
-    assert res is False
-
-    # 2. General Exception
-    db.execute.side_effect = ValueError("conn failure")
-    res2 = await check_database_connectivity(db, timeout_ms=10)
-    assert res2 is False
-
-
 @pytest.mark.asyncio
 async def test_check_spicedb_health_variants():
     # 1. channel is None
@@ -486,34 +470,7 @@ async def test_spicedb_module_core():
     # Reset global state for isolation
     spicedb_module._global_channel = None
 
-    # Mock synchronous authzed Client/InsecureClient
-    with (
-        patch("app.core.spicedb.Client", MagicMock()),
-        patch("app.core.spicedb.InsecureClient", MagicMock()),
-    ):
-        # 1. SpiceDBClient sync without token warning
-        with patch("app.core.spicedb.settings") as mock_settings:
-            mock_settings.spicedb_endpoint = "localhost:50051"
-            mock_settings.spicedb_preshared_key = ""
-            mock_settings.spicedb_insecure = True
-
-            client = spicedb_module.SpiceDBClient()
-            assert client.get_client() is not None
-
-            assert spicedb_module.get_spicedb_client() is not None
-
-        # 2. SpiceDBClient sync with SSL
-        with patch("app.core.spicedb.settings") as mock_settings:
-            mock_settings.spicedb_endpoint = "dns:///localhost:443"
-            mock_settings.spicedb_preshared_key = "secret"
-            mock_settings.spicedb_insecure = False
-
-            with patch("grpcutil.bearer_token_credentials") as mock_creds:
-                client = spicedb_module.SpiceDBClient()
-                client.get_client()
-                mock_creds.assert_called_once()
-
-    # 3. get_async_spicedb_channel insecure
+    # get_async_spicedb_channel insecure
     with patch("app.core.spicedb.settings") as mock_settings:
         mock_settings.spicedb_endpoint = "localhost:50051"
         mock_settings.spicedb_preshared_key = "secret"
@@ -535,6 +492,3 @@ async def test_spicedb_module_core():
             await spicedb_module.close_global_spicedb_channel()
             mock_channel.close.assert_called_once()
             assert spicedb_module._global_channel is None
-
-            # Clear singleton lru_cache to avoid contaminating other tests
-            spicedb_module.get_spicedb_client.cache_clear()
