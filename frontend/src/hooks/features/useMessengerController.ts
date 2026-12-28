@@ -81,11 +81,7 @@ const ERASED_ACCOUNT_NAME = "Deleted User"
  * Whether the group goes when this member leaves, judged as the server does: an
  * erased account keeps its place on the roster but is not a member any more.
  */
-function isLastMember(
-  participants: readonly ChatParticipant[] | undefined,
-  userId: string
-): boolean {
-  if (!participants) return false
+function isLastMember(participants: readonly ChatParticipant[], userId: string): boolean {
   return participants.every(
     (p) => p.id === userId || (p.is_active === false && p.full_name === ERASED_ACCOUNT_NAME)
   )
@@ -1513,24 +1509,35 @@ export const useMessengerController = () => {
     const chatId = selectedChatId
     if (!chatId) return
     const isSelf = userId === user?.id
-    setConfirmDialog({
+    const dialog = {
       open: true,
       title: isSelf ? t("messenger:leaveGroup") : t("messenger:removeMemberTitle"),
       message: isSelf
-        ? t(
-            isLastMember(activeChat?.participants, userId)
-              ? "messenger:confirmLeaveGroupLast"
-              : "messenger:confirmLeaveGroup"
-          )
+        ? t("messenger:confirmLeaveGroupUnchecked")
         : t("messenger:confirmRemoveMember"),
-      variant: "danger",
+      variant: "danger" as const,
       confirmText: isSelf ? t("messenger:leaveGroup") : t("messenger:removeMemberConfirm"),
       cancelText: t("common:buttons.cancel"),
       onConfirm: () => {
         removeParticipantMutation.mutate({ chatId, userId })
         setConfirmDialog(null)
       },
-    })
+    }
+    setConfirmDialog(dialog)
+    if (!isSelf) return
+    // Nothing tells the members who stay that the others have left, so a cached
+    // roster may be out of date. Until the server answers, and if it does not,
+    // the wording above is true either way.
+    chatApi.getCurrentChat(chatId).then(
+      ({ participants }) => {
+        const message = isLastMember(participants, userId)
+          ? t("messenger:confirmLeaveGroupLast")
+          : t("messenger:confirmLeaveGroup")
+        // Only the dialog that asked: it may be closed or replaced by now.
+        setConfirmDialog((shown) => (shown === dialog ? { ...dialog, message } : shown))
+      },
+      () => undefined
+    )
   }
 
   const handleClearChat = () => {

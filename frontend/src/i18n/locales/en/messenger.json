@@ -150,6 +150,7 @@
   "confirmRemoveMember": "Remove this member from the group?",
   "confirmLeaveGroup": "Leave this group? You'll need to be added again to return.",
   "confirmLeaveGroupLast": "You are the last member. The chat will be deleted with its messages and files.",
+  "confirmLeaveGroupUnchecked": "Leave this group? If you are the last member, the chat will be deleted with its messages and files. If not, you'll need to be added again to return.",
   "dateDivider": {
     "today": "Today",
     "yesterday": "Yesterday"
