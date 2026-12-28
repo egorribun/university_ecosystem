@@ -35,6 +35,7 @@ from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.trace import SpanContext, SpanKind, Status, StatusCode
 from sentry_sdk._types import AnnotatedValue
 from sentry_sdk.scope import global_event_processors
+from sentry_sdk.utils import event_hint_with_exc_info
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -342,6 +343,17 @@ def test_log_exception_of_a_database_error_holds_fields_only() -> None:
         "SQLSTATE 23505, constraint uq_users_login, table users"
     )
     assert _VALUE not in attributes["exception.stacktrace"]
+
+
+def test_sentry_event_is_cleaned_when_the_hint_names_no_error() -> None:
+    # What capture_exception() builds outside an ``except`` block. A processor
+    # that raises is skipped by Sentry, and the event would leave uncleaned.
+    hint = event_hint_with_exc_info()
+    assert hint == {"exc_info": None}
+
+    hidden = privacy.hide_database_values_in_event({"message": _DETAIL}, hint)
+
+    assert hidden == {"message": "DETAIL:  [REDACTED]"}
 
 
 def test_sentry_event_cuts_the_whole_message_of_a_driver_exception() -> None:
