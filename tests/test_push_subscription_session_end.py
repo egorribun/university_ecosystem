@@ -66,6 +66,18 @@ async def _device(async_client, db_session, user_id: uuid.UUID) -> Device:
     return Device(headers, session.id, endpoint)
 
 
+def _named(statements: list[str]) -> list[str]:
+    """Verb and table of each statement, without the PostgreSQL tenant setting."""
+    named = []
+    for statement in statements:
+        words = statement.split()
+        if words[:2] == ["SELECT", "set_config('app.current_tenant',"]:
+            continue
+        table = {"SELECT": "FROM", "DELETE": "FROM"}.get(words[0])
+        named.append(f"{words[0]} {words[words.index(table) + 1 if table else 1]}")
+    return named
+
+
 async def _unlinked_endpoint(db_session, user_id: uuid.UUID) -> str:
     """A row stored before subscriptions recorded their sign-in."""
     endpoint = _endpoint()
@@ -292,7 +304,11 @@ async def test_disabling_a_factor_keeps_only_the_device_that_asked(
 
 
 async def test_the_fingerprint_check_ends_the_device_of_the_session_it_revokes(
-    async_client, db_session, user_factory, monkeypatch: pytest.MonkeyPatch
+    async_client,
+    db_session,
+    user_factory,
+    assert_max_queries,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user_id = (await user_factory()).id
     current = await _device(async_client, db_session, user_id)
@@ -306,9 +322,21 @@ async def test_the_fingerprint_check_ends_the_device_of_the_session_it_revokes(
     # The check only revokes outside the development and testing environments.
     monkeypatch.setenv("ENVIRONMENT", "production")
 
-    refused = await async_client.get("/users/me", headers=copied.headers)
+    # PostgreSQL adds the tenant setting to the statements of a request, so the
+    # statements are named here instead of counted by the default read budget.
+    async with assert_max_queries(6) as statements:
+        refused = await async_client.get(
+            "/users/me", headers={**copied.headers, "X-Disable-Query-Budget": "1"}
+        )
 
     assert refused.status_code == status.HTTP_403_FORBIDDEN, refused.text
+    assert _named(statements) == [
+        "SELECT users",
+        "SELECT users",
+        "DELETE push_subscriptions",
+        "UPDATE active_sessions",
+        "DELETE known_login_devices",
+    ]
     assert await _targets(db_session, user_id) == {current.endpoint}
 
 
