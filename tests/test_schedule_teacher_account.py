@@ -399,7 +399,14 @@ async def test_deleting_the_account_unlinks_its_lessons(
     assert await recorded_links(actors, created["id"]) == [
         (actors.id("linked"), None, None)
     ]
-    await assert_chains_hold(actors)
+    # The erasure's own records take the chain's head mark with them.
+    report = await get_secure_audit_service().verify_chains(actors.db, "schedule")
+    assert (report.is_valid, report.chains, report.unmarked, report.behind) == (
+        True,
+        1,
+        0,
+        0,
+    )
 
 
 async def test_a_command_without_a_role_links_only_its_own_actor() -> None:
