@@ -99,7 +99,9 @@ func sampleSum(t *testing.T, summary prometheus.Summary) float64 {
 	families, err := registry.Gather()
 	require.NoError(t, err)
 	require.Len(t, families, 1)
-	return families[0].GetMetric()[0].GetSummary().GetSampleSum()
+	series := families[0].GetMetric()
+	require.Len(t, series, 1)
+	return series[0].GetSummary().GetSampleSum()
 }
 
 func TestRequestMetricsMeasureSizesWithoutReadingADeclaredBody(t *testing.T) {

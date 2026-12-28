@@ -41,18 +41,6 @@ depends_on = None
 
 _TABLE = "audit_chain_heads"
 _CHAIN_INDEX = "ix_stored_events_chain_order"
-# The condition is the filter of the verification's read (app/services/audit_service.py):
-# chain records, and rows whose metadata still names an actor. The metadata is
-# compared as text, because a JSON operator raises on a document with \u0000.
-_CREATE_CHAIN_INDEX = (
-    "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_stored_events_chain_order "
-    "ON public.stored_events "
-    "(aggregate_type, aggregate_id, sequence_number, created_at, id) "
-    "WHERE sequence_number IS NOT NULL OR prev_hash IS NOT NULL "
-    "OR hash IS NOT NULL OR replace(CAST(metadata AS TEXT), "
-    "'\"actor_id\"', '') != CAST(metadata AS TEXT)"
-)
-
 # A record of this transaction carries its identifier, or after a savepoint the
 # identifier of a subtransaction, which is higher (modulo 2^32). Of the higher ones
 # that this transaction can see, only its own are still in progress.
@@ -159,7 +147,18 @@ def upgrade() -> None:
         try:
             # An interrupted concurrent build leaves an invalid index behind.
             op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS public.{_CHAIN_INDEX}")
-            op.execute(_CREATE_CHAIN_INDEX)
+            # The condition is the filter of the verification's read
+            # (app/services/audit_service.py): chain records, and rows whose
+            # metadata still names an actor. The metadata is compared as text,
+            # because a JSON operator raises on a document with \u0000.
+            op.execute(
+                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_stored_events_chain_order "
+                "ON public.stored_events "
+                "(aggregate_type, aggregate_id, sequence_number, created_at, id) "
+                "WHERE sequence_number IS NOT NULL OR prev_hash IS NOT NULL "
+                "OR hash IS NOT NULL OR replace(CAST(metadata AS TEXT), "
+                "'\"actor_id\"', '') != CAST(metadata AS TEXT)"
+            )
         finally:
             op.execute("SET lock_timeout = DEFAULT")
             op.execute("SET statement_timeout = DEFAULT")

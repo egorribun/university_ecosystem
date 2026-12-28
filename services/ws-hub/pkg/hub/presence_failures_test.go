@@ -105,12 +105,14 @@ func TestPresenceWorkerStartsAndStopsOnce(t *testing.T) {
 	rdb := presenceRedis(t, miniredis.RunT(t).Addr())
 
 	closedEarly := newPresenceTracker(rdb, nil, nil, connectedToThisHub)
+	require.NotNil(t, closedEarly)
 	closedEarly.close(context.Background())
 	closedEarly.start(context.Background())
 	closedEarly.close(context.Background())
 	assert.Nil(t, closedEarly.quit, "a closed tracker starts no worker")
 
 	tracker := newPresenceTracker(rdb, nil, nil, connectedToThisHub)
+	require.NotNil(t, tracker)
 	tracker.mark("", uuid.NewString())
 	assert.Empty(t, tracker.pending, "a connection without a person is not recorded")
 	tracker.start(context.Background())
@@ -125,6 +127,7 @@ func TestPresenceWritesABacklogInBatches(t *testing.T) {
 	rdb := presenceRedis(t, miniredis.RunT(t).Addr())
 	reporter := &recordingReporter{}
 	tracker := newPresenceTracker(rdb, reporter, slog.Default(), connectedToThisHub)
+	require.NotNil(t, tracker)
 	for range presenceBatchSize + 1 {
 		tracker.mark(uuid.NewString(), "")
 	}
@@ -141,6 +144,7 @@ func TestPresenceKeepsAChangeThatRedisRefused(t *testing.T) {
 	rdb.AddHook(failingRedis{command: "zrem"})
 	reporter := &recordingReporter{}
 	tracker := newPresenceTracker(rdb, reporter, slog.Default(), connectedElsewhere)
+	require.NotNil(t, tracker)
 	userID, sessionID := uuid.NewString(), uuid.NewString()
 	tracker.mark(userID, sessionID)
 
@@ -167,6 +171,7 @@ func TestPresenceReapSurvivesEveryRedisFailure(t *testing.T) {
 			rdb.AddHook(failure)
 			reporter := &recordingReporter{}
 			tracker := newPresenceTracker(rdb, reporter, slog.Default(), connectedElsewhere)
+			require.NotNil(t, tracker)
 
 			tracker.reap(context.Background())
 
@@ -188,6 +193,7 @@ func TestPresenceReapsMoreThanOneBatch(t *testing.T) {
 	}
 	reporter := &recordingReporter{}
 	tracker := newPresenceTracker(presenceRedis(t, store.Addr()), reporter, slog.Default(), connectedElsewhere)
+	require.NotNil(t, tracker)
 
 	tracker.reap(context.Background())
 
