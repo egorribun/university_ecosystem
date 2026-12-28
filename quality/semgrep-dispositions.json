@@ -162,7 +162,7 @@
         },
         {
           "path": "scripts/owned_nats_broker_control.py",
-          "sha256": "54d7139f8f8e3fbf4fd8be447448ec2a1b5097cbe317f40fee9946c397bc97d3"
+          "sha256": "543d7f84cc4cad616538f77009fca5c5ffc7df82169cdf9c1dceba692ed0a1a3"
         },
         {
           "path": "scripts/owned_nats_docker.py",
@@ -170,7 +170,7 @@
         },
         {
           "path": "scripts/owned_nats_sql_adapter.py",
-          "sha256": "30016aaddfc5c475d3b9ac7c054edf26ea8a40539c3474865b89e81a46345514"
+          "sha256": "4e7263247337f6198db78490eaf5c5383967c42633b42e986d1cda3bff3313a3"
         },
         {
           "path": "scripts/owned_nats_transport_port.py",
@@ -186,7 +186,7 @@
         },
         {
           "path": "scripts/live_stand.py",
-          "sha256": "9562696e6641c1d1afe8cf1fa92edd85abe40eeb239b42e66817aa502377b733"
+          "sha256": "72692823abaad80fa5bed0e52a5f00519dba1790266f6a76d0125e36e70366ac"
         },
         {
           "path": "tests/test_owned_nats_process.py",
@@ -206,7 +206,7 @@
         },
         {
           "path": "tests/test_owned_nats_broker_control.py",
-          "sha256": "87f209b5856821e8163de6c5531e4bbc333b5d7067ef8033d0ae31ad39276c17"
+          "sha256": "7084af19b6fe0c724a09a367149e741a0478cbefaad6d495d599b93d3b9c3a50"
         }
       ],
       "expires": "2027-03-15",
@@ -350,7 +350,7 @@
         },
         {
           "path": "app/schemas/chat.py",
-          "sha256": "9bccf28026eb9e808e1f59cd618b941164f373e770a5e92f213b412814112ef6"
+          "sha256": "105d373cea53903a6ed647d5d71a733616c692e312b725c12dfaf02a1762447f"
         },
         {
           "path": "tests/test_chat_reaction_emoji_validation.py",
