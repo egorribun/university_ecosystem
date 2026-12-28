@@ -82,6 +82,11 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_TEMPOOVERLAY_PINS") or {}),
         **(globals().get("_PLATLEFT_PINS") or {}),
         **(globals().get("_PLATOTEL_PINS") or {}),
+        **(globals().get("_DEPSWEEK_PINS") or {}),
+        **(globals().get("_NODE2424_PINS") or {}),
+        **(globals().get("_JSDOM313_PINS") or {}),
+        **(globals().get("_NIGHTLYPINS_PINS") or {}),
+        **(globals().get("_PLATDEPS_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -71399,7 +71404,9 @@ def _mutrounds_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _mutrounds_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _MUTROUNDS_CONTRACT).read_bytes()
+    # The newer Node 24.24.0 layer restores its predecessor first.
+    live = (_CLEANUP1212_ROOT / _MUTROUNDS_CONTRACT).read_bytes()
+    return _node2424_source_if_current(_MUTROUNDS_CONTRACT, live)
 
 
 def test_mutrounds_restores_the_exact_predecessor() -> None:
@@ -80649,6 +80656,8 @@ _PLATOTEL_HUNKS = {
 
 
 def _platotel_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer evidenceline layer restores its exact predecessor first.
+    actual = _evidenceline_source_if_current(path, actual)
     pins = _PLATOTEL_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -80669,6 +80678,8 @@ def _platotel_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _platotel_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer evidenceline layer restores its exact predecessor first.
+    actual = _evidenceline_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _PLATOTEL_PINS
@@ -80679,7 +80690,8 @@ def _platotel_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _platotel_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _evidenceline_source_if_current(path, live)
 
 
 @pytest.mark.parametrize("path", sorted(_PLATOTEL_PINS))
@@ -80722,3 +80734,1406 @@ def test_platotel_leaves_other_sources_alone() -> None:
 
 
 # --- platotel layer: end ---
+
+
+# The layers from here to the joining layer come from the dependency branch
+# (deps-all). On the joined tree they are the newest ones: their digests are
+# those of the joined files, and where both sides had moved a ledger value the
+# fragments give back the value of the platform side.
+
+# Records 446 and 447 kept the ledger line numbers of the generation before
+# their companion digests moved by one entry. Only the two numbers in their
+# evidence text change. This newest layer gives every older policy layer the
+# exact previous bytes. No identity is added: the inventory stays 524/242/27/15.
+_EVIDENCELINE_POLICY = "quality/security-false-positive-dispositions.json"
+_EVIDENCELINE_LEDGER = "quality/semgrep-dispositions.json"
+# policy record -> (previous ledger line, current ledger line)
+_EVIDENCELINE_RECORDS = {446: (457, 461), 447: (461, 465)}
+# (exact predecessor digest, exact current digest) of the policy
+_EVIDENCELINE_PINS = (
+    bytes.fromhex(
+        "f2 9c c2 23 09 1e 43 10 59 80 69 ac 63 0d f2 2f 2b 60 b0 eb a4 c5 29 f8 64 b0 34 5e 87 46 39 32"
+    ),
+    bytes.fromhex(
+        "9e e4 7b 67 c6 9d d3 bb 84 ed 99 03 d3 99 8e d1 ce f3 9d 7d f9 f5 4b f4 25 0d 45 5a d8 ab b1 11"
+    ),
+)
+
+
+def _evidenceline_reversals(actual: bytes) -> tuple[tuple[bytes, bytes], ...]:
+    """Return ((current fragment, predecessor fragment), ...) for the policy."""
+
+    records = json.loads(actual)["records"]
+    reversals = []
+    for index, (previous, current) in _EVIDENCELINE_RECORDS.items():
+        evidence = records[index]["evidence"]
+        assert f"at line {current}," in evidence, "evidence line must be corrected"
+        older = evidence.replace(f"at line {current},", f"at line {previous},")
+        first, second = records[index]["identity"]["hashed_secret_bytes"][:2]
+        # The identity that follows keeps each fragment unique in the file.
+        tail = (
+            f'",\n      "expires_on": "{records[index]["expires_on"]}",\n'
+            '      "identity": {\n        "hashed_secret_bytes": [\n'
+            f"          {first},\n          {second},\n"
+        )
+        reversals.append(((evidence + tail).encode(), (older + tail).encode()))
+    return tuple(reversals)
+
+
+def _evidenceline_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer dependency batch layer restores its exact predecessor first.
+    actual = _depsweek_source_if_current(path, actual)
+    if isinstance(actual, _ProjectedDigest) or path != _EVIDENCELINE_POLICY:
+        return actual
+    previous, current = _EVIDENCELINE_PINS
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _evidenceline_reversals(actual):
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _evidenceline_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer dependency batch layer restores its exact predecessor first.
+    actual = _depsweek_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path == _EVIDENCELINE_POLICY
+        and hashlib.sha256(actual).digest() == _EVIDENCELINE_PINS[1]
+    ):
+        return _evidenceline_source_predecessor(path, actual)
+    return actual
+
+
+def _evidenceline_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _depsweek_source_if_current(path, live)
+
+
+def test_evidenceline_correction_restores_the_exact_predecessor() -> None:
+    path = _EVIDENCELINE_POLICY
+    previous, current = _EVIDENCELINE_PINS
+    live = _evidenceline_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _evidenceline_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _evidenceline_source_predecessor(path, restored) == restored
+    assert _evidenceline_source_if_current(path, live) == restored
+    assert _evidenceline_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _evidenceline_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _evidenceline_source_if_current("unrelated", b"same") == b"same"
+    assert _evidenceline_source_predecessor("unrelated", b"same") == b"same"
+    for layer in (
+        _nightlyenv_source_if_current,
+        _pushledger_source_if_current,
+        _kindedge_source_if_current,
+        _imgproxy_source_if_current,
+        _spanscrub_source_if_current,
+    ):
+        assert layer(path, live) == layer(path, restored)
+
+
+def test_evidenceline_records_name_the_line_of_their_digest() -> None:
+    live = _evidenceline_live_bytes(_EVIDENCELINE_POLICY)
+    after = json.loads(live)["records"]
+    before = json.loads(_evidenceline_source_predecessor(_EVIDENCELINE_POLICY, live))[
+        "records"
+    ]
+    changed = [
+        index
+        for index, (new, old) in enumerate(zip(after, before, strict=True))
+        if new != old
+    ]
+    assert changed == sorted(_EVIDENCELINE_RECORDS)
+    assert len(after) == 524
+    ledger = _evidenceline_live_bytes(_EVIDENCELINE_LEDGER).decode().splitlines()
+    for index, (_previous, current) in _EVIDENCELINE_RECORDS.items():
+        assert {k for k in after[index] if after[index][k] != before[index][k]} == {
+            "evidence"
+        }
+        digest = ledger[current - 1].split('"')[3]
+        assert after[index]["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            digest
+        )
+
+
+@pytest.mark.parametrize("mutation", ["appended", "reverted", "duplicate"])
+def test_evidenceline_projection_rejects_unrecognized_source(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = _evidenceline_live_bytes(_EVIDENCELINE_POLICY)
+    current_fragment, predecessor_fragment = _evidenceline_reversals(live)[0]
+    changed = {
+        "appended": live + b"\n",
+        "reverted": live.replace(current_fragment, predecessor_fragment, 1),
+        "duplicate": live + current_fragment,
+    }[mutation]
+    with pytest.raises((AssertionError, ValueError)):
+        _evidenceline_source_predecessor(_EVIDENCELINE_POLICY, changed)
+    previous, _current = _EVIDENCELINE_PINS
+    # Pin the edited bytes as current so only the later checks decide.
+    monkeypatch.setitem(
+        globals(),
+        "_EVIDENCELINE_PINS",
+        (previous, hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises((AssertionError, ValueError)):
+        _evidenceline_source_predecessor(_EVIDENCELINE_POLICY, changed)
+
+
+# The dependency batch of 2026-12-25 moves action pins and npm ranges. This newest
+# layer restores the exact predecessor bytes; each fragment has its exact count.
+def _depsweek_sha(spaced: str) -> bytes:
+    return bytes.fromhex(spaced).hex().encode("ascii")
+
+
+def _depsweek_identity(spaced: str) -> bytes:
+    values = bytes.fromhex(spaced)
+    return b",\n          ".join(str(value).encode("ascii") for value in values)
+
+
+_DEPSWEEK_ROOT = Path(__file__).resolve().parents[1]
+_DEPSWEEK_PINS = {
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "fa fa 3f 05 56 bd 78 9f 44 dd c2 c0 b6 60 ae cb 98 88 0b 9a a4 9a e9 ba 8c c6 29 21 bc ff 14 c5"
+        ),
+        bytes.fromhex(
+            "54 81 f5 16 88 35 bf 03 02 d1 e1 c3 4a 52 b9 f7 dc a0 cd b1 a3 1d 3c f3 35 ed 75 d8 91 53 51 62"
+        ),
+    ),
+    ".github/workflows/deploy.yml": (
+        bytes.fromhex(
+            "6e a6 0c 31 a1 b8 91 c2 ae 5f 73 ae 07 89 cc e1 6b 64 7f eb 5e 38 a5 8f 82 89 50 a1 93 6f 50 8b"
+        ),
+        bytes.fromhex(
+            "b6 0d ba 36 61 d9 25 c8 82 db 61 40 fb 1d e5 1e 2c bf 34 41 e6 8f 97 0c ee a5 e1 52 c6 e2 03 26"
+        ),
+    ),
+    "frontend/package.json": (
+        bytes.fromhex(
+            "8f d5 b0 7c 34 00 9c b5 40 27 1d be 95 8c f4 ed eb 20 68 37 0c b5 56 4e d5 22 63 47 6a ff ef c5"
+        ),
+        bytes.fromhex(
+            "85 a4 cc 3c 8c f2 ca 13 7d c4 f0 32 15 34 42 7a e9 b1 7c a0 aa 9d 08 1e 58 44 f2 9f 9f e3 9b b5"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "3d 9f 3f e7 57 db a2 77 93 b1 1c f2 94 20 0c e9 48 7f c2 75 51 08 09 47 c2 28 b9 12 41 ad e9 93"
+        ),
+        bytes.fromhex(
+            "b8 03 05 c4 37 a2 7f 00 85 9d a4 f9 f2 3d 41 fc 4d ed 21 81 34 1d 4c f5 4d df a6 a9 cf ad 9c c4"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "9e e4 7b 67 c6 9d d3 bb 84 ed 99 03 d3 99 8e d1 ce f3 9d 7d f9 f5 4b f4 25 0d 45 5a d8 ab b1 11"
+        ),
+        bytes.fromhex(
+            "04 5e 40 fe 58 dd aa 0f cf 37 7f c3 ea af ee 58 cd 9b 78 3a 96 4e ce 44 7c ad 48 d4 d8 ad f3 d6"
+        ),
+    ),
+}
+_DEPSWEEK_REVERSALS = {
+    ".github/workflows/ci.yml": (
+        (
+            b"      - name: Install cargo-llvm-cov\n        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2\n        with:\n",
+            b"      - name: Install cargo-llvm-cov\n        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1\n        with:\n",
+            1,
+        ),
+        (
+            b"      - name: Install wasm-pack\n        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2\n        with:\n",
+            b"      - name: Install wasm-pack\n        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1\n        with:\n",
+            1,
+        ),
+    ),
+    ".github/workflows/deploy.yml": (
+        (
+            b"        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3\n",
+            b"        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2\n",
+            1,
+        ),
+    ),
+    "frontend/package.json": (
+        (
+            b'    "cross-spawn": "7.1.2",\n    "@hey-api/shared": {\n',
+            b'    "cross-spawn": "7.1.2",\n    "rxdb": {\n      "ws": "8.23.0"\n    },\n'
+            b'    "@hey-api/shared": {\n',
+            1,
+        ),
+        (
+            b'    "@hookform/resolvers": "^7.0.20",\n',
+            b'    "@hookform/resolvers": "^7.0.16",\n',
+            1,
+        ),
+        (
+            b'    "@tanstack/react-virtual": "^3.15.0",\n',
+            b'    "@tanstack/react-virtual": "^3.14.29",\n',
+            1,
+        ),
+        (
+            b'    "i18next": "^27.2.13",\n',
+            b'    "i18next": "^27.2.10",\n',
+            1,
+        ),
+        (
+            b'    "lucide-react": "^1.92.0",\n',
+            b'    "lucide-react": "^1.84.0",\n',
+            1,
+        ),
+        (
+            b'    "marked": "^18.4.2",\n',
+            b'    "marked": "^18.3.0",\n',
+            1,
+        ),
+        (
+            b'    "rxdb": "^17.7.2",\n',
+            b'    "rxdb": "^17.6.0",\n',
+            1,
+        ),
+        (
+            b'    "@babel/core": "^8.1.8",\n    "@babel/parser": "^8.1.8",\n',
+            b'    "@babel/core": "^8.1.7",\n    "@babel/parser": "^8.1.7",\n',
+            1,
+        ),
+        (
+            b'    "@types/react": "^19.3.4",\n',
+            b'    "@types/react": "^19.3.3",\n',
+            1,
+        ),
+        (
+            b'    "msw": "^3.0.11",\n',
+            b'    "msw": "^3.0.8",\n',
+            1,
+        ),
+        (
+            b'    "typescript-eslint": "^8.76.0",\n',
+            b'    "typescript-eslint": "^8.74.0",\n',
+            1,
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        (
+            _depsweek_sha(
+                "b6 0d ba 36 61 d9 25 c8 82 db 61 40 fb 1d e5 1e 2c bf 34 41 e6 8f 97 0c ee a5 e1 52 c6 e2 03 26"
+            ),
+            _depsweek_sha(
+                "6e a6 0c 31 a1 b8 91 c2 ae 5f 73 ae 07 89 cc e1 6b 64 7f eb 5e 38 a5 8f 82 89 50 a1 93 6f 50 8b"
+            ),
+            3,
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        (
+            _depsweek_identity(
+                "d4 0b 70 e6 43 11 37 7d c9 0a c5 77 3b e9 55 cb c9 c8 31 48"
+            ),
+            _depsweek_identity(
+                "56 71 79 ff a5 4a 94 85 5d f2 c7 de 8b a6 05 b2 4b 41 da e5"
+            ),
+            1,
+        ),
+        (
+            b"Public SHA-256 source-integrity companion pin at quality/semgrep-dispositions.json:225 for .github/workflows/deploy.yml, declared by Semgrep disposition(s) for .github/scripts/validate_mfa_smoke_path.py (python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args). The exact literal matches the current main source bytes and is public integrity metadata, not credential material; literal omitted. Rebound one to one on 2026-12-27 under the 2026-12-22 approval for v1.1 after the deploy workflow replaced the field certification gate with the staging evidence gate; reason, category, approval date and expiry are unchanged. Rebound one to one on 2026-12-27 under the 2026-12-22 approval for v1.1 after the production gate took back its 72 hour age limit; reason, category, approval date and expiry are unchanged. Rebound 2026-12-25 to the dependency batch that moves the workflow's pinned actions.\"",
+            b'Public SHA-256 source-integrity companion pin at quality/semgrep-dispositions.json:225 for .github/workflows/deploy.yml, declared by Semgrep disposition(s) for .github/scripts/validate_mfa_smoke_path.py (python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args). The exact literal matches the current main source bytes and is public integrity metadata, not credential material; literal omitted. Rebound one to one on 2026-12-27 under the 2026-12-22 approval for v1.1 after the deploy workflow replaced the field certification gate with the staging evidence gate; reason, category, approval date and expiry are unchanged. Rebound one to one on 2026-12-27 under the 2026-12-22 approval for v1.1 after the production gate took back its 72 hour age limit; reason, category, approval date and expiry are unchanged."',
+            1,
+        ),
+    ),
+}
+
+
+def _depsweek_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer jsdom 31.3 layer restores its exact predecessor first.
+    actual = _jsdom313_source_if_current(path, actual)
+    # The newer Node 24.24.0 layer restores its exact predecessor first.
+    actual = _node2424_source_if_current(path, actual)
+    pins = _DEPSWEEK_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment, count in _DEPSWEEK_REVERSALS[path]:
+        assert restored.count(current_fragment) == count, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _depsweek_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer jsdom 31.3 layer restores its exact predecessor first.
+    actual = _jsdom313_source_if_current(path, actual)
+    # The newer Node 24.24.0 layer restores its exact predecessor first.
+    actual = _node2424_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _DEPSWEEK_PINS
+        and hashlib.sha256(actual).digest() == _DEPSWEEK_PINS[path][1]
+    ):
+        return _depsweek_source_predecessor(path, actual)
+    return actual
+
+
+def test_depsweek_layer_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _DEPSWEEK_PINS.items():
+        live = _node2424_source_if_current(
+            path,
+            _jsdom313_source_if_current(
+                path, pathlib.Path.read_bytes(_DEPSWEEK_ROOT / path)
+            ),
+        )
+        assert hashlib.sha256(live).digest() == current
+        restored = _depsweek_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _depsweek_source_predecessor(path, restored) == restored
+        assert _depsweek_source_if_current(path, live) == restored
+        assert _depsweek_source_if_current(path, live + b"\n") == live + b"\n"
+        with pytest.raises(AssertionError, match="SHA-256 changed"):
+            _depsweek_source_predecessor(path, live + b"\n")
+    assert _depsweek_source_predecessor("unrelated", b"same") == b"same"
+    assert _depsweek_source_if_current("unrelated", b"same") == b"same"
+
+
+# The Node 24.24.0 update moves frontend.Dockerfile from node:24.21.0-alpine to
+# node:24.24.0-alpine3.24, the Node pins of the CI and audit workflows, the
+# contracts that name them and the one Semgrep companion digest of the quality
+# contract (record 505, one to one). This newest restore-only layer gives every
+# older layer the exact previous bytes. No identity is added: the inventory stays
+# 524/242/27/15.
+def _node2424_identity(spaced: str) -> bytes:
+    values = bytes.fromhex(spaced)
+    return b",\n          ".join(str(value).encode("ascii") for value in values)
+
+
+def _node2424_literal(spaced: str) -> bytes:
+    return bytes.fromhex(spaced).hex().encode("ascii")
+
+
+_NODE2424_RECORD = 505
+# path -> (exact predecessor digest, exact current digest)
+_NODE2424_PINS = {
+    "frontend.Dockerfile": (
+        bytes.fromhex(
+            "41 55 37 2c bd 53 d2 90 a7 57 bf 69 b5 6e 55 c3 c8 12 76 d6 a3 70 80 17 b2 d6 00 41 61 59 39 14"
+        ),
+        bytes.fromhex(
+            "11 6e 7a e8 2a 9a 53 c3 51 be 36 11 3c a6 ac 59 7e bc a2 0f 4c c6 85 18 f3 52 47 93 7a b2 c9 03"
+        ),
+    ),
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "54 81 f5 16 88 35 bf 03 02 d1 e1 c3 4a 52 b9 f7 dc a0 cd b1 a3 1d 3c f3 35 ed 75 d8 91 53 51 62"
+        ),
+        bytes.fromhex(
+            "17 8f 99 a6 62 cd ab cf b6 0c 1a 8a 50 1b f5 d9 b8 19 c1 00 f3 48 b4 d7 96 51 50 f9 53 e1 5f 3c"
+        ),
+    ),
+    ".github/workflows/reusable-security-audit.yml": (
+        bytes.fromhex(
+            "fd b5 34 da 64 40 e4 0d 0c 0b e8 cd 12 2e 05 f3 f6 c3 f2 ef ef be 27 da ea 02 4c 8e d3 b9 b1 db"
+        ),
+        bytes.fromhex(
+            "d6 d2 74 88 09 8d 8b 1a 7d ee f5 78 fd c3 81 1b e3 e0 19 f5 01 fe 34 c1 6c 36 fc 63 e3 8f 25 76"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "04 5e 40 fe 58 dd aa 0f cf 37 7f c3 ea af ee 58 cd 9b 78 3a 96 4e ce 44 7c ad 48 d4 d8 ad f3 d6"
+        ),
+        bytes.fromhex(
+            "59 75 21 56 9d 36 b0 4c 57 62 b9 59 b4 a7 e3 0f fb 82 fa 3c 01 5c 87 8c 03 42 cd 22 1c b0 f9 02"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "b8 03 05 c4 37 a2 7f 00 85 9d a4 f9 f2 3d 41 fc 4d ed 21 81 34 1d 4c f5 4d df a6 a9 cf ad 9c c4"
+        ),
+        bytes.fromhex(
+            "43 e9 95 fa b8 14 1f be ac ae 1c 6f b9 1b 59 4c 3c 52 44 e0 b5 77 38 2d a4 de 0c 60 d8 ef 7b 00"
+        ),
+    ),
+    "tests/test_full_backend_reusable_contract.py": (
+        bytes.fromhex(
+            "82 40 88 ea 67 d1 1c 20 06 6a df 58 90 26 95 78 1c 5b 12 0f bc ae f8 0e 1c b1 17 50 dd 65 bc 25"
+        ),
+        bytes.fromhex(
+            "95 ef d9 b4 c2 62 87 66 50 54 98 5b 6e e7 55 fb 67 e7 18 11 0f c2 d1 a6 11 24 ca 0c 43 94 f7 4e"
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        bytes.fromhex(
+            "e4 d6 6b cf ab 4c 64 e2 ee ee 5f e9 88 14 66 79 97 45 24 11 b7 5a 3e 07 3c db c8 a5 d4 47 e9 11"
+        ),
+        bytes.fromhex(
+            "48 f7 02 be 9c 8e 02 4b f7 63 ea eb 20 95 dd bf 2c be 0e 3a bb 1e 24 19 fc c1 19 03 38 a3 a4 ac"
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        bytes.fromhex(
+            "63 72 b0 66 4b 31 de 02 21 c5 2a 9b 00 29 c9 c8 8a c6 cb b3 50 fb 65 6f 4d 41 a0 72 26 ff 7d 9e"
+        ),
+        bytes.fromhex(
+            "5a e6 f3 dd 91 cf be df c2 cf 43 a4 7b 40 ad e4 45 c1 29 85 54 a7 1a c8 73 48 c5 48 3e f4 01 f6"
+        ),
+    ),
+}
+# path -> ((current fragment, predecessor fragment, exact count), ...)
+_NODE2424_REVERSALS = {
+    "frontend.Dockerfile": (
+        (
+            b"node:24.24.0-alpine3.24@sha256:"
+            + _node2424_literal(
+                "0a 86 78 4c 21 bb eb b1 d9 01 d0 1f cf b0 66 59"
+                " da 58 0c 0d 7e 81 a7 12 d9 3e 4f a2 fb 3a 89 f0"
+            ),
+            b"node:24.21.0-alpine@sha256:"
+            + _node2424_literal(
+                "eb fe 2f 90 46 27 22 a7 a4 de 65 e9 19 90 e9 7f"
+                " e0 d4 01 c7 0e 0e 76 2c 5b 53 30 2f 90 5e c1 c1"
+            ),
+            2,
+        ),
+    ),
+    ".github/workflows/ci.yml": (
+        (
+            b'      node-version: "24.24.0"\n',
+            b'      node-version: "24.21.0"\n',
+            1,
+        ),
+    ),
+    ".github/workflows/reusable-security-audit.yml": (
+        (
+            b'        default: "24.24.0"\n',
+            b'        default: "24.21.0"\n',
+            1,
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        (
+            _node2424_identity(
+                "96 c5 18 68 95 52 c9 d3 cc 7b 81 b6 a5 f6 c3 09 4a 10 f1 43"
+            ),
+            _node2424_identity(
+                "a2 0f 8d e2 87 b1 23 9c 55 11 a0 5d d3 23 9b 38 4d 8f 5b 9f"
+            ),
+            1,
+        ),
+        (
+            b' Rebound one-to-one on 2026-12-27 for the Node 24.24.0 version pins."',
+            b'"',
+            1,
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        (
+            _node2424_literal(
+                "48 f7 02 be 9c 8e 02 4b f7 63 ea eb 20 95 dd bf 2c be 0e 3a bb 1e 24 19 fc c1 19 03 38 a3 a4 ac"
+            ),
+            _node2424_literal(
+                "e4 d6 6b cf ab 4c 64 e2 ee ee 5f e9 88 14 66 79 97 45 24 11 b7 5a 3e 07 3c db c8 a5 d4 47 e9 11"
+            ),
+            1,
+        ),
+    ),
+    "tests/test_full_backend_reusable_contract.py": (
+        (
+            b"# The Node 24.24.0 update changes only the exact version input of the setup-node\n"
+            b"# steps. Reverse it to the frozen v4 bytes with the exact count.\n"
+            b"_REVIEWED_NODE_VERSION_COUNTS = {\n"
+            b'    "manual-mutation-evidence.yml": 4,\n'
+            b"}\n"
+            b"_REVIEWED_NODE_VERSION_REPLACEMENT = (\n"
+            b"    b'node-version: \"24.24.0\"',\n"
+            b"    b'node-version: \"24.21.0\"',\n"
+            b")\n"
+            b"\n"
+            b"\n",
+            b"",
+            1,
+        ),
+        (
+            b"    if name in _REVIEWED_NODE_VERSION_COUNTS:\n"
+            b"        current_node, frozen_node = _REVIEWED_NODE_VERSION_REPLACEMENT\n"
+            b"        assert source.count(current_node) == _REVIEWED_NODE_VERSION_COUNTS[name], (\n"
+            b'            "reviewed Node version population changed"\n'
+            b"        )\n"
+            b'        assert frozen_node not in source, "previous Node version was reintroduced"\n'
+            b"        source = source.replace(current_node, frozen_node)\n",
+            b"",
+            1,
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        (
+            b"    # Only the owner edits the nightly workflow: its patch moves those four pins.\n",
+            b"",
+            1,
+        ),
+        (
+            b'        "nightly-full-gate.yml": ("24.21.0", 4),\n'
+            b'        "release.yml": ("24.24.0", 1),\n'
+            b'        "manual-mutation-evidence.yml": ("24.24.0", 4),\n',
+            b'        "nightly-full-gate.yml": 4,\n'
+            b'        "release.yml": 1,\n'
+            b'        "manual-mutation-evidence.yml": 4,\n',
+            1,
+        ),
+        (
+            b"    for workflow_name, (version, expected_count) in expected_node_pins.items():\n",
+            b"    for workflow_name, expected_count in expected_node_pins.items():\n",
+            1,
+        ),
+        (
+            b"        assert node_versions.count(version) == expected_count\n",
+            b'        assert node_versions.count("24.21.0") == expected_count\n',
+            1,
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        (
+            b'    assert triggers["workflow_call"]["inputs"]["node-version"]["default"] == "24.24.0"\n',
+            b'    assert triggers["workflow_call"]["inputs"]["node-version"]["default"] == "24.21.0"\n',
+            1,
+        ),
+        (
+            b'        assert job.get("with", {}).get("node-version", "24.24.0") == "24.24.0", (\n',
+            b'        assert job.get("with", {}).get("node-version", "24.21.0") == "24.21.0", (\n',
+            1,
+        ),
+    ),
+}
+
+
+def _node2424_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The owner's nightly layer restores its exact predecessor first.
+    actual = _nightlypins_source_if_current(path, actual)
+    pins = _NODE2424_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment, count in _NODE2424_REVERSALS[path]:
+        assert restored.count(current_fragment) == count, message
+        restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _node2424_source_if_current(path: str, actual: bytes) -> bytes:
+    # The owner's nightly layer restores its exact predecessor first.
+    actual = _nightlypins_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _NODE2424_PINS
+        and hashlib.sha256(actual).digest() == _NODE2424_PINS[path][1]
+    ):
+        return _node2424_source_predecessor(path, actual)
+    return actual
+
+
+def _node2424_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _nightlypins_source_if_current(path, live)
+
+
+@pytest.mark.parametrize("path", sorted(_NODE2424_PINS))
+def test_node2424_layer_restores_exact_predecessors(path: str) -> None:
+    previous, current = _NODE2424_PINS[path]
+    live = _node2424_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _node2424_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _node2424_source_predecessor(path, restored) == restored
+    assert _node2424_source_if_current(path, live) == restored
+    assert _node2424_source_if_current(path, restored) == restored
+    assert _node2424_source_if_current(path, live + b"\n") == live + b"\n"
+    # Every older layer sees the generation below this one.
+    for layer in (
+        _alpine_mirror_source_if_current,
+        _depsweek_source_if_current,
+        _evidenceline_source_if_current,
+        _mutrounds_source_if_current,
+        _nightlyenv_source_if_current,
+        _cleanup1212_source_if_current,
+    ):
+        assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize("path", sorted(_NODE2424_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_node2424_projection_rejects_unrecognized_source(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = _node2424_live_bytes(path)
+    fragment = _NODE2424_REVERSALS[path][0][0]
+    changed = {
+        "append": live + b"\n",
+        "duplicate": live + fragment,
+        "missing": live.replace(fragment, b"", 1),
+    }[mutation]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _node2424_source_predecessor(path, changed)
+    previous, _current = _NODE2424_PINS[path]
+    # Pin the edited bytes as current so only the later checks decide.
+    monkeypatch.setitem(
+        _NODE2424_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _node2424_source_predecessor(path, changed)
+
+
+def test_node2424_rebind_moves_one_identity_to_the_new_companion_digest() -> None:
+    path = "quality/security-false-positive-dispositions.json"
+    live = _node2424_live_bytes(path)
+    after = json.loads(live)["records"]
+    before = json.loads(_node2424_source_predecessor(path, live))["records"]
+    assert len(after) == len(before) == 524
+    changed = [
+        index
+        for index, (new, old) in enumerate(zip(after, before, strict=True))
+        if new != old
+    ]
+    assert changed == [_NODE2424_RECORD]
+    companion = hashlib.sha256(
+        _node2424_live_bytes("tests/test_quality_workflow_contract.py")
+    ).hexdigest()
+    assert after[_NODE2424_RECORD]["identity"]["hashed_secret_bytes"] == (
+        _nov15_identity(companion)
+    )
+    ledger = _node2424_live_bytes("quality/semgrep-dispositions.json")
+    assert ledger.count(companion.encode("ascii")) == 1
+    assert "test_quality_workflow_contract.py" in after[_NODE2424_RECORD]["evidence"]
+
+
+# jsdom moves to 31.3 (2026-12-26). It declares @testing-library/dom itself,
+# which the manifest of this tree already named. This newest restore-only layer gives every older layer the exact
+# previous manifest bytes; no policy record binds a line of the manifest, and no
+# record or identity changes.
+_JSDOM313_ROOT = Path(__file__).resolve().parents[1]
+_JSDOM313_MANIFEST = "frontend/package.json"
+# path -> (exact predecessor digest, exact current digest)
+_JSDOM313_PINS = {
+    _JSDOM313_MANIFEST: (
+        bytes.fromhex(
+            "85 a4 cc 3c 8c f2 ca 13 7d c4 f0 32 15 34 42 7a e9 b1 7c a0 aa 9d 08 1e 58 44 f2 9f 9f e3 9b b5"
+        ),
+        bytes.fromhex(
+            "8a 1d 40 a1 65 d2 b7 70 9a 3b 80 55 0b 0f f4 6f 80 8d 0a 4e 46 e7 d1 b3 d0 16 3b 85 26 b4 5e 94"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment); each occurs exactly once
+_JSDOM313_REVERSALS = ((b'    "jsdom": "^31.3.0",\n', b'    "jsdom": "^31.0.1",\n'),)
+
+
+def _jsdom313_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _JSDOM313_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _JSDOM313_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _jsdom313_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _JSDOM313_PINS
+        and hashlib.sha256(actual).digest() == _JSDOM313_PINS[path][1]
+    ):
+        return _jsdom313_source_predecessor(path, actual)
+    return actual
+
+
+def _jsdom313_live_bytes() -> bytes:
+    return pathlib.Path.read_bytes(_JSDOM313_ROOT / _JSDOM313_MANIFEST)
+
+
+def test_jsdom313_layer_restores_the_exact_predecessor() -> None:
+    path = _JSDOM313_MANIFEST
+    previous, current = _JSDOM313_PINS[path]
+    live = _jsdom313_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _jsdom313_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _jsdom313_source_predecessor(path, restored) == restored
+    assert _jsdom313_source_if_current(path, live) == restored
+    assert _jsdom313_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _jsdom313_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _jsdom313_source_predecessor("unrelated", b"same") == b"same"
+    assert _jsdom313_source_if_current("unrelated", b"same") == b"same"
+    # The dependency batch layer below sees the generation it pinned.
+    assert hashlib.sha256(restored).digest() == _DEPSWEEK_PINS[path][1]
+    assert _depsweek_source_if_current(path, live) == _depsweek_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("mutation", ["appended", "moved", "duplicate"])
+def test_jsdom313_layer_rejects_unrecognized_source(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _JSDOM313_MANIFEST
+    live = _jsdom313_live_bytes()
+    current_fragment, predecessor_fragment = _JSDOM313_REVERSALS[0]
+    changed = {
+        "appended": live + b"\n",
+        "moved": live.replace(current_fragment, predecessor_fragment, 1)
+        + current_fragment,
+        "duplicate": live + current_fragment,
+    }[mutation]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _jsdom313_source_predecessor(path, changed)
+    previous, _current = _JSDOM313_PINS[path]
+    # Pin the edited bytes as current so only the later checks decide.
+    monkeypatch.setitem(
+        _JSDOM313_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _jsdom313_source_predecessor(path, changed)
+
+
+# The owner moves the nightly workflow to Node 24.24.0 and, with the other
+# mutation workflows, to the newest setup-node and setup-uv actions. Its two
+# contracts change with it, and the companion digest of the quality contract
+# is rebound one to one (record 505). This newest restore-only layer gives
+# every older layer the exact previous bytes. No identity is added.
+# path -> (exact predecessor digest, exact current digest)
+_NIGHTLYPINS_PINS = {
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "59 75 21 56 9d 36 b0 4c 57 62 b9 59 b4 a7 e3 0f fb 82 fa 3c 01 5c 87 8c 03 42 cd 22 1c b0 f9 02"
+        ),
+        bytes.fromhex(
+            "1d 87 c9 b0 63 18 a3 f5 eb 7d 92 44 a4 cb 9e ff 22 b1 d7 7b 6c 3a 81 28 06 81 56 e6 62 ba a6 06"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "43 e9 95 fa b8 14 1f be ac ae 1c 6f b9 1b 59 4c 3c 52 44 e0 b5 77 38 2d a4 de 0c 60 d8 ef 7b 00"
+        ),
+        bytes.fromhex(
+            "1b 22 3b 82 4e 8e 18 b7 fa 64 df 0d 6c ec ab b1 9e fe 0a 68 16 a2 2d d9 9b 0f 8e 54 1a 9d db e6"
+        ),
+    ),
+    "tests/test_full_backend_reusable_contract.py": (
+        bytes.fromhex(
+            "95 ef d9 b4 c2 62 87 66 50 54 98 5b 6e e7 55 fb 67 e7 18 11 0f c2 d1 a6 11 24 ca 0c 43 94 f7 4e"
+        ),
+        bytes.fromhex(
+            "a6 e7 f2 df 0f f9 45 f6 11 36 b3 d6 3f 39 f7 2f dc 8d ca 64 b5 f2 b4 48 c9 b9 75 55 ed db 3f e6"
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        bytes.fromhex(
+            "48 f7 02 be 9c 8e 02 4b f7 63 ea eb 20 95 dd bf 2c be 0e 3a bb 1e 24 19 fc c1 19 03 38 a3 a4 ac"
+        ),
+        bytes.fromhex(
+            "89 01 35 b5 fc ae 03 78 41 f2 ac 3d 02 00 b6 bd b8 e6 bf 1a a6 69 8a 47 7c 31 05 c0 10 ab a3 15"
+        ),
+    ),
+}
+# path -> ((current fragment, predecessor fragment, exact count), ...)
+_NIGHTLYPINS_REVERSALS = {
+    "quality/security-false-positive-dispositions.json": (
+        (
+            _node2424_identity(
+                "f0 3c 27 b0 e4 3a f5 90 35 1b 25 e6 fa ea 12 61 9c 30 d5 55"
+            ),
+            _node2424_identity(
+                "96 c5 18 68 95 52 c9 d3 cc 7b 81 b6 a5 f6 c3 09 4a 10 f1 43"
+            ),
+            1,
+        ),
+        (
+            b" Rebound one-to-one on 2026-12-27 for the owner's nightly Node 24.24.0 pins.\"",
+            b'"',
+            1,
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        (
+            _node2424_literal(
+                "89 01 35 b5 fc ae 03 78 41 f2 ac 3d 02 00 b6 bd b8 e6 bf 1a a6 69 8a 47 7c 31 05 c0 10 ab a3 15"
+            ),
+            _node2424_literal(
+                "48 f7 02 be 9c 8e 02 4b f7 63 ea eb 20 95 dd bf 2c be 0e 3a bb 1e 24 19 fc c1 19 03 38 a3 a4 ac"
+            ),
+            1,
+        ),
+    ),
+    "tests/test_full_backend_reusable_contract.py": (
+        (
+            b'    "nightly-full-gate.yml": (7, 4, 0, 4),\n'
+            b'    "manual-mutation-evidence.yml": (5, 2, 0, 4),\n'
+            b'    "reusable-full-backend-mutation.yml": (5, 5, 4, 0),\n',
+            b'    "nightly-full-gate.yml": (7, 4, 0),\n'
+            b'    "manual-mutation-evidence.yml": (5, 2, 0),\n'
+            b'    "reusable-full-backend-mutation.yml": (5, 5, 4),\n',
+            1,
+        ),
+        (
+            b'        b"astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2",\n',
+            b'        b"astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0",\n',
+            1,
+        ),
+        (
+            b"    ),\n"
+            b"    (\n"
+            b'        b"actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0",\n'
+            b'        b"actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0",\n',
+            b"",
+            1,
+        ),
+        (
+            b"        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2\n",
+            b"        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0\n",
+            1,
+        ),
+        (
+            b'    "nightly-full-gate.yml": 4,\n',
+            b"",
+            1,
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        (
+            b"def test_release_evidence_workflows_pin_current_node_lts() -> None:\n",
+            b"def test_release_evidence_workflows_pin_current_node_lts() -> None:\n"
+            b"    # Only the owner edits the nightly workflow: its patch moves those four pins.\n",
+            1,
+        ),
+        (
+            b'        "nightly-full-gate.yml": 4,\n'
+            b'        "release.yml": 1,\n'
+            b'        "manual-mutation-evidence.yml": 4,\n',
+            b'        "nightly-full-gate.yml": ("24.21.0", 4),\n'
+            b'        "release.yml": ("24.24.0", 1),\n'
+            b'        "manual-mutation-evidence.yml": ("24.24.0", 4),\n',
+            1,
+        ),
+        (
+            b"    for workflow_name, expected_count in expected_node_pins.items():\n",
+            b"    for workflow_name, (version, expected_count) in expected_node_pins.items():\n",
+            1,
+        ),
+        (
+            b'        assert node_versions.count("24.24.0") == expected_count\n',
+            b"        assert node_versions.count(version) == expected_count\n",
+            1,
+        ),
+    ),
+}
+
+
+def _nightlypins_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer platdeps layer restores its exact predecessor first.
+    actual = _platdeps_source_if_current(path, actual)
+    pins = _NIGHTLYPINS_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment, count in _NIGHTLYPINS_REVERSALS[path]:
+        assert restored.count(current_fragment) == count, message
+        restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _nightlypins_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer platdeps layer restores its exact predecessor first.
+    actual = _platdeps_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _NIGHTLYPINS_PINS
+        and hashlib.sha256(actual).digest() == _NIGHTLYPINS_PINS[path][1]
+    ):
+        return _nightlypins_source_predecessor(path, actual)
+    return actual
+
+
+def _nightlypins_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _platdeps_source_if_current(path, live)
+
+
+@pytest.mark.parametrize("path", sorted(_NIGHTLYPINS_PINS))
+def test_nightlypins_layer_restores_exact_predecessors(path: str) -> None:
+    previous, current = _NIGHTLYPINS_PINS[path]
+    live = _nightlypins_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _nightlypins_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _nightlypins_source_predecessor(path, restored) == restored
+    assert _nightlypins_source_if_current(path, live) == restored
+    assert _nightlypins_source_if_current(path, restored) == restored
+    assert _nightlypins_source_if_current(path, live + b"\n") == live + b"\n"
+    # Every older layer sees the generation below this one.
+    for layer in (
+        _node2424_source_if_current,
+        _depsweek_source_if_current,
+        _mutrounds_source_if_current,
+        _nightlyenv_source_if_current,
+        _cleanup1212_source_if_current,
+    ):
+        assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize("path", sorted(_NIGHTLYPINS_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_nightlypins_projection_rejects_unrecognized_source(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = _nightlypins_live_bytes(path)
+    fragment = _NIGHTLYPINS_REVERSALS[path][0][0]
+    changed = {
+        "append": live + b"\n",
+        "duplicate": live + fragment,
+        "missing": live.replace(fragment, b"", 1),
+    }[mutation]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nightlypins_source_predecessor(path, changed)
+    previous, _current = _NIGHTLYPINS_PINS[path]
+    # Pin the edited bytes as current so only the later checks decide.
+    monkeypatch.setitem(
+        _NIGHTLYPINS_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nightlypins_source_predecessor(path, changed)
+
+
+# --- platdeps layer: begin ---
+# Joining the dependency branch (2026-12-28): the lock file as the joined tree
+# holds it, the coverage action that now records the installed tool versions
+# (record 373) and the preflight contract that counts the 91 selectors left
+# after the CDC lifespan tests (record 505). The two ledger digests move one to
+# one. This newest restore-only layer gives every older layer the exact
+# previous bytes; no identity is added or removed.
+# path -> (exact predecessor digest, exact current digest)
+_PLATDEPS_PINS = {
+    "frontend/package-lock.json": (
+        bytes.fromhex(
+            "78 14 d0 fd aa 8f d1 a5 87 48 62 e9 2f 66 5d ce"
+            " 9d 0b f4 48 a3 1f e4 62 ec f8 11 4b 0c db 2d cd"
+        ),
+        bytes.fromhex(
+            "92 2b c7 5a 3c 5f a6 92 5b 75 4d ca 0f 24 a8 9a"
+            " 1d 17 bd 7b 15 0e 88 78 c9 43 d3 24 4d d4 02 21"
+        ),
+    ),
+    ".github/actions/node-actions-coverage/action.yml": (
+        bytes.fromhex(
+            "6d 7d 12 0a 57 a3 44 af 36 7c 7c c6 43 10 35 03"
+            " 17 43 1c 66 45 93 39 4d bc 76 45 1a 41 20 6c fa"
+        ),
+        bytes.fromhex(
+            "9e f4 42 65 b5 81 82 ef 8d 3f 48 c9 a5 61 b7 79"
+            " ae 4a f8 76 24 ed 96 40 ad ce ca 8a 0d 4b 19 3c"
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        bytes.fromhex(
+            "89 01 35 b5 fc ae 03 78 41 f2 ac 3d 02 00 b6 bd"
+            " b8 e6 bf 1a a6 69 8a 47 7c 31 05 c0 10 ab a3 15"
+        ),
+        bytes.fromhex(
+            "86 f5 29 85 80 d2 37 be cd f7 c7 a8 8e 6f 26 d5"
+            " 2e 43 6d 30 a1 94 09 c5 ea 95 5a c3 0c bf 58 36"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "1d 87 c9 b0 63 18 a3 f5 eb 7d 92 44 a4 cb 9e ff"
+            " 22 b1 d7 7b 6c 3a 81 28 06 81 56 e6 62 ba a6 06"
+        ),
+        bytes.fromhex(
+            "30 88 ed 92 a1 ff 9e 3b 7c ab a4 67 72 d4 b8 30"
+            " f5 3d d6 b5 b3 41 76 7d 39 36 1f b4 f4 2f 38 bf"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "1b 22 3b 82 4e 8e 18 b7 fa 64 df 0d 6c ec ab b1"
+            " 9e fe 0a 68 16 a2 2d d9 9b 0f 8e 54 1a 9d db e6"
+        ),
+        bytes.fromhex(
+            "98 75 cc ff 6d 33 75 fd 74 c8 ea f7 75 73 c1 fa"
+            " 83 8b 77 38 65 27 0e 1a 72 d6 fe 64 a1 b5 cd a7"
+        ),
+    ),
+}
+_PLATDEPS_HUNKS = {
+    "frontend/package-lock.json": bytes.fromhex(
+        "78 da cd 5c 79 93 e2 ca 91 ff 2a 8e b7 7f 6a 68 74 1f 8e f0 c6 02 92 40 12 02 1d 80"
+        " 80 67 7b 43 17 92 d0 89 6e 61 fb bb af b8 ba 81 e9 66 e8 7e 9e 59 4f 4c 04 2a a9 2a"
+        " ab f2 57 59 99 59 59 59 fd fb ef 10 f9 0d fa f6 fb 6f 7f 3a ff fb eb 6f ff e3 c6 b1"
+        " bf 89 d3 b0 9b da 59 1c 94 76 9a fd f5 b7 3f b7 1f fe 4e bc 80 2f 10 fe d7 df be fd"
+        " f6 b7 bf 7d fb 1d c1 ee 1b e6 7a 94 e5 ba e9 b7 0d 75 33 ef 94 5e 9a 17 7a 70 6e 8c"
+        " bc 40 e8 0b 4c 5d 5a a3 c4 5d 6b 0f 22 23 bb ce cf b5 61 e2 05 7e 81 c0 4b 6d 0c be"
+        " ab 1d 14 a6 67 d9 9d 63 47 e7 26 d0 0b 89 be bc b5 40 ef 5a 84 7a ea db d6 a5 2e f9"
+        " 82 bc d5 c5 ef a9 a7 b5 65 5c 6a 12 2f f8 5b 4d 02 fb 06 df f2 6c e8 86 1d 74 cd 38"
+        " b5 cf 0d c8 17 e8 85 38 d4 ff f6 7d b5 44 4f 33 3b bd af 78 20 4c 51 df 81 d9 24 76"
+        " d6 bd 61 90 6a 07 8d 5c 5a 40 c8 3d 87 db cc 8a c3 0b da d0 61 ae de ea de 4f 72 98"
+        " 55 af f3 02 be 90 af 15 31 f0 ae e2 71 18 66 ea 25 79 c7 ce 02 2f ca 5f 47 4f 5c a1"
+        " 8d 22 c8 37 e4 b5 dd 5f 7f 3b 08 8d 17 47 a7 ba df 21 d2 02 7c 92 ac f3 74 b8 79 9e"
+        " 64 7f ee b6 cc 3a 5e 96 a7 cd 4b 94 84 db ec 25 4e 9d ee 15 be dd ce f1 a7 73 24 f7"
+        " 92 3b fb 5b 92 ed d0 6c 27 f5 f2 e6 44 33 73 75 0c 82 3b 23 72 3d 58 13 de 0e 1d ba"
+        " c0 40 b4 21 d4 dc c0 a2 d7 43 a2 ad 2b 03 7e 8c 8d c9 8d 90 b8 4c c6 65 56 2f 1b e4"
+        " 22 54 25 7a b1 4d 2c 4d 9c 32 e6 b8 f4 f7 13 dd a6 45 62 39 0b 93 85 42 45 b8 dd 9f"
+        " d1 bd ea 2f 7f 79 63 9c fa 48 22 5a f1 dc a4 7a 78 2d 17 d8 07 72 e1 d8 91 9d ea 79"
+        " fc ae 68 a0 28 fc 7e 17 ae 1d 24 6f 8b f3 6b 72 87 a2 1f 48 74 9e ea 87 49 7c 46 aa"
+        " 8f 22 72 55 ef 55 43 a0 38 fe 58 2a b0 3f 2a 15 17 8c 8f b2 71 29 1c 25 04 7b 56 42"
+        " 20 22 80 f6 d3 c6 65 2c 58 8e 13 5e f3 cb 14 29 5d 07 4c b1 d8 dc 99 6e 88 94 c3 8d"
+        " ba aa 61 db cd aa b5 8d cc 34 a9 72 9c b2 ec 62 ab 26 ac 26 9a 87 ad 97 d5 ae 4b 29"
+        " 5d c9 cb 8c 41 2e d3 2b aa 04 7a 57 12 42 dc 6b 97 9b e9 eb 94 7a e0 59 87 b9 ef b4"
+        " 0a 2d ca bd 8d 77 33 53 d8 2b 1d 12 fc a9 4b ec 55 06 5b 2c 5f 9f 3f b7 d8 fa c3 a1"
+        " 18 0d 95 ac 3f 1f 99 99 88 32 76 55 26 80 4b 41 9b 54 e4 6d 8b b0 d1 48 b7 4b 0f 24"
+        " 3d 88 de ba 65 36 31 2c 64 b4 62 ba e6 74 55 1b 3e c6 f1 11 60 1a 38 41 0e 54 2b 9e"
+        " 2f f7 d5 5a b7 19 69 70 0d 25 89 bf 2f ac ef cb f7 67 44 15 83 7e ae 02 bb 2c a7 16"
+        " dc cb e3 e7 b0 e5 f9 e1 12 db d2 80 c3 85 55 4d 75 07 b6 ad c9 70 5d 79 c3 3e 0b e8"
+        " 75 86 17 6a 26 4f eb 62 5c 34 2b be 06 4a 60 1f 23 c8 06 37 3c 7a 13 e9 ea 1c ab 12"
+        " db 31 13 72 0b 1b dc 18 1e 84 15 35 5e c2 ec 52 7e c3 16 83 7e ba 22 c3 e0 0f 56 c2"
+        " c7 ea 09 83 d1 f7 9b 7c 38 91 10 48 11 3f 55 e9 9c 97 6d fb d1 8b 9c ce 69 e8 ed ac"
+        " be f7 fa 73 8a a8 5f 84 08 8c 66 f3 dc 9e 2f 6b 01 b4 b0 ac c7 34 76 b1 ac ed 72 d3"
+        " d7 c3 08 50 c3 f5 18 97 06 34 65 45 c4 6e 47 f8 5b 2e 17 fb 9c 14 a0 8c 0b 07 ed 00"
+        " 87 76 b1 8f cc 7d 77 a1 1a a8 d3 73 31 26 a4 17 57 ab 07 82 c0 5f 82 cc 7b 0a ed 0d"
+        " a0 f7 be 7e 0e a7 89 12 48 1a 64 6a 4c e1 22 7d 65 4b 67 69 0c 96 2c bb 15 9a 9d 22"
+        " 48 e8 d2 d7 23 68 40 9b ab 02 f3 9c 14 0d 97 4e 24 23 f5 56 53 66 fd 80 70 96 0d b3"
+        " 44 e6 f3 72 1d 40 62 df 90 24 6b 97 cd 4a 69 13 38 57 38 c1 24 fe 53 75 c1 d9 6e bf"
+        " 62 92 7d 4e 13 68 6a 24 fb a5 2f cc 49 a1 ab 9a de 94 22 09 5a f2 23 a1 75 b6 9d 51"
+        " 2e cf 53 44 d4 ba dd 69 b5 48 99 99 6a e7 bb 66 98 78 70 e2 06 80 82 ce d3 5c af 5c"
+        " 9d 72 b6 2b 97 45 0c a5 37 b1 86 21 a4 37 53 46 be e6 9f 42 9e 5e 74 67 f7 12 a6 7e"
+        " 2a 62 af ab ec 6a 5d 3d 8d 17 67 c7 b3 8c 4e ec 7a 6a 34 7a 83 f6 08 c3 11 b6 7a 97"
+        " 98 6c 37 3c 94 f2 1e dd 04 75 55 58 b9 50 4c 2a ba 4f 8d 67 db f5 c6 06 84 c1 7e c7"
+        " 0d 17 63 d4 e5 52 5c 1e f6 ac 44 d2 72 8f af d6 96 ee 95 52 f7 1a 2f e4 fb 9d d0 63"
+        " bc 08 02 fd 81 2d c7 ff a0 b5 39 ee 1d 3a a7 df 23 5a f8 b3 68 05 4c cf 40 c0 a2 58"
+        " 6b 19 d2 fe 87 77 82 ed e2 91 d6 67 f7 d8 96 da 03 8c 4f ce 71 d4 98 0c 7d 01 5a d0"
+        " 1b 0b c6 e1 7c 2b 31 ac 85 9b 10 34 a1 a2 11 5b b2 43 26 ea 31 f4 cc 59 99 22 b6 58"
+        " 00 3d d9 ba d2 42 2d ef f8 23 77 f6 56 83 3e 61 72 9e 76 a3 8e dd 93 24 f2 40 54 df"
+        " 36 b8 5f c1 fe fb 7d 73 3b 05 af cf 9d 13 f1 67 e7 21 9d a6 46 2e 15 fb 4d ab a8 c8"
+        " 88 02 59 7a 35 c1 36 5b 4b e5 c5 51 34 95 56 02 39 9a 9a 23 84 b7 28 11 ec c5 98 b2"
+        " 9a 33 da c0 a4 55 88 76 5c 56 e5 c1 31 4f 8c e8 74 0f 20 7a d7 a6 b6 bd 31 eb 0f 39"
+        " e9 5a 6a 51 8c 78 20 84 c7 dd 3a 82 7e 15 8a f7 23 01 47 38 ae ca 9d 73 2f cf 62 a2"
+        " d4 02 29 f3 24 ba 66 3c be cc 46 a0 68 d6 7e eb b5 97 33 5a f0 e7 c9 a2 de 07 ab 2d"
+        " 62 8e 43 2a d9 6f 23 df 12 6a 82 42 71 62 d5 e4 6b 73 b2 ef 11 6e 94 e1 e1 56 2c d4"
+        " 91 90 c5 62 65 cb a0 3a 29 b2 de 2d 26 1f 07 35 2e 83 7e db eb 23 2f 30 78 d8 03 9f"
+        " b7 ce 18 81 3c 02 f4 54 f7 0f e2 79 3d 88 16 ce eb 62 e7 d4 c5 d3 02 36 88 d7 22 68"
+        " 0b 41 7f 5a b9 c9 ba a0 7a 5e 57 51 9a e1 02 65 c8 3d ca a5 92 b2 ea a3 95 e7 c7 d6"
+        " b4 17 12 e0 ac 41 60 98 65 b8 71 6c 2e bb 6b 76 40 d6 68 af 9a f7 0d 9a 88 06 28 ad"
+        " d2 53 d0 59 53 c8 35 98 38 08 3e 10 b0 b7 60 c6 97 f0 78 0b 8e bc 0a d5 89 e2 b3 ec"
+        " 0b 64 a1 25 bc 89 e6 b6 57 4c 25 cb 93 a0 22 dc da 3d 2a 1d 8a ce 42 f2 96 45 3c c6"
+        " f1 8d a9 42 72 50 f5 67 90 26 ee 56 a4 34 55 c2 c2 a0 58 dd 8a 13 2e 03 94 81 86 67"
+        " de 8a c9 88 71 b2 03 4a 3a 88 9d 1b f6 f1 c7 4a 9e 3c c5 67 be ce 7e 75 d0 2f d5 51"
+        " bf 1f 54 dc 93 8c cf dc 05 8b d3 83 85 db 23 fd f9 b0 01 74 7d cf ca a8 bf 94 09 06"
+        " 9a 35 44 0f 69 12 76 6a 83 9c c9 2f c8 69 57 c4 20 68 48 51 3d 0d 46 bd 54 48 35 0c"
+        " d7 72 14 6d 86 14 e0 6d 49 56 df c5 fd a1 5f f4 97 b7 8c 3f f6 9f 08 ec 0f ac 83 fb"
+        " 68 54 f7 f4 d3 49 82 c2 f1 a2 16 8f 9b 72 e7 d4 db b3 d0 94 98 04 8c 49 bb 9a f0 cc"
+        " 26 2a 78 a2 aa 3d d5 ee 0f 33 d1 04 3c a6 5e c1 d1 ae e7 63 2b 13 23 16 92 d6 cf d7"
+        " 33 17 97 92 49 19 cd 83 35 20 ec 76 b6 36 94 84 ed d4 c6 55 40 1f f9 eb 85 2d 0d f6"
+        " 69 ef c6 53 c0 c1 d6 b5 42 df 89 f3 dd b0 94 99 71 62 77 42 3d d2 9d 8b 0d fb 1e b5"
+        " 0f da 1e de 74 8a dc 0b b2 4f 36 fc 4a 9b d2 cb bc 83 c5 f5 ed e6 bb a6 27 7e db dd"
+        " d8 bb 71 cd 1b 32 77 a6 fe 8e 02 84 fd c0 5e 7f d5 b7 f4 9c e8 a4 44 4f 0f 27 fb fc"
+        " b4 57 09 9a c8 de ec 2b 81 16 9a 82 6b 72 b2 66 fa 7b 7f 15 99 bc 52 62 a3 51 9f 9c"
+        " 22 70 35 ed b2 a6 36 26 69 7a a9 d1 bc e3 31 2c ae 2e a9 99 6b cc 4a cc ed da 6b a0"
+        " e6 05 60 51 d2 db ad 0c 98 32 ef 26 c8 8d ac 40 30 f6 eb 96 d1 f7 1e f6 67 16 4e e8"
+        " 8a bd 8a a2 22 5e 4d 2d 49 01 e6 9a da 10 73 ba ec 0f 93 8d 38 64 28 57 2a b6 03 66"
+        " 05 95 e1 4a d8 a2 f2 28 ce b0 a8 08 57 53 5f 89 00 6c a7 84 a3 46 58 62 e3 c5 b6 9f"
+        " 8f 16 93 f5 7a 32 07 d2 70 c4 df 82 81 40 3f 7f e1 64 5f 69 73 79 93 a7 b6 fd ef 5f"
+        " 3f 18 f8 0b 65 20 8d b7 76 6b 48 db f9 2f 3d f3 b0 32 ee de 7c 52 2a 10 9a da 9b 5e"
+        " 24 c6 86 3c 50 a9 65 d7 6d 9d d7 a9 b2 64 1c 6b 3f c4 08 88 80 13 7b ad fb 10 87 18"
+        " bc 37 92 f5 f5 ae cf 36 2e ad 59 1b 20 9e cf cd 68 9a 37 79 3a ee 96 83 f5 70 be 1b"
+        " b2 28 28 67 1b 86 bb 95 0a ec bb bd c4 3b b3 d4 8a 45 b4 f1 9c 6b b5 f8 f7 af c8 c5"
+        " f7 ba a9 0d ed fe b2 d9 b9 11 ee 76 6e 6e ca 9f 9c 19 13 61 09 ca 56 c7 76 2c cd 7b"
+        " d0 66 d4 fa 00 1a d5 e8 c3 a1 16 66 38 89 e5 1c 41 e0 3c 45 ac 56 ba ec 9a 1b c0 c7"
+        " 58 c7 b1 a7 b6 6c 99 e4 ac e7 2f bd 3a 53 a7 a2 6a 54 ac 3f d8 0f 86 30 44 9b dd da"
+        " be f1 01 20 82 7c 62 66 be b0 e6 3e 5e 33 97 9e a9 5f b8 64 6e 65 eb b0 e3 be 79 f1"
+        " c9 69 b1 b1 dd a4 ee 53 ac 08 6b 2a 04 09 38 c9 0e f1 6a 48 72 d3 5d 41 98 ae 04 cc"
+        " 59 52 a7 3c 85 41 76 bb f9 20 42 ea 86 df cc 56 79 b5 a0 e6 43 df df da ab 88 db 28"
+        " 8a cb 08 4e 4f 18 cf 0b 86 af ba 9a 81 dd b8 e4 f0 e3 10 e0 bf 19 9c 57 5f e4 1c 8a"
+        " f8 12 28 fd bc f0 61 17 15 87 6a 7b f0 52 65 d9 68 41 4c 26 95 bb 6e d5 8a 48 e3 4b"
+        " 84 50 c5 8c d3 f7 82 49 22 0e ba a5 77 ed fe 24 eb 05 03 5d 01 47 6b a9 9b c6 dd a4"
+        " ce 02 9b d9 25 dc bc d8 6a 05 b1 5b 2b 51 73 a3 45 e0 9b d8 ff 7f 90 7d 78 d7 27 3b"
+        " 8f 19 81 7f ed 44 5e 87 93 3e 33 7d 06 bd 4e 31 d4 63 31 b1 24 81 cc 31 50 43 0c 95"
+        " 6e 18 31 b4 06 8b 03 72 68 83 eb 7c 30 d3 9a d1 64 9a 4f 9c 95 96 2e 50 79 cf 67 15"
+        " de 4d 66 cb 30 b1 8a 25 3e 53 05 81 a9 8b 65 b7 09 5c 34 65 39 5b ba 51 35 30 8a ff"
+        " 62 28 ae a7 f4 02 cb f5 bb 4f 42 d4 5d 2d 70 1c a5 89 c6 9e 93 a6 4c a7 0c bb 9e f5"
+        " 79 79 c5 2f 46 e6 a0 af 42 02 8b a9 65 52 f7 ad 74 1c a8 f5 00 5a 75 e7 2b 76 8d 23"
+        " 99 83 31 65 26 e8 68 9e 87 cd 22 d7 78 dc ce e8 08 8c 3d d5 ad bc ea 06 a2 36 7f e2"
+        " 87 de d3 9d b1 ff ac ac bf 63 65 7f aa f3 f5 63 e7 09 26 a0 c3 e6 e3 52 38 6a be 73"
+        " 81 44 7f 9d c8 5c 34 e0 57 94 df 82 59 49 25 51 51 3b 7d e7 2e b5 30 2d 6c 55 b4 84"
+        " 32 10 e7 8d 24 ac f6 cb 82 d3 f9 89 9c 45 59 37 e8 b6 c1 8a 2e 1c ae 11 25 1c 43 4a"
+        " a3 51 9b 68 8a c8 40 6c 39 05 a1 b2 5d b9 84 3c 4b f6 1c bd 17 dc 2a 3f 0a fa b1 f2"
+        " fb 0f 73 ac cf 43 47 40 f2 d7 cd e2 b5 b8 1d 03 6f 6f c5 4f ce 69 51 ec bb 7b 51 28"
+        " b6 82 bc 77 e6 a8 8f d9 ae da 1d 91 58 00 e5 9a a3 ec 70 0d 1d fb f0 2a 93 77 92 3d"
+        " a9 44 74 55 b4 b1 a9 d4 eb 6e 03 37 ae 90 f9 ba 1c 4e 2d 63 51 24 ee 5e 18 c7 5b 31"
+        " 0c b0 d5 8c b9 dd 2c 21 10 fa e3 5d f7 bb f3 72 6c 4f 82 8f f2 36 da b4 ac 17 f8 8b"
+        " b8 1a 66 d2 41 89 16 be d3 43 e7 48 eb 59 dc aa ac 24 f1 79 31 61 0b 29 5a 78 b6 30"
+        " 6e 98 c1 6c 06 0c 24 48 53 7b 23 3b e6 1c 4c 42 ea 02 f6 7b d4 1a 20 36 0b 29 16 72"
+        " c2 aa f7 aa cd b8 39 6f 07 60 8f 03 26 1a b2 e1 34 44 c8 67 82 2c b4 3e 94 73 6d 49"
+        " 48 90 84 1f f1 0d 7e 39 5e 79 66 37 d4 73 d3 7d e3 fe 58 ec 1c e9 3e 9d 05 90 cf ec"
+        " fd de e8 79 46 41 0e 41 85 8a 13 6a 6f 20 a5 a9 ad 2d 8a 67 71 11 ac a7 ab a1 14 81"
+        " 9b c9 c0 22 aa 69 a2 f4 a1 70 0e 87 23 6a 46 3a 7a 7f 68 f4 7a 0d c7 2d 9c 3e 3c 24"
+        " ea 21 38 94 28 72 2f f6 ae 65 87 84 c0 07 18 b4 19 5f 5f 5e 53 86 17 e9 69 d3 b1 6c"
+        " d3 3b 10 ec 58 9e ee b4 59 05 07 38 de ff d2 39 f6 f6 2c 32 14 45 96 4c ba 92 bc c9"
+        " 3c 54 28 75 60 85 73 c8 a2 eb 24 d0 48 76 da cb 16 81 d1 cc 13 2b 9d 8b 69 0b 9b 92"
+        " 83 e8 48 1f 03 de 38 46 f4 ac 88 8a 86 9a 8c 04 8d df 48 be ba 82 e4 95 19 ef fd ca"
+        " 83 d1 6b 23 4a a2 ad 74 40 67 7b 02 83 24 f5 00 27 fc 0f e0 64 97 ed f1 55 9b d8 68"
+        " 15 ed 86 7b 7b d0 35 77 6f 3a f8 67 70 89 6a 2b d6 c9 81 cd ed 97 74 a0 12 83 36 cb"
+        " 80 aa 2c 1b 9e 3b 1a 5e 89 e3 29 b6 40 b5 d5 ca 57 12 76 01 4e 7b 2b 90 11 e0 d5 b4"
+        " d9 1a 2c 39 61 29 66 b0 d9 34 18 a9 20 6d 9a dc 68 42 98 26 1d ea 7d 7a 86 5e ad 9a"
+        " 03 12 f7 c9 85 1f 4c e8 8d 0c 9d 1b 53 ad b8 41 f8 19 54 88 24 c9 6f d4 6b 81 22 1f"
+        " 21 8c 7c 19 e1 76 2c 89 bb 0b 3a c7 f8 f9 5b a1 73 a4 f9 2c ae bb 7e 6f 29 e5 ec 56"
+        " 1b b1 88 dc 24 74 33 31 fb 09 a9 34 a6 d5 06 af e2 4d 3d 57 f9 ac 40 8c 21 47 c9 a2"
+        " b8 23 12 2e 14 fa ea 58 75 28 77 0d c7 5b 4e 34 78 0c 9d 75 c7 d2 56 e8 73 f6 74 1e"
+        " f3 c6 a4 1f 5d ad 44 18 86 c1 07 f1 bf 53 7e ec 57 f5 f0 39 d7 f6 10 fb 3c 3d 75 ce"
+        " f4 9e e5 1e dd 26 93 1e 5a da 99 31 5c 72 a5 3b 43 57 38 bd b5 b6 6e ba 1b b3 43 6e"
+        " cf 5a ac e1 60 82 37 cd 7d d6 47 10 6b a4 98 41 90 6e 0c cc e0 47 63 55 80 d7 ea 94"
+        " e5 dc cd ae b7 5a e7 fd 35 0f 8b 3a 23 a7 d1 79 b5 bd f5 bd 29 22 ab 3d 0b 3e f4 fc"
+        " fb 95 cb f0 8f ab e7 4b 8a ea 69 74 5e 5b bf f4 ac 63 d2 f1 b7 bb 5a 45 1a dc e2 52"
+        " 55 d5 4b 10 9b de de 7e 31 e3 b0 fb 9a 7f 7c d5 ee 5f df 7e 4e b7 e7 be 8e fd b6 56"
+        " bd 93 c7 dd 8d be fb af cb 64 78 59 47 af da b9 0c ed 97 ce e1 b3 a9 47 1d af 93 15"
+        " 49 12 a7 79 27 77 ed ce d9 57 ff 25 83 7d c3 e8 b6 bb d7 e7 bf bd 4a 2c 04 5d 7c 6c"
+        " 18 c1 1f 79 67 c8 0b f5 f2 d5 c3 e5 56 03 1a 7a 66 e3 68 2b be af cf 9d 23 c5 67 c5"
+        " 57 ca a7 e2 32 61 86 85 04 2a 8a a7 2c b3 ed 7e b4 0f 50 d4 12 47 b5 5a c0 03 a9 ec"
+        " b9 5e 54 24 0a 94 f7 75 92 0c 6d 00 a2 a5 5d 16 1b 01 61 17 49 84 cd 0b 7f 3b f6 83"
+        " 08 5a 47 bd 69 6f ba 9c a6 ab 21 78 bd 78 91 36 8d f1 01 f7 af c9 d9 5f 62 bf cd f2"
+        " 3e b2 de fe 76 4e a4 9e e5 7b 60 b8 fc 98 5c cb 0e 62 0b 59 55 ab eb dc 45 e5 29 95"
+        " 6b e0 56 e2 dc 50 01 cb 5c 5d ca aa 21 a8 1b cd a8 b8 19 ee c6 8a 09 11 95 35 e2 16"
+        " 33 19 45 04 0e 0c ad 05 e6 cd f8 14 81 49 88 a3 9d c5 1a 73 6e f8 26 b1 bb ed c4 c9"
+        " d9 b9 a4 f5 df 3b 8f 6f 35 4e ee d0 6b 3d f0 2d d3 bd a5 7a 63 6c 8f f9 ff 69 d1 2e"
+        " 0b d3 bd 24 25 42 87 04 32 e4 9e f2 f1 30 03 bb 4a 03 01 df af 71 c9 d7 3b ec 35 2e"
+        " 76 ea ad fe 65 0c f7 b1 e6 3c 2e 1c b7 3d 7a 8f 7d ef 32 8c 83 69 fe 8e bf 83 16 33"
+        " bd 37 aa f0 35 6b 04 08 dd 59 cf 36 41 2b af da 7d f4 65 2d 1e ae 20 20 d7 23 21 c1"
+        " 07 79 06 87 c4 28 f0 cb a2 15 47 59 8b 69 a8 1f f6 35 2d 67 61 d2 b6 3d d0 3e ca db"
+        " 47 1f 3b c7 3e 9f 4e 30 42 94 da dd cd 00 8e 4b 88 91 dd ed cb 78 2f a6 a4 52 80 d3"
+        " a9 0e 66 7c 66 43 eb 58 e7 39 21 f1 56 90 32 a0 d4 06 1d 2a 6e 65 d3 79 ad 0c 23 d9"
+        " 26 fd 42 9a da d6 8c 63 30 7a 87 e0 6d 6a f6 80 ad a2 ab 20 67 1b 0e 42 1f 04 39 bf"
+        " 17 94 4f 00 f4 2a 75 2d 1e af cf 9d 13 c9 67 f9 9f a3 13 92 75 f6 a1 56 9b a4 0f 2d"
+        " 46 a4 90 e2 81 ec 40 e4 9c 60 b7 a5 d1 e0 d5 72 b4 50 da 1c 8b 35 c1 55 9a a1 88 4e"
+        " aa 18 12 a8 a5 06 b6 c3 26 0b 2f 4a 9b 04 55 65 3d 4c 46 82 55 e6 b6 c9 e5 f5 dc b9"
+        " e1 1f 7b c4 ff 0b 05 7d 59 40 ae 6f dd 1c 20 b8 2a 76 4e 84 9f 3e 6a 27 e3 82 2b ad"
+        " 20 ee af bb 8c b8 28 9b c1 a4 94 a9 ca 4b 7c 51 09 62 70 29 30 71 1e b6 d1 30 6b d7"
+        " a6 a2 4d ab 8d 3b b7 5c 52 63 55 6b c0 27 f6 56 4a d9 e1 00 97 b6 25 2c 19 ac be 55"
+        " 5a 14 e3 35 71 8b 02 09 3e 88 f1 b4 09 13 e8 97 35 f0 e9 26 51 cb ff e9 a1 73 22 f6"
+        " 2c e7 39 38 1e 8c 0b a6 a4 46 23 84 9c ae e9 68 ec 56 73 79 dd 35 aa 81 ed 80 b9 40"
+        " da 2b 24 cb d6 23 81 c9 bd 95 06 46 2a 36 10 b4 5d d5 e6 72 b6 21 3a 09 9f 0e 50 7c"
+        " 5d e9 30 ae 42 21 66 54 c6 56 98 f1 8e 74 23 ff 14 84 3f 3a 32 87 bf 6c 79 c3 d6 19"
+        " 8b 0f 7c 1f 7e 3b 47 4a 4f a7 db a4 f5 48 d8 8b a2 53 8c 81 21 14 f4 07 f8 ca 98 63"
+        " f3 d9 d2 aa e0 d2 ab 16 a3 c9 4c da 4f 56 8b 0d 23 6f d4 5e 6c e7 03 44 84 74 22 6d"
+        " c7 35 f5 b3 a8 4b e1 f1 a4 01 e4 aa 1f 70 cb b2 ee ee f0 54 6b 6a f9 86 6b 8a 7a e4"
+        " 6f 80 e7 db 64 5f 61 3b ab 0e 4c 67 55 e7 44 e6 59 9e 1d 2a 42 59 6d 3a de 71 ea 00"
+        " a5 32 66 e5 ef 0c 7b c6 f4 81 1d 49 cf 7c 74 43 b0 d2 ac a9 d3 a6 68 38 47 c8 15 a4"
+        " a4 f7 dd 75 c3 78 56 1f 10 69 92 82 b0 f1 ac 76 b2 c8 30 e4 de 92 d3 b7 fe 04 f6 fa"
+        " d7 19 56 30 86 92 0f 03 35 30 f6 e5 48 4d 14 b7 2f 5a bf 34 3e 86 2e af 4a 9d 13 d9"
+        " 67 31 20 f8 5e 0d 18 29 23 85 bb e1 1e 6a f6 ba 40 89 d3 ba 8d 9e 75 27 01 d4 47 c8"
+        " 2d e5 2e b2 be aa d0 a2 12 d6 3e b6 54 4d 10 c0 c6 81 c4 ac 8c bd ed cd 1b 1f 85 94"
+        " b9 d2 a7 cd 4d 21 ee 43 7d 46 60 e8 a8 e7 dc 60 d0 da e5 bb 60 57 66 16 6d 62 87 e1"
+        " 25 08 f5 16 bb 81 ee cd f2 89 a9 4a cf ce 06 1f 3c d9 fb 57 b2 d4 25 78 0c 63 d8 c9"
+        " e2 9e 0b ed 35 06 f0 dc e1 ab cf 7d 20 67 d9 ff 1b c6 56 11 b4 67 25 b7 b4 ff 71 05"
+        " d3 cd 14 81 2f 5f d7 c5 6f 5d bc 4e d0 a1 d0 39 d2 7c 7a 7a c8 fe 2c 6d 06 63 73 bc"
+        " 2a 29 7c 3a 99 93 6d ce af 0c f1 fb 6d d0 cb 01 14 49 34 d9 e5 02 12 af d7 a1 66 db"
+        " ce 6a 30 19 4b 61 40 34 32 e0 0c 91 52 c1 17 98 8b 2e 87 5b 60 56 4f 01 55 c5 ac 6c"
+        " e6 ca 5c ef 7e 1f 17 b4 c7 09 d1 e5 2a 99 c8 cd 2e 20 13 30 f2 60 8b 0b be 7c 3d 80"
+        " 9b da a7 bc c0 bc 73 a4 f2 74 aa 38 b4 ac d3 b5 da 46 cd 99 d4 57 14 74 bb 32 7a 0d"
+        " c3 14 30 07 ea 65 bf 2c 45 11 e3 27 00 ce f4 93 74 3a 54 06 19 8e 30 93 dd 1a 29 b7"
+        " 7a b9 23 37 fd 0a 06 70 78 88 8d 59 6c 69 07 42 55 f0 89 59 9a f5 55 10 09 6e c5 f7"
+        " 81 96 7a bb 6b fa 15 96 db 3b ab 07 9e db 9f ce 89 d0 d3 87 0c 61 34 f0 bb dc 52 c6"
+        " 84 f6 de 55 05 ad db f3 04 36 ef d2 3c d7 e6 09 0e ec 84 21 54 7f e4 a3 a8 df 18 8d"
+        " b8 34 f7 7d bd 92 0a a6 a7 ab ee 38 5f c8 5b a0 4e cd 76 15 33 cd 68 5a ef 1d c9 e1"
+        " d2 68 eb ec e4 1b ae b1 0f ae f1 a4 45 9b aa 1d be 86 f7 c1 b7 eb 6e 87 46 f8 fb 77"
+        " 62 ab ec 3e 87 f2 dc 00 bf 4f de bd 8b 9c dd 05 e7 2e ad 88 3b bf fe 1c 12 7a 9d 93"
+        " 77 5c fa b7 a8 d1 5d 38 ea 4c b3 4d ad 46 ef ee e6 9e 37 aa 1f ec 7f 4f 75 3e f2 b0"
+        " 3f 70 ed 8f 17 79 0f b6 f8 03 d3 fe a6 e5 8e aa fb de 2c 5c c6 7a bf af 79 c3 17 86"
+        " bf ef 70 df 39 8d f1 3c a6 83 0f 80 bf 2e 68 8c bc 9f 82 8d 97 da 07 ce 2f 7b 99 c3"
+        " ad ee 6b a8 da 4c 91 47 87 38 e0 1f bd 94 74 96 b0 c3 ca 38 3d 75 8e 44 9f 56 90 13"
+        " 01 18 ef 91 2c 91 31 78 99 cd 87 b3 9a 63 16 f3 56 31 4c e0 ae c5 e9 4b 32 9b d5 0a"
+        " db 9b e7 ab 30 cf 57 eb 68 e1 22 ba ed 7a 9e 5b 02 dd a1 41 00 56 21 4e 46 01 3c 4d"
+        " 59 b3 2f 2b cd 74 a4 9a 75 72 6d bf 88 36 fd e0 87 e6 e4 b8 b6 6f de 5c c9 e8 87 d6"
+        " e5 7b d1 fd 7c 90 f4 2a 42 7a 22 f7 2c 70 ac a2 19 96 25 d6 1b 7f eb f5 89 3d a0 cb"
+        " b4 c6 29 00 83 a0 75 4c 71 a4 49 85 b9 00 2b 52 49 4a a1 b8 17 94 32 b5 b2 d4 1e 8d"
+        " bb 73 af 3b 0b ab 11 bf 71 47 03 97 c9 33 56 6a c4 91 c0 01 75 a1 a7 b2 fc 63 cb 72"
+        " fd d5 8e da 1c e0 d3 21 d7 3f ee 16 85 75 11 c8 83 88 bf 80 7f fa e7 3f ff f4 77 18"
+        " 7d 7b c4 2e 8f ff fd 17 f8 ac 30 5e 29 fc eb 3c 73 c4 23 d1 c5 5a 33 fc d5 0d 46 a6"
+        " 6f 0e bb 2a c7 ae e1 43 a2 d7 5b a9 73 a4 fa 74 56 e6 54 ed 97 a3 21 bd 16 0b 8e 59"
+        " 8b d6 74 df d5 db 34 4c 7a 50 82 0c 11 6d cc 49 c6 b9 73 16 e8 4a 40 3d 20 46 cd 06"
+        " 61 fd b2 09 77 8e 64 38 14 0d 31 96 3a 2c 80 42 30 78 a7 01 29 a1 ab 08 82 49 f8 fc"
+        " b5 ff d9 6e 34 a8 47 21 fa af 3b 37 d7 a1 95 43 86 c5 55 b1 83 7f c6 c1 61 67 ed 36"
+        " bb 20 85 00 ce f7 e0 58 cf a1 82 f4 b3 d2 6c 48 a3 1a 29 0d 23 ea 55 d5 26 9f 18 31"
+        " 06 f1 3b 7d 80 4f 09 b5 dc 14 6e 4f 70 80 b1 85 2f 76 0d 67 c3 b2 c2 f7 f7 2b 6a d4"
+        " 23 1a 58 6b 58 65 06 5f 5b 74 0a a1 90 9f 74 0a fd fd 99 6d e7 fb 77 9f 3c 7c 26 c8"
+        " 25 bb dc 05 fd fe ae 5e cc 38 bb 4d f9 ab 51 43 d1 5d 48 54 08 13 90 a7 f1 66 54 89"
+        " 2b c3 20 b2 7c 57 90 90 0f ad 27 20 66 53 dd 2d 8b b7 37 3f f8 29 41 79 2b c3 25 e3"
+        " 90 f7 ec 45 d3 18 4b 63 15 ee e5 5b 3c a8 1f e7 9a dc 64 e9 7f 32 39 e0 3a 5d fc ff"
+        " 33 15 eb cc 2f 4a 3e cc 42 80 be be dd 3e c5 0d 0f 99 23 c7 87 ce 89 d8 b3 33 4d 8a"
+        " 35 50 4c da cc 29 05 36 7a 68 cf ca 6d cb df 29 46 35 1f 70 3c 9b c2 11 6f fa 4b c5"
+        " c6 9a 94 de ed 6d 69 57 8d 25 62 31 31 cd 7c 42 76 97 56 48 ab 06 4b 84 2a b0 e5 05"
+        " 2e db 07 63 a0 34 f4 10 ba be 4e 8c 80 10 02 3e f4 65 bf 7e 42 f7 16 02 3d dc 70 79"
+        " 2d 74 4e 44 9f 8e 39 54 d3 1e 9f 26 1b 60 38 73 fa 65 6b 7f 79 53 42 c8 4c 64 41 3a"
+        " 93 05 ab ca 87 ed be 45 84 13 0d 45 25 9c c1 7c d0 a5 0d 2d a5 c3 a6 e0 69 8e 05 e7"
+        " f6 06 d4 e5 1d b8 8e f9 0c c0 62 0e f0 49 cb 72 9d 6b 04 48 e2 61 ae 29 fc 07 10 78"
+        " bd db 03 7f 82 e3 6a e0 87 4b 52 16 a7 a9 b0 75 a6 e4 48 6b 15 16 6d cc d4 a1 bd f3"
+        " 63 b3 76 e8 bd da e6 8f 12 54 ca f4 da 73 a6 06 ef c2 bb bd 17 d4 48 cf 21 67 bb 0d"
+        " d5 f8 71 82 78 e9 58 08 6c 50 cc 17 11 b6 db 2e a2 f8 6a 75 23 10 f4 e8 52 d3 c5 19"
+        " fc 12 c7 17 bf b2 e5 fb f2 d8 39 11 7c 96 fb 2d eb 12 ba 56 25 43 bb e9 f7 46 ac 59"
+        " 2d 24 19 1a e6 2a 6a 41 bd ca 8d 66 a1 da cf cd 6e d8 d5 f2 a0 87 2d 77 83 71 b0 ef"
+        " 2d 0b 22 e5 d6 ae d0 fe 2d 84 6e fb b7 12 9c 36 89 80 96 eb 70 a3 49 2e 38 65 f8 f1"
+        " db df 7a f9 db ff 01 43 11 9f 27"
+    ),
+    ".github/actions/node-actions-coverage/action.yml": bytes.fromhex(
+        "78 da 95 ce 4d 0a c3 20 10 86 e1 ab 48 d6 8e d1 f4 27 6e 02 bd 87 71 a1 61 28 82 64"
+        " 82 da 9c bf 36 a5 b4 ab 36 9d e5 07 0f ef 18 73 3c 71 a5 b8 b1 96 9b 5e f1 33 37 0d"
+        " fb 38 80 42 14 61 c5 94 03 cd cc e5 02 ab ae 1b 84 5c dc ec 6f 71 50 42 8a 9e 8d 63"
+        " c3 bf c1 8b 77 1e 63 bb b8 94 31 0d ba 1a bd c3 4c 84 6d cd 4d 54 27 77 c5 ad d5 fd"
+        " 74 af d7 20 06 ff b6 07 d1 fd 6b 13 2e 94 4a 95 52 a8 fd f2 a9 f2 16 94 0f 66 ad bd"
+        " 03 d6 b7 66 54"
+    ),
+    "tests/test_quality_workflow_contract.py": bytes.fromhex(
+        "78 da 8b 8e 36 37 b5 34 d0 31 d4 89 56 52 00 82 c4 e2 e2 d4 a2 12 85 9c d4 3c 8d e2"
+        " d4 9c d4 e4 92 fc a2 62 4d 05 5b 5b 05 4b 63 a5 d8 d8 58 00 31 b1 0d 87"
+    ),
+    "quality/security-false-positive-dispositions.json": bytes.fromhex(
+        "78 da a5 54 4d 6f db 30 0c fd 2b 44 2e bb d8 ae ed f8 b3 3d 15 18 b0 1d ba 61 6b b0"
+        " 5e da a2 50 6c da d1 6a 4b 9e 24 27 75 7f fd 68 a7 49 13 05 68 3b cc 08 12 49 21 1f"
+        " 1f e5 c7 77 7b 1b 84 49 96 3a 81 73 3b 83 e9 b9 9b e1 9a 97 28 0a bc 9b 9d d3 ee 47"
+        " bf 6c 78 01 8b af 97 6e 18 27 a0 65 af 0a 74 97 5c 94 5c d4 d0 a2 61 25 33 0c b8 80"
+        " 3f 3d 6b b8 19 ce 34 b6 b5 c2 ce 2d b9 ee a4 e6 86 4b a1 bd df 5a 0a 60 06 1a 2e 10"
+        " e2 d4 81 8a 63 53 82 5e 31 42 bd 00 b3 42 c0 27 56 98 97 02 50 30 2a 40 c8 b8 8b a4"
+        " fd 36 99 29 84 a5 ec 69 4b 35 c7 bc 4e f1 35 05 c2 e5 af cf ee 3c f3 a1 63 c5 23 9a"
+        " 0b 10 d2 40 a1 90 7a 31 9c 35 d0 52 8c a2 85 77 37 73 66 f7 f7 ce d8 79 1e 38 a1 bf"
+        " 6f 7d 7c 42 7f ee d0 ff af 07 41 90 1e 1f cc 43 2b 80 40 8e 0e 42 1b 21 8b ed 80 fc"
+        " f8 20 f1 ad 0c df aa 91 59 1c 72 df 46 cc 8e 0f 22 6b 1f da 1c 4f 48 da 5d a5 89 75"
+        " 60 01 44 27 f1 db 4b 4d 83 34 fe b8 9c 0a d9 76 4c 90 42 a0 e4 35 6a 03 95 54 60 68"
+        " a1 cf c6 ef 87 17 4d 3d 6c a4 7a ac 1a b9 79 28 a4 30 8a 74 e2 75 c3 f8 fe 17 5b ad"
+        " c1 81 d6 40 c9 0d 04 f3 51 6c ef 2a f2 7c 9e 05 1e dc 90 2e 48 64 25 2c 87 ad a0 b8"
+        " 10 b4 2b d1 60 61 5c 8d 24 22 a3 49 66 d4 09 6e 40 56 07 6a fd c6 ba 2b be 54 78 76"
+        " 7d b5 80 1d 37 a0 22 86 b7 ac 46 0f ae 71 ab 55 29 d0 35 d2 a5 1f 5a 92 ca c2 c4 0d"
+        " 42 37 0c a7 86 fb ae 91 ac 74 35 23 1e 10 79 f3 dc 4b 81 92 50 4d 95 e4 46 d0 8a 75"
+        " 9d 92 6b d2 f1 54 9f 9a 2b d9 30 25 af 03 2f 78 b7 4e 02 ac 32 2f 78 15 6f c6 a1 91"
+        " 05 6a 4d f9 55 ff fc 0c 86 a9 1a 69 3a b1 32 b0 e1 66 05 9c 3a fe a2 58 b7 fa 79 45"
+        " f7 4c a9 15 2b 68 16 df 62 65 35 f5 21 5e e9 01 af 5e 70 b7 68 38 b4 b2 ec 89 e1 38"
+        " f0 d7 28 e4 34 db 13 b1 31 88 5e e3 f8 06 a5 1a fe 8f 0c 18 09 a7 97 f4 8a 78 90 bf"
+        " 87 dd 01 1d 70 5e 8c 4c 96 52 3e 4e 74 79 d9 a0 bb 93 2a 51 6d c7 b4 0b 5a 30 d2 9a"
+        " 43 9e 66 b0 9e 98 ef 21 47 87 9b 52 f1 a9 e3 6a 98 cc ad 17 c5 8a 89 1a cb 0f dc de"
+        " 34 2e c4 e3 bb 2c 89 73 e4 d1 c7 87 35 2a 3d 0e 02 e9 58 ff 03 c6 74 89 9f 34 08 5e"
+        " af 4c 33 1c 63 4e 58 7b e7 a4 21 cf 9d 20 3a 76 ce c8 7f db d5 6c d7 3b b1 98 30 b4"
+        " 5c 2b b6 5d 2c b2 9c 34 88 2c 1b 8a 2d 5b 0b 6d f3 4e f7 1d e4 91 13 1f 37 10 9f b8"
+        " aa 6d 72 16 9f dc 42 0f e2 e4 3d 1b b6 f8 65 31 d1 b9 ff 0b b4 db 07 a5"
+    ),
+    "quality/semgrep-dispositions.json": bytes.fromhex(
+        "78 da 7d cd 3b 0e 03 21 0c 45 d1 ad 44 d4 53 d8 f8 07 d9 0a 33 85 6d 06 a5 cf fe a5"
+        " a0 14 29 f3 aa d3 3c dd 31 a4 1e 78 8c f2 f8 ed 2c ef 97 57 d1 b3 3c b7 75 da c4 0a"
+        " 2e e6 c4 ec 8b d4 d2 32 95 09 81 04 08 6d 2b 55 59 3a 51 e7 19 69 db e8 bc 4f 9a cb"
+        " cf 52 ae eb 18 d4 e0 6f a6 75 40 92 90 95 7e 03 59 63 5c d5 93 26 54 80 d0 98 d1 6e"
+        " 8d 85 ee aa bd 39 9b e5 ee 4b 02 82 87 13 ca 37 73 7d 00 bf 0a 32 ab"
+    ),
+}
+
+
+def _platdeps_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PLATDEPS_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_PLATDEPS_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _platdeps_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PLATDEPS_PINS
+        and hashlib.sha256(actual).digest() == _PLATDEPS_PINS[path][1]
+    ):
+        return _platdeps_source_predecessor(path, actual)
+    return actual
+
+
+def _platdeps_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_PLATDEPS_PINS))
+def test_platdeps_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _PLATDEPS_PINS[path]
+    live = _platdeps_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _platdeps_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _platdeps_source_predecessor(path, restored) == restored
+    assert _platdeps_source_if_current(path, live) == restored
+    assert _platdeps_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _platdeps_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _nightlypins_source_if_current(path, live) == _nightlypins_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_PLATDEPS_PINS))
+def test_platdeps_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _platdeps_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _platdeps_source_predecessor(path, changed)
+    previous, _current = _PLATDEPS_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _PLATDEPS_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _platdeps_source_predecessor(path, changed)
+
+
+def test_platdeps_leaves_other_sources_alone() -> None:
+    assert _platdeps_source_predecessor("unrelated", b"same") == b"same"
+    assert _platdeps_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- platdeps layer: end ---

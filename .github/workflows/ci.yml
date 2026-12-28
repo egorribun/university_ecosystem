@@ -1030,7 +1030,7 @@ jobs:
     uses: ./.github/workflows/reusable-security-audit.yml
     with:
       python-version: "3.14"
-      node-version: "24.21.0"
+      node-version: "24.24.0"
 
   # Blocking Semgrep SAST. Rules come from a
   # pinned semgrep/semgrep-rules commit (2026-10-21 develop HEAD), not the
@@ -3439,7 +3439,7 @@ jobs:
             ${{ runner.os }}-cargo-rust-tests-v2-
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           # 0.9.1 understands Cargo's build-dir v2 layout used by current
           # nightly Rust, while remaining immutable and reproducible here.
@@ -3590,7 +3590,7 @@ jobs:
           if-no-files-found: error
 
       - name: Install wasm-pack
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: wasm-pack@0.15.0
 

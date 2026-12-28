@@ -229,6 +229,18 @@ def test_cooldown_lock_metadata_and_emergency_runbook_are_auditable() -> None:
     assert f"Do not use `SKIP={semgrep_hook['id']}`" in runbook
 
 
+def test_busybox_closure_does_not_claim_the_scan_of_a_later_frontend_image() -> None:
+    runbook = _read_text("docs/DEPENDENCY_COOLDOWN_EMERGENCY.md")
+    start = runbook.index(
+        "Closure, 2026-12-25: this exception is closed. Both releases"
+    )
+    closure = " ".join(runbook[start : runbook.index("\n## ", start)].split())
+    # The cited run scanned the commit before the Node 24.24.0 base image.
+    assert "which has the same two Dockerfiles" not in closure
+    assert "`frontend.Dockerfile` still used `node:24.21.0-alpine`" in closure
+    assert "does not cover a later base image" in closure
+
+
 def test_all_external_production_dependencies_have_upper_bounds() -> None:
     """Prevent future lock refreshes from silently widening major versions."""
 

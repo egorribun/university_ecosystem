@@ -132,7 +132,7 @@ test("the production frontend image uses one immutable Node runtime across stage
   const dockerfile = await readFile(new URL("../../frontend.Dockerfile", import.meta.url), "utf8")
   const nodeStages = [
     ...dockerfile.matchAll(
-      /^FROM (node:24\.21\.0-alpine@sha256:[a-f0-9]{64}) AS (base|runtime)$/gmu
+      /^FROM (node:24\.24\.0-alpine3\.24@sha256:[a-f0-9]{64}) AS (base|runtime)$/gmu
     ),
   ]
 
@@ -150,7 +150,7 @@ test("the production frontend image uses one immutable Node runtime across stage
 
 test("the production frontend runtime removes npm tooling it does not use", async () => {
   const dockerfile = await readFile(new URL("../../frontend.Dockerfile", import.meta.url), "utf8")
-  const runtimeStageMarker = /^FROM node:24\.21\.0-alpine@sha256:[a-f0-9]{64} AS runtime$/mu
+  const runtimeStageMarker = /^FROM node:24\.24\.0-alpine3\.24@sha256:[a-f0-9]{64} AS runtime$/mu
   const runtimeStageMatch = runtimeStageMarker.exec(dockerfile)
 
   assert.ok(runtimeStageMatch, "the production runtime must use the pinned Node base image")

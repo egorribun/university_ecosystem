@@ -28,7 +28,12 @@ import {
   assertImmutableCheckout,
   diagnoseLockScope,
 } from "./generate-react-compiler-adapter-lock-candidate.mjs"
-import { inspectFacadeArchive, readFacadeSources } from "./pack-react-compiler-zod-compat.mjs"
+import {
+  inspectFacadeArchive,
+  readFacadeSources,
+  RUNNER_BOOTSTRAP_NPM,
+  RUNNER_NODE,
+} from "./pack-react-compiler-zod-compat.mjs"
 
 const LOCAL = "scripts/react-compiler-zod-compat"
 const LEGACY = "react-compiler-zod-compat"
@@ -242,7 +247,7 @@ function assertSharedSourceLock(lock) {
   const profile = sourceVersionProfile(lock.packages[""]?.devDependencies?.eslint)
   for (const [path, version] of [
     ["node_modules/body-parser", "1.20.9"],
-    ["node_modules/undici", "8.12.4"],
+    ["node_modules/undici", "8.14.1"],
     [COMPILER, "19.1.0-rc.2"],
     [HOOKS, "7.1.1"],
     ["node_modules/eslint", profile.eslint],
@@ -1533,14 +1538,17 @@ export async function runFinalCompilerGenerator() {
     }
     git = (args, postflight = false) =>
       command("/usr/bin/git", args, workspace, { timeout: 10_000, postflight })
-    assertImmutableCheckout({
-      expectedSha: process.env.SOURCE_SHA,
-      head: git(["rev-parse", "HEAD"]).trim(),
-      status: git(["status", "--porcelain=v1", "--untracked-files=all"]),
-      node: process.version,
-      repository: process.env.GITHUB_REPOSITORY,
-      hasNodeModules: existsSync(join(frontend, "node_modules")),
-    })
+    assertImmutableCheckout(
+      {
+        expectedSha: process.env.SOURCE_SHA,
+        head: git(["rev-parse", "HEAD"]).trim(),
+        status: git(["status", "--porcelain=v1", "--untracked-files=all"]),
+        node: process.version,
+        repository: process.env.GITHUB_REPOSITORY,
+        hasNodeModules: existsSync(join(frontend, "node_modules")),
+      },
+      RUNNER_NODE
+    )
     sourceTree = git(["rev-parse", "HEAD^{tree}"]).trim()
     assert.match(sourceTree, /^[0-9a-f]{40}$/)
     assert.equal(
@@ -1654,7 +1662,7 @@ export async function runFinalCompilerGenerator() {
         strictListDiagnostic: operation === "strictList",
       })
     }
-    assert.equal(npm(bootstrap, "version", generation).trim(), "11.19.0")
+    assert.equal(npm(bootstrap, "version", generation).trim(), RUNNER_BOOTSTRAP_NPM)
     async function verifiedArchive(meta, destination, limit, label) {
       stage = label + " archive download"
       const timeout = remaining(30000)
@@ -1970,7 +1978,7 @@ export async function runFinalCompilerGenerator() {
       sourcePhase,
       node: process.version,
       npm: "11.17.0",
-      bootstrapNpm: "11.19.0",
+      bootstrapNpm: RUNNER_BOOTSTRAP_NPM,
       registry: "https://registry.npmjs.org/",
       compiler: {
         version: "19.1.0-rc.2",
