@@ -615,6 +615,11 @@ reconciliation proof, and an explicit rollout applies the new values.
   so stop every instance of it first. For a database already at `202612270003`,
   apply the revision before starting the upgraded application. Downgrade
   recreates the table, empty.
+- Update the backend before ws-hub. The new ws-hub reports presence to the
+  backend ([ADR-067](adr/ADR-067-presence-under-ws-hub.md)); the previous backend
+  refuses those reports and still counts them against ws-hub's chat rate limit,
+  so room joins can be refused until the backend is updated. When you go back,
+  put the old ws-hub back before the old backend.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 

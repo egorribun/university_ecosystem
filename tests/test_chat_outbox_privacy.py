@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -51,7 +50,7 @@ async def test_sent_message_text_is_not_copied_into_the_outbox(
         cache_module, "get_cache_client", AsyncMock(return_value=MagicMock())
     )
     monkeypatch.setattr(
-        command_service, "ws_manager", SimpleNamespace(is_online=lambda _: False)
+        command_service.presence_service, "is_online", AsyncMock(return_value=False)
     )
     dispatcher = command_service.ChatMessageDispatcher(
         uow_from_session(db_session), MagicMock(), MagicMock()

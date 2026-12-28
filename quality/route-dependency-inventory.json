@@ -843,6 +843,16 @@
     },
     {
       "dishka_dependencies": [],
+      "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
+        "inject"
+      ],
+      "id": "app.api.internal.chat:presence_changes:POST:/presence-changes",
+      "legacy_dependencies": [],
+      "ownership": "worker_internal"
+    },
+    {
+      "dishka_dependencies": [],
       "dishka_signals": [],
       "id": "app.api.internal.csp_report:receive_csp_report:POST:",
       "legacy_dependencies": [],
@@ -1492,13 +1502,6 @@
     {
       "dishka_dependencies": [],
       "dishka_signals": [],
-      "id": "app.api.websocket:websocket_chat:WEBSOCKET:/chat",
-      "legacy_dependencies": [],
-      "ownership": "websocket_session"
-    },
-    {
-      "dishka_dependencies": [],
-      "dishka_signals": [],
       "id": "app.api.well_known:get_jwks:GET:/jwks.json",
       "legacy_dependencies": [],
       "ownership": "public_no_db"
@@ -1638,7 +1641,6 @@
   "summary": {
     "canonical_dishka": 125,
     "public_no_db": 10,
-    "websocket_session": 1,
-    "worker_internal": 2
+    "worker_internal": 3
   }
 }

@@ -21,6 +21,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_WS_SCHEMA = REPOSITORY_ROOT / "frontend/src/api/schemas/wsMessage.ts"
 FRONTEND_WS_HOOK = REPOSITORY_ROOT / "frontend/src/hooks/useChatWebSocket.ts"
 WS_HUB_CLIENT_SOURCE = REPOSITORY_ROOT / "services/ws-hub/pkg/hub/client.go"
+WS_HUB_PRESENCE_SOURCE = REPOSITORY_ROOT / "services/ws-hub/pkg/hub/presence.go"
 
 
 def _frontend_object_schema_body(source: str, schema_name: str) -> str:
@@ -77,6 +78,18 @@ def _ws_hub_client_message_types() -> frozenset[str]:
     )
     assert match is not None, "ws-hub client command allowlist is missing"
     return frozenset(re.findall(r'"([a-z_]+)"\s*:\s*true', match.group("body")))
+
+
+def _ws_hub_presence_frame_fields() -> list[str]:
+    """Read the JSON names of the frame ws-hub builds from a presence event."""
+    source = WS_HUB_PRESENCE_SOURCE.read_text(encoding="utf-8")
+    struct = re.search(
+        r"^type presenceFrame struct \{\n(?P<body>.*?)^\}",
+        source,
+        flags=re.DOTALL | re.MULTILINE,
+    )
+    assert struct is not None, "ws-hub presence frame is missing"
+    return re.findall(r'`json:"([a-z_]+)"`', struct.group("body"))
 
 
 def _python_ws_output_types(path: Path) -> frozenset[str]:
@@ -152,7 +165,7 @@ REQUIRED_MESSENGER_EVENTS = frozenset(
 async def test_backend_emitters_capture_real_ws_frames(
     monkeypatch: pytest.MonkeyPatch, pact_output_dir: Path
 ) -> None:
-    """Capture actual backend emitters; DB and socket delivery are test seams.
+    """Capture actual backend emitters; DB and publishing are test seams.
 
     The output is JSON-ready for a frontend parser contract. This test alone
     does not execute the TypeScript consumer or a live WebSocket transport.
@@ -161,96 +174,103 @@ async def test_backend_emitters_capture_real_ws_frames(
     from contextlib import asynccontextmanager
     from datetime import UTC, datetime
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, MagicMock
 
     from fastapi.encoders import jsonable_encoder
 
-    import app.api.ws.dispatcher as dispatcher_module
-    import app.api.ws.presence as presence_module
+    import app.api.ws.connection_manager as connection_module
     import app.services.chat.command_service as command_module
     import app.services.chat.notification_service as notification_module
-    from app.api.ws.connection_manager import ConnectionManager
+    import app.services.event_handlers as handler_module
+    from app.core.events import MessageDeleted, MessageEdited
+    from app.services.ws_hub_client import WsHubClient
 
     user = SimpleNamespace(
         id=uuid.uuid4(),
         profile=SimpleNamespace(full_name="Alice"),
         email="alice@example.org",
     )
-    chat_id = uuid.uuid4()
+    chat_id, message_id = uuid.uuid4(), uuid.uuid4()
     timestamp = datetime(2030, 1, 2, tzinfo=UTC)
-    socket = SimpleNamespace(send_json=AsyncMock())
-    manager = SimpleNamespace(
-        broadcast_presence=AsyncMock(), broadcast_to_chat=AsyncMock()
-    )
-    dispatcher = dispatcher_module.MessageDispatcher(manager)
+    publishes = SimpleNamespace(broadcast_to_chat=AsyncMock())
+    monkeypatch.setattr(command_module, "ws_manager", publishes)
+    monkeypatch.setattr(notification_module, "ws_manager", publishes)
+    monkeypatch.setattr(connection_module, "manager", publishes)
 
-    await dispatcher.dispatch(socket, user, None, {"type": "ping"})
-    await dispatcher.dispatch(
-        socket, user, None, {"type": "heartbeat_ping", "nonce": "a" * 32}
-    )
-    await dispatcher.dispatch(
-        socket, user, None, {"type": "heartbeat_ping", "nonce": "invalid"}
-    )
-    pong, heartbeat_pong, error = [
-        call.args[0] for call in socket.send_json.await_args_list
-    ]
-    assert pong == {"type": "pong"}
-    assert heartbeat_pong == {"type": "heartbeat_pong", "nonce": "a" * 32}
-    assert error["type"] == "error" and error["message"] == "Invalid heartbeat nonce"
+    def emitted() -> dict[str, object]:
+        return jsonable_encoder(publishes.broadcast_to_chat.await_args.args[1])
 
     repo = SimpleNamespace(
+        get_by_id=AsyncMock(
+            return_value=SimpleNamespace(participants=[user], chat_type="dm")
+        ),
         check_participant=AsyncMock(return_value=True),
-        get_chat_type=AsyncMock(return_value="dm"),
         mark_messages_read=AsyncMock(return_value=(timestamp, 1)),
+        mark_chat_notifications_read=AsyncMock(),
+        message_exists_in_chat=AsyncMock(return_value=True),
+        add_reaction=AsyncMock(return_value=True),
     )
-    session = SimpleNamespace(commit=AsyncMock())
+    uow = MagicMock(chats=repo, session=object(), commit=AsyncMock())
+    uow.__aenter__ = AsyncMock(return_value=uow)
+    uow.__aexit__ = AsyncMock(return_value=False)
+    maintenance = command_module.ChatMaintenanceService(uow, None)
 
-    @asynccontextmanager
-    async def db_session():
-        yield session
-
-    monkeypatch.setattr(dispatcher_module, "async_session", db_session)
-    monkeypatch.setattr(dispatcher_module, "ChatRepository", lambda _: repo)
-    await dispatcher.dispatch(
-        socket, user, None, {"type": "read", "chat_id": str(chat_id)}
-    )
-    read_frame = manager.broadcast_to_chat.await_args.args[1]
+    await maintenance.mark_read(chat_id, user, "en")
+    read_frame = emitted()
     assert read_frame["chat_id"] == str(chat_id)
     assert read_frame["user_id"] == str(user.id)
     assert read_frame["read_at"] == timestamp.isoformat()
     assert "message_id" not in read_frame
 
-    typing_manager = SimpleNamespace(broadcast_to_chat=AsyncMock())
-    monkeypatch.setattr(command_module, "ws_manager", typing_manager)
-    maintenance = command_module.ChatMaintenanceService(
-        SimpleNamespace(chats=repo, session=session), None
-    )
     await maintenance.broadcast_typing(chat_id, user, "en")
-    typing_call = typing_manager.broadcast_to_chat.await_args
-    assert typing_call.kwargs["db_session"] is session
-    assert typing_call.kwargs["exclude_user_id"] == user.id
-    typing_frame = typing_call.args[1]
+    typing_call = publishes.broadcast_to_chat.await_args
+    assert typing_call.kwargs["db_session"] is uow.session
+    typing_frame = emitted()
     assert typing_frame["chat_id"] == str(chat_id)
     assert typing_frame["user_id"] == str(user.id)
     assert typing_frame["user_name"] == "Alice"
 
-    connection_manager = ConnectionManager()
-    connection_manager.send_to_user = AsyncMock(return_value=1)
-    audience_user = uuid.uuid4()
+    await maintenance.add_reaction(
+        chat_id, message_id, user, "\N{THUMBS UP SIGN}", "en"
+    )
+    reaction_frame = emitted()
+    assert reaction_frame["message_id"] == str(message_id)
+    assert reaction_frame["action"] == "added"
+
+    row = SimpleNamespace(
+        id=message_id,
+        chat_id=chat_id,
+        content="Edited",
+        edited_at=timestamp,
+        deleted_at=None,
+    )
+
+    @asynccontextmanager
+    async def db_session():
+        yield SimpleNamespace(get=AsyncMock(return_value=row))
+
+    monkeypatch.setattr(handler_module, "async_session", db_session)
     monkeypatch.setattr(
-        presence_module,
-        "_get_presence_audience",
-        AsyncMock(return_value=[audience_user]),
+        handler_module, "_set_message_rls_identity", AsyncMock(return_value=user.id)
     )
-    assert (
-        await connection_manager.broadcast_presence(
-            user.id, True, timestamp, publish=False
-        )
-        == 1
-    )
-    presence_frame = jsonable_encoder(
-        connection_manager.send_to_user.await_args.args[1]
-    )
+    identifiers = {"chat_id": chat_id, "message_id": message_id}
+    await handler_module.handle_message_edited(MessageEdited(**identifiers))
+    edited_frame = emitted()
+    assert edited_frame["content"] == "Edited"
+    row.deleted_at = timestamp
+    await handler_module.handle_message_deleted(MessageDeleted(**identifiers))
+    deleted_frame = emitted()
+    assert deleted_frame["deleted_at"] == timestamp.isoformat()
+
+    # ws-hub relays these fields of the backend's signed event unchanged.
+    client = WsHubClient()
+    client._broker = SimpleNamespace(publish_core=AsyncMock())
+    client._secret = uuid.uuid4().hex
+    await client.publish_presence(user.id, True, timestamp, [uuid.uuid4()])
+    data = client._broker.publish_core.await_args.args[1]["data"]
+    fields = _ws_hub_presence_frame_fields()
+    assert fields[0] == "type" and set(fields[1:]) <= set(data)
+    presence_frame = {"type": "presence", **{name: data[name] for name in fields[1:]}}
     assert presence_frame["user_id"] == str(user.id)
     assert presence_frame["active"] is True
     assert presence_frame["last_seen"] == timestamp.isoformat()
@@ -269,36 +289,32 @@ async def test_backend_emitters_capture_real_ws_frames(
         attachments=[],
         forwarded_from_name=None,
     )
-    notification_manager = SimpleNamespace(broadcast_to_chat=AsyncMock())
-    monkeypatch.setattr(notification_module, "ws_manager", notification_manager)
     monkeypatch.setattr(
         notification_module, "build_presence_map", AsyncMock(return_value={})
     )
     notifications = notification_module.ChatNotificationService(object())
     await notifications.notify_new_message(message, [user], user)
-    new_message = jsonable_encoder(
-        notification_manager.broadcast_to_chat.await_args.args[1]
-    )
+    new_message = emitted()
     assert new_message["chat_id"] == str(chat_id)
     assert new_message["message"]["id"] == str(message.id)
     assert new_message["message"]["sender_id"] == str(user.id)
     assert new_message["message"]["content"] == "Hello"
 
     frames = [
-        pong,
-        heartbeat_pong,
-        error,
         read_frame,
         typing_frame,
+        reaction_frame,
+        edited_frame,
+        deleted_frame,
         presence_frame,
         new_message,
     ]
     assert [frame["type"] for frame in frames] == [
-        "pong",
-        "heartbeat_pong",
-        "error",
         "read",
         "typing",
+        "reaction_changed",
+        "message_edited",
+        "message_deleted",
         "presence",
         "new_message",
     ]
@@ -319,11 +335,10 @@ def test_frontend_catalog_contains_all_messenger_event_families():
 
 
 BACKEND_WS_PRODUCERS = (
-    "app/api/websocket.py",
-    "app/api/ws/dispatcher.py",
     "app/api/ws/connection_manager.py",
     "app/services/chat/command_service.py",
     "app/services/chat/notification_service.py",
+    "app/services/event_handlers.py",
 )
 
 

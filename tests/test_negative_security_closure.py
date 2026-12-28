@@ -2,15 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
-from uuid import uuid4
-
 import jwt
 import pytest
 
-from app.api.ws import auth as ws_auth
 from app.auth.security import decode_token
 from app.core.cache_versioning import CacheVersionManager
 from app.core.config import settings
@@ -87,31 +81,3 @@ def test_csrf_token_is_bound_to_the_issuing_session() -> None:
     tampered_first_char = "0" if received_mac[0] != "0" else "1"
     tampered_token = f"{nonce}.{tampered_first_char}{received_mac[1:]}"
     assert _verify_signed_token(tampered_token, "session-a", secret) is False
-
-
-@pytest.mark.security
-@pytest.mark.asyncio
-async def test_ws_ticket_replay_is_rejected_after_atomic_consumption(
-    monkeypatch,
-) -> None:
-    """The second validation attempt must fail after the first GETDEL."""
-
-    ticket = "a" * 64
-    user_id = str(uuid4())
-    expires_at = int((datetime.now(UTC) + timedelta(minutes=1)).timestamp())
-    redis = SimpleNamespace(
-        getdel=AsyncMock(side_effect=[f"{user_id}:session-jti:{expires_at}", None])
-    )
-    get_revocation_client = AsyncMock(return_value=redis)
-    resolve_user = AsyncMock(return_value=(object(), "session-jti"))
-    monkeypatch.setattr(ws_auth, "get_revocation_redis_client", get_revocation_client)
-    monkeypatch.setattr(ws_auth, "_resolve_user_from_ids", resolve_user)
-
-    first = await ws_auth.get_user_from_ticket(ticket)
-    second = await ws_auth.get_user_from_ticket(ticket)
-
-    assert first[0] is not None
-    assert first[1] == "session-jti"
-    assert second == (None, None)
-    assert redis.getdel.await_count == 2
-    resolve_user.assert_awaited_once_with(user_id, "session-jti")

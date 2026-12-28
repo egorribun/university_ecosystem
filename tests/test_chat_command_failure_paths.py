@@ -128,7 +128,6 @@ def _mock_chat(
 def _patch_ws(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Replace the module-level ws_manager (consuming-module patch)."""
     ws = MagicMock()
-    ws.is_online = MagicMock(return_value=False)
     ws.broadcast_to_chat = AsyncMock()
     monkeypatch.setattr(cs_module, "ws_manager", ws)
     return ws

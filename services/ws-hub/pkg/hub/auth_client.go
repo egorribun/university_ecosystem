@@ -65,6 +65,13 @@ type RoomAuthorizationRefresher interface {
 const (
 	authCacheTTL         = 1 * time.Minute
 	authRedisCallTimeout = 500 * time.Millisecond
+	authCacheCapacity    = 100_000
+	// maxRoomJoinLookups bounds how often one join repeats a lookup whose answer
+	// an invalidation took back.
+	maxRoomJoinLookups = 3
+	// roomBarrierWaitLimit bounds how long a join waits for a running
+	// invalidation. The wait holds up the client's read pump.
+	roomBarrierWaitLimit = 2 * time.Second
 )
 
 type cacheEntry struct {
@@ -111,6 +118,9 @@ type InternalAPIAuthClient struct {
 	// Redis round trip, so a barrier that opened and closed entirely while the
 	// GET was in flight still discards the possibly revoked answer.
 	invalidationEpoch uint64
+	// barrierLifted is closed when a targeted invalidation ends. It exists only
+	// while a join waits for one; guarded by genMu.
+	barrierLifted chan struct{}
 
 	callMu sync.Mutex
 	calls  map[string]*call
@@ -119,6 +129,9 @@ type InternalAPIAuthClient struct {
 	// are fixed at construction; tests replace them on their own client.
 	retryDelays []time.Duration
 	retryWait   func(ctx context.Context, delay time.Duration) error
+	// barrierWait blocks a join until a running invalidation ends; fixed at
+	// construction like retryWait.
+	barrierWait func(ctx context.Context, lifted <-chan struct{}) bool
 
 	// Circuit breaker prevents goroutine
 	// accumulation when the backend is consistently unavailable.  Each
@@ -166,8 +179,19 @@ var authClientTLSConfigFunc = func(client *spiffe.Client, backendSpiffeID string
 	return client.ClientTLSConfig(backendSpiffeID)
 }
 
-var newAuthLRUFunc = func(size int) (*lru.Cache[string, cacheEntry], error) {
-	return lru.New[string, cacheEntry](size)
+var newAuthLRUFunc = func(size int, onEvict func(string, cacheEntry)) (*lru.Cache[string, cacheEntry], error) {
+	return lru.NewWithEvict(size, onEvict)
+}
+
+// waitForRoomBarrier waits for a running invalidation to end. It reports false
+// when the context ends first.
+func waitForRoomBarrier(ctx context.Context, lifted <-chan struct{}) bool {
+	select {
+	case <-lifted:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // NewInternalAPIAuthClientWithToken creates a client that authenticates the
@@ -178,10 +202,6 @@ func NewInternalAPIAuthClientWithToken(baseURL, internalAuthToken string, redisC
 }
 
 func newInternalAPIAuthClient(baseURL, internalAuthToken string, redisClient *redis.Client) (*InternalAPIAuthClient, error) {
-	cache, err := newAuthLRUFunc(100000)
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize LRU cache: %w", err)
-	}
 
 	// Circuit breaker configuration.
 	// ReadyToTrip: open after 10 consecutive HTTP failures (not cache hits).
@@ -223,14 +243,19 @@ func newInternalAPIAuthClient(baseURL, internalAuthToken string, redisClient *re
 				DisableCompression:    true, // internal API — no benefit from gzip
 			},
 		},
-		cache:      cache,
 		keysByUser: make(map[string]map[string]struct{}),
 		calls:      make(map[string]*call),
 		cb:         cb,
 
 		retryDelays: defaultAuthBackendRetryDelays,
 		retryWait:   waitForAuthRetry,
+		barrierWait: waitForRoomBarrier,
 	}
+	cache, err := newAuthLRUFunc(authCacheCapacity, client.unindexEvictedKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to initialize LRU cache: %w", err)
+	}
+	client.cache = cache
 	return client, nil
 }
 
@@ -306,22 +331,36 @@ func (c *InternalAPIAuthClient) addLocalCacheLocked(userID, key string, entry ca
 }
 
 func (c *InternalAPIAuthClient) removeLocalCacheLocked(userID, key string) {
-	if userKeys := c.keysByUser[userID]; userKeys != nil {
-		if _, existed := userKeys[key]; existed {
-			delete(userKeys, key)
-			c.indexedCacheKeys--
-			if len(userKeys) == 0 {
-				delete(c.keysByUser, userID)
-			}
-		}
-	}
+	c.unindexLocked(userID, key)
 	c.cache.Remove(key)
 }
 
+// unindexLocked drops key from the per-user index if the index still holds it.
+func (c *InternalAPIAuthClient) unindexLocked(userID, key string) {
+	userKeys := c.keysByUser[userID]
+	if _, indexed := userKeys[key]; !indexed {
+		return
+	}
+	delete(userKeys, key)
+	c.indexedCacheKeys--
+	if len(userKeys) == 0 {
+		delete(c.keysByUser, userID)
+	}
+}
+
+// unindexEvictedKey is the cache's eviction callback. The library calls it in the
+// goroutine that changed the cache, which holds genMu exclusively, when a full
+// cache drops its oldest entry and also for Remove and Purge. Those two leave the
+// index first, so nothing is counted twice.
+func (c *InternalAPIAuthClient) unindexEvictedKey(key string, _ cacheEntry) {
+	userID, _, _ := strings.Cut(key, ":")
+	c.unindexLocked(userID, key)
+}
+
 func (c *InternalAPIAuthClient) purgeLocalCacheLocked() {
-	c.cache.Purge()
 	clear(c.keysByUser)
 	c.indexedCacheKeys = 0
+	c.cache.Purge()
 }
 
 // retireLocalRoomAuthorization orders targeted invalidation against cache
@@ -345,17 +384,17 @@ func (c *InternalAPIAuthClient) retireLocalRoomAuthorization(userID, roomID stri
 		}
 	}
 	c.callMu.Unlock()
-	if c.cache.Len() == c.indexedCacheKeys {
-		if userKeys := c.keysByUser[userID]; userKeys != nil {
-			for candidate := range userKeys {
-				c.cache.Remove(candidate)
-			}
-			c.indexedCacheKeys -= len(userKeys)
-			delete(c.keysByUser, userID)
+	userKeys := c.keysByUser[userID]
+	indexComplete := c.cache.Len() == c.indexedCacheKeys
+	// Leave the index before removing, so the eviction callback finds nothing.
+	delete(c.keysByUser, userID)
+	c.indexedCacheKeys -= len(userKeys)
+	if indexComplete {
+		for candidate := range userKeys {
+			c.cache.Remove(candidate)
 		}
 		return
 	}
-	delete(c.keysByUser, userID)
 	for _, candidate := range c.cache.Keys() {
 		if strings.HasPrefix(candidate, prefix) {
 			c.cache.Remove(candidate)
@@ -410,6 +449,10 @@ func (c *InternalAPIAuthClient) invalidateRoomAuthorizationCache(ctx context.Con
 		c.invalidations[key]--
 		if c.invalidations[key] == 0 {
 			delete(c.invalidations, key)
+		}
+		if c.barrierLifted != nil {
+			close(c.barrierLifted)
+			c.barrierLifted = nil
 		}
 	}()
 	if c.redis == nil {
@@ -583,23 +626,70 @@ func (c *InternalAPIAuthClient) withAuthorizationCacheGeneration(generation uint
 // Both IDs are validated as UUIDs before cache lookup and HTTP request
 // to prevent URL parameter injection via crafted WebSocket messages.
 // ctx propagated to doRequest.
+// It makes one lookup: a bool cannot ask the caller to try again, so an answer
+// that an invalidation took back reads as false here.
 func (c *InternalAPIAuthClient) CanJoinRoom(ctx context.Context, userID, roomID string) bool {
-	allowed, _ := c.CheckRoomJoin(ctx, userID, roomID)
+	allowed, _, _ := c.lookupRoomJoin(ctx, userID, roomID)
 	return allowed
 }
 
-// CheckRoomJoin is CanJoinRoom plus whether a false answer only means the backend
-// could not be reached. An unavailable backend never produces a cached decision.
+// CheckRoomJoin is the lookup of a join on an open socket. unavailable means a
+// false answer is not a refusal: the backend could not be reached, or
+// invalidations kept taking the answer back. A lookup that a targeted
+// invalidation took back is repeated once that invalidation is over, so a member
+// joins on the same connection. Neither case produces a cached decision.
 func (c *InternalAPIAuthClient) CheckRoomJoin(ctx context.Context, userID, roomID string) (allowed, unavailable bool) {
+	for lookups := 1; ; lookups++ {
+		allowed, unavailable, retired := c.lookupRoomJoin(ctx, userID, roomID)
+		if !retired {
+			return allowed, unavailable
+		}
+		if lookups == maxRoomJoinLookups || !c.awaitRoomInvalidations(ctx, userID, userID+":"+roomID) {
+			return false, true
+		}
+	}
+}
+
+// awaitRoomInvalidations waits until no targeted invalidation covers the key and
+// reports whether the lookup is worth repeating. A running reset is not waited
+// for: it has closed admission, and the client has to reconnect anyway.
+func (c *InternalAPIAuthClient) awaitRoomInvalidations(ctx context.Context, userID, key string) bool {
+	// One limit for the whole wait, however many invalidations end during it.
+	waitCtx, cancel := context.WithTimeout(ctx, roomBarrierWaitLimit)
+	defer cancel()
+	for {
+		c.genMu.Lock()
+		if c.resetsInFlight > 0 {
+			c.genMu.Unlock()
+			return false
+		}
+		if !c.invalidationActive(userID, key) {
+			c.genMu.Unlock()
+			return ctx.Err() == nil
+		}
+		if c.barrierLifted == nil {
+			c.barrierLifted = make(chan struct{})
+		}
+		lifted := c.barrierLifted
+		c.genMu.Unlock()
+		if !c.barrierWait(waitCtx, lifted) {
+			return false
+		}
+	}
+}
+
+// lookupRoomJoin asks the caches and then the backend once. retired means a reset
+// or an invalidation took the answer back: it is neither an allow nor a refusal.
+func (c *InternalAPIAuthClient) lookupRoomJoin(ctx context.Context, userID, roomID string) (allowed, unavailable, retired bool) {
 	// Reject malformed IDs before they pollute the cache or reach the backend URL.
 	if !isValidUUID(userID) || !isValidUUID(roomID) {
-		return false, false
+		return false, false, false
 	}
 
 	key := userID + ":" + roomID
 	generation, allowed, cached := c.cachedRoomAuthorization(ctx, userID, key)
 	if cached {
-		return allowed, false
+		return allowed, false, false
 	}
 	return c.requestRoomAuthorization(ctx, userID, roomID, key, generation)
 }
@@ -610,8 +700,9 @@ func (c *InternalAPIAuthClient) cachedRoomAuthorization(ctx context.Context, use
 	generation := c.generation
 	epoch := c.invalidationEpoch
 	if c.invalidationActive(userID, key) {
+		// Nothing to serve: the slow path reports the lookup as retired.
 		c.genMu.RUnlock()
-		return generation, false, true
+		return generation, false, false
 	}
 	entry, ok := c.cache.Get(key)
 	if ok && entry.generation == generation && time.Now().Before(entry.expiresAt) {
@@ -677,14 +768,14 @@ func (c *InternalAPIAuthClient) requestRoomAuthorization(
 	ctx context.Context,
 	userID, roomID, key string,
 	generation uint64,
-) (allowed, unavailable bool) {
+) (allowed, unavailable, retired bool) {
 	// 3. Slow path: single-flight request
 	// Keep the generation stable through map insertion: an older lookup cannot
 	// replace a flight that was created after a reset.
 	c.genMu.RLock()
 	if c.generation != generation || c.invalidationActive(userID, key) {
 		c.genMu.RUnlock()
-		return false, false
+		return false, false, true
 	}
 	c.callMu.Lock()
 	if activeCall := c.calls[key]; activeCall != nil && activeCall.generation == generation && !activeCall.retired {
@@ -710,7 +801,8 @@ func (c *InternalAPIAuthClient) requestRoomAuthorization(
 	// Backend failures deny this request, but are not cacheable decisions.
 	allowed, authErr := c.requestBackendWithRetry(ctx, userID, roomID)
 	newCall.unavailable = authErr != nil
-	return c.publishRoomAuthorization(ctx, userID, key, newCall, allowed, authErr), newCall.unavailable
+	allowed, retired = c.publishRoomAuthorization(ctx, userID, key, newCall, allowed, authErr)
+	return allowed, newCall.unavailable, retired
 }
 
 // requestBackendWithRetry repeats a lookup that failed because the backend could
@@ -736,16 +828,21 @@ func (c *InternalAPIAuthClient) awaitRoomAuthorization(
 	ctx context.Context,
 	userID, key string,
 	activeCall *call,
-) (allowed, unavailable bool) {
+) (allowed, unavailable, retired bool) {
 	select {
 	case <-activeCall.done:
 	case <-ctx.Done():
-		return false, false
+		return false, false, false
 	}
 	c.genMu.RLock()
 	defer c.genMu.RUnlock()
-	current := ctx.Err() == nil && c.roomFlightCurrent(userID, key, activeCall)
-	return current && activeCall.res, current && activeCall.unavailable
+	if ctx.Err() != nil {
+		return false, false, false
+	}
+	if !c.roomFlightCurrent(userID, key, activeCall) {
+		return false, false, true
+	}
+	return activeCall.res, activeCall.unavailable, false
 }
 
 // roomFlightCurrent requires genMu: neither a reset nor a targeted
@@ -763,12 +860,13 @@ func (c *InternalAPIAuthClient) publishRoomAuthorization(
 	newCall *call,
 	allowed bool,
 	authErr error,
-) bool {
+) (published, retired bool) {
 	shouldWriteRedis := false
 	c.genMu.Lock()
 	if !c.roomFlightCurrent(userID, key, newCall) {
 		// A reset or targeted invalidation retires the answer for this caller as well as its waiters.
 		allowed = false
+		retired = true
 	} else if authErr == nil {
 		c.addLocalCacheLocked(userID, key, cacheEntry{
 			allowed:    allowed,
@@ -802,5 +900,5 @@ func (c *InternalAPIAuthClient) publishRoomAuthorization(
 			delCancel()
 		}
 	}
-	return allowed
+	return allowed, retired
 }

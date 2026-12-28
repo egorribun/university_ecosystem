@@ -1588,31 +1588,36 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     # 500 recipients is generous for real-time presence while preventing exhaustion.
     _PRESENCE_AUDIENCE_LIMIT: int = 500
 
-    async def get_presence_audience(self, user_id: uuid.UUID) -> set[uuid.UUID]:
-        """Resolve user IDs that should receive presence updates for user_id.
+    async def get_presence_audiences(
+        self, user_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, list[uuid.UUID]]:
+        """Who may see each of these people: everyone who shares a chat with them.
 
-        Capped at ``_PRESENCE_AUDIENCE_LIMIT`` to prevent memory exhaustion for
-        heavily-connected users. The cache in ``websocket._get_presence_audience``
-        shields subsequent calls.
+        The person themself is left out, and so is anyone without a
+        co-participant. Capped at ``_PRESENCE_AUDIENCE_LIMIT`` per person.
         """
-        with _tracer.start_as_current_span(
-            "chat_repository.get_presence_audience",
-            attributes={
-                "user.id": str(user_id),
-                "presence.limit": self._PRESENCE_AUDIENCE_LIMIT,
-            },
-        ) as span:
-            chat_ids_subquery = select(chat_participants.c.chat_id).where(
-                chat_participants.c.user_id == user_id
+        own = chat_participants.alias("own")
+        other = chat_participants.alias("other")
+        pairs = (
+            select(own.c.user_id.label("subject"), other.c.user_id.label("viewer"))
+            .join_from(own, other, other.c.chat_id == own.c.chat_id)
+            .where(own.c.user_id.in_(user_ids), other.c.user_id != own.c.user_id)
+            .distinct()
+            .subquery()
+        )
+        ranked = select(
+            pairs.c.subject,
+            pairs.c.viewer,
+            func.row_number()
+            .over(partition_by=pairs.c.subject, order_by=pairs.c.viewer)
+            .label("position"),
+        ).subquery()
+        result = await self.db.execute(
+            select(ranked.c.subject, ranked.c.viewer).where(
+                ranked.c.position <= self._PRESENCE_AUDIENCE_LIMIT
             )
-            stmt = (
-                select(chat_participants.c.user_id)
-                .distinct()
-                .where(chat_participants.c.chat_id.in_(chat_ids_subquery))
-                .limit(self._PRESENCE_AUDIENCE_LIMIT)
-            )
-            result = await self.db.execute(stmt)
-            audience = {row[0] for row in result.all()}
-            audience.discard(user_id)
-            span.set_attribute("presence.audience_size", len(audience))
-            return audience
+        )
+        audiences: dict[uuid.UUID, list[uuid.UUID]] = {}
+        for subject, viewer in result.all():
+            audiences.setdefault(subject, []).append(viewer)
+        return audiences

@@ -114,7 +114,6 @@ async def test_each_traced_lookup_names_its_span_and_subjects(
     chat = await make_chat(me, peer, kind="dm")
 
     assert await repo.check_participant(chat.id, me.id) is True
-    assert await repo.get_presence_audience(me.id) == {peer.id}
     assert len((await repo.get_chats_for_user(me.id, None, 5))[0]) == 1
     await repo.search_chats(me.id, ["anton"], 5)
 
@@ -124,34 +123,11 @@ async def test_each_traced_lookup_names_its_span_and_subjects(
             {"chat.id": str(chat.id), "user.id": str(me.id)},
         ),
         (
-            "chat_repository.get_presence_audience",
-            {
-                "user.id": str(me.id),
-                "presence.limit": 500,
-                "presence.audience_size": 1,
-            },
-        ),
-        (
             "chat_repository.get_chats_for_user",
             {"user.id": str(me.id), "chat.limit": 5, "chat.result_count": 1},
         ),
         ("chat_repository.search_chats", {"user.id": str(me.id)}),
     ]
-
-
-@pytest.mark.asyncio
-async def test_the_presence_audience_stops_at_its_limit(
-    user_factory, make_chat, repo, monkeypatch
-):
-    caller = await user_factory(id=_uuid(9))
-    members = [await user_factory(id=_uuid(number)) for number in (1, 2, 3)]
-    await make_chat(caller, *members)
-    monkeypatch.setattr(ChatRepository, "_PRESENCE_AUDIENCE_LIMIT", 2)
-
-    audience = await repo.get_presence_audience(caller.id)
-
-    assert len(audience) == 2
-    assert audience <= {member.id for member in members}
 
 
 @pytest.mark.asyncio
@@ -653,7 +629,7 @@ async def test_the_presence_audience_holds_only_people_sharing_a_chat(
     await make_chat(friend, third, kind="dm")
     await make_chat(third, fourth, kind="dm")
 
-    assert await repo.get_presence_audience(me.id) == {friend.id}
+    assert await repo.get_presence_audiences([me.id]) == {me.id: [friend.id]}
 
 
 @pytest.mark.asyncio

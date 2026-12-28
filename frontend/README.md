@@ -6,6 +6,10 @@
 default loopback-origin CORS policy. Existing proxy and service-worker headers
 are unchanged.
 
+Chat sockets are served by ws-hub, not by the Python backend. With the default
+backend address the dev server sends `/ws/chat` to `127.0.0.1:8083`, where the
+Compose stack (`start-docker`) publishes ws-hub; `make dev` does not start it.
+
 Expose a development server to a trusted network only deliberately, for example
 with `npm run dev -- --host 0.0.0.0`. The repository's `make frontend-dev` target
 already selects this explicit LAN override. Do not use development or preview

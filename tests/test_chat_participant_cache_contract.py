@@ -28,7 +28,8 @@ async def test_removed_member_is_not_in_next_cached_chat_broadcast(
     cache_key = versioned_key(f"chat:{chat_id}:participants")
     await cache.set(cache_key, [str(user_id) for user_id in old_participants], ttl=3600)
     monkeypatch.setattr(presence, "get_cache", lambda: cache)
-    monkeypatch.setattr(nats_broker.broker, "publish_core", AsyncMock())
+    publish = AsyncMock()
+    monkeypatch.setattr(nats_broker.broker, "publish_core", publish)
     monkeypatch.setattr(
         "app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()
     )
@@ -50,10 +51,9 @@ async def test_removed_member_is_not_in_next_cached_chat_broadcast(
 
     monkeypatch.setattr(connection_manager, "ChatRepository", ParticipantRepository)
     manager = connection_manager.ConnectionManager(session_factory=open_session)
-    monkeypatch.setattr(manager, "send_to_user", AsyncMock(return_value=1))
     await manager.broadcast_to_chat(chat_id, {"type": "test"})
-    warmed_targets = {item.args[0] for item in manager.send_to_user.await_args_list}
-    if warmed_targets != set(old_participants):
+    warmed_targets = set(publish.await_args.args[1]["audience"])
+    if warmed_targets != {str(user_id) for user_id in old_participants}:
         raise AssertionError("pre_removal_participant_cache_contract")
 
     owner = MagicMock()
@@ -88,10 +88,7 @@ async def test_removed_member_is_not_in_next_cached_chat_broadcast(
     uow.chats.remove_participant.assert_awaited_once_with(chat_id, removed_id)
     uow.commit.assert_awaited_once()
 
-    manager.send_to_user.reset_mock()
     await manager.broadcast_to_chat(chat_id, {"type": "after-removal"})
-    delivered_targets = {item.args[0] for item in manager.send_to_user.await_args_list}
-    if delivered_targets != {owner_id, remaining_id}:
-        raise AssertionError("removed_member_received_stale_chat_broadcast")
-    if removed_id in delivered_targets:
+    delivered_targets = set(publish.await_args.args[1]["audience"])
+    if delivered_targets != {str(owner_id), str(remaining_id)}:
         raise AssertionError("removed_member_received_stale_chat_broadcast")

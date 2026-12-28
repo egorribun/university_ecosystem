@@ -87,7 +87,6 @@ async def redis_state(
         return cache
 
     monkeypatch.setattr(cache_module, "get_cache_client", cache_client)
-    monkeypatch.setattr(command_service.ws_manager, "is_online", lambda _user_id: False)
     try:
         yield cache, clock
     finally:

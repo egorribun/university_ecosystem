@@ -64,7 +64,7 @@ async def _fail_cache_at(
         )
     monkeypatch.setattr(cache_module, "get_cache_client", get_client)
     monkeypatch.setattr(
-        command_service, "ws_manager", SimpleNamespace(is_online=lambda _: False)
+        command_service.presence_service, "is_online", AsyncMock(return_value=False)
     )
     return get_client
 
@@ -237,7 +237,7 @@ async def test_postcommit_auth_failure_propagates_and_receipt_still_replays(
     cache_client = AsyncMock(return_value=cache)
     monkeypatch.setattr(cache_module, "get_cache_client", cache_client)
     monkeypatch.setattr(
-        command_service, "ws_manager", SimpleNamespace(is_online=lambda _: False)
+        command_service.presence_service, "is_online", AsyncMock(return_value=False)
     )
     real_change = command_service._change_idempotency_slot
 
@@ -460,7 +460,7 @@ async def test_lost_lease_ack_releases_only_its_owner_after_send_failure(
     cache = fakeredis.aioredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(cache_module, "get_cache_client", AsyncMock(return_value=cache))
     monkeypatch.setattr(
-        command_service, "ws_manager", SimpleNamespace(is_online=lambda _: False)
+        command_service.presence_service, "is_online", AsyncMock(return_value=False)
     )
     user, peer = await user_factory(), await user_factory()
     chat = Chat(participants=[user, peer])
