@@ -106,6 +106,23 @@ export const EventsFeature = () => {
     [handleURLChange]
   )
 
+  // One navigation, so no filter comes back from a second, stale one.
+  const resetFilters = useCallback(() => {
+    void navigate({
+      to: ".",
+      search: (prev: Record<string, unknown>) => {
+        const next = { ...prev }
+        for (const key of ["q", "loc", "cat", "dr"]) delete next[key]
+        // "Upcoming" narrows the list too; the other orders only sort it.
+        if (next.sort === "upcoming") delete next.sort
+        return next
+      },
+      replace: true,
+      resetScroll: false,
+      viewTransition: false,
+    })
+  }, [navigate])
+
   const debouncedSearch = useDebounced(searchQuery, "search")
   const debouncedLocation = useDebounced(locationFilter, "search")
   const clock = useMinuteClock()
@@ -374,6 +391,7 @@ export const EventsFeature = () => {
             activeKeyboardIndex={activeIndex}
             registerCardRef={registerRef}
             filterUnavailable={filterUnavailable}
+            onResetFilters={resetFilters}
             hasActiveFilters={Boolean(
               searchQuery ||
               locationFilter ||

@@ -32,6 +32,8 @@ interface EventsListProps {
   filterUnavailable?: boolean
   /** True while a search, a filter or a narrowing sort is set. */
   hasActiveFilters?: boolean
+  /** Clears them; the empty list offers it. */
+  onResetFilters?: () => void
   myPagination?: {
     atFirst: boolean
     hasPrevious: boolean
@@ -64,9 +66,10 @@ export const EventsList = ({
   registerCardRef,
   filterUnavailable = false,
   hasActiveFilters = false,
+  onResetFilters,
   myPagination,
 }: EventsListProps) => {
-  const { t } = useTranslation(["events", "common"])
+  const { t } = useTranslation(["events", "common", "schedule"])
   const showEmptyState =
     !isInitialLoading &&
     !isFetchingNextPage &&
@@ -104,6 +107,43 @@ export const EventsList = ({
     panelRef.current?.focus({ preventScroll: true })
     action()
   }
+
+  const resetButton =
+    hasActiveFilters && onResetFilters ? (
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          // The button leaves with the empty state: focus goes to the list's tab.
+          document.getElementById(`events-tab-${tab}`)?.focus({ preventScroll: true })
+          onResetFilters()
+        }}
+      >
+        {t("schedule:empty.resetFilters")}
+      </Button>
+    ) : undefined
+  const otherEmptyAction =
+    tab !== "my" ? (
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => onTabChange(tab === "active" ? "archive" : "active")}
+        className="text-brand hover:bg-brand/[calc(var(--opacity-subtle)*100%)]"
+      >
+        {tab === "active" ? t("events:tabs.archive") : t("events:tabs.active")}
+      </Button>
+    ) : isAdmin ? (
+      <Button
+        id="events-empty-add-btn"
+        variant="outline"
+        size="lg"
+        onClick={onAddClick}
+        leadingIcon={<Plus size={16} />}
+        className="px-6"
+      >
+        {t("events:actions.openCreate")}
+      </Button>
+    ) : undefined
 
   /* ── Card grid ── */
   const showRefetchBar = isFetching && !isInitialLoading && !isFetchingNextPage
@@ -175,27 +215,14 @@ export const EventsList = ({
                     : t("events:states.emptyHint.archive")
               }
               action={
-                tab !== "my" ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onTabChange(tab === "active" ? "archive" : "active")}
-                    className="text-brand hover:bg-brand/[calc(var(--opacity-subtle)*100%)]"
-                  >
-                    {tab === "active" ? t("events:tabs.archive") : t("events:tabs.active")}
-                  </Button>
-                ) : isAdmin ? (
-                  <Button
-                    id="events-empty-add-btn"
-                    variant="outline"
-                    size="lg"
-                    onClick={onAddClick}
-                    leadingIcon={<Plus size={16} />}
-                    className="px-6"
-                  >
-                    {t("events:actions.openCreate")}
-                  </Button>
-                ) : undefined
+                resetButton ? (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {resetButton}
+                    {otherEmptyAction}
+                  </div>
+                ) : (
+                  otherEmptyAction
+                )
               }
             />
           )}

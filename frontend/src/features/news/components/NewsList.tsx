@@ -27,6 +27,8 @@ interface NewsListProps {
   registerCardRef?: (index: number, el: HTMLElement | null) => void
   /** Why the list is empty, when it is not simply that there is no news yet. */
   emptyReason?: "filtered" | "saved" | undefined
+  /** Clears the search and the category; an empty narrowed list offers it. */
+  onResetFilters?: () => void
 }
 
 const SKELETON_COUNT = 6
@@ -47,8 +49,9 @@ export const NewsList = ({
   activeKeyboardIndex = -1,
   registerCardRef,
   emptyReason,
+  onResetFilters,
 }: NewsListProps) => {
-  const { t } = useTranslation(["news", "common"])
+  const { t } = useTranslation(["news", "common", "schedule"])
   const showEmptyState =
     !isInitialLoading && !isFetchingNextPage && !hasNextPage && newsList.length === 0
 
@@ -107,6 +110,32 @@ export const NewsList = ({
 
   /* ── Empty state ── */
   if (showEmptyState) {
+    const resetButton =
+      emptyReason && onResetFilters ? (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            // The button leaves with the empty state: focus goes to "all".
+            document.getElementById("news-filter-all")?.focus({ preventScroll: true })
+            onResetFilters()
+          }}
+        >
+          {t("schedule:empty.resetFilters")}
+        </Button>
+      ) : undefined
+    const addButton = isAdmin ? (
+      <Button
+        id="news-empty-add-btn"
+        variant="outline"
+        size="lg"
+        onClick={onAddClick}
+        className="px-6"
+      >
+        {t("news:actions.add")}
+      </Button>
+    ) : undefined
+
     return (
       <div className="w-full flex justify-center py-20">
         {!isOnline ? (
@@ -129,17 +158,14 @@ export const NewsList = ({
                   : t("news:states.checkLater")
             }
             action={
-              isAdmin ? (
-                <Button
-                  id="news-empty-add-btn"
-                  variant="outline"
-                  size="lg"
-                  onClick={onAddClick}
-                  className="px-6"
-                >
-                  {t("news:actions.add")}
-                </Button>
-              ) : undefined
+              resetButton ? (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {resetButton}
+                  {addButton}
+                </div>
+              ) : (
+                addButton
+              )
             }
           />
         )}

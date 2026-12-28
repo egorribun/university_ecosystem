@@ -523,3 +523,43 @@ describe("EventsList behavior", () => {
     expect(secondCard).toHaveAttribute("data-qr-storage", "memory")
   })
 })
+
+describe("EventsList reset filters", () => {
+  it.each(["active", "archive", "my"] as const)(
+    "offers to reset the filters in an empty %s list and moves focus to its tab",
+    (tab) => {
+      const onResetFilters = vi.fn()
+      render(
+        <>
+          <button type="button" id={`events-tab-${tab}`}>
+            tab
+          </button>
+          <EventsList {...makeProps({ tab, hasActiveFilters: true, onResetFilters })} />
+        </>
+      )
+
+      fireEvent.click(screen.getByRole("button", { name: /Reset filters|resetFilters/u }))
+
+      expect(onResetFilters).toHaveBeenCalledOnce()
+      expect(screen.getByRole("button", { name: "tab" })).toHaveFocus()
+    }
+  )
+
+  it("offers no reset while nothing narrows the list, or while it has events", () => {
+    const onResetFilters = vi.fn()
+    const { rerender } = render(<EventsList {...makeProps({ onResetFilters })} />)
+    const reset = () => screen.queryByRole("button", { name: /Reset filters|resetFilters/u })
+    expect(reset()).not.toBeInTheDocument()
+
+    rerender(
+      <EventsList
+        {...makeProps({
+          onResetFilters,
+          hasActiveFilters: true,
+          eventsList: [makeEvent("1", "Open Day")],
+        })}
+      />
+    )
+    expect(reset()).not.toBeInTheDocument()
+  })
+})

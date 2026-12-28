@@ -71,6 +71,39 @@ describe("NewsList", () => {
     window.IntersectionObserver = MockIntersectionObserver
   })
 
+  it.each(["filtered", "saved"] as const)(
+    "offers to reset the filters in an empty %s list and moves focus to all news",
+    (emptyReason) => {
+      const onResetFilters = vi.fn()
+      render(
+        <>
+          <button type="button" id="news-filter-all">
+            all
+          </button>
+          <NewsList
+            {...defaultProps}
+            newsList={[]}
+            emptyReason={emptyReason}
+            onResetFilters={onResetFilters}
+          />
+        </>
+      )
+
+      fireEvent.click(screen.getByRole("button", { name: i18n.t("schedule:empty.resetFilters") }))
+
+      expect(onResetFilters).toHaveBeenCalledOnce()
+      expect(screen.getByRole("button", { name: "all" })).toHaveFocus()
+    }
+  )
+
+  it("offers no reset in a list that nothing narrows", () => {
+    render(<NewsList {...defaultProps} newsList={[]} onResetFilters={vi.fn()} />)
+
+    expect(
+      screen.queryByRole("button", { name: i18n.t("schedule:empty.resetFilters") })
+    ).not.toBeInTheDocument()
+  })
+
   it("renders skeletons when isInitialLoading is true", () => {
     render(<NewsList {...defaultProps} isInitialLoading={true} />)
     // Skeletons are used (count depends on SKELETON_COUNT=6)

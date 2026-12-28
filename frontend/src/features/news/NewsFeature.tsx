@@ -52,7 +52,7 @@ export const NewsFeature = () => {
   // URL-synced filters — (mirror of EventsFeature convention).
   // Local-only state kept for dialog open flags and text-search debouncing
   // (debounced mirror avoids thrashing the URL on every keystroke).
-  const { params, setParam } = useURLState<NewsURLParams>()
+  const { params, setParam, setParams } = useURLState<NewsURLParams>()
   const activeCategory: NewsCategoryFilter = params.cat ?? "all"
   const sortMode: SortMode = params.sort ?? "newest"
   const searchQuery = params.q ?? ""
@@ -66,6 +66,8 @@ export const NewsFeature = () => {
     [setParam]
   )
   const setSearchQuery = useCallback((next: string) => setParam("q", next), [setParam])
+  // The order stays: it narrows nothing.
+  const resetFilters = useCallback(() => setParams({ q: "", cat: undefined }), [setParams])
 
   const debouncedSearch = useDebounced(searchQuery, "search")
   const { bookmarks, bookmarkCount } = useBookmarks()
@@ -176,6 +178,7 @@ export const NewsFeature = () => {
           }
           activeKeyboardIndex={activeIndex}
           registerCardRef={registerRef}
+          onResetFilters={resetFilters}
         />
       </div>
 
