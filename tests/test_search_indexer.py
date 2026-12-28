@@ -499,6 +499,10 @@ async def test_without_a_search_server_content_is_written_and_removed_quietly(
 ) -> None:
     # The chart and the kind script leave the URL empty: no Elasticsearch.
     monkeypatch.setattr(search_indexer.settings, "elasticsearch_url", url)
+    built: list[str] = []
+    monkeypatch.setattr(
+        search_indexer, "build_search_service", lambda: built.append(url)
+    )
     user = await user_factory()
     news = await _news(session, user)
     event = await _event(session, user)
@@ -506,3 +510,6 @@ async def test_without_a_search_server_content_is_written_and_removed_quietly(
     await search_indexer.index_news(news.id)
     await search_indexer.index_event(event.id)
     await search_indexer.remove_document(search_indexer.NEWS_INDEX, news.id)
+
+    # No client is built for an empty address.
+    assert built == []

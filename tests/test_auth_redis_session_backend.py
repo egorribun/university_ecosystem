@@ -239,6 +239,11 @@ async def test_session_backend_abstract_methods() -> None:
         async def revoke_session(self, jti, expires_at=None):
             await super().revoke_session(jti, expires_at=expires_at)
 
+    # A backend has to provide these two operations and nothing else.
+    assert rs.SessionBackend.__abstractmethods__ == {
+        "register_session",
+        "revoke_session",
+    }
     dummy = DummyBackend()
     await dummy.register_session("user-1", "jti", datetime.now(UTC))
     await dummy.revoke_session("jti")
