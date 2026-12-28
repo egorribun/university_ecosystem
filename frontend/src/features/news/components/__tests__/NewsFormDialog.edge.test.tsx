@@ -160,7 +160,8 @@ describe("NewsFormDialog edge behaviors", () => {
   })
 
   it("links every field validation alert through accessible descriptions", async () => {
-    const user = userEvent.setup()
+    // The picker only offers the accepted formats, but "All files" gets past it.
+    const user = userEvent.setup({ applyAccept: false })
     renderDialog()
 
     const form = document.querySelector("form")

@@ -9,6 +9,7 @@ import { useAvatarUpload } from "@/pages/settings/hooks/useAvatarUpload"
 import { useProfileForm } from "@/pages/settings/hooks/useProfileForm"
 import { ProfileDetails } from "@/components/profile/ProfileDetails"
 import { ProfileEditor } from "@/components/profile/ProfileEditor"
+import { IMAGE_UPLOAD_ACCEPT } from "@/constants/uploads"
 import {
   buildVCardString,
   profileSecondaryButtonClassName,
@@ -222,7 +223,7 @@ export function ProfileSection({
       <input
         ref={avatarInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp"
+        accept={IMAGE_UPLOAD_ACCEPT}
         hidden
         onChange={completeAvatarPick}
       />

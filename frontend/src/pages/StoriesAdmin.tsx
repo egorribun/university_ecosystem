@@ -30,6 +30,7 @@ import {
   uploadStoryCover,
 } from "@/api/stories"
 import apiClient from "@/api/client"
+import { IMAGE_UPLOAD_ACCEPT, imageUploadRefusal } from "@/constants/uploads"
 import { useLocaleFormatters } from "@/i18n/formatters"
 import { formatCampusDate } from "@/utils/campusTimezone"
 import { cn } from "@/utils/cn"
@@ -58,14 +59,6 @@ const STORY_DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
 }
 // Like the server default, a new story lasts 24 hours.
 const STORY_DEFAULT_LIFETIME_MS = 24 * 60 * 60 * 1000
-const ALLOWED_STORY_COVER_TYPES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-  "image/avif",
-])
-const STORY_COVER_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/avif"
 
 type StoryDateErrorKey = "stories:errors.invalidDate" | "stories:errors.expirationAfterPublish"
 type StoryDates = { published_at: string; expires_at: string } | { error: StoryDateErrorKey }
@@ -138,7 +131,7 @@ type StoryAdminItemProps = {
 }
 
 function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: StoryAdminItemProps) {
-  const { t } = useTranslation(["stories", "common"])
+  const { t } = useTranslation(["stories", "common", "news"])
   const [publishedAt, setPublishedAt] = useState(story.published_at)
   const [expiresAt, setExpiresAt] = useState(story.expires_at)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -197,8 +190,9 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
   const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
-    if (!ALLOWED_STORY_COVER_TYPES.has(file.type)) {
-      setActionError(t("stories:errors.invalidFileType"))
+    const refusal = imageUploadRefusal(file)
+    if (refusal) {
+      setActionError(t(refusal))
       event.target.value = ""
       return
     }
@@ -355,7 +349,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                   </Button>
                   <input
                     type="file"
-                    accept={STORY_COVER_ACCEPT}
+                    accept={IMAGE_UPLOAD_ACCEPT}
                     hidden
                     aria-label={t("stories:list.actions.pickCover")}
                     onChange={handleCoverChange}
@@ -477,7 +471,7 @@ function StoriesAdminSession({
   user: UserState
   sessionSnapshot: string
 }) {
-  const { t } = useTranslation(["stories", "common"])
+  const { t } = useTranslation(["stories", "common", "news"])
   const { localeCode } = useLocaleFormatters()
   const timeZone = useCampusDisplayTimezone()
   const isAdmin = user?.role === "admin"
@@ -544,11 +538,13 @@ function StoriesAdminSession({
   const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
-    if (!ALLOWED_STORY_COVER_TYPES.has(file.type)) {
-      setFormError(t("stories:errors.invalidFileType"))
+    const refusal = imageUploadRefusal(file)
+    if (refusal) {
+      setFormError(t(refusal))
       event.target.value = ""
       return
     }
+    setFormError(null)
     setCoverFile(file)
     // The effect cleanup revokes the preview this one replaces.
     setCoverPreview(URL.createObjectURL(file))
@@ -714,7 +710,7 @@ function StoriesAdminSession({
                     </Button>
                     <input
                       type="file"
-                      accept={STORY_COVER_ACCEPT}
+                      accept={IMAGE_UPLOAD_ACCEPT}
                       hidden
                       aria-label={t("common:buttons.uploadPhoto")}
                       onChange={handleCoverChange}

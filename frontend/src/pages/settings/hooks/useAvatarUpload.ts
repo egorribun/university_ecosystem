@@ -8,15 +8,11 @@ import { useAuth } from "@/contexts/AuthContext"
 import { resolveMediaUrl, addVersionParam } from "@/utils/media"
 import type { SetSnackbar } from "@/pages/settings/types"
 import { useObjectUrlPreview } from "./useObjectUrlPreview"
-import { MAX_IMAGE_UPLOAD_BYTES } from "@/constants/uploads"
+import { isImageUploadSize, isImageUploadType } from "@/constants/uploads"
 import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 
 // Served by the app itself: img-src allows no third-party avatar service.
 const DEFAULT_AVATAR = AVATAR_PLACEHOLDER_URL
-const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"])
-
-const isImage = (file: File) => ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())
-const withinSize = (file: File) => file.size <= MAX_IMAGE_UPLOAD_BYTES
 
 export function useAvatarUpload(setSnackbar: SetSnackbar) {
   const { t } = useTranslation(["settings"])
@@ -50,14 +46,14 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
     async (file: File) => {
       const isCurrent = captureOperation()
       if (!isCurrent()) return
-      if (!isImage(file)) {
+      if (!isImageUploadType(file)) {
         setSnackbar({
           text: t("settings:media.validation.supportedFormats"),
           severity: "error",
         })
         return
       }
-      if (!withinSize(file)) {
+      if (!isImageUploadSize(file)) {
         setSnackbar({
           text: t("settings:media.validation.fileTooLarge"),
           severity: "error",

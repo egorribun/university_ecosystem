@@ -92,6 +92,9 @@ export const dynamicTranslationRegistry = {
     "news:form.validation.imageMaxSize",
     "news:form.validation.imageFormats",
   ],
+  // What `imageUploadRefusal` of constants/uploads can answer.
+  imageRefusal: ["news:form.validation.imageFormats", "news:form.validation.imageMaxSize"],
+  refusal: ["news:form.validation.imageFormats", "news:form.validation.imageMaxSize"],
   labelKey: [
     "events:categories.conference",
     "events:categories.lecture",

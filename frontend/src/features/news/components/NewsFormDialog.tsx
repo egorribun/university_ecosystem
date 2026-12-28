@@ -12,6 +12,7 @@ import SmartImage from "@/components/media/SmartImage"
 import { createNews, uploadNewsImage } from "@/api/news"
 import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 import { resetEtagCache } from "@/api/client"
+import { IMAGE_UPLOAD_ACCEPT } from "@/constants/uploads"
 import { cn } from "@/utils/cn"
 import {
   NEWS_CONTENT_MAX_LENGTH,
@@ -363,7 +364,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                             field.ref(element)
                           }}
                           type="file"
-                          accept="image/*"
+                          accept={IMAGE_UPLOAD_ACCEPT}
                           hidden
                           aria-describedby={errors.image ? "news-image-error" : undefined}
                           value="" // Important for file inputs to allow re-selecting same file

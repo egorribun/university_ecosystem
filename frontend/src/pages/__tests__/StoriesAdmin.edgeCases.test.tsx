@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { createI18nInstance } from "@/i18n/config"
 import enCommon from "@/i18n/locales/en/common.json"
+import enNews from "@/i18n/locales/en/news.json"
 import enStories from "@/i18n/locales/en/stories.json"
 import { acceptBrowserSessionGeneration, rotateBrowserSession } from "@/stores/sessionEpoch"
 import type { StoryItem } from "@/types/Story"
@@ -125,7 +126,7 @@ describe("StoriesAdmin edge cases", () => {
     await Promise.resolve()
   })
 
-  it("loads stories and common translations on demand and renders initial form metadata and card details", async () => {
+  it("loads its translations on demand and renders initial form metadata and card details", async () => {
     const storyWithCta: StoryItem = {
       ...baseStory,
       id: "story-cta",
@@ -144,6 +145,7 @@ describe("StoriesAdmin edge cases", () => {
       {
         stories: enStories,
         common: enCommon,
+        news: enNews,
       },
       { ...SUSPENDING_LAZY_I18N, failedNamespaces }
     )
@@ -191,13 +193,14 @@ describe("StoriesAdmin edge cases", () => {
     expect(failedNamespaces).toEqual([])
   })
 
-  it("loads stories and common translations on demand even when no active stories exist", async () => {
+  it("loads its translations on demand even when no active stories exist", async () => {
     mocks.getStories.mockResolvedValue({ data: [] })
     const failedNamespaces: string[] = []
     const instance = createLazyI18n(
       {
         stories: enStories,
         common: enCommon,
+        news: enNews,
       },
       { ...SUSPENDING_LAZY_I18N, failedNamespaces }
     )
@@ -216,7 +219,8 @@ describe("StoriesAdmin edge cases", () => {
     expect(failedNamespaces).toEqual([])
   })
 
-  it.each(["image/jpeg", "image/webp", "image/gif", "image/avif"] as const)(
+  // The server refuses GIF and AVIF covers, so the form does too (decision 174).
+  it.each(["image/jpeg", "image/png", "image/webp"] as const)(
     "accepts %s cover files in the create form",
     async (mimeType) => {
       vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:supported-cover")
@@ -282,7 +286,7 @@ describe("StoriesAdmin edge cases", () => {
       const alerts = screen.getAllByRole("alert")
       expect(alerts).toHaveLength(2)
       for (const alert of alerts) {
-        expect(alert).toHaveTextContent("Please choose a supported image file.")
+        expect(alert).toHaveTextContent("Only .jpg, .jpeg, .png and .webp formats are supported.")
       }
       expect(createInput).toHaveValue("")
       expect(itemInput).toHaveValue("")

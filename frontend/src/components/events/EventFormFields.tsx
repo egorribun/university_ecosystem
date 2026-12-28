@@ -6,6 +6,7 @@ import SmartImage from "@/components/media/SmartImage"
 import { Button } from "@/components/ui/Button"
 import { TextField } from "@/components/ui/TextField"
 import { cn } from "@/utils/cn"
+import { IMAGE_UPLOAD_ACCEPT, imageUploadRefusal } from "@/constants/uploads"
 import {
   EVENT_TEXT_MAX_LENGTH,
   EVENT_TYPE_MAX_LENGTH,
@@ -14,7 +15,7 @@ import {
   type EventFormRequiredField,
 } from "./eventFormValidation"
 
-const TRANSLATION_NAMESPACES = ["events", "common"] as const
+const TRANSLATION_NAMESPACES = ["events", "common", "news"] as const
 
 /** Values the create and edit dialogs show; the dates are datetime-local wall values. */
 type EventFormValues = {
@@ -81,6 +82,8 @@ export function EventFormFields({
   const { t } = useTranslation(TRANSLATION_NAMESPACES)
   const imageLabelId = useId()
   const imageInputRef = useRef<HTMLInputElement>(null)
+  // Why the last chosen photo was not taken; the next choice or Clear ends it.
+  const [imageRefusal, setImageRefusal] = useState<ReturnType<typeof imageUploadRefusal>>(null)
   const [visited, setVisited] = useState<ReadonlySet<EventFormRequiredField>>(() => new Set())
   const english = language === "en"
 
@@ -217,7 +220,10 @@ export function EventFormFields({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={image.onClear}
+                    onClick={() => {
+                      setImageRefusal(null)
+                      image.onClear?.()
+                    }}
                     disabled={imageDisabled}
                   >
                     {t("common:buttons.clear")}
@@ -228,18 +234,27 @@ export function EventFormFields({
                 type="file"
                 ref={imageInputRef}
                 hidden
-                accept="image/*"
+                accept={IMAGE_UPLOAD_ACCEPT}
                 disabled={imageDisabled}
                 // The dialog portal still bubbles React events to the event card.
                 onClick={(event) => event.stopPropagation()}
                 onChange={(event) => {
                   const file = firstSelectedFile(event.currentTarget.files)
-                  if (file) image.onSelect(file)
+                  if (file) {
+                    const refusal = imageUploadRefusal(file)
+                    setImageRefusal(refusal)
+                    if (!refusal) image.onSelect(file)
+                  }
                   // Choosing the same file again must still report a change.
                   event.currentTarget.value = ""
                 }}
               />
-              {image.failed && (
+              {imageRefusal && (
+                <p role="alert" className="px-1 text-xs font-medium text-error-text">
+                  {t(imageRefusal)}
+                </p>
+              )}
+              {image.failed && !imageRefusal && (
                 <p role="alert" className="px-1 text-xs font-medium text-error-text">
                   {t("events:detail.upload.errors.failed")}
                 </p>

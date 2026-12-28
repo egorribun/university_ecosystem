@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import { NEWS_CONTENT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH } from "@/features/news/schema"
+import { IMAGE_UPLOAD_ACCEPT, imageUploadRefusal } from "@/constants/uploads"
 
 function awaitUpload<T>(
   promise: Promise<T>,
@@ -121,6 +122,7 @@ export function NewsDetailEditDialog({
   const [imageLoading, setImageLoading] = useState(false)
   const [newImage, setNewImage] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [imageRefusal, setImageRefusal] = useState<ReturnType<typeof imageUploadRefusal>>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const dirtyRef = useRef(false)
@@ -206,6 +208,7 @@ export function NewsDetailEditDialog({
   )
 
   const resetPreview = useCallback(() => {
+    setImageRefusal(null)
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl)
       setPreviewUrl(null)
@@ -233,6 +236,13 @@ export function NewsDetailEditDialog({
   const handleImageChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = getSelectedNewsImageFile(event.target.files)
     if (!file) return
+    const refusal = imageUploadRefusal(file)
+    setImageRefusal(refusal)
+    if (refusal) {
+      // Choosing the same file again must report it again.
+      event.target.value = ""
+      return
+    }
     dirtyRef.current = true
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     setNewImage(file)
@@ -448,7 +458,7 @@ export function NewsDetailEditDialog({
                     </Button>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept={IMAGE_UPLOAD_ACCEPT}
                       hidden
                       ref={imageInputRef}
                       onChange={handleImageChange}
@@ -463,6 +473,11 @@ export function NewsDetailEditDialog({
                       </div>
                     )}
                   </div>
+                  {imageRefusal && (
+                    <p role="alert" className="text-sm font-medium text-(--error-text)">
+                      {t(imageRefusal)}
+                    </p>
+                  )}
                   {previewUrl && (
                     <Button
                       variant="ghost"
