@@ -135,6 +135,11 @@ def _sign_in_reads(queries: list[str]) -> int:
     return sum("active_sessions" in statement for statement in queries)
 
 
+def _table_statements(queries: list[str]) -> int:
+    """PostgreSQL adds one statement that names the tenant of the transaction."""
+    return sum("set_config" not in statement for statement in queries)
+
+
 @pytest.mark.asyncio
 async def test_an_account_reads_in_the_language_of_its_newest_known_sign_in(
     db_session, user_factory
@@ -194,7 +199,7 @@ async def test_a_browser_reads_in_the_language_of_the_sign_in_that_registered_it
     unknown = await _browser(db_session, silent.id)
     await db_session.commit()
 
-    async with assert_max_queries(3) as queries:
+    async with assert_max_queries(4) as queries:
         languages = await subscription_languages(
             db_session,
             [own, before_the_column, purged_sign_in, unsupported_sign_in, unknown],
@@ -207,6 +212,7 @@ async def test_a_browser_reads_in_the_language_of_the_sign_in_that_registered_it
         unsupported_sign_in.id: "ru",
     }
     assert _sign_in_reads(queries) == 2
+    assert _table_statements(queries) == 3
 
 
 @pytest.mark.asyncio
@@ -541,7 +547,7 @@ async def test_the_accounts_own_language_comes_before_every_sign_in(
     left_over = await _browser(db_session, away.id, uuid.uuid4())
     await db_session.commit()
 
-    async with assert_max_queries(2) as queries:
+    async with assert_max_queries(3) as queries:
         by_browser = await subscription_languages(
             db_session, [first, second, left_over]
         )
@@ -550,6 +556,7 @@ async def test_the_accounts_own_language_comes_before_every_sign_in(
     assert by_browser == {first.id: "en", second.id: "en", left_over.id: "ru"}
     assert by_account == {moved.id: "en", away.id: "ru"}
     assert _sign_in_reads(queries) == 0
+    assert _table_statements(queries) == 2
 
 
 async def _stored_language(db: AsyncSession, user_id: uuid.UUID) -> str | None:
