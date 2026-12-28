@@ -79,8 +79,8 @@ async def test_cleanup_preserves_existing_bypass_rls_and_forwards_retention(
     session.stream_scalars = AsyncMock(side_effect=_search)
     session.get_bind = MagicMock()
     session.get_bind.return_value.dialect.name = "sqlite"
-    # The visible event, then the last question before a deletion: nothing.
-    session.scalar = AsyncMock(side_effect=[uuid.uuid4(), None])
+    # The one visible event.
+    session.scalar = AsyncMock(return_value=uuid.uuid4())
     monkeypatch.setattr(settings, "mvp_tenant_id", uuid.uuid4())
     monkeypatch.setattr(settings, "event_image_orphan_retention_hours", 24)
     monkeypatch.setattr(
@@ -98,7 +98,7 @@ async def test_cleanup_preserves_existing_bypass_rls_and_forwards_retention(
         )
         assert deleted == 1
         assert backend.deleted == [orphan]
-        assert observed == [("", True)]
+        assert observed == [("", True), ("", True)]
         assert (get_current_tenant(), get_bypass_rls()) == ("", True)
     finally:
         bypass_rls_ctx.reset(token)
