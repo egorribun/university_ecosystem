@@ -611,7 +611,7 @@ def test_configure_event_handlers_registers_global_subscriptions():
         event_handlers.configure_event_handlers()
 
     subscribe_all.assert_called_once_with(event_handlers.log_all_events)
-    assert subscribe.call_count == 29
+    assert subscribe.call_count == 27
     subscribe.assert_any_call(
         "chat.participant_cache_invalidation",
         event_handlers.handle_chat_participant_cache_invalidation,
@@ -655,6 +655,8 @@ async def test_audit_only_producers_have_explicit_durable_acknowledgement(
         "GRADE_MODIFIED",
         "NOTIFICATION_DEAD_LETTER_RETRY",
         "NOTIFICATION_DEAD_LETTER_PURGE",
+        "event.updated",
+        "news.updated",
     }
     bus = EventBus()
     acknowledge = AsyncMock()

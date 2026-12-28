@@ -25,7 +25,6 @@ from app.core.events import (
     DurableEventDeferred,
     EventCreated,
     EventRegistration,
-    EventUpdated,
     MessageDeleted,
     MessageEdited,
     MessageSent,
@@ -33,7 +32,6 @@ from app.core.events import (
     MfaEnabled,
     NewsCommentCreated,
     NewsCreated,
-    NewsUpdated,
     NotificationSent,
     NotificationsRequested,
     ScheduleDeleted,
@@ -45,7 +43,6 @@ from app.core.events import (
 from app.core.log_reference import log_reference
 from app.core.logging import get_logger
 from app.models.chat import chat_participants
-from app.services import search_indexer
 from app.services.notifications.news_events import (
     notify_about_comment,
     notify_about_event,
@@ -229,16 +226,6 @@ async def handle_notification_sent(event: NotificationSent) -> None:
     # Could trigger:
     # - Delivery tracking
     # - Analytics
-
-
-async def index_news_for_search(event: NewsCreated | NewsUpdated) -> None:
-    """Write a created/updated news article to the Elasticsearch index."""
-    await search_indexer.index_news(event.news_id)
-
-
-async def index_event_for_search(event: EventCreated | EventUpdated) -> None:
-    """Write a created/updated event to the index (deactivated ones are removed)."""
-    await search_indexer.index_event(event.event_id_entity)
 
 
 async def _set_message_rls_identity(db: AsyncSession, chat_id: UUID) -> UUID | None:
@@ -634,10 +621,6 @@ def configure_event_handlers() -> None:
     event_bus.subscribe("event.created", handle_event_created)  # type: ignore[arg-type]
     event_bus.subscribe("event.created", handle_event_created_notification)  # type: ignore[arg-type]
     event_bus.subscribe("news.created", handle_news_created_notification)  # type: ignore[arg-type]
-    event_bus.subscribe("event.created", index_event_for_search)  # type: ignore[arg-type]
-    event_bus.subscribe("event.updated", index_event_for_search)  # type: ignore[arg-type]
-    event_bus.subscribe("news.created", index_news_for_search)  # type: ignore[arg-type]
-    event_bus.subscribe("news.updated", index_news_for_search)  # type: ignore[arg-type]
     event_bus.subscribe(
         "news.comment_created",
         handle_news_comment_created_notification,  # type: ignore[arg-type]
@@ -656,6 +639,9 @@ def configure_event_handlers() -> None:
         "GRADE_MODIFIED",
         "NOTIFICATION_DEAD_LETTER_RETRY",
         "NOTIFICATION_DEAD_LETTER_PURGE",
+        # The changed row is searched where it is stored: nothing to deliver.
+        "event.updated",
+        "news.updated",
     ):
         event_bus.subscribe(event_type, acknowledge_audit_only_event)
     # RED-04: OutboxWorker delivers ChatDeleted events with at-least-once guarantees.

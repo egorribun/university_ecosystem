@@ -202,8 +202,6 @@ def _production_auth_settings_values(
         # Explicit API peers and idempotency HMAC key.
         "trusted_proxies": "10.0.0.0/8",
         "idempotency_hmac_secret": secrets.token_urlsafe(48),
-        "elasticsearch_url": "https://search.test.invalid",
-        "elasticsearch_password": secrets.token_urlsafe(32),
         "minio_secure": True,
         "mfa_totp_encryption_keys": keyring,
         "mfa_totp_active_encryption_key_id": active_key_id,
@@ -222,7 +220,6 @@ def _clear_totp_settings_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "APP_PROCESS_ROLE",
         "ALGORITHM",
         "DATABASE_URL",
-        "ELASTICSEARCH_PASSWORD",
         "ENVIRONMENT",
         "INTERNAL_AUTH_TOKEN",
         "INTERNAL_HMAC_SECRET",

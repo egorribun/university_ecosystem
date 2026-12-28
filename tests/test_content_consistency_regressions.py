@@ -1,7 +1,6 @@
 """Exercise content writes and retained/legacy rows through real repositories."""
 
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -17,51 +16,27 @@ from app.models import Event, EventAttendance, User
 from app.models.domain_events import StoredEvent
 from app.repositories.unit_of_work import uow_from_session
 from app.schemas import schemas
-from app.services import attendance_tokens, event_handlers, search_indexer
+from app.services import attendance_tokens, event_handlers
 from app.services.event_service import EventService
 from app.services.news_service import NewsService
-from app.services.search import EVENTS_MAPPINGS, NEWS_MAPPINGS
 from app.workers import outbox
 
 
 @pytest.fixture
-async def projection_io(db_session, monkeypatch):
-    """Real sessions; replace only the remote search transport."""
-    state = SimpleNamespace(
-        documents={},
-        indices={},
-        operations=[],
-    )
+def delivery(db_session, monkeypatch):
+    """The registered handlers, on their own bus over the test database."""
     sessions = async_sessionmaker(db_session.bind, expire_on_commit=False)
-    monkeypatch.setattr(search_indexer, "async_session", sessions)
     monkeypatch.setattr(event_handlers, "async_session", sessions)
-    # The indexer creates each index once per process; start every test unensured.
-    monkeypatch.setattr(search_indexer, "_ENSURED_INDICES", set())
-
-    class Projection:
-        async def ensure_index(self, index, mappings=None):
-            state.indices.setdefault(index, mappings)
-            state.operations.append(("ensure_index", index))
-
-        async def index_document(self, index, document_id, document):
-            state.documents[(index, document_id)] = document
-            state.operations.append(("index_document", index))
-
-        async def close(self):
-            pass
-
-    monkeypatch.setattr(search_indexer, "build_search_service", Projection)
     bus = EventBus()
     monkeypatch.setattr(event_handlers, "event_bus", bus)
     monkeypatch.setattr(outbox, "event_bus", bus)
     event_handlers.configure_event_handlers()
-    yield state
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["event", "news"])
-async def test_content_service_writes_reach_outbox_and_search(
-    db_session, user_factory, projection_io, kind
+async def test_content_service_writes_reach_the_outbox_and_are_delivered(
+    db_session, user_factory, delivery, kind
 ):
     await register_event_listeners()
     user = await user_factory()
@@ -105,24 +80,9 @@ async def test_content_service_writes_reach_outbox_and_search(
     assert created.payload[entity_key] == str(record.id)
     if kind == "event":
         assert created.payload["organizer_id"] == str(user.id)
-    index = "events" if kind == "event" else "news"
-    await outbox.OutboxWorker()._dispatch_event(created)
-    assert (index, str(record.id)) in projection_io.documents
-    # The first write creates the index with its analyzer mappings, exactly once.
-    expected_mappings = EVENTS_MAPPINGS if kind == "event" else NEWS_MAPPINGS
-    assert projection_io.indices == {index: expected_mappings}
-    assert projection_io.operations == [
-        ("ensure_index", index),
-        ("index_document", index),
-    ]
-    if kind == "event":
-        assert (
-            projection_io.documents[(index, str(record.id))]["title_en"]
-            == "Open research seminar"
-        )
-    await outbox.OutboxWorker()._dispatch_event(rows[1])
-    assert projection_io.documents[(index, str(record.id))]["title"] == "Updated"
-    assert projection_io.operations.count(("ensure_index", index)) == 1
+    # A durable event without a handler raises: both must be taken.
+    for row in rows:
+        await outbox.OutboxWorker()._dispatch_event(row)
 
 
 @pytest.mark.asyncio

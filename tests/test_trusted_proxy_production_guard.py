@@ -58,7 +58,6 @@ def test_local_environments_keep_the_no_trust_default(environment: str) -> None:
 def _constructed_production_values() -> dict[str, object]:
     values = _valid_production_settings()
     values["environment"] = "production"
-    values["elasticsearch_password"] = secrets.token_urlsafe(32)
     values["_env_file"] = None
     return values
 

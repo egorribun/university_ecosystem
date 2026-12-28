@@ -13,7 +13,6 @@ from app.core.config.integrations import IntegrationSettings
 # Every other production secret is valid, so only the idempotency check varies.
 # Values are generated per run; literal credential-shaped strings are not committed.
 _OTHER_SECRETS: dict[str, str] = {
-    "elasticsearch_password": secrets.token_urlsafe(24),
     "spicedb_preshared_key": secrets.token_urlsafe(24),
     "ws_hub_internal_secret": secrets.token_urlsafe(24),
 }

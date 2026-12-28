@@ -499,13 +499,10 @@ async def test_delete_event_swallows_file_cleanup_errors(
     mock_repo.get_event_file_urls.return_value = private_file_urls
 
     # Storage deletion failing is non-fatal — the commit already succeeded.
-    with (
-        patch("app.services.search_indexer.remove_document", new=AsyncMock()),
-        patch(
-            "app.utils.files.delete_static_file",
-            new=AsyncMock(side_effect=OSError("storage down")),
-        ) as delete_static_file,
-    ):
+    with patch(
+        "app.utils.files.delete_static_file",
+        new=AsyncMock(side_effect=OSError("storage down")),
+    ) as delete_static_file:
         assert await event_service.delete_event(event_id) is True
 
     mock_uow.commit.assert_awaited_once()
