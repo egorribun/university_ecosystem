@@ -249,7 +249,7 @@ export const EventsList = ({
                 <FeatureErrorBoundary>
                   <EventCard
                     {...event}
-                    onChange={handleRetry}
+                    onChange={refreshEvents}
                     maxWidth="100%"
                     animationIndex={index}
                     priority={index === 0}
