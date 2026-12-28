@@ -158,10 +158,12 @@ test("UI barrel imports are rejected while exact leaf imports remain allowed", a
 
 test("alias resolution rejects a lexical in-root path whose realpath escapes", () => {
   const target = path.join(frontendRoot, "src")
-  const lexicalPath = path.join(target, "features", "index.ts")
+  const lexicalPath = path.join(target, "features", "events", "index.ts")
   const escapedRealPath = path.join(frontendRoot, "package.json")
+  const resolvedPaths = []
   const resolve = aliasResolver.createResolver({
     realpathSync(candidate) {
+      resolvedPaths.push(path.resolve(candidate))
       if (path.resolve(candidate) === path.resolve(target)) {
         return target
       }
@@ -171,12 +173,14 @@ test("alias resolution rejects a lexical in-root path whose realpath escapes", (
     },
   })
 
-  const result = resolve("@/features/index", import.meta.filename, {
+  const result = resolve("@/features/events/index", import.meta.filename, {
     alias: "@",
     target,
   })
 
   assert.deepEqual(result, { found: false })
+  // An absent file is refused earlier; only a second realpath call reaches the escape.
+  assert.deepEqual(resolvedPaths, [path.resolve(target), path.resolve(lexicalPath)])
 })
 
 for (const componentPath of [

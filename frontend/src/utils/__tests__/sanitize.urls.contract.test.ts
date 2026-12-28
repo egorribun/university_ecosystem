@@ -31,4 +31,8 @@ describe("sanitizeHttpUrl", () => {
   ])("rejects %j", (url) => {
     expect(sanitizeHttpUrl(url)).toBeNull()
   })
+
+  it("rejects a value that only reads as an address when turned into a string", () => {
+    expect(sanitizeHttpUrl(["https://news.test/"] as unknown as string)).toBeNull()
+  })
 })

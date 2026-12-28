@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest"
-import { act } from "@testing-library/react"
+import { act, renderHook } from "@testing-library/react"
 import type { PendingMfaState, UserState } from "@/types/Auth"
 
 // Mock localStorage
@@ -197,5 +197,33 @@ describe("store selector hooks and remaining actions", () => {
     })
     expect(useScheduleUIStore.getState().weekOffset).toBe(0)
     expect(useScheduleUIStore.getState().hiddenWeekdays).toEqual([])
+  })
+
+  it("scheduleUI: selector hooks reflect store state", async () => {
+    const mod = await import("../scheduleUIStore")
+
+    expect(renderHook(() => mod.useWeekOffset()).result.current).toBe(0)
+    expect(renderHook(() => mod.useHiddenWeekdays()).result.current).toEqual([])
+    expect(
+      renderHook(() => mod.useScheduleDisplayPreferences()).result.current.showPastLessons
+    ).toBe(true)
+
+    const { result } = renderHook(() => mod.useScheduleUIActions())
+    expect(typeof result.current.nextWeek).toBe("function")
+  })
+
+  it("auth: selector hooks reflect store state", async () => {
+    const mod = await import("../useAuthStore")
+
+    expect(renderHook(() => mod.useAuthUser()).result.current).toBeNull()
+    expect(renderHook(() => mod.useAuthLoading()).result.current).toBe(true)
+    expect(renderHook(() => mod.useAuthPendingMfa()).result.current).toBeNull()
+
+    const { result } = renderHook(() => mod.useAuthActions())
+    expect(typeof result.current.setUser).toBe("function")
+    act(() => {
+      result.current.setLoading(false)
+    })
+    expect(mod.useAuthStore.getState().loading).toBe(false)
   })
 })

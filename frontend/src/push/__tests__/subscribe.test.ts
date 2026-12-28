@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { PROFILE_CACHE_STORAGE_KEY } from "@/hooks/auth/useProfileSync"
 
 vi.unmock("@/push/subscribe")
 
@@ -111,7 +112,7 @@ describe("subscribe", () => {
     })
 
     it("uses only the confirmed authenticated user, never the profile cache, for topics", () => {
-      localStorage.setItem("sub-profile-cache", JSON.stringify({ data: { id: "owner-a" } }))
+      localStorage.setItem(PROFILE_CACHE_STORAGE_KEY, JSON.stringify({ data: { id: "owner-a" } }))
       const topics = { shared: ["system"], perUser: { "owner-a": ["news"], "owner-b": ["events"] } }
 
       authStore.setState({ user: { id: "owner-b" }, loading: false })
@@ -1688,7 +1689,7 @@ describe("subscribe", () => {
     it("never sends another account's cached topics during an ownership transfer", async () => {
       const { useAuthStore } = await import("@/stores/useAuthStore")
       useAuthStore.setState({ user: { id: "owner-b" } as any, loading: false })
-      localStorage.setItem("sub-profile-cache", JSON.stringify({ data: { id: "owner-a" } }))
+      localStorage.setItem(PROFILE_CACHE_STORAGE_KEY, JSON.stringify({ data: { id: "owner-a" } }))
       localStorage.setItem("push:last_owner", JSON.stringify("owner-a"))
       localStorage.setItem(
         "push:last_topics",
@@ -2220,7 +2221,7 @@ describe("subscribe", () => {
     describe("fail-closed identity", () => {
       it("does not persist during cold boot even when a cached profile names an owner", async () => {
         setIdentity(null, true)
-        localStorage.setItem("sub-profile-cache", JSON.stringify({ data: { id: "owner-a" } }))
+        localStorage.setItem(PROFILE_CACHE_STORAGE_KEY, JSON.stringify({ data: { id: "owner-a" } }))
         const registration = makeReg()
 
         await expect(ensure(registration)).resolves.toBeNull()

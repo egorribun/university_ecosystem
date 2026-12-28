@@ -34,6 +34,12 @@ describe("replay never sends an unbound record", () => {
     globalThis.indexedDB = new IDBFactory() as unknown as typeof globalThis.indexedDB
     onlineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true)
     await initOfflineQueue()
+    // A live window vouches for a session, so only the missing binding holds a record.
+    const answeringWindow = {
+      postMessage: (_message: unknown, transfer: MessagePort[]) =>
+        transfer[0]?.postMessage({ csrfToken: "csrf-live", sessionNonce: "session-live" }),
+    }
+    vi.stubGlobal("clients", { matchAll: async () => [answeringWindow] })
   })
 
   afterEach(() => {

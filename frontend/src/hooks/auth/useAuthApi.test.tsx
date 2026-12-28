@@ -908,22 +908,30 @@ describe("logout", () => {
 
   it("discards the ending session's offline records before signing out", async () => {
     const w = makeWires({ user: fullUser() })
-    const order: string[] = []
     mocks.captureOfflineSession.mockReturnValue("session-A")
-    mocks.discardOfflineSession.mockImplementation(async (session: string) => {
-      order.push(`discard:${session}`)
-    })
-    mocks.apiPost.mockImplementation(async (url: unknown) => {
-      order.push(String(url))
-      return { status: 200, data: {} }
-    })
+    let finishDiscard!: () => void
+    mocks.discardOfflineSession.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDiscard = resolve
+        })
+    )
     const { result } = renderApi(w)
 
+    let signOut!: Promise<unknown>
     await act(async () => {
-      await result.current.logout()
+      signOut = result.current.logout()
+      await new Promise((resolve) => setTimeout(resolve, 0))
     })
+    // The answer to the sign-out request may clear this origin's storage, so it waits.
+    expect(mocks.discardOfflineSession).toHaveBeenCalledExactlyOnceWith("session-A")
+    expect(mocks.apiPost).not.toHaveBeenCalled()
 
-    expect(order).toEqual(["discard:session-A", "/auth/logout"])
+    await act(async () => {
+      finishDiscard()
+      await signOut
+    })
+    expect(mocks.apiPost).toHaveBeenCalledWith("/auth/logout")
     expect(w.handleUnauthorized).toHaveBeenCalledOnce()
   })
 
