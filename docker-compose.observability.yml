@@ -12,6 +12,10 @@ services:
       METRICS_BASIC_AUTH_PASSWORD: ${METRICS_BASIC_AUTH_PASSWORD:?METRICS_BASIC_AUTH_PASSWORD is required - run start-docker.ps1}
       METRICS_ALLOWLIST: ""
 
+  notifications-worker:
+    environment:
+      OTEL_SERVICE_NAME: "notifications-worker"
+
   # ws-hub's scrape-only listener for this Prometheus. The name is an alias on
   # the internal network only, so no other network reaches it; never publish it.
   ws-hub:

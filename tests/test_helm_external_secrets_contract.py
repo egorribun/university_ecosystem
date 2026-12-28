@@ -357,3 +357,12 @@ def test_external_secrets_kustomization_renders_cleanly() -> None:
 
     assert len(target_names) == len(set(target_names))
     assert EXPECTED_STAGING_TARGET_NAMES.issubset(target_names)
+
+
+def test_vault_cluster_secret_store_uses_external_secrets_v1() -> None:
+    store = yaml.safe_load(
+        (ROOT / "k8s" / "backend" / "secret-store.yaml").read_text(encoding="utf-8")
+    )
+
+    assert store["kind"] == "ClusterSecretStore"
+    assert store["apiVersion"] == EXPECTED_API_VERSION

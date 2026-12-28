@@ -1,7 +1,7 @@
 FRONTEND_DIR := $(CURDIR)/frontend
 ENV_FILE ?= $(CURDIR)/.env
 
-.PHONY: install backend-install frontend-install lint lint-backend lint-frontend backend-test frontend-test test backend-typecheck frontend-typecheck frontend-build frontend-dev backend-serve generate-api alembic-check compose-lint docker-build docker-up docker-down coverage test-quick clean go-test go-coverage go-test-gates helm-lint docker-lint sbom-local db-validate pre-commit-all test-trace-driven fast-preflight
+.PHONY: install backend-install frontend-install lint lint-backend lint-frontend backend-test frontend-test test backend-typecheck frontend-typecheck frontend-build frontend-dev backend-serve generate-api alembic-check compose-lint docker-build docker-up docker-down docker-logs coverage test-quick clean go-test go-coverage go-test-gates helm-lint docker-lint sbom-local security-check mutation-test k8s-lint audit-metrics db-validate pre-commit-all verify-all test-trace-driven fast-preflight dev help
 
 install: backend-install frontend-install
 
@@ -194,6 +194,9 @@ db-validate:  ## Validate the MVP baseline (upgrade head, then schema drift chec
 
 pre-commit-all:  ## Run pre-commit on all files (slow but thorough)
 	pre-commit run --all-files
+
+frontend-typecheck:
+	npm run typecheck --prefix $(FRONTEND_DIR)
 
 # Development mode - run backend and frontend
 dev:

@@ -212,15 +212,32 @@ def _operator_rules(rules: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return [rule["ports"] for rule in rules if operator in rule.get("from", [])]
 
 
+def test_backend_scaler_has_no_dead_redis_queue_trigger_or_auth() -> None:
+    resources = _render_staging("--set", "keda.enabled=true")
+    backend = _scaled_object(resources, "-backend")
+    triggers = backend["spec"]["triggers"]
+
+    assert all(trigger["type"] != "redis" for trigger in triggers)
+    assert all(
+        trigger.get("metadata", {}).get("listName") != "backend_tasks"
+        for trigger in triggers
+    )
+    auth_names = [
+        item["metadata"]["name"]
+        for item in resources
+        if item.get("kind") == "TriggerAuthentication"
+    ]
+    assert not any(name.endswith("-trigger-auth-redis") for name in auth_names)
+    assert any(name.endswith("-trigger-auth-postgresql") for name in auth_names)
+
+
 def test_the_keda_operator_reaches_only_the_ports_its_scalers_read() -> None:
     resources = _render_staging("--set", "keda.enabled=true")
 
     assert _operator_rules(_ingress_on(resources, "nats")) == [
         [{"protocol": "TCP", "port": 8222}]
     ]
-    assert _operator_rules(_ingress_on(resources, "redis")) == [
-        [{"protocol": "TCP", "port": 6379}]
-    ]
+    assert _operator_rules(_ingress_on(resources, "redis")) == []
 
 
 @pytest.mark.parametrize(

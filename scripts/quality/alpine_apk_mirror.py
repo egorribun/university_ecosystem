@@ -244,9 +244,20 @@ def _mirror_set(
         )
         for index, item in enumerate(raw_packages)
     )
-    names = [package.name for package in packages]
-    if len(set(names)) != len(names) or names != sorted(names):
-        raise MirrorError(f"{context} packages must be unique and sorted by name")
+    state_keys = [(package.name, package.staged) for package in packages]
+    version_keys = [(package.name, package.version) for package in packages]
+    sort_keys = [
+        (package.name, package.staged, package.version) for package in packages
+    ]
+    if (
+        len(set(state_keys)) != len(state_keys)
+        or len(set(version_keys)) != len(version_keys)
+        or sort_keys != sorted(sort_keys)
+    ):
+        raise MirrorError(
+            f"{context} packages must have unique (name, staged) and "
+            "(name, version) and be sorted by (name, staged, version)"
+        )
     return MirrorSet(
         name=name,
         branch=_text(spec["branch"], f"{context} branch", _BRANCH),
@@ -729,7 +740,7 @@ def lock_manifest(
                 if not pending:
                     continue
                 directory = Path(scratch) / mirror_set.name / arch
-                found: dict[str, FileSpec] = {}
+                found: dict[tuple[str, str], FileSpec] = {}
                 for package in pending:
                     body, spec = _acquire(
                         mirror_set,
@@ -740,7 +751,7 @@ def lock_manifest(
                         expected=None,
                     )
                     _write_private_file(directory / package.file_name, body)
-                    found[package.name] = spec
+                    found[(package.name, package.version)] = spec
                 inspect_base_image(runner, mirror_set, arch)
                 directory.chmod(0o755)
                 verify_files(
@@ -751,8 +762,9 @@ def lock_manifest(
                     [package.file_name for package in pending],
                 )
                 for entry in data["sets"][mirror_set.name]["packages"]:
-                    if entry["name"] in found:
-                        spec = found[entry["name"]]
+                    key = (entry["name"], entry["version"])
+                    if key in found:
+                        spec = found[key]
                         entry["files"][arch] = {
                             "digest": spec.digest,
                             "size": spec.size,
