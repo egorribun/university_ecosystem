@@ -81137,9 +81137,7 @@ def test_depsweek_layer_restores_exact_predecessors() -> None:
     for path, (previous, current) in _DEPSWEEK_PINS.items():
         live = _node2424_source_if_current(
             path,
-            _jsdom313_source_if_current(
-                path, pathlib.Path.read_bytes(_DEPSWEEK_ROOT / path)
-            ),
+            _jsdom313_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes()),
         )
         assert hashlib.sha256(live).digest() == current
         restored = _depsweek_source_predecessor(path, live)
