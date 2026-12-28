@@ -522,3 +522,10 @@
     {{- fail "redis.metrics.passwordFileInitImage.pullPolicy=Always is required" -}}
   {{- end -}}
 {{- end -}}
+{{- /* The server refuses to start with a network that has host bits set (uvicorn would take it for a literal name). */ -}}
+{{- range $proxy := .Values.backend.config.trustedProxies -}}
+  {{- $parsed := fromJson (include "university-ecosystem.parseTrustedProxy" (dict "fieldPath" "backend.config.trustedProxies" "proxy" $proxy)) -}}
+  {{- if get $parsed "hostBits" -}}
+    {{- fail (printf "backend.config.trustedProxies: %s has host bits set, so the server would refuse to start; write the network address (for example 10.1.2.0/24) or a single address without a prefix" $proxy) -}}
+  {{- end -}}
+{{- end -}}
