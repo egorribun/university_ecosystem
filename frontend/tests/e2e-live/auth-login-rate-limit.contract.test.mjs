@@ -144,7 +144,10 @@ test("the limiter and the login form emit the copy and headers the spec asserts"
   // Only 401 swaps in the form's own credential copy; a 429 takes the auth forms'
   // shared rate-limit message before any API detail.
   assert.match(loginFlow, /error\.response\?\.status === 401\s*\?\s*t\("auth:login\.error"\)/u)
-  assert.match(loginFlow, /:\s*\(describeRateLimit\(error, t\) \?\?\s*resolveAuthErrorMessage\(/u)
+  assert.match(
+    loginFlow,
+    /:\s*\(describeRateLimit\(error, t\) \?\?\s*describeSessionLimit\(error, t\) \?\?\s*resolveAuthErrorMessage\(/u
+  )
   assert.match(
     serverErrors,
     /export const describeRateLimit = [\s\S]*?if \(response\?\.status !== 429\) return null[\s\S]*?t\("auth:messages\.rateLimited"\)\s*:\s*t\("auth:messages\.rateLimitedRetry", \{ duration: formatRetryWait\(seconds, t\) \}\)/u

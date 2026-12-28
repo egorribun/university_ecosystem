@@ -30,12 +30,18 @@ test("avatar UI validation matches the image API and live acceptance stays owner
   )
   assert.match(backend, /MAX_IMAGE_SIZE:[\s\S]*?5 \* 1024 \* 1024/u)
   assert.match(uploads, /export const MAX_IMAGE_UPLOAD_BYTES\s*=\s*5 \* 1024 \* 1024/u)
-  assert.match(avatarHook, /import \{ MAX_IMAGE_UPLOAD_BYTES \} from "@\/constants\/uploads"/u)
-  assert.match(avatarHook, /new Set\(\["image\/png", "image\/jpeg", "image\/webp"\]\)/u)
-  assert.match(avatarHook, /file\.size <= MAX_IMAGE_UPLOAD_BYTES/u)
+  assert.match(uploads, /IMAGE_UPLOAD_TYPES[^=]*= \["image\/jpeg", "image\/png", "image\/webp"\]/u)
+  assert.match(uploads, /export const IMAGE_UPLOAD_ACCEPT = IMAGE_UPLOAD_TYPES\.join\(","\)/u)
+  assert.match(uploads, /isImageUploadSize = [\s\S]*?file\.size <= MAX_IMAGE_UPLOAD_BYTES/u)
+  assert.match(
+    avatarHook,
+    /import \{ isImageUploadSize, isImageUploadType \} from "@\/constants\/uploads"/u
+  )
+  assert.match(avatarHook, /if \(!isImageUploadType\(file\)\)/u)
+  assert.match(avatarHook, /if \(!isImageUploadSize\(file\)\)/u)
 
   assert.equal(
-    (profileSection.match(/accept="image\/png,image\/jpeg,image\/webp"/gu) ?? []).length,
+    (profileSection.match(/accept=\{IMAGE_UPLOAD_ACCEPT\}/gu) ?? []).length,
     1,
     "the profile avatar picker advertises only API-supported formats"
   )

@@ -266,7 +266,7 @@ test("live Chromium proves post-action permission and real service-worker Web Pu
 
   assert.match(
     chatNotification,
-    /if chat_type == "group":[\s\S]*?notif_title = chat_name or "Group"[\s\S]*?f"\{sender_name\}: \{body_preview\}"/u
+    /if chat_type != "group":\s*return sender_name, body_preview\s*title = chat_name or translate\(\s*"notifications\.chat\.unnamed_group"[\s\S]*?f"\{sender_name\}: \{body_preview\}"/u
   )
   // The reply entry's type, key and link come from the module the deletion paths
   // also read, and its site keeps the topic and outbox-only push.
