@@ -31,7 +31,6 @@ from app.core import database, database_error_privacy, observability
 from app.core import logging as app_logging
 from app.core.config import settings
 from app.core.otel_span_privacy import ScrubbingSpanExporter
-from app.services import webpush
 from tests.fixtures import owned_baseline_postgres as owned
 
 initialize_database_for_tests = owned.initialize_database_for_tests
@@ -150,28 +149,6 @@ async def test_constraint_name_stays_readable(engines: list[Any]) -> None:
     assert ", constraint privacy_" in line
     assert "violates unique constraint" not in line
     assert "Key (value)" not in line
-
-
-def test_web_push_engine_hides_parameters(
-    server_url: URL, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    url = server_url.set(drivername="postgresql+psycopg", query={})
-    monkeypatch.setattr(webpush, "_get_sync_url", lambda: url.render_as_string(False))
-    monkeypatch.setattr(webpush, "_Session", None)
-    monkeypatch.setattr(webpush, "_sync_engine", None)
-    session_factory = webpush._ensure_sync_sessionmaker()
-    try:
-        with session_factory() as session, pytest.raises(DBAPIError) as raised:
-            session.execute(text("SELECT CAST(:value AS integer)"), {"value": _DIGEST})
-    finally:
-        webpush.cleanup()
-    assert "hide_parameters=True" in str(raised.value)
-    assert _DIGEST not in _log_line(raised.value)
-    # psycopg's own message, without the class that SQLAlchemy puts before it.
-    assert _DIGEST not in database_error_privacy.safe_error_text(raised.value)
-    assert _DIGEST not in str(
-        database_error_privacy.database_error_text(raised.value.orig)
-    )
 
 
 @pytest.mark.parametrize(

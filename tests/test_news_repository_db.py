@@ -29,7 +29,6 @@ from app.core.events import register_event_listeners
 from app.models.domain_events import StoredEvent
 from app.repositories.news_repository import NewsRepository
 from app.repositories.unit_of_work import uow_from_session
-from app.schemas.dtos import NewsDTO
 from app.services.news_service import NewsService
 
 
@@ -311,14 +310,15 @@ async def test_anonymous_reader_gets_the_like_count(
     news = await _add_news(db_session)
     await news_repo_db.toggle_like(news.id, user.id)
 
-    assert await news_repo_db.get_with_interactions(news.id) == (1, False)
-    assert await news_repo_db.get_with_interactions(news.id, user.id) == (1, True)
+    anonymous = await news_repo_db.get_interactions(news.id)
+    assert (anonymous.likes_count, anonymous.is_liked) == (1, False)
+    own = await news_repo_db.get_interactions(news.id, user.id)
+    assert (own.likes_count, own.is_liked) == (1, True)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("listing", ["published", "search"])
 async def test_pages_of_news_from_one_instant_are_ordered_by_id(
-    news_repo_db, db_session, listing
+    news_repo_db, db_session
 ):
     """Rows of one instant need a tie-break, or pages repeat and skip them."""
     instant = datetime(2030, 1, 1, tzinfo=UTC)
@@ -334,12 +334,11 @@ async def test_pages_of_news_from_one_instant_are_ordered_by_id(
         )
     await db_session.flush()
 
-    async def page(skip: int) -> list[NewsDTO]:
-        if listing == "search":
-            return await news_repo_db.search("same instant", skip=skip, limit=2)
-        return await news_repo_db.get_published(skip=skip, limit=2)
-
-    listed = [item.id.int for skip in (0, 2, 4) for item in await page(skip)]
+    listed = [
+        item.id.int
+        for skip in (0, 2, 4)
+        for item in await news_repo_db.search("same instant", skip=skip, limit=2)
+    ]
 
     assert listed == [5, 4, 3, 2, 1]
 
@@ -352,9 +351,11 @@ async def test_toggle_like_adds_once_and_removes_on_the_second_call(
     news = await _add_news(db_session)
 
     assert await news_repo_db.toggle_like(news.id, user.id) is True
-    assert await news_repo_db.get_with_interactions(news.id, user.id) == (1, True)
+    liked = await news_repo_db.get_interactions(news.id, user.id)
+    assert (liked.likes_count, liked.is_liked) == (1, True)
     assert await news_repo_db.toggle_like(news.id, user.id) is False
-    assert await news_repo_db.get_with_interactions(news.id, user.id) == (0, False)
+    unliked = await news_repo_db.get_interactions(news.id, user.id)
+    assert (unliked.likes_count, unliked.is_liked) == (0, False)
 
 
 _NOW = datetime(2026, 10, 17, 12, tzinfo=UTC)
@@ -627,92 +628,6 @@ async def test_like_statement_can_be_built_for_the_server_dialect():
 
     assert await NewsRepository(server).toggle_like(_uid(1), _uid(2)) is True
     execute.await_args.args[0].compile(dialect=postgresql.dialect())
-
-
-@pytest.fixture
-async def day_truncation(db_session: AsyncSession):
-    """Stand in on SQLite for ``date_trunc``, which reads units without case."""
-
-    def date_trunc(unit, value):
-        if unit is None or value is None:
-            return None
-        if unit.lower() != "day":
-            raise ValueError("unsupported unit")
-        return value[:10]
-
-    async def enable() -> None:
-        if not _on_sqlite(db_session):
-            return
-        connection = await db_session.connection()
-        await connection.run_sync(
-            lambda conn: conn.connection.dbapi_connection.create_function(
-                "date_trunc", 2, date_trunc
-            )
-        )
-
-    return enable
-
-
-@pytest.mark.parametrize(
-    ("bounds", "expected"),
-    [
-        ({}, [1, 2, 3, 4]),
-        ({"start_date": _NOW}, [2, 3, 4]),
-        ({"end_date": _NOW + timedelta(days=1)}, [1, 2, 3]),
-        ({"start_date": _NOW, "end_date": _NOW}, [2]),
-    ],
-)
-async def test_analytics_report_counts_each_item_within_inclusive_dates(
-    news_repo_db, db_session, user_factory, day_truncation, bounds, expected
-):
-    first, second = await user_factory(), await user_factory()
-    hours = {1: -24, 2: 0, 3: 24, 4: 48}
-    await _store(db_session, *[_item(n, hours=hours[n]) for n in (3, 1, 4, 2)])
-    await _store(
-        db_session,
-        models.NewsLike(news_id=_uid(2), user_id=first.id),
-        models.NewsLike(news_id=_uid(2), user_id=second.id),
-        models.NewsLike(news_id=_uid(3), user_id=first.id),
-        *[
-            models.NewsComment(news_id=_uid(number), user_id=first.id, content="c")
-            for number in (1, 2, 2, 2)
-        ],
-    )
-    await day_truncation()
-
-    rows, keys = await news_repo_db.get_analytics_data(**bounds)
-
-    assert list(keys) == [
-        "id",
-        "title",
-        "created_at",
-        "likes_count",
-        "comments_count",
-        "date",
-    ]
-    # SQLite answers without a zone and with the day as text; PostgreSQL keeps
-    # the zone and truncates to midnight.
-    report = {
-        row[0]: (
-            row[1],
-            row[2].replace(tzinfo=None),
-            row[3],
-            row[4],
-            str(row[5])[:10],
-        )
-        for row in rows
-    }
-    counts = {1: (0, 1), 2: (2, 3), 3: (1, 0), 4: (0, 0)}
-    assert len(rows) == len(expected)
-    assert report == {
-        _uid(n): (
-            f"News {n}",
-            (_NOW + timedelta(hours=hours[n])).replace(tzinfo=None),
-            *counts[n],
-            (_NOW + timedelta(hours=hours[n])).date().isoformat(),
-        )
-        for n in expected
-    }
 
 
 async def test_news_image_has_one_owner_and_at_most_one_item(

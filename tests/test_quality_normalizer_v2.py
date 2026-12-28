@@ -44,7 +44,7 @@ def evidence_repo(tmp_path: Path) -> Path:
         SCHEMA_PATH.read_bytes()
     )
     (tmp_path / "quality" / "ownership-mapping.json").write_text(
-        json.dumps({"tier0_rules": ["**/spicedb/**", "alembic/versions/**"]}),
+        json.dumps({"tier0_rules": ["**/auth.go", "alembic/versions/**"]}),
         encoding="utf-8",
     )
     (tmp_path / "quality" / "coverage-source-policy.json").write_bytes(
@@ -733,7 +733,7 @@ def test_normalizer_v2_zero_unit_tier0_derivation_validates_end_to_end(
     migration.write_text("revision = '20260825'\n", encoding="utf-8")
     ownership = evidence_repo / "quality/ownership-mapping.json"
     ownership.write_text(
-        json.dumps({"tier0_rules": ["**/spicedb/**", "alembic/versions/**"]}),
+        json.dumps({"tier0_rules": ["**/auth.go", "alembic/versions/**"]}),
         encoding="utf-8",
     )
     _commit_all(evidence_repo, "add zero-unit Tier0 source")
@@ -781,7 +781,7 @@ def test_normalizer_v2_zero_unit_tier0_derivation_validates_end_to_end(
         )
     )
     tier0_paths = {item["path"] for item in manifest["tier0"]["files"]}
-    assert "services/pkg/spicedb/client.go" in tier0_paths
+    assert "services/pkg/spiffe/auth.go" in tier0_paths
     assert migration_path in tier0_paths
     assert manifest["validation"] == {"valid": True, "errors": []}
 

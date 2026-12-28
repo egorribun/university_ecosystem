@@ -1,33 +1,21 @@
 """Database configuration, monitoring, and replica runtime-path tests."""
 
 import asyncio
-import datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 import app.core.database as db_module
 from app.core.database import (
-    _after_cursor_execute,
     _LazyProxy,
     _on_checkout_failed,
     _on_invalidate,
     _pool_metrics,
-    _query_start_time,
     _setup_slow_query_logging,
-    check_replication_lag,
-    configure_database,
     create_session_factory,
     get_read_db,
     init_database,
 )
-
-
-def test_configure_database():
-    # Trigger configure_database to cover line 39
-    with patch("sqlite3.register_adapter") as mock_register:
-        configure_database()
-        mock_register.assert_called_with(datetime.datetime, db_module.adapt_datetime)
 
 
 def test_pool_health_metrics_properties():
@@ -81,24 +69,6 @@ def test_setup_slow_query_logging_idempotence():
         db_module._before_cursor_execute,
     )
     listen.assert_not_called()
-
-
-def test_after_cursor_execute_fallback():
-    # Trigger _after_cursor_execute directly (lines 267-274)
-    # 1. No start time
-    _query_start_time.set(None)
-    _after_cursor_execute(None, None, "SELECT 1", None, None, False)
-
-    # 2. With start time and exceeding threshold
-    _query_start_time.set(1.0)
-    with (
-        patch("time.perf_counter", return_value=10.0),
-        patch("app.core.database._log_slow_query") as mock_log,
-        patch("app.core.database.settings") as mock_settings,
-    ):
-        mock_settings.slow_query_threshold_ms = 100.0  # 0.1ms
-        _after_cursor_execute(None, None, "SELECT 1", None, None, False)
-        mock_log.assert_called()
 
 
 def test_lazy_proxy_dunder_methods():
@@ -188,39 +158,6 @@ async def test_get_read_db():
     gen = get_read_db()
     async for session in gen:
         assert session is not None
-
-
-@pytest.mark.asyncio
-async def test_check_replication_lag_none():
-    with patch("app.core.database._read_replica_engine", None):
-        res = await check_replication_lag()
-        assert res is None
-
-
-@pytest.mark.asyncio
-async def test_check_replication_lag_success():
-    mock_conn = AsyncMock()
-    mock_result = MagicMock()
-    mock_result.one_or_none.return_value = (100.0,)
-    mock_conn.execute.return_value = mock_result
-
-    mock_engine = MagicMock()
-    mock_engine.connect.return_value = mock_conn
-    mock_engine.connect.return_value.__aenter__.return_value = mock_conn
-
-    with patch("app.core.database._read_replica_engine", mock_engine):
-        res = await check_replication_lag()
-        assert res == 100.0
-
-
-@pytest.mark.asyncio
-async def test_check_replication_lag_error():
-    mock_engine = MagicMock()
-    mock_engine.connect.side_effect = ConnectionError("Connection failed")
-
-    with patch("app.core.database._read_replica_engine", mock_engine):
-        res = await check_replication_lag()
-        assert res is None
 
 
 def test_create_session_factory_replica():

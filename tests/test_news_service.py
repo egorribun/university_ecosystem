@@ -91,25 +91,8 @@ async def test_toggle_like(news_service, mock_uow, mock_repo):
 
 
 # --------------------------------------------------------------------------- #
-# get_news / get_news_item — interaction enrichment    #
+# get_news_item — passthrough                                                 #
 # --------------------------------------------------------------------------- #
-
-
-@pytest.mark.asyncio
-async def test_get_news_enriches_with_interactions(news_service, mock_repo):
-    news_id, user_id = uuid4(), uuid4()
-    news_obj = MagicMock()
-    # Only the asked item and viewer have the like, so swapped arguments show.
-    mock_repo.get_with_interactions.side_effect = lambda asked_news, asked_user: (
-        (5, True) if (asked_news, asked_user) == (news_id, user_id) else (0, False)
-    )
-    mock_repo.get.return_value = news_obj
-
-    result = await news_service.get_news(news_id, user_id)
-
-    assert result is news_obj
-    assert result.likes_count == 5
-    assert result.is_liked is True
 
 
 @pytest.mark.asyncio
@@ -557,24 +540,6 @@ async def test_create_news_rejects_unowned_or_unclaimed_image_with_exact_error(
         )
     assert str(unclaimed.value) == "news_image_not_owned"
     assert uow.commits == 0
-
-
-@pytest.mark.asyncio
-async def test_get_news_forwards_news_and_user_ids_to_repository() -> None:
-    service, _uow, repo = _make_service()
-    news_id = uuid.uuid4()
-    user_id = uuid.uuid4()
-    dto = _make_dto(news_id=news_id, likes_count=0, is_liked=False)
-    repo.get_result = dto
-    repo.interactions_return = (9, True)
-
-    result = await service.get_news(news_id, user_id)
-
-    assert repo.interactions_calls == [(news_id, user_id)]
-    assert repo.get_calls == [news_id]
-    assert result is not None
-    assert result.likes_count == 9
-    assert result.is_liked is True
 
 
 @pytest.mark.asyncio

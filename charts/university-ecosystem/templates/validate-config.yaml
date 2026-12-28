@@ -172,9 +172,6 @@
   {{- fail "gatewayApi.enabled is blocked: the retained ingress contract of 50 requests/second with 5x per-client burst is not preserved by the local sourceCIDR Distinct rule rendered here. Envoy Gateway v1.9.5 keeps local counters per Envoy proxy and per route and RateLimitValue has no burst field, so the partial 50 requests/second per-IP limit does not preserve the burst across proxy/route boundaries. A global source-CIDR limit requires separately configured Envoy rate-limit service and datastore. The retained 20 concurrent connections per client contract cannot be represented by ClientTrafficPolicy.connection.connectionLimit, which is per Gateway/listener and proxy; setting it to 20 would cap the whole listener and conflict with WebSocket capacity. requestBuffer is attached only to the isolated /api/v1 HTTPRoute, fully buffers each request, can increase Envoy memory use, and is incompatible with streaming/WebSocket; the chart has no accepted concurrent-buffer memory budget and does not prove the ingress-wide 50 MiB limit on other paths." -}}
 {{- end -}}
 {{- $mfaSecretKeys := list .Values.applicationSecrets.keys.mfaTotpEncryptionKeys .Values.applicationSecrets.keys.mfaEmailOtpHMACKeys .Values.applicationSecrets.keys.mfaEmailOtpActiveHMACKeyId .Values.applicationSecrets.keys.mfaEmailDeliveryKEKs .Values.applicationSecrets.keys.mfaEmailDeliveryActiveKEKId .Values.applicationSecrets.keys.mfaTrustedDeviceHMACKeys .Values.applicationSecrets.keys.mfaTrustedDeviceActiveHMACKeyId -}}
-{{- if not .Values.applicationSecrets.keys.cwvManualTesterUserIds -}}
-  {{- fail "applicationSecrets.keys.cwvManualTesterUserIds must be set" -}}
-{{- end -}}
 {{- if ne (len $mfaSecretKeys) (len (uniq $mfaSecretKeys)) -}}
   {{- fail "MFA Secret key names must be pairwise unique" -}}
 {{- end -}}
@@ -266,15 +263,6 @@
   {{- end -}}
   {{- if not (regexMatch "^[0-9a-f]{40}$" .Values.global.imageTag) -}}
     {{- fail "global.imageTag must be the exact 40-character lowercase Git SHA in staging/production" -}}
-  {{- end -}}
-  {{- if ne .Values.cwv.releaseSHA .Values.global.imageTag -}}
-    {{- fail "cwv.releaseSHA must exactly equal global.imageTag in staging/production" -}}
-  {{- end -}}
-  {{- if ne .Values.cwv.frontendImageDigest .Values.frontend.image.digest -}}
-    {{- fail "cwv.frontendImageDigest must exactly equal frontend.image.digest in staging/production" -}}
-  {{- end -}}
-  {{- if or (lt (int .Values.cwv.deploymentRunID) 1) (lt (int .Values.cwv.deploymentRunAttempt) 1) -}}
-    {{- fail "cwv deployment run ID and attempt must be positive in staging/production" -}}
   {{- end -}}
   {{- if or (not .Values.wsHub.enabled) (lt (int .Values.wsHub.replicaCount) 2) -}}
     {{- fail "wsHub.enabled=true and wsHub.replicaCount>=2 are required in staging/production" -}}
@@ -456,9 +444,6 @@
   {{- if and (eq $environment "production") (ne .Values.ingress.issuer.kind "ClusterIssuer") -}}
     {{- fail "ingress.issuer.kind must be ClusterIssuer in production" -}}
   {{- end -}}
-  {{- if not .Values.backend.config.minioSecure -}}
-    {{- fail "backend.config.minioSecure=true is required in staging/production" -}}
-  {{- end -}}
   {{- if not .Values.backend.config.eventFileScannerEnabled -}}
     {{- fail "backend.config.eventFileScannerEnabled=true is required in staging/production" -}}
   {{- end -}}
@@ -535,5 +520,12 @@
   {{- end -}}
   {{- if ne .Values.redis.metrics.passwordFileInitImage.pullPolicy "Always" -}}
     {{- fail "redis.metrics.passwordFileInitImage.pullPolicy=Always is required" -}}
+  {{- end -}}
+{{- end -}}
+{{- /* The server refuses to start with a network that has host bits set (uvicorn would take it for a literal name). */ -}}
+{{- range $proxy := .Values.backend.config.trustedProxies -}}
+  {{- $parsed := fromJson (include "university-ecosystem.parseTrustedProxy" (dict "fieldPath" "backend.config.trustedProxies" "proxy" $proxy)) -}}
+  {{- if get $parsed "hostBits" -}}
+    {{- fail (printf "backend.config.trustedProxies: %s has host bits set, so the server would refuse to start; write the network address (for example 10.1.2.0/24) or a single address without a prefix" $proxy) -}}
   {{- end -}}
 {{- end -}}

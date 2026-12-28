@@ -1,4 +1,4 @@
-"""Comprehensive tests for UserService.
+"""Comprehensive tests for the user services.
 
 Coverage targets:
 - update_user_profile: email validation, preferences, existing email check
@@ -8,8 +8,6 @@ Coverage targets:
 - admin_update_user: forbidden, MFA reset notification
 - admin_delete_user: forbidden, not found, self-delete, success with cleanup
 - delete_avatar/cover: with and without existing file
-- export_user_data: full data export
-- delete_user_data: confirm check, full anonymization
 """
 
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -22,7 +20,7 @@ from app.core.exceptions.domain import (
     PermissionDenied,
 )
 from app.schemas import schemas
-from app.services.user_service import UserService
+from tests.helpers.user_services import user_services
 
 
 @pytest.fixture
@@ -152,7 +150,7 @@ async def test_delete_avatar_commits_before_deleting_existing_file(
         "app.services.user.media_service.delete_static_file",
         new=AsyncMock(side_effect=record_delete),
     ) as mock_delete:
-        await service.delete_avatar(mock_user)
+        await service.media.delete_avatar(mock_user)
 
     mock_delete.assert_awaited_once_with(
         avatar_url, owner_id=mock_user.id, media_kind="avatar"
@@ -171,7 +169,7 @@ async def test_delete_avatar_without_existing(service, mock_db, mock_user):
     service.repo._to_dto.return_value = mock_user
 
     with patch("app.services.user.media_service.delete_static_file") as mock_delete:
-        await service.delete_avatar(mock_user)
+        await service.media.delete_avatar(mock_user)
 
     mock_delete.assert_not_called()
 
@@ -196,7 +194,7 @@ async def test_upload_avatar_success(service, mock_db, mock_user, mock_request):
             "app.services.user.media_service.save_upload",
             return_value="/static/avatars/new.jpg",
         ):
-            result = await service.upload_avatar(mock_user, mock_file)
+            result = await service.media.upload_avatar(mock_user, mock_file)
 
     assert result.profile.avatar_url == "/static/avatars/new.jpg"
     service.uow.commit.assert_called_once()
@@ -237,7 +235,7 @@ async def test_upload_avatar_commit_failure(service, mock_db, mock_user, mock_re
                 ),
             ) as mock_delete:
                 with pytest.raises(RuntimeError, match="Commit failed"):
-                    await service.upload_avatar(mock_user, mock_file)
+                    await service.media.upload_avatar(mock_user, mock_file)
 
     service.uow.rollback.assert_awaited_once()
     mock_delete.assert_awaited_once_with(
@@ -262,7 +260,7 @@ def mock_admin_user():
 @pytest.fixture
 def service(mock_uow, mock_db, mock_repo, mock_audit, mock_notifications, monkeypatch):
     mock_repo.db = mock_db
-    s = UserService(
+    s = user_services(
         uow=mock_uow,
         audit=mock_audit,
         notifications=mock_notifications,
@@ -302,7 +300,9 @@ async def test_update_user_profile_success(service, mock_db, mock_user, mock_req
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
         service.repo._get_orm.return_value = mock_user
         service.repo._to_dto.return_value = mock_user
-        result = await service.update_user_profile(mock_user, data, mock_request)
+        result = await service.profile.update_user_profile(
+            mock_user, data, mock_request
+        )
 
     assert result.id == mock_user.id
     service.uow.commit.assert_called_once()
@@ -327,7 +327,7 @@ async def test_update_user_profile_does_not_query_email_uniqueness(
     service.repo._to_dto.return_value = mock_user
 
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
-        await service.update_user_profile(mock_user, data, mock_request)
+        await service.profile.update_user_profile(mock_user, data, mock_request)
 
     service.repo.check_email_exists.assert_not_awaited()
 
@@ -343,7 +343,7 @@ async def test_update_user_profile_preferences(
 
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
         service.repo._get_orm.return_value = mock_user
-        await service.update_user_profile(mock_user, data, mock_request)
+        await service.profile.update_user_profile(mock_user, data, mock_request)
 
     service.uow.commit.assert_called_once()
 
@@ -361,7 +361,7 @@ async def test_create_user_forbidden_non_admin(
     data = MagicMock()
 
     with pytest.raises(PermissionDenied):
-        await service.create_user(data, mock_request, mock_user)
+        await service.compliance.create_user(data, mock_request, mock_user)
 
 
 @pytest.mark.asyncio
@@ -377,7 +377,7 @@ async def test_create_user_teacher_requires_invite(
     data.password = sample_cred
 
     with pytest.raises(BusinessRuleViolation):
-        await service.create_user(data, mock_request, mock_admin_user)
+        await service.compliance.create_user(data, mock_request, mock_admin_user)
 
 
 @pytest.mark.asyncio
@@ -396,7 +396,7 @@ async def test_create_user_invalid_invite(
     service.repo.check_email_exists.return_value = False
 
     with pytest.raises(BusinessRuleViolation):
-        await service.create_user(data, mock_request, mock_admin_user)
+        await service.compliance.create_user(data, mock_request, mock_admin_user)
 
 
 @pytest.mark.asyncio
@@ -418,7 +418,7 @@ async def test_create_user_success(service, mock_db, mock_admin_user, mock_reque
         None  # Changed from mock_db.execute
     )
 
-    result = await service.create_user(data, mock_request, mock_admin_user)
+    result = await service.compliance.create_user(data, mock_request, mock_admin_user)
 
     assert result.id == 100
 
@@ -433,7 +433,7 @@ async def test_get_users_non_admin_no_search(service, mock_db, mock_user, mock_r
     """Test get_users fails for non-admin without search."""
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
         with pytest.raises(PermissionDenied):
-            await service.get_users(mock_request, mock_user)
+            await service.profile.get_users(mock_user)
 
 
 @pytest.mark.asyncio
@@ -443,8 +443,8 @@ async def test_get_users_non_admin_with_search(
     service.repo.list_users.return_value = []
 
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
-        result = await service.get_users(
-            mock_request, mock_user, filters=schemas.UserSearchFilter(search="test")
+        result = await service.profile.get_users(
+            mock_user, filters=schemas.UserSearchFilter(search="test")
         )
 
     assert result == []
@@ -458,8 +458,8 @@ async def test_get_users_admin(service, mock_db, mock_admin_user, mock_request):
     service.repo.list_users.return_value = mock_users
 
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
-        result = await service.get_users(
-            mock_request, mock_admin_user, filters=schemas.UserSearchFilter()
+        result = await service.profile.get_users(
+            mock_admin_user, filters=schemas.UserSearchFilter()
         )
 
     assert len(result) == 2
@@ -477,7 +477,7 @@ async def test_admin_update_user_forbidden(service, mock_db, mock_user, mock_req
 
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
         with pytest.raises(PermissionDenied):
-            await service.admin_update_user(2, data, mock_request, mock_user)
+            await service.profile.admin_update_user(2, data, mock_request, mock_user)
 
 
 @pytest.mark.asyncio
@@ -503,7 +503,7 @@ async def test_admin_update_user_success(
 
         service.repo._get_orm.return_value = updated_user
         service.repo._to_dto.return_value = updated_user
-        result = await service.admin_update_user(
+        result = await service.profile.admin_update_user(
             target_uuid, data, mock_request, mock_admin_user
         )
 
@@ -538,7 +538,7 @@ async def test_admin_update_user_mfa_reset(
         with patch("app.auth.mfa.reset_user_mfa", return_value=reset_stats):
             service.repo._get_orm.return_value = updated_user
             service.repo._to_dto.return_value = updated_user
-            await service.admin_update_user(
+            await service.profile.admin_update_user(
                 target_uuid, data, mock_request, mock_admin_user
             )
 
@@ -557,7 +557,7 @@ async def test_admin_delete_user_forbidden(service, mock_db, mock_user, mock_req
 
     target_uuid = uuid.uuid4()
     with pytest.raises(PermissionDenied):
-        await service.admin_delete_user(target_uuid, mock_request, mock_user)
+        await service.compliance.admin_delete_user(target_uuid, mock_request, mock_user)
 
 
 @pytest.mark.asyncio
@@ -569,7 +569,7 @@ async def test_admin_delete_user_not_found(
     service.repo.get.return_value = None
 
     with pytest.raises(EntityNotFound):
-        await service.admin_delete_user(999, mock_request, mock_admin_user)
+        await service.compliance.admin_delete_user(999, mock_request, mock_admin_user)
 
 
 @pytest.mark.asyncio
@@ -579,7 +579,7 @@ async def test_admin_delete_user_self(service, mock_db, mock_admin_user, mock_re
     service.repo.get.return_value = mock_admin_user
 
     with pytest.raises(BusinessRuleViolation):
-        await service.admin_delete_user(
+        await service.compliance.admin_delete_user(
             mock_admin_user.id, mock_request, mock_admin_user
         )
 
@@ -592,7 +592,7 @@ async def test_admin_delete_user_success(
     service.repo._get_orm.return_value = mock_user
     service.repo.get.return_value = mock_user
 
-    result = await service.admin_delete_user(
+    result = await service.compliance.admin_delete_user(
         mock_user.id, mock_request, mock_admin_user
     )
 

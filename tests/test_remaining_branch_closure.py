@@ -1,6 +1,5 @@
 """Targeted closure tests for the final one-branch backend modules."""
 
-import asyncio
 import builtins
 import importlib
 from types import SimpleNamespace
@@ -81,80 +80,6 @@ async def test_reset_mfa_changed_without_notification():
 
 
 @pytest.mark.asyncio
-async def test_notifications_stop_does_not_clear_replaced_scheduler_task():
-    import app.workers.notifications as workers
-
-    workers._scheduler_task = None
-    stop = await workers.start_notifications_scheduler(
-        poll_seconds=60,
-        window_minutes=5,
-        max_backoff_seconds=1,
-    )
-    replacement = asyncio.create_task(asyncio.sleep(60))
-    workers._scheduler_task = replacement
-
-    await stop()
-    assert workers._scheduler_task is replacement
-
-    replacement.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await replacement
-    workers._scheduler_task = None
-
-
-def test_redis_circuit_breaker_deduplicates_and_contains_sync_listener_errors():
-    from app.core.ratelimit.circuit_breaker import CircuitState, RedisCircuitBreaker
-
-    breaker = RedisCircuitBreaker(failure_threshold=1)
-    listener = MagicMock(side_effect=RuntimeError("listener failed"))
-    breaker.add_state_listener(listener)
-    breaker.add_state_listener(listener)
-
-    breaker._transition(CircuitState.CLOSED, CircuitState.OPEN)
-
-    listener.assert_called_once_with(CircuitState.CLOSED, CircuitState.OPEN)
-    assert len(breaker._state_listeners) == 1
-
-
-def test_redis_circuit_breaker_accepts_sync_listener_without_result():
-    from app.core.ratelimit.circuit_breaker import CircuitState, RedisCircuitBreaker
-
-    breaker = RedisCircuitBreaker(failure_threshold=1)
-    listener = MagicMock(return_value=None)
-    breaker.add_state_listener(listener)
-
-    breaker._transition(CircuitState.CLOSED, CircuitState.OPEN)
-
-    listener.assert_called_once_with(CircuitState.CLOSED, CircuitState.OPEN)
-
-
-@pytest.mark.asyncio
-async def test_redis_circuit_breaker_schedules_async_listener():
-    from app.core.ratelimit.circuit_breaker import CircuitState, RedisCircuitBreaker
-
-    breaker = RedisCircuitBreaker(failure_threshold=1)
-    listener = AsyncMock()
-    breaker.add_state_listener(listener)
-
-    breaker._transition(CircuitState.CLOSED, CircuitState.OPEN)
-    await asyncio.sleep(0)
-
-    listener.assert_awaited_once_with(CircuitState.CLOSED, CircuitState.OPEN)
-
-
-def test_redis_circuit_breaker_runs_async_listener_without_loop():
-    from app.core.ratelimit.circuit_breaker import CircuitState, RedisCircuitBreaker
-
-    breaker = RedisCircuitBreaker(failure_threshold=1)
-    listener = AsyncMock()
-    breaker.add_state_listener(listener)
-
-    breaker._transition(CircuitState.CLOSED, CircuitState.OPEN)
-
-    listener.assert_awaited_once_with(CircuitState.CLOSED, CircuitState.OPEN)
-
-
-@pytest.mark.asyncio
 async def test_response_hardening_options_without_requested_headers():
     request = MagicMock()
     request.url.path = "/api/v1/health"
@@ -216,46 +141,6 @@ def test_middleware_setup_skips_endpoint_when_parser_returns_none(monkeypatch):
         if entry.cls.__name__ == "RateLimitMiddleware"
     )
     assert middleware.kwargs["endpoint_limits"] == ()
-
-
-@pytest.mark.asyncio
-async def test_graphql_context_ignores_bearer_payload_without_jti():
-    from app.graphql.schema import get_context
-
-    request = MagicMock()
-    request.app.dependency_overrides = {}
-    request.state.dishka_container.get = AsyncMock(return_value=MagicMock())
-    request.headers = {"Authorization": "Bearer token-without-jti"}
-
-    with (
-        patch("app.auth.security.decode_token", return_value={"sub": "user-123"}),
-        patch(
-            "app.services.auth.graphql_token_validator.GraphQLTokenValidator.validate"
-        ) as validate,
-    ):
-        async for context in get_context(request):
-            assert context.current_user is None
-        validate.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_graphql_context_ignores_bearer_with_empty_payload():
-    from app.graphql.schema import get_context
-
-    request = MagicMock()
-    request.app.dependency_overrides = {}
-    request.state.dishka_container.get = AsyncMock(return_value=MagicMock())
-    request.headers = {"Authorization": "Bearer invalid-token"}
-
-    with (
-        patch("app.auth.security.decode_token", return_value=None),
-        patch(
-            "app.services.auth.graphql_token_validator.GraphQLTokenValidator.validate"
-        ) as validate,
-    ):
-        async for context in get_context(request):
-            assert context.current_user is None
-        validate.assert_not_called()
 
 
 def test_push_topics_resolves_settings_when_allowed_topics_omitted(monkeypatch):
@@ -373,19 +258,3 @@ def test_ws_hub_client_double_checked_lock_returns_racing_instance(monkeypatch):
     monkeypatch.setattr(module, "_client_lock", RacingLock())
 
     assert module._get_client() is sentinel
-
-
-@pytest.mark.asyncio
-async def test_ws_hub_control_wrapper_delegates(monkeypatch):
-    from app.services import ws_hub_client as module
-
-    client = AsyncMock()
-    monkeypatch.setattr(module, "_get_client", lambda: client)
-
-    await module.publish_ws_hub_control("user-1", action="logout", reason="test")
-
-    client.publish_control_event.assert_awaited_once_with(
-        user_id="user-1",
-        action="logout",
-        reason="test",
-    )

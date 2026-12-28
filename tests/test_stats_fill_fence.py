@@ -18,10 +18,8 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from app.deps.cache import (
     CacheEntry,
     MemoryCache,
-    NatsKVCache,
     NullCache,
     RedisCache,
-    RedisClusterCache,
     TieredCache,
     cache_payload_etag,
 )
@@ -210,8 +208,6 @@ async def test_unsupported_backends_fail_closed():
     for cache in (
         NullCache(),
         TieredCache(MemoryCache(), MemoryCache()),
-        RedisClusterCache("unused", 120),
-        NatsKVCache(bucket="ue_cache", default_ttl=120),
     ):
         f = StatsFillFence(cache)
         assert f.supported is False

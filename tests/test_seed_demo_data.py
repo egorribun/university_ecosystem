@@ -1089,9 +1089,9 @@ async def test_demo_schedule_data_has_no_internal_conflicts() -> None:
             )
         )
 
-    conflicts = await ScheduleOptimizerService().batch_detect_conflicts(items)
-
-    assert conflicts == []
+    optimizer = ScheduleOptimizerService()
+    for index, item in enumerate(items):
+        assert await optimizer.detect_conflicts(item, items[index + 1 :]) == []
 
 
 async def test_seed_schedule_rejects_but_preserves_legacy_group_conflicts(

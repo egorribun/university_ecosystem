@@ -315,17 +315,14 @@ async def test_broadcast_presence_publishes_and_fans_out() -> None:
             new=AsyncMock(return_value={recipient}),
         ),
         patch("app.api.ws.presence.presence_pubsub", pubsub),
-        patch.object(module, "record_presence_event") as event,
     ):
         result = await manager.broadcast_presence(
             user_id,
             True,
             datetime.now(UTC),
-            source="test",
         )
     assert result == 1
     pubsub.publish.assert_awaited_once()
-    event.assert_called_once_with("active", "test")
 
 
 @pytest.mark.asyncio
@@ -339,18 +336,13 @@ async def test_broadcast_presence_throttle_and_empty_audience() -> None:
         patch.object(
             module, "settings", SimpleNamespace(presence_ping_min_interval_seconds=60)
         ),
-        patch.object(module, "record_presence_throttled") as throttled,
         patch(
             "app.api.ws.presence._get_presence_audience", new=AsyncMock()
         ) as audience,
     ):
         assert (
-            await manager.broadcast_presence(
-                user_id, False, None, source="test", publish=False
-            )
-            == 0
+            await manager.broadcast_presence(user_id, False, None, publish=False) == 0
         )
-    throttled.assert_called_once_with("inactive", "test")
     audience.assert_not_awaited()
 
     with (
@@ -366,9 +358,7 @@ async def test_broadcast_presence_throttle_and_empty_audience() -> None:
             SimpleNamespace(publish=AsyncMock()),
         ),
     ):
-        assert (
-            await manager.broadcast_presence(user_id, False, None, source="test") == 0
-        )
+        assert await manager.broadcast_presence(user_id, False, None) == 0
 
 
 @pytest.mark.asyncio
@@ -390,25 +380,8 @@ async def test_broadcast_presence_can_skip_pubsub_publish() -> None:
         ),
         patch("app.api.ws.presence.presence_pubsub", pubsub),
     ):
-        assert (
-            await manager.broadcast_presence(
-                user_id, True, None, source="test", publish=False
-            )
-            == 1
-        )
+        assert await manager.broadcast_presence(user_id, True, None, publish=False) == 1
     pubsub.publish.assert_not_awaited()
-
-
-def test_connection_manager_dependency_prefers_app_state_then_global() -> None:
-    from app.api.ws import connection_manager as module
-
-    app_manager = object()
-    request = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(connection_manager=app_manager))
-    )
-    assert module.get_connection_manager(request) is app_manager
-    fallback_request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
-    assert module.get_connection_manager(fallback_request) is module.manager
 
 
 @pytest.mark.asyncio
@@ -873,9 +846,7 @@ async def test_broadcast_presence_isolates_unexpected_error_and_delivers_payload
                 ),
                 patch("app.api.ws.presence.presence_pubsub", pubsub),
             ):
-                sent = await manager.broadcast_presence(
-                    actor_id, True, seen_at, source="ws"
-                )
+                sent = await manager.broadcast_presence(actor_id, True, seen_at)
 
         assert sent == 1
         healthy_socket.send_json.assert_awaited_once_with(

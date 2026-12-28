@@ -90,9 +90,6 @@ COVERAGE_PRODUCER_SPECS: tuple[CoverageProducerSpec, ...] = (
         "go_spiffe", "go-coverage-services-pkg-spiffe-attempt-", "test"
     ),
     CoverageProducerSpec(
-        "go_spicedb", "go-coverage-services-pkg-spicedb-attempt-", "test"
-    ),
-    CoverageProducerSpec(
         "python_migration",
         "python-migration-coverage-attempt-",
         "db-migration-gate",

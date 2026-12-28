@@ -18,7 +18,7 @@ from structlog.typing import EventDict
 
 import app.workers.cdc_outbox as cdc
 import app.workers.outbox as outbox_mod
-from app.core.events import DomainEvent, EventMetadata, UserCreated
+from app.core.events import DomainEvent, EventMetadata, EventUpdated
 from app.core.nats_broker import NatsTaskBroker
 from tests.helpers.log_events import captured_log_events
 
@@ -645,8 +645,8 @@ async def test_dispatch_insert_record_filters_reserved_payload_fields(
         "event_id": "payload-id",
         "occurred_at": "not-a-datetime",
         "metadata": {"bad": 1},
-        "user_id": str(user_id),
-        "email": "safe@example.test",
+        "event_id_entity": str(user_id),
+        "title": "safe@example.test",
         "extra": "ignored",
     }
     record = cdc.CDCInsertRecord(
@@ -654,7 +654,7 @@ async def test_dispatch_insert_record_filters_reserved_payload_fields(
         relation_name="stored_events",
         data={
             "id": "stored-reserved",
-            "event_type": "UserCreated",
+            "event_type": "EventUpdated",
             "payload": raw_payload,
             "metadata_": {},
         },
@@ -662,11 +662,11 @@ async def test_dispatch_insert_record_filters_reserved_payload_fields(
     )
 
     event = await worker.dispatch_insert_record(record)
-    assert isinstance(event, UserCreated)
+    assert isinstance(event, EventUpdated)
     assert event.event_id != "payload-id"
     assert isinstance(event.occurred_at, datetime)
     assert isinstance(event.metadata, EventMetadata)
-    assert event.email == "safe@example.test"
+    assert event.title == "safe@example.test"
     assert broker.publish_calls[0][1]["payload"] == raw_payload
 
 
@@ -688,7 +688,7 @@ async def test_dispatch_insert_record_handles_invalid_and_missing_user_id(
             relation_name="stored_events",
             data={
                 "id": "stored-invalid-uid",
-                "event_type": "UserCreated",
+                "event_type": "EventUpdated",
                 "payload": {},
                 "metadata_": {
                     "event_id": "meta-invalid",
@@ -699,7 +699,7 @@ async def test_dispatch_insert_record_handles_invalid_and_missing_user_id(
             lsn=30,
         )
     )
-    assert isinstance(invalid_event, UserCreated)
+    assert isinstance(invalid_event, EventUpdated)
     assert invalid_event.metadata.user_id is None
     assert broker.publish_calls[0][1]["metadata"] == {
         "correlation_id": "corr-bad-uid",
@@ -712,14 +712,14 @@ async def test_dispatch_insert_record_handles_invalid_and_missing_user_id(
             relation_name="stored_events",
             data={
                 "id": "stored-missing-uid",
-                "event_type": "UserCreated",
+                "event_type": "EventUpdated",
                 "payload": {},
                 "metadata_": {"correlation_id": "corr-no-uid"},
             },
             lsn=31,
         )
     )
-    assert isinstance(missing_event, UserCreated)
+    assert isinstance(missing_event, EventUpdated)
     assert missing_event.metadata.user_id is None
     assert broker.publish_calls[1][1]["metadata"] == {
         "correlation_id": "corr-no-uid",
@@ -749,15 +749,15 @@ async def test_dispatch_insert_record_emits_span_payload_metrics_and_debug_log(
     stored_id = str(uuid.uuid4())
     user_id = uuid.uuid4()
     raw_payload: dict[str, object] = {
-        "user_id": str(user_id),
-        "email": "alice@example.test",
+        "event_id_entity": str(user_id),
+        "title": "alice@example.test",
     }
     record = cdc.CDCInsertRecord(
         relation_id=1,
         relation_name="stored_events",
         data={
             "id": stored_id,
-            "event_type": "UserCreated",
+            "event_type": "EventUpdated",
             "payload": raw_payload,
             "metadata_": {
                 "event_id": "meta-evt-1",
@@ -769,20 +769,20 @@ async def test_dispatch_insert_record_emits_span_payload_metrics_and_debug_log(
     )
 
     event = await worker.dispatch_insert_record(record)
-    assert isinstance(event, UserCreated)
+    assert isinstance(event, EventUpdated)
     assert len(recorder_tracer.spans) == 1
     span_name, span = recorder_tracer.spans[0]
     assert span_name == "cdc_outbox.dispatch_event"
     assert span.attributes == [
-        ("cdc_outbox.event_type", "UserCreated"),
+        ("cdc_outbox.event_type", "EventUpdated"),
         ("cdc_outbox.stored_event_id", stored_id),
     ]
     assert broker.publish_calls == [
         (
-            "outbox.events.UserCreated",
+            "outbox.events.EventUpdated",
             {
                 "event_id": "meta-evt-1",
-                "event_type": "user.created",
+                "event_type": "event.updated",
                 "stored_event_id": stored_id,
                 "payload": raw_payload,
                 "metadata": {
@@ -795,15 +795,15 @@ async def test_dispatch_insert_record_emits_span_payload_metrics_and_debug_log(
             stored_id,
         )
     ]
-    assert histogram.calls == [({"event_type": "UserCreated"}, pytest.approx(0.004))]
-    assert counter.calls == [({"event_type": "UserCreated", "status": "success"}, 1)]
+    assert histogram.calls == [({"event_type": "EventUpdated"}, pytest.approx(0.004))]
+    assert counter.calls == [({"event_type": "EventUpdated", "status": "success"}, 1)]
     assert len(_records(module_events, "debug")) == 1
     debug_args, debug_kwargs = _records(module_events, "debug")[0]
     assert debug_kwargs == {}
     assert len(debug_args) == 4
     assert debug_args[0] == "CDC Outbox: dispatched event %s (type: %s) in %.3fms"
     assert debug_args[1] == stored_id
-    assert debug_args[2] == "UserCreated"
+    assert debug_args[2] == "EventUpdated"
     assert debug_args[3] == pytest.approx(4.0)
 
 
@@ -875,14 +875,14 @@ async def test_dispatch_insert_record_failure_records_metric_and_error_log(
     record = cdc.CDCInsertRecord(
         relation_id=1,
         relation_name="stored_events",
-        data={"id": stored_id, "event_type": "UserCreated", "payload": {}},
+        data={"id": stored_id, "event_type": "EventUpdated", "payload": {}},
         lsn=60,
     )
 
     result = await worker.dispatch_insert_record(record)
     assert result is None
     assert histogram.calls == []
-    assert counter.calls == [({"event_type": "UserCreated", "status": "failed"}, 1)]
+    assert counter.calls == [({"event_type": "EventUpdated", "status": "failed"}, 1)]
     assert len(_records(module_events, "error")) == 1
     error_args, error_kwargs = _records(module_events, "error")[0]
     assert error_args == (

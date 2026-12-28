@@ -12,48 +12,28 @@ import pytest
 from app.core.events import (
     AttachmentCleanupRequested,
     EventCreated,
-    EventRegistration,
     MessageDeleted,
     MessageEdited,
     MessageSent,
-    MfaEnabled,
     NewsCreated,
-    NotificationSent,
     NotificationsRequested,
-    UserCreated,
-    UserLoggedIn,
 )
 from app.services import event_handlers
 
 
 @pytest.mark.asyncio
-async def test_simple_event_handlers_accept_normal_and_optional_payloads():
-    logged = UserCreated(user_id=1, email="a@example.com")
-    created = UserCreated(user_id=1)
-    login = UserLoggedIn(user_id=1, ip_address=None)
-    mfa = MfaEnabled(user_id=1, method="totp")
+async def test_simple_event_handlers_accept_normal_payloads():
     event = EventCreated(event_id_entity=2, organizer_id=3, title="Event")
-    registration = EventRegistration(event_id_entity=2, user_id=3)
-    notification = NotificationSent(
-        notification_id="n-1", user_id=3, notification_type="push"
-    )
 
     with (
         patch.object(event_handlers.logger, "info") as info,
         patch.object(event_handlers.logger, "debug") as debug,
     ):
-        assert (await event_handlers.log_all_events(logged)) is None
-        assert (await event_handlers.handle_user_created(created)) is None
-        assert (await event_handlers.handle_user_logged_in(login)) is None
-        assert (await event_handlers.handle_mfa_enabled(mfa)) is None
+        assert (await event_handlers.log_all_events(event)) is None
         assert (await event_handlers.handle_event_created(event)) is None
-        assert (await event_handlers.handle_event_registration(registration)) is None
-        assert (await event_handlers.handle_notification_sent(notification)) is None
 
     assert info.call_args_list == [
-        call("Domain event: %s (id=%s)", logged.event_type, logged.event_id),
-        call("New user registered: user_id=%s", created.user_id),
-        call("MFA enabled: user_id=%s, method=%s", mfa.user_id, mfa.method),
+        call("Domain event: %s (id=%s)", event.event_type, event.event_id),
         call(
             "Event created: event_id=%s, organizer=%s, title=%s",
             event.event_id_entity,
@@ -61,20 +41,7 @@ async def test_simple_event_handlers_accept_normal_and_optional_payloads():
             event.title,
         ),
     ]
-    assert debug.call_args_list == [
-        call("User login: user_id=%s, ip=%s", login.user_id, "unknown"),
-        call(
-            "Event registration: event_id=%s, user_id=%s",
-            registration.event_id_entity,
-            registration.user_id,
-        ),
-        call(
-            "Notification sent: notification_id=%s, user_id=%s, type=%s",
-            notification.notification_id,
-            notification.user_id,
-            notification.notification_type,
-        ),
-    ]
+    debug.assert_not_called()
 
 
 def _session(db: AsyncMock) -> MagicMock:
@@ -91,7 +58,7 @@ def _session(db: AsyncMock) -> MagicMock:
 def test_legacy_created_event_payload_defaults_locale(event_type, id_field) -> None:
     payload = {id_field: str(uuid4()), "title": "Existing source event"}
 
-    event = event_type.from_dict(payload)
+    event = event_type(**payload)
 
     assert event.locale is None
 
@@ -571,14 +538,11 @@ async def test_notification_redelivery_commits_partial_results_before_retry():
 
 @pytest.mark.asyncio
 async def test_notification_outbox_event_replays_original_payload_metadata():
-    event = NotificationsRequested.from_dict(
-        {
-            "notification_ids": [str(uuid4())],
-            "channel": "push",
-            "payload_data": {"category": "system", "version": "9.0.0"},
-        }
+    event = NotificationsRequested(
+        notification_ids=[str(uuid4())],
+        channel="push",
+        payload_data={"category": "system", "version": "9.0.0"},
     )
-    assert event.payload_data == {"category": "system", "version": "9.0.0"}
 
     db = MagicMock()
     db.commit = AsyncMock()
@@ -611,7 +575,7 @@ def test_configure_event_handlers_registers_global_subscriptions():
         event_handlers.configure_event_handlers()
 
     subscribe_all.assert_called_once_with(event_handlers.log_all_events)
-    assert subscribe.call_count == 29
+    assert subscribe.call_count == 24
     subscribe.assert_any_call(
         "chat.participant_cache_invalidation",
         event_handlers.handle_chat_participant_cache_invalidation,
@@ -653,8 +617,6 @@ async def test_audit_only_producers_have_explicit_durable_acknowledgement(
         "SCHEDULE_CREATED",
         "GRADE_ASSIGNED",
         "GRADE_MODIFIED",
-        "NOTIFICATION_DEAD_LETTER_RETRY",
-        "NOTIFICATION_DEAD_LETTER_PURGE",
     }
     bus = EventBus()
     acknowledge = AsyncMock()

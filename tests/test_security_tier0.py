@@ -30,16 +30,6 @@ async def test_async_password_wrappers_offload_sync_operations() -> None:
 
     with patch.object(
         security,
-        "verify_and_update_password_sync",
-        return_value=(True, None),
-    ):
-        assert await security.verify_and_update_password("password", "hash") == (
-            True,
-            None,
-        )
-
-    with patch.object(
-        security,
         "get_password_hash_sync",
         return_value="$argon2id$test",
     ):
@@ -53,29 +43,6 @@ def test_verify_password_sync_accepts_valid_argon2_hash() -> None:
     mock_hasher.verify.return_value = None
     with patch.object(security, "argon2_hasher", mock_hasher):
         assert security.verify_password_sync("password", "$argon2id$valid") is True
-
-
-def test_verify_and_update_rehashes_valid_argon2_hash() -> None:
-    from app.auth import security
-
-    mock_hasher = MagicMock()
-    mock_hasher.check_needs_rehash.return_value = True
-    mock_hasher.hash.return_value = "$argon2id$new"
-    with patch.object(security, "argon2_hasher", mock_hasher):
-        assert security.verify_and_update_password_sync(
-            "password", "$argon2id$old"
-        ) == (True, "$argon2id$new")
-
-
-def test_verify_and_update_keeps_current_argon2_hash() -> None:
-    from app.auth import security
-
-    mock_hasher = MagicMock()
-    mock_hasher.check_needs_rehash.return_value = False
-    with patch.object(security, "argon2_hasher", mock_hasher):
-        assert security.verify_and_update_password_sync(
-            "password", "$argon2id$current"
-        ) == (True, None)
 
 
 def test_password_policy_rejects_short_password(monkeypatch) -> None:

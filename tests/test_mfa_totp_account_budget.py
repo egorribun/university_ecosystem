@@ -245,31 +245,38 @@ async def test_totp_account_budget_skips_limiter_when_disabled(
 
 
 @pytest.mark.asyncio
-async def test_get_challenge_consumption_persists_state(
-    db_session, user_factory
+async def test_challenge_consumption_persists_state(
+    db_session, user_factory, monkeypatch
 ) -> None:
     from sqlalchemy import select
 
     from app.models import MfaChallenge
     from app.models.auth import ChallengeState
 
+    async def accept(*_args: object, **_kwargs: object) -> bool:
+        return True
+
+    monkeypatch.setattr("app.auth.mfa.recovery.verify_recovery_code", accept)
+    flow_session = f"coverage-{uuid4().hex}"
     user = await user_factory()
     issued = await mfa.issue_challenge(
         db_session,
         user_id=user.id,
-        challenge_type="totp-verify",
+        challenge_type="recovery_code",
         flow="login",
-        session_identifier=f"coverage-{uuid4().hex}",
+        session_identifier=flow_session,
         client_fingerprint="f" * 64,
     )
     await db_session.commit()
 
-    consumed = await mfa.get_challenge(
+    consumed, _session = await mfa.consume_challenge(
         db_session,
-        token=issued.challenge_token,
-        challenge_type="totp-verify",
+        challenge_token=issued.challenge_token,
+        challenge_type="recovery_code",
         user_id=user.id,
-        consume=True,
+        provided_code="AAAA-BBBB",
+        client_fingerprint="f" * 64,
+        login_session_identifier=flow_session,
         locale="en",
     )
     assert consumed.consumed_at is not None

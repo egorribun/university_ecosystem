@@ -71,7 +71,6 @@ async def test_shutdown_marks_container_closed_before_close_failure() -> None:
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
         patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
         pytest.raises(RuntimeError, match="container close failed"),
     ):
@@ -184,7 +183,6 @@ async def test_lifespan_binds_nats_app_and_disposes_pools_in_production() -> Non
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
         patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
         patch(
             "app.core.nats_broker.broker.close", new_callable=AsyncMock
@@ -223,7 +221,6 @@ async def test_shutdown_subsystems_handles_missing_dishka_container():
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
         patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
         patch("app.core.nats_broker.broker.close", new_callable=AsyncMock),
         patch("app.core.nats_broker.set_app"),
@@ -252,7 +249,6 @@ async def test_shutdown_skips_pool_disposal_when_lifespan_started_in_testing() -
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
         patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
         patch("app.core.nats_broker.broker.close", new_callable=AsyncMock),
         patch("app.core.nats_broker.set_app"),

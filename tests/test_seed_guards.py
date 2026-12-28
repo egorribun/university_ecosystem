@@ -434,8 +434,8 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
     from sqlalchemy import func, select, text
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+    from app.models.dead_letter import DeadLetterJob
     from app.models.logs import DataAccessLog
-    from app.models.notifications import NotificationQueueJob
 
     monkeypatch.delenv("AUDIT_LOG_SECRET_FILE", raising=False)
     monkeypatch.setenv("AUDIT_LOG_SECRET", secrets.token_hex(32))
@@ -452,17 +452,14 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
     async def groups(_db):
         return {}
 
-    async def users(_db, _groups):
-        return []
+    dead_letter_before_failure = []
 
-    queued_before_failure = []
-    seed_queue = seed_admin_data.seed_live_notification_queue_fixture
-
-    async def queue_and_count(db):
-        await seed_queue(db)
-        queued_before_failure.append(
-            await db.scalar(select(func.count()).select_from(NotificationQueueJob))
+    async def users(db, _groups):
+        await seed_admin_data.seed_dead_letter_jobs(db)
+        dead_letter_before_failure.append(
+            await db.scalar(select(func.count()).select_from(DeadLetterJob))
         )
+        return []
 
     try:
         async with engine.begin() as connection:
@@ -474,7 +471,7 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
             )
             await connection.run_sync(Tenant.__table__.create)
             await connection.run_sync(DataAccessLog.__table__.create)
-            await connection.run_sync(NotificationQueueJob.__table__.create)
+            await connection.run_sync(DeadLetterJob.__table__.create)
             await connection.exec_driver_sql(
                 "CREATE TABLE seed_markers (id INTEGER PRIMARY KEY)"
             )
@@ -495,9 +492,6 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
         monkeypatch.setattr(seed_admin_data, "seed_extra_groups", groups)
         monkeypatch.setattr(seed_admin_data, "seed_extra_users", users)
         monkeypatch.setattr(
-            seed_admin_data, "seed_live_notification_queue_fixture", queue_and_count
-        )
-        monkeypatch.setattr(
             audit_service.SecureAuditService, "_compute_signature", fail_sign
         )
 
@@ -509,8 +503,8 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
                 select(func.count()).select_from(DataAccessLog)
             )
             tenant_count = await db.scalar(select(func.count()).select_from(Tenant))
-            queue_count = await db.scalar(
-                select(func.count()).select_from(NotificationQueueJob)
+            dead_letter_count = await db.scalar(
+                select(func.count()).select_from(DeadLetterJob)
             )
             markers = (
                 (await db.execute(text("SELECT id FROM seed_markers ORDER BY id")))
@@ -518,10 +512,8 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
                 .all()
             )
 
-        assert queued_before_failure == [
-            len(seed_admin_data.LIVE_NOTIFICATION_QUEUE_RECORD_IDS)
-        ]
-        assert queue_count == 0
+        assert dead_letter_before_failure == [len(seed_admin_data.DEAD_LETTER_JOBS)]
+        assert dead_letter_count == 0
         assert tenant_count == 0
         assert audit_count == 0
         assert markers == [1]
@@ -532,7 +524,7 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
 async def test_main_does_not_claim_skipped_audit_logs_were_signed(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from app.models.notifications import NotificationQueueJob
+    from app.models.dead_letter import DeadLetterJob
 
     monkeypatch.delenv("AUDIT_LOG_SECRET", raising=False)
     monkeypatch.delenv("AUDIT_LOG_SECRET_FILE", raising=False)
@@ -562,19 +554,18 @@ async def test_main_does_not_claim_skipped_audit_logs_were_signed(
 
     class Session:
         async def scalar(self, query):
-            assert query.column_descriptions[0]["entity"] is Tenant
-            tenant_queries.append(query)
-            return tenant
+            entity = query.column_descriptions[0]["entity"]
+            if entity is Tenant:
+                tenant_queries.append(query)
+                return tenant
+            assert entity is DeadLetterJob
+            return None
 
         async def __aenter__(self):
             return self
 
         async def __aexit__(self, *_args):
             return None
-
-        async def scalars(self, query):
-            assert query.column_descriptions[0]["entity"] is NotificationQueueJob
-            return SimpleNamespace(all=lambda: [])
 
         def add(self, row):
             pending.append(row)
@@ -594,23 +585,19 @@ async def test_main_does_not_claim_skipped_audit_logs_were_signed(
     async def users(_db, _groups):
         return []
 
-    async def jobs(_db):
-        pass
-
     monkeypatch.setattr(seed_admin_data, "async_session", Session)
     monkeypatch.setattr(seed_admin_data, "find_or_create_admin", admin)
     monkeypatch.setattr(seed_admin_data, "seed_extra_groups", groups)
     monkeypatch.setattr(seed_admin_data, "seed_extra_users", users)
-    monkeypatch.setattr(seed_admin_data, "seed_dead_letter_jobs", jobs)
 
     await seed_admin_data.main()
 
     assert len(tenant_queries) == 1
-    # The queue rows are written and committed even though the audit logs are not.
-    assert [row.record_id for row in committed] == list(
-        seed_admin_data.LIVE_NOTIFICATION_QUEUE_RECORD_IDS
-    )
-    assert all(isinstance(row, NotificationQueueJob) for row in committed)
+    # The dead-letter rows are written and committed even though the audit logs are not.
+    assert [row.job_type for row in committed] == [
+        spec["job_type"] for spec in seed_admin_data.DEAD_LETTER_JOBS
+    ]
+    assert all(isinstance(row, DeadLetterJob) for row in committed)
     output = capsys.readouterr().out
     assert "skipping audit log seed" in output
     assert "signed logs" not in output

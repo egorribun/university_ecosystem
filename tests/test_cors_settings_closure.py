@@ -93,19 +93,10 @@ class TestCorsSettingsClosure:
 
         assert settings.cors_allow_credentials_effective is True
 
-    def test_trusted_and_allowed_hosts_accept_sequence_inputs(self):
-        settings = _settings(
-            trusted_hosts=[" a.example ", "", "b.example"],
-            allowed_hosts=(" c.example ", ""),
-        )
+    def test_allowed_hosts_accepts_sequence_inputs(self):
+        settings = _settings(allowed_hosts=(" c.example ", ""))
 
-        assert settings.trusted_hosts_list == ["a.example", "b.example"]
         assert settings.allowed_hosts_list == ["c.example"]
-
-    def test_trusted_hosts_accepts_comma_delimited_strings(self):
-        settings = _settings(trusted_hosts=" a.example, ,b.example ")
-
-        assert settings.trusted_hosts_list == ["a.example", "b.example"]
 
     def test_allowed_hosts_use_development_defaults_when_empty(self):
         settings = _settings(allowed_hosts="", is_development=True)
@@ -192,3 +183,18 @@ class TestCorsSettingsClosure:
             "10.0.0.0/8",
             "192.0.2.10",
         ]
+
+    @pytest.mark.parametrize("entry", ["10.0.0.5/24", "2001:db8::1/64"])
+    def test_trusted_proxies_rejects_a_network_with_host_bits(self, monkeypatch, entry):
+        """uvicorn reads such an entry as a literal name and trusts no peer for it."""
+        from pydantic import ValidationError
+
+        monkeypatch.setenv("TRUSTED_PROXIES", f"127.0.0.1,{entry}")
+        with pytest.raises(ValidationError, match="has host bits set"):
+            SecuritySettings()
+
+    def test_trusted_proxies_accepts_networks_and_single_addresses(self, monkeypatch):
+        entries = ["10.0.0.0/24", "10.0.1.5", "10.0.1.6/32", "::1", "2001:db8::/64"]
+        monkeypatch.setenv("TRUSTED_PROXIES", ",".join(entries))
+
+        assert SecuritySettings().trusted_proxies_list == entries

@@ -459,10 +459,6 @@ async def test_get_event_detail_with_attendance(event_service, mock_repo):
             "app.services.event_service.attendance_tokens.issue_token",
             return_value="mock_token",
         ),
-        patch(
-            "app.services.event_service.attendance_tokens.ensure_secret_material",
-            return_value=False,
-        ),
     ):
         res = await event_service.get_event_detail(event_id, user_id)
         assert res.id == event_id
@@ -583,7 +579,7 @@ async def test_register_attendance_updates_existing_unregistered(
 
 
 # --------------------------------------------------------------------------- #
-# get_event_detail — ensure_secret_material refresh path                       #
+# get_event_detail — secret_material_updates refresh path                       #
 # --------------------------------------------------------------------------- #
 
 

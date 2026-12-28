@@ -80,7 +80,7 @@ async def test_metrics_endpoint_exposes_prometheus_payload(
     body = response.text
     assert "http_requests_total" in body
     assert "http_request_duration_seconds" in body
-    assert "notification_queue_dead_lettered_jobs" in body
+    assert "db_health" in body
 
 
 @pytest.mark.asyncio
@@ -182,20 +182,6 @@ async def test_custom_business_metrics_increment(root_client, _configure_metrics
     body = response.text
     assert 'login_success_total{method="password"}' in body
     assert 'login_failure_total{reason="invalid_password"}' in body
-
-
-def test_metrics_reset_isolation():
-    """Verify that calling reset on metrics collectors zeroes out values and ensures isolation."""
-    from app.core.observability import get_notification_queue_metrics
-
-    metrics_bundle = get_notification_queue_metrics()
-    metrics_bundle.queue_size.set(42)
-    assert metrics_bundle.queue_size._value.get() == 42.0
-
-    # Reset metrics bundle
-    metrics_bundle.reset()
-    # After reset, the fresh collector should be zeroed (default 0.0)
-    assert metrics_bundle.queue_size._value.get() == 0.0
 
 
 def test_alert_inputs_are_real_exported_gauges():

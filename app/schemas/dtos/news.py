@@ -17,13 +17,6 @@ class NewsDTO(DTOModel):
     is_liked: bool = False
 
 
-class NewsLikeDTO(DTOModel):
-    id: uuid.UUID
-    news_id: uuid.UUID
-    user_id: uuid.UUID
-    created_at: datetime
-
-
 class NewsCommentDTO(DTOModel):
     id: uuid.UUID
     news_id: uuid.UUID

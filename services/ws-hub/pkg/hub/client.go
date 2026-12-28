@@ -918,11 +918,6 @@ func (c *Client) allowReplayJoin(_ string) bool {
 	return false
 }
 
-func (c *Client) startRoomReplay(ctx context.Context, room string, lastSeq uint64, lastMsgID string) {
-	_, state := c.prepareRoomReplay(ctx, room)
-	c.runRoomReplay(ctx, room, lastSeq, lastMsgID, state)
-}
-
 // prepareRoomReplay installs the replay barrier and membership without starting
 // network work. Join authorization calls it while the keyed epoch is current,
 // then launches runRoomReplay only after releasing the membership mutex.
@@ -1925,7 +1920,8 @@ func (c *Client) writeQueuedClose() error {
 	return io.EOF
 }
 
-// JoinRoom adds the client to the specified room.
+// JoinRoom adds the client to the specified room. It stays exported because
+// the pinned benchmark overlay in scripts/quality/capture_isolated_benchmarks.py calls it.
 func (c *Client) JoinRoom(room string) {
 	if room == "" {
 		return

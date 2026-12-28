@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import Any, TypedDict
 
 from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.orm import contains_eager, selectinload
@@ -16,18 +16,13 @@ from app.auth.mfa.lifecycle import (
     invalidate_email_change_tokens,
     retire_push_subscriptions,
 )
-from app.core.protocols import AsyncDatabaseSession
 from app.models import User, UserProfile
 from app.models.user_loaders import (
     USER_AUTH_WITH_MFA_OPTIONS,
-    USER_MFA_COLLECTION_OPTIONS,
 )
 from app.repositories.base import BaseRepository
 from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
-
-if TYPE_CHECKING:
-    from app.core.protocols import AsyncDatabaseSession
 
 
 class _MfaEnrollmentExport(TypedDict):
@@ -119,22 +114,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             .where(func.lower(User.email) == normalized)
             .options(*USER_AUTH_WITH_MFA_OPTIONS)
         )
-        obj = result.scalars().first()
-        return UserAuthDTO.model_validate(obj) if obj else None
-
-    async def get_auth_by_id(self, id: uuid.UUID | str) -> UserAuthDTO | None:
-        """Get user authentication data by ID, eagerly loading MFA collections.
-
-        See get for rationale.
-        """
-        if isinstance(id, str):
-            try:
-                id = uuid.UUID(id)
-            except ValueError:
-                return None
-
-        stmt = select(User).where(User.id == id).options(*USER_AUTH_WITH_MFA_OPTIONS)
-        result = await self.db.execute(stmt)
         obj = result.scalars().first()
         return UserAuthDTO.model_validate(obj) if obj else None
 
@@ -275,32 +254,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         result = await self.db.execute(stmt)
         # unique() is required after contains_eager to deduplicate rows produced
         # by the JOIN (a user with multiple profile associations would appear twice).
-        objs = result.unique().scalars().all()
-        return [self._to_dto(obj) for obj in objs]
-
-    async def count_active(self) -> int:
-        """Count active users."""
-        result = await self.db.execute(
-            select(func.count()).where(User.is_active.is_(True))
-        )
-        return result.scalar() or 0
-
-    async def search_by_name(
-        self, query: str, *, skip: int = 0, limit: int = 20
-    ) -> list[UserDTO]:
-        """Search users by name (case-insensitive)."""
-        # Escape LIKE wildcards before embedding.
-        safe_query = self._escape_like(query.strip().lower())
-        pattern = f"%{safe_query}%"
-        result = await self.db.execute(
-            select(User)
-            .join(User.profile)
-            .where(func.lower(UserProfile.full_name).like(pattern, escape="\\"))
-            .where(User.is_active.is_(True))
-            .offset(skip)
-            .limit(limit)
-            .options(contains_eager(User.profile), *USER_MFA_COLLECTION_OPTIONS)
-        )
         objs = result.unique().scalars().all()
         return [self._to_dto(obj) for obj in objs]
 
@@ -458,9 +411,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         )
         return await self.db.scalar(stmt) is not None
 
-    async def get_invite_code(
-        self, code: str, *, with_for_update: bool = True
-    ) -> models.InviteCode | None:
+    async def get_invite_code(self, code: str) -> models.InviteCode | None:
         """Get invite code by value.
 
         Uses SELECT FOR UPDATE without skip_locked.
@@ -475,8 +426,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         See PostgreSQL 17 §13.3.4 "Table-Level Locks".
         """
         stmt = select(models.InviteCode).where(models.InviteCode.code == code)
-        if with_for_update:
-            stmt = stmt.with_for_update()  # Wait for the current invite owner.
+        stmt = stmt.with_for_update()  # Wait for the current invite owner.
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -763,9 +713,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 models.EmailChangeToken.user_id == user_id
             )
         )
-        await self.db.execute(
-            delete(models.LoginHistory).where(models.LoginHistory.user_id == user_id)
-        )
         failed_logins = [models.FailedLoginAttempt.user_id == user_id]
         if original_email and (normalized_email := original_email.strip().lower()):
             failed_logins.append(
@@ -862,9 +809,4 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         return list(result.scalars().all())
 
 
-def get_user_repository(db: AsyncDatabaseSession) -> UserRepository:
-    """Factory function for dependency injection."""
-    return UserRepository(db)
-
-
-__all__ = ["UserRepository", "get_user_repository"]
+__all__ = ["UserRepository"]

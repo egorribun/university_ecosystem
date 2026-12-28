@@ -28,12 +28,12 @@ def user_created(*, created_at, error_count=0, aggregate_id=None, sequence_numbe
     user_id = aggregate_id or uuid.uuid4()
     return StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=str(user_id),
         aggregate_id_uuid=aggregate_id,
         sequence_number=sequence_number,
-        payload={"user_id": str(user_id), "email": "user@example.test"},
+        payload={"event_id_entity": str(user_id), "title": "user@example.test"},
         created_at=created_at,
         error_count=error_count,
     )
@@ -59,7 +59,7 @@ async def test_singleton_empty_batch_can_resume_delivery(db_session, outbox_bus)
     async def record(event):
         delivered.append(event.event_id)
 
-    outbox_bus.subscribe("user.created", record)
+    outbox_bus.subscribe("event.updated", record)
     worker = OutboxWorker(batch_size=1)
     assert await worker.process_batch() == 0
     row = user_created(created_at=datetime(2026, 1, 1, tzinfo=UTC))
@@ -82,7 +82,7 @@ async def test_aggregate_sequence_precedes_recording_time(
     async def record(event):
         delivered.append(event.event_id)
 
-    outbox_bus.subscribe("user.created", record)
+    outbox_bus.subscribe("event.updated", record)
     timestamp = datetime(2026, 1, 1, tzinfo=UTC)
     aggregate_id = uuid.uuid4()
     first = user_created(
@@ -119,7 +119,7 @@ async def test_membership_retries_leave_a_slot_for_fresh_delivery(
         delivered.append(event.event_id)
 
     outbox_bus.subscribe(ChatParticipantRemoved.EVENT_TYPE, record)
-    outbox_bus.subscribe("user.created", record)
+    outbox_bus.subscribe("event.updated", record)
     timestamp = datetime(2026, 1, 1, tzinfo=UTC)
     first_retry = membership_retry(created_at=timestamp, error_count=1)
     second_retry = membership_retry(
@@ -148,7 +148,7 @@ async def test_ordinary_retry_cannot_take_the_reserved_membership_slot(
         delivered.append(event.event_id)
 
     outbox_bus.subscribe(ChatParticipantRemoved.EVENT_TYPE, record)
-    outbox_bus.subscribe("user.created", record)
+    outbox_bus.subscribe("event.updated", record)
     timestamp = datetime(2026, 1, 1, tzinfo=UTC)
     ordinary_retry = user_created(
         created_at=timestamp,
@@ -186,7 +186,7 @@ async def test_reduced_retry_budget_does_not_redeliver_exhausted_ordinary_events
             raise ConnectionError("delivery unavailable")
         delivered.append(event.event_id)
 
-    outbox_bus.subscribe("user.created", deliver)
+    outbox_bus.subscribe("event.updated", deliver)
     outbox_bus.subscribe(ChatParticipantRemoved.EVENT_TYPE, deliver)
     timestamp = datetime(2026, 1, 1, tzinfo=UTC)
     ordinary = user_created(created_at=timestamp)
@@ -235,7 +235,7 @@ async def test_batch_counts_only_success_when_multiple_membership_retries_fail(
         delivered_users.append(event.event_id)
 
     outbox_bus.subscribe(ChatParticipantRemoved.EVENT_TYPE, fail_membership_retry)
-    outbox_bus.subscribe("user.created", deliver_user_created)
+    outbox_bus.subscribe("event.updated", deliver_user_created)
     timestamp = datetime(2026, 1, 1, tzinfo=UTC)
     first_retry = membership_retry(created_at=timestamp, error_count=1)
     second_retry = membership_retry(
@@ -286,7 +286,7 @@ async def test_singleton_membership_retry_preempts_lower_uuid_ordinary_event(
         delivered_users.append(event.event_id)
 
     outbox_bus.subscribe(ChatParticipantRemoved.EVENT_TYPE, fail_membership_retry)
-    outbox_bus.subscribe("user.created", deliver_user_created)
+    outbox_bus.subscribe("event.updated", deliver_user_created)
     timestamp = datetime(2026, 1, 1, tzinfo=UTC)
     first_aggregate = uuid.UUID("a1111111-1111-4111-8111-111111111111")
     competing_aggregate = uuid.UUID("b2222222-2222-4222-8222-222222222222")

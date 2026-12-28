@@ -13,7 +13,7 @@ from types import ModuleType
 
 import nh3
 import pytest
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from app.schemas.news import NewsCreate, NewsUpdate
@@ -101,6 +101,29 @@ def test_text_is_stored_as_typed(typed: str, stored: str) -> None:
     assert sanitize_rich_text(stored) == stored
 
 
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [
+        ("List<Class<?>> items", "List<Class> items"),
+        ("Map<Key<?>, V>", "Map<Key, V>"),
+        ("a<b<!c", "a<b"),
+        ("<amp;<javascript:>&", "<amp;&"),
+    ],
+)
+def test_a_name_with_markup_glued_into_it_stays_as_text(
+    typed: str, stored: str
+) -> None:
+    assert sanitize_rich_text(typed) == stored
+    assert sanitize_rich_text(stored) == stored
+
+
+# A comment or a dangerous link glued into a name, as in "List<Class<?>>": the name
+# is text and stays, so there the stored body does not parse like the input.
+_GLUED_MARKUP = re.compile(
+    r"<[^\t\n\f\r />]*<(?:!|\?|(?:javascript|data|vbscript|file):)", re.IGNORECASE
+)
+
+
 def test_the_schemas_store_both_languages_as_typed() -> None:
     created = NewsCreate(title="A & B", content="> A & B", content_en="C -> D")
     assert (created.content, created.content_en) == ("> A & B", "C -> D")
@@ -172,6 +195,7 @@ _BODIES = st.lists(_FRAGMENTS, max_size=24).map("".join)
 def test_saving_is_stable_and_parses_like_the_sanitizer_output(typed: str) -> None:
     stored = sanitize_rich_text(typed)
     assert sanitize_rich_text(stored) == stored
+    assume(not _GLUED_MARKUP.search(sanitization._CONTROL_AND_BOM.sub("", typed)))
     # Nothing the parser reads differs from the escaped form, so no tag or
     # attribute appears that the allow-list did not admit. Only a "<" that must
     # stay a reference is one before the parser reads it.

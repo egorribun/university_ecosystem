@@ -18,7 +18,6 @@ from app.core.logging import (
     _redact_pii,
     add_otel_context,
     bind_context,
-    clear_context,
     configure_logging,
     get_logger,
     is_logger_enabled,
@@ -222,11 +221,11 @@ def test_is_logger_enabled():
 
 
 def test_bind_and_clear_context():
-    """Verify bound fields are visible and clear_context removes them."""
+    """Verify bound fields are visible and clearing the context removes them."""
     contextvars = logging_mod.structlog.contextvars
     previous_context = contextvars.get_contextvars()
     try:
-        clear_context()
+        contextvars.clear_contextvars()
         assert contextvars.get_contextvars() == {}
 
         bind_context(request_id="abc-123", user_id=42)
@@ -235,10 +234,10 @@ def test_bind_and_clear_context():
             "user_id": 42,
         }
 
-        clear_context()
+        contextvars.clear_contextvars()
         assert contextvars.get_contextvars() == {}
     finally:
-        clear_context()
+        contextvars.clear_contextvars()
         bind_context(**previous_context)
 
 

@@ -10,7 +10,6 @@ from sqlalchemy import delete
 
 from app.core.database import async_session
 from app.core.logging import get_logger
-from app.core.observability import get_periodic_task_metrics
 from app.core.tenant import maintenance_tenant_scope
 from app.models import Story
 
@@ -18,9 +17,6 @@ if TYPE_CHECKING:
     from app.core.protocols import AsyncDatabaseSession as AsyncSession
 
 logger = get_logger(__name__)
-
-
-_METRICS = get_periodic_task_metrics("story_cleanup")
 
 
 def _now() -> datetime:

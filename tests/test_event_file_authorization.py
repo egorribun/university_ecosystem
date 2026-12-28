@@ -99,14 +99,11 @@ async def file_authorization_case(db_session, user_factory, monkeypatch):
     monkeypatch.setattr(api, "_get_storage_backend", lambda: storage)
     monkeypatch.setattr(api, "resolve_locale", lambda **_: "en")
 
-    async def invoke(route, *, event_id=None, filename="agenda.pdf"):
-        endpoint = api.get_event_files if route == "list" else api.download_event_file
-        positional = [event.id if event_id is None else event_id]
-        if route == "download":
-            positional.append(filename)
+    async def invoke(*, event_id=None, filename="agenda.pdf"):
         return await call_injected(
-            endpoint,
-            *positional,
+            api.download_event_file,
+            event.id if event_id is None else event_id,
+            filename,
             request=SimpleNamespace(),
             user=user,
             checker=checker,
@@ -138,7 +135,6 @@ async def file_authorization_case(db_session, user_factory, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("route", ["list", "download"])
 @pytest.mark.parametrize(
     ("failure", "status_code"),
     [
@@ -149,10 +145,10 @@ async def file_authorization_case(db_session, user_factory, monkeypatch):
     ],
 )
 async def test_revoked_attendee_cannot_reuse_graph_or_old_view_cache(
-    file_authorization_case, route, failure, status_code
+    file_authorization_case, failure, status_code
 ):
     case = file_authorization_case
-    await case.invoke(route)  # Warm the real PermissionChecker's ordinary view ALLOW.
+    await case.invoke()  # Warm the real PermissionChecker's ordinary view ALLOW.
     assert case.permissions == ["view"]
     await case.revoke_sql()
     if failure == "failed_delete":
@@ -175,7 +171,7 @@ async def test_revoked_attendee_cannot_reuse_graph_or_old_view_cache(
     case.permissions.clear()
 
     with pytest.raises(HTTPException) as denied:
-        await case.invoke(route)
+        await case.invoke()
 
     assert denied.value.status_code == status_code
     assert case.permissions == ["view_without_attendee"]
@@ -184,14 +180,11 @@ async def test_revoked_attendee_cannot_reuse_graph_or_old_view_cache(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("route", ["list", "download"])
-async def test_current_attendance_never_overrides_graph_denial(
-    file_authorization_case, route
-):
+async def test_current_attendance_never_overrides_graph_denial(file_authorization_case):
     case = file_authorization_case
     case.state["attendee"] = False
     with pytest.raises(HTTPException) as denied:
-        await case.invoke(route)
+        await case.invoke()
     assert denied.value.status_code == 403
     assert case.permissions == ["view"]
     case.reader.assert_not_awaited()
@@ -199,25 +192,18 @@ async def test_current_attendance_never_overrides_graph_denial(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("route", ["list", "download"])
-async def test_nonmember_retains_independent_graph_grant(
-    file_authorization_case, route
-):
+async def test_nonmember_retains_independent_graph_grant(file_authorization_case):
     case = file_authorization_case
     await case.revoke_sql()
     case.state.update(attendee=False, other=True)
-    result = await case.invoke(route)
-    if route == "list":
-        assert [item.id for item in result] == [case.attachment.id]
-    else:
-        assert result.body == b"private event bytes"
+    result = await case.invoke()
+    assert result.body == b"private event bytes"
     assert case.permissions == ["view_without_attendee"]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("route", ["list", "download"])
 async def test_membership_database_failure_is_unavailable_before_file_access(
-    file_authorization_case, monkeypatch, route
+    file_authorization_case, monkeypatch
 ):
     case = file_authorization_case
     monkeypatch.setattr(
@@ -228,7 +214,7 @@ async def test_membership_database_failure_is_unavailable_before_file_access(
         ),
     )
     with pytest.raises(HTTPException) as denied:
-        await case.invoke(route)
+        await case.invoke()
     assert denied.value.status_code == 503
     assert denied.value.detail["error"] == "authz_unavailable"
     assert case.permissions == []
@@ -237,9 +223,8 @@ async def test_membership_database_failure_is_unavailable_before_file_access(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("route", ["list", "download"])
 async def test_missing_parent_never_checks_membership_or_graph(
-    file_authorization_case, monkeypatch, route
+    file_authorization_case, monkeypatch
 ):
     case = file_authorization_case
     scalar = AsyncMock(
@@ -247,7 +232,7 @@ async def test_missing_parent_never_checks_membership_or_graph(
     )
     monkeypatch.setattr(case.db, "scalar", scalar)
     with pytest.raises(HTTPException) as denied:
-        await case.invoke(route, event_id=uuid4())
+        await case.invoke(event_id=uuid4())
     assert denied.value.status_code == 404
     scalar.assert_not_awaited()
     assert case.permissions == []
@@ -256,11 +241,10 @@ async def test_missing_parent_never_checks_membership_or_graph(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("route", ["list", "download"])
 async def test_hidden_event_attachments_are_not_found_even_with_view_access(
-    file_authorization_case, monkeypatch, route
+    file_authorization_case, monkeypatch
 ):
-    """A hidden event is missing like on its detail route: no listing, no bytes."""
+    """A hidden event is missing like on its detail route: no bytes."""
     case = file_authorization_case
     case.state["other"] = True
     case.event.is_active = False
@@ -271,7 +255,7 @@ async def test_hidden_event_attachments_are_not_found_even_with_view_access(
     with monkeypatch.context() as hidden_event_patch:
         hidden_event_patch.setattr(case.db, "scalar", scalar)
         with pytest.raises(HTTPException) as hidden:
-            await case.invoke(route)
+            await case.invoke()
 
     assert hidden.value.status_code == 404
     scalar.assert_not_awaited()
@@ -281,7 +265,7 @@ async def test_hidden_event_attachments_are_not_found_even_with_view_access(
 
     case.event.is_active = True
     await case.db.commit()
-    assert await case.invoke(route) is not None
+    assert await case.invoke() is not None
 
 
 @pytest.mark.asyncio
@@ -294,7 +278,7 @@ async def test_invalid_download_path_precedes_membership_read(
     )
     monkeypatch.setattr(case.db, "scalar", scalar)
     with pytest.raises(HTTPException) as denied:
-        await case.invoke("download", filename="../secret.pdf")
+        await case.invoke(filename="../secret.pdf")
     assert denied.value.status_code == 404
     scalar.assert_not_awaited()
     assert case.permissions == []
@@ -353,30 +337,29 @@ async def test_membership_scalar_requires_both_tenant_visible_parents(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("route", ["list", "download"])
 @pytest.mark.parametrize("failure", ["outage", "missing_alias"])
 async def test_independent_grant_cache_retains_only_existing_bounded_grace(
-    file_authorization_case, monkeypatch, route, failure
+    file_authorization_case, monkeypatch, failure
 ):
     case = file_authorization_case
     now = [100.0]
     monkeypatch.setattr(rbac, "time", SimpleNamespace(monotonic=lambda: now[0]))
     await case.revoke_sql()
     case.state.update(attendee=False, other=True)
-    await case.invoke(route)
+    await case.invoke()
     assert case.permissions == ["view_without_attendee"]
 
     # This existing grace is for a genuine independent grant, not attendance.
     # Schema rollback must not be documented as immediate denial of that cache.
     case.state.update(other=False)
     case.state[failure] = True
-    await case.invoke(route)
+    await case.invoke()
     now[0] += rbac._PERMISSION_POSITIVE_TTL_SECONDS + 1
     case.reader.reset_mock()
     case.storage.read_file.reset_mock()
 
     with pytest.raises(HTTPException) as denied:
-        await case.invoke(route)
+        await case.invoke()
 
     assert denied.value.status_code == 503
     assert case.permissions == ["view_without_attendee"] * 3

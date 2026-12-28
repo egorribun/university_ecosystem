@@ -176,8 +176,15 @@ and supernets covering them; narrower configured subnets remain eligible peers.
   {{- $allButLastZero := and (eq (index $groups 0) "0") (eq (index $groups 1) "0") (eq (index $groups 2) "0") (eq (index $groups 3) "0") (eq (index $groups 4) "0") (eq (index $groups 5) "0") (eq (index $groups 6) "0") -}}
   {{- $lastGroup := index $groups 7 -}}
   {{- $isOnlyUnspecifiedOrLoopback := and (ge $prefix 127) $allButLastZero (or (eq $lastGroup "0") (eq $lastGroup "1")) (not $isMapped) -}}
+  {{- $addressBits := "" -}}
+  {{- range $group := $groups -}}
+    {{- range $digit := splitList "" (replace " " "0" (printf "%04s" $group)) -}}
+      {{- $addressBits = printf "%s%s" $addressBits (get $hexNibbleBits $digit) -}}
+    {{- end -}}
+  {{- end -}}
   {{- $result := dict
     "family" "ipv6"
+    "hostBits" (not (regexMatch "^0*$" (substr (int $prefix) 128 $addressBits)))
     "universal" (eq $prefix 0)
     "loopback" (or $isMappedLoopback $isOnlyUnspecifiedOrLoopback)
     "broadPrivate" false
@@ -216,6 +223,7 @@ and supernets covering them; narrower configured subnets remain eligible peers.
   {{- end -}}
   {{- $result := dict
     "family" "ipv4"
+    "hostBits" (not (regexMatch "^0*$" (substr (int $prefix) 32 $addressBits)))
     "universal" $universal
     "loopback" $loopback
     "broadPrivate" $broadPrivate

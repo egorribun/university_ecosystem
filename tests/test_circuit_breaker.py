@@ -15,7 +15,6 @@ from app.core.circuit_breaker import (
     CircuitBreakerOpenError,
     CircuitBreakerState,
     _circuit_breakers,
-    get_all_circuit_breakers,
     get_circuit_breaker,
     reset_all_circuit_breakers,
 )
@@ -267,15 +266,6 @@ class TestCircuitBreakerRegistry:
         breaker1 = await get_circuit_breaker("test_registry_existing")
         breaker2 = await get_circuit_breaker("test_registry_existing")
         assert breaker1 is breaker2
-
-    async def test_get_all_circuit_breakers(self):
-        """get_all_circuit_breakers returns all registered breakers."""
-        await get_circuit_breaker("test_all_1")
-        await get_circuit_breaker("test_all_2")
-
-        all_breakers = get_all_circuit_breakers()
-        assert "test_all_1" in all_breakers
-        assert "test_all_2" in all_breakers
 
     async def test_reset_all_circuit_breakers(self):
         """reset_all_circuit_breakers resets all registered breakers."""
@@ -671,4 +661,3 @@ async def test_registry_keeps_one_breaker_with_its_first_settings(
     assert first.service_name == name
     assert first.state is OPEN
     assert changes == [(name, CLOSED, OPEN)]
-    assert module.get_all_circuit_breakers() == {name: first}

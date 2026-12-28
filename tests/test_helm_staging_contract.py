@@ -74,10 +74,6 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "ingress.tls[0].hosts[1]": "api.university.staging.example.org",
         "wsHub.config.allowedOrigins[0]": "https://university.staging.example.org",
         "wsHub.config.otelEndpoint": "otel-collector.staging.internal:4317",
-        "cwv.releaseSHA": "9d08136558b95d1182f889574f67b1b1d21abc9f",  # pragma: allowlist secret
-        "cwv.frontendImageDigest": digest,
-        "cwv.deploymentURL": "https://university.staging.example.org",
-        "cwv.allowedOrigins[0]": "https://university.staging.example.org",
     }
     overrides["redis.metrics.passwordFileInitImage.tag"] = overrides["global.imageTag"]
     if gateway_jwks_cidr is not None:
@@ -105,8 +101,6 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs",
     ):
         args.extend(("--set-json", f"{key}={json.dumps(['192.0.2.0/24'])}"))
-    args.extend(("--set", "cwv.deploymentRunID=123"))
-    args.extend(("--set", "cwv.deploymentRunAttempt=1"))
     return args
 
 
@@ -648,7 +642,6 @@ def test_canonical_staging_values_are_secure_and_fail_closed() -> None:
     assert values["backend"]["autoscaling"]["enabled"] is True
     assert values["ingress"]["enabled"] is True
     assert values["ingress"]["tls"]
-    assert values["backend"]["config"]["minioSecure"] is True
     assert values["backend"]["config"]["storageBackend"] == "s3"
     assert values["backend"]["config"]["storageS3Bucket"] == "uploads"
     assert values["backend"]["config"]["storageS3EndpointURL"] == (
@@ -2049,9 +2042,7 @@ def test_internal_chat_auth_token_is_shared_by_backend_and_ws_hub() -> None:
         container = next(
             item for item in pod_spec["containers"] if item["name"] == component
         )
-        expected_keys = (
-            {"jwt-secret", "ws-hub-internal-secret"} if component == "ws-hub" else None
-        )
+        expected_keys = {"ws-hub-internal-secret"} if component == "ws-hub" else None
         for variable in ("INTERNAL_AUTH_TOKEN_FILE", "WS_HUB_INTERNAL_SECRET_FILE"):
             _assert_projected_secret_file(
                 container,
@@ -2135,9 +2126,8 @@ def test_ws_hub_env_uses_only_explicit_values_and_secret_files() -> None:
 
     application_secret = "university-application"  # pragma: allowlist secret
     connection_secret = "university-connections"  # pragma: allowlist secret
-    application_keys = {"jwt-secret", "ws-hub-internal-secret"}
+    application_keys = {"ws-hub-internal-secret"}
     for variable, key in {
-        "JWT_SECRET_FILE": "jwt-secret",
         "WS_HUB_INTERNAL_SECRET_FILE": "ws-hub-internal-secret",
         "INTERNAL_AUTH_TOKEN_FILE": "ws-hub-internal-secret",
     }.items():
@@ -2183,16 +2173,17 @@ def test_ws_hub_env_uses_only_explicit_values_and_secret_files() -> None:
         "WS_HUB_MAX_CLIENTS",
         "WS_CLIENT_MSG_RATE_LIMIT",
         "WS_CLIENT_MSG_BURST",
-        "WS_TICKET_TTL_SECONDS",
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "OTEL_EXPORTER_OTLP_INSECURE",
         "ENABLE_JETSTREAM",
         "NATS_STREAM_CHAT",
-        "NATS_STREAM_NOTIFICATIONS",
         "WS_REVOCATION_REPLAY_WINDOW_SECONDS",
     ):
         assert required in env
         assert "value" in env[required]
+    # ws-hub verifies no token and issues no ticket: it gets neither the JWT
+    # signing secret nor a ticket lifetime.
+    assert not {"JWT_SECRET_FILE", "JWT_SECRET", "WS_TICKET_TTL_SECONDS"} & set(env)
     # ws-hub owns only the ephemeral and stream-wide consumers, so no
     # durable consumer name is rendered for it.
     assert "NATS_DURABLE_CHAT" not in env
@@ -3002,28 +2993,6 @@ def test_release_rejects_wrong_typed_certificate_issuer(
     assert result.returncode != 0
     normalized_error = result.stderr.lower().replace(".", "/")
     assert "ingress/issuer/kind" in normalized_error
-
-
-def test_backend_cwv_environment_is_typed_and_not_in_backend_env_values() -> None:
-    values = _values(CHART / "values.yaml")
-    assert "cwv" in values
-    assert not any(key.startswith("CWV_") for key in values["backend"]["env"])
-    resources = _render_staging(release_name="university-ecosystem")
-    backend = _component_resource(resources, "Deployment", "backend")
-    env = {
-        item["name"]: item
-        for item in backend["spec"]["template"]["spec"]["containers"][0]["env"]
-    }
-    for name in (
-        "CWV_RUM_ENABLED",
-        "CWV_RELEASE_SHA",
-        "CWV_FRONTEND_IMAGE_DIGEST",
-        "CWV_DEPLOYMENT_RUN_ID",
-        "CWV_DEPLOYMENT_RUN_ATTEMPT",
-        "CWV_DEPLOYMENT_URL",
-        "CWV_ALLOWED_ORIGINS",
-    ):
-        assert name in env
 
 
 @pytest.mark.parametrize("profile", [CHART / "values.yaml", STAGING_VALUES])

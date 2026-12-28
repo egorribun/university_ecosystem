@@ -116,11 +116,6 @@ class UnitOfWork:
         return self._session
 
 
-def get_unit_of_work(session_factory: Callable[[], AsyncDatabaseSession]) -> UnitOfWork:
-    """Factory function for creating UnitOfWork instances."""
-    return UnitOfWork(session_factory)
-
-
 def uow_from_session(session: AsyncDatabaseSession) -> UnitOfWork:
     """Create an eagerly-initialized UnitOfWork from an existing open session.
 
@@ -136,4 +131,4 @@ def uow_from_session(session: AsyncDatabaseSession) -> UnitOfWork:
     return uow
 
 
-__all__ = ["UnitOfWork", "get_unit_of_work", "uow_from_session"]
+__all__ = ["UnitOfWork", "uow_from_session"]

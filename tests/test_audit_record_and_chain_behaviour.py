@@ -20,7 +20,6 @@ from app.models.domain_events import StoredEvent
 from app.services.audit_service import (
     AuditService,
     SecureAuditService,
-    SecurityEvent,
     _is_unchained_outbox_row,
     auditable,
 )
@@ -168,7 +167,7 @@ def test_the_record_carries_the_whole_event_as_json_and_as_fields() -> None:
         _records_of("app.auth") as records,
     ):
         AuditService().log(
-            SecurityEvent.AUTH_LOGOUT,
+            "auth.logout",
             request,
             user_id,
             level=logging.WARNING,

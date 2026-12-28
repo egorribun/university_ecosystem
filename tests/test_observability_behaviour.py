@@ -7,7 +7,6 @@ import logging
 import socket
 import sys
 import threading
-from dataclasses import fields
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -16,7 +15,6 @@ from fastapi import FastAPI
 from opentelemetry import trace
 from opentelemetry.trace import NonRecordingSpan, SpanContext
 from prometheus_client import CollectorRegistry
-from prometheus_client.metrics import MetricWrapperBase
 
 from app.core import observability
 from app.core.config import settings
@@ -299,124 +297,6 @@ async def test_start_worker_monitoring_server_polls_started_flag(
     assert created[0].should_exit is True
 
 
-def _exported(
-    source: MetricWrapperBase | CollectorRegistry,
-) -> dict[tuple[str, tuple[tuple[str, str], ...]], float]:
-    """Exported values of a metric or a registry, without creation timestamps."""
-    return {
-        (sample.name, tuple(sorted(sample.labels.items()))): sample.value
-        for family in source.collect()
-        for sample in family.samples
-        if not sample.name.endswith("_created")
-    }
-
-
-def _raise_metric(metric: MetricWrapperBase) -> None:
-    labels = metric._labelnames
-    child = metric.labels(*["email"] * len(labels)) if labels else metric
-    if isinstance(child, observability.Counter):
-        child.inc()
-    elif isinstance(child, observability.Gauge):
-        child.set(2)
-    else:
-        assert isinstance(child, observability.Histogram)
-        child.observe(3.0)
-
-
-def test_notification_queue_metrics_reset_zeroes_every_metric() -> None:
-    registry = CollectorRegistry()
-    bundle = observability.create_notification_queue_metrics(registry=registry)
-    untouched_registry = CollectorRegistry()
-    untouched = observability.create_notification_queue_metrics(
-        registry=untouched_registry
-    )
-    names = [field.name for field in fields(bundle) if field.name != "registry"]
-    for name in names:
-        _raise_metric(getattr(bundle, name))
-        assert _exported(getattr(bundle, name)) != _exported(getattr(untouched, name))
-    # A metric somebody already removed must not stop the reset.
-    registry.unregister(bundle.queue_size)
-
-    bundle.reset()
-
-    for name in names:
-        assert _exported(getattr(bundle, name)) == _exported(
-            getattr(untouched, name)
-        ), name
-    assert _exported(registry) == _exported(untouched_registry)
-    # What the bundle holds after the reset is what the registry exports.
-    for name in names:
-        _raise_metric(getattr(bundle, name))
-        assert _exported(getattr(bundle, name)).items() <= _exported(registry).items()
-
-
-@pytest.mark.parametrize(
-    "missing_attr",
-    ["Gauge", "Counter", "Histogram", "CollectorRegistry", "REGISTRY"],
-)
-def test_get_notification_queue_metrics_requires_each_prometheus_symbol(
-    monkeypatch: pytest.MonkeyPatch,
-    missing_attr: str,
-) -> None:
-    previous = observability._notification_queue_metrics
-    create_calls: list[object] = []
-
-    def fail_create(*, registry: object = None) -> object:
-        create_calls.append(registry)
-        return object()
-
-    monkeypatch.setattr(observability, "_notification_queue_metrics", None)
-    monkeypatch.setattr(observability, "create_notification_queue_metrics", fail_create)
-    monkeypatch.setattr(observability, missing_attr, None)
-    try:
-        with pytest.raises(
-            RuntimeError,
-            match=r"^prometheus-client is required to create notification queue metrics$",
-        ):
-            observability.get_notification_queue_metrics()
-    finally:
-        observability._notification_queue_metrics = previous
-
-    assert create_calls == []
-
-
-def test_get_notification_queue_metrics_uses_global_registry(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen_registries: list[object] = []
-    marker = object()
-
-    def fake_create(*, registry: object = None) -> object:
-        seen_registries.append(registry)
-        return marker
-
-    monkeypatch.setattr(observability, "_notification_queue_metrics", None)
-    monkeypatch.setattr(observability, "create_notification_queue_metrics", fake_create)
-
-    result = observability.get_notification_queue_metrics()
-
-    assert result is marker
-    assert seen_registries == [observability.REGISTRY]
-
-
-def test_reinitialize_notification_queue_metrics_moves_to_a_fresh_registry(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    old_registry = CollectorRegistry()
-    old = observability.create_notification_queue_metrics(registry=old_registry)
-    old_registry.unregister(old.queue_size)
-    monkeypatch.setattr(observability, "_notification_queue_metrics", old)
-
-    private = observability.reinitialize_notification_queue_metrics()
-
-    assert list(old_registry.collect()) == []
-    assert private.registry not in (old_registry, observability.REGISTRY)
-    explicit = CollectorRegistry()
-    rebuilt = observability.reinitialize_notification_queue_metrics(registry=explicit)
-    assert rebuilt.registry is explicit
-    assert observability.get_notification_queue_metrics() is rebuilt
-
-
 @pytest.mark.parametrize("missing_attr", ["CollectorRegistry", "Counter", "Gauge"])
 def test_create_worker_metrics_requires_each_prometheus_symbol(
     monkeypatch: pytest.MonkeyPatch,
@@ -508,134 +388,6 @@ def test_get_periodic_task_metrics_error_metadata_docs_and_buckets(
         "30.0",
         "60.0",
         "120.0",
-        "+Inf",
-    ]
-
-
-@pytest.mark.parametrize(
-    "missing_attr",
-    ["Gauge", "Counter", "Histogram", "CollectorRegistry", "REGISTRY"],
-)
-def test_create_notification_queue_metrics_requires_each_symbol(
-    monkeypatch: pytest.MonkeyPatch,
-    missing_attr: str,
-) -> None:
-    monkeypatch.setattr(observability, missing_attr, None)
-    with pytest.raises(
-        RuntimeError,
-        match=r"^prometheus-client is required to create notification queue metrics$",
-    ):
-        observability.create_notification_queue_metrics()
-
-
-def test_create_notification_queue_metrics_registers_exact_schema_and_initial_values() -> (
-    None
-):
-    registry = CollectorRegistry()
-    bundle = observability.create_notification_queue_metrics(registry=registry)
-
-    assert registry.get_sample_value("notification_queue_size") == 0.0
-    assert registry.get_sample_value("notification_queue_dead_lettered_jobs") == 0.0
-
-    bundle.dropped_jobs_total.labels(kind="email").inc()
-    bundle.failed_jobs_total.labels(kind="email").inc()
-    bundle.enqueue_failures_total.labels(kind="email").inc()
-    bundle.processed_jobs_total.labels(kind="email").inc()
-    bundle.processing_latency_seconds.observe(0.2)
-    bundle.queue_wait_time_seconds.labels(kind="email").observe(0.2)
-    bundle.retry_delay_seconds.labels(kind="email").observe(0.2)
-    bundle.oldest_dead_letter_age_seconds.observe(2.0)
-
-    families = {family.name: family for family in registry.collect()}
-    docs = {name: family.documentation for name, family in families.items()}
-    assert docs == {
-        "notification_queue_size": (
-            "Number of pending notification jobs awaiting processing"
-        ),
-        "notification_queue_dropped_jobs": (
-            "Total notification jobs dropped due to queue saturation"
-        ),
-        "notification_queue_failed_jobs": (
-            "Total notification jobs permanently failed or dead-lettered"
-        ),
-        "notification_queue_enqueue_failures": (
-            "Total notification jobs that failed to be enqueued"
-        ),
-        "notification_queue_processed_jobs": (
-            "Total notification jobs successfully processed"
-        ),
-        "notification_queue_processing_latency_seconds": (
-            "Time spent processing individual notification jobs in seconds"
-        ),
-        "notification_queue_queue_wait_time_seconds": (
-            "Time notification jobs spend waiting in the queue before processing"
-        ),
-        "notification_queue_retry_delay_seconds": (
-            "Delay applied before retrying failed notification jobs"
-        ),
-        "notification_queue_dead_lettered_jobs": (
-            "Number of notification jobs in the dead-letter queue"
-        ),
-        "notification_queue_oldest_dead_letter_age_seconds": (
-            "Age in seconds of the oldest dead-lettered notification job"
-        ),
-    }
-
-    def bucket_bounds(name: str) -> list[str]:
-        return [
-            sample.labels["le"]
-            for sample in families[name].samples
-            if sample.name.endswith("_bucket")
-        ]
-
-    assert bucket_bounds("notification_queue_processing_latency_seconds") == [
-        "0.01",
-        "0.05",
-        "0.1",
-        "0.5",
-        "1.0",
-        "2.5",
-        "5.0",
-        "10.0",
-        "+Inf",
-    ]
-    assert bucket_bounds("notification_queue_queue_wait_time_seconds") == [
-        "0.01",
-        "0.05",
-        "0.1",
-        "0.5",
-        "1.0",
-        "2.5",
-        "5.0",
-        "10.0",
-        "30.0",
-        "60.0",
-        "+Inf",
-    ]
-    assert bucket_bounds("notification_queue_retry_delay_seconds") == [
-        "0.01",
-        "0.05",
-        "0.1",
-        "0.5",
-        "1.0",
-        "2.5",
-        "5.0",
-        "10.0",
-        "30.0",
-        "60.0",
-        "120.0",
-        "+Inf",
-    ]
-    assert bucket_bounds("notification_queue_oldest_dead_letter_age_seconds") == [
-        "1.0",
-        "5.0",
-        "10.0",
-        "30.0",
-        "60.0",
-        "300.0",
-        "600.0",
-        "1800.0",
-        "3600.0",
         "+Inf",
     ]
 
@@ -753,19 +505,6 @@ def test_custom_registry_gets_its_own_periodic_metrics() -> None:
             shared.duration_seconds,
         ):
             observability.REGISTRY.unregister(metric)
-
-
-def test_queue_metrics_can_be_rebuilt_in_the_same_registry(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(observability, "_notification_queue_metrics", None)
-    registry = CollectorRegistry()
-    first = observability.reinitialize_notification_queue_metrics(registry=registry)
-
-    second = observability.reinitialize_notification_queue_metrics(registry=registry)
-
-    assert second is not first
-    assert observability.get_notification_queue_metrics() is second
 
 
 def test_every_provider_is_shut_down_on_its_own_daemon_thread() -> None:

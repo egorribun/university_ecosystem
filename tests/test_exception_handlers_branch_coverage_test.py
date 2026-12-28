@@ -11,7 +11,6 @@ from app.core.exceptions.domain import (
     PermissionDenied,
 )
 from app.core.exceptions.handlers import (
-    _loc_to_pointer,
     asgi_json_problem,
     domain_exception_handler,
     http_exception_handler,
@@ -30,13 +29,6 @@ def _make_request(path: str = "/") -> Request:
             "query_string": b"",
         }
     )
-
-
-def test_loc_to_pointer():
-    assert _loc_to_pointer(()) == ""
-    assert _loc_to_pointer(("body", "user", "email")) == "/body/user/email"
-    assert _loc_to_pointer(("path/to~something",)) == "/path~1to~0something"
-    assert _loc_to_pointer((123,)) == "/123"
 
 
 @pytest.mark.asyncio

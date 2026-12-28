@@ -46,7 +46,6 @@ async def test_old_result_does_not_mutate_rebound_subscription(
         yield db_session
 
     monkeypatch.setattr(webpush, "async_session", same_session)
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", AsyncMock())
     await webpush.process_push_results([result])
 
     current = (
@@ -97,7 +96,6 @@ async def test_current_result_requires_binding_proof(
         yield db_session
 
     monkeypatch.setattr(webpush, "async_session", same_session)
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", AsyncMock())
     await webpush.process_push_results([result])
     current = (
         await db_session.execute(
@@ -143,7 +141,6 @@ async def test_old_gone_does_not_hide_new_binding_sent(
         yield db_session
 
     monkeypatch.setattr(webpush, "async_session", same_session)
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", AsyncMock())
     aggregate = await _process_canonical_push_results([old, current])
     # Public aggregation remains per stable subscription ID.
     assert aggregate == [old]
@@ -180,18 +177,18 @@ async def test_missing_or_invalid_binding_is_ignored(monkeypatch, version):
         status="gone",
         _binding_version=version,
     )
-    ensure = AsyncMock()
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", ensure)
+    apply_side_effects = AsyncMock()
+    monkeypatch.setattr(webpush, "_apply_push_result_side_effects", apply_side_effects)
     await webpush.process_push_results([result])
-    ensure.assert_not_awaited()
+    apply_side_effects.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_non_result_is_ignored(monkeypatch):
-    ensure = AsyncMock()
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", ensure)
+    apply_side_effects = AsyncMock()
+    monkeypatch.setattr(webpush, "_apply_push_result_side_effects", apply_side_effects)
     await webpush.process_push_results([object()])  # type: ignore[list-item]
-    ensure.assert_not_awaited()
+    apply_side_effects.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -216,7 +213,6 @@ async def test_owner_mismatch_cannot_mutate_even_when_version_matches(
         yield db_session
 
     monkeypatch.setattr(webpush, "async_session", same_session)
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", AsyncMock())
     await webpush.process_push_results([result])
     row = (
         await db_session.execute(
@@ -249,7 +245,6 @@ async def test_string_id_normalization_preserves_binding_proof(
         yield db_session
 
     monkeypatch.setattr(webpush, "async_session", same_session)
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", AsyncMock())
     await webpush.process_push_results([result])
     row = (
         await db_session.execute(
@@ -295,7 +290,6 @@ async def test_processing_more_than_one_batch_preserves_all_current_bindings(
         yield db_session
 
     monkeypatch.setattr(webpush, "async_session", same_session)
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", AsyncMock())
     parameter_counts = []
     engine = db_session.get_bind()
 
@@ -402,7 +396,6 @@ async def test_result_transaction_retries_only_deadlocks(
             yield session
 
     monkeypatch.setattr(webpush, "async_session", session_with_failure)
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", AsyncMock())
     sender = Mock(side_effect=AssertionError("a result retry must not send"))
     monkeypatch.setattr(webpush, "send_web_push", sender)
     if scenario == "deadlock_once":

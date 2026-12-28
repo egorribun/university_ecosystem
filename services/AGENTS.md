@@ -13,7 +13,7 @@ This document defines the architectural invariants, concurrency models, error ha
 - **Zero-Warning Policy**: All packages must build with zero lint warnings and pass race detection (`go test -race ./...`).
 - **Telemetry**: All Go services must register the OpenTelemetry composite propagator combining `TraceContext` and `Baggage`.
 - **Coverage Baseline**: 100% statement coverage required per `quality/quality-contract.json`.
-- **Shared Packages**: `services/pkg/spicedb` is a post-MVP placeholder (memory-only helper not imported by MVP Go services; live SpiceDB authorization executes in Python `app/auth/rbac.py` and `ws-hub` checks room participation via `/api/v1/chat/check-participant`).
+- **Authorization Boundary**: Live SpiceDB authorization executes in Python `app/auth/rbac.py`, and `ws-hub` checks room participation via `/api/v1/chat/check-participant` (no Go SpiceDB package exists).
 - **Room-Join Callback**: Only HTTP `403` and `404` are authorization denials (cached). Every other non-2xx response and transport error (including `401`, `429`, and `5xx`) is a failed lookup, retried with upper-half jitter, counted by the circuit breaker, and never cached. A `401` logs an error and increments `ws_hub_auth_failures_total{reason="backend_token_rejected"}`. Valid internal-token requests to that callback peek the backend chat rate-limit bucket without consuming a slot.
 - **SPIFFE JWT bundles**: parse them only with `spiffe.ParseJWTBundle` from `services/pkg/spiffe`. `jwtbundle.Parse` (go-spiffe 2.10 with go-jose 4.1.9) silently drops an RSA key above 4096 bits instead of failing.
 
@@ -119,9 +119,10 @@ if exists {
 The global rate limiter checks the trusted-proxy-aware client IP before authentication. Routes using JWT `Validate` or `Optional` then apply a separate user bucket only when the verified claims and `user_id` agree; anonymous requests remain IP-limited. Keep both layers fail-closed. Authenticated requests may make two sequential Redis calls with the existing 50 ms deadline per call; both fallback buckets share the existing bounded in-memory store.
 
 ### 4.2.1. Body Deadline, Redis Recovery and Readiness
-- `http.Server.ReadTimeout` stays `0`; `middleware.BodyReadDeadline` sets each request's read deadline from its declared `Content-Length` (15 s base plus one second per 64 KiB, capped at five minutes), so slow uplinks can finish 15 MB chat attachments while `ReadHeaderTimeout` (5 s) still bounds the header phase.
+- `http.Server.ReadTimeout` stays `0`; `middleware.BodyReadDeadline` sets the read deadline of each request that has a body from its declared `Content-Length` (15 s base plus one second per 64 KiB, capped at five minutes; an undeclared length gets the base), so slow uplinks can finish 15 MB chat attachments while `ReadHeaderTimeout` (5 s) still bounds the header phase. A request without a body must get no read deadline: `net/http` is then already reading the connection in the background, and a deadline ends that read, which cancels every answer on the connection from that moment on.
 - A rate-limit or revocation Redis that is down at startup no longer leaves the gateway degraded until a restart: `middleware.ReconnectRedis` retries with jittered backoff and installs the client when it answers. Until then `/health/ready` answers 503 with a `degraded` list (`rate_limit_redis`, `revocation_redis`).
-- The Compose stacks set `GATEWAY_H3_ENABLED=false`: UDP 8443 is not published, and Caddy advertises HTTP/3 on :443.
+- The gateway serves plain HTTP on `GATEWAY_PORT` (default `8080`); Caddy terminates TLS and advertises HTTP/3 on `:443`.
+- `middleware.RequestMetrics` exports the `gin_requests_total`, `gin_request_duration_seconds`, `gin_request_size_bytes` and `gin_response_size_bytes` metrics. It runs before sign-in, so it must never read a request body, and no label may take a value the client chooses: `url` is the gin route pattern or `unmatched`, `host` is the host of an `ALLOWED_ORIGINS` entry or `other`, `method` is a standard method or `other`.
 
 ### 4.3. L1 Cache Stampede Prevention (XFetch)
 - In-memory L1 cache entries utilize XFetch probabilistic early refresh via `shouldRefreshProbabilistic()`.

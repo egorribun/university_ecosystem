@@ -386,21 +386,13 @@ async def test_a_role_change_leaves_the_link_but_ignores_it(
     assert changed.status_code == 200
 
 
-@pytest.mark.parametrize("by_admin", [True, False])
 async def test_deleting_the_account_unlinks_its_lessons(
-    async_client: AsyncClient, actors: Actors, by_admin: bool
+    async_client: AsyncClient, actors: Actors
 ) -> None:
     created = await add(async_client, actors, "admin", teacher_id=actors.id("linked"))
-    if by_admin:
-        response = await async_client.delete(
-            f"/users/{actors.id('linked')}", headers=actors.headers["admin"]
-        )
-    else:
-        response = await async_client.post(
-            "/users/me/delete",
-            json={"confirm": True},
-            headers=actors.headers["linked"],
-        )
+    response = await async_client.delete(
+        f"/users/{actors.id('linked')}", headers=actors.headers["admin"]
+    )
     assert response.status_code == 200, response.text
     assert await stored_link(actors, created["id"]) is None
     # The repository is not told who asked; the data access log records that.

@@ -7,10 +7,8 @@ from unittest.mock import AsyncMock
 
 import fakeredis.aioredis
 import pytest
-from nats.js.errors import KeyNotFoundError
 from redis.exceptions import ConnectionError as RedisConnectionError
 
-from app.core import nats_broker
 from app.deps import cache as cache_module
 
 
@@ -57,25 +55,6 @@ async def test_redis_strict_invalidation_reports_failure_and_retries_exact_keys(
 
 
 @pytest.mark.asyncio
-async def test_cluster_invalidation_never_combines_different_hash_slots() -> None:
-    cache = cache_module.RedisClusterCache("redis://localhost:6379/0", default_ttl=60)
-    client = SimpleNamespace(delete=AsyncMock(return_value=1))
-    cache._client = client
-    assert hasattr(cache, "invalidate_strict")
-
-    assert (
-        await cache.invalidate_strict(
-            "v1:chat:a:participants", "v1:user:b:presence_audience"
-        )
-        == "shared"
-    )
-    assert [args.args for args in client.delete.await_args_list] == [
-        ("v1:chat:a:participants",),
-        ("v1:user:b:presence_audience",),
-    ]
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("bad_key", ["v1:user:*", "v1:user:?", "v1:user:[ab]"])
 async def test_strict_invalidation_rejects_patterns_before_any_deletion(
     bad_key: str,
@@ -88,35 +67,6 @@ async def test_strict_invalidation_rejects_patterns_before_any_deletion(
     with pytest.raises(ValueError):
         await cache.invalidate_strict("v1:user:valid", bad_key)
     client.delete.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_nats_missing_key_is_idempotent_but_transport_failure_is_visible() -> (
-    None
-):
-    cache = cache_module.NatsKVCache(bucket="aud445", default_ttl=60)
-    kv = SimpleNamespace(
-        delete=AsyncMock(side_effect=[KeyNotFoundError(), OSError("owned outage")])
-    )
-    cache._kv = kv
-    assert hasattr(cache, "invalidate_strict")
-
-    assert await cache.invalidate_strict("v1:user:missing") == "shared"
-    with pytest.raises(cache_module.StrictCacheInvalidationError):
-        await cache.invalidate_strict("v1:user:unavailable")
-
-
-@pytest.mark.asyncio
-async def test_uninitialized_nats_is_a_retryable_strict_failure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        nats_broker, "broker", SimpleNamespace(is_connected=True, js=None)
-    )
-    cache = cache_module.NatsKVCache(bucket="aud445", default_ttl=60)
-
-    with pytest.raises(cache_module.StrictCacheInvalidationError):
-        await cache.invalidate_strict("v1:user:a")
 
 
 @pytest.mark.asyncio
@@ -187,22 +137,9 @@ async def test_unimplemented_adapter_cannot_report_cleanup_success() -> None:
 
 @pytest.mark.asyncio
 async def test_empty_shared_invalidation_does_not_connect() -> None:
-    redis = cache_module.RedisCache("redis://localhost:6379/0", default_ttl=60)
-    cluster = cache_module.RedisClusterCache("redis://localhost:6379/0", default_ttl=60)
-    nats = cache_module.NatsKVCache(bucket="aud445", default_ttl=60)
-    for backend in (redis, cluster, nats):
-        assert await backend.invalidate_strict() == "shared"
-        assert getattr(backend, "_client", None) is None
-
-
-@pytest.mark.asyncio
-async def test_cluster_transport_failure_is_a_retryable_strict_failure() -> None:
-    cluster = cache_module.RedisClusterCache("redis://localhost:6379/0", default_ttl=60)
-    cluster._client = SimpleNamespace(
-        delete=AsyncMock(side_effect=RedisConnectionError("owned outage"))
-    )
-    with pytest.raises(cache_module.StrictCacheInvalidationError):
-        await cluster.invalidate_strict("v1:user:a")
+    backend = cache_module.RedisCache("redis://localhost:6379/0", default_ttl=60)
+    assert await backend.invalidate_strict() == "shared"
+    assert backend._client is None
 
 
 @pytest.mark.asyncio

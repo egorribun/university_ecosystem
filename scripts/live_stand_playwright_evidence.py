@@ -2180,7 +2180,7 @@ _PLAYWRIGHT_HTTP_STATUS_LINE = re.compile(
     r"check=(?P<check>student-users-denied|teacher-users-denied|"
     r"student-feature-flags-denied|teacher-feature-flags-denied|"
     r"admin-users|admin-feature-flags|admin-feature-flags-ui|"
-    r"admin-notifications-queue|password-reset-replay|"
+    r"password-reset-replay|"
     r"auth-login|auth-session-cap|auth-logout|auth-session-preflight|"
     r"messenger-message-send|chat-attachment-create|email-otp-register|"
     r"email-otp-verification-start|email-otp-verification-wrong-code|"
@@ -2202,7 +2202,6 @@ _PLAYWRIGHT_HTTP_STATUS_CHECKS = {
         "admin-users",
         "admin-feature-flags",
         "admin-feature-flags-ui",
-        "admin-notifications-queue",
         "password-reset-replay",
         "auth-login",
         "auth-session-cap",
@@ -2231,7 +2230,7 @@ _PLAYWRIGHT_HTTP_STATUS_CHECKS = {
         "topics-cleanup-retry",
     )
 }
-# Match TS MAX_RECORDS (2 projects × closed check set × 2 attempts = 136).
+# Match TS MAX_RECORDS (2 projects × closed check set × 2 attempts = 132).
 _PLAYWRIGHT_HTTP_STATUS_LIMIT = 2 * len(_PLAYWRIGHT_HTTP_STATUS_CHECKS) * 2
 
 
@@ -4183,7 +4182,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "activity-summary.live.spec.ts": (143,),
     "admin-audit-rbac.live.spec.ts": (3,),
     "admin-feature-flags-rbac.live.spec.ts": (3,),
-    "admin-notifications-rbac.live.spec.ts": (28,),
+    "admin-notifications-rbac.live.spec.ts": (7,),
     "admin-stories-smoke.live.spec.ts": (8,),
     "admin-users-rbac.live.spec.ts": (55,),
     "auth-login-lockout.live.spec.ts": (40,),

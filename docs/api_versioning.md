@@ -5,8 +5,8 @@
 The FastAPI application publishes semantic API version `1.1.1`. This API contract version is separate from the MVP release version `1.0.0`. Its REST
 surface is mounted under `/api/v1`; health, WebSocket, and well-known
 discovery endpoints intentionally use infrastructure-specific root paths. The
-backend GraphQL endpoint is excluded from the MVP and is not a FastAPI route;
-see [ADR-046](adr/ADR-046-codebase-consolidation-audit.md). Interactive
+backend has no GraphQL endpoint; see
+[ADR-046](adr/ADR-046-codebase-consolidation-audit.md). Interactive
 documentation and `/api/openapi.json` are available only in development-like
 environments.
 
@@ -26,6 +26,20 @@ defined in [`app/core/versioning.py`](../app/core/versioning.py).
   which `/api/v1` remains mounted.
 - Infrastructure endpoints must keep stable paths unless every in-repository
   and deployed consumer is migrated together.
+
+## Removed in 1.1 (2026-12-28)
+
+These operations are gone. The OpenAPI document marked them `deprecated` one
+change earlier: the compatibility check lets an operation disappear only after
+the base branch marks it, so that change reaches `main` first:
+
+- `GET /admin/audit` and `GET /admin/feature-flags`, the copies without the
+  `/api/v1` prefix. The `/api/v1/admin/*` routes stay.
+- `GET /api/v1/events/{event_id}/files`. An event's files still come with the
+  event itself.
+- `GET /api/v1/notifications/admin/dead-letter`,
+  `POST /api/v1/notifications/admin/dead-letter/retry` and
+  `POST /api/v1/notifications/admin/dead-letter/purge`.
 
 ## One-time v1 security exception: directory search (2026-10-17)
 
@@ -83,6 +97,25 @@ The owner decided to remove semantic search. `GET /api/v1/news/search/semantic`
 and `GET /api/v1/events/search/semantic` no longer exist. The frontend never
 called them. `GET /api/v1/search` and the `search` parameter of
 `GET /api/v1/events` stay. This exception is specific to these two routes.
+
+## v1 route removal: notification dead-letter queue (2026-12-27)
+
+The owner decided to remove the unused notification dead-letter queue backed by
+`notification_queue_jobs`. `GET /api/v1/notifications/admin/dead-letter`,
+`POST /api/v1/notifications/admin/dead-letter/retry`, and
+`POST /api/v1/notifications/admin/dead-letter/purge` no longer exist. The general
+dead-letter queue (`/admin/dlq`, `dead_letter_jobs`) stays. Revision
+`202612270002` erases the rows of `notification_queue_jobs`; a later release
+drops the empty table. This exception is specific to these three routes.
+
+## v1 route removal: event file list and unused parameters (2026-12-27)
+
+The owner decided to remove what the site, the tests and the tools never used.
+`GET /api/v1/events/{event_id}/files` no longer exists; an event's files still
+come with the event and are downloaded by name. The administrative routes are
+served only under `/api/v1/admin`, no longer also under `/admin`. The
+`skip_cache` query parameter of the `/api/v1/stats` routes is ignored. This
+exception is specific to these removals.
 
 ## Enforcement
 
@@ -198,3 +231,30 @@ validation error. Removed:
 
 This exception is limited to the operations listed here and does not authorize
 other breaking v1 changes.
+
+## One-time v1 removal exception: browser speed measurement intake (2026-12-27)
+
+The owner decided to remove the intake of browser speed measurements from the
+existing v1 API because the report workflow and export endpoint are gone and
+nothing reads the stored observations any more. Both operations were marked
+`deprecated` before removal and no replacement is offered. Removed:
+
+- `POST /api/v1/cwv/envelope` (now answered with HTTP 401 when unauthenticated
+  at the gateway or HTTP 404/403 when forwarded to the backend).
+- `POST /api/v1/cwv/observations` (same).
+
+Revision `202612270010` drops the `cwv_observations` table; downgrade recreates
+it empty. This exception is limited to these two operations and does not
+authorize other breaking v1 changes.
+
+## One-time v1 removal exception: own data export and account deletion (2026-12-27)
+
+The owner decided that a person's own data export and own account deletion
+leave the product
+([ADR-065](adr/ADR-065-remove-own-data-export-and-account-deletion.md)).
+`POST /api/v1/users/me/export` and `POST /api/v1/users/me/delete` are no longer
+served, no replacement is offered, and the site never called them. Both were
+marked `deprecated` in the change before the removal. Their old addresses are
+answered like any other request without an operation of its own: HTTP 404.
+Administrators keep `DELETE /api/v1/users/{id}`. This exception is limited to
+these two operations and does not authorize other breaking v1 changes.

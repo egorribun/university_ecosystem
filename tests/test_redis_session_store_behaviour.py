@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import fakeredis.aioredis
@@ -19,15 +18,8 @@ from app.core.config import settings
 from app.deps.cache import NullCache, RedisCache, TieredCache
 
 
-@pytest.fixture(autouse=True)
-def _restore_null_warned() -> Iterator[None]:
-    previous = NullSessionBackend._warned
-    yield
-    NullSessionBackend._warned = previous
-
-
 @pytest.mark.asyncio
-async def test_redis_session_backend_registers_validates_and_revokes_sessions() -> None:
+async def test_redis_session_backend_registers_and_revokes_sessions() -> None:
     cache_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     revocation_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     backend = RedisSessionBackend(cache_redis, revocation_redis_client=revocation_redis)
@@ -47,7 +39,6 @@ async def test_redis_session_backend_registers_validates_and_revokes_sessions() 
     ttl = await cache_redis.ttl("session:jti-abc")
     assert 0 < ttl <= 300
     assert await revocation_redis.get("session:jti-abc") is None
-    assert await backend.is_session_valid("jti-abc") is True
 
     await backend.register_session(
         "user-1", "jti-expired", datetime.now(UTC) - timedelta(seconds=10)
@@ -57,7 +48,6 @@ async def test_redis_session_backend_registers_validates_and_revokes_sessions() 
     await backend.revoke_session("jti-abc", expires_at=future)
     assert await revocation_redis.get("revoked:jti:jti-abc") == "1"
     assert await cache_redis.get("session:jti-abc") is None
-    assert await backend.is_session_valid("jti-abc") is False
 
 
 @pytest.mark.asyncio

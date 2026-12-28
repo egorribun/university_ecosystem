@@ -2,7 +2,6 @@
 
 Coverage targets:
 - NotificationsScheduler: run_once, run_forever (error handling)
-- start_notifications_scheduler: task management
 """
 
 import asyncio
@@ -15,10 +14,7 @@ import pytest
 from app.core import database
 from app.core.observability import WorkerMetrics
 from app.workers import notifications as notifications_worker
-from app.workers.notifications import (
-    NotificationsScheduler,
-    start_notifications_scheduler,
-)
+from app.workers.notifications import NotificationsScheduler
 from tests.helpers.log_events import captured_log_events
 
 
@@ -109,28 +105,6 @@ async def test_scheduler_run_forever_failure(mock_metrics):
     mock_metrics.record_failure.assert_called_once()
 
 
-# ============================================================
-# start_notifications_scheduler tests
-# ============================================================
-
-
-@pytest.mark.asyncio
-async def test_start_notifications_scheduler_lifecycle():
-    """Test starting and stopping the scheduler."""
-    with patch(
-        "app.workers.notifications.NotificationsScheduler"
-    ) as mock_scheduler_cls:
-        mock_scheduler = mock_scheduler_cls.return_value
-        mock_scheduler.run_forever = AsyncMock()
-
-        stop_fn = await start_notifications_scheduler(
-            poll_seconds=60, window_minutes=30, max_backoff_seconds=3600
-        )
-
-        assert callable(stop_fn)
-        await stop_fn()
-
-
 class _FakeSession:
     async def __aenter__(self) -> _FakeSession:
         return self
@@ -207,103 +181,6 @@ async def test_run_forever_backoff_progression_cap_reset_and_logs(
     assert {
         item["extra"]["error_type"] for item in events if item["log_level"] == "error"
     } == {"RuntimeError"}
-
-
-@pytest.mark.asyncio
-async def test_start_notifications_scheduler_overrides_metrics_and_stop_existing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        notifications_worker,
-        "settings",
-        SimpleNamespace(
-            notifications_scheduler_poll_seconds=99,
-            notifications_scheduler_window_minutes=88,
-            notifications_scheduler_max_backoff_seconds=777,
-        ),
-    )
-    monkeypatch.setattr(notifications_worker, "async_session", _FakeSession)
-    observed_windows: list[int] = []
-
-    async def fake_generate(_db: object, *, window_minutes: int) -> int:
-        observed_windows.append(window_minutes)
-        raise RuntimeError("boom")
-
-    sleeps: list[float] = []
-    ready = asyncio.Event()
-    hold = asyncio.Event()
-
-    async def fake_sleep(delay: float) -> None:
-        sleeps.append(delay)
-        if len(sleeps) >= 2:
-            ready.set()
-            await hold.wait()
-
-    monkeypatch.setattr(
-        notifications_worker, "generate_schedule_reminders", fake_generate
-    )
-    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
-
-    metrics = MagicMock(spec=WorkerMetrics)
-    notifications_worker._scheduler_task = None
-    try:
-        stop_first = await notifications_worker.start_notifications_scheduler(
-            poll_seconds=3,
-            window_minutes=11,
-            max_backoff_seconds=10,
-            metrics=metrics,
-        )
-        await ready.wait()
-        stop_second = await notifications_worker.start_notifications_scheduler()
-        await stop_second()
-        assert notifications_worker._scheduler_task is None
-        await stop_first()
-    finally:
-        hold.set()
-        if notifications_worker._scheduler_task is not None:
-            notifications_worker._scheduler_task.cancel()
-            notifications_worker._scheduler_task = None
-
-    assert observed_windows == [11, 11]
-    assert sleeps == [6, 10]
-    assert metrics.record_failure.call_count == 2
-
-
-@pytest.mark.asyncio
-async def test_start_notifications_scheduler_suppresses_finished_task_exception(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(notifications_worker, "async_session", _FakeSession)
-
-    async def fake_generate(_db: object, *, window_minutes: int) -> int:
-        del window_minutes
-        return 0
-
-    async def failing_sleep(delay: float) -> None:
-        del delay
-        raise RuntimeError("sleep boom")
-
-    monkeypatch.setattr(
-        notifications_worker, "generate_schedule_reminders", fake_generate
-    )
-    monkeypatch.setattr(asyncio, "sleep", failing_sleep)
-
-    notifications_worker._scheduler_task = None
-    try:
-        stop = await notifications_worker.start_notifications_scheduler(
-            poll_seconds=1,
-            window_minutes=5,
-            max_backoff_seconds=10,
-        )
-        task = notifications_worker._scheduler_task
-        assert task is not None
-        with pytest.raises(RuntimeError, match="sleep boom"):
-            await task
-        assert task.done()
-        await stop()
-        assert notifications_worker._scheduler_task is None
-    finally:
-        notifications_worker._scheduler_task = None
 
 
 @pytest.mark.asyncio

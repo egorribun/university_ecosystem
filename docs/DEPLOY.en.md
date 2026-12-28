@@ -12,13 +12,13 @@ _[Russian version](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - Set `VITE_APP_RELEASE` to forward the release identifier to Sentry. Values are embedded at build time.
 - To enable client-side error monitoring, set `VITE_SENTRY_DSN` and, if needed, `VITE_ENVIRONMENT`. The SDK does not activate automatically in dev builds.
 - The frontend logger (`src/app/logger.ts`) automatically sends `logError`/`logWarning` to Sentry and mirrors the output in the console. Unhandled `Promise`/`axios` errors are captured by global handlers (`initGlobalErrorHandlers()` is invoked in `src/main.tsx`).
-- For separate Web Vitals diagnostics, set `VITE_ENABLE_WEB_VITALS=true` at build time and optionally provide `VITE_WEB_VITALS_ENDPOINT`; metrics go to the console when no endpoint is set. The canonical MVP release image sets the `/api/v1/cwv` endpoint but disables collection with `VITE_ENABLE_WEB_VITALS=false` and `VITE_CWV_TRUSTED_RUM=false`.
+- For separate Web Vitals diagnostics, set `VITE_ENABLE_WEB_VITALS=true` at build time and optionally provide `VITE_WEB_VITALS_ENDPOINT`; metrics go to the console when no endpoint is set. The canonical MVP release image disables collection with `VITE_ENABLE_WEB_VITALS=false`.
 - Field Core Web Vitals (field CWV) are outside the MVP: acceptance does not use
   external staging/production or measurements from physical devices, and the
   canonical release frontend does not enable field collection. MVP performance
   acceptance uses local Lighthouse/CI checks and current Compose/Core checks.
   Full published-image kind acceptance remains planned for v1.1 and is not
-  current certification evidence. The repository has no field CWV
+  current certification evidence. The repository has no field CWV intake or
   certification.
 - A production run of `deploy.yml` requires a successful staging run of the same
   workflow for the same commit and the same images: pass its
@@ -529,9 +529,9 @@ reconciliation proof, and an explicit rollout applies the new values.
   after the upgrade. Downgrade drops the table, so devices are unknown until their
   next sign-in; stop the upgraded application first.
 - For databases already at `202612220005`, stop every instance of the previous
-  release, apply `202612260001`, `202612270001` and `202612280001` after it
-  (`alembic upgrade head` applies all three), then start the new release. **This
-  is not a rolling upgrade**, and starting the new instances first is not possible: the
+  release, apply `202612260001` and the revisions after it (`alembic upgrade
+  head` applies them all), then start the new release. **This is not a
+  rolling upgrade**, and starting the new instances first is not possible: the
   application refuses to start while the database is at another revision. The
   previous release reads the dropped columns, so after the migration it fails on
   sign-in and on every request that loads a user, a news item or an event, and
@@ -572,10 +572,12 @@ reconciliation proof, and an explicit rollout applies the new values.
     `backend.config.storageS3Bucket` in your object store the same way.
   - Going back needs the downgrade: stop the new instances, run
     `alembic downgrade 202612220005`, then start the previous release. The
-    downgrade recreates the columns, the table and the indexes, empty. With Helm
+    downgrade recreates the columns, the tables and the indexes, empty. With Helm
     the downgrade runs as a Job, as in the section named above.
-  - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL`
-    variables are no longer read: remove them from the environment.
+  - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*`, `RATE_LIMIT_GRAPHQL` and
+    `CWV_*` variables (plus the chart `cwv` values and the
+    `cwv-manual-tester-user-ids` secret key) are no longer read: remove them
+    from the environment and values overrides.
 - Revision `202612270001` adds the nullable column
   `push_subscriptions.session_id` without rewriting the table; its brief lock
   fails after 10 seconds instead of waiting. For a database already at
@@ -585,10 +587,38 @@ reconciliation proof, and an explicit rollout applies the new values.
   deletes them; the browser registers again after its next sign-in
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column;
   stop the upgraded application first.
+- Revision `202612270002` erases the rows of `notification_queue_jobs`, whose
+  dead-letter administration was removed; `dead_letter_jobs` stays intact. The
+  empty table stays, so earlier instances keep working during and after the
+  upgrade; a later release drops it. For a database already at `202612270001`,
+  apply it before starting the upgraded application. Downgrade cannot restore
+  the rows. The `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS` and
+  `NOTIFICATIONS_QUEUE_IN_MEMORY_ONLY` variables are no longer read: remove them
+  from the environment.
+- The chart values `backend.config.minioSecure` and
+  `wsHub.config.jetstream.notificationsStream` no longer exist, and the chart
+  schema rejects an override file that still sets them: delete them before
+  `helm upgrade`. `fileProcessor.config.minioSecure` stays. The `MINIO_SECURE`,
+  `TRUSTED_HOSTS` and `NATS_STREAM_NOTIFICATIONS` variables are no longer read
+  by the backend and the WebSocket hub.
+- Revision `202612270003` erases the rows of `login_history` (the address, user
+  agent and location of each sign-in, which the application no longer records);
+  the erased rows are lost, so back up the database first if you need them. The
+  empty table stays, so earlier instances keep working during and after the
+  upgrade; a later release drops it. For a database already at `202612270002`,
+  apply it before starting the upgraded application. Downgrade cannot restore
+  the rows. The `GEOIP_DATABASE_PATH` variable is no longer read: remove it from
+  the environment.
+- Revision `202612270010` drops the table `cwv_observations` of the removed
+  browser speed measurement intake; the stored measurements are lost, so back up
+  the database first if you need them. An earlier release writes to that table,
+  so stop every instance of it first. For a database already at `202612270003`,
+  apply the revision before starting the upgraded application. Downgrade
+  recreates the table, empty.
 - Revision `202612280001` adds the nullable column `users.notification_language`
   (`ru` or `en`, checked by the database) without rewriting the table. The check
   is added `NOT VALID` and validated in a transaction of its own; lock waits fail
-  after 10 seconds. For a database already at `202612270001`, apply it before
+  after 10 seconds. For a database already at `202612270010`, apply it before
   starting the upgraded application; earlier instances keep working. An account
   has no stored language until its next sign-in or a switch in the settings
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column and
@@ -639,8 +669,8 @@ reconciliation proof, and an explicit rollout applies the new values.
 
 ### Upgrading a running Helm release from 1.0
 
-Revisions `202612220002` and `202612260001` remove tables and columns that release
-1.0 reads, and the chart runs the migrations in a `pre-upgrade` hook, while the
+Revisions `202612220002`, `202612260001` and `202612270010` remove tables and
+columns that release 1.0 uses, and the chart runs the migrations in a `pre-upgrade` hook, while the
 old pods still serve. So stop the two Deployments that use the database before
 the upgrade. The API is unavailable from step 2 until the new pods are ready.
 `$RELEASE` and `$NAMESPACE` are the name and the namespace of the release
@@ -672,13 +702,15 @@ the upgrade. The API is unavailable from step 2 until the new pods are ready.
      Export first what the `env` block of the step `Deploy Helm release atomically`
      names, as the environment has it, and `REGISTRY` and `GITHUB_REPOSITORY`.
      `DEPLOY_VERSION` and the image digests can be any well-formed ones (40 hex
-     digits; `sha256:` and 64 hex digits), and staging also needs
-     `GITHUB_RUN_ID=1` and `GITHUB_RUN_ATTEMPT=1`. The `lint` mode of the script,
-     which the workflow runs, does not report a missing required value.
+     digits; `sha256:` and 64 hex digits). The `lint` mode of the script, which
+     the workflow runs, does not report a missing required value.
 
-     Values of 1.0 fail the check: remove `cwv.deployedAt`, `cwv.exportOIDC` and
-     `backend.config.spotifyTokenSecret`; with `internalHttpMTLS.enabled` also set
-     the new `internalHttpMTLS.frontendSpiffeID`.
+     Values of 1.0 fail the check: remove the whole `cwv` block,
+     `backend.config.spotifyTokenSecret`, `backend.config.minioSecure`,
+     `gateway.config.h3Enabled`, `wsHub.config.ticketTTLSeconds` and
+     `wsHub.config.jetstream.notificationsStream`, where your values set them; with
+     `internalHttpMTLS.enabled` also set the new
+     `internalHttpMTLS.frontendSpiffeID`.
    - Check the TOTP key ring as
      [TOTP enrollment encryption key migration](#totp-enrollment-encryption-key-migration)
      says: 1.1 does not start with a stray character that 1.0 ignored.
@@ -855,14 +887,9 @@ The 1.0 pods need the `spotify-token-secret` entry of the external Secret.
 ### Background task metrics
 
 - `/metrics` publishes counters and histograms for background cleanup jobs:
-  - `periodic_task_email_change_cleanup_*` — cleanup of email-change tokens.
   - `periodic_task_event_image_cleanup_*` — removal of unused event images.
-  - `periodic_task_mfa_challenge_cleanup_*` — deletion of expired or consumed MFA challenges.
-  - `periodic_task_password_reset_cleanup_*` — cleanup of password reset tokens.
   - `periodic_task_privacy_cleanup_*` — cleanup of privacy artifacts.
-  - `periodic_task_session_cleanup_*` — removal of expired user sessions.
-  - `periodic_task_story_cleanup_*` — cleanup of expired stories.
-- The scheduled notification-retention cleanup has no dedicated
+- The other scheduled cleanups have no dedicated
   `periodic_task_*` metrics.
 - Each job exposes:
   - `*_runs_total` — number of successful iterations.
@@ -980,6 +1007,22 @@ the source change does not claim that existing production data has been rotated.
 The unused imgproxy service is removed: delete `IMGPROXY_KEY`, `IMGPROXY_SALT`
 and `IMGPROXY_BASE_URL` from `.env` and `.env.docker` (leftover values are
 ignored), and remove the old container, which the upgrade does not stop by itself.
+
+### Upgrading: two chart values are gone
+
+The chart schema now rejects `gateway.config.h3Enabled` and
+`wsHub.config.ticketTTLSeconds`: remove them from your own Helm values before the
+upgrade. The gateway serves plain HTTP; TLS and HTTP/3 are the job of the ingress
+or Caddy in front of it. The backend alone sets the lifetime of a WebSocket ticket.
+
+### Upgrading: the SpiceDB schema lost unused definitions
+
+`schema.zed` no longer defines `folder`, `document` and `resource`,
+`tenant#auditor` or `campus#faculty`. Write the new schema with your usual tool.
+SpiceDB refuses the write (`INVALID_ARGUMENT`) while a relationship of one of them
+exists; only a relationship added by hand can. Delete those first, and export them
+before that if you may want them back. The commands and the rollback are in
+[ADR-008](adr/ADR-008-spicedb-rebac.md#2026-12-27-unused-definitions-and-relations-are-removed).
 
 ### Upgrading from a release with the Spotify integration
 
@@ -1177,7 +1220,7 @@ Development and direct-mode renders do not require ingress proxy ranges.
   - For a Unix socket, provide the path via `EVENT_FILE_SCANNER_SOCKET` (takes precedence over host/port).
   - The connection timeout is configured via `EVENT_FILE_SCANNER_TIMEOUT` (seconds).
   - The `/healthz` endpoint verifies availability with a lightweight `PING` command and does not upload probe data.
-  - It also marks `db` as `error` when `alembic_version` differs from the current `head`, and `notification_queue` as `error` when the `notification_queue_jobs` table is missing or the queue schema is not applied.
+  - It also marks `db` as `error` when `alembic_version` differs from the current `head`.
   - When the scanner is unavailable, upload requests return HTTP 503, and when a threat is detected they return HTTP 422 with a localized message.
 - Email delivery (such as password resets) must be non-blocking. The backend uses `anyio.to_thread.run_sync` so SMTP calls run in a separate thread and do not block the event loop; avoid calling SMTP directly from coroutines when customizing.
 
@@ -1186,7 +1229,6 @@ Development and direct-mode renders do not require ingress proxy ranges.
 - Start a dedicated worker to send push notifications: `python -m app.workers.notifications`.
 - The standalone worker binds health and Prometheus metrics to `127.0.0.1:9101` by default, at `/healthz` and `/metrics`. Configure the address with `NOTIFICATIONS_WORKER_METRICS_HOST` and the port with `NOTIFICATIONS_WORKER_METRICS_PORT`; port `0` disables the listener. `docker-compose.yml` binds inside the container and publishes host access on `127.0.0.1:9102`; `docker-compose.full.yml` does not publish a worker host port.
 - docker-compose already includes a `notifications-worker` service with the `unless-stopped` restart policy.
-- Jobs in the dead-letter queue are automatically removed after 30 days (`NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`).
 
 ## Periodic cleanup schedule
 
@@ -1194,11 +1236,11 @@ The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_lo
 
 | Cadence            | Jobs                                                                                                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| every hour         | expired stories, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges, product gauges (active users, MFA adoption) |
+| every hour         | expired stories, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges                                              |
 | every 6 hours      | expired and revoked sessions                                                                                                                |
-| daily at 02:00 UTC | stale notifications, dead-lettered notification-queue jobs, privacy artifacts (and CWV observations), unreferenced event image uploads      |
+| daily at 02:00 UTC | stale notifications, privacy artifacts, unreferenced event image uploads                                                                    |
 
-Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
+Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
 Jobs with a module entry point can also be run manually, e.g. `python -m app.services.session_cleanup` or `python -m app.services.mfa_challenge_cleanup`.
 Monitor `periodic_task_*_runs_total`, `_errors_total` and `_deleted_total` for the jobs that export them (see [Background task metrics](#background-task-metrics)).
 Event image cleanup (`app/services/event_image_cleanup.py`) has no `__main__` entry point (`python -m app.services.event_image_cleanup` exits 0 and does nothing) and exports only one of the `periodic_task_*` metrics.

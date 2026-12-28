@@ -11,7 +11,6 @@ import app.auth.redis_session as redis_session
 from app.auth import redis_session as session_backend
 from app.services import session_service
 from app.services.auth import redis_session as session_cache
-from tests.helpers.log_events import captured_log_events
 
 
 @pytest.mark.asyncio
@@ -105,23 +104,6 @@ async def test_backend_revocation_warning_omits_session_data(monkeypatch):
     )
 
 
-@pytest.mark.parametrize(
-    ("revoked", "stored", "valid"),
-    [(False, "{}", True), (False, None, False), (True, "{}", False)],
-    ids=["cached", "missing", "revoked"],
-)
-async def test_cached_session_is_valid_only_without_a_tombstone(
-    revoked, stored, valid
-) -> None:
-    client = AsyncMock()
-    client.exists.return_value = int(revoked)
-    client.get.side_effect = lambda key: stored if key == "session:abc" else None
-    backend = redis_session.RedisSessionBackend(client)
-
-    assert await backend.is_session_valid("abc") is valid
-    client.exists.assert_awaited_once_with("revoked:jti:abc")
-
-
 async def test_revocation_is_announced_on_the_session_channel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -131,29 +113,3 @@ async def test_revocation_is_announced_on_the_session_channel(
     await redis_session.RedisSessionBackend(client).revoke_session("abc")
 
     client.publish.assert_awaited_once_with("session:revocations", "abc")
-
-
-async def test_disabled_session_cache_warns_once_and_still_checks_revocation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = AsyncMock()
-    client.exists.side_effect = lambda key: int(key == "revoked:jti:gone")
-    monkeypatch.setattr(
-        redis_session,
-        "get_revocation_redis_client",
-        AsyncMock(return_value=client),
-    )
-    monkeypatch.setattr(redis_session.NullSessionBackend, "_warned", False)
-    backend = redis_session.NullSessionBackend()
-
-    with captured_log_events(redis_session) as events:
-        assert await backend.is_session_valid("live") is True
-        assert await backend.is_session_valid("gone") is False
-
-    assert events == [
-        {
-            "event": "Session caching disabled; validating durable Redis "
-            "revocations. Database session validation remains required.",
-            "log_level": "warning",
-        }
-    ]

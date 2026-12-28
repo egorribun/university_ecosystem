@@ -1,17 +1,12 @@
 import argparse
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import Integer, String
-from sqlalchemy.orm import Mapped, declarative_base, mapped_column
 from typer.testing import CliRunner
 
 from app.cli.__main__ import app as root_app
-from app.management.normalize_static import _normalize_path, _rename_files
-from app.management.normalize_static import main as normalize_static_main
 from app.management.reset_mfa import (
     _async_main,
     _audit_cli,
@@ -20,32 +15,9 @@ from app.management.reset_mfa import (
     _reset_user_mfa,
 )
 from app.management.reset_mfa import main as reset_mfa_main
-from app.management.stories_cleanup import main as stories_cleanup_main
 from app.management.weekly_cleanup import main as weekly_cleanup_main
 from app.management.weekly_cleanup import run_weekly_cleanup
 from app.models import User
-from app.scripts.backfill_uuids import main as backfill_uuids_main
-
-# Declarative models for backfill testing to mimic transition phase.  The name
-# intentionally does not start with ``Test`` so pytest never treats the SQLAlchemy
-# base as a test container.
-MockBase = declarative_base()
-
-
-class MockUser(MockBase):
-    __tablename__ = "mock_users"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    uuid_id: Mapped[str] = mapped_column(String, nullable=True)
-    created_at = None
-
-
-class MockActiveSession(MockBase):
-    __tablename__ = "mock_active_sessions"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    uuid_id: Mapped[str] = mapped_column(String, nullable=True)
-    user_id: Mapped[int] = mapped_column(Integer)
-    shadow_user_id: Mapped[str] = mapped_column(String, nullable=True)
-    created_at = None
 
 
 @pytest.fixture
@@ -70,99 +42,6 @@ def test_root_app_help() -> None:
     result = runner.invoke(root_app, ["--help"])
     assert result.exit_code == 0
     assert "University Ecosystem Unified CLI" in result.stdout
-
-
-# ===========================================================================
-# normalize_static.py tests
-# ===========================================================================
-
-
-def test_normalize_path_not_file() -> None:
-    path = MagicMock(spec=Path)
-    path.is_file.return_value = False
-    assert _normalize_path(path) is None
-
-
-def test_normalize_path_no_normalization_needed() -> None:
-    path = MagicMock(spec=Path)
-    path.is_file.return_value = True
-    path.stem = "safe-prefix_remainder"
-    path.suffix = ".png"
-    path.name = "safe-prefix_remainder.png"
-    assert _normalize_path(path) is None
-
-
-def test_normalize_path_needs_normalization() -> None:
-    path = MagicMock(spec=Path)
-    path.is_file.return_value = True
-    path.stem = "Unsafe Prefix_remainder"
-    path.suffix = ".png"
-    path.name = "Unsafe Prefix_remainder.png"
-    path.parent.name = "avatars"
-
-    target_mock = MagicMock(spec=Path)
-    target_mock.name = "unsafe-prefix_remainder.png"
-    path.with_name.return_value = target_mock
-    target_mock.exists.return_value = False
-
-    result = _normalize_path(path)
-    assert result is not None
-    assert result[0] == target_mock
-    assert result[1] == "/static/avatars/unsafe-prefix_remainder.png"
-
-
-def test_rename_files_real_fs(tmp_path) -> None:
-    avatars_dir = tmp_path / "avatars"
-    avatars_dir.mkdir(parents=True)
-
-    # Create a file that needs normalization
-    old_file = avatars_dir / "Unsafe Name_123.png"
-    old_file.write_text("dummy")
-
-    # Create a file that already exists to trigger collision counter path
-    collision_target = avatars_dir / "unsafe-name_123.png"
-    collision_target.write_text("exists")
-
-    avatar_mapping = _rename_files(tmp_path)
-
-    # It should normalize to "unsafe-name_123-1.png" because of collision!
-    expected_new_file = avatars_dir / "unsafe-name_123-1.png"
-    assert expected_new_file.exists()
-    assert "/static/avatars/Unsafe Name_123.png" in avatar_mapping
-    assert (
-        avatar_mapping["/static/avatars/Unsafe Name_123.png"]
-        == "/static/avatars/unsafe-name_123-1.png"
-    )
-
-
-@pytest.mark.asyncio
-async def test_normalize_static_main(mock_db_session, tmp_path: Path) -> None:
-    avatars_dir = tmp_path / "avatars"
-    avatars_dir.mkdir()
-    old_file = avatars_dir / "Unsafe Name_123.png"
-    old_file.write_bytes(b"content")
-
-    # Override session.begin to be a MagicMock so it behaves as a synchronous context manager
-    mock_db_session.begin = MagicMock()
-    mock_begin = MagicMock()
-    mock_begin.__aenter__ = AsyncMock()
-    mock_begin.__aexit__ = AsyncMock()
-    mock_db_session.begin.return_value = mock_begin
-
-    with (
-        patch("app.management.normalize_static.settings") as mock_settings,
-        patch(
-            "app.management.normalize_static.async_session",
-            return_value=mock_db_session,
-        ),
-    ):
-        mock_settings.static_dir_path = tmp_path
-
-        await normalize_static_main()
-        mock_db_session.execute.assert_called_once()
-        mock_db_session.flush.assert_awaited_once()
-        assert (avatars_dir / "unsafe-name_123.png").exists()
-        assert not old_file.exists()
 
 
 # ===========================================================================
@@ -403,20 +282,6 @@ def test_reset_mfa_main() -> None:
 
 
 # ===========================================================================
-# stories_cleanup.py tests
-# ===========================================================================
-
-
-def test_stories_cleanup_main() -> None:
-    with patch(
-        "app.management.stories_cleanup.cleanup_expired_stories", new_callable=AsyncMock
-    ) as mock_cleanup:
-        mock_cleanup.return_value = 5
-        stories_cleanup_main()
-        mock_cleanup.assert_called_once()
-
-
-# ===========================================================================
 # weekly_cleanup.py tests
 # ===========================================================================
 
@@ -483,66 +348,6 @@ def test_weekly_cleanup_main() -> None:
         mock_run.return_value = {"subscriptions_removed": 0}
         weekly_cleanup_main()
         mock_run.assert_called_once()
-
-
-# ===========================================================================
-# backfill_uuids.py tests
-# ===========================================================================
-
-
-@pytest.mark.asyncio
-async def test_backfill_uuids_main(mock_db_session) -> None:
-    with (
-        patch("app.scripts.backfill_uuids.async_session", return_value=mock_db_session),
-        patch("app.scripts.backfill_uuids.User", MockUser),
-        patch("app.scripts.backfill_uuids.ActiveSession", MockActiveSession),
-        patch("app.scripts.backfill_uuids.TABLES_OWN_ID", [(MockUser, "created_at")]),
-        patch(
-            "app.scripts.backfill_uuids.TABLES_USER_FK",
-            [(MockActiveSession, "user_id", "shadow_user_id")],
-        ),
-    ):
-        rec_own = MagicMock()
-        rec_own.uuid_id = None
-        rec_own.created_at = None
-
-        mock_res_own_1 = MagicMock()
-        mock_res_own_1.scalars.return_value.all.return_value = [rec_own]
-        mock_res_own_2 = MagicMock()
-        mock_res_own_2.scalars.return_value.all.return_value = []
-
-        # Stream mapping
-        row = MagicMock()
-        row.id = 1
-        row.uuid_id = "some-uuid"
-
-        async def mock_stream_result():
-            yield row
-
-        mock_db_session.stream.return_value = mock_stream_result()
-
-        # FK loop
-        rec_fk = MagicMock()
-        rec_fk.user_id = 1
-        rec_fk.shadow_user_id = None
-
-        mock_res_fk_1 = MagicMock()
-        mock_res_fk_1.scalars.return_value.all.return_value = [rec_fk]
-        mock_res_fk_2 = MagicMock()
-        mock_res_fk_2.scalars.return_value.all.return_value = []
-
-        mock_db_session.execute.side_effect = [
-            mock_res_own_1,
-            mock_res_own_2,
-            mock_res_fk_1,
-            mock_res_fk_2,
-        ]
-
-        await backfill_uuids_main()
-
-        assert rec_own.uuid_id is not None
-        assert rec_fk.shadow_user_id == "some-uuid"
-        mock_db_session.commit.assert_called()
 
 
 def test_mfa_audit_without_extra_retains_required_payload(monkeypatch) -> None:

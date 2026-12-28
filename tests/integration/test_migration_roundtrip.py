@@ -57,8 +57,14 @@ def migration_postgres() -> Iterator[_OwnedMigrationPostgres]:
         yield _OwnedMigrationPostgres(server)
 
 
-# Tables that revision 202612260001 changes or drops.
-_DATA_DROP_TABLES = ("events", "news", "user_profiles", "vector_chunks")
+# Tables that revisions 202612260001 and 202612270010 change or drop.
+_DATA_DROP_TABLES = (
+    "cwv_observations",
+    "events",
+    "news",
+    "user_profiles",
+    "vector_chunks",
+)
 
 
 def _table_shape(engine: sa.Engine, *tables: str) -> list[str]:
@@ -213,12 +219,36 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
                 ).bindparams(sa.bindparam("user_id", type_=sa.Uuid())),
                 {"user_id": user_id},
             )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO cwv_observations ("
+                    "id, metric, unit, value, metric_id, collector_id, "
+                    "navigation_id, session_id, device_class, route_group, "
+                    "observed_at, sampling_bucket, release_sha, "
+                    "frontend_image_digest, deployment_run_id, "
+                    "deployment_run_attempt, envelope_nonce"
+                    ") VALUES ("
+                    ":id, 'LCP', 'ms', 1200.0, 'm1', 'c1', "
+                    "'n1', 's1', 'desktop', 'core', "
+                    "now(), now(), :release_sha, "
+                    ":digest, 1, 1, 'nonce-1'"
+                    ")"
+                ).bindparams(sa.bindparam("id", type_=sa.Uuid())),
+                {
+                    "id": uuid4(),
+                    "release_sha": "a" * 40,
+                    "digest": "sha256:" + "b" * 64,
+                },
+            )
         command.upgrade(config, "head")
         dropped = _table_shape(inspection_engine, *_DATA_DROP_TABLES)
         assert not [
             item
             for item in dropped
-            if "embedding" in item or "cover_url" in item or "vector_chunks" in item
+            if "embedding" in item
+            or "cover_url" in item
+            or "vector_chunks" in item
+            or "cwv_observations" in item
         ]
         assert set(dropped) < set(data_shape)
         command.downgrade(config, "202612220005")
@@ -228,6 +258,12 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
             assert (
                 connection.execute(
                     sa.text("SELECT count(*) FROM vector_chunks")
+                ).scalar_one()
+                == 0
+            )
+            assert (
+                connection.execute(
+                    sa.text("SELECT count(*) FROM cwv_observations")
                 ).scalar_one()
                 == 0
             )
@@ -360,6 +396,42 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
                 ).scalar_one()
                 is None
             )
+
+        # Revision 202612270003 erases the login history and keeps the table: an
+        # instance of an earlier release still writes a row after a sign-in, with
+        # every column it maps.
+        command.downgrade(config, "202612270001")
+        history_shape = _table_shape(inspection_engine, "login_history")
+        earlier_sign_in = sa.text(
+            "INSERT INTO login_history (id, user_id, ip_address, user_agent, "
+            "country, city, latitude, longitude, status, created_at, is_suspicious) "
+            "VALUES (:id, :user_id, '192.0.2.1', 'fixture', 'LV', 'Riga', 56.946, "
+            "24.105, 'success', now(), false)"
+        ).bindparams(
+            sa.bindparam("id", type_=sa.Uuid()),
+            sa.bindparam("user_id", type_=sa.Uuid()),
+        )
+        history_rows = sa.text("SELECT count(*) FROM login_history")
+        history_comment = sa.text(
+            "SELECT obj_description('public.login_history'::regclass, 'pg_class')"
+        )
+        with inspection_engine.begin() as connection:
+            connection.execute(earlier_sign_in, {"id": uuid4(), "user_id": user_id})
+        command.upgrade(config, "head")
+        assert _table_shape(inspection_engine, "login_history") == history_shape
+        with inspection_engine.begin() as connection:
+            assert connection.execute(history_rows).scalar_one() == 0
+            assert "erased" in connection.execute(history_comment).scalar_one()
+            # The earlier instance goes on writing during the rolling update.
+            connection.execute(earlier_sign_in, {"id": uuid4(), "user_id": user_id})
+        # The downgrade takes back the comment only; it deletes no row.
+        command.downgrade(config, "202612270001")
+        with inspection_engine.connect() as connection:
+            assert connection.execute(history_comment).scalar_one() is None
+            assert connection.execute(history_rows).scalar_one() == 1
+        command.upgrade(config, "head")
+        with inspection_engine.connect() as connection:
+            assert connection.execute(history_rows).scalar_one() == 0
 
         # The current head must match the current models without suppressing differences.
         command.check(config)

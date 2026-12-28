@@ -14,7 +14,7 @@ from app.core.exceptions.domain import (
 )
 from app.schemas import schemas
 from app.schemas.dtos import UserDTO
-from app.services.user_service import UserService
+from tests.helpers.user_services import user_services
 
 
 @pytest.mark.asyncio
@@ -36,7 +36,7 @@ async def test_user_service_mega():
     mock_uow.__aexit__ = AsyncMock(return_value=None)
     mock_uow.commit = AsyncMock()
     mock_uow.rollback = AsyncMock()
-    service = UserService(mock_uow, audit, notifications)
+    service = user_services(mock_uow, audit, notifications)
 
     admin_user = models.User(
         id=uuid.uuid4(),
@@ -84,7 +84,7 @@ async def test_user_service_mega():
         patch("app.services.user.profile_service.resolve_locale", return_value="en"),
     ):
         with pytest.raises(BusinessRuleViolation, match="db error"):
-            await service.upload_avatar(student_user, file)
+            await service.media.upload_avatar(student_user, file)
         mock_uow.rollback.assert_called()
         m_del.assert_awaited_once_with(
             "/url", owner_id=student_user.id, media_kind="avatar"
@@ -103,12 +103,12 @@ async def test_user_service_mega():
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
         # Forbidden
         with pytest.raises(PermissionDenied):
-            await service.create_user(data_user, request, student_user)
+            await service.compliance.create_user(data_user, request, student_user)
 
         # Missing invite code
         data_user.invite_code = None
         with pytest.raises(BusinessRuleViolation):
-            await service.create_user(data_user, request, admin_user)
+            await service.compliance.create_user(data_user, request, admin_user)
 
         # Invalid invite code
         data_user.invite_code = "inv"
@@ -117,7 +117,7 @@ async def test_user_service_mega():
         mock_invite_res.scalar_one_or_none.return_value = None
         db.execute.return_value = mock_invite_res
         with pytest.raises(BusinessRuleViolation):
-            await service.create_user(data_user, request, admin_user)
+            await service.compliance.create_user(data_user, request, admin_user)
 
     # 5. admin_update_user - MFA reset
     data_update = schemas.UserAdminUpdate(reset_mfa=True)
@@ -142,7 +142,7 @@ async def test_user_service_mega():
         ),
     ):
         m_reset.return_value = MagicMock(changed=True, session_revocations=[])
-        await service.admin_update_user(3, data_update, request, admin_user)
+        await service.profile.admin_update_user(3, data_update, request, admin_user)
         service.notifications.send_security_notification.assert_called_once()
 
     # 6. admin_delete_user - forbidden/self/not found
@@ -152,68 +152,19 @@ async def test_user_service_mega():
         repo.get.return_value = admin_dto
         repo.get_orm_for_anonymization.return_value = admin_user
         with pytest.raises(BusinessRuleViolation):
-            await service.admin_delete_user(admin_user.id, request, admin_user)
+            await service.compliance.admin_delete_user(
+                admin_user.id, request, admin_user
+            )
 
         # not found check
         repo.get.return_value = None
         repo.get_orm_for_anonymization.return_value = None
         with pytest.raises(EntityNotFound):
-            await service.admin_delete_user(999, request, admin_user)
+            await service.compliance.admin_delete_user(999, request, admin_user)
 
         # forbidden check
         with pytest.raises(PermissionDenied):
-            await service.admin_delete_user(3, request, student_user)
-
-    # 7. data_export - full
-    repo.get.return_value = UserDTO.model_validate(student_user, from_attributes=True)
-    repo.get_user_sessions.return_value = [
-        MagicMock(
-            id=uuid.uuid4(),
-            ip_address="1.1.1.1",
-            created_at=datetime.datetime.now(datetime.UTC),
-            expires_at=None,
-            revoked_at=None,
-            user_agent="Mock",
-            last_seen_at=None,
-            mfa_completed_at=None,
-        )
-    ]
-    repo.get_user_notifications.return_value = [
-        MagicMock(
-            id=uuid.uuid4(), title="T", created_at=datetime.datetime.now(datetime.UTC)
-        )
-    ]
-    repo.get_user_access_logs.return_value = [
-        MagicMock(
-            id=uuid.uuid4(),
-            resource_type="users",
-            action="access",
-            created_at=datetime.datetime.now(datetime.UTC),
-        )
-    ]
-    repo.get_user_mfa_export_summary.return_value = (0, [])
-    repo.get_user_mfa_challenges.return_value = []
-    repo.get_user_totp_enrollments.return_value = []
-    with (
-        patch(
-            "app.services.user.compliance_service.log_data_access",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            "app.services.user.profile_service.attach_pending_email",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            "app.schemas.schemas.UserOut.model_validate",
-            return_value=MagicMock(model_dump=lambda: {}),
-        ),
-    ):
-        export = await service.export_user_data(student_user, request)
-        assert len(export.sessions) == 1
-        assert len(export.notifications) == 1
-        assert len(export.access_logs) == 1
-        assert export.mfa_challenge_count == 0
-        assert export.mfa_enrollments == []
+            await service.compliance.admin_delete_user(3, request, student_user)
 
 
 @pytest.mark.asyncio

@@ -4,7 +4,7 @@ import io
 from unittest.mock import MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 
 from app.core.circuit_breaker import CircuitBreakerOpenError
 from app.services.file_scanner import (
@@ -13,7 +13,6 @@ from app.services.file_scanner import (
     _check_clamd_health,
     _scan_upload_with_clamd,
     _scanner_duration_limit_seconds,
-    _UploadStream,
     check_file_scanner_health,
     scan_for_malware,
 )
@@ -49,17 +48,9 @@ def test_scanner_duration_limit_seconds_exceptions() -> None:
         assert _scanner_duration_limit_seconds() == 0.0
 
 
-def test_upload_stream_empty_read() -> None:
-    wrapped = io.BytesIO(b"")
-    stream = _UploadStream(wrapped, limit=100)
-    # Reading empty stream triggers early return
-    assert stream.read() == b""
-
-
 @pytest.mark.asyncio
 async def test_scan_upload_with_clamd_exceptions() -> None:
-    wrapped = io.BytesIO(b"payload content")
-    stream = _UploadStream(wrapped, limit=100)
+    stream = UploadFile(file=io.BytesIO(b"payload content"))
 
     # 1. Trigger TimeoutError
     with patch("asyncio.open_connection") as mock_open:

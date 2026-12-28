@@ -9,7 +9,7 @@ import pytest
 
 import app.models as models
 from app.services import content_media
-from app.services.content_media import delete_owned_event_image
+from app.services.content_media import event_image_owned_by
 from app.services.storage import S3Storage, StaticFSStorage
 
 
@@ -30,7 +30,7 @@ async def _persist_event(db_session, user: models.User) -> models.Event:
 
 
 @pytest.mark.asyncio
-async def test_local_event_image_deletes_only_matching_generated_key(
+async def test_local_event_image_owns_only_matching_generated_key(
     tmp_path, monkeypatch
 ):
     event_id = uuid4()
@@ -42,8 +42,8 @@ async def test_local_event_image_deletes_only_matching_generated_key(
     backend = StaticFSStorage(tmp_path, base_url="/static")
     monkeypatch.setattr(content_media, "_get_storage_backend", lambda: backend)
 
-    assert await delete_owned_event_image(f"/static/{key}", event_id=event_id)
-    assert not image.exists()
+    assert event_image_owned_by(f"/static/{key}", event_id)
+    assert image.exists()
 
 
 @pytest.mark.asyncio
@@ -65,42 +65,30 @@ async def test_local_foreign_and_legacy_image_keys_are_retained(tmp_path, monkey
     monkeypatch.setattr(content_media, "_get_storage_backend", lambda: backend)
 
     for key, path in zip(keys, paths, strict=True):
-        assert not await delete_owned_event_image(f"/static/{key}", event_id=event_id)
+        assert not event_image_owned_by(f"/static/{key}", event_id)
         assert path.exists()
 
 
-class _FakeS3Client:
-    def __init__(self) -> None:
-        self.deleted: list[dict[str, str]] = []
-
-    async def delete_object(self, **kwargs: str) -> None:
-        self.deleted.append(kwargs)
-
-
 @pytest.mark.asyncio
-async def test_s3_event_image_deletes_only_matching_bucket_key(monkeypatch):
+async def test_s3_event_image_owns_only_matching_bucket_key(monkeypatch):
     event_id = uuid4()
-    client = _FakeS3Client()
     backend = S3Storage(
         bucket="media",
         base_url="https://cdn.example.test/media",
-        client=client,
+        client=AsyncMock(),
     )
     monkeypatch.setattr(content_media, "_get_storage_backend", lambda: backend)
     owned_key = f"tmp/event_images/event_{event_id}_{'c' * 32}.jpg"
     owned_url = f"https://cdn.example.test/media/{owned_key}"
     foreign_key = f"tmp/event_images/event_{uuid4()}_{'d' * 32}.jpg"
 
-    assert not await delete_owned_event_image(
-        f"https://other.example.test/media/{owned_key}", event_id=event_id
+    assert not event_image_owned_by(
+        f"https://other.example.test/media/{owned_key}", event_id
     )
-    assert not await delete_owned_event_image(
-        f"https://cdn.example.test/media/{foreign_key}", event_id=event_id
+    assert not event_image_owned_by(
+        f"https://cdn.example.test/media/{foreign_key}", event_id
     )
-    assert client.deleted == []
-
-    assert await delete_owned_event_image(owned_url, event_id=event_id)
-    assert client.deleted == [{"Bucket": "media", "Key": owned_key}]
+    assert event_image_owned_by(owned_url, event_id)
 
 
 @pytest.mark.asyncio
@@ -108,12 +96,12 @@ async def test_event_image_rejects_non_uuid_owner_before_resolving_storage(monke
     resolve_backend = MagicMock()
     monkeypatch.setattr(content_media, "_get_storage_backend", resolve_backend)
 
-    deleted = await delete_owned_event_image(
+    owned = event_image_owned_by(
         "/static/tmp/event_images/event_123_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg",
-        event_id=123,
+        123,
     )
 
-    assert deleted is False
+    assert owned is False
     resolve_backend.assert_not_called()
 
 
@@ -125,17 +113,17 @@ async def test_event_image_rejects_unresolvable_static_url_and_unknown_backend(
     monkeypatch.setattr(content_media, "_get_storage_backend", lambda: local_backend)
 
     unresolvable_event_id = uuid4()
-    assert not await delete_owned_event_image(
+    assert not event_image_owned_by(
         "https://foreign.example/tmp/event_images/event_"
         f"{unresolvable_event_id}_{'e' * 32}.jpg",
-        event_id=unresolvable_event_id,
+        unresolvable_event_id,
     )
 
     monkeypatch.setattr(content_media, "_get_storage_backend", lambda: object())
     unknown_backend_event_id = uuid4()
-    assert not await delete_owned_event_image(
+    assert not event_image_owned_by(
         f"/static/tmp/event_images/event_{unknown_backend_event_id}_{'f' * 32}.jpg",
-        event_id=unknown_backend_event_id,
+        unknown_backend_event_id,
     )
 
 
@@ -143,8 +131,6 @@ async def test_event_image_rejects_unresolvable_static_url_and_unknown_backend(
 async def test_local_event_image_rejects_unresolvable_traversal_before_delete(
     tmp_path, monkeypatch
 ):
-    from unittest.mock import AsyncMock
-
     event_id = uuid4()
     filename = f"event_{event_id}_{'a' * 32}.jpg"
     outside_base = tmp_path / "tmp" / "event_images" / filename
@@ -152,13 +138,10 @@ async def test_local_event_image_rejects_unresolvable_traversal_before_delete(
     outside_base.write_bytes(b"must remain outside static root")
 
     backend = StaticFSStorage(tmp_path / "static", base_url="/static")
-    delete_file = AsyncMock()
-    monkeypatch.setattr(backend, "delete_file", delete_file)
     monkeypatch.setattr(content_media, "_get_storage_backend", lambda: backend)
     invalid_url = f"/static/../tmp/event_images/{filename}"
 
-    assert not await delete_owned_event_image(invalid_url, event_id=event_id)
-    delete_file.assert_not_awaited()
+    assert not event_image_owned_by(invalid_url, event_id)
     assert outside_base.read_bytes() == b"must remain outside static root"
 
 

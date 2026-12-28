@@ -116,7 +116,6 @@ async def test_listener_skips_malformed_last_seen_and_cleans_up_on_cancel() -> N
         (
             (user_id, True, None),
             {
-                "source": presence.PRESENCE_SOURCE_PUBSUB,
                 "force": True,
                 "publish": False,
             },
@@ -124,7 +123,6 @@ async def test_listener_skips_malformed_last_seen_and_cleans_up_on_cancel() -> N
         (
             (user_id, False, expected_last_seen),
             {
-                "source": presence.PRESENCE_SOURCE_PUBSUB,
                 "force": True,
                 "publish": False,
             },
@@ -181,7 +179,6 @@ async def test_listener_skips_non_object_json_and_continues() -> None:
         user_id,
         True,
         None,
-        source=presence.PRESENCE_SOURCE_PUBSUB,
         force=True,
         publish=False,
     )
@@ -301,7 +298,6 @@ async def test_initialize_falls_back_for_redis_specific_errors(
         presence_pubsub_enabled=True,
         cache_redis_url="redis://presence",
         presence_pubsub_channel="presence:updates",
-        redis_pool_size=3,
     )
     with (
         patch.object(presence, "settings", settings),
@@ -324,7 +320,7 @@ async def test_initialize_falls_back_for_redis_specific_errors(
     assert pubsub._redis is fallback_redis
     assert pubsub._pubsub_task is listener_task
     from_url.assert_called_once_with(
-        "redis://presence", decode_responses=True, max_connections=3
+        "redis://presence", decode_responses=True, max_connections=20
     )
 
 
@@ -462,7 +458,6 @@ async def test_remote_presence_is_relayed_only_to_the_connected_user(
         user_id,
         active,
         last_seen,
-        source=presence.PRESENCE_SOURCE_PUBSUB,
         force=True,
         publish=False,
     )
@@ -738,13 +733,12 @@ async def test_the_bridge_stays_off_without_the_switch_or_an_address(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("sizing", "pool"), [({}, 20), ({"redis_pool_size": 7}, 7)])
 async def test_an_own_client_replaces_the_shared_one_and_is_closed_at_stop(
-    monkeypatch: pytest.MonkeyPatch, sizing: dict[str, int], pool: int, started_tasks
+    monkeypatch: pytest.MonkeyPatch, started_tasks
 ) -> None:
     from app.api.ws import presence
 
-    _presence_settings(monkeypatch, url="redis://cache.invalid/0", **sizing)
+    _presence_settings(monkeypatch, url="redis://cache.invalid/0")
     own = [_BusClient(), _BusClient()]
     opened: list[tuple[str, dict]] = []
 
@@ -767,7 +761,7 @@ async def test_an_own_client_replaces_the_shared_one_and_is_closed_at_stop(
     assert opened == [
         (
             "redis://cache.invalid/0",
-            {"decode_responses": True, "max_connections": pool},
+            {"decode_responses": True, "max_connections": 20},
         )
     ]
     assert logged == [
@@ -925,7 +919,6 @@ async def test_a_remote_update_reaches_local_listeners_without_being_sent_again(
         person,
         active,
         last_seen,
-        source="pubsub",
         force=True,
         publish=False,
     )

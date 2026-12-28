@@ -26,8 +26,10 @@ def test_tsan_suppresses_only_known_pyo3_argument_adapters() -> None:
     suppressions = SCRIPT.parents[1] / "tests" / "tsan_suppressions.txt"
     content = suppressions.read_text(encoding="utf-8")
 
-    assert "race:__pyfunction_batch_detect_conflicts_py" in content
-    assert "race:__pyfunction_verify_audit_signature" in content
+    adapters = [
+        line for line in content.splitlines() if line.startswith("race:__pyfunction")
+    ]
+    assert adapters == ["race:__pyfunction_verify_audit_signature"]
 
 
 def test_tsan_canary_synchronizes_start_before_unsynchronized_writes() -> None:

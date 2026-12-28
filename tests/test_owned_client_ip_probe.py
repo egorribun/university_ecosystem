@@ -15,7 +15,8 @@ import pytest
 
 from scripts import owned_client_ip_probe as probe
 from scripts.owned_client_ip_acceptance import (
-    decode_observations,
+    ProbeObservations,
+    diagnose_observations,
     evaluate_observations,
 )
 from scripts.owned_nats_process import (
@@ -23,6 +24,24 @@ from scripts.owned_nats_process import (
     PrivateProcessResult,
     ProcessOutcome,
 )
+
+
+def _decode_observations(
+    result: PrivateProcessResult,
+    *,
+    expected_source_sha: str,
+    expected_run_id: str,
+    now_ms: int,
+    deadline_ms: int,
+) -> ProbeObservations | None:
+    decoded = diagnose_observations(
+        result,
+        expected_source_sha=expected_source_sha,
+        expected_run_id=expected_run_id,
+        now_ms=now_ms,
+        deadline_ms=deadline_ms,
+    )
+    return decoded if isinstance(decoded, ProbeObservations) else None
 
 
 def _input() -> dict[str, object]:
@@ -181,7 +200,7 @@ def test_fixed_protocol_yields_a_decodable_bounded_frame_without_secrets():
     result = PrivateProcessResult(
         ProcessOutcome.EXITED, 0, encoded, b"", LocalCleanup.CONFIRMED
     )
-    observed = decode_observations(
+    observed = _decode_observations(
         result,
         expected_source_sha="a" * 40,
         expected_run_id="b" * 64,
@@ -303,7 +322,7 @@ def test_direct_backend_spoof_bypass_cannot_pass_backend_verdict(path):
         b"",
         LocalCleanup.CONFIRMED,
     )
-    observed = decode_observations(
+    observed = _decode_observations(
         result,
         expected_source_sha="a" * 40,
         expected_run_id="b" * 64,
@@ -502,7 +521,7 @@ class _RefillingNetwork(_SimulatedNetwork):
 
 
 def _decode_produced_frame(frame):
-    return decode_observations(
+    return _decode_observations(
         PrivateProcessResult(
             ProcessOutcome.EXITED,
             0,
@@ -914,7 +933,7 @@ def _gateway_verdict(network: _SimulatedNetwork):
     frame = probe._collect(probe.parse_input(_input()), network)
     encoded = (json.dumps(frame, separators=(",", ":")) + "\n").encode()
     assert len(encoded) <= 4096
-    observed = decode_observations(
+    observed = _decode_observations(
         PrivateProcessResult(
             ProcessOutcome.EXITED, 0, encoded, b"", LocalCleanup.CONFIRMED
         ),

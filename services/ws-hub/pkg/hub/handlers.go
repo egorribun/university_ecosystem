@@ -355,7 +355,7 @@ func (h *Hub) checkJTINotRevoked(ctx context.Context, jti string) error {
 //
 //	Key  : "ott:ws:{ticket}"
 //	Value: "{user_id}:{jti}:{expires_at_unix}"
-//	TTL  : WS_TICKET_TTL_SECONDS (default 15s, configurable via Config.TicketTTLSeconds)
+//	TTL  : set by the backend (WS_TICKET_TTL_SECONDS, default 15s)
 //
 // GETDEL makes the ticket single-use: if two concurrent upgrade requests race
 // with the same ticket, only the first succeeds. The consumed JTI is then

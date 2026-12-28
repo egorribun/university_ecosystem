@@ -608,51 +608,6 @@ jobs:
           test -x "$shellcheck_bin"
           find scripts/ -type f -name "*.sh" -exec "$shellcheck_bin" -e SC2086 -e SC2001 -e SC2030 -e SC2031 {} +
 
-  graphql-drift-check:
-    name: GraphQL Schema Drift Check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    needs: pre-commit-check
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-      - name: Install dependencies
-        run: uv sync --frozen
-      - name: Generate current GraphQL Schema
-        env:
-          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
-          SECRET_KEY: "dummy-key-for-graphql-generation"  # pragma: allowlist secret
-          ENVIRONMENT: testing
-        run: |
-          uv run python -c "
-          from app.graphql.schema import schema
-          import pathlib
-          pathlib.Path('schema.graphql').write_text(str(schema))
-          "
-      - name: Check drift against main branch
-        run: |
-          git fetch origin main
-          git show origin/main:schema.graphql > /tmp/schema_main.graphql || touch /tmp/schema_main.graphql
-          if [ -s /tmp/schema_main.graphql ]; then
-            diff -u /tmp/schema_main.graphql schema.graphql || {
-              echo "::error::GraphQL schema has changed! If this is intended, update schema.graphql on main or add the schema.graphql changes to this PR."
-              exit 1
-            }
-          else
-            echo "No schema.graphql found on main to compare against."
-          fi
-
   quality:
     name: Code Spell & Markdown Lint
     runs-on: ubuntu-24.04
@@ -880,10 +835,6 @@ jobs:
             coverage-threshold: 100
             coverage-component: go-shared-fragment
             coverage-canonical-path: artifacts/coverage/go/shared-inputs/spiffe/coverage.out
-          - service: services/pkg/spicedb
-            coverage-threshold: 100
-            coverage-component: go-shared-fragment
-            coverage-canonical-path: artifacts/coverage/go/shared-inputs/spicedb/coverage.out
     needs: pre-commit-check
     permissions:
       contents: read
@@ -1569,6 +1520,11 @@ jobs:
                 --exclude ban-drop-table
               )
             fi
+            if [[ "$migration" == "alembic/versions/202612270010_drop_cwv_observations.py" ]]; then
+              squawk_args=(
+                --exclude ban-drop-table
+              )
+            fi
             migration_mode="$(git ls-tree --format='%(objectmode)' HEAD -- "$migration")"
             if [[ "$migration_mode" != "100644" || ! -f "$migration" || -L "$migration" ]]; then
               echo "::error::Alembic migration must be a checked-out regular Git blob" >&2
@@ -2016,8 +1972,6 @@ jobs:
           build-args: |
             ${{ matrix.image_name == 'frontend' && format('VITE_APP_RELEASE={0}', github.sha) || '' }}
             ${{ matrix.image_name == 'frontend' && 'VITE_ENABLE_WEB_VITALS=false' || '' }}
-            ${{ matrix.image_name == 'frontend' && 'VITE_CWV_TRUSTED_RUM=false' || '' }}
-            ${{ matrix.image_name == 'frontend' && 'VITE_WEB_VITALS_ENDPOINT=/api/v1/cwv' || '' }}
           provenance: false
           sbom: false
 
@@ -2564,7 +2518,7 @@ jobs:
             tests/test_security_hardening_workflow_contract.py::test_generated_signing_keys_are_masked_before_environment_export \
             tests/test_quality_configuration.py::test_virtualenv_security_floor_is_dev_only_and_locked \
             tests/test_dnspython_security.py \
-            tests/test_cli_infra_closure.py tests/test_check_mypy_budget.py \
+            tests/test_check_mypy_budget.py \
             tests/test_periodic_task_metrics.py \
             tests/test_security_hardening_workflow_contract.py::test_npm_failure_metadata_is_diagnostic_only_and_keeps_audit_blocking \
             tests/test_gitleaks_hygiene_contract.py::test_gitleaks_workflow_pins_complete_graph_scanner_and_redacted_artifact \
@@ -2639,7 +2593,6 @@ jobs:
             tests/test_cache_settings_closure.py tests/test_check_no_python2_except.py \
             tests/test_health_endpoint.py::test_healthcheck_tiered_cache_reports_shared_layer_failure \
             tests/test_health_endpoint.py::test_healthcheck_storage_probe_recovers_errors_and_caps_success_cache \
-            tests/test_geolocation.py::test_geolocation_service_init_success \
             tests/test_partition_scheduler_resilience.py \
             tests/test_chat_query_projection_regressions.py::test_message_history_projects_page_senders_in_one_public_profile_query \
             tests/test_chat_query_projection_regressions.py::test_message_sender_profiles_empty_batch_skips_database \
@@ -2671,7 +2624,6 @@ jobs:
             tests/test_live_stand.py::test_live_caddy_probe_brackets_one_union_read_within_the_shared_deadline \
             tests/test_health_api_closure.py::test_healthz_brief_cache_hit_filters_full_payload \
             tests/test_logging_pii_redaction_contract.py \
-            tests/test_cwv_rum_security.py \
             tests/test_gitleaks_hygiene_contract.py \
             tests/test_websocket_closure.py \
             tests/test_logging_object_redaction_contract.py \
@@ -2744,7 +2696,7 @@ jobs:
             tests/test_auth_email_delivery.py::test_legacy_parking_keeps_logical_dedup_and_protects_reopened_rows \
             tests/test_auth_email_delivery.py::test_sealed_round_trip_preserves_bytes_and_native_expiry \
             tests/test_auth_email_delivery.py::test_marked_round_trip_never_falls_back_to_legacy_delivery \
-            tests/test_auth_email_delivery.py::test_unsafe_marked_parking_uses_existing_nak_without_plaintext \
+            tests/test_auth_email_delivery.py::test_unprotectable_auth_mail_is_ended_without_plaintext \
             tests/test_auth_email_delivery.py::test_protected_replay_reopens_original_legacy_job_without_hash_drift \
             tests/test_auth_email_delivery.py::test_real_worker_legacy_failure_keeps_sentry_event_secret_free \
             tests/test_chat_remove_cache_failure.py \
@@ -2883,7 +2835,6 @@ jobs:
               "tests/test_ws_dispatcher_full.py",
               "scripts/seed_admin_data.py",
               "tests/test_seed_admin_data.py",
-              "app/services/notification_queue.py",
               "app/models/notifications.py",
               "tests/conftest.py",
               "tests/fixtures/services/websocket_fixtures.py",
@@ -3008,34 +2959,6 @@ jobs:
                   "tests.test_ws_dispatcher_full",
                   "test_websocket_route_uses_app_container_per_get_online_frame",
               ),
-              (
-                  "tests.test_seed_admin_data",
-                  "test_owned_notification_queue_fixture_is_inert_and_idempotent",
-              ),
-              (
-                  "tests.test_seed_admin_data",
-                  "test_owned_notification_queue_fixture_rejects_collisions_before_inserts[dead_lettered]",
-              ),
-              (
-                  "tests.test_seed_admin_data",
-                  "test_owned_notification_queue_fixture_rejects_collisions_before_inserts[locale]",
-              ),
-              (
-                  "tests.test_seed_admin_data",
-                  "test_owned_notification_queue_fixture_rejects_collisions_before_inserts[attempts]",
-              ),
-              (
-                  "tests.test_seed_admin_data",
-                  "test_owned_notification_queue_fixture_rejects_collisions_before_inserts[last_error]",
-              ),
-              (
-                  "tests.test_seed_admin_data",
-                  "test_owned_notification_queue_fixture_rejects_collisions_before_inserts[claimed_at]",
-              ),
-              (
-                  "tests.test_seed_admin_data",
-                  "test_owned_notification_queue_fixture_rejects_collisions_before_inserts[scheduled-at]",
-              ),
           }
 
 
@@ -3092,12 +3015,12 @@ jobs:
                   raise SystemExit("Missing or oversized Scoped audit JUnit report")
               document = ElementTree.parse(report)
               suites = list(document.getroot().iter("testsuite"))
-              totals = {"tests": "36", "failures": "0", "errors": "0", "skipped": "0"}
+              totals = {"tests": "29", "failures": "0", "errors": "0", "skipped": "0"}
               if len(suites) != 1 or any(suites[0].get(key) != value for key, value in totals.items()):
-                  raise SystemExit("Scoped audit JUnit totals are not exactly thirty-six passes")
+                  raise SystemExit("Scoped audit JUnit totals are not exactly twenty-nine passes")
               cases = list(document.getroot().iter("testcase"))
               observed = [(case.get("classname"), case.get("name")) for case in cases]
-              if len(observed) != 36 or set(observed) != EXPECTED:
+              if len(observed) != 29 or set(observed) != EXPECTED:
                   raise SystemExit("Scoped audit JUnit identities are missing, extra or duplicated")
               if any(list(document.getroot().iter(tag)) for tag in ("failure", "error", "skipped")):
                   raise SystemExit("Scoped audit cohort contains failure, error or skip")
@@ -3137,13 +3060,6 @@ jobs:
             'tests/test_ws_dispatcher_full.py::TestDispatchGetOnline::test_missing_app_container_fails_closed' \
             'tests/test_ws_dispatcher_full.py::TestDispatchGetOnline::test_ping_and_read_do_not_resolve_permission_checker' \
             'tests/test_ws_dispatcher_full.py::test_websocket_route_uses_app_container_per_get_online_frame' \
-            'tests/test_seed_admin_data.py::test_owned_notification_queue_fixture_is_inert_and_idempotent' \
-            'tests/test_seed_admin_data.py::test_owned_notification_queue_fixture_rejects_collisions_before_inserts[dead_lettered]' \
-            'tests/test_seed_admin_data.py::test_owned_notification_queue_fixture_rejects_collisions_before_inserts[locale]' \
-            'tests/test_seed_admin_data.py::test_owned_notification_queue_fixture_rejects_collisions_before_inserts[attempts]' \
-            'tests/test_seed_admin_data.py::test_owned_notification_queue_fixture_rejects_collisions_before_inserts[last_error]' \
-            'tests/test_seed_admin_data.py::test_owned_notification_queue_fixture_rejects_collisions_before_inserts[claimed_at]' \
-            'tests/test_seed_admin_data.py::test_owned_notification_queue_fixture_rejects_collisions_before_inserts[scheduled-at]' \
             -n 0 -vv --tb=short --show-capture=no --no-cov --maxfail=0 \
             -p no:cacheprovider --basetemp="$probe_root/basetemp" \
             --junitxml="$probe_root/junit.xml" \
@@ -3899,16 +3815,6 @@ jobs:
           path: artifacts/coverage/go/shared-inputs/logging
           merge-multiple: false
 
-      - name: Download Go SpiceDB coverage artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ fromJSON(steps.select_coverage_producers.outputs.selections).go_spicedb.artifact_id }}
-          repository: ${{ github.repository }}
-          run-id: ${{ github.run_id }}
-          github-token: ${{ github.token }}
-          path: artifacts/coverage/go/shared-inputs/spicedb
-          merge-multiple: false
-
       - name: Download Rust coverage artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -4027,9 +3933,9 @@ jobs:
           test -s frontend/coverage/lcov.info
           test -s frontend/coverage/coverage-final.json
           test "$(find frontend/coverage -maxdepth 1 -type f | wc -l)" -eq 3
-          test "$(find artifacts/coverage/go/shared-inputs -name 'coverage.out' -type f | wc -l)" -eq 3
-          test "$(find artifacts/coverage/go -name 'coverage.out' -type f | wc -l)" -eq 6
-          test "$(find artifacts/coverage/go -name 'coverage-provenance.json' -type f | wc -l)" -eq 6
+          test "$(find artifacts/coverage/go/shared-inputs -name 'coverage.out' -type f | wc -l)" -eq 2
+          test "$(find artifacts/coverage/go -name 'coverage.out' -type f | wc -l)" -eq 5
+          test "$(find artifacts/coverage/go -name 'coverage-provenance.json' -type f | wc -l)" -eq 5
           test "$(find artifacts/coverage/rust -name 'llvm.json' -type f | wc -l)" -eq 3
           test "$(find artifacts/coverage/rust -name 'branch-llvm.json' -type f | wc -l)" -eq 3
           # Match the three application crates in the coverage contract and
@@ -4080,7 +3986,6 @@ jobs:
           verify_producer artifacts/coverage/go/file-processor/coverage-provenance.json test go_file_processor
           verify_producer artifacts/coverage/go/shared-inputs/logging/coverage-provenance.json test go_logging
           verify_producer artifacts/coverage/go/shared-inputs/spiffe/coverage-provenance.json test go_spiffe
-          verify_producer artifacts/coverage/go/shared-inputs/spicedb/coverage-provenance.json test go_spicedb
           verify_producer artifacts/coverage/rust/coverage-provenance.json rust-tests rust_coverage
           verify_producer \
             artifacts/coverage/python/shards/coverage-provenance-migration.json \
@@ -4160,8 +4065,7 @@ jobs:
           uv run python scripts/quality/merge_go_coverprofiles.py \
             --output artifacts/coverage/go/shared/coverage.out \
             artifacts/coverage/go/shared-inputs/logging/coverage.out \
-            artifacts/coverage/go/shared-inputs/spiffe/coverage.out \
-            artifacts/coverage/go/shared-inputs/spicedb/coverage.out
+            artifacts/coverage/go/shared-inputs/spiffe/coverage.out
           test -s artifacts/coverage/go/shared/coverage.out
           python scripts/quality/coverage_provenance.py write \
             --repository-root "$GITHUB_WORKSPACE" \
@@ -4486,7 +4390,6 @@ jobs:
             artifacts/coverage/go/file-processor/coverage-provenance.json
             artifacts/coverage/go/shared-inputs/logging/coverage-provenance.json
             artifacts/coverage/go/shared-inputs/spiffe/coverage-provenance.json
-            artifacts/coverage/go/shared-inputs/spicedb/coverage-provenance.json
             artifacts/coverage/quality-manifest.json
             artifacts/coverage/quality-manifest.json.sha256
           if-no-files-found: error
@@ -4790,7 +4693,6 @@ jobs:
       - actionlint
       - dockerfile-lint
       - shellcheck
-      - graphql-drift-check
       - quality
       - rust-lint
       - coverage-policy-gate
@@ -4852,7 +4754,6 @@ jobs:
             'actionlint|${{ needs.actionlint.result }}'
             'dockerfile-lint|${{ needs.dockerfile-lint.result }}'
             'shellcheck|${{ needs.shellcheck.result }}'
-            'graphql-drift-check|${{ needs.graphql-drift-check.result }}'
             'quality|${{ needs.quality.result }}'
             'rust-lint|${{ needs.rust-lint.result }}'
             # The aggregate gate is skipped when one of its five producers is

@@ -30,29 +30,25 @@ def test_config_reject_insecure_production():
 
     # 1. Non-production or SQLite database doesn't raise
     settings.environment = "development"
-    settings.minio_secure = False
+    settings.elasticsearch_url = "http://localhost:9200"
     assert settings._reject_insecure_production_config() is settings
 
     settings.environment = "production"
     settings.database_url = "sqlite+aiosqlite:///test.db"
     assert settings._reject_insecure_production_config() is settings
 
-    # 2. Production PostgreSQL raises on MinIO insecure
+    # 2. Production PostgreSQL raises on HTTP Elasticsearch
     settings.database_url = "postgresql+asyncpg://localhost/db"
-    settings.minio_secure = False
-    with pytest.raises(
-        ValueError, match="MINIO_SECURE must be true in production/staging"
-    ):
-        settings._reject_insecure_production_config()
-
-    # 3. Production PostgreSQL raises on HTTP Elasticsearch
-    settings.minio_secure = True
     settings.elasticsearch_url = "http://localhost:9200"
     with pytest.raises(ValueError, match="ELASTICSEARCH_URL must use https://"):
         settings._reject_insecure_production_config()
 
     settings.elasticsearch_url = "https://localhost:9200"
     assert settings._reject_insecure_production_config() is settings
+
+
+def test_minio_secure_setting_is_removed() -> None:
+    assert "minio_secure" not in Settings.model_fields
 
 
 def test_config_security_invariants():
@@ -160,7 +156,6 @@ def test_namespace_properties():
     assert type(settings.cache).__name__ == "_NamespaceView"
     assert type(settings.observability).__name__ == "_NamespaceView"
     assert type(settings.storage).__name__ == "_NamespaceView"
-    assert type(settings.notifications).__name__ == "_NamespaceView"
     assert type(settings.integrations).__name__ == "_NamespaceView"
     assert type(settings.app).__name__ == "_NamespaceView"
 

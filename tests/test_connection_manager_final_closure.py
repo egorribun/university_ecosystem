@@ -46,7 +46,6 @@ async def test_connection_manager_accepts_without_subprotocol_and_reports_online
     websocket.accept.assert_awaited_once_with()
     assert manager.is_online(user_id) is True
     assert manager.is_online(uuid.uuid4()) is False
-    assert manager.get_online_users() == [user_id]
 
 
 @pytest.mark.asyncio

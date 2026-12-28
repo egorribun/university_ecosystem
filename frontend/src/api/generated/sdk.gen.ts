@@ -68,9 +68,6 @@ import type {
   CreateChatApiV1ChatsPostData,
   CreateChatApiV1ChatsPostErrors,
   CreateChatApiV1ChatsPostResponses,
-  CreateCwvEnvelopeApiV1CwvEnvelopePostData,
-  CreateCwvEnvelopeApiV1CwvEnvelopePostErrors,
-  CreateCwvEnvelopeApiV1CwvEnvelopePostResponses,
   CreateEventApiV1EventsPostData,
   CreateEventApiV1EventsPostErrors,
   CreateEventApiV1EventsPostResponses,
@@ -95,9 +92,6 @@ import type {
   DeleteCommentApiV1NewsCommentsCommentIdDeleteData,
   DeleteCommentApiV1NewsCommentsCommentIdDeleteErrors,
   DeleteCommentApiV1NewsCommentsCommentIdDeleteResponses,
-  DeleteCurrentUserAccountApiV1UsersMeDeletePostData,
-  DeleteCurrentUserAccountApiV1UsersMeDeletePostErrors,
-  DeleteCurrentUserAccountApiV1UsersMeDeletePostResponses,
   DeleteEventApiV1EventsEventIdDeleteData,
   DeleteEventApiV1EventsEventIdDeleteErrors,
   DeleteEventApiV1EventsEventIdDeleteResponses,
@@ -140,9 +134,6 @@ import type {
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchData,
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchErrors,
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchResponses,
-  ExportCurrentUserDataApiV1UsersMeExportPostData,
-  ExportCurrentUserDataApiV1UsersMeExportPostErrors,
-  ExportCurrentUserDataApiV1UsersMeExportPostResponses,
   ForgotPasswordApiV1PasswordForgotPostData,
   ForgotPasswordApiV1PasswordForgotPostErrors,
   ForgotPasswordApiV1PasswordForgotPostResponses,
@@ -167,9 +158,6 @@ import type {
   GetEventApiV1EventsEventIdGetData,
   GetEventApiV1EventsEventIdGetErrors,
   GetEventApiV1EventsEventIdGetResponses,
-  GetEventFilesApiV1EventsEventIdFilesGetData,
-  GetEventFilesApiV1EventsEventIdFilesGetErrors,
-  GetEventFilesApiV1EventsEventIdFilesGetResponses,
   GetGroupsApiV1GroupsGetData,
   GetGroupsApiV1GroupsGetErrors,
   GetGroupsApiV1GroupsGetResponses,
@@ -221,30 +209,18 @@ import type {
   HealthzHealthzGetData,
   HealthzHealthzGetErrors,
   HealthzHealthzGetResponses,
-  IngestCwvObservationApiV1CwvObservationsPostData,
-  IngestCwvObservationApiV1CwvObservationsPostErrors,
-  IngestCwvObservationApiV1CwvObservationsPostResponses,
   IssueWsUpgradeTicketWsTicketPostData,
   IssueWsUpgradeTicketWsTicketPostErrors,
   IssueWsUpgradeTicketWsTicketPostResponses,
   LikeNewsApiV1NewsIdLikePostData,
   LikeNewsApiV1NewsIdLikePostErrors,
   LikeNewsApiV1NewsIdLikePostResponses,
-  ListAuditLogsAdminAuditGetData,
-  ListAuditLogsAdminAuditGetErrors,
-  ListAuditLogsAdminAuditGetResponses,
   ListAuditLogsApiV1AdminAuditGetData,
   ListAuditLogsApiV1AdminAuditGetErrors,
   ListAuditLogsApiV1AdminAuditGetResponses,
-  ListFeatureFlagsAdminFeatureFlagsGetData,
-  ListFeatureFlagsAdminFeatureFlagsGetErrors,
-  ListFeatureFlagsAdminFeatureFlagsGetResponses,
   ListFeatureFlagsApiV1AdminFeatureFlagsGetData,
   ListFeatureFlagsApiV1AdminFeatureFlagsGetErrors,
   ListFeatureFlagsApiV1AdminFeatureFlagsGetResponses,
-  ListNotificationDeadLettersData,
-  ListNotificationDeadLettersErrors,
-  ListNotificationDeadLettersResponses,
   ListNotificationsApiV1NotificationsGetData,
   ListNotificationsApiV1NotificationsGetErrors,
   ListNotificationsApiV1NotificationsGetResponses,
@@ -299,9 +275,6 @@ import type {
   ProxyImageApiV1ImgPathGetData,
   ProxyImageApiV1ImgPathGetErrors,
   ProxyImageApiV1ImgPathGetResponses,
-  PurgeNotificationDeadLettersData,
-  PurgeNotificationDeadLettersErrors,
-  PurgeNotificationDeadLettersResponses,
   ReadyHealthReadyGetData,
   ReadyHealthReadyGetErrors,
   ReadyHealthReadyGetResponses,
@@ -332,9 +305,6 @@ import type {
   ResetPasswordApiV1PasswordResetPostData,
   ResetPasswordApiV1PasswordResetPostErrors,
   ResetPasswordApiV1PasswordResetPostResponses,
-  RetryNotificationDeadLettersData,
-  RetryNotificationDeadLettersErrors,
-  RetryNotificationDeadLettersResponses,
   RevokeOtherSessionsApiV1AuthSessionsRevokeOthersPostData,
   RevokeOtherSessionsApiV1AuthSessionsRevokeOthersPostErrors,
   RevokeOtherSessionsApiV1AuthSessionsRevokeOthersPostResponses,
@@ -450,54 +420,6 @@ export const getRootGet = <ThrowOnError extends boolean = false>(
   (options?.client ?? client).get<GetRootGetResponses, GetRootGetErrors, ThrowOnError>({
     responseType: "json",
     url: "/",
-    ...options,
-  })
-
-/**
- * List Audit Logs
- *
- * List audit logs with filtering and integrity verification.
- */
-export const listAuditLogsAdminAuditGet = <ThrowOnError extends boolean = false>(
-  options?: Options<ListAuditLogsAdminAuditGetData, ThrowOnError>
-): RequestResult<
-  ListAuditLogsAdminAuditGetResponses,
-  ListAuditLogsAdminAuditGetErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ListAuditLogsAdminAuditGetResponses,
-    ListAuditLogsAdminAuditGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/admin/audit",
-    ...options,
-  })
-
-/**
- * List Feature Flags
- *
- * List registered flags and their effective read-only evaluations.
- *
- * @deprecated
- */
-export const listFeatureFlagsAdminFeatureFlagsGet = <ThrowOnError extends boolean = false>(
-  options?: Options<ListFeatureFlagsAdminFeatureFlagsGetData, ThrowOnError>
-): RequestResult<
-  ListFeatureFlagsAdminFeatureFlagsGetResponses,
-  ListFeatureFlagsAdminFeatureFlagsGetErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ListFeatureFlagsAdminFeatureFlagsGetResponses,
-    ListFeatureFlagsAdminFeatureFlagsGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/admin/feature-flags",
     ...options,
   })
 
@@ -1673,64 +1595,6 @@ export const receiveCspReportApiV1CspReportPost = <ThrowOnError extends boolean 
   >({ url: "/api/v1/csp-report", ...options })
 
 /**
- * Create Cwv Envelope
- *
- * Create Cwv Envelope
- *
- * @deprecated
- */
-export const createCwvEnvelopeApiV1CwvEnvelopePost = <ThrowOnError extends boolean = false>(
-  options: Options<CreateCwvEnvelopeApiV1CwvEnvelopePostData, ThrowOnError>
-): RequestResult<
-  CreateCwvEnvelopeApiV1CwvEnvelopePostResponses,
-  CreateCwvEnvelopeApiV1CwvEnvelopePostErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    CreateCwvEnvelopeApiV1CwvEnvelopePostResponses,
-    CreateCwvEnvelopeApiV1CwvEnvelopePostErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/cwv/envelope",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  })
-
-/**
- * Ingest Cwv Observation
- *
- * Ingest Cwv Observation
- *
- * @deprecated
- */
-export const ingestCwvObservationApiV1CwvObservationsPost = <ThrowOnError extends boolean = false>(
-  options: Options<IngestCwvObservationApiV1CwvObservationsPostData, ThrowOnError>
-): RequestResult<
-  IngestCwvObservationApiV1CwvObservationsPostResponses,
-  IngestCwvObservationApiV1CwvObservationsPostErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    IngestCwvObservationApiV1CwvObservationsPostResponses,
-    IngestCwvObservationApiV1CwvObservationsPostErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/cwv/observations",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  })
-
-/**
  * List Events
  *
  * Get a paginated list of events.
@@ -1994,29 +1858,6 @@ export const updateEventApiV1EventsEventIdPatch = <ThrowOnError extends boolean 
       "Content-Type": "application/json",
       ...options.headers,
     },
-  })
-
-/**
- * Get Event Files
- *
- * Get Event Files
- */
-export const getEventFilesApiV1EventsEventIdFilesGet = <ThrowOnError extends boolean = false>(
-  options: Options<GetEventFilesApiV1EventsEventIdFilesGetData, ThrowOnError>
-): RequestResult<
-  GetEventFilesApiV1EventsEventIdFilesGetResponses,
-  GetEventFilesApiV1EventsEventIdFilesGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    GetEventFilesApiV1EventsEventIdFilesGetResponses,
-    GetEventFilesApiV1EventsEventIdFilesGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/events/{event_id}/files",
-    ...options,
   })
 
 /**
@@ -2499,83 +2340,6 @@ export const listNotificationsApiV1NotificationsGet = <ThrowOnError extends bool
     security: [{ scheme: "bearer", type: "http" }],
     url: "/api/v1/notifications",
     ...options,
-  })
-
-/**
- * List notification queue dead letters
- *
- * List notification queue dead letters
- */
-export const listNotificationDeadLetters = <ThrowOnError extends boolean = false>(
-  options?: Options<ListNotificationDeadLettersData, ThrowOnError>
-): RequestResult<
-  ListNotificationDeadLettersResponses,
-  ListNotificationDeadLettersErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ListNotificationDeadLettersResponses,
-    ListNotificationDeadLettersErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/notifications/admin/dead-letter",
-    ...options,
-  })
-
-/**
- * Purge notification queue dead letters
- *
- * Purge notification queue dead letters
- */
-export const purgeNotificationDeadLetters = <ThrowOnError extends boolean = false>(
-  options: Options<PurgeNotificationDeadLettersData, ThrowOnError>
-): RequestResult<
-  PurgeNotificationDeadLettersResponses,
-  PurgeNotificationDeadLettersErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    PurgeNotificationDeadLettersResponses,
-    PurgeNotificationDeadLettersErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/notifications/admin/dead-letter/purge",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  })
-
-/**
- * Retry notification queue dead letters
- *
- * Retry notification queue dead letters
- */
-export const retryNotificationDeadLetters = <ThrowOnError extends boolean = false>(
-  options: Options<RetryNotificationDeadLettersData, ThrowOnError>
-): RequestResult<
-  RetryNotificationDeadLettersResponses,
-  RetryNotificationDeadLettersErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    RetryNotificationDeadLettersResponses,
-    RetryNotificationDeadLettersErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/notifications/admin/dead-letter/retry",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
   })
 
 /**
@@ -3559,37 +3323,6 @@ export const uploadAvatarApiV1UsersMeAvatarPost = <ThrowOnError extends boolean 
   })
 
 /**
- * Delete Current User Account
- *
- * Delete Current User Account
- *
- * @deprecated
- */
-export const deleteCurrentUserAccountApiV1UsersMeDeletePost = <
-  ThrowOnError extends boolean = false,
->(
-  options: Options<DeleteCurrentUserAccountApiV1UsersMeDeletePostData, ThrowOnError>
-): RequestResult<
-  DeleteCurrentUserAccountApiV1UsersMeDeletePostResponses,
-  DeleteCurrentUserAccountApiV1UsersMeDeletePostErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    DeleteCurrentUserAccountApiV1UsersMeDeletePostResponses,
-    DeleteCurrentUserAccountApiV1UsersMeDeletePostErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/users/me/delete",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  })
-
-/**
  * Change Email
  *
  * Change Email
@@ -3641,31 +3374,6 @@ export const verifyEmailChangeApiV1UsersMeEmailConfirmPost = <ThrowOnError exten
       "Content-Type": "application/json",
       ...options.headers,
     },
-  })
-
-/**
- * Export Current User Data
- *
- * Export Current User Data
- *
- * @deprecated
- */
-export const exportCurrentUserDataApiV1UsersMeExportPost = <ThrowOnError extends boolean = false>(
-  options?: Options<ExportCurrentUserDataApiV1UsersMeExportPostData, ThrowOnError>
-): RequestResult<
-  ExportCurrentUserDataApiV1UsersMeExportPostResponses,
-  ExportCurrentUserDataApiV1UsersMeExportPostErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).post<
-    ExportCurrentUserDataApiV1UsersMeExportPostResponses,
-    ExportCurrentUserDataApiV1UsersMeExportPostErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/users/me/export",
-    ...options,
   })
 
 /**

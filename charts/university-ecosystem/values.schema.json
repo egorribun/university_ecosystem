@@ -623,8 +623,7 @@
             "mfaEmailDeliveryKEKs",
             "mfaEmailDeliveryActiveKEKId",
             "mfaTrustedDeviceHMACKeys",
-            "mfaTrustedDeviceActiveHMACKeyId",
-            "cwvManualTesterUserIds"
+            "mfaTrustedDeviceActiveHMACKeyId"
           ],
           "properties": {
             "mfaTotpEncryptionKeys": {
@@ -668,9 +667,6 @@
               "minLength": 1,
               "maxLength": 253,
               "pattern": "^[A-Za-z0-9._-]+$"
-            },
-            "cwvManualTesterUserIds": {
-              "$ref": "#/definitions/secretDataKey"
             }
           }
         }
@@ -685,53 +681,6 @@
       "properties": {
         "enabled": {
           "type": "boolean"
-        }
-      }
-    },
-    "cwv": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "rumEnabled",
-        "releaseSHA",
-        "frontendImageDigest",
-        "deploymentRunID",
-        "deploymentRunAttempt",
-        "deploymentURL",
-        "allowedOrigins"
-      ],
-      "properties": {
-        "rumEnabled": {
-          "type": "boolean"
-        },
-        "releaseSHA": {
-          "type": "string",
-          "pattern": "^(REQUIRED_GIT_SHA|[0-9a-f]{40})$"
-        },
-        "frontendImageDigest": {
-          "type": "string",
-          "pattern": "^(REQUIRED_SHA256_DIGEST|sha256:[0-9a-f]{64})$"
-        },
-        "deploymentRunID": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "deploymentRunAttempt": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "deploymentURL": {
-          "type": "string",
-          "minLength": 1
-        },
-        "allowedOrigins": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "pattern": "^https://\\S+$"
-          }
         }
       }
     },
@@ -1114,9 +1063,6 @@
             "storageS3BaseURL": {
               "type": "string"
             },
-            "minioSecure": {
-              "type": "boolean"
-            },
             "eventFileScannerEnabled": {
               "type": "boolean"
             },
@@ -1233,9 +1179,6 @@
             },
             "otelEndpoint": {
               "type": "string"
-            },
-            "h3Enabled": {
-              "type": "boolean"
             }
           }
         }
@@ -1300,7 +1243,6 @@
             "maxClients",
             "clientMessageRateLimit",
             "clientMessageBurst",
-            "ticketTTLSeconds",
             "revocationReplayWindowSeconds",
             "natsConsumer",
             "otelEndpoint",
@@ -1358,11 +1300,6 @@
               "type": "integer",
               "minimum": 1
             },
-            "ticketTTLSeconds": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 300
-            },
             "revocationReplayWindowSeconds": {
               "type": "integer",
               "minimum": 1,
@@ -1413,18 +1350,13 @@
               "additionalProperties": false,
               "required": [
                 "enabled",
-                "chatStream",
-                "notificationsStream"
+                "chatStream"
               ],
               "properties": {
                 "enabled": {
                   "type": "boolean"
                 },
                 "chatStream": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "notificationsStream": {
                   "type": "string",
                   "minLength": 1
                 }

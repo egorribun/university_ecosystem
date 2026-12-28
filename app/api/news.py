@@ -65,7 +65,6 @@ router = APIRouter(prefix="/news", tags=["news"])
 
 _NEWS_CACHE_CONTROL = "public, max-age=60, stale-while-revalidate=120"
 _NEWS_LIST_CACHE_PREFIX = news_cache_version.prefix
-_CACHE_LOCALES = frozenset(SUPPORTED_LOCALES)
 
 
 def _comment_author_name(user: models.User, locale: str = "en") -> str:

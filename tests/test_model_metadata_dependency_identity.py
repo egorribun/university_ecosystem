@@ -21,7 +21,6 @@ _MODEL_MODULES = (
     "auth",
     "chat",
     "chat_send_receipt",
-    "cwv",
     "dead_letter",
     "domain_events",
     "events",

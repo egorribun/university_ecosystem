@@ -45,42 +45,20 @@ logger = get_stdlib_logger("app.audit")
 class SecurityEvent(StrEnum):
     """Standardized security event types for audit logging."""
 
-    # Authentication events
-    AUTH_LOGIN_SUCCESS = "auth.login.success"
-    AUTH_LOGIN_FAILURE = "auth.login.failure"
-    AUTH_LOGOUT = "auth.logout"
-    AUTH_LOGOUT_REVOKED = "auth.logout.revoked"
-    AUTH_REGISTER = "auth.register"
-    AUTH_TOKEN_REFRESH = "auth.token.refresh"  # nosec B105
-
     # MFA events
-    MFA_ENROLL_START = "mfa.enroll.start"
-    MFA_ENROLL_COMPLETE = "mfa.enroll.complete"
-    MFA_VERIFY_SUCCESS = "mfa.verify.success"
-    MFA_VERIFY_FAILURE = "mfa.verify.failure"
-    MFA_DISABLE = "mfa.disable"
     MFA_RECOVERY_CODE_USED = "mfa.recovery_code.used"
-
-    # Password events
-    PASSWORD_CHANGE = "password.change"  # nosec B105
-    PASSWORD_RESET_REQUEST = "password.reset.request"  # nosec B105
-    PASSWORD_RESET_COMPLETE = "password.reset.complete"  # nosec B105
 
     # User events
     USER_PROFILE_UPDATE = "users.profile.update"
-    USER_EMAIL_CHANGE = "users.email.change"
-    USER_AVATAR_UPLOAD = "users.avatar.upload"
     USER_DELETE = "users.delete"
 
     # Admin events
     ADMIN_USER_CREATE = "admin.user.create"
     ADMIN_USER_MODIFY = "admin.user.modify"
     ADMIN_USER_DELETE = "admin.user.delete"
-    ADMIN_ROLE_CHANGE = "admin.role.change"
 
     # Access events
     ACCESS_DENIED = "access.denied"
-    RATE_LIMIT_EXCEEDED = "access.rate_limit"
 
 
 class AuditService:
@@ -205,23 +183,6 @@ class AuditService:
             level, json.dumps(redacted_payload, default=str), extra=redacted_payload
         )
 
-    # Convenience methods for common security events
-
-    def logout(self, request: Request, user_id: UUID) -> None:
-        """Log user logout."""
-        self.log(SecurityEvent.AUTH_LOGOUT, request, user_id)
-
-    def rate_limit_exceeded(
-        self, request: Request, user_id: UUID | None = None
-    ) -> None:
-        """Log rate limit exceeded event."""
-        self.log(
-            SecurityEvent.RATE_LIMIT_EXCEEDED,
-            request,
-            user_id,
-            level=logging.WARNING,
-        )
-
 
 # Singleton instance for convenience
 audit_service = AuditService()
@@ -234,8 +195,6 @@ def auditable(
     event: str | SecurityEvent,
     *,
     user_id_param: str | None = None,
-    include_args: bool = False,
-    include_result: bool = False,
 ) -> Callable[[_F], _F]:
     """Decorator to automatically log security audit events.
 
@@ -303,31 +262,9 @@ def auditable(
 
             # Log SUCCESS
 
-            log_kwargs: dict[str, Any] = {}
-            if include_args:
-                log_kwargs["args"] = kwargs
-            if include_result:
-                # Redact the result string if it contains sensitive patterns
-                # before logging to prevent accidental PII leakage from model __str__.
-                res_str = str(result)
-                # Simple heuristic: if any sensitive key is in the result string,
-                # we might have a leak. For "Absolute Perfection", we ensure
-                # result is logged via the same redaction engine if it was a dict,
-                # but since it's a string, we at least scan for obvious tokens.
-                if (
-                    any(
-                        k in res_str.lower()
-                        for k in ["password", "secret", "token", "jwt", "key"]
-                    )
-                    and "REDACTED" not in res_str
-                ):
-                    log_kwargs["result"] = "***REDACTED_BY_SECURITY_POLICY***"
-                else:
-                    log_kwargs["result"] = res_str
-
             # Use self.audit if available, else fallback to global audit_service
             auditor = getattr(self, "audit", audit_service)
-            auditor.log(event, request=request, user_id=user_id, **log_kwargs)
+            auditor.log(event, request=request, user_id=user_id)
 
             return result
 

@@ -3,10 +3,8 @@ import io
 import pytest
 
 from app.services.file_scanner import (
-    FileScannerPayloadTooLarge,
     _scanner_duration_limit_seconds,
     _scanner_size_limit_bytes,
-    _UploadStream,
 )
 
 
@@ -20,48 +18,6 @@ def test_scanner_config_helpers(monkeypatch):
 
     monkeypatch.setattr(fs.settings, "event_file_scanner_max_duration_sec", 15.5)
     assert _scanner_duration_limit_seconds() == 15.5
-
-
-def test_upload_stream_enforcement():
-    raw = io.BytesIO(b"abcdefgh")
-    # Limit at 4 bytes
-    stream = _UploadStream(raw, limit=4, chunk_size=2)
-
-    # First chunk (2 bytes)
-    chunk1 = stream.read(2)
-    assert chunk1 == b"ab"
-    assert stream.bytes_scanned == 2
-
-    # Second chunk (next 2 bytes are safe)
-    chunk2 = stream.read(2)
-    assert chunk2 == b"cd"
-    assert stream.bytes_scanned == 4
-
-    # Third chunk exceeds
-    with pytest.raises(FileScannerPayloadTooLarge) as exc:
-        stream.read(1)
-    assert exc.value.size_bytes == 5
-    assert exc.value.limit_bytes == 4
-
-
-def test_upload_stream_no_limit():
-    raw = io.BytesIO(b"abcde")
-    stream = _UploadStream(raw, limit=0)
-    data = stream.read(10)
-    assert data == b"abcde"
-    assert stream.bytes_scanned == 5
-
-
-def test_upload_stream_delegation():
-    raw = io.BytesIO(b"abcde")
-    stream = _UploadStream(raw, limit=10)
-    assert stream.tell() == 0
-    stream.read(2)
-    assert stream.tell() == 2
-    stream.seek(0)
-    assert stream.tell() == 0
-    stream.close()
-    assert raw.closed
 
 
 def test_scan_with_clamd_stream_ok(monkeypatch):

@@ -76,7 +76,6 @@ def _mock_attachment_service():
         }
     )
     svc.cleanup_files = AsyncMock()
-    svc.collect_urls = AsyncMock(return_value=[])
     return svc
 
 
@@ -697,7 +696,6 @@ class TestClearHistory:
         uow.chats.add = MagicMock()
 
         attachment_svc = _mock_attachment_service()
-        attachment_svc.collect_urls.return_value = []
 
         svc = ChatMaintenanceService(uow, attachment_svc)
         result = await svc.clear_history(chat.id, admin, "en")
@@ -757,7 +755,6 @@ class TestClearHistory:
         uow.rollback.assert_awaited_once()
         uow.chats.delete_messages.assert_not_awaited()
         uow.commit.assert_not_awaited()
-        attachment_svc.collect_urls.assert_not_awaited()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -792,7 +789,6 @@ class TestClearHistory:
         uow.chats.delete_messages.assert_not_awaited()
         uow.chats.update_timestamp_by_id.assert_not_awaited()
         uow.chats.add.assert_not_called()
-        attachment_svc.collect_urls.assert_not_awaited()
         uow.chats.get_orm_for_update.assert_awaited_once_with(chat.id)
         uow.chats.lock_participant_ids_for_maintenance.assert_awaited_once_with(chat.id)
         uow.chats.get_messages.assert_not_awaited()
@@ -903,7 +899,6 @@ class TestDeleteChat:
         uow.chats.add = MagicMock()
 
         attachment_svc = _mock_attachment_service()
-        attachment_svc.collect_urls.return_value = []
 
         svc = ChatMaintenanceService(uow, attachment_svc)
 
@@ -1052,7 +1047,6 @@ class TestDeleteChat:
         uow.chats.get_by_id.assert_awaited_once_with(chat.id)
         uow.chats.delete_chat.assert_not_called()
         uow.chats.add.assert_not_called()
-        svc.attachment_service.collect_urls.assert_not_awaited()
         uow.chats.get_orm_for_update.assert_awaited_once_with(chat.id)
         uow.chats.lock_participant_ids_for_maintenance.assert_awaited_once_with(chat.id)
         uow.chats.get_messages.assert_not_awaited()

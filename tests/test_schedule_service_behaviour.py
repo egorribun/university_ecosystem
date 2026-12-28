@@ -32,6 +32,11 @@ _MODULE = "app.services.schedule_service"
 _PLUS_THREE = timezone(timedelta(hours=3))
 
 
+def _offset_update(**times: datetime) -> schemas.ScheduleUpdate:
+    """Offset times the schema refuses; the service still stores them as UTC."""
+    return schemas.ScheduleUpdate.model_construct(**times)
+
+
 def _make_uow() -> MagicMock:
     uow = MagicMock()
     uow.schedules = AsyncMock()
@@ -240,7 +245,7 @@ async def test_update_schedule_normalizes_naive_and_offset_times_to_utc() -> Non
         naive_payload = uow.schedules.update.await_args.args[1]
 
         await service.update_schedule(
-            schedule_id, schemas.ScheduleUpdate(start_time=aware_start)
+            schedule_id, _offset_update(start_time=aware_start)
         )
         aware_payload = uow.schedules.update.await_args.args[1]
 
@@ -281,7 +286,7 @@ async def test_update_schedule_with_offset_stores_utc_and_emits_utc_event(
 
     updated = await service.update_schedule(
         schedule.id,
-        schemas.ScheduleUpdate(
+        _offset_update(
             start_time=datetime(1970, 1, 5, 12, 0, tzinfo=_PLUS_THREE),
             end_time=datetime(1970, 1, 5, 13, 30, tzinfo=_PLUS_THREE),
         ),
@@ -320,7 +325,7 @@ async def test_update_schedule_with_offset_stores_utc_and_emits_utc_event(
 
     updated2 = await service.update_schedule(
         schedule.id,
-        schemas.ScheduleUpdate(
+        _offset_update(
             start_time=datetime(1970, 1, 5, 13, 0, tzinfo=_PLUS_THREE),
             end_time=datetime(1970, 1, 5, 14, 30, tzinfo=_PLUS_THREE),
         ),
@@ -484,21 +489,6 @@ async def test_delete_schedule_commits_the_deletion() -> None:
         factory.return_value.record_domain_event = AsyncMock()
         assert await service.delete_schedule(schedule_id) is True
 
-    uow.commit.assert_awaited_once_with()
-
-
-@pytest.mark.asyncio
-async def test_create_group_forwards_payload_and_commits() -> None:
-    payload = schemas.GroupCreate(name="CS-101")
-    created_group = SimpleNamespace(id=uuid.uuid4(), name="CS-101")
-    uow = _make_uow()
-    uow.groups.create = AsyncMock(return_value=created_group)
-    service = ScheduleService(uow, MagicMock())
-
-    result = await service.create_group(payload)
-
-    assert result is created_group
-    uow.groups.create.assert_awaited_once_with(payload)
     uow.commit.assert_awaited_once_with()
 
 

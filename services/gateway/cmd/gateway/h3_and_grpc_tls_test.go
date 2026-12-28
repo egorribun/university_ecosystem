@@ -18,8 +18,6 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-
-	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -45,7 +43,7 @@ func generateUnitTestJWT(t *testing.T, secret []byte, userID, role, jti string) 
 	return tokenStr
 }
 
-func TestGateway_AltSvcHeaderAndWSRoute(t *testing.T) {
+func TestGateway_HealthAndWSRoute(t *testing.T) {
 	redisServer := miniredis.RunT(t)
 	testJWTSecret := strings.Repeat("k", 32)
 
@@ -65,7 +63,7 @@ func TestGateway_AltSvcHeaderAndWSRoute(t *testing.T) {
 	}))
 	defer wsHubServer.Close()
 
-	// 2. Gateway config with H3 enabled
+	// 2. Gateway config
 	cfg := &config.Config{
 		Port:               "8080",
 		BackendURL:         wsHubServer.URL,
@@ -74,9 +72,6 @@ func TestGateway_AltSvcHeaderAndWSRoute(t *testing.T) {
 		RevocationRedisURL: "redis://" + redisServer.Addr() + "/0",
 		JWTSecret:          testJWTSecret,
 		InternalHMACSecret: "test-internal-secret",
-		H3Enabled:          true,
-		H3Port:             "8443",
-		H3AltSvcMaxAge:     2592000,
 		AllowedOrigins:     []string{"*"},
 		Environment:        "testing",
 	}
@@ -87,7 +82,7 @@ func TestGateway_AltSvcHeaderAndWSRoute(t *testing.T) {
 	gatewayServer := httptest.NewServer(router)
 	defer gatewayServer.Close()
 
-	// 3. Test Alt-Svc header on /health endpoint
+	// 3. Test /health endpoint omits Alt-Svc header
 	reqHealth, err := http.NewRequestWithContext(t.Context(), http.MethodGet, gatewayServer.URL+"/health", nil)
 	require.NoError(t, err)
 	resp, err := http.DefaultClient.Do(reqHealth)
@@ -96,7 +91,7 @@ func TestGateway_AltSvcHeaderAndWSRoute(t *testing.T) {
 	defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Equal(t, `h3=":8443"; ma=2592000`, resp.Header.Get("Alt-Svc"))
+	assert.Empty(t, resp.Header.Get("Alt-Svc"))
 
 	// 4. Test proxying /ws route to ws-hub
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, gatewayServer.URL+"/ws?ticket=test-ticket-123", nil)
@@ -108,62 +103,6 @@ func TestGateway_AltSvcHeaderAndWSRoute(t *testing.T) {
 	defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-}
-
-func TestPrepareTLSConfig_SelfSignedGeneration(t *testing.T) {
-	cfg := &config.Config{
-		TLSCertFile: "",
-		TLSKeyFile:  "",
-	}
-	logger := initLogger()
-
-	tlsCfg, err := prepareTLSConfig(cfg, logger)
-	require.NoError(t, err)
-	require.NotNil(t, tlsCfg)
-	assert.Len(t, tlsCfg.Certificates, 1)
-}
-
-func TestPrepareTLSConfig_LoadsCertificateFiles(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-	certificateDER, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "gateway-test"},
-		NotBefore:    time.Now().Add(-time.Minute),
-		NotAfter:     time.Now().Add(time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}, &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "gateway-test"},
-		NotBefore:    time.Now().Add(-time.Minute),
-		NotAfter:     time.Now().Add(time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}, &key.PublicKey, key)
-	require.NoError(t, err)
-
-	certPath := t.TempDir() + string(os.PathSeparator) + "gateway.crt"
-	keyPath := t.TempDir() + string(os.PathSeparator) + "gateway.key"
-	require.NoError(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificateDER}), 0o600))
-	require.NoError(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0o600))
-
-	tlsCfg, err := prepareTLSConfig(&config.Config{TLSCertFile: certPath, TLSKeyFile: keyPath}, initLogger())
-	require.NoError(t, err)
-	require.NotNil(t, tlsCfg)
-	assert.Equal(t, uint16(tls.VersionTLS13), tlsCfg.MinVersion)
-	assert.Len(t, tlsCfg.Certificates, 1)
-}
-
-func TestPrepareTLSConfig_RejectsInvalidCertificateFiles(t *testing.T) {
-	certPath := t.TempDir() + string(os.PathSeparator) + "gateway.crt"
-	keyPath := t.TempDir() + string(os.PathSeparator) + "gateway.key"
-	require.NoError(t, os.WriteFile(certPath, []byte("not-a-certificate"), 0o600))
-	require.NoError(t, os.WriteFile(keyPath, []byte("not-a-key"), 0o600))
-
-	tlsCfg, err := prepareTLSConfig(&config.Config{TLSCertFile: certPath, TLSKeyFile: keyPath}, initLogger())
-	assert.Nil(t, tlsCfg)
-	assert.Error(t, err)
 }
 
 func writeGatewayMTLSMaterial(t *testing.T) (string, string, string, string) {
@@ -331,26 +270,6 @@ func TestValidateConventionalClientCertificate(t *testing.T) {
 
 	t.Run("invalid configured identity", func(t *testing.T) {
 		require.Error(t, validateConventionalClientCertificate(makeCertificate(t, validTemplate), "https://example.test/gateway", now))
-	})
-}
-
-func TestRunServer_H3PreparationAndShutdown(t *testing.T) {
-	t.Run("h3 tls preparation failure does not prevent http shutdown", func(t *testing.T) {
-		certPath := t.TempDir() + string(os.PathSeparator) + "gateway.crt"
-		keyPath := t.TempDir() + string(os.PathSeparator) + "gateway.key"
-		require.NoError(t, os.WriteFile(certPath, []byte("not-a-certificate"), 0o600))
-		require.NoError(t, os.WriteFile(keyPath, []byte("not-a-key"), 0o600))
-
-		cfg := &config.Config{
-			Port:        "-1",
-			H3Enabled:   true,
-			H3Port:      "0",
-			TLSCertFile: certPath,
-			TLSKeyFile:  keyPath,
-		}
-
-		err := runServer(cfg, gin.New(), initLogger())
-		assert.Error(t, err)
 	})
 }
 

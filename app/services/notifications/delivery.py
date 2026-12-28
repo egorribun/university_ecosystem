@@ -607,7 +607,6 @@ async def create_notifications_for_users(
     body_translations: Mapping[str, Any] | None = None,
     type: str | None = None,
     url: str | None = None,
-    badge: str | None = None,
     tag: str | None = None,
     dedupe_key: str | None = None,
     actions: Sequence[Mapping[str, Any]] | None = None,
@@ -775,8 +774,6 @@ async def create_notifications_for_users(
         }
         if normalized_topic:
             base_payload["topic"] = normalized_topic
-        if badge:
-            base_payload["badge"] = badge
         if tag:
             base_payload["tag"] = tag
         if actions:

@@ -90,7 +90,6 @@ class _CircuitState:
     failure_count: int = 0
     success_count: int = 0
     last_failure_time: float = 0.0
-    last_state_change_time: float = field(default_factory=time.monotonic)
     active_probe_count: int = 0  # number of concurrent HALF_OPEN probes in flight
     active_probe_owners: set[asyncio.Task[Any]] = field(default_factory=set)
 
@@ -223,7 +222,6 @@ class CircuitBreaker:
             return
 
         self._internal_state.state = new_state
-        self._internal_state.last_state_change_time = time.monotonic()
         self._metrics.state_transitions += 1
 
         # Record metrics
@@ -461,12 +459,6 @@ async def get_circuit_breaker(
                 on_state_change=on_state_change,
             )
         return _circuit_breakers[service_name]
-
-
-def get_all_circuit_breakers() -> dict[str, CircuitBreaker]:
-    """Get all registered circuit breakers for metrics collection."""
-    with _get_registry_lock():
-        return dict(_circuit_breakers)
 
 
 async def reset_all_circuit_breakers() -> None:

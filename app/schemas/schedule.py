@@ -5,22 +5,10 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Literal
 
 from pydantic import ValidationInfo, field_validator, model_validator
 
 from app.schemas.common import BaseModel, OrmModel
-
-ScheduleWeekday = Literal[
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-]
-ScheduleParity = Literal["odd", "even", "both"]
 
 _VALID_WEEKDAYS: frozenset[str] = frozenset(
     {
@@ -51,6 +39,16 @@ def _validate_time_order(start_time: datetime, end_time: datetime) -> None:
         raise ValueError("end_time must be strictly after start_time")
     if end_time - start_time >= timedelta(hours=24):
         raise ValueError("lesson duration must be shorter than 24 hours")
+
+
+def _reject_utc_offset(value: datetime | None) -> None:
+    """A lesson time is a campus wall clock: naive, or the same clock labelled UTC.
+
+    Storage converts an offset to UTC, and the timetable and the reminders would
+    read the shifted clock as the campus time.
+    """
+    if value is not None and value.utcoffset():
+        raise ValueError("lesson times must have no UTC offset, or UTC")
 
 
 def _check_weekday_str(value: str) -> str:
@@ -116,6 +114,12 @@ class ScheduleCreate(ScheduleBase):
     ) -> str | None:
         return _check_text_length(value, field_name=info.field_name or "subject")
 
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def _validate_wall_clock(cls, value: datetime) -> datetime:
+        _reject_utc_offset(value)
+        return value
+
     @model_validator(mode="after")
     def _validate_schedule_times(self) -> ScheduleCreate:
         _validate_time_order(self.start_time, self.end_time)
@@ -158,6 +162,12 @@ class ScheduleUpdate(BaseModel):
         cls, value: str | None, info: ValidationInfo
     ) -> str | None:
         return _check_text_length(value, field_name=info.field_name or "subject")
+
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def _validate_wall_clock(cls, value: datetime | None) -> datetime | None:
+        _reject_utc_offset(value)
+        return value
 
     @model_validator(mode="before")
     @classmethod

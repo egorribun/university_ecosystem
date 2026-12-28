@@ -44,10 +44,6 @@ jobs:
             coverage-threshold: 100
             coverage-component: go-shared-fragment
             coverage-canonical-path: artifacts/coverage/go/shared-inputs/spiffe/coverage.out
-          - service-directory: services/pkg/spicedb
-            coverage-threshold: 100
-            coverage-component: go-shared-fragment
-            coverage-canonical-path: artifacts/coverage/go/shared-inputs/spicedb/coverage.out
     uses: ./.github/workflows/reusable-go-tests.yml
     permissions:
       contents: read

@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import app.workers.cdc_outbox as cdc
-from app.core.events import UserCreated
+from app.core.events import EventUpdated
 from app.workers.cdc_outbox import (
     CDCInsertRecord,
     CdcOutboxWorker,
@@ -85,11 +85,13 @@ def _build_relation_msg(
 
 def _build_insert_msg(rel_id: int = 10001, values: list[str] | None = None) -> bytes:
     if values is None:
-        payload_str = json.dumps({"user_id": "usr-123", "email": "cdc@test.com"})
+        payload_str = json.dumps(
+            {"event_id_entity": "usr-123", "title": "cdc@test.com"}
+        )
         meta_str = json.dumps({"correlation_id": "corr-456"})
         values = [
             str(uuid.uuid4()),
-            "UserCreated",
+            "EventUpdated",
             "User",
             "usr-123",
             payload_str,
@@ -175,9 +177,9 @@ def test_pgoutput_decoder_relation_and_insert() -> None:
     assert len(schema.columns) == 6
 
     event_id = str(uuid.uuid4())
-    payload_str = json.dumps({"user_id": "u-777", "email": "unit@test.com"})
+    payload_str = json.dumps({"event_id_entity": "u-777", "title": "unit@test.com"})
     meta_str = json.dumps({"correlation_id": "corr-777"})
-    values = [event_id, "UserCreated", "User", "u-777", payload_str, meta_str]
+    values = [event_id, "EventUpdated", "User", "u-777", payload_str, meta_str]
 
     ins_bytes = _wrap_xlogdata(
         _build_insert_msg(rel_id=5001, values=values), start_lsn=4500
@@ -187,9 +189,9 @@ def test_pgoutput_decoder_relation_and_insert() -> None:
     assert res2.relation_id == 5001
     assert res2.relation_name == "stored_events"
     assert res2.lsn == 4500
-    assert res2.data["event_type"] == "UserCreated"
-    assert res2.data["payload"]["user_id"] == "u-777"
-    assert res2.data["payload"]["email"] == "unit@test.com"
+    assert res2.data["event_type"] == "EventUpdated"
+    assert res2.data["payload"]["event_id_entity"] == "u-777"
+    assert res2.data["payload"]["title"] == "unit@test.com"
     assert res2.data["metadata_"]["correlation_id"] == "corr-777"
 
 
@@ -210,10 +212,10 @@ async def test_cdc_outbox_worker_dispatch_insert_record_records_latency() -> Non
         relation_name="stored_events",
         data={
             "id": event_id,
-            "event_type": "UserCreated",
+            "event_type": "EventUpdated",
             "aggregate_type": "User",
             "aggregate_id": "usr-888",
-            "payload": {"user_id": "usr-888", "email": "latency@test.com"},
+            "payload": {"event_id_entity": "usr-888", "title": "latency@test.com"},
             "metadata_": {
                 "correlation_id": "corr-sub5ms",
                 "user_id": str(uuid.uuid4()),
@@ -231,17 +233,17 @@ async def test_cdc_outbox_worker_dispatch_insert_record_records_latency() -> Non
     ):
         domain_event = await worker.dispatch_insert_record(record)
 
-    latency.labels.assert_called_once_with(event_type="UserCreated")
+    latency.labels.assert_called_once_with(event_type="EventUpdated")
     latency.labels.return_value.observe.assert_called_once_with(pytest.approx(0.004))
     assert domain_event is not None
-    assert isinstance(domain_event, UserCreated)
-    assert domain_event.email == "latency@test.com"
+    assert isinstance(domain_event, EventUpdated)
+    assert domain_event.title == "latency@test.com"
     assert domain_event.metadata.correlation_id == "corr-sub5ms"
 
     # Verify NATS publish call and headers
     mock_broker.publish.assert_called_once()
     call_kwargs = mock_broker.publish.call_args.kwargs
-    assert call_kwargs["subject"] == "outbox.events.UserCreated"
+    assert call_kwargs["subject"] == "outbox.events.EventUpdated"
     assert call_kwargs["msg_id"] == event_id
     assert call_kwargs["headers"]["Nats-Msg-Id"] == event_id
 
@@ -281,10 +283,10 @@ async def test_cdc_outbox_worker_process_wal_message_pipeline() -> None:
             rel_id=7001,
             values=[
                 event_id,
-                "UserCreated",
+                "EventUpdated",
                 "User",
                 "u-1",
-                json.dumps({"user_id": "u-1", "email": "pipeline@test.com"}),
+                json.dumps({"event_id_entity": "u-1", "title": "pipeline@test.com"}),
                 json.dumps({"correlation_id": "corr-pipe"}),
             ],
         ),
@@ -292,7 +294,7 @@ async def test_cdc_outbox_worker_process_wal_message_pipeline() -> None:
     )
     events2 = await worker.process_wal_message(ins_payload, lsn=500)
     assert len(events2) == 1
-    assert isinstance(events2[0], UserCreated)
+    assert isinstance(events2[0], EventUpdated)
     assert worker._last_acknowledged_lsn == 500
     mock_broker.publish.assert_called_once()
 
@@ -426,10 +428,10 @@ async def test_cdc_outbox_worker_dispatch_failure_does_not_advance_lsn() -> None
                 rel_id=10001,
                 values=[
                     str(uuid.uuid4()),
-                    "UserCreated",
+                    "EventUpdated",
                     "User",
                     "u-1",
-                    json.dumps({"user_id": "u-1"}),
+                    json.dumps({"event_id_entity": "u-1"}),
                     json.dumps({}),
                 ],
             ),
@@ -677,10 +679,10 @@ async def test_cdc_outbox_worker_status_update_byte_transmission() -> None:
             rel_id=9001,
             values=[
                 event_id,
-                "UserCreated",
+                "EventUpdated",
                 "User",
                 "u-trans",
-                json.dumps({"user_id": "u-trans", "email": "trans@test.com"}),
+                json.dumps({"event_id_entity": "u-trans", "title": "trans@test.com"}),
                 json.dumps({"correlation_id": "corr-trans"}),
             ],
         ),
@@ -754,10 +756,10 @@ async def test_cdc_outbox_worker_unmapped_insert_record_dispatch_failure_does_no
                 rel_id=8888,
                 values=[
                     str(uuid.uuid4()),
-                    "UserCreated",
+                    "EventUpdated",
                     "User",
                     "u-unmapped",
-                    json.dumps({"user_id": "u-unmapped"}),
+                    json.dumps({"event_id_entity": "u-unmapped"}),
                     json.dumps({}),
                 ],
             ),
@@ -790,7 +792,7 @@ def test_relation_identifiers_above_the_signed_range_stay_unsigned() -> None:
 
     record = decoder.decode(
         _wrap_xlogdata(
-            _build_insert_msg(rel_id=relation_id, values=["id-1", "UserCreated"])
+            _build_insert_msg(rel_id=relation_id, values=["id-1", "EventUpdated"])
         )
     )
 
@@ -806,7 +808,7 @@ async def test_stored_payload_cannot_replace_the_event_identity() -> None:
         "event_id": "from-payload",
         "occurred_at": "from-payload",
         "metadata": "from-payload",
-        "email": "safe@example.test",
+        "title": "safe@example.test",
         "unknown_field": "ignored",
     }
 
@@ -816,7 +818,7 @@ async def test_stored_payload_cannot_replace_the_event_identity() -> None:
             "stored_events",
             {
                 "id": "stored-1",
-                "event_type": "UserCreated",
+                "event_type": "EventUpdated",
                 "payload": payload,
                 "metadata_": {"user_id": "not-a-uuid", "correlation_id": "corr-1"},
             },

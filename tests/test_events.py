@@ -7,31 +7,9 @@ import pytest
 from app.core.events import (
     EventBus,
     EventCreated,
-    NotificationSent,
-    UserCreated,
-    UserLoggedIn,
+    EventUpdated,
     event_bus,
 )
-
-
-def test_user_created_event():
-    """Test UserCreated event properties."""
-    event = UserCreated(user_id=1, email="test@example.com")
-
-    assert event.event_type == "user.created"
-    assert event.user_id == 1
-    assert event.email == "test@example.com"
-    assert event.event_id is not None
-    assert event.occurred_at is not None
-
-
-def test_user_logged_in_event():
-    """Test UserLoggedIn event properties."""
-    event = UserLoggedIn(user_id=1, ip_address="192.168.1.1")
-
-    assert event.event_type == "auth.login"
-    assert event.user_id == 1
-    assert event.ip_address == "192.168.1.1"
 
 
 def test_event_created_event():
@@ -44,26 +22,14 @@ def test_event_created_event():
     assert event.title == "Test Event"
 
 
-def test_notification_sent_event():
-    """Test NotificationSent event properties."""
-    event = NotificationSent(
-        notification_id="abc123", user_id=1, notification_type="push"
-    )
-
-    assert event.event_type == "notification.sent"
-    assert event.notification_id == "abc123"
-    assert event.user_id == 1
-    assert event.notification_type == "push"
-
-
 def test_event_bus_subscribe():
     """Test EventBus subscription."""
     bus = EventBus()
     handler = AsyncMock()
 
-    bus.subscribe("user.created", handler)
+    bus.subscribe("event.updated", handler)
 
-    assert handler in bus._handlers["user.created"]
+    assert handler in bus._handlers["event.updated"]
 
 
 def test_event_bus_subscribe_all():
@@ -81,10 +47,10 @@ def test_event_bus_unsubscribe():
     bus = EventBus()
     handler = AsyncMock()
 
-    bus.subscribe("user.created", handler)
-    bus.unsubscribe("user.created", handler)
+    bus.subscribe("event.updated", handler)
+    bus.unsubscribe("event.updated", handler)
 
-    assert handler not in bus._handlers["user.created"]
+    assert handler not in bus._handlers["event.updated"]
 
 
 @pytest.mark.asyncio
@@ -92,9 +58,9 @@ async def test_event_bus_publish():
     """Test EventBus publishes to correct handlers."""
     bus = EventBus()
     handler = AsyncMock()
-    bus.subscribe("user.created", handler)
+    bus.subscribe("event.updated", handler)
 
-    event = UserCreated(user_id=1, email="test@example.com")
+    event = EventUpdated(event_id_entity=1, title="test@example.com")
     await bus.publish(event)
 
     handler.assert_called_once_with(event)
@@ -107,10 +73,10 @@ async def test_event_bus_publish_to_all_handlers():
     specific_handler = AsyncMock()
     all_handler = AsyncMock()
 
-    bus.subscribe("user.created", specific_handler)
+    bus.subscribe("event.updated", specific_handler)
     bus.subscribe_all(all_handler)
 
-    event = UserCreated(user_id=1, email="test@example.com")
+    event = EventUpdated(event_id_entity=1, title="test@example.com")
     await bus.publish(event)
 
     specific_handler.assert_called_once_with(event)
@@ -124,10 +90,10 @@ async def test_event_bus_handles_handler_errors():
     failing_handler = AsyncMock(side_effect=ValueError("handler error"))
     success_handler = AsyncMock()
 
-    bus.subscribe("user.created", failing_handler)
-    bus.subscribe("user.created", success_handler)
+    bus.subscribe("event.updated", failing_handler)
+    bus.subscribe("event.updated", success_handler)
 
-    event = UserCreated(user_id=1, email="test@example.com")
+    event = EventUpdated(event_id_entity=1, title="test@example.com")
     # Should not raise
     await bus.publish(event)
 

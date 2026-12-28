@@ -9,7 +9,6 @@ from app.models.auth import (
     ActiveSession,
     EmailChangeToken,
     FailedLoginAttempt,
-    LoginHistory,
     MfaChallenge,
     MfaTotpEnrollment,
     PasswordResetToken,
@@ -51,14 +50,8 @@ def test_system_managed_assignment_flag_is_removed_by_model_constructors():
         email="user@example.com",
         ip_address="127.0.0.1",
     )
-    history = LoginHistory(
-        _allow_system_managed_assignment=True,
-        ip_address="127.0.0.1",
-        status="success",
-    )
 
     assert failed.email == "user@example.com"
-    assert history.status == "success"
 
 
 def test_auth_timestamps_declare_orm_and_server_defaults():
@@ -71,7 +64,6 @@ def test_auth_timestamps_declare_orm_and_server_defaults():
         (EmailChangeToken, "created_at"),
         (TrustedDevice, "created_at"),
         (RecoveryCode, "created_at"),
-        (LoginHistory, "created_at"),
     )
 
     for model, field_name in timestamp_columns:

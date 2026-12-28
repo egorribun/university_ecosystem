@@ -347,7 +347,7 @@ async def test_real_email_verification_leaves_totp_only_account_step_up_required
     request.state.active_session = session
     coordinator = MagicMock()
     coordinator.get_email_otp_service.return_value = otp_service
-    manager = LoginSessionManager(MagicMock(), AsyncMock(), MagicMock(), MagicMock())
+    manager = LoginSessionManager(MagicMock(), AsyncMock(), MagicMock())
     service = LoginService(MagicMock(), coordinator, manager, db_session)
 
     with (
@@ -439,7 +439,7 @@ async def test_email_factor_enablement_rolls_back_and_can_retry_after_publish_fa
     assert cached_before is not None
     coordinator = MagicMock()
     coordinator.get_email_otp_service.return_value = otp_service
-    manager = LoginSessionManager(MagicMock(), redis_session, MagicMock(), MagicMock())
+    manager = LoginSessionManager(MagicMock(), redis_session, MagicMock())
     service = LoginService(MagicMock(), coordinator, manager, db_session)
     request = Request(
         {

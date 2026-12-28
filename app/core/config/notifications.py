@@ -88,8 +88,6 @@ class NotificationSettings(BaseAppSettings):
     notifications_worker_metrics_port: int = 9101
     notifications_retention_days: int = 90
     notifications_retention_batch_size: int = 500
-    notification_queue_dead_letter_retention_days: int = 30
-    notifications_queue_in_memory_only: bool = False
     notifications_allowed_push_topics: list[str] | str = Field(
         default_factory=lambda: list(CANONICAL_NOTIFICATION_TOPICS)
     )

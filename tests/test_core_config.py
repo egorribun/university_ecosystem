@@ -8,7 +8,6 @@ import pytest
 from cryptography.fernet import Fernet
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-BACKEND_ROOT = PROJECT_ROOT
 
 
 def _set_synthetic_totp_keyring(monkeypatch):

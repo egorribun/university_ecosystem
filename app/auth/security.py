@@ -474,45 +474,6 @@ async def verify_dummy_password(plain_password: str) -> None:
         )
 
 
-def verify_and_update_password_sync(
-    plain_password: str, hashed_password: str
-) -> tuple[bool, str | None]:
-    """Synchronous verify and update (CPU blocking)."""
-    # Check if we should upgrade/verify with native argon2 first
-    if hashed_password.startswith("$argon2id$"):
-        try:
-            argon2_hasher.verify(hashed_password, plain_password)
-            # Check if rehash is needed
-            if argon2_hasher.check_needs_rehash(hashed_password):
-                return True, argon2_hasher.hash(plain_password)
-            return True, None
-        except VerifyMismatchError:
-            return False, None
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — malformed or unknown Argon2 errors reject authentication
-            _logger.warning(
-                "argon2 verify-and-update failed closed: %s",
-                type(exc).__name__,
-            )
-            return False, None
-
-    _warn_unsupported_password_hash()
-    return False, None
-
-
-async def verify_and_update_password(
-    plain_password: str, hashed_password: str
-) -> tuple[bool, str | None]:
-    """Asynchronous verify and update offloaded to thread pool with backpressure."""
-    async with _get_argon2_semaphore():
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
-            _auth_executor,
-            verify_and_update_password_sync,
-            plain_password,
-            hashed_password,
-        )
-
-
 def get_password_hash_sync(
     password: str, *, locale: str | None = None, validate_policy: bool = True
 ) -> str:

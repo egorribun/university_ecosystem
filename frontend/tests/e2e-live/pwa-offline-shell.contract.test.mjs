@@ -722,7 +722,7 @@ test("live PWA update replaces the active precache and proves the new app bundle
   )
   assert.match(
     serviceWorkerRegistration,
-    /let observedController = serviceWorkerContainer\.controller\s*serviceWorkerContainer\.addEventListener\("controllerchange", \(\) => \{\s*if \(reloadRequested\) return\s*const currentController = serviceWorkerContainer\.controller\s*if \(currentController === observedController\) return\s*const previousController = observedController\s*observedController = currentController\s*if \(!previousController \|\| !currentController\) return\s*const consent = updateConsentFor\(currentController\)\s*consent\.controllerChanged = true\s*showUpdateAvailable\(currentController\)\s*reloadAfterAcceptedUpdate\(currentController, consent\)\s*\}\)/u,
+    /let observedController = serviceWorkerContainer\.controller\s*const onControllerChange = \(\) => \{\s*if \(reloadRequested\) return\s*const currentController = serviceWorkerContainer\.controller\s*if \(currentController === observedController\) return\s*const previousController = observedController\s*observedController = currentController\s*if \(!previousController \|\| !currentController\) return\s*const consent = updateConsentFor\(currentController\)\s*consent\.controllerChanged = true\s*showUpdateAvailable\(currentController\)\s*reloadAfterAcceptedUpdate\(currentController, consent\)\s*\}\s*serviceWorkerContainer\.addEventListener\("controllerchange", onControllerChange\)/u,
     "controller activation is paired with consent by the exact worker identity"
   )
   assert.match(serviceWorker, /self\.skipWaiting\(\)/u)

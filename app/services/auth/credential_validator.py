@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import nats.errors
-from fastapi import BackgroundTasks, Request, status
+from fastapi import Request, status
 
 from app.auth.security import (
     argon2_hasher,
@@ -52,7 +52,6 @@ class CredentialValidator:
         password: str,
         request: Request,
         locale: str,
-        bg_tasks: BackgroundTasks,
     ) -> UserAuthDTO:
         """
         Validates credentials and returns the User object.
@@ -93,7 +92,7 @@ class CredentialValidator:
 
             user_locale = resolve_locale(request=request, user=user)
             await self._handle_invalid_password(
-                user, normalized_email, request, user_locale, bg_tasks, device
+                user, normalized_email, request, user_locale, device
             )
 
         # Failures recorded while this login waited for its hash slot may have
@@ -234,10 +233,9 @@ class CredentialValidator:
         email: str,
         request: Request,
         locale: str,
-        bg_tasks: BackgroundTasks,
         device: DeviceClaim | None = None,
     ) -> NoReturn:
-        client_ip, user_agent = self.session_manager.extract_client_info(request)
+        client_ip, _ = self.session_manager.extract_client_info(request)
         lock_until, triggered, _ = await self.lockout_service.register_failed_attempt(
             email, user.id, client_ip, device
         )
@@ -257,13 +255,6 @@ class CredentialValidator:
             reason="invalid_credentials",
         )
         metrics.record_login_failure(reason="invalid_credentials")
-        bg_tasks.add_task(
-            self.session_manager.record_login_history_bg,
-            user.id,
-            client_ip,
-            user_agent,
-            "failure",
-        )
 
         if lock_until:
             self.audit.log(

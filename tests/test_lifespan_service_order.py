@@ -53,7 +53,6 @@ STOP = [
     "rate limit cleanup stopped",
     "spicedb channel closed",
     "observability stopped",
-    "geolocation stopped",
     "breach check client closed",
     "task bus closed",
     "task bus unbound",
@@ -255,9 +254,6 @@ async def operator(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Operator]:
         ),
         "app.core.spicedb.close_global_spicedb_channel": seen.wait(
             "spicedb channel closed"
-        ),
-        "app.services.geolocation.shutdown_geolocation_service": seen.call(
-            "geolocation stopped"
         ),
         "app.auth.security.close_hibp_client": seen.wait("breach check client closed"),
         "app.core.ratelimit.strategies.base.close_shared_clients": seen.wait(
@@ -540,12 +536,10 @@ HOURLY = {
     "cleanup_password_reset_tokens_task",
     "cleanup_email_change_tokens_task",
     "cleanup_mfa_challenges_task",
-    "refresh_business_gauges_task",
 }
 SIX_HOURLY = {"cleanup_sessions_task"}
 NIGHTLY = {
     "cleanup_notifications_task",
-    "cleanup_dead_letter_jobs_task",
     "cleanup_privacy_artifacts_task",
     "cleanup_event_images_task",
 }
@@ -660,7 +654,7 @@ async def test_the_scheduler_waits_a_random_minute_then_hourly(
     assert rounds == [HOURLY, set(), HOURLY]
     assert scheduler.jitter_range == [(0, 60)]
     assert scheduler.waits == [17.5, 3600, 3600, 3600]
-    assert scheduler.budgets == [300] * 10
+    assert scheduler.budgets == [300] * 8
     assert scheduler.zones == [datetime.UTC] * 3
     assert logged == [
         {

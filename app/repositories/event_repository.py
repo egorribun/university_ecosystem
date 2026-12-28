@@ -123,14 +123,6 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         """
         return await self.get_for_registration(event_id)
 
-    async def count_upcoming(self) -> int:
-        """Count upcoming events."""
-        now = datetime.now(UTC)
-        result = await self.db.execute(
-            select(func.count(Event.id)).where(Event.starts_at >= now)
-        )
-        return result.scalar() or 0
-
     async def search(
         self,
         query: str,
@@ -649,9 +641,4 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         return list(result.scalars().all())
 
 
-def get_event_repository(db: AsyncDatabaseSession) -> EventRepository:
-    """Factory function for dependency injection."""
-    return EventRepository(db)
-
-
-__all__ = ["EventRepository", "get_event_repository"]
+__all__ = ["EventRepository"]

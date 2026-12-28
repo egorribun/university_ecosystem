@@ -8,7 +8,6 @@ from app.models.enums import UserRole
 from app.models.notifications import (
     Notification,
     NotificationDelivery,
-    NotificationQueueJob,
     PushSubscription,
 )
 from app.models.users import (
@@ -102,7 +101,6 @@ def test_system_managed_pop_argument_is_removed_from_other_models():
         InviteCode,
         Notification,
         PushSubscription,
-        NotificationQueueJob,
         NotificationDelivery,
     ],
 )

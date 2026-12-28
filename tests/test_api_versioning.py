@@ -48,14 +48,14 @@ def test_websocket_endpoint_path(app):
 
 def test_removal_list_names_the_addresses_the_application_served() -> None:
     """The removal list of the policy tells a client which addresses are gone and
-    which one to call instead. Only the admin router is also mounted without the
-    version prefix, and a replacement must be a route of the application."""
+    which one to call instead. Only the admin router was also mounted without the
+    version prefix, no route is served that way any more, and a replacement must be
+    a route of the application."""
     paths = json.loads(
         (_ROOT / "tests/contracts/snapshots/api_openapi_v1.json").read_text("utf-8")
     )["paths"]
-    unprefixed = [path for path in paths if f"/api/v1{path}" in paths]
-    assert unprefixed
-    assert all(path.startswith("/admin/") for path in unprefixed)
+    # The duplicate admin addresses are removed: nothing is served twice.
+    assert [path for path in paths if f"/api/v1{path}" in paths] == []
 
     policy = (_ROOT / "docs/api_versioning.md").read_text(encoding="utf-8")
     section = policy.split("## One-time v1 removal exception: unused operations")[1]

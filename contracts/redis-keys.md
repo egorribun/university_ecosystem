@@ -26,8 +26,7 @@ service that shares the Redis instance.
 | `{probe_id}`     | Unique health-probe identifier         |
 | `{window_minute}`| Unix-minute rate-limit window       |
 | `{ip}`           | Request IP |
-| `{identifier}`   | Caller-supplied progressive-delay identity |
-| `{prefix}`       | Configured cache or delay namespace |
+| `{prefix}`       | Configured cache namespace |
 | `{version}`      | Cache generation/version token      |
 | `{locale}`       | Normalized response locale           |
 | `{sha256}`       | Lowercase SHA-256 digest             |
@@ -46,7 +45,7 @@ service that shares the Redis instance.
 | Key Pattern | TTL | Owner (write) | Readers | Purpose |
 |-------------|-----|---------------|---------|---------|
 | `session:{jti}` | Remaining supplied session expiry (`expires_at - now`) | Python `app/auth/redis_session.py` | Python API | Active session data keyed by the JWT ID |
-| `session:v2:{jti}` | Configured `access_token_expire_minutes * 60` (currently 60 minutes by default); refreshed by `update_last_seen` | Python `app/services/auth/redis_session.py` | Python API | Active session metadata cache (v2 schema), keyed by the JWT ID |
+| `session:v2:{jti}` | Configured `access_token_expire_minutes * 60` (currently 60 minutes by default); not extended by use | Python `app/services/auth/redis_session.py` | Python API | Active session metadata cache (v2 schema), keyed by the JWT ID |
 | `revoked:jti:{jti}` | remaining JWT lifetime; safe 24h fallback when the session key is missing or unbounded | Python `app/auth/redis_session.py`, `app/services/auth/redis_session.py` via `app/auth/revocation.py` | Python API (`app/api/deps/auth.py`, `app/api/ws/auth.py`), Go gateway (`middleware/auth.go`), Go ws-hub (`pkg/hub/handlers.go`), Go file processor (`cmd/file-processor/auth.go`) | Revocation list for logged-out JWTs and already-upgraded real-time sessions |
 
 **Pub/Sub channels:**
@@ -157,45 +156,8 @@ It is never derived from a sliding session-cache TTL.
 | Key Pattern | TTL | Owner | Readers | Purpose |
 |-------------|-----|-------|---------|---------|
 | `rate-limit:{key}` | `window_ms` | Python `app/core/ratelimit/strategies/redis.py` | Python (same module) | Sliding-window sorted-set rate limit |
-| `{key_prefix}:{identifier}` (default `progressive_delay:{identifier}`) | Configured `ttl_seconds` (default 900s); refreshed on each failure | Python `app/core/ratelimit/delay.py` | Python (same tracker) | Progressive failed-attempt delay; prefix and TTL can be configured |
 | `rate:user:{user_id}` | On accepted requests, the dependency stores the key with `EX ceil(reset_after)` when positive; reset is derived from configured GCRA rate/burst with a 1-second period. Rejected requests do not write. | Go gateway (`services/gateway/middleware/ratelimit.go`, `redis_rate/v10`) | Go gateway rate limiter | Per-user distributed rate limit |
 | `rate:ip:{ip}` | On accepted requests, the dependency stores the key with `EX ceil(reset_after)` when positive; reset is derived from configured GCRA rate/burst with a 1-second period. Rejected requests do not write. | Go gateway (`services/gateway/middleware/ratelimit.go`, `redis_rate/v10`) | Go gateway rate limiter | IP fallback distributed rate limit |
-
----
-
-### GraphQL Rate Limits
-
-The following Python GraphQL keys describe retained source only. They are not
-written by the MVP deployment: FastAPI does not mount `/graphql` and the Compose
-edge does not route it to the Python backend. See
-[ADR-046](../docs/adr/ADR-046-codebase-consolidation-audit.md#deliberately-kept).
-The retained Python GraphQL token validator is likewise not an active MVP
-revocation reader.
-
-| Key Pattern | TTL | Owner (write) | Readers | Purpose |
-|-------------|-----|---------------|---------|---------|
-| `gql:token_bucket:{user_id}` | `ttl` argument (current default 3600s) | Python `app/graphql/extensions.py` | Python (same module) | Authenticated GraphQL token bucket; Lua refreshes expiration on each request |
-| `gql:token_bucket:ip:{ip}` | `ttl` argument (current default 3600s) | Python `app/graphql/extensions.py` | Python (same module) | Anonymous GraphQL token bucket; Lua refreshes expiration on each request |
-| `gql:cost:{user_id}:{window_minute}` | 120s | Python `app/graphql/extensions.py` | Python (same module) | Per-user query-cost counter for a tumbling minute window |
-
-The token-bucket helper accepts a TTL argument; the retained Python GraphQL
-middleware uses its 3600-second default. Both limit families fall back to
-process-local state when Redis is unavailable.
-
----
-
-### Security Event Store
-
-| Key Pattern | TTL / Bound | Owner (write) | Readers | Purpose |
-|-------------|-------------|---------------|---------|---------|
-| `security:suspicious_events` | No key TTL; approximate stream `MAXLEN ~ 50000` | Python `app/services/fraud_detection_service.py` (`FraudDetectionService`, provided by DI) | Python (same service) | Implemented suspicious-session stream; no invocation was found in the reviewed production-source search |
-| `security:high_events:{user_id}` | 3600s after each high-severity write | Python `app/services/fraud_detection_service.py` | Python (same service) | Per-user sorted set for recent high-severity event counts |
-
-**ADR-007 TTL status:** Decision 4 requires an explicit expiry for every key and
-architecture review for persistent keys. `MAXLEN ~ 50000` bounds stream length;
-it does not expire the key. The current stream writer has no TTL and no ADR-007
-review or approved exception was found in the reviewed records. Treat this as an
-open policy gap; this registry entry does not grant an exception.
 
 ---
 
@@ -327,12 +289,6 @@ counter rows above are the current Redis-backed instances. The stories
 entry uses a finite-lived opaque generation rather than a counter. The same module uses a
 backend-specific generation entry when the selected cache is not Redis, so that
 entry is not a Redis key.
-
-For stories on NATS KV, the bucket is operator-provided and individual KV
-writes do not enforce their requested TTL. Stories caching is enabled only when
-bucket status reports a positive retention of at most 300 seconds; an unknown,
-unavailable, or longer retention bypasses that cache. A shorter configured
-payload TTL is checked on reads, while physical retention follows the bucket.
 
 **ADR-007 TTL status:** Both current Redis counters are created with `INCR` or
 `SET` and no expiry. Decision 4 requires an explicit expiry for every key and

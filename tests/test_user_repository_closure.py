@@ -9,7 +9,7 @@ from uuid import uuid4
 import pyotp
 import pytest
 from pydantic import BaseModel
-from sqlalchemy import select, text, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
@@ -25,7 +25,7 @@ from app.models import (
     UserProfile,
 )
 from app.models.enums import UserRole
-from app.repositories.user_repository import UserRepository, get_user_repository
+from app.repositories.user_repository import UserRepository
 from app.schemas import schemas
 from tests.fixtures.auth.auth_fixtures import create_access_token
 
@@ -150,11 +150,7 @@ async def test_get_variants_and_auth_queries():
     assert (await repo.get(str(user.id), with_for_update=True)).id == user.id
     assert (await repo.get_by_email(" REPO@EXAMPLE.COM ")).id == user.id
     assert (await repo.get_auth_by_email(user.email)).id == user.id
-    assert (await repo.get_auth_by_id(str(user.id))).id == user.id
-    db.results.append(_Result(obj=user))
-    assert (await repo.get_auth_by_id(user.id)).id == user.id
     assert await repo.get("invalid") is None
-    assert await repo.get_auth_by_id("invalid") is None
 
 
 @pytest.mark.asyncio
@@ -179,7 +175,6 @@ async def test_invite_and_access_log_queries():
     db = _DB(
         [
             _Result(obj=invite),
-            _Result(obj=invite),
             _Result(objects=logs),
             _Result(objects=logs),
             _Result(objects=logs),
@@ -187,7 +182,6 @@ async def test_invite_and_access_log_queries():
     )
     repo = UserRepository(db)
     assert await repo.get_invite_code("CODE") is invite
-    assert await repo.get_invite_code("CODE", with_for_update=False) is invite
     assert await repo.get_user_access_logs(str(user_id)) == logs
     assert await repo.get_user_access_logs(user_id, before_dt=datetime.now(UTC)) == logs
     assert (
@@ -303,13 +297,6 @@ async def test_create_with_invite_and_sensitive_delete():
     before = len(db.executed)
     await repo.delete_sensitive_data("invalid")
     assert len(db.executed) == before
-
-    assert isinstance(
-        __import__(
-            "app.repositories.user_repository", fromlist=["get_user_repository"]
-        ).get_user_repository(db),
-        UserRepository,
-    )
 
 
 @pytest.mark.asyncio
@@ -482,12 +469,6 @@ async def test_mfa_export_summary_orders_by_created_at_before_id(
     }
 
 
-def test_factory_binds_the_repository_to_the_given_session():
-    session = _DB()
-
-    assert get_user_repository(session).db is session
-
-
 @pytest.mark.asyncio
 async def test_lookups_by_identifier_accept_text_and_miss_unknown_accounts(
     db_session, user_factory
@@ -496,9 +477,7 @@ async def test_lookups_by_identifier_accept_text_and_miss_unknown_accounts(
     repo = UserRepository(db_session)
 
     assert (await repo.get(str(user.id))).id == user.id
-    assert (await repo.get_auth_by_id(str(user.id))).id == user.id
     assert await repo.get(uuid4()) is None
-    assert await repo.get_auth_by_id(uuid4()) is None
     assert await repo.get_by_email("nobody@example.com") is None
     assert await repo.get_auth_by_email("nobody@example.com") is None
 
@@ -592,7 +571,7 @@ async def test_password_change_needs_the_verified_hash_and_advances_the_epoch(
     await db_session.commit()
     db_session.expunge_all()
 
-    stored = await repo.get_auth_by_id(user.id)
+    stored = await repo.get_auth_by_email(user.email)
     assert stored.hashed_password == second
     assert stored.mfa_epoch == 5
 
@@ -660,19 +639,6 @@ async def test_listing_is_ordered_by_identifier_and_capped_at_two_hundred(db_ses
     listed = await repo.list_users(unchecked)
 
     assert [user.id for user in listed] == sorted(ids)[:200]
-    assert await repo.count_active() == 201
-
-
-@pytest.mark.asyncio
-async def test_name_search_returns_the_matched_profile(db_session, user_factory):
-    wanted = await user_factory(full_name="Searchable Person")
-    await user_factory(full_name="Searchable Sleeper", is_active=False)
-    db_session.expunge_all()
-
-    found = await UserRepository(db_session).search_by_name("  SEARCHABLE ")
-
-    assert [user.id for user in found] == [wanted.id]
-    assert found[0].profile.full_name == "Searchable Person"
 
 
 @pytest.mark.asyncio
@@ -985,7 +951,6 @@ def _private_records(owner_id, tag):
             token_hash=f"email-{tag}",
             expires_at=later,
         ),
-        models.LoginHistory(user_id=owner_id, ip_address="127.0.0.1", status="success"),
         models.TrustedDevice(
             user_id=owner_id,
             token_hash=f"trusted-{tag}",
@@ -1016,7 +981,6 @@ _ERASED_MODELS = (
     models.MfaTotpEnrollment,
     Notification,
     models.EmailChangeToken,
-    models.LoginHistory,
     models.TrustedDevice,
     models.KnownLoginDevice,
     models.PushSubscription,
@@ -1084,47 +1048,6 @@ async def test_account_erasure_removes_only_that_persons_records(
         .all()
     )
     assert {names[email] for email in left} == set(names.values()) - erased_attempts
-
-
-@pytest.mark.asyncio
-async def test_search_by_name_pages_twenty_active_matches_with_their_factors(
-    db_session, user_factory
-):
-    people = [
-        await user_factory(full_name=f"Searchable Person {number:02d}")
-        for number in range(22)
-    ]
-    await user_factory(full_name="Searchable Person gone", is_active=False)
-    await user_factory(full_name="Unrelated")
-    db_session.add_all(
-        models.MfaTotpEnrollment(
-            user_id=person.id,
-            secret=secrets.token_hex(16),
-            confirmed_at=datetime.now(UTC),
-            is_active=True,
-        )
-        for person in people
-    )
-    await db_session.commit()
-    db_session.expunge_all()
-    repo = UserRepository(db_session)
-    # PostgreSQL compares LIKE with case; make the SQLite database do the same.
-    sqlite = db_session.get_bind().dialect.name == "sqlite"
-    if sqlite:
-        await db_session.execute(text("PRAGMA case_sensitive_like = ON"))
-    try:
-        first_page = await repo.search_by_name("  SEARCHABLE person ")
-        rest = await repo.search_by_name("searchable person", skip=20)
-        two = await repo.search_by_name("searchable person", limit=2)
-    finally:
-        if sqlite:
-            await db_session.execute(text("PRAGMA case_sensitive_like = OFF"))
-
-    assert len(first_page) == 20
-    assert len(rest) == 2
-    assert len(two) == 2
-    assert {found.id for found in first_page + rest} == {person.id for person in people}
-    assert all(len(found.totp_enrollments) == 1 for found in first_page)
 
 
 @pytest.mark.asyncio

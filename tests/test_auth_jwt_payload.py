@@ -125,7 +125,7 @@ async def test_create_access_token_without_extra_claims_includes_is_active(
     """Bare access tokens still satisfy the zero-trust claim contract.
 
     The file processor validates the activity claim before accepting either
-    HTTP GraphQL or gRPC work.  A token minted without caller-supplied
+    HTTP or gRPC work.  A token minted without caller-supplied
     ``extra_claims`` therefore gets the same active-user value as the login
     path instead of relying on a Go decoder default.
     """
@@ -150,17 +150,11 @@ async def test_finalize_login_embeds_is_active_for_active_user(
     mock_redis = AsyncMock()
     mock_redis.create_session = AsyncMock()
 
-    mock_geolocation = MagicMock()
-    mock_geolocation.resolve.return_value = MagicMock(
-        country=None, city=None, latitude=None, longitude=None
-    )
-
     mock_audit = MagicMock()
 
     manager = LoginSessionManager(
         session_service=real_session_service,
         redis_session_service=mock_redis,
-        geolocation_service=mock_geolocation,
         audit=mock_audit,
     )
 
@@ -205,17 +199,11 @@ async def test_finalize_login_rejects_deactivated_user_without_issuing_session(
     mock_redis = AsyncMock()
     mock_redis.create_session = AsyncMock()
 
-    mock_geolocation = MagicMock()
-    mock_geolocation.resolve.return_value = MagicMock(
-        country=None, city=None, latitude=None, longitude=None
-    )
-
     mock_audit = MagicMock()
 
     manager = LoginSessionManager(
         session_service=real_session_service,
         redis_session_service=mock_redis,
-        geolocation_service=mock_geolocation,
         audit=mock_audit,
     )
 

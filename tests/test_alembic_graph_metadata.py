@@ -189,6 +189,9 @@ def test_all_current_migrations_are_retained_in_the_metadata_graph() -> None:
         "202612220005_store_news_bodies_unescaped.py",
         "202612260001_drop_semantic_search_and_profile_cover.py",
         "202612270001_add_push_subscription_sign_in.py",
+        "202612270002_retire_notification_queue_jobs.py",
+        "202612270003_erase_login_history.py",
+        "202612270010_drop_cwv_observations.py",
         "202612280001_add_user_notification_language.py",
     ]
     sources = {path.name: path.read_text(encoding="utf-8") for path in paths}
@@ -233,7 +236,10 @@ def test_all_current_migrations_are_retained_in_the_metadata_graph() -> None:
         "202612220005": ("202612220004",),
         "202612260001": ("202612220005",),
         "202612270001": ("202612260001",),
-        "202612280001": ("202612270001",),
+        "202612270002": ("202612270001",),
+        "202612270003": ("202612270002",),
+        "202612270010": ("202612270003",),
+        "202612280001": ("202612270010",),
     }
     parent_ids = {parent for parents in expected.values() for parent in parents}
     assert parent_ids <= expected.keys()

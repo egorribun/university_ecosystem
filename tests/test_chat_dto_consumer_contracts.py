@@ -176,7 +176,7 @@ async def test_create_dto_consumers_are_profile_state_independent(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path", ["get", "list", "list_after", "create", "update"])
+@pytest.mark.parametrize("path", ["get", "list", "create", "update"])
 async def test_inherited_chat_dto_consumers_serialize_detached(
     db_session, user_factory, path
 ):
@@ -186,8 +186,6 @@ async def test_inherited_chat_dto_consumers_serialize_detached(
         values = [await repository.get(ids.chat)]
     elif path == "list":
         values = list(await repository.list())
-    elif path == "list_after":
-        values = list(await repository.list_after())
     elif path == "create":
         values = [await repository.create({"created_at": _NOW, "updated_at": _NOW})]
     else:

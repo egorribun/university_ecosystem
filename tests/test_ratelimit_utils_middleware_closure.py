@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from prometheus_client import REGISTRY
 from starlette.datastructures import Headers
 from starlette.requests import Request
 
@@ -382,7 +381,6 @@ def test_forwarded_node_host_strips_quotes_brackets_and_ports(raw, expected):
     assert _forwarded_node_host(raw) == expected
 
 
-FALLBACK_EXCEEDED = "Rate limit exceeded (fallback-mode): identifier=%s, path=%s"
 EXCEEDED = "Rate limit exceeded: identifier=%s, path=%s, limit=%d"
 
 
@@ -500,11 +498,6 @@ def shared_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Strategy]:
 
 def _use_breaker(monkeypatch: pytest.MonkeyPatch, breaker: _Breaker) -> None:
     monkeypatch.setattr(middleware_module, "get_circuit_breaker", lambda: breaker)
-
-
-def _fallbacks(reason: str) -> float:
-    value = REGISTRY.get_sample_value("rate_limit_fallback_total", {"reason": reason})
-    return value or 0.0
 
 
 def _memory(**options) -> RateLimitMiddleware:

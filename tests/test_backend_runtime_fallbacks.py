@@ -20,7 +20,6 @@ import app.api.websocket as websocket_api
 import app.core.database as database_core
 import app.core.metrics as metrics_core
 import app.core.observability as observability_core
-import app.graphql.extensions as graphql_extensions
 import app.routers.notifications as push_router
 from app.core.localization import translate
 from tests.conftest import call_injected
@@ -435,28 +434,6 @@ async def test_request_metrics_middleware_exception():
             await middleware(scope, receive, send)
 
 
-def test_record_system_metrics_gputil():
-    gpu_metric = MagicMock()
-    with (
-        patch.object(metrics_core, "_CPU_LOAD", None),
-        patch.object(metrics_core, "_GPU_LOAD", gpu_metric),
-        patch("app.core.metrics._load_gputil") as mock_gputil,
-    ):
-        gpu = MagicMock()
-        gpu.id = 0
-        gpu.name = "Tesla V100"
-        gpu.load = 0.5
-        mock_gputil.return_value.getGPUs.return_value = [gpu]
-
-        assert (metrics_core._record_system_metrics()) is None
-
-    mock_gputil.assert_called_once_with()
-    mock_gputil.return_value.getGPUs.assert_called_once_with()
-    gpu_metric.clear.assert_called_once_with()
-    gpu_metric.labels.assert_called_once_with(index="0", name="Tesla V100")
-    gpu_metric.labels.return_value.set.assert_called_once_with(50.0)
-
-
 # ----------------------------------------------------
 # 6. app/core/observability.py
 # ----------------------------------------------------
@@ -477,11 +454,6 @@ def test_observability_resolve_current_trace_id_fallback():
 # ----------------------------------------------------
 # 7. app/core/database.py
 # ----------------------------------------------------
-
-
-def test_database_adapt_datetime():
-    dt = datetime(2026, 1, 1, 12, 0, 0)
-    assert database_core.adapt_datetime(dt) == "2026-01-01T12:00:00"
 
 
 def test_database_set_sqlite_pragma():
@@ -539,7 +511,6 @@ async def test_websocket_chat_connect_rejected():
             ),
             patch.object(websocket_api.manager, "connect", new=connect),
             patch("app.api.ws.connection_manager.settings") as ws_settings,
-            patch("app.api.websocket.metrics.inc_ws_connections") as inc_connections,
             patch("app.api.websocket._update_last_seen", update_last_seen),
             patch.object(
                 websocket_api.manager, "broadcast_presence", new=broadcast_presence
@@ -554,32 +525,11 @@ async def test_websocket_chat_connect_rejected():
         )
         ws.close.assert_awaited_once_with(code=1008, reason="Connection limit exceeded")
         ws.accept.assert_not_called()
-        inc_connections.assert_not_called()
         update_last_seen.assert_not_awaited()
         broadcast_presence.assert_not_awaited()
         assert active_connections[user.id] == {existing_connection}
     finally:
         active_connections.pop(user.id, None)
-
-
-# ----------------------------------------------------
-# 9. app/graphql/extensions.py
-# ----------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_increment_user_cost_redis_error():
-    mock_redis = MagicMock()
-    mock_redis.pipeline.side_effect = ConnectionError("redis-down")
-
-    with patch("app.deps.cache.get_cache_client", AsyncMock(return_value=mock_redis)):
-        cost1 = await graphql_extensions._increment_user_cost("user1", 10, 12345)
-        assert cost1 == 10
-        cost2 = await graphql_extensions._increment_user_cost("user1", 15, 12345)
-        assert cost2 == 25
-
-        cost3 = await graphql_extensions._increment_user_cost("user1", 5, 12346)
-        assert cost3 == 5
 
 
 # ----------------------------------------------------

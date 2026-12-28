@@ -9,20 +9,16 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
-from app.api import cwv as cwv_api
 from app.auth.constants import MFA_METHOD_EMAIL_OTP
 from app.auth.mfa.email_otp import EmailOtpService
 from app.models import ChallengeState
-from app.services import cwv, notification_queue
 from app.services.notifications import core as notifications_core
 from app.services.notifications import delivery, news_events
 from app.services.webpush import WebPushResult
@@ -50,37 +46,6 @@ def _email_service() -> EmailOtpService:
         active_kek_id="active",
         rate_limiter=AsyncMock(),
     )
-
-
-def test_dead_letter_digest_uses_the_canonical_ascii_codec() -> None:
-    """Queue correlation digests use the documented lowercase ASCII codec."""
-
-    # mutmut replaces the implementation with a trampoline wrapper, so the
-    # wrapper's code object does not retain the implementation constants. Read
-    # the checked-out module source instead; the mutant changes this literal to
-    # ``ASCII`` and must therefore fail the canonical spelling contract.
-    source = Path(notification_queue.__file__).read_text(encoding="utf-8")
-    assert '.encode("ascii")' in source
-    job_ids = [
-        uuid.UUID("bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb"),
-        uuid.UUID("aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa"),
-    ]
-    expected = notification_queue.sha256(
-        b"aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa\nbbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb"
-    ).hexdigest()
-    assert notification_queue._dead_letter_batch_digest(job_ids) == expected
-
-
-def test_cwv_public_errors_keep_stable_details() -> None:
-    for exc, expected_status, expected_detail in (
-        (cwv.CwvConfigurationError(), 503, "CWV collection unavailable"),
-        (cwv.CwvOriginError(), 403, "CWV request rejected"),
-        (cwv.CwvEnvelopeError(), 422, "Invalid CWV evidence"),
-    ):
-        with pytest.raises(HTTPException) as caught:
-            cwv_api._raise_contract_error(exc)
-        assert caught.value.status_code == expected_status
-        assert caught.value.detail == expected_detail
 
 
 def _event() -> SimpleNamespace:

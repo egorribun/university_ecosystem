@@ -10,7 +10,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import math
 import pathlib
 import re
 import secrets
@@ -85,15 +84,6 @@ class PhaseMetrics:
         if not self.latencies_ms:
             return 0.0
         return sum(self.latencies_ms) / len(self.latencies_ms)
-
-    @property
-    def p95_latency(self) -> float:
-        if not self.latencies_ms:
-            return 0.0
-        sorted_lats = sorted(self.latencies_ms)
-        idx = math.ceil(0.95 * len(sorted_lats)) - 1
-        idx = max(0, min(idx, len(sorted_lats) - 1))
-        return sorted_lats[idx]
 
 
 def _validate_chaos_identity(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import hmac
 import time
 from collections.abc import MutableMapping
@@ -90,36 +89,6 @@ def build_totp_uri(secret: str, *, account_name: str, issuer: str | None = None)
             name=account_name, issuer_name=issuer_name or "UniversityEcosystem"
         )
     )
-
-
-def verify_totp(secret: str, code: str, *, window: int | None = None) -> bool:
-    normalized = "".join(ch for ch in code if ch.isdigit())
-    if len(normalized) != _TOTP_DIGITS:
-        logger.warning(
-            "TOTP verification failed: length mismatch",
-            extra={
-                "event": "mfa.totp.verify_failed",
-                "reason": "digit_length_mismatch",
-            },
-        )
-        return False
-    totp = pyotp.TOTP(secret, digits=_TOTP_DIGITS)
-    valid_window = _default_totp_valid_window() if window is None else window
-
-    result = totp.verify(
-        normalized,
-        valid_window=valid_window,
-        for_time=None,
-    )
-    if not result:
-        logger.warning(
-            "TOTP verification failed",
-            extra={
-                "event": "mfa.totp.verify_failed",
-                "reason": "invalid_code",
-            },
-        )
-    return bool(result)
 
 
 def _ct_verify_totp(secret: str, code: str, *, valid_window: int | None = None) -> bool:
@@ -496,14 +465,6 @@ async def verify_totp_for_user(
 
         if match is not None:
             matched_enrollment, matched_timecode = match
-            code_hash = hmac.new(
-                settings.secret_key.encode(),
-                (
-                    f"mfa-totp-replay-v1\x1f{user.id}\x1f"
-                    f"{matched_enrollment.id}\x1f{code}"
-                ).encode(),
-                hashlib.sha256,
-            ).hexdigest()
             # One conditional UPDATE is the replay decision.  It remains
             # correct even when an ORM identity-map object was loaded before
             # a concurrent transaction committed, and it provides the same
@@ -515,11 +476,7 @@ async def verify_totp_for_user(
                     (MfaTotpEnrollment.last_used_timecode.is_(None))
                     | (MfaTotpEnrollment.last_used_timecode < matched_timecode)
                 )
-                .values(
-                    last_used_timecode=matched_timecode,
-                    last_used_code_hash=code_hash,
-                    last_used_at=_utcnow(),
-                )
+                .values(last_used_timecode=matched_timecode)
                 .returning(MfaTotpEnrollment)
                 .execution_options(populate_existing=True)
             )

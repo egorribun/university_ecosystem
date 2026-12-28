@@ -177,7 +177,6 @@ def test_tsan_runner_proves_detection_and_rejects_unsuppressed_reports() -> None
 
     suppressions = TSAN_SUPPRESSIONS.read_text(encoding="utf-8")
     assert "called_from_lib:uvloop" in suppressions
-    assert "race:__pyfunction_batch_detect_conflicts_py" in suppressions
     assert "race:__pyfunction_verify_audit_signature" in suppressions
     for broad_rule in (
         "called_from_lib:libuv.so",

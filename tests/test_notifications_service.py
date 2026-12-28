@@ -25,13 +25,12 @@ from app.models import (
 from app.models.domain_events import StoredEvent
 from app.services import notifications as notifications_module
 from app.services import webpush as webpush_module
+from app.services.notifications import core as notifications_core
 from app.services.notifications import (
-    aggregate_notification_delivery_stats,
     create_notifications_for_users,
     is_user_in_quiet_hours,
     prepare_push_payload_for_user,
 )
-from app.services.notifications import core as notifications_core
 from app.services.notifications import delivery as notifications_delivery
 from app.services.notifications import (
     schedule_reminders as notifications_schedule_reminders,
@@ -269,11 +268,6 @@ async def test_create_notifications_records_webpush_deliveries(
     assert delivery.status_code == 201
     assert delivery.delivered_at is not None
     assert delivery.attempted_at is not None
-
-    stats = await aggregate_notification_delivery_stats(db_session)
-    key = {(row["channel"], row["status"]): row for row in stats}
-    assert key[("webpush", "sent")]["count"] == 1
-    assert key[("webpush", "sent")]["delivered"] == 1
 
 
 @pytest.mark.asyncio
@@ -707,46 +701,6 @@ async def test_news_creation_persists_notification_source_event(
     assert stored_event.payload["locale"] == "ru"
     assert stored_event.status == "pending"
     assert stored_event.processed_at is None
-
-
-@pytest.mark.asyncio
-async def test_aggregate_notification_delivery_stats_filtering(
-    db_session, user_factory
-):
-    user = await user_factory()
-    now = dt.datetime.now(dt.UTC)
-    note = Notification(user_id=user.id, title="Title", body="Body", created_at=now)
-    db_session.add(note)
-    await db_session.commit()
-
-    deliv1 = NotificationDelivery(
-        notification_id=note.id,
-        notification_created_at=note.created_at,
-        channel="email",
-        status="sent",
-        attempted_at=now - dt.timedelta(hours=2),
-        delivered_at=now - dt.timedelta(hours=2),
-    )
-    deliv2 = NotificationDelivery(
-        notification_id=note.id,
-        notification_created_at=note.created_at,
-        channel="webpush",
-        status="failed",
-        attempted_at=now - dt.timedelta(minutes=10),
-    )
-    db_session.add_all([deliv1, deliv2])
-    await db_session.commit()
-
-    # Query with since and channel
-    stats = await aggregate_notification_delivery_stats(
-        db_session,
-        since=now - dt.timedelta(hours=1),
-        channel="webpush",
-    )
-    assert len(stats) == 1
-    assert stats[0]["channel"] == "webpush"
-    assert stats[0]["status"] == "failed"
-    assert stats[0]["count"] == 1
 
 
 @pytest.mark.asyncio

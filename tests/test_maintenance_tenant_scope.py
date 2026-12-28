@@ -1,7 +1,7 @@
 """Background jobs run under the MVP tenant, or RLS bypass when none is set.
 
 ``notifications`` and ``users`` use FORCE ROW LEVEL SECURITY, so a session that
-carries no tenant sees no rows: retention deleted nothing and the MFA gauge read 0.
+carries no tenant sees no rows: retention deleted nothing.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from app.core.tenant import (
     set_current_tenant,
     tenant_id_ctx,
 )
-from app.services import business_gauges
 from app.services.notifications import cleanup as notification_cleanup
 
 
@@ -91,63 +90,6 @@ def test_scope_restores_the_context_when_the_job_fails() -> None:
         raise RuntimeError("job failed")
 
     assert get_current_tenant() == ""
-
-
-def _recording_session(observed: list[tuple[str, bool]], *, scalar: int = 0):
-    """A session factory that records the RLS context a job opens its session in."""
-
-    session = AsyncMock()
-
-    async def scalars(*_args, **_kwargs):
-        return MagicMock(all=lambda: [])
-
-    async def scalar_value(*_args, **_kwargs):
-        observed.append((get_current_tenant(), get_bypass_rls()))
-        return scalar
-
-    session.scalars = scalars
-    session.scalar = scalar_value
-
-    class _Context:
-        async def __aenter__(self_inner):
-            observed.append((get_current_tenant(), get_bypass_rls()))
-            return session
-
-        async def __aexit__(self_inner, *_exc):
-            return None
-
-    return lambda: _Context()
-
-
-@pytest.mark.asyncio
-async def test_business_gauges_open_their_session_in_the_tenant_scope(
-    monkeypatch: pytest.MonkeyPatch, configured_tenant: uuid.UUID
-) -> None:
-    observed: list[tuple[str, bool]] = []
-    monkeypatch.setattr(
-        business_gauges, "async_session", _recording_session(observed, scalar=3)
-    )
-
-    values = await business_gauges.refresh_business_gauges()
-
-    assert values == {"daily": 3, "weekly": 3, "mfa": 3}
-    assert observed
-    assert set(observed) == {(str(configured_tenant), False)}
-    assert get_current_tenant() == ""
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures("no_configured_tenant")
-async def test_business_gauges_bypass_rls_without_a_configured_tenant(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    observed: list[tuple[str, bool]] = []
-    monkeypatch.setattr(business_gauges, "async_session", _recording_session(observed))
-
-    await business_gauges.refresh_business_gauges()
-
-    assert set(observed) == {("", True)}
-    assert get_bypass_rls() is False
 
 
 @pytest.mark.asyncio

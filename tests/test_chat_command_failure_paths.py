@@ -92,7 +92,6 @@ def _mock_attachment_service():
         }
     )
     svc.cleanup_files = AsyncMock()
-    svc.collect_urls = AsyncMock(return_value=[])
     return svc
 
 

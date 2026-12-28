@@ -91,7 +91,7 @@ async def test_perf_014_chats_for_user_uses_lateral_on_postgresql() -> None:
 
 
 # ---------------------------------------------------------------------------
-#  NewsService.get_news frozen NewsDTO & toggle_like inside uow
+#  NewsService.toggle_like inside uow
 # ---------------------------------------------------------------------------
 
 
@@ -99,21 +99,10 @@ async def test_perf_014_chats_for_user_uses_lateral_on_postgresql() -> None:
 async def test_svc_018_news_service_get_news_handles_frozen_dto_and_toggle_like_uow() -> (
     None
 ):
-    from app.schemas.dtos.news import NewsDTO
     from app.services.news_service import NewsService
 
     news_id = uuid.uuid4()
     user_id = uuid.uuid4()
-    dto = NewsDTO(
-        id=news_id,
-        title="Campus News",
-        content="Body",
-        author_id=user_id,
-        title_en=None,
-        content_en=None,
-        image_url=None,
-        created_at=dt.datetime.now(dt.UTC),
-    )
 
     events_order: list[str] = []
 
@@ -132,8 +121,6 @@ async def test_svc_018_news_service_get_news_handles_frozen_dto_and_toggle_like_
             events_order.append("uow_commit")
 
     repo = MagicMock()
-    repo.get = AsyncMock(return_value=dto)
-    repo.get_with_interactions = AsyncMock(return_value=(7, True))
 
     async def _toggle_like(nid: uuid.UUID, uid: uuid.UUID) -> bool:
         events_order.append("repo_toggle_like")
@@ -143,11 +130,6 @@ async def test_svc_018_news_service_get_news_handles_frozen_dto_and_toggle_like_
     uow = _RecordingUoW(repo)
 
     service = NewsService(uow=cast(Any, uow))
-    enriched = await service.get_news(news_id, user_id)
-    assert enriched is not None
-    assert enriched.likes_count == 7
-    assert enriched.is_liked is True
-
     liked = await service.toggle_like(news_id, user_id)
     assert liked is True
     assert events_order == ["uow_enter", "repo_toggle_like", "uow_commit", "uow_exit"]
@@ -193,62 +175,8 @@ async def test_svc_019_outbox_listen_loop_retries_transient_connect_errors(
 
 
 # ---------------------------------------------------------------------------
-#  StoryRepository.count_active preserves active non-expired contract
+#  handle_mfa_ttl invalidation
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_svc_020_story_count_active_filters_active_and_non_expired() -> None:
-    from app.repositories.story_repository import StoryRepository
-
-    captured: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        captured.append(stmt)
-        res = MagicMock()
-        res.scalar.return_value = 2
-        return res
-
-    db = MagicMock()
-    db.execute = AsyncMock(side_effect=_fake_execute)
-    repo = StoryRepository(db)
-
-    total = await repo.count_active()
-    assert total == 2
-    sql = str(captured[0].compile(dialect=postgresql.dialect())).lower()
-    assert "expires_at >" in sql
-
-
-# ---------------------------------------------------------------------------
-#  RedisSessionService.update_last_seen & handle_mfa_ttl invalidation
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_svc_023_update_last_seen_does_not_create_orphan_or_extend_ttl(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.services.auth import redis_session as rs_mod
-
-    eval_calls: list[tuple[Any, ...]] = []
-    fake_client = MagicMock()
-    fake_client.eval = AsyncMock(side_effect=lambda *args: eval_calls.append(args) or 0)
-    fake_client.hset = AsyncMock()
-    fake_client.expire = AsyncMock()
-
-    monkeypatch.setattr(
-        rs_mod, "_get_shared_client", AsyncMock(return_value=fake_client)
-    )
-    svc = rs_mod.RedisSessionService(redis_url="redis://localhost:6379/0")
-    await svc.update_last_seen("missing-jti")
-
-    assert len(eval_calls) == 1
-    script = str(eval_calls[0][0])
-    assert "EXISTS" in script
-    assert "HSET" in script
-    assert "EXPIRE" not in script
-    fake_client.hset.assert_not_awaited()
-    fake_client.expire.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -277,8 +205,7 @@ async def test_svc_023_handle_mfa_ttl_returns_cleared_flag_for_cache_invalidatio
 
 
 # ---------------------------------------------------------------------------
-#  & webpush no unused sync engine / duplicate log;
-#                           fraud_detection_service Redis timeouts
+#  & webpush no unused sync engine / duplicate log
 # ---------------------------------------------------------------------------
 
 
@@ -289,12 +216,10 @@ async def test_svc_024_perf_034_webpush_skips_sync_engine_and_duplicate_logging(
     from app.services import webpush
 
     assert not hasattr(webpush, "_PUSH_DELIVERY_SEMAPHORE")
+    assert not hasattr(webpush, "_ensure_async_sessionmaker")
+    assert not hasattr(webpush, "_sync_engine")
 
-    ensure_sync_mock = AsyncMock(
-        side_effect=AssertionError("sync engine must not be initialized")
-    )
     apply_mock = AsyncMock()
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", ensure_sync_mock)
     monkeypatch.setattr(webpush, "_apply_push_result_side_effects", apply_mock)
 
     result = webpush.WebPushResult(
@@ -305,7 +230,6 @@ async def test_svc_024_perf_034_webpush_skips_sync_engine_and_duplicate_logging(
         _binding_version=1,
     )
     await webpush.process_push_results([result])
-    ensure_sync_mock.assert_not_awaited()
     apply_mock.assert_awaited_once()
 
     from unittest.mock import patch
@@ -317,61 +241,6 @@ async def test_svc_024_perf_034_webpush_skips_sync_engine_and_duplicate_logging(
         webpush._log_event("delivered", endpoint="https://push.example.com/sub/1")
     mod_mock.log.assert_called_once()
     root_mock.log.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_perf_034_fraud_detection_redis_has_socket_timeouts(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.core.di import infrastructure as infra_mod
-
-    captured_kwargs: dict[str, Any] = {}
-    fake_client = MagicMock()
-    fake_client.aclose = AsyncMock()
-
-    def _fake_from_url(_url: str, **kwargs: Any) -> Any:
-        captured_kwargs.update(kwargs)
-        return fake_client
-
-    monkeypatch.setattr(infra_mod.aioredis, "from_url", _fake_from_url)
-    provider = infra_mod.InfrastructureProvider()
-    gen = provider.fraud_detection_service()
-    svc = await anext(gen)
-    assert svc is not None
-    assert captured_kwargs.get("socket_timeout") == 2.0
-    assert captured_kwargs.get("socket_connect_timeout") == 2.0
-    with pytest.raises(StopAsyncIteration):
-        await anext(gen)
-    fake_client.aclose.assert_awaited_once()
-
-
-# ---------------------------------------------------------------------------
-#  _lock_dead_lettered_jobs orders by id before FOR UPDATE
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_svc_026_lock_dead_lettered_jobs_orders_before_for_update() -> None:
-    from app.services.notification_queue import _lock_dead_lettered_jobs
-
-    jid = uuid.uuid4()
-    captured: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        captured.append(stmt)
-        res = MagicMock()
-        res.scalars.return_value.all.return_value = [SimpleNamespace(id=jid)]
-        return res
-
-    db = MagicMock()
-    db.execute = AsyncMock(side_effect=_fake_execute)
-
-    jobs = await _lock_dead_lettered_jobs(db, [jid])
-    assert len(jobs) == 1
-    sql = str(captured[0].compile(dialect=postgresql.dialect())).upper()
-    assert "ORDER BY" in sql
-    assert "FOR UPDATE" in sql
-    assert sql.index("ORDER BY") < sql.index("FOR UPDATE")
 
 
 # ---------------------------------------------------------------------------
@@ -414,13 +283,7 @@ async def test_svc_027_upsert_user_topics_uses_atomic_on_conflict_upsert() -> No
 async def test_svc_028_event_handlers_format_uuids_with_percent_s(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.core.events import (
-        EventRegistration,
-        MfaEnabled,
-        NotificationSent,
-        UserCreated,
-        UserLoggedIn,
-    )
+    from app.core.events import EventCreated
     from app.services import event_handlers
 
     recorded: list[tuple[str, tuple[Any, ...]]] = []
@@ -434,21 +297,12 @@ async def test_svc_028_event_handlers_format_uuids_with_percent_s(
 
     uid = uuid.uuid4()
     eid = uuid.uuid4()
-    nid = uuid.uuid4()
-    await event_handlers.handle_user_created(UserCreated(user_id=uid))
-    await event_handlers.handle_user_logged_in(
-        UserLoggedIn(user_id=uid, ip_address="1.2.3.4")
+    await event_handlers.handle_event_created(
+        EventCreated(event_id_entity=eid, organizer_id=uid, title="Event")
     )
-    await event_handlers.handle_mfa_enabled(MfaEnabled(user_id=uid, method="totp"))
-    await event_handlers.handle_event_registration(
-        EventRegistration(event_id_entity=eid, user_id=uid)
-    )
-    await event_handlers.handle_notification_sent(
-        NotificationSent(notification_id=nid, user_id=uid, notification_type="system")
-    )
-    assert len(recorded) == 5
-    for rendered, _ in recorded:
-        assert str(uid) in rendered
+    assert len(recorded) == 1
+    assert str(eid) in recorded[0][0]
+    assert str(uid) in recorded[0][0]
 
 
 # ---------------------------------------------------------------------------
@@ -631,9 +485,10 @@ async def test_svc_033_nats_publish_serializes_uuid_and_cdc_excludes_metadata() 
         relation_name="stored_events",
         data={
             "id": str(uuid.uuid4()),
-            "event_type": "user.created",
+            "event_type": "event.updated",
             "payload": {
-                "user_id": str(uid),
+                "event_id_entity": str(uid),
+                "title": "forged envelope",
                 "metadata": {"corrupt": True},
                 "event_id": "forged",
                 "occurred_at": "forged",
@@ -743,98 +598,8 @@ async def test_perf_009_dlq_quarantine_expired_uses_batched_update(
 
 
 # ---------------------------------------------------------------------------
-#  NewsRepository.get_analytics_data avoids cartesian join &
-#            GraphQL skips COUNT(*) unless selected + bounds schedule
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_perf_032_news_analytics_uses_preaggregated_subqueries() -> None:
-    from app.repositories.news_repository import NewsRepository
-
-    captured: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        captured.append(stmt)
-        res = MagicMock()
-        res.fetchall.return_value = []
-        res.keys.return_value = [
-            "id",
-            "title",
-            "created_at",
-            "likes_count",
-            "comments_count",
-            "date",
-        ]
-        return res
-
-    db = MagicMock()
-    db.execute = AsyncMock(side_effect=_fake_execute)
-    repo = NewsRepository(db)
-    await repo.get_analytics_data()
-
-    sql = str(captured[0].compile(dialect=postgresql.dialect())).upper()
-    assert "COUNT(DISTINCT" not in sql
-    assert sql.count("GROUP BY") >= 2
-
-
-@pytest.mark.asyncio
-async def test_perf_032_graphql_skips_count_when_not_selected_and_bounds_schedule() -> (
-    None
-):
-    from app.graphql.queries import Query
-
-    q = Query()
-    executed: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        executed.append(stmt)
-        res = MagicMock()
-        res.scalars.return_value.all.return_value = []
-        res.scalar.return_value = 0
-        return res
-
-    session = MagicMock()
-    session.execute = AsyncMock(side_effect=_fake_execute)
-    checker = MagicMock()
-    checker.check_permission = AsyncMock(return_value=True)
-
-    selected_page_info = SimpleNamespace(
-        name="pageInfo",
-        selections=[SimpleNamespace(name="hasNextPage", selections=[])],
-    )
-    selected_root = SimpleNamespace(
-        name="news",
-        selections=[
-            SimpleNamespace(name="items", selections=[]),
-            selected_page_info,
-        ],
-    )
-    info = SimpleNamespace(
-        context=SimpleNamespace(
-            session=session,
-            checker=checker,
-            current_user=SimpleNamespace(id=uuid.uuid4()),
-        ),
-        selected_fields=[selected_root],
-    )
-    conn = await q.news(cast(Any, info), limit=0)
-    assert conn.items == []
-    assert len(executed) == 1
-    assert "COUNT(" not in str(executed[0]).upper()
-
-    executed.clear()
-    entries = await q.schedule(cast(Any, info), group_id=cast(Any, str(uuid.uuid4())))
-    assert entries == []
-    assert len(executed) == 1
-    sched_sql = str(executed[0].compile(dialect=postgresql.dialect())).upper()
-    assert "ORDER BY" in sched_sql
-    assert "LIMIT" in sched_sql
-
-
-# ---------------------------------------------------------------------------
 # Additional branch coverage for SQLite dialect upserts, multi-batch keyset
-# pagination, DLQ CAS fallback, Redis fallback client, and GraphQL events
+# pagination, DLQ CAS fallback, and Redis fallback client
 # ---------------------------------------------------------------------------
 
 
@@ -965,26 +730,10 @@ async def test_perf_016_verify_chain_integrity_multi_batch_keyset_pagination() -
 
 
 @pytest.mark.asyncio
-async def test_svc_023_redis_session_fallback_without_eval_and_nats_decimal(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_svc_023_nats_publish_serializes_decimal() -> None:
     from decimal import Decimal
 
-    from app.services.auth import redis_session as rs_mod
     from app.services.nats_messaging import NatsService
-
-    # Client without eval falls back to exists + hset (no expire)
-    fallback_client = SimpleNamespace(
-        exists=AsyncMock(return_value=1),
-        hset=AsyncMock(),
-    )
-    monkeypatch.setattr(
-        rs_mod, "_get_shared_client", AsyncMock(return_value=fallback_client)
-    )
-    svc = rs_mod.RedisSessionService(redis_url="redis://localhost:6379/0")
-    await svc.update_last_seen("jti-1")
-    fallback_client.exists.assert_awaited_once()
-    fallback_client.hset.assert_awaited_once()
 
     # NatsService serializes Decimal and rejects unsupported object()
     nats_svc = NatsService()
@@ -999,68 +748,15 @@ async def test_svc_023_redis_session_fallback_without_eval_and_nats_decimal(
 
 
 @pytest.mark.asyncio
-async def test_perf_032_graphql_events_count_gating_and_selected_total_count() -> None:
-    from app.graphql.queries import Query
-
-    q = Query()
-    executed: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        executed.append(stmt)
-        res = MagicMock()
-        res.scalars.return_value.all.return_value = []
-        res.scalar.return_value = 42
-        return res
-
-    session = MagicMock()
-    session.execute = AsyncMock(side_effect=_fake_execute)
-
-    # 1. totalCount selected -> COUNT(*) runs
-    selected_with_count = [
-        SimpleNamespace(
-            name="events",
-            selections=[
-                SimpleNamespace(
-                    name="pageInfo",
-                    selections=[SimpleNamespace(name="totalCount", selections=[])],
-                )
-            ],
-        )
-    ]
-    info_count = SimpleNamespace(
-        context=SimpleNamespace(session=session),
-        selected_fields=selected_with_count,
-    )
-    conn = await q.events(cast(Any, info_count), limit=10)
-    assert conn.page_info.total_count == 42
-    assert len(executed) == 2
-
-    # 2. selected_fields omitted -> COUNT(*) runs for backwards-compat
-    executed.clear()
-    info_no_meta = SimpleNamespace(context=SimpleNamespace(session=session))
-    conn2 = await q.events(cast(Any, info_no_meta), limit=10)
-    assert conn2.page_info.total_count == 42
-    assert len(executed) == 2
-
-
-@pytest.mark.asyncio
 async def test_services_diff_coverage_edge_paths(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from PIL import Image
 
     from app.services.audit_service import SecureAuditService
-    from app.services.news_service import NewsService
     from app.services.notifications.dedupe import lock_notification_dedupe
     from app.services.storage import StaticFSStorage
     from app.utils import images as img_mod
-
-    # 1. NewsService.get_news returns None when missing
-    news_repo = MagicMock()
-    news_repo.get_with_interactions = AsyncMock(return_value=(0, False))
-    news_repo.get = AsyncMock(return_value=None)
-    svc = NewsService(uow=cast(Any, SimpleNamespace(news=news_repo)))
-    assert await svc.get_news(uuid.uuid4()) is None
 
     # 2. lock_notification_dedupe safely closes coroutine returned by sync get_bind
     async def _dummy_bind() -> None:

@@ -162,8 +162,8 @@ body-limit scope and data-plane memory budget above, it needs a non-spoofable
 per-client rate and burst policy and a safe per-client connection policy, each
 covered by rendered contracts. No manual override exists. Route values continue
 to assign API/auth traffic to the Go Gateway, public JWKS to the backend,
-`/ws/ticket` to the Go Gateway, and `/ws/chat` to ws-hub. The backend GraphQL
-HTTP route is excluded from the MVP.
+`/ws/ticket` to the Go Gateway, and `/ws/chat` to ws-hub. The backend has no
+GraphQL route.
 
 This review uses the pinned [Envoy Gateway v1.9 request-buffering](https://gateway.envoyproxy.io/v1.9/tasks/traffic/request-buffering/),
 [local-rate-limit](https://gateway.envoyproxy.io/v1.9/tasks/traffic/local-rate-limit/),
@@ -171,11 +171,6 @@ This review uses the pinned [Envoy Gateway v1.9 request-buffering](https://gatew
 [connection-limit](https://gateway.envoyproxy.io/v1.9/tasks/traffic/connection-limit/),
 [ClientTrafficPolicy API](https://gateway.envoyproxy.io/v1.9/api/extension_types/),
 and [v1.9.5 release notes](https://gateway.envoyproxy.io/news/releases/notes/v1.9.5/).
-
-CWV release metadata is configured only through the typed top-level `cwv`
-tree. Its release SHA and frontend digest must exactly match the immutable
-release inputs; `backend.env.CWV_*` overrides are not part of the deployment
-contract.
 
 ## Existing Secret contract
 
@@ -188,8 +183,7 @@ contract.
 - `mfa-email-otp-hmac-keys`, `mfa-email-otp-active-hmac-key-id`;
 - `mfa-email-delivery-keks`, `mfa-email-delivery-active-kek-id`;
 - `mfa-trusted-device-hmac-keys`, `mfa-trusted-device-active-hmac-key-id`;
-- `cwv-manual-tester-user-ids`, `minio-access-key`, `minio-secret-key`, and
-  `temporal-api-key`.
+- `minio-access-key`, `minio-secret-key`, and `temporal-api-key`.
 
 `university-connections` must contain `database-url`, `migration-database-url`,
 `redis-backend-url`, `redis-gateway-url`, `rate-limit-storage-uri`, `redis-revocation-url`,

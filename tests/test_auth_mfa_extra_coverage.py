@@ -30,8 +30,6 @@ from app.auth.mfa.lifecycle import (
     has_totp_enabled,
     record_mfa_success,
     reset_user_mfa,
-    user_has_active_factor,
-    user_has_confirmed_interactive_factor,
 )
 from app.auth.mfa.totp import (
     _ct_verify_totp,
@@ -110,40 +108,44 @@ async def test_trusted_device_extra_coverage(db_session: AsyncSession, user_fact
     token, _ = await mfa.create_trusted_device_token(
         db_session, user=user, user_agent="Mozilla/5.0", ip_address="192.168.1.1"
     )
-    assert (
-        await mfa.verify_trusted_device_token(
-            db_session,
-            user=user,
-            token=token,
-            request_ip="192.168.1.1",
-            request_ua="Mozilla/5.0",
-        )
-        is True
+    rotated = await mfa.verify_and_rotate_trusted_device_token(
+        db_session,
+        user=user,
+        token=token,
+        request_ip="192.168.1.1",
+        request_ua="Mozilla/5.0",
     )
+    assert rotated is not None
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=user,
-            token=token,
+            token=rotated,
             request_ip="10.0.0.1",
             request_ua="Mozilla/5.0",
         )
-        is False
+        is None
     )
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=user,
-            token=token,
+            token=rotated,
             request_ip="192.168.1.1",
             request_ua="Safari",
         )
-        is False
+        is None
     )
     # Use 123 to trigger exception handler (raises AttributeError on token.encode)
     assert (
-        await mfa.verify_trusted_device_token(db_session, user=user, token=123)
-    ) is False
+        await mfa.verify_and_rotate_trusted_device_token(
+            db_session,
+            user=user,
+            token=123,
+            request_ip="192.168.1.1",
+            request_ua="Mozilla/5.0",
+        )
+    ) is None
 
 
 def test_ct_verify_totp_length():
@@ -297,19 +299,6 @@ async def test_challenge_ensure_not_locked_and_lock():
 
 
 @pytest.mark.asyncio
-async def test_user_has_confirmed_interactive_factor_never_set(
-    db_session: AsyncSession, user_factory
-):
-    user = await user_factory()
-    from sqlalchemy.orm.base import NEVER_SET
-
-    user.__dict__["totp_enrollments"] = NEVER_SET
-
-    with pytest.raises(RuntimeError):
-        user_has_confirmed_interactive_factor(user)
-
-
-@pytest.mark.asyncio
 async def test_lifecycle_extra_branches(db_session: AsyncSession, user_factory):
     user = await user_factory()
     user.totp_enrollments = [MfaTotpEnrollment(confirmed_at=None)]
@@ -325,9 +314,6 @@ async def test_lifecycle_extra_branches(db_session: AsyncSession, user_factory):
     db_session.add(e)
     await db_session.commit()
     assert await has_totp_enabled(db_session, user) is True
-
-    user.totp_enrollments = []
-    assert await user_has_active_factor(db_session, user) is True
 
 
 @pytest.mark.asyncio
@@ -353,27 +339,6 @@ async def test_record_mfa_success_dto(db_session: AsyncSession, user_factory):
 
 
 # --- 100% COVERAGE POLISHING TESTS ---
-
-
-@pytest.mark.asyncio
-async def test_user_has_confirmed_interactive_factor_exception_swallowing():
-    # Pass a non-ORM object (dict) which will raise NoInspectionAvailable during ORM inspection.
-    # It should not raise an exception, and return False (since it has no active factors).
-    assert user_has_confirmed_interactive_factor({}) is False
-
-
-@pytest.mark.asyncio
-async def test_user_has_confirmed_interactive_factor_empty_lists():
-    class DummyUser:
-        def __init__(self):
-            self.mfa_default_method = None
-            self.totp_enrollments = []
-
-    user = DummyUser()
-    assert user_has_confirmed_interactive_factor(user) is False
-
-    user.totp_enrollments = [None]
-    assert user_has_confirmed_interactive_factor(user) is False
 
 
 @pytest.mark.asyncio

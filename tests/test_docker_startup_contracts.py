@@ -2280,7 +2280,7 @@ WS_HUB_CONNECTION_SECRET_KEYS = {
     "redis-backend-url",
     "redis-revocation-url",
 }
-WS_HUB_APPLICATION_SECRET_KEYS = {"jwt-secret", "ws-hub-internal-secret"}
+WS_HUB_APPLICATION_SECRET_KEYS = {"ws-hub-internal-secret"}
 
 
 def _assert_readonly_secret_mounts(
@@ -2589,7 +2589,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
         },
     )
     assert backend_env["MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID"]["value"] == "test-key"
-    assert backend_env["MINIO_SECURE"]["value"] == "false"
     assert backend_env["ELASTICSEARCH_URL"]["value"] == ""
     backend_volumes = backend["spec"]["template"]["spec"]["volumes"]
     assert any(
@@ -2660,7 +2659,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
         ws_hub_env,
         application_secret,
         {
-            "JWT_SECRET": "jwt-secret",
             "WS_HUB_INTERNAL_SECRET": "ws-hub-internal-secret",
             "INTERNAL_AUTH_TOKEN": "ws-hub-internal-secret",
         },
@@ -2972,7 +2970,6 @@ def _production_render_command(helm: str) -> list[str]:
 @pytest.mark.parametrize(
     ("override", "expected_error"),
     [
-        ("backend.config.minioSecure=false", "backend.config.minioSecure=true"),
         ("gateway.config.grpcUseTLS=false", "gateway.config.grpcUseTLS=true"),
         (
             "fileProcessor.config.minioSecure=false",
@@ -3452,24 +3449,6 @@ def test_docker_context_excludes_temporal_bootstrap_credentials() -> None:
     }
 
     assert {".temporal-bootstrap/", "**/.temporal-bootstrap/"} <= patterns
-
-
-def test_protobuf_generator_uses_the_repository_go_toolchain() -> None:
-    dockerfile = _read("Dockerfile.protogen")
-
-    assert (
-        "golang:1.27.5-alpine3.24@sha256:"
-        "73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868"
-    ) in dockerfile
-    assert 'ARG BUF_VERSION="v1.73.0"' in dockerfile
-    assert dockerfile.count("GOBIN=/usr/local/bin go install") == 3
-    assert '"github.com/bufbuild/buf/cmd/buf@${BUF_VERSION}"' in dockerfile
-    assert "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12" in dockerfile
-    assert "google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2" in dockerfile
-    assert "buf-Linux-x86_64" not in dockerfile
-    assert "curl" not in dockerfile
-    assert "apk add --no-cache" in dockerfile
-    assert "apt-get" not in dockerfile
 
 
 def test_go_service_builders_use_the_patched_repository_toolchain() -> None:

@@ -3,16 +3,12 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.dialects import postgresql, sqlite
 
-from app.repositories.news_repository import (
-    NewsRepository,
-    build_news_cache_key,
-    get_news_repository,
-)
+from app.repositories.news_repository import NewsRepository
 
 
 def _news_item(news_id: uuid.UUID) -> MagicMock:
@@ -88,29 +84,6 @@ async def test_toggle_like_adds_and_removes_and_factory_and_cache_key():
     assert await repo.toggle_like(uuid.uuid4(), uuid.uuid4()) is False
     assert db.execute.await_count == 3
 
-    assert get_news_repository(db).db is db
-    with patch(
-        "app.repositories.news_repository.get_current_tenant", return_value=None
-    ):
-        assert (
-            build_news_cache_key(repo, skip=1, limit=2) == "news:published:public:1:2"
-        )
-    with patch(
-        "app.repositories.news_repository.get_current_tenant", return_value="tenant"
-    ):
-        assert build_news_cache_key(repo) == "news:published:tenant:0:20"
-
-
-@pytest.mark.asyncio
-async def test_get_with_interactions_without_user_and_zero_values():
-    repo, db = _repo()
-    likes = MagicMock()
-    likes.scalar.return_value = 0
-    liked = MagicMock()
-    liked.scalar.return_value = None
-    db.execute.side_effect = [likes, liked]
-    assert await repo.get_with_interactions(uuid.uuid4()) == (0, False)
-
 
 @pytest.mark.asyncio
 async def test_comment_crud_methods():
@@ -169,23 +142,6 @@ async def test_get_interactions_with_comments_and_user_like():
     no_user = await repo.get_interactions(uuid.uuid4())
     assert no_user.is_liked is False
     assert no_user.comments_count == 0
-
-
-@pytest.mark.asyncio
-async def test_get_analytics_data_with_date_filters():
-    repo, db = _repo()
-    result = MagicMock()
-    result.fetchall.return_value = [(1, "News")]
-    result.keys.return_value = ["id", "title"]
-    db.execute.return_value = result
-    start = datetime(2026, 1, 1, tzinfo=UTC)
-    end = datetime(2026, 2, 1, tzinfo=UTC)
-    rows, keys = await repo.get_analytics_data(start, end)
-    assert rows == [(1, "News")]
-    assert keys == ["id", "title"]
-
-    await repo.get_analytics_data(start_date=start)
-    await repo.get_analytics_data(end_date=end)
 
 
 @pytest.mark.asyncio

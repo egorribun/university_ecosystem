@@ -13,10 +13,7 @@ import ast
 import os
 import re
 import uuid
-from copy import deepcopy
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -130,11 +127,6 @@ async def test_message_sent_round_trip_normalizes_uuid_identifiers() -> None:
         "content_preview": "synthetic preview",
     }
 
-    rebuilt = MessageSent.from_dict(payload.copy())
-    assert rebuilt.message_id == message_id
-    assert rebuilt.chat_id == chat_id
-    assert rebuilt.sender_id == sender_id
-
     stored = MagicMock()
     stored.id = uuid.uuid4()
     stored.event_type = MessageSent.EVENT_TYPE
@@ -152,100 +144,6 @@ async def test_message_sent_round_trip_normalizes_uuid_identifiers() -> None:
     assert dispatched.message_id == message_id
     assert dispatched.chat_id == chat_id
     assert dispatched.sender_id == sender_id
-
-
-def test_schedule_deletion_rebuilds_from_a_stored_payload() -> None:
-    from app.core.events import ScheduleDeleted
-
-    event = ScheduleDeleted.from_dict(
-        {
-            "_schema_version": 1,
-            "schedule_id": "s-1",
-            "subject": "Physics",
-            "group_id": "g-1",
-            "previous_state": {"room": "101"},
-            "unexpected": "ignored",
-        }
-    )
-
-    assert (event.schedule_id, event.subject, event.group_id) == (
-        "s-1",
-        "Physics",
-        "g-1",
-    )
-    assert event.previous_state == {"room": "101"}
-    assert event.deleted is True
-    assert not hasattr(event, "unexpected")
-
-
-@pytest.mark.parametrize(
-    "event_type", ["NOTIFICATION_DEAD_LETTER_RETRY", "NOTIFICATION_DEAD_LETTER_PURGE"]
-)
-def test_dead_letter_audit_events_rebuild_their_batch_count(event_type: str) -> None:
-    event_cls = _EVENT_REGISTRY[event_type]
-
-    assert (
-        event_cls.from_dict({"_schema_version": 1, "batch_count": "3"}).batch_count == 3
-    )
-    assert event_cls.from_dict({}).batch_count == 0
-    assert event_cls.EVENT_TYPE == event_type
-
-
-@pytest.mark.parametrize("include_schema", [False, True])
-@pytest.mark.parametrize("populated", [False, True])
-def test_schedule_deletion_consumes_only_schema_metadata(
-    include_schema: bool, populated: bool
-) -> None:
-    from app.core.events import ScheduleDeleted
-
-    payload: dict[str, Any] = {"unexpected": {"retained": [1, 2]}}
-    if populated:
-        payload.update(
-            schedule_id="s-1",
-            subject="Physics",
-            group_id="g-1",
-            deleted=False,
-            previous_state={"room": "101"},
-        )
-    expected_remaining = deepcopy(payload)
-    if include_schema:
-        payload["_schema_version"] = 2
-
-    event = ScheduleDeleted.from_dict(payload)
-
-    assert payload == expected_remaining
-    assert (event.schedule_id, event.subject, event.group_id, event.deleted) == (
-        ("s-1", "Physics", "g-1", False) if populated else (None, "", None, True)
-    )
-    assert event.previous_state == ({"room": "101"} if populated else {})
-    assert not hasattr(event, "unexpected")
-    assert not hasattr(event, "_schema_version")
-
-
-@pytest.mark.parametrize("include_schema", [False, True])
-@pytest.mark.parametrize("populated", [False, True])
-@pytest.mark.parametrize(
-    "event_name", ["NotificationDeadLetterRetried", "NotificationDeadLetterPurged"]
-)
-def test_dead_letter_events_consume_only_schema_metadata(
-    event_name: str, include_schema: bool, populated: bool
-) -> None:
-    from app.core import events
-
-    event_class = getattr(events, event_name)
-    payload: dict[str, Any] = {"unexpected": {"retained": [1, 2]}}
-    if populated:
-        payload["batch_count"] = "3"
-    expected_remaining = deepcopy(payload)
-    if include_schema:
-        payload["_schema_version"] = 2
-
-    event = event_class.from_dict(payload)
-
-    assert payload == expected_remaining
-    assert event.batch_count == (3 if populated else 0)
-    assert not hasattr(event, "unexpected")
-    assert not hasattr(event, "_schema_version")
 
 
 def test_scan_ignores_inactive_mutmut_variants(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -283,72 +181,6 @@ def test_a_registered_class_is_found_by_its_name_and_its_event_type() -> None:
         assert events.register_domain_event(Probe) is Probe
         assert events.get_registered_events()["Probe"] is Probe
         assert events.get_registered_events()["test.probe"] is Probe
-
-
-@pytest.mark.parametrize("include_schema", [False, True])
-def test_stored_payload_never_replaces_the_envelope(include_schema: bool) -> None:
-    from app.core.events import EventMetadata, UserDeleted
-
-    forged_time = datetime(2000, 1, 1, tzinfo=UTC)
-    payload: dict[str, Any] = {
-        "event_id": "forged",
-        "occurred_at": forged_time,
-        "metadata": EventMetadata(source="forged"),
-        "user_id": "u-1",
-    }
-    if include_schema:
-        payload["_schema_version"] = 2
-
-    event = UserDeleted.from_dict(payload)
-
-    assert event.user_id == "u-1"
-    assert event.event_id != "forged"
-    assert event.occurred_at != forged_time
-    assert event.metadata.source == "app"
-    assert "_schema_version" not in payload
-
-
-@pytest.mark.parametrize("include_schema", [False, True])
-@pytest.mark.parametrize("form", ["absent", "none", "text", "uuid"])
-def test_news_comment_events_rebuild_their_comment_id(
-    form: str, include_schema: bool
-) -> None:
-    from app.core.events import EventMetadata, NewsCommentCreated
-
-    comment_id = uuid.uuid4()
-    payload: dict[str, Any] = {
-        "locale": "en",
-        "event_id": "forged",
-        "occurred_at": datetime(2000, 1, 1, tzinfo=UTC),
-        "metadata": EventMetadata(source="forged"),
-        "unexpected": 1,
-    }
-    if form != "absent":
-        payload["comment_id"] = {
-            "none": None,
-            "text": str(comment_id),
-            "uuid": comment_id,
-        }[form]
-    if include_schema:
-        payload["_schema_version"] = 2
-
-    event = NewsCommentCreated.from_dict(payload)
-
-    assert event.comment_id == (None if form in {"absent", "none"} else comment_id)
-    assert event.locale == "en"
-    assert event.event_id != "forged"
-    assert event.occurred_at.year != 2000
-    assert event.metadata.source == "app"
-    assert "_schema_version" not in payload
-
-
-def test_a_news_comment_id_of_another_type_is_refused() -> None:
-    from app.core.events import NewsCommentCreated
-
-    with pytest.raises(TypeError) as error:
-        NewsCommentCreated.from_dict({"comment_id": 7})
-
-    assert str(error.value) == "comment_id must be a UUID, UUID string, or None"
 
 
 @pytest.mark.parametrize("event_name", ["MessageEdited", "MessageDeleted"])

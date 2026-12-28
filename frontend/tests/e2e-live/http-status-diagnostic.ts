@@ -23,7 +23,6 @@ export type LiveHttpStatusCheck =
   | "admin-users"
   | "admin-feature-flags"
   | "admin-feature-flags-ui"
-  | "admin-notifications-queue"
   | "password-reset-replay"
   | "auth-login"
   | "auth-session-cap"
@@ -62,7 +61,6 @@ const LIVE_HTTP_STATUS_CHECKS: ReadonlySet<LiveHttpStatusCheck> = new Set([
   "admin-users",
   "admin-feature-flags",
   "admin-feature-flags-ui",
-  "admin-notifications-queue",
   "password-reset-replay",
   "auth-login",
   "auth-session-cap",
@@ -90,7 +88,7 @@ const LIVE_HTTP_STATUS_CHECKS: ReadonlySet<LiveHttpStatusCheck> = new Set([
   "topics-cleanup-csrf",
   "topics-cleanup-retry",
 ])
-// Derived from the closed check set: projects x checks x attempts (2 x 34 x 2 = 136).
+// Derived from the closed check set: projects x checks x attempts (2 x 33 x 2 = 132).
 const MAX_RECORDS =
   LIVE_HTTP_STATUS_PROJECTS * LIVE_HTTP_STATUS_CHECKS.size * LIVE_HTTP_STATUS_ATTEMPTS
 
@@ -310,7 +308,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "activity-summary.live.spec.ts": [143],
   "admin-audit-rbac.live.spec.ts": [3],
   "admin-feature-flags-rbac.live.spec.ts": [3],
-  "admin-notifications-rbac.live.spec.ts": [28],
+  "admin-notifications-rbac.live.spec.ts": [7],
   "admin-stories-smoke.live.spec.ts": [8],
   "admin-users-rbac.live.spec.ts": [55],
   "auth-login-lockout.live.spec.ts": [40],

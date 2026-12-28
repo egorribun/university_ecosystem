@@ -15,8 +15,6 @@ from app.auth.security import decode_token
 from app.core.cache_versioning import CacheVersionManager
 from app.core.config import settings
 from app.core.csrf import _build_signed_token, _verify_signed_token
-from app.core.tenant import set_current_tenant, tenant_id_ctx
-from app.repositories.news_repository import build_news_cache_key
 
 
 @pytest.mark.security
@@ -54,7 +52,7 @@ async def test_forged_admin_role_claim_cannot_elevate_student(
         headers={"kid": settings.jwt_signing_active_kid},
     )
     response = await root_client.get(
-        "/admin/audit",
+        "/api/v1/admin/audit",
         headers={"Authorization": f"Bearer {forged_token}"},
     )
 
@@ -72,24 +70,6 @@ def test_cache_version_key_separates_tenants() -> None:
     tenant_b_key = manager.build_cache_key(
         locale="en", version="1", tenant_id="tenant-b", page=1
     )
-
-    assert tenant_a_key != tenant_b_key
-
-
-@pytest.mark.security
-def test_news_repository_cache_key_separates_tenants() -> None:
-    """The repository-level news cache must not cross RLS tenant boundaries."""
-    tenant_a = set_current_tenant("tenant-a")
-    try:
-        tenant_a_key = build_news_cache_key(None, skip=0, limit=20)
-    finally:
-        tenant_id_ctx.reset(tenant_a)
-
-    tenant_b = set_current_tenant("tenant-b")
-    try:
-        tenant_b_key = build_news_cache_key(None, skip=0, limit=20)
-    finally:
-        tenant_id_ctx.reset(tenant_b)
 
     assert tenant_a_key != tenant_b_key
 

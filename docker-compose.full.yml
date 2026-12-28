@@ -30,10 +30,6 @@ services:
       # endpoint reachable from frontend, gateway, ws-hub via service-DNS.
       # `gateway` added so Go gateway's reverse-proxy requests are accepted
       # (httputil.ReverseProxy forwards the incoming Host header unchanged).
-      # NOTE: middleware reads ALLOWED_HOSTS (not TRUSTED_HOSTS) — see
-      # app/core/middleware/setup.py:154 + cors_settings.py:25 + 154 (the
-      # `trusted_hosts_list` property is a separate read-only computation,
-      # `allowed_hosts_list` is what TrustedHostMiddleware consumes).
       ALLOWED_HOSTS: "localhost,127.0.0.1,backend,caddy,gateway,0.0.0.0,testserver"
       # dev-only — bump max sessions per user from 5 to 50 so
       # repeated smoke runs during diagnostic don't hit the per-user cap.
@@ -48,7 +44,6 @@ services:
       RATE_LIMIT_STORAGE_URI: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - run start-docker.ps1}@redis:6379/1"
       MINIO_ENDPOINT: minio:9000
       MINIO_BUCKET: uploads
-      MINIO_SECURE: "false"
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       AUTO_CREATE_SCHEMA: "false"
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
@@ -855,10 +850,6 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       GATEWAY_PORT: "8080"
-      # The gateway's HTTP/3 listener (UDP 8443) is neither published nor routed here;
-      # advertising it only makes browsers cache an unreachable alternative. Caddy
-      # advertises HTTP/3 on :443 itself.
-      GATEWAY_H3_ENABLED: "false"
       # Comma-delimited exact proxy IPs/CIDRs. Empty fails closed and uses the
       # immediate peer; never set this to a broad RFC1918 or cluster range.
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES:-}"
@@ -916,7 +907,6 @@ services:
       # network only, so no other network reaches it; never publish this port.
       WS_HUB_METRICS_ADDR: "ws-hub-metrics:9108"
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
-      JWT_SECRET: ${SECRET_KEY:?SECRET_KEY is required - run start-docker.ps1}
       # required — ws-hub fails to start if empty
       WS_HUB_INTERNAL_SECRET: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - run start-docker.ps1}
       INTERNAL_AUTH_TOKEN: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - run start-docker.ps1}
@@ -1435,6 +1425,9 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - ./infrastructure/observability/grafana/provisioning/datasources/datasources.yaml:/etc/grafana/provisioning/datasources/university-ecosystem.yaml:ro
+      - ./infrastructure/observability/grafana/provisioning/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/university-ecosystem.yaml:ro
+      - ./docs/observability/grafana-dashboard.json:/etc/grafana/dashboards/platform.json:ro
+      - ./docs/observability/ws-hub-dashboard.json:/etc/grafana/dashboards/ws-hub.json:ro
       - grafana-data:/var/lib/grafana
     networks:
       - internal

@@ -1292,7 +1292,6 @@ class EmailOtpService:
             )
             .values(
                 status="sent",
-                sent_at=sent_at,
                 shredded_at=sent_at,
                 envelope_nonce=None,
                 envelope_ciphertext=None,

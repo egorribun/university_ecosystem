@@ -1,7 +1,7 @@
 """Keep the language an account's notifications are written in.
 
 Revision ID: 202612280001
-Revises: 202612270001
+Revises: 202612270010
 
 Mails and pushes are written in the recipient's language. Until now it was known
 only from sign-ins and registered browsers, so it was lost when they were gone.
@@ -23,7 +23,7 @@ from __future__ import annotations
 from alembic import op
 
 revision: str = "202612280001"
-down_revision: str = "202612270001"
+down_revision: str = "202612270010"
 branch_labels = None
 depends_on = None
 

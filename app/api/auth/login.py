@@ -418,7 +418,6 @@ async def verify_mfa_challenge(
         result = await login_service.complete_step_up(
             user=user,
             session=active_session,
-            request=request,
             method=payload.method,
         )
         try:

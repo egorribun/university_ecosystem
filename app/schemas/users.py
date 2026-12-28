@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import (
     EmailStr,
     Field,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -23,6 +24,39 @@ from app.schemas.mappers.user_mapper import (
     map_user_orm_to_dict,
     map_user_orm_to_public_dict,
 )
+
+# Column sizes of the texts a new account stores (app/models/users.py).
+_NEW_ACCOUNT_MAX_LENGTHS: dict[str, int] = {
+    "full_name": 256,
+    "about": 4096,
+    "telegram": 128,
+    "profile_status": 256,
+    "profile_department": 256,
+    "position": 256,
+    "achievements": 2048,
+    "institute": 512,
+    "course": 64,
+    "education_level": 128,
+    "track": 256,
+    "program": 512,
+    "record_book_number": 64,
+    "timezone": 64,
+}
+
+
+def _require_column_length(value: str | None, field_name: str) -> str | None:
+    """Refuse a text its column cannot hold, with the error of ``max_length``.
+
+    Not ``Field(max_length=...)``: the published schema stays as it is.
+    """
+    limit = _NEW_ACCOUNT_MAX_LENGTHS[field_name]
+    if value is not None and len(value) > limit:
+        raise PydanticCustomError(
+            "string_too_long",
+            "String should have at most {max_length} characters",
+            {"max_length": limit},
+        )
+    return value
 
 
 class UserProfileBase(BaseModel):
@@ -147,6 +181,16 @@ class UserCreate(UserBase):
     password: str = Field(min_length=8, max_length=200)
     invite_code: str | None = None
 
+    @field_validator(*_NEW_ACCOUNT_MAX_LENGTHS)
+    @classmethod
+    def _limit_stored_text(cls, value: str | None, info: ValidationInfo) -> str | None:
+        return _require_column_length(value, info.field_name or "full_name")
+
+    @field_validator("timezone")
+    @classmethod
+    def _validate_timezone(cls, value: str | None) -> str | None:
+        return UserPreferencesBase._validate_timezone(value)
+
 
 class UserOut(OrmModel, UserBase):
     id: uuid.UUID
@@ -214,6 +258,11 @@ class UserAdminUpdate(BaseModel):
     role: UserRole | None = None
     group_id: uuid.UUID | None = None
     reset_mfa: bool | None = None
+
+    @field_validator("full_name")
+    @classmethod
+    def _limit_full_name(cls, value: str | None) -> str | None:
+        return _require_column_length(value, "full_name")
 
 
 class DataExportOut(BaseModel):

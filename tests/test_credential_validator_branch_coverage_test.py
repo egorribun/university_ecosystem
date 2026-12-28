@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from argon2 import PasswordHasher
-from fastapi import BackgroundTasks, HTTPException, Request
+from fastapi import HTTPException, Request
 
 from app.auth.security import argon2_hasher, verify_password
 from app.core.localization import translate
@@ -29,7 +29,6 @@ def mocks():
         "audit": MagicMock(),
         "session_manager": session_manager,
         "request": AsyncMock(spec=Request),
-        "bg_tasks": MagicMock(spec=BackgroundTasks),
     }
 
 
@@ -56,7 +55,7 @@ async def test_validate_credentials_active_lockout(validator, mocks):
 
     with pytest.raises(HTTPException) as exc:
         await validator.validate_credentials(
-            "test@example.com", "pass", mocks["request"], "en", mocks["bg_tasks"]
+            "test@example.com", "pass", mocks["request"], "en"
         )
 
     assert exc.value.status_code == 423
@@ -84,7 +83,7 @@ async def test_validate_credentials_invalid_user_locks_out_without_alert(
     ) as mock_kick:
         with pytest.raises(HTTPException) as exc:
             await validator.validate_credentials(
-                "test@example.com", "pass", mocks["request"], "en", mocks["bg_tasks"]
+                "test@example.com", "pass", mocks["request"], "en"
             )
 
         assert exc.value.status_code == 423
@@ -107,11 +106,10 @@ async def test_validate_credentials_invalid_user_no_lockout(validator, mocks):
 
     with pytest.raises(HTTPException) as exc:
         await validator.validate_credentials(
-            "test@example.com", "pass", mocks["request"], "en", mocks["bg_tasks"]
+            "test@example.com", "pass", mocks["request"], "en"
         )
 
     assert exc.value.status_code == 401
-    mocks["bg_tasks"].add_task.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -141,7 +139,7 @@ async def test_validate_credentials_invalid_password_triggers_lockout(
     ) as mock_kick:
         with pytest.raises(HTTPException) as exc:
             await validator.validate_credentials(
-                "test@example.com", "pass", mocks["request"], "en", mocks["bg_tasks"]
+                "test@example.com", "pass", mocks["request"], "en"
             )
 
         assert exc.value.status_code == 423
@@ -166,11 +164,11 @@ async def test_validate_credentials_invalid_password_no_lockout(
 
     with pytest.raises(HTTPException) as exc:
         await validator.validate_credentials(
-            "test@example.com", "pass", mocks["request"], "en", mocks["bg_tasks"]
+            "test@example.com", "pass", mocks["request"], "en"
         )
 
     assert exc.value.status_code == 401
-    mocks["bg_tasks"].add_task.assert_called_once()
+    mocks["lockout_service"].register_failed_attempt.assert_awaited_once()
 
 
 def _outdated_hash(password: str) -> str:
@@ -202,7 +200,7 @@ async def test_an_accepted_login_upgrades_an_outdated_hash_after_the_clear(
     mocks["uow"].commit.side_effect = lambda: events.append("commit")
 
     res_user = await validator.validate_credentials(
-        "test@example.com", password, mocks["request"], "en", mocks["bg_tasks"]
+        "test@example.com", password, mocks["request"], "en"
     )
 
     assert res_user == user
@@ -228,7 +226,7 @@ async def test_validate_credentials_success_no_new_hash(mock_verify, validator, 
     mocks["lockout_service"].clear_failed_attempts.return_value = 0
 
     res_user = await validator.validate_credentials(
-        "test@example.com", "pass", mocks["request"], "en", mocks["bg_tasks"]
+        "test@example.com", "pass", mocks["request"], "en"
     )
 
     assert res_user == user
@@ -268,7 +266,6 @@ async def test_unknown_account_dummy_argon2_check_uses_submitted_password(
             attempted,
             mocks["request"],
             "en",
-            mocks["bg_tasks"],
         )
 
     assert rejected.value.status_code == 401
@@ -300,7 +297,6 @@ async def test_rehash_compare_and_swap_loser_gets_generic_unauthorized(
             password,
             mocks["request"],
             "ru",
-            mocks["bg_tasks"],
         )
 
     assert rejected.value.status_code == 401
@@ -338,7 +334,6 @@ async def test_a_correct_password_under_a_lock_is_neither_rehashed_nor_written(
                 password,
                 mocks["request"],
                 "en",
-                mocks["bg_tasks"],
             )
 
     assert rejected.value.status_code == 423
@@ -383,7 +378,7 @@ async def test_lookup_transaction_is_released_before_any_password_hashing(
     ):
         if known_user:
             await validator.validate_credentials(
-                "test@example.com", "pass", mocks["request"], "en", mocks["bg_tasks"]
+                "test@example.com", "pass", mocks["request"], "en"
             )
         else:
             with pytest.raises(HTTPException):
@@ -392,7 +387,6 @@ async def test_lookup_transaction_is_released_before_any_password_hashing(
                     "pass",
                     mocks["request"],
                     "en",
-                    mocks["bg_tasks"],
                 )
 
     assert events[:2] == ["commit", "hash"]
@@ -434,10 +428,10 @@ def _account(*, locale: str | None = None) -> SimpleNamespace:
     )
 
 
-async def _rejection(validator, request, background) -> HTTPException:
+async def _rejection(validator, request) -> HTTPException:
     with pytest.raises(HTTPException) as caught:
         await validator.validate_credentials(
-            " Known@Example.Test ", "guess", request, "ru", background
+            " Known@Example.Test ", "guess", request, "ru"
         )
     return caught.value
 
@@ -468,7 +462,7 @@ async def test_an_active_lock_is_answered_and_audited_before_the_password(
     mocks["profile_service"].get_auth_user_by_email.return_value = user
     _lockout_answer(mocks, active=(_LOCK_UNTIL,))
 
-    error = await _rejection(validator, request, mocks["bg_tasks"])
+    error = await _rejection(validator, request)
 
     _locked_response(error)
     lockout = mocks["lockout_service"]
@@ -494,7 +488,7 @@ async def test_a_lock_started_while_the_password_was_hashed_refuses_the_login(
         "app.services.auth.credential_validator.verify_password",
         AsyncMock(return_value=True),
     ):
-        error = await _rejection(validator, request, mocks["bg_tasks"])
+        error = await _rejection(validator, request)
 
     _locked_response(error)
     assert mocks["audit"].log.call_args_list == [_locked_refusal(request, user.id)]
@@ -514,7 +508,7 @@ async def test_a_wrong_password_for_an_unknown_email_is_audited_and_answered(
     with patch(
         "app.services.auth.credential_validator.metrics.record_login_failure"
     ) as counted:
-        error = await _rejection(validator, request, mocks["bg_tasks"])
+        error = await _rejection(validator, request)
 
     counted.assert_called_once_with(reason="invalid_credentials")
     failure = call(
@@ -550,21 +544,12 @@ async def test_a_wrong_password_for_an_account_is_audited_in_its_language(
     mocks["profile_service"].get_auth_user_by_email.return_value = user
     lock_until = _LOCK_UNTIL if starts_lock else None
     _lockout_answer(mocks, registered=(lock_until, starts_lock, 1))
-    background = mocks["bg_tasks"]
-
     with patch(
         "app.services.auth.credential_validator.verify_password",
         AsyncMock(return_value=False),
     ):
-        error = await _rejection(validator, request, background)
+        error = await _rejection(validator, request)
 
-    background.add_task.assert_called_once_with(
-        mocks["session_manager"].record_login_history_bg,
-        user.id,
-        "192.0.2.1",
-        "UA",
-        "failure",
-    )
     failure = call(
         "auth.login.failure",
         request,
@@ -603,7 +588,7 @@ async def test_a_guess_found_under_a_lock_answers_like_the_correct_password(
         "app.services.auth.credential_validator.verify_password",
         AsyncMock(return_value=False),
     ):
-        error = await _rejection(validator, request, mocks["bg_tasks"])
+        error = await _rejection(validator, request)
 
     # A lock is always answered in the request's language (ADR-063).
     _locked_response(error)
@@ -626,7 +611,7 @@ async def test_a_success_that_clears_failures_is_audited_as_an_unlock(
         AsyncMock(return_value=True),
     ):
         accepted = await validator.validate_credentials(
-            "known@example.test", "secret", request, "ru", mocks["bg_tasks"]
+            "known@example.test", "secret", request, "ru"
         )
 
     assert accepted is user
@@ -717,11 +702,10 @@ class _Login:
             }[(locale, until)]
         )
         self.validator = CredentialValidator(**self.mocks)
-        self.background = BackgroundTasks()
 
     async def sign_in(self, password: str, email: str = f"  {_EMAIL.upper()} "):
         return await self.validator.validate_credentials(
-            email, password, self.request, "en", self.background
+            email, password, self.request, "en"
         )
 
     async def refused(self, password: str, email: str = _EMAIL) -> HTTPException:
@@ -810,8 +794,6 @@ async def test_a_wrong_password_is_recorded_for_the_account_and_the_device():
         user_id=7,
         reason="invalid_credentials",
     )
-    (task,) = login.background.tasks
-    assert task.args == (7, _IP, _AGENT, "failure")
 
 
 @pytest.mark.parametrize(("full_name", "addressed"), [("Owner", "Owner"), (None, "")])

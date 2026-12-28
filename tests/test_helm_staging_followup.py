@@ -56,11 +56,6 @@ def _migration_pod_and_container(
     return pod_spec, container
 
 
-def _job_environment(resources: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    _, container = _migration_pod_and_container(resources)
-    return {item["name"]: item for item in container["env"]}
-
-
 def _assert_projected_secret(
     pod_spec: dict[str, Any],
     container: dict[str, Any],
@@ -118,10 +113,6 @@ def test_migration_settings_use_release_environment_and_required_secrets(
     assert (
         environment["EVENT_FILE_SCANNER_ENABLED"]["value"]
         == str(values["backend"]["config"]["eventFileScannerEnabled"]).lower()
-    )
-    assert (
-        environment["MINIO_SECURE"]["value"]
-        == str(values["backend"]["config"]["minioSecure"]).lower()
     )
     assert (
         environment["ELASTICSEARCH_URL"]["value"]
@@ -767,6 +758,46 @@ def test_staging_api_renders_only_the_explicit_gateway_peer_list() -> None:
 
     backend_environment = _edge_proxy_environment(resources, "backend")
     assert backend_environment["TRUSTED_PROXIES"] == ",".join(gateway_peers)
+
+
+@pytest.mark.parametrize(
+    "proxy",
+    [
+        pytest.param("192.0.2.31/24", id="ipv4"),
+        pytest.param("2001:db8::31/64", id="ipv6"),
+    ],
+)
+def test_staging_api_refuses_a_peer_network_with_host_bits(proxy: str) -> None:
+    # The server refuses to start with such an entry, so the render must not pass.
+    _assert_staging_proxy_guard_rejects(
+        "backend",
+        f"backend.config.trustedProxies: {proxy} has host bits set",
+        *_proxy_list_override("backend.config.trustedProxies", (proxy,)),
+    )
+
+
+def test_development_api_refuses_a_peer_network_with_host_bits() -> None:
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        _render_staging(
+            "--set-string",
+            "global.environment=development",
+            *_proxy_list_override("backend.config.trustedProxies", ("10.1.2.5/8",)),
+            release_name="development-api-host-bits",
+        )
+
+    output = (failure.value.stderr or "") + (failure.value.stdout or "")
+    assert "backend.config.trustedProxies: 10.1.2.5/8 has host bits set" in output
+
+
+def test_staging_api_accepts_networks_written_by_their_network_address() -> None:
+    peers = ("192.0.2.0/24", "2001:db8:1::/64", "198.51.100.7")
+    resources = _render_staging(
+        *_proxy_list_override("backend.config.trustedProxies", peers),
+        release_name="backend-peer-networks",
+    )
+
+    backend_environment = _edge_proxy_environment(resources, "backend")
+    assert backend_environment["TRUSTED_PROXIES"] == ",".join(peers)
 
 
 def test_development_api_keeps_the_no_trust_default_without_peers() -> None:

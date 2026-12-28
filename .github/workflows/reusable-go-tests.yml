@@ -60,7 +60,6 @@ jobs:
             services/file-processor/go.sum
             services/ws-hub/go.sum
             services/pkg/spiffe/go.sum
-            services/pkg/spicedb/go.mod
             services/pkg/logging/go.mod
             gen/go/go.sum
             go.sum
@@ -1151,7 +1150,6 @@ jobs:
             services/file-processor/go.sum
             services/ws-hub/go.sum
             services/pkg/spiffe/go.sum
-            services/pkg/spicedb/go.sum
             services/pkg/logging/go.mod
             go.sum
 

@@ -154,45 +154,6 @@ def _scanner_duration_limit_seconds() -> float:
     return configured
 
 
-class _UploadStream:
-    """File-like adapter that enforces scanner size limits."""
-
-    __slots__ = ("_chunk_size", "_limit", "_wrapped", "bytes_scanned")
-
-    def __init__(
-        self,
-        wrapped: IO[bytes],
-        *,
-        limit: int,
-        chunk_size: int = 128 * 1024,
-    ) -> None:
-        self._wrapped = wrapped
-        self._limit = max(0, int(limit))
-        self._chunk_size = max(1, int(chunk_size))
-        self.bytes_scanned = 0
-
-    def read(self, size: int | None = None) -> bytes:
-        requested = size if isinstance(size, int) and size > 0 else self._chunk_size
-        data = self._wrapped.read(requested)
-        if not data:
-            return data
-        self.bytes_scanned += len(data)
-        if self._limit and self.bytes_scanned > self._limit:
-            raise FileScannerPayloadTooLarge(
-                self.bytes_scanned, limit_bytes=self._limit
-            )
-        return data
-
-    def seek(self, offset: int, whence: int = 0) -> int:
-        return self._wrapped.seek(offset, whence)
-
-    def tell(self) -> int:
-        return self._wrapped.tell()
-
-    def close(self) -> None:
-        self._wrapped.close()
-
-
 async def scan_for_malware(
     payload: bytes | UploadFile,
     *,

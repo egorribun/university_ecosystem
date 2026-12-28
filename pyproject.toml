@@ -9,7 +9,6 @@ license-files = ["LICENSE"]
 # messages, faster startup, template strings (PEP 750), free-threading (PEP 703).
 requires-python = ">=3.12,<3.15"
 dependencies = [
-  "aiofiles>=25.1.0,<26",    # TD-06 (audit 2026-03-15): upper bound prevents silent breaking major upgrades
   "aiosmtplib>=5.1.3,<5.2",  # MFA delivery: cancellable async SMTP; 5.1.3 includes security fixes
   "aiosqlite>=0.22.1,<1.0",  # TD-W9-06: upper bound — aiosqlite 1.0 may break API
   "alembic>=1.18.4,<2.0",
@@ -36,7 +35,6 @@ dependencies = [
   "elasticsearch[async]>=9.3.0,<10.0.0",
   "email-validator>=2.3.0,<3",  # upper bound prevents silent major-version breakage
   "fastapi>=0.142.2,<0.143",                          # tight minor bound; update consciously
-  "maxminddb>=3.1.1,<4",                               # GeoLite2 reader used directly by app/services/geolocation.py
   "grpcio>=1.81.0,<1.85",  # 1.82.0 was yanked
   "gunicorn>=26.2.0,<27",                              # SEC-09: cap WSGI server major upgrades
   "httpx>=0.28.1,<1.0",                                 # TD-W9-06: upper bound — httpx 1.0 has breaking transport API changes
@@ -50,7 +48,6 @@ dependencies = [
   "opentelemetry-exporter-otlp>=1.41.0,<2.0",
   "opentelemetry-instrumentation>=0.62b0,<1.0",
   "opentelemetry-instrumentation-asgi>=0.62b0,<1.0",
-  "opentelemetry-instrumentation-asyncpg>=0.62b0,<1.0",
   "opentelemetry-instrumentation-fastapi>=0.62b0,<1.0",
   "opentelemetry-instrumentation-httpx>=0.62b0,<1.0",
   "opentelemetry-instrumentation-redis>=0.62b0,<1.0",
@@ -63,7 +60,7 @@ dependencies = [
   "protobuf>=6.33.6,<8",  # Shared compatible line: flagd, Authzed, and OTEL support protobuf 7
   "psutil>=7.2.2,<8",                                  # SEC-09: cap process metrics API major upgrades
   "psycopg[binary]>=3.3.3,<4",                         # SEC-09: cap PostgreSQL driver major upgrades
-  "pydantic>=2.12.0,<2.14.0",  # FIX-41-01: Python 3.14 Field.__init__(doc=) support requires 2.13+; retain the tested cap pending the next Strawberry/graphql-core compatibility matrix
+  "pydantic>=2.12.0,<2.14.0",  # FIX-41-01: Python 3.14 Field.__init__(doc=) support requires 2.13+; retain the tested cap
   "pydantic-settings>=2.13.1,<3",
   "pyjwt>=2.15.1,<3",                                  # SEC-09: CVE-2026-101918 fix; cap JWT API major upgrades
   "pyotp>=2.9,<3",                                    # TD-06 (audit 2026-03-15): upper bound; Dependabot will open a PR for v3
@@ -74,14 +71,12 @@ dependencies = [
   "pyvips>=3.1.1,<4 ; sys_platform != 'win32'",        # SEC-09: cap image wrapper major upgrades
   "pywebpush>=2.3.0,<3",                               # SEC-09: cap VAPID client major upgrades
   "requests>=2.33.1,<3",                               # SEC-BASE-01: pinned Web Push transport adapter API
-  "rich>=15.0.0,<16",                                  # app/cli renders tables directly
   "redis>=7.4.0,<9",  # FIX-41-03: redis 5.x recursion bug w/ Py3.14 (>=7.4.0). W210: cap <9 (resolved stays 7.4.0; aligns MOD-W5-03 gate across uv edges)
   "sentry-sdk[opentelemetry]>=2.57.0,<3",
   "spiffe==0.3.2,<0.4",  # ADR-052: real Workload API SDK; eligible seven-day cooldown
   "uvicorn-worker==0.4.0,<0.5",  # Nondeprecated Gunicorn ASGI worker adapter
   "sqlalchemy[asyncio]>=2.0.54,<2.1",
   "starlette>=1.0.0,<2.0",                             # MOD-W10-01: upper bound
-  "strawberry-graphql[fastapi]>=0.314.3,<0.328.0",    # FIX-41-02: Python 3.14 compat; Dependabot opens a PR to advance
   "structlog>=26.1.0,<27",                             # SEC-09: cap logging API major upgrades
   "typer>=0.24.1,<1",                                  # SEC-09: cap CLI API major upgrades
   "uvicorn[standard]>=0.44.0,<1",                      # SEC-09: cap ASGI server API major upgrades
@@ -105,7 +100,6 @@ python_version = "3.14"
 strict = true
 plugins = [
   "pydantic.mypy",
-  "strawberry.ext.mypy_plugin",
 ]
 files = ["app"]
 mypy_path = "."
@@ -204,7 +198,7 @@ warn_unused_ignores = false
 # Gradual typing in progress — tracked under scripts/check_mypy_overrides_budget.py.
 
 [[tool.mypy.overrides]]
-module = ["app.graphql.queries", "app.services.chat.command_service"]
+module = ["app.services.chat.command_service"]
 warn_unused_ignores = false
 # Preserve scoped unused-ignore exceptions until CI and isolated pre-commit environments agree on imported types.
 
@@ -238,7 +232,6 @@ module = [
   "aioboto3.*",
   "botocore.*",
   "pydantic_settings.*",
-  "maxminddb.*",
   "authzed.*",
   "grpcutil.*",
   "pyroscope",
@@ -292,7 +285,6 @@ ignore = [
 "app/core/config/mixins/rate_limit_settings.py" = ["S105"]  # rate_limit names
 "app/services/audit_service.py" = ["S105"]  # AuditEvent enum values
 "app/core/exceptions/handlers.py" = ["S101"]  # assert isinstance() guard
-"app/cli/tests.py" = ["S603"]  # MOD-29-01: subprocess with hardcoded cmd list (not user input)
 "app/schemas/identity.py" = ["S105"]  # MOD-29-01: token_type="bearer" is not a password
 
 [tool.ruff.lint.isort]
@@ -316,7 +308,6 @@ filterwarnings = [
   "ignore::DeprecationWarning:pkg_resources", # setuptools legacy noise
   "ignore::DeprecationWarning:dishka",        # dishka 1.8+ starlette integration move
   "ignore::DeprecationWarning:testcontainers", # testcontainers internal deprecations
-  "ignore:The 'lia' package has been renamed:DeprecationWarning",  # lia→cross_web (strawberry dep, stacklevel=2)
   "ignore::PendingDeprecationWarning",        # third-party pending removals
   "ignore:DISTINCT ON is currently supported only:sqlalchemy.exc.SADeprecationWarning",  # SQLite test DB — chat repo uses DISTINCT ON
 ]
@@ -382,7 +373,6 @@ dev = [
   "jsonschema>=4.25.1,<5",
   "maturin>=1.13.1,<2",
   "mypy>=2.4.0,<2.5",
-  "pyright>=1.1.408",
   "pre-commit>=4.5.1",
   "bandit[toml]>=1.9.4",
   "pytest>=9.0.3",
@@ -401,7 +391,6 @@ dev = [
   # RZ-30-05: ruff v0.15.x has regression (strips except parens → SyntaxError).
   # Pin to 0.14.x until upstream fix lands.  Pre-commit already pins 0.14.14.
   "ruff==0.14.14",
-  "types-aiofiles>=25.1.0.20260409",
   # RZ-11 (audit 2026-03-05): virtualenv belongs here — it is developer tooling,
   # not a production runtime dependency.
   "virtualenv>=21.14.13",
@@ -494,25 +483,6 @@ override-dependencies = [
 [tool.uv.sources]
 rust_ext = { workspace = true }
 
-[tool.pyright]
-# MOD-05: Pyright runs alongside mypy as an additional type checker.
-# mypy remains the authoritative CI type gate.
-pythonVersion = "3.14"
-pythonPlatform = "Linux"
-typeCheckingMode = "standard"
-# Paths to check
-include = ["app"]
-exclude = ["app/deps", "**/migrations", "**/__pycache__", "**/*.pyi"]
-# Use virtual environment
-venvPath = "."
-venv = ".venv"
-# Strict settings for new code
-reportMissingImports = true
-reportMissingTypeStubs = false
-reportUnusedImport = true
-reportUnusedVariable = "warning"
-reportDuplicateImport = true
-
 [tool.bandit]
 # Bandit static analysis security scanner.
 # The required gate targets deployable backend code only. Test fixtures and
@@ -546,7 +516,7 @@ pyroscope-io = "pyroscope"
 # image by docs/runbooks/s3-seaweedfs-cutover.md; it must remain in --no-dev installs.
 DEP002 = ["aiosqlite", "email-validator", "gunicorn", "minio", "protobuf", "python-dotenv", "python-multipart"]
 # Framework internals imported alongside the frameworks that pin them.
-DEP003 = ["graphql", "pydantic_core"]
+DEP003 = ["pydantic_core"]
 
 [tool.mutmut]
 # mutmut 3.7.0 configuration. `source_paths` is the supported list-valued
@@ -656,7 +626,6 @@ also_copy = [
     # The owned-live authorization contracts load the canonical SpiceDB schema.
     "schema.zed",
     "scripts",
-    "Dockerfile.protogen",
     "backend.Dockerfile",
     "start-docker.ps1",
     # The owned-live launcher fixture copies the authored NATS template.
@@ -854,7 +823,6 @@ pytest_add_cli_args = [
     # of an incomplete SIGXCPU mutation shard.
     "--timeout=120",
     "--timeout-method=signal",
-    "--ignore=tests/integration/test_migration_data.py",
     # Schemathesis dynamically generates tests that pytest cannot collect individually by node ID,
     # causing exit code 4 / BadTestExecutionCommandsException. Ignore them under mutmut.
     "--ignore=tests/test_schemathesis_api.py",

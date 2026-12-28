@@ -16,9 +16,6 @@ import {
   meApiV1UsersMeGet,
   markAllReadApiV1NotificationsReadAllPost,
   markReadSingleApiV1NotificationsNotifIdReadPatch,
-  listNotificationDeadLetters,
-  purgeNotificationDeadLetters,
-  retryNotificationDeadLetters,
   subscribeApiV1PushSubscribePost,
   updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch,
 } from "@/api/generated"
@@ -50,23 +47,6 @@ const notificationsListSchema = v.object({
   unread_count: v.number(),
   has_more: v.boolean(),
   next_cursor: v.optional(v.nullable(v.string())),
-})
-
-const deadLetterJobSchema = v.object({
-  id: v.string(),
-  kind: v.string(),
-  record_id: v.string(),
-  locale: v.optional(v.nullable(v.string())),
-  enqueued_at: v.string(),
-  claimed_at: v.optional(v.nullable(v.string())),
-  attempts: v.pipe(v.number(), v.integer()),
-  last_error: v.optional(v.nullable(v.string())),
-  next_retry_at: v.optional(v.nullable(v.string())),
-})
-
-const deadLetterListSchema = v.object({
-  items: v.array(deadLetterJobSchema),
-  total: v.pipe(v.number(), v.integer()),
 })
 
 const RELEASE_CORE = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/u
@@ -132,31 +112,6 @@ export const checkSchedule = async (lookaheadMinutes: number = 15) => {
   return result
 }
 
-export const fetchDeadLetterQueue = async (
-  params?: { limit?: number; offset?: number },
-  signal?: AbortSignal
-) => {
-  await import("@/api/client")
-  const response = await listNotificationDeadLetters({
-    query: params,
-    signal,
-    throwOnError: true,
-  })
-  return ensureValidResponse(
-    deadLetterListSchema,
-    response.data,
-    "GET /api/v1/notifications/admin/dead-letter"
-  )
-}
-
-export const retryDeadLetterJobs = async (jobIds: string[]) => {
-  await import("@/api/client")
-  return retryNotificationDeadLetters({
-    body: { job_ids: jobIds },
-    throwOnError: true,
-  })
-}
-
 export const announcePlatformRelease = async (input: {
   version: string
   notesRu?: string
@@ -178,14 +133,6 @@ export const announcePlatformRelease = async (input: {
     response.data,
     "POST /api/v1/push/admin/releases"
   )
-}
-
-export const purgeDeadLetterJobs = async (jobIds: string[]) => {
-  await import("@/api/client")
-  return purgeNotificationDeadLetters({
-    body: { job_ids: jobIds },
-    throwOnError: true,
-  })
 }
 
 /**

@@ -14,7 +14,6 @@ Targets:
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -504,11 +503,6 @@ class TestTotpEdgeCases:
         assert "user" in uri
         assert "example.com" in uri
 
-    def test_verify_totp_invalid(self):
-        from app.auth.mfa.totp import verify_totp
-
-        assert verify_totp("JBSWY3DPEHPK3PXP", "000000") is False
-
     def test_ct_verify_totp(self):
         from app.auth.mfa.totp import _ct_verify_totp
 
@@ -535,46 +529,3 @@ class TestMfaLifecycleEdgeCases:
         user.id = uuid.uuid4()
         result = await has_totp_enabled(db, user)
         assert result is False
-
-    def test_user_has_confirmed_no_factors(self):
-        from app.auth.mfa.lifecycle import user_has_confirmed_interactive_factor
-
-        user = MagicMock()
-        user.mfa_default_method = None
-        user.totp_enrollments = []
-        user.email_mfa_enabled_at = None
-        assert user_has_confirmed_interactive_factor(user) is False
-
-    def test_user_has_confirmed_rejects_stale_default_method(self):
-        from app.auth.mfa.lifecycle import user_has_confirmed_interactive_factor
-
-        user = MagicMock()
-        user.mfa_default_method = "totp"
-        user.totp_enrollments = []
-        user.email_mfa_enabled_at = None
-        assert user_has_confirmed_interactive_factor(user) is False
-
-    def test_user_has_confirmed_with_totp(self):
-        from app.auth.mfa.lifecycle import user_has_confirmed_interactive_factor
-
-        enrollment = MagicMock()
-        enrollment.confirmed_at = datetime.now(UTC)
-        enrollment.revoked_at = None
-
-        user = MagicMock()
-        user.mfa_default_method = None
-        user.totp_enrollments = [enrollment]
-        assert user_has_confirmed_interactive_factor(user) is True
-
-    def test_user_has_confirmed_with_revoked_totp(self):
-        from app.auth.mfa.lifecycle import user_has_confirmed_interactive_factor
-
-        enrollment = MagicMock()
-        enrollment.confirmed_at = datetime.now(UTC)
-        enrollment.revoked_at = datetime.now(UTC)  # Revoked!
-
-        user = MagicMock()
-        user.mfa_default_method = None
-        user.totp_enrollments = [enrollment]
-        user.email_mfa_enabled_at = None
-        assert user_has_confirmed_interactive_factor(user) is False

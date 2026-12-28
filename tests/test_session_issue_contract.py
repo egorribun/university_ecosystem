@@ -160,14 +160,14 @@ async def test_signing_keys_keep_256_bits_whatever_the_library_default_is(
 
 
 @pytest.mark.asyncio
-async def test_testing_environment_allows_two_sessions_whatever_is_configured(
+async def test_the_configured_cap_holds_in_the_testing_environment(
     db_session: AsyncSession,
     user_factory,
     backend: _Backend,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("ENVIRONMENT", "testing")
-    monkeypatch.setattr(session_service.settings, "max_sessions_per_user", 5)
+    monkeypatch.setattr(session_service.settings, "max_sessions_per_user", 2)
     user = await user_factory(is_active=True)
     await _add_active_session(db_session, user.id)
     service = _service(db_session)

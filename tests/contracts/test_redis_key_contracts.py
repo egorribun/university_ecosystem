@@ -129,7 +129,7 @@ async def test_published_revocation_blocks_an_issued_ticket(ws_ticket_boundary):
         await backend.register_session(
             str(boundary.user.id), boundary.session.jti, boundary.session.expires_at
         )
-        assert await backend.is_session_valid(boundary.session.jti)
+        assert await boundary.cache.get(f"session:{boundary.session.jti}")
         issued = await ticket.issue_ws_upgrade_ticket(boundary.request, boundary.user)
 
         await backend.revoke_session(
@@ -144,7 +144,7 @@ async def test_published_revocation_blocks_an_issued_ticket(ws_ticket_boundary):
             await boundary.revocations.get(f"revoked:jti:{boundary.session.jti}") == "1"
         )
         assert await boundary.cache.get(f"revoked:jti:{boundary.session.jti}") is None
-        assert not await backend.is_session_valid(boundary.session.jti)
+        assert await boundary.cache.get(f"session:{boundary.session.jti}") is None
         assert await auth.get_user_from_ticket(issued.ticket) == (None, None)
         boundary.user_repo.get.assert_not_awaited()
         boundary.session_repo.get_by_jti.assert_not_awaited()

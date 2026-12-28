@@ -156,22 +156,6 @@ class TestConnectionManager:
         assert sent == 1  # Only ws2 succeeded
         assert mock_ws1 not in connection_manager.connection_users
 
-    def test_get_online_users(self, connection_manager: ConnectionManager):
-        """Test get_online_users returns all connected user IDs."""
-        mock_ws1 = AsyncMock(spec=WebSocket)
-        mock_ws2 = AsyncMock(spec=WebSocket)
-        uid1 = uuid.uuid4()
-        uid2 = uuid.uuid4()
-
-        connection_manager.active_connections = {
-            uid1: {mock_ws1},
-            uid2: {mock_ws2},
-        }
-
-        online = connection_manager.get_online_users()
-
-        assert set(online) == {uid1, uid2}
-
     @pytest.mark.asyncio
     async def test_broadcast_presence_targets_chat_participants_only(
         self,
@@ -204,7 +188,6 @@ class TestConnectionManager:
             user_a.id,
             True,
             last_seen,
-            source="ping",
             force=True,
             publish=False,
         )
@@ -219,7 +202,7 @@ class TestConnectionManager:
             "app.api.ws.presence._get_presence_audience", incorrect_audience
         )
         await connection_manager.broadcast_presence(
-            user_a.id, True, last_seen, source="ping", force=True, publish=False
+            user_a.id, True, last_seen, force=True, publish=False
         )
         # Negative control: the nonparticipant socket must be capable of
         # receiving if an incorrect audience selects it.
@@ -247,14 +230,12 @@ class TestConnectionManager:
             curr_user_id,
             True,
             last_seen,
-            source="ping",
             publish=False,
         )
         await connection_manager.broadcast_presence(
             curr_user_id,
             True,
             last_seen,
-            source="ping",
             publish=False,
         )
 
