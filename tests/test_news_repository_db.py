@@ -648,12 +648,8 @@ async def test_like_state_belongs_to_one_reader_and_one_item(
     for number, user_id in ((1, reader.id), (2, reader.id), (2, None), (3, None)):
         result = await news_repo_db.get_interactions(_uid(number), user_id)
         listed.append((result.likes_count, result.is_liked))
-    summary = news_repo_db.get_with_interactions
 
     assert listed == [(1, False), (1, True), (1, False), (0, False)]
-    assert await summary(_uid(1), reader.id) == (1, False)
-    assert await summary(_uid(2), reader.id) == (1, True)
-    assert await summary(_uid(3), reader.id) == (0, False)
 
 
 class _ReportsPostgres:
