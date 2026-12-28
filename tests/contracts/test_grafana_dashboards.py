@@ -12,6 +12,7 @@ import yaml
 from prometheus_client import REGISTRY, CollectorRegistry
 
 from app.core.observability import create_worker_metrics
+from app.services.audit_chain_check import AuditChainCheck
 
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORM_BOARD = "docs/observability/grafana-dashboard.json"
@@ -62,6 +63,8 @@ def _exported_series() -> set[str]:
     for module in METRIC_MODULES:
         importlib.import_module(module)
     scheduler = create_worker_metrics("notifications_scheduler")
+    # The notifications worker serves the metric of its audit check too.
+    AuditChainCheck(registry=scheduler.registry)
     gateway = {
         name
         for source in (ROOT / "services/gateway").rglob("*.go")

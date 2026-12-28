@@ -1,0 +1,39 @@
+# Alert rules for the nightly check of the audit chains (notifications-worker).
+# Mounted into Prometheus via rule_files in prometheus.yml. There is no
+# Alertmanager: firing alerts show in Prometheus and Grafana.
+#
+# The metric is the time of the last complete check, labelled with its result.
+# It exists only after a complete check, so a check that fails looks old or
+# missing here, never successful. The windows bridge restarts of the worker.
+
+groups:
+  - name: audit-chain.rules
+    rules:
+      # The newest complete check found damage. Fires until a later check
+      # reports intact chains.
+      - alert: AuditChainDamaged
+        expr: |
+          max(last_over_time(ue_audit_chain_check_timestamp_seconds{result="damaged"}[7d]))
+            > (
+              max(last_over_time(ue_audit_chain_check_timestamp_seconds{result="intact"}[7d]))
+                or vector(0)
+            )
+        labels:
+          severity: critical
+        annotations:
+          summary: "Audit records are missing or changed"
+          description: "The last complete check of the audit chains found damage. Run the verify command of the runbook; do not mark or change anything before it is explained."
+          runbook_url: "https://github.com/egorribun/university_ecosystem/blob/main/docs/runbooks/audit-chain.md"
+
+      # 129600 s = 36 h: one missed night and half a day.
+      - alert: AuditChainCheckStale
+        expr: |
+          time() - max(max_over_time(ue_audit_chain_check_timestamp_seconds[7d])) > 129600
+            or absent_over_time(ue_audit_chain_check_timestamp_seconds[7d])
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No complete check of the audit chains for 36 hours"
+          description: "Missing or changed audit records would not be noticed. Check the notifications-worker logs."
+          runbook_url: "https://github.com/egorribun/university_ecosystem/blob/main/docs/runbooks/audit-chain.md"

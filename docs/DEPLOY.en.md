@@ -1064,6 +1064,7 @@ Run this clean-up once:
 
 - `AUDIT_LOG_SECRET` signs audit log entries (HMAC-SHA256) and should be distinct from `SECRET_KEY`.
 - `AUDIT_LOG_SECRET` accepts comma-separated keys: the first signs new entries and configured keys verify existing supported signatures. No supported migration is provided for both audit logs and `StoredEvent` chains. Do not retire a key required by retained records until a reviewed migration and verification account for every affected record; do not put a compromised historical key in the serving configuration. See the [MVP master plan](superpowers/plans/MVP_MASTER_PLAN.md) for inventory and legacy-signature limitations.
+- Each hash chain of `stored_events` also keeps a signed mark of its newest record, so that records removed from its end are reported ([ADR-068](adr/ADR-068-signed-audit-chain-head.md)). After the upgrade to revision `202612270030`, run `python -m app.management.audit_chain mark` once in the `migrations` service; checking the chains is described in the [audit chain runbook](runbooks/audit-chain.md).
 
 ## Internal TLS for production Compose
 
@@ -1212,6 +1213,7 @@ Development and direct-mode renders do not require ingress proxy ranges.
 - Start a dedicated worker to send push notifications: `python -m app.workers.notifications`.
 - The standalone worker binds health and Prometheus metrics to `127.0.0.1:9101` by default, at `/healthz` and `/metrics`. Configure the address with `NOTIFICATIONS_WORKER_METRICS_HOST` and the port with `NOTIFICATIONS_WORKER_METRICS_PORT`; port `0` disables the listener. `docker-compose.yml` binds inside the container and publishes host access on `127.0.0.1:9102`; `docker-compose.full.yml` does not publish a worker host port.
 - docker-compose already includes a `notifications-worker` service with the `unless-stopped` restart policy.
+- The same worker checks the audit chains after its start and every night at 02:00 UTC ([nightly check](runbooks/audit-chain.md#nightly-check)).
 
 ## Periodic cleanup schedule
 

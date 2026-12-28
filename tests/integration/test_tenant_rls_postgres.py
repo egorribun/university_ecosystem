@@ -111,6 +111,10 @@ def rls_schema(request: pytest.FixtureRequest) -> Iterator[SimpleNamespace]:
                 connection.exec_driver_sql(
                     f'GRANT SELECT, INSERT, UPDATE ON public.stored_events TO "{ordinary_role}"'
                 )
+                # Every audit append reads and moves the head mark of its chain.
+                connection.exec_driver_sql(
+                    f'GRANT SELECT, INSERT, UPDATE ON public.audit_chain_heads TO "{bypass_role}", "{ordinary_role}"'
+                )
                 # The CLI uses the ordinary role: no additional bypass membership.
                 connection.exec_driver_sql(
                     f'GRANT SELECT ON public.tenants TO "{ordinary_role}"'

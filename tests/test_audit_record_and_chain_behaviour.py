@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 from starlette.requests import Request
 
-from app.models.domain_events import StoredEvent
+from app.models.domain_events import AuditChainHead, StoredEvent
 from app.services.audit_service import (
     AuditService,
     SecureAuditService,
@@ -393,6 +393,7 @@ def _chain(signer: SecureAuditService, **overrides: object) -> StoredEvent:
         "payload": {"name": "A"},
         "actor_id": None,
         "created_at": _NOW,
+        "marked": False,
     }
     prev_hash = overrides.pop("prev_hash", "0" * 64)
     sequence = overrides.pop("sequence", 1)
@@ -608,6 +609,8 @@ class _Pages:
     async def execute(self, statement):
         assert len(self.pages) < 30, "the pages never end"
         result = await self._session.execute(statement)
+        if statement.column_descriptions[0]["entity"] is AuditChainHead:
+            return result
         rows = list(result.scalars().all())
         self.pages.append([row.id for row in rows])
         return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: rows))
@@ -679,11 +682,12 @@ async def test_one_page_holds_a_thousand_rows_by_default(
 
     async def execute(statement):
         statements.append(statement)
-        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=list))
+        return SimpleNamespace(all=list, scalars=lambda: SimpleNamespace(all=list))
 
     await signer.verify_chain_integrity(SimpleNamespace(execute=execute))
 
-    assert list(statements[0].compile().params.values()) == [1000]
+    # A page of records, then a page of head marks.
+    assert [list(s.compile().params.values()) for s in statements] == [[1000], [1000]]
 
 
 # --- writing into the chain ---------------------------------------------------
@@ -735,9 +739,9 @@ class _Recording:
     def __getattr__(self, name: str):
         return getattr(self._session, name)
 
-    async def execute(self, statement):
+    async def execute(self, statement, *parameters):
         self.statements.append(statement)
-        return await self._session.execute(statement)
+        return await self._session.execute(statement, *parameters)
 
 
 @pytest.mark.parametrize("aggregate_id", sorted(_HEADS))
@@ -761,7 +765,12 @@ async def test_an_event_follows_the_newest_event_of_its_own_aggregate(
     assert event.prev_hash == ("0" * 64 if head is None else f"{head:064d}")
     assert (event.version, event.subject) == (1, "events.added")
     # The head query locks the rows it returns: the head and nothing more.
-    (head_query,) = database.statements
+    # Then the head mark is read and, the chain having none, written; before
+    # that, a chain with records is asked whether it had one.
+    head_query, mark_query, *lost_query, mark_write = database.statements
+    assert len(lost_query) == (0 if head is None else 1)
+    assert mark_query.column_descriptions[0]["entity"] is AuditChainHead
+    assert mark_write.table is AuditChainHead.__table__
     await db_session.delete(event)
     await db_session.flush()
     locked = (await db_session.execute(head_query)).all()
@@ -823,7 +832,8 @@ class _Postgres:
         return self._isolation if asked == ["transaction_isolation"] else None
 
     async def execute(self, statement, parameters=None):
-        if parameters is not None:
+        # The head marks are written with a list of rows, the locks with keys.
+        if isinstance(parameters, dict):
             # The driver refuses a statement that asks for a value nobody gave.
             statement.compile(dialect=postgresql.dialect()).construct_params(parameters)
             self.locks.extend(parameters["keys"])

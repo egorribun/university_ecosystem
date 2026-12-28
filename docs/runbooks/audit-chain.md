@@ -1,0 +1,113 @@
+# Audit chain verification
+
+The domain events in `stored_events` form one signed hash chain per aggregate,
+and `audit_chain_heads` keeps a signed mark of each chain's newest record
+([ADR-068](../adr/ADR-068-signed-audit-chain-head.md)). The notifications
+worker checks them every night; you can also run the check yourself.
+
+## Commands
+
+Run them in the `migrations` service, which has the database owner login and
+`AUDIT_LOG_SECRET`. On a production stand add the same `--profile prod` and `-f`
+files that you deploy with (see [DEPLOY](../DEPLOY.en.md#database-migrations)).
+
+```bash
+# Check every chain and every mark.
+docker compose run --rm migrations python -m app.management.audit_chain verify
+
+# Once after the upgrade: mark the chains written before the marks existed.
+docker compose run --rm migrations python -m app.management.audit_chain mark
+```
+
+`verify` also works with the application's `ue_app` login. It reads one snapshot
+and changes nothing.
+
+Exit status: `0` nothing is wrong; `1` a chain or a mark is at fault, or `mark`
+skipped a chain.
+
+A rollback of the whole database is not noticed by the marks.
+
+## Nightly check
+
+`notifications-worker` runs the check of `verify`, on one read-only snapshot, a
+minute after it starts and then every night at 02:00 UTC. A database lock leaves
+it to one replica. It serves the time of the last complete check as
+`ue_audit_chain_check_timestamp_seconds{result="intact"}` (or `"damaged"`) with
+its other metrics, and logs counts only. A check that fails publishes nothing
+and is repeated after an hour.
+
+The check reads in pages and keeps one entry in memory per chain. On a developer
+machine a million records in 500 000 chains took 110 seconds, and the process
+grew from 133 to 431 MiB: compare the number of chains with the memory limit of
+the worker.
+
+Prometheus judges it ([audit-chain.yaml](../../infrastructure/observability/alerts/audit-chain.yaml));
+Grafana shows the alerts under Alerting. No e-mail is sent.
+
+| Alert | Meaning | What to do |
+| --- | --- | --- |
+| `AuditChainDamaged` | the newest complete check found damage | run `verify` for the chain names and follow the next section |
+| `AuditChainCheckStale` | no complete check for 36 hours | find `Audit chain check failed` in the worker logs and remove the cause |
+
+`docker compose restart notifications-worker` checks again after a minute, and
+an `intact` result clears the alerts.
+
+The Helm chart has no notifications worker, so a Kubernetes installation has no
+nightly check: run `verify` there.
+
+## When something is reported
+
+Do not repair first. Keep a backup of the current database, then find out what
+happened.
+
+| Report | Usual causes | What to check |
+| --- | --- | --- |
+| `shortened` | records removed; only some tables restored | restore history, database audit logs, who has owner access |
+| `outdated` | a mark put back to an earlier value; only `audit_chain_heads` restored | as above |
+| `missing` | marks removed; the migration was downgraded and upgraded again | the migration history |
+| `invalid_signature` | a mark altered or moved; an instance signed with a key this one does not have | the `AUDIT_LOG_SECRET` list of every instance |
+| `BROKEN chain at event …` | a record altered, a gap, or a removed start | the named event |
+
+The application keeps writing to a chain with a fault: new records link to what
+is there, and the mark is left as it is (on the removed record, on the earlier
+record that was put back, or missing), so the chain keeps being reported. If the
+records can be restored from a backup, restore them.
+
+### No command accepts a fault
+
+`mark` never writes over a mark that disagrees with its chain, never replaces a
+mark that is gone and never marks a chain whose records do not verify. Restore
+the records, or the chain's row of `audit_chain_heads`, from a backup; until
+then the chain stays reported.
+
+## Upgrade and rollback
+
+- The upgrade adds an empty table; old chains are "not yet marked", which is not
+  a fault. Run `mark` once afterwards, so they are protected without waiting for
+  their next change.
+- An earlier release does not start on a database at revision `202612270030`
+  (outside development it requires its own migration head), so rolling back the
+  application means downgrading the database, which drops the marks. Save them
+  first. After the next upgrade load them before the application starts (a write
+  before that leaves its chain `outdated`), then run `mark`:
+
+  ```bash
+  # Before the downgrade.
+  docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+    --data-only --table=public.audit_chain_heads' > audit-chain-heads.sql
+  # After `docker compose run --rm migrations`, before `docker compose up -d`.
+  docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" \
+    -d "$POSTGRES_DB"' < audit-chain-heads.sql
+  ```
+
+  Without the saved marks every chain written with one stays `missing`.
+- Records that an earlier release added have no mark flag; `verify` counts the
+  marks behind the newest record and `mark` moves them.
+
+## Signing keys
+
+The marks use `AUDIT_LOG_SECRET` like the records: the first key signs, every
+listed key verifies. When you add a key, give it to every instance as a
+verification key before it becomes the first one; an instance that cannot verify
+a mark leaves it where it is. Do not remove a key while records or marks signed
+with it remain.

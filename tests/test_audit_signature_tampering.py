@@ -194,6 +194,7 @@ def _chain(service: SecureAuditService) -> list:
         event = service._chained_event(
             previous,
             sequence,
+            marked=True,
             event_type="GRADE_ASSIGNED",
             aggregate_type="grade",
             aggregate_id="aggregate-1",

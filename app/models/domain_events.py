@@ -107,3 +107,28 @@ class StoredEvent(Base, UUID7PrimaryKeyMixin):
             f"<StoredEvent(type={self.event_type}, "
             f"aggregate={self.aggregate_type}:{self.aggregate_id})>"
         )
+
+
+class AuditChainHead(Base):
+    """The signed mark of the newest record of one hash chain (ADR-068).
+
+    Cutting records off the end of a chain leaves a shorter chain that still
+    links up; the mark names the record the chain must still hold. It is written
+    in the transaction of that record, and the migrated PostgreSQL schema refuses
+    a runtime login any other write.
+    """
+
+    __tablename__ = "audit_chain_heads"
+
+    aggregate_type: Mapped[str] = mapped_column(String(), primary_key=True)
+    aggregate_id: Mapped[str] = mapped_column(String(), primary_key=True)
+    last_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    last_hash: Mapped[str] = mapped_column(String(), nullable=False)
+    signature: Mapped[str] = mapped_column(String(), nullable=False)
+
+    __table_args__ = (
+        max_length_check("audit_chain_heads", "aggregate_type", 50),
+        max_length_check("audit_chain_heads", "aggregate_id", 100),
+        max_length_check("audit_chain_heads", "last_hash", 64),
+        max_length_check("audit_chain_heads", "signature", 67),
+    )

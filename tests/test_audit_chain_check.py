@@ -1,0 +1,349 @@
+"""The nightly check of the audit chains in the notifications worker (ADR-068)."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from prometheus_client import CollectorRegistry, generate_latest
+from sqlalchemy import create_engine, delete
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.models.domain_events import AuditChainHead, StoredEvent
+from app.services import audit_chain_check
+from app.services.audit_chain_check import METRIC, AuditChainCheck
+from app.services.audit_service import SecureAuditService
+from app.workers import notifications as notifications_worker
+from tests.helpers.log_events import captured_log_events
+
+_AT = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
+# A user's chain is named by the user's id, which no log line may repeat.
+_CHAIN = "chain-of-one-person"
+
+
+class _Stand:
+    """The check over a database of its own."""
+
+    def __init__(self, path: Path) -> None:
+        schema = create_engine(f"sqlite:///{path.as_posix()}")
+        StoredEvent.__table__.create(schema)
+        AuditChainHead.__table__.create(schema)
+        schema.dispose()
+        engine = create_async_engine(
+            f"sqlite+aiosqlite:///{path.as_posix()}", poolclass=NullPool
+        )
+        self.sessions = async_sessionmaker(engine, expire_on_commit=False)
+        self.signer = SecureAuditService(signing_key=b"nightly-check-key")
+        self.registry = CollectorRegistry()
+        self.check = AuditChainCheck(
+            registry=self.registry, sessions=self.sessions, service=self.signer
+        )
+
+    async def write(self, count: int) -> None:
+        async with self.sessions() as db, db.begin():
+            for number in range(count):
+                await self.signer.record_domain_event(
+                    db,
+                    event_type="GRADE_ASSIGNED",
+                    aggregate_type="grade",
+                    aggregate_id=_CHAIN,
+                    payload={"score": number},
+                    created_at=_AT,
+                )
+
+    async def remove_record(self, sequence: int) -> None:
+        async with self.sessions() as db, db.begin():
+            await db.execute(
+                delete(StoredEvent).where(StoredEvent.sequence_number == sequence)
+            )
+
+    def results(self) -> dict[str, float]:
+        return {
+            sample.labels["result"]: sample.value
+            for family in self.registry.collect()
+            for sample in family.samples
+            if sample.name == METRIC
+        }
+
+
+@pytest.fixture
+def stand(tmp_path: Path) -> _Stand:
+    return _Stand(tmp_path / "chains.sqlite")
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    now = [1_790_000_000.0]
+    monkeypatch.setattr(audit_chain_check.time, "time", lambda: now[0])
+    return now
+
+
+async def test_nothing_is_published_before_a_complete_check(stand: _Stand) -> None:
+    assert stand.results() == {}
+    assert METRIC.encode() in generate_latest(stand.registry)
+
+
+async def test_intact_chains_publish_the_time_of_the_check(
+    stand: _Stand, clock: list[float]
+) -> None:
+    await stand.write(2)
+
+    assert await stand.check.run_once() is True
+
+    assert stand.results() == {"intact": clock[0]}
+
+
+async def test_damage_replaces_the_intact_result_and_logs_counts_only(
+    stand: _Stand, clock: list[float]
+) -> None:
+    await stand.write(3)
+    assert await stand.check.run_once() is True
+    await stand.remove_record(3)
+    clock[0] += 86_400
+
+    with captured_log_events(audit_chain_check) as events:
+        assert await stand.check.run_once() is True
+
+    assert stand.results() == {"damaged": clock[0]}
+    (entry,) = events
+    assert entry["log_level"] == "error"
+    assert entry["extra"]["head_faults"] == {"shortened": 1}
+    assert entry["extra"]["broken_chains"] == 0
+    assert entry["extra"]["chains"] == 1
+    assert _CHAIN not in repr(events)
+
+
+async def test_a_broken_record_is_damage_without_its_id_in_the_log(
+    stand: _Stand,
+) -> None:
+    await stand.write(3)
+    await stand.remove_record(2)
+
+    with captured_log_events(audit_chain_check) as events:
+        await stand.check.run_once()
+
+    assert set(stand.results()) == {"damaged"}
+    assert events[0]["extra"]["broken_chains"] == 1
+    assert _CHAIN not in repr(events)
+
+
+async def test_a_repaired_chain_replaces_the_damaged_result(stand: _Stand) -> None:
+    await stand.write(2)
+    async with stand.sessions() as db, db.begin():
+        head = await db.get(AuditChainHead, ("grade", _CHAIN))
+        signature, head.signature = head.signature, "h1:other"
+    await stand.check.run_once()
+    assert set(stand.results()) == {"damaged"}
+
+    async with stand.sessions() as db, db.begin():
+        (await db.get(AuditChainHead, ("grade", _CHAIN))).signature = signature
+    await stand.check.run_once()
+
+    assert set(stand.results()) == {"intact"}
+
+
+async def test_a_check_that_fails_publishes_nothing_new(
+    stand: _Stand, clock: list[float]
+) -> None:
+    await stand.write(1)
+    await stand.check.run_once()
+    before = stand.results()
+    clock[0] += 86_400
+    stand.signer.verify_chains = AsyncMock(side_effect=TimeoutError(_CHAIN))
+
+    with pytest.raises(TimeoutError):
+        await stand.check.run_once()
+
+    assert stand.results() == before
+
+
+def _postgres_sessions(lock: bool) -> tuple[MagicMock, list[str]]:
+    calls: list[str] = []
+    db = MagicMock()
+    db.get_bind.return_value.dialect.name = "postgresql"
+    db.connection = AsyncMock(side_effect=lambda **_: calls.append("snapshot"))
+
+    async def scalar(statement) -> bool:
+        assert "pg_try_advisory_xact_lock" in str(statement)
+        calls.append("lock")
+        return lock
+
+    db.scalar = scalar
+    sessions = MagicMock()
+    sessions.return_value.__aenter__ = AsyncMock(return_value=db)
+    sessions.return_value.__aexit__ = AsyncMock(return_value=False)
+    return sessions, calls
+
+
+def _report(valid: bool = True) -> SimpleNamespace:
+    return SimpleNamespace(
+        chain_failures=(),
+        head_problems=(),
+        chains=0,
+        unmarked=0,
+        behind=0,
+        is_valid=valid,
+    )
+
+
+@pytest.mark.parametrize("lock", [True, False])
+async def test_only_the_replica_that_holds_the_lock_checks(lock: bool) -> None:
+    sessions, calls = _postgres_sessions(lock)
+
+    async def verify_chains(db, *, batch_size: int):
+        calls.append("read")
+        return _report()
+
+    registry = CollectorRegistry()
+    check = AuditChainCheck(
+        registry=registry,
+        sessions=sessions,
+        service=SimpleNamespace(verify_chains=verify_chains),
+    )
+
+    assert await check.run_once() is lock
+
+    assert calls == ["snapshot", "lock", "read"][: 3 if lock else 2]
+    assert (b'result="intact"' in generate_latest(registry)) is lock
+
+
+async def test_the_check_uses_the_application_sessions_and_signer(
+    stand: _Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await stand.write(1)
+    monkeypatch.setattr(audit_chain_check, "async_session", stand.sessions)
+    monkeypatch.setattr(
+        audit_chain_check, "get_secure_audit_service", lambda: stand.signer
+    )
+    registry = CollectorRegistry()
+
+    assert await AuditChainCheck(registry=registry).run_once() is True
+
+    assert b'result="intact"' in generate_latest(registry)
+
+
+@pytest.mark.parametrize(
+    ("now", "seconds"),
+    [
+        (datetime(2026, 3, 4, 1, 0, tzinfo=UTC), 3600),
+        (datetime(2026, 3, 4, 2, 0, tzinfo=UTC), 86_400),
+        (datetime(2026, 3, 4, 14, 30, tzinfo=UTC), 41_400),
+        (datetime(2026, 12, 31, 23, 0, tzinfo=UTC), 10_800),
+    ],
+)
+def test_the_next_check_is_at_two_utc(now: datetime, seconds: int) -> None:
+    assert audit_chain_check.seconds_until_night(now) == seconds
+
+
+class _Stopped(Exception):
+    pass
+
+
+async def _run_forever(
+    check: AuditChainCheck, monkeypatch: pytest.MonkeyPatch, sleeps: int
+) -> list[float]:
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        if len(slept) == sleeps:
+            raise _Stopped
+
+    monkeypatch.setattr(audit_chain_check.asyncio, "sleep", sleep)
+    monkeypatch.setattr(audit_chain_check, "seconds_until_night", lambda _now: 5000)
+    with pytest.raises(_Stopped):
+        await check.run_forever()
+    return slept
+
+
+async def test_the_first_check_follows_the_start_and_the_next_waits_for_night(
+    stand: _Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stand.check.run_once = AsyncMock(side_effect=[True, False])
+
+    assert await _run_forever(stand.check, monkeypatch, 3) == [60, 5000, 5000]
+
+
+async def test_a_failed_check_is_logged_and_repeated_after_an_hour(
+    stand: _Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stand.check.run_once = AsyncMock(side_effect=[RuntimeError(_CHAIN), True])
+
+    with captured_log_events(audit_chain_check) as events:
+        assert await _run_forever(stand.check, monkeypatch, 3) == [60, 3600, 5000]
+
+    assert [(entry["log_level"], entry["extra"]) for entry in events] == [
+        ("error", {"error_type": "RuntimeError"})
+    ]
+    assert _CHAIN not in repr(events)
+
+
+async def test_stopping_the_worker_cancels_a_running_check(stand: _Stand) -> None:
+    stand.check.run_once = AsyncMock(side_effect=asyncio.CancelledError)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(audit_chain_check.asyncio, "sleep", AsyncMock())
+        with pytest.raises(asyncio.CancelledError):
+            await stand.check.run_forever()
+
+
+async def test_the_notifications_worker_runs_the_check_until_it_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+    registries: list[CollectorRegistry] = []
+    started = asyncio.Event()
+
+    class _Check:
+        def __init__(self, *, registry: CollectorRegistry) -> None:
+            registries.append(registry)
+
+        async def run_forever(self) -> None:
+            events.append("check started")
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                events.append("check stopped")
+
+    async def stop_once_started(stop_event: asyncio.Event) -> None:
+        await started.wait()
+        stop_event.set()
+
+    registry = CollectorRegistry()
+    monkeypatch.setattr(notifications_worker, "AuditChainCheck", _Check)
+    monkeypatch.setattr(
+        notifications_worker,
+        "create_worker_metrics",
+        lambda _name: SimpleNamespace(registry=registry),
+    )
+    monkeypatch.setattr(
+        notifications_worker,
+        "configure_worker_observability",
+        lambda **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        notifications_worker,
+        "settings",
+        SimpleNamespace(
+            notifications_worker_metrics_port=0,
+            notifications_scheduler_poll_seconds=1,
+            notifications_scheduler_window_minutes=5,
+            notifications_scheduler_max_backoff_seconds=10,
+        ),
+    )
+    monkeypatch.setattr(notifications_worker, "wait_db", AsyncMock())
+    monkeypatch.setattr(
+        notifications_worker.NotificationsScheduler, "run_forever", AsyncMock()
+    )
+    monkeypatch.setattr(notifications_worker, "_wait_for_signals", stop_once_started)
+    monkeypatch.setattr(notifications_worker.webpush, "cleanup", lambda: None)
+
+    await asyncio.wait_for(notifications_worker.run_worker(), timeout=5)
+
+    assert registries == [registry]
+    assert events == ["check started", "check stopped"]

@@ -439,6 +439,20 @@ _RUNTIME_TABLE_PRIVILEGES: dict[tuple[str, str], dict[str, bool]] = {
         "DELETE": False,
         "TRUNCATE": False,
     },
+    ("ue_app", "public.audit_chain_heads"): {
+        "INSERT": True,
+        "SELECT": True,
+        "UPDATE": False,
+        "DELETE": False,
+        "TRUNCATE": False,
+    },
+    ("ue_worker", "public.audit_chain_heads"): {
+        "INSERT": True,
+        "SELECT": True,
+        "UPDATE": False,
+        "DELETE": False,
+        "TRUNCATE": False,
+    },
     ("ue_app", "public.tenants"): {
         "INSERT": True,
         "SELECT": True,
@@ -477,6 +491,10 @@ _RUNTIME_COLUMN_PRIVILEGES: dict[tuple[str, str, str], bool] = {
     ("ue_app", "public.stored_events", "processed_at"): True,
     ("ue_app", "public.stored_events", "status"): True,
     ("ue_app", "public.stored_events", "payload"): False,
+    ("ue_app", "public.audit_chain_heads", "signature"): True,
+    ("ue_app", "public.audit_chain_heads", "aggregate_id"): False,
+    ("ue_worker", "public.audit_chain_heads", "last_sequence"): True,
+    ("ue_worker", "public.audit_chain_heads", "aggregate_type"): False,
 }
 
 
@@ -498,6 +516,12 @@ def _create_runtime_tables(connection: psycopg.Connection) -> None:
         "event_type text NOT NULL, payload jsonb NOT NULL, status text NOT NULL, "
         "processed_at timestamptz, error_count integer NOT NULL DEFAULT 0, "
         "last_error text)"
+    )
+    connection.execute(
+        "CREATE TABLE public.audit_chain_heads (aggregate_type text NOT NULL, "
+        "aggregate_id text NOT NULL, last_sequence bigint NOT NULL, "
+        "last_hash text NOT NULL, signature text NOT NULL, "
+        "PRIMARY KEY (aggregate_type, aggregate_id))"
     )
     connection.execute(
         "CREATE TABLE public.tenants (id uuid PRIMARY KEY, name text NOT NULL, "
@@ -601,6 +625,23 @@ def test_runtime_roles_can_only_write_the_rows_their_code_writes(
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             connection.execute("DELETE FROM public.stored_events")
 
+        connection.execute(
+            "INSERT INTO public.audit_chain_heads VALUES ('t', 'a', 1, 'h', 's')"
+        )
+        assert (
+            connection.execute(
+                "UPDATE public.audit_chain_heads SET last_sequence = 2"
+            ).rowcount
+            == 1
+        )
+        for statement in (
+            "UPDATE public.audit_chain_heads SET aggregate_id = 'b'",
+            "DELETE FROM public.audit_chain_heads",
+            "TRUNCATE public.audit_chain_heads",
+        ):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                connection.execute(statement)
+
         connection.execute("SELECT count(*) FROM public.tenants")
         connection.execute(
             "INSERT INTO public.tenants (id, name, slug) "
@@ -649,6 +690,7 @@ def test_bootstrap_reverts_widened_append_only_grants(
         _create_runtime_tables(connection)
         connection.execute(
             "GRANT ALL ON public.data_access_logs, public.stored_events, "
+            "public.audit_chain_heads, "
             "public.tenants, public.alembic_version TO ue_app, ue_worker"
         )
         connection.execute("GRANT UPDATE ON public.data_access_logs TO ue_app")

@@ -8,7 +8,7 @@
       "server_only": 0
     },
     "effective_default_count": 123,
-    "migration_head": "202612270010",
+    "migration_head": "202612270030",
     "source_counts": {
       "both": 83,
       "python_only": 16,
@@ -30,7 +30,7 @@
       "users.demo_seed_key"
     ],
     "source_mapped_column_count": 99,
-    "table_count": 45
+    "table_count": 46
   },
   "exceptions": [
     {

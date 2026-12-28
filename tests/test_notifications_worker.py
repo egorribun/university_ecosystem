@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
+from prometheus_client import CollectorRegistry
 
 from app.core import database
 from app.core.observability import WorkerMetrics
@@ -250,6 +251,7 @@ async def test_run_worker_wiring_metrics_port_one_and_logs(
     cleanup_calls: list[bool] = []
 
     sentinel_metrics = MagicMock(spec=WorkerMetrics)
+    sentinel_metrics.registry = CollectorRegistry()
     sentinel_app = object()
 
     def fake_obs(*, worker_name: str, engine: object) -> None:
@@ -386,7 +388,7 @@ async def test_run_worker_skips_monitoring_server_for_invalid_ports(
     monkeypatch.setattr(
         notifications_worker,
         "create_worker_metrics",
-        lambda _name: MagicMock(spec=WorkerMetrics),
+        lambda _name: MagicMock(spec=WorkerMetrics, registry=CollectorRegistry()),
     )
     monkeypatch.setattr(
         notifications_worker, "create_worker_monitoring_app", fail_create_app
