@@ -260,7 +260,6 @@ const EventsCardContent = memo(function EventsCardContent({
                       )}
                       onClick={() => navigate({ to: "/events/$id", params: { id: String(e.id) } })}
                       aria-describedby={`${eventDescriptionId} ${eventMetaId}`}
-                      style={{ "--stagger-i": idx } as React.CSSProperties}
                     >
                       <DateBullet
                         date={e.starts_at!}

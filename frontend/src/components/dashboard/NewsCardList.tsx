@@ -89,7 +89,6 @@ export const NewsCardList = memo(function NewsCardList({
               onClick={() => navigate({ to: "/news/$id", params: { id: n.id } })}
               title={n.title}
               aria-describedby={n.content ? `${rowId} ${rowId}-excerpt` : rowId}
-              style={{ "--stagger-i": idx } as React.CSSProperties}
             >
               <DateBullet date={n.created_at} locale={locale} descriptionId={rowId} />
               <div className="flex min-w-0 flex-1 flex-col gap-1">
