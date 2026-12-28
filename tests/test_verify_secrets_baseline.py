@@ -87,6 +87,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_JSDOM313_PINS") or {}),
         **(globals().get("_NIGHTLYPINS_PINS") or {}),
         **(globals().get("_PLATDEPS_PINS") or {}),
+        **(globals().get("_PLATTEMPORAL_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -82064,6 +82065,8 @@ _PLATDEPS_HUNKS = {
 
 
 def _platdeps_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer plattemporal layer restores its exact predecessor first.
+    actual = _plattemporal_source_if_current(path, actual)
     pins = _PLATDEPS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -82084,6 +82087,8 @@ def _platdeps_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _platdeps_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer plattemporal layer restores its exact predecessor first.
+    actual = _plattemporal_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _PLATDEPS_PINS
@@ -82094,7 +82099,8 @@ def _platdeps_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _platdeps_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _plattemporal_source_if_current(path, live)
 
 
 @pytest.mark.parametrize("path", sorted(_PLATDEPS_PINS))
@@ -82137,3 +82143,109 @@ def test_platdeps_leaves_other_sources_alone() -> None:
 
 
 # --- platdeps layer: end ---
+
+
+# --- plattemporal layer: begin ---
+# The file processor became opt-in and, separately, the chart started to refuse a
+# Temporal server without it. The chart guide said to "keep" a switch that is now
+# off by default. Only that sentence changes; this newest restore-only layer gives
+# every older layer the exact previous bytes and no record or identity changes.
+# path -> (exact predecessor digest, exact current digest)
+_PLATTEMPORAL_PINS = {
+    "charts/university-ecosystem/README.md": (
+        bytes.fromhex(
+            "ef 2b 59 88 c7 2c 5c 26 e6 5a 41 b8 29 1e cf 37"
+            " f0 f7 82 d4 5b f9 82 58 8b 97 f1 cb 10 b8 47 fd"
+        ),
+        bytes.fromhex(
+            "f0 f2 66 43 89 d3 93 ef 5d 51 3e 1e 4a 67 5e 72"
+            " 06 36 6b 02 b9 5a f7 ab df ad e4 dc 07 e1 af 7a"
+        ),
+    ),
+}
+_PLATTEMPORAL_HUNKS = {
+    "charts/university-ecosystem/README.md": bytes.fromhex(
+        "78 da 5d 8d b1 0a c2 30 14 45 7f e5 92 49 21 74 68 29 8a d0 5d 70 71 2f 85 c4 f4 d5"
+        " 06 62 5e 79 79 d5 df 37 8b 8b e3 39 07 ee 1d c7 be 3d db d6 8e a6 6f 70 23 da e0 96"
+        " 98 e8 2e 1c a8 14 96 86 b2 7f 24 9a 07 95 9d 1c 0e ba 12 0a c9 9b 04 ab 2f c8 0c ae"
+        " 4a 10 52 a4 ac 16 3e cf a8 c2 58 03 40 28 cf b5 2d 3e a6 82 4f d4 95 77 45 d4 a3 ad"
+        " 13 fa 7f 14 38 2f f1 d9 28 bd 36 16 9f ae 5c 74 f8 c1 e5 d4 76 9d 33 d3 34 7d 01 be"
+        " e5 3d 5d"
+    ),
+}
+
+
+def _plattemporal_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PLATTEMPORAL_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_PLATTEMPORAL_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _plattemporal_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PLATTEMPORAL_PINS
+        and hashlib.sha256(actual).digest() == _PLATTEMPORAL_PINS[path][1]
+    ):
+        return _plattemporal_source_predecessor(path, actual)
+    return actual
+
+
+def _plattemporal_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_PLATTEMPORAL_PINS))
+def test_plattemporal_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _PLATTEMPORAL_PINS[path]
+    live = _plattemporal_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _plattemporal_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _plattemporal_source_predecessor(path, restored) == restored
+    assert _plattemporal_source_if_current(path, live) == restored
+    assert _plattemporal_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _plattemporal_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _platdeps_source_if_current(path, live) == _platdeps_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_PLATTEMPORAL_PINS))
+def test_plattemporal_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _plattemporal_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _plattemporal_source_predecessor(path, changed)
+    previous, _current = _PLATTEMPORAL_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _PLATTEMPORAL_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _plattemporal_source_predecessor(path, changed)
+
+
+def test_plattemporal_leaves_other_sources_alone() -> None:
+    assert _plattemporal_source_predecessor("unrelated", b"same") == b"same"
+    assert _plattemporal_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- plattemporal layer: end ---

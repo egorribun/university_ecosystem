@@ -17,6 +17,7 @@ from tests.test_helm_staging_contract import CHART, _helm, _render_staging
 ROOT = Path(__file__).resolve().parents[1]
 FILES = CHART / "files" / "temporal"
 ENABLED = (
+    "fileProcessor.enabled=true",
     "temporal.server.enabled=true",
     "temporal.server.database.host=postgres.example.internal",
     "temporal.server.jwks.url=https://ue.example.internal:8443/.well-known/jwks.json",
@@ -100,7 +101,7 @@ def test_chart_files_are_copies_of_the_compose_files(copy: str, source: str) -> 
 
 
 def test_server_is_off_by_default() -> None:
-    docs = _render()
+    docs = _render("fileProcessor.enabled=true")
     assert not [d for d in docs if "temporal" in d["metadata"]["name"]]
     processor = _one(docs, "Deployment", "ue-university-ecosystem-file-processor")
     env = processor["spec"]["template"]["spec"]["containers"][0]["env"]

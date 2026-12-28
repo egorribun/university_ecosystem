@@ -526,8 +526,8 @@ Before enabling it:
    table with `address = '127.0.0.1:7233'`, `namespace = 'default'` and an
    `api_key` with `default:admin` that lives five minutes. Later starts verify
    the namespace with the worker token `temporal-api-key` alone.
-5. Keep `fileProcessor.enabled=true` (the server has no other client, and the
-   render fails without it), set `fileProcessor.config.temporalHost=temporal:7233`
+5. Set `fileProcessor.enabled=true` (the server has no other client, and the
+   render fails without it), `fileProcessor.config.temporalHost=temporal:7233`
    and `temporalTLSDisabled=false`. Callers present no client certificate: the JWT
    authorizer identifies them, as in `docker-compose.prod-tls.yml`.
 
