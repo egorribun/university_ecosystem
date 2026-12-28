@@ -731,6 +731,10 @@ describe("personalized list cache isolation", () => {
       expect(requests.news).toHaveBeenCalledTimes(1)
       expect(requests.events).toHaveBeenCalledTimes(1)
       expect(fetchMock).not.toHaveBeenCalled()
+      // Nobody is confirmed yet: nothing that is saved is touched.
+      expect(window.localStorage.getItem("news:list:account:account-a:en")).toBe(
+        JSON.stringify(serverSnapshot)
+      )
 
       const confirmedNews = deferred<ReturnType<typeof page<NewsItem>>>()
       const confirmedEvents = deferred<ReturnType<typeof page<Event>>>()
@@ -742,9 +746,8 @@ describe("personalized list cache isolation", () => {
       expect(client.getQueryData(newsListQueryKey({ language: "en" }))).toBeUndefined()
       expect(client.getQueryData(eventsListQueryKey({ language: "en" }))).toBeUndefined()
       expect(container.textContent).not.toBe("true:server-event")
-      expect(window.localStorage.getItem("news:list:account:account-a:en")).toBe(
-        JSON.stringify(serverSnapshot)
-      )
+      // Account B signs in: what another account saved goes, the key of no account stays.
+      expect(window.localStorage.getItem("news:list:account:account-a:en")).toBeNull()
       expect(window.localStorage.getItem("news:list:en")).toBe(JSON.stringify(serverSnapshot))
       await act(async () => {
         confirmedNews.resolve(page([newsItem(false)]))
