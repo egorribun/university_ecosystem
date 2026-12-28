@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -119,9 +120,75 @@ func (s *syncedBuffer) String() string {
 	return s.buf.String()
 }
 
+// redisRounds watches what a hub asks its Redis, so that a test can wait for
+// rounds of the worker and not for the clock.
+type redisRounds struct {
+	// looks counts the searches for entries of dead hubs: one per tick.
+	looks atomic.Int64
+	// writes counts the writes of a connected person's entry, refused or not.
+	writes atomic.Int64
+	// renewed counts the writes that replaced an earlier entry, and lapsed
+	// those among them that came only after that entry had expired.
+	renewed atomic.Int64
+	lapsed  atomic.Int64
+
+	mu      sync.Mutex
+	expires map[string]float64
+}
+
+func (*redisRounds) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+
+func (r *redisRounds) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		if cmd.Name() == "zrange" && slices.Contains(cmd.Args(), any("byscore")) {
+			defer r.looks.Add(1)
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func (r *redisRounds) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []goredis.Cmder) error {
+		err := next(ctx, cmds)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, cmd := range cmds {
+			args := cmd.Args()
+			if cmd.Name() != "zadd" {
+				continue
+			}
+			key, isKey := args[1].(string)
+			if !isKey || !strings.HasPrefix(key, presenceTestUserKey) {
+				continue
+			}
+			r.writes.Add(1)
+			score, isScore := args[2].(float64)
+			if err != nil || !isScore {
+				continue
+			}
+			if last, seen := r.expires[key]; seen {
+				if float64(time.Now().UnixMilli()) >= last {
+					r.lapsed.Add(1)
+				}
+				r.renewed.Add(1)
+			}
+			r.expires[key] = score
+		}
+		return err
+	}
+}
+
+// await blocks until the counter has grown by more.
+func await(t *testing.T, counter *atomic.Int64, more int64) {
+	t.Helper()
+	want := counter.Load() + more
+	require.Eventually(t, func() bool { return counter.Load() >= want }, presenceWait, presenceTick)
+}
+
 type presenceReplica struct {
 	hub     *Hub
 	rdb     *goredis.Client
+	rounds  *redisRounds
 	backend *presenceBackend
 	logs    *syncedBuffer
 	// revoked makes the hub treat every session as signed out.
@@ -137,6 +204,8 @@ func newPresenceReplica(t *testing.T, redisAddr string) *presenceReplica {
 			t.Log(err) // some tests close it first
 		}
 	})
+	replica.rounds = &redisRounds{expires: map[string]float64{}}
+	replica.rdb.AddHook(replica.rounds)
 	auth, err := NewInternalAPIAuthClientWithToken(replica.backend.server.URL, presenceTestToken, replica.rdb)
 	require.NoError(t, err)
 	t.Cleanup(auth.httpClient.CloseIdleConnections)
@@ -292,8 +361,11 @@ func TestPresenceIsRenewedByThePingLoop(t *testing.T) {
 	replica.connectSocket(t, userID)
 	awaitEntries(t, replica.rdb, userID, 1)
 
-	// Three pings are the lifetime of an entry: watch for much longer.
-	assert.Never(t, func() bool { return liveEntries(t, replica.rdb, userID) == 0 }, time.Second, 20*time.Millisecond)
+	// Three pings are the lifetime of an entry: follow it for many more.
+	await(t, &replica.rounds.renewed, 10)
+	await(t, &replica.rounds.looks, 1) // the report of that renewal is over
+	assert.Zero(t, replica.rounds.lapsed.Load(), "every renewal came before the entry expired")
+	assert.Equal(t, int64(1), liveEntries(t, replica.rdb, userID))
 	assert.Len(t, replica.backend.reported(), 1, "a renewal is not a change")
 }
 
@@ -321,7 +393,9 @@ func TestPresenceOfADeadHubExpiresAndIsReportedOnce(t *testing.T) {
 	require.Eventually(t, func() bool { return len(gone()) > 0 }, presenceWait, presenceTick)
 	assert.Zero(t, liveEntries(t, first.rdb, userID))
 	assert.Empty(t, indexed(t, first.rdb))
-	time.Sleep(5 * writePumpPingInterval)
+	for _, survivor := range []*presenceReplica{first, second} {
+		await(t, &survivor.rounds.looks, 5)
+	}
 	assert.Equal(t, []presenceReport{{UserID: userID, SessionIDs: []string{}, Connected: false}}, gone())
 }
 
@@ -333,7 +407,9 @@ func TestPresenceRecoversWhenRedisComesBack(t *testing.T) {
 
 	store.SetError("ERR scripted outage")
 	client := replica.connectSocket(t, userID)
-	time.Sleep(20 * writePumpPingInterval)
+	await(t, &replica.rounds.writes, 1)
+	await(t, &replica.rounds.looks, 20)
+	assert.GreaterOrEqual(t, replica.rounds.writes.Load(), int64(20), "the write is tried again on every tick")
 	assert.Empty(t, replica.backend.reported(), "nothing is reported while the record cannot be written")
 	assert.NoError(t, client.ctx.Err(), "the connection does not depend on the record")
 	assert.Equal(t, 1, strings.Count(replica.logs.String(), "Presence record unavailable"), "one line per outage")
