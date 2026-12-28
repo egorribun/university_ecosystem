@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next"
 import { AnimatePresence, m } from "framer-motion"
 import { Download, ChevronDown, FileText, Image, FileDown } from "lucide-react"
 import { logError } from "@/app/logger"
+import { Alert } from "@/components/settings"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -83,6 +84,8 @@ export function ExportDropdown({
   const [open, setOpen] = useState(false)
   const [hasGrid, setHasGrid] = useState(false)
   const [exporting, setExporting] = useState<string | null>(null)
+  // Said here, not in the page's toast: the toast would paint under the settings panel.
+  const [failed, setFailed] = useState(false)
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const dropdownRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -148,14 +151,17 @@ export function ExportDropdown({
   const handleExportPng = useCallback(async () => {
     const grid = gridRef!.current!
     setExporting("png")
+    setFailed(false)
     try {
       const { exportScheduleAsPng } = await import("@/utils/scheduleExport")
       const result = await exportScheduleAsPng(grid)
       if (!result.success) {
         logError("[schedule:export:png]", result.error)
+        setFailed(true)
       }
     } catch (err) {
       logError("[schedule:export:png]", err)
+      setFailed(true)
     } finally {
       finishExport()
     }
@@ -164,6 +170,7 @@ export function ExportDropdown({
   const handleExportPdf = useCallback(async () => {
     const grid = gridRef!.current!
     setExporting("pdf")
+    setFailed(false)
     try {
       const { exportScheduleAsPdf } = await import("@/utils/scheduleExport")
       const result = await exportScheduleAsPdf(grid, t("schedule:title.default"), undefined, {
@@ -171,9 +178,11 @@ export function ExportDropdown({
       })
       if (!result.success) {
         logError("[schedule:export:pdf]", result.error)
+        setFailed(true)
       }
     } catch (err) {
       logError("[schedule:export:pdf]", err)
+      setFailed(true)
     } finally {
       finishExport()
     }
@@ -288,6 +297,11 @@ export function ExportDropdown({
         <p id={googleCalendarReasonId} className="sr-only">
           {googleCalendarReason}
         </p>
+      )}
+      {failed && (
+        <Alert severity="error" onClose={() => setFailed(false)} className="mt-2">
+          {t("schedule:snackbar.exportError")}
+        </Alert>
       )}
     </div>
   )
