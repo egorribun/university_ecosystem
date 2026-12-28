@@ -162,6 +162,11 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         ``selectinload`` issues a separate IN-load, so the row lock applies only
         to the ``users`` row (``with_for_update`` is a harmless no-op on the
         SQLite test harness).
+
+        ``populate_existing`` is required: authentication has usually loaded the
+        same identity already, without the enrolments and before the lock. The
+        identity map would keep those values, so the locked row and its children
+        would not show what another transaction has committed in the meantime.
         """
         target_id = self._cast_id(id)
         stmt = (
@@ -173,6 +178,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 selectinload(User.education_path),
                 selectinload(User.totp_enrollments),
             )
+            .execution_options(populate_existing=True)
             .with_for_update()
         )
         result = await self.db.execute(stmt)
