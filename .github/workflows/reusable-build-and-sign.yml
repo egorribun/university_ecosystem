@@ -158,8 +158,6 @@ jobs:
             ${{ inputs.build_args }}
             ${{ inputs.canonical_frontend && format('VITE_APP_RELEASE={0}', inputs.source-sha) || '' }}
             ${{ inputs.canonical_frontend && 'VITE_ENABLE_WEB_VITALS=false' || '' }}
-            ${{ inputs.canonical_frontend && 'VITE_CWV_TRUSTED_RUM=false' || '' }}
-            ${{ inputs.canonical_frontend && 'VITE_WEB_VITALS_ENDPOINT=/api/v1/cwv' || '' }}
           target: ${{ inputs.target }}
           # Keep each image's BuildKit cache isolated while allowing repeat
           # builds of that image to reuse layers.  The required image_name is

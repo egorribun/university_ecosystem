@@ -32,8 +32,6 @@ CHECK_POLICY = ROOT / "quality" / "release-required-checks.json"
 EXPECTED_FRONTEND_BUILD_CONTRACT = {
     "VITE_APP_RELEASE": SHA,
     "VITE_ENABLE_WEB_VITALS": "false",
-    "VITE_CWV_TRUSTED_RUM": "false",
-    "VITE_WEB_VITALS_ENDPOINT": "/api/v1/cwv",
 }
 
 
@@ -293,7 +291,7 @@ def test_consumer_verifier_emits_only_exact_canonical_digests(tmp_path: Path) ->
         "gateway-digest",
         "file-processor-digest",
     }
-    for field in ("VITE_ENABLE_WEB_VITALS", "VITE_CWV_TRUSTED_RUM"):
+    for field in ("VITE_ENABLE_WEB_VITALS",):
         tampered_contract = {
             **manifest["frontend_build_contract"],
             field: "true",
@@ -404,6 +402,6 @@ def test_frontend_build_contract_schema_fails_closed_on_field_collection() -> No
     validator = Draft202012Validator(schema)
 
     assert list(validator.iter_errors(EXPECTED_FRONTEND_BUILD_CONTRACT)) == []
-    for field in ("VITE_ENABLE_WEB_VITALS", "VITE_CWV_TRUSTED_RUM"):
+    for field in ("VITE_ENABLE_WEB_VITALS",):
         enabled_contract = {**EXPECTED_FRONTEND_BUILD_CONTRACT, field: "true"}
         assert list(validator.iter_errors(enabled_contract))

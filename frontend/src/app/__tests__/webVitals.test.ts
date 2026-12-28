@@ -14,7 +14,6 @@ import { logDebug } from "@/app/logger"
 import {
   createCustomMetric,
   initWebVitals,
-  isSameOriginEndpoint,
   reportBootstrapTTI,
   reportOfflineDeadLetter,
   resetWebVitalsForTesting,
@@ -491,12 +490,6 @@ describe("webVitals", () => {
     expect(metric.id).toMatch(/^APP_TTI-\d+$/)
     expect(metric).not.toHaveProperty("label")
     expect(createCustomMetric("EMPTY_LABEL", 1, [0, 0], "")).toHaveProperty("label", "")
-  })
-
-  it("fails closed for malformed same-origin URLs", () => {
-    expect(isSameOriginEndpoint("/api/v1/cwv")).toBe(true)
-    expect(isSameOriginEndpoint("http://[invalid")).toBe(false)
-    expect(isSameOriginEndpoint("https://metrics.example/v1")).toBe(false)
   })
 
   it("does not report an offline dead letter before a reporter is initialized", () => {

@@ -127,8 +127,6 @@ jobs:
               build_args+=(
                 --build-arg "VITE_APP_RELEASE=$GITHUB_SHA"
                 --build-arg "VITE_ENABLE_WEB_VITALS=false"
-                --build-arg "VITE_CWV_TRUSTED_RUM=false"
-                --build-arg "VITE_WEB_VITALS_ENDPOINT=/api/v1/cwv"
               )
             fi
             docker buildx build \

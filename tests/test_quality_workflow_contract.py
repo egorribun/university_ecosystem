@@ -6497,10 +6497,7 @@ def test_canonical_producer_matrix_uses_repository_root_docker_build_context() -
     build_args = str(build["with"]["build-args"])
     assert "VITE_APP_RELEASE={0}" in build_args
     assert "VITE_ENABLE_WEB_VITALS=false" in build_args
-    assert "VITE_CWV_TRUSTED_RUM=false" in build_args
-    assert "VITE_WEB_VITALS_ENDPOINT=/api/v1/cwv" in build_args
     assert "VITE_ENABLE_WEB_VITALS=true" not in build_args
-    assert "VITE_CWV_TRUSTED_RUM=true" not in build_args
     labels = str(build["with"]["labels"]).splitlines()
     assert labels == [
         "org.opencontainers.image.source=https://github.com/${{ github.repository }}",
@@ -7582,7 +7579,7 @@ def test_frozen_rc_preflight_uses_bounded_parallel_merged_coverage() -> None:
     ]
     assert command.count("-n") == 1
     selectors = [argument for argument in command if argument.startswith("tests/")]
-    assert len(selectors) == 92
+    assert len(selectors) == 91
     assert selectors[0] == "tests/test_frozen_rc_manifest.py"
     assert not any(
         argument in {"-k", "-m", "-x", "--lf", "--last-failed", "--no-cov"}
@@ -7691,16 +7688,6 @@ def _assert_matrix_contract(
     )
     assert (
         _gh("matrix.image_name == 'frontend' && 'VITE_ENABLE_WEB_VITALS=false' || ''")
-        in build_args
-    )
-    assert (
-        _gh("matrix.image_name == 'frontend' && 'VITE_CWV_TRUSTED_RUM=false' || ''")
-        in build_args
-    )
-    assert (
-        _gh(
-            "matrix.image_name == 'frontend' && 'VITE_WEB_VITALS_ENDPOINT=/api/v1/cwv' || ''"
-        )
         in build_args
     )
     assert ci_workflow.get("cache-mode") == "none", "Shared-cache policy"

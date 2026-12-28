@@ -85,6 +85,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_LOGINHISTORY_PINS") or {}),
         **(globals().get("_ACCOUNTLIMITS_PINS") or {}),
         **(globals().get("_CWVREV_PINS") or {}),
+        **(globals().get("_RUMSENDER_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -81204,6 +81205,8 @@ _CWVREV_REVERSALS = {
 
 
 def _cwvrev_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer speed sender removal layer restores its exact predecessor first.
+    actual = _rumsender_source_if_current(path, actual)
     pins = _CWVREV_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -81222,6 +81225,8 @@ def _cwvrev_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _cwvrev_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer speed sender removal layer restores its exact predecessor first.
+    actual = _rumsender_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _CWVREV_PINS
@@ -81231,8 +81236,13 @@ def _cwvrev_source_if_current(path: str, actual: bytes) -> bytes:
     return actual
 
 
-def _cwvrev_live_bytes(path: str) -> bytes:
+def _cwvrev_bound_bytes(path: str) -> bytes:
     return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def _cwvrev_live_bytes(path: str) -> bytes:
+    # The newer speed sender removal layer restores its exact predecessor first.
+    return _rumsender_source_if_current(path, _cwvrev_bound_bytes(path))
 
 
 @pytest.mark.parametrize("path", sorted(_CWVREV_PINS))
@@ -81278,3 +81288,288 @@ def test_cwvrev_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _cwvrev_source_predecessor(path, changed)
+
+
+# Trusted speed sender and its build values (2026-12-28).
+# The sender posted to the removed intake routes. It left together with the
+# build values VITE_CWV_TRUSTED_RUM and VITE_WEB_VITALS_ENDPOINT, and the two
+# Semgrep companions were rebound one to one. This newest restore-only layer
+# gives every older layer the exact previous bytes. No identity is added.
+_RUMSENDER_CI = ".github/workflows/ci.yml"
+_RUMSENDER_DOCKERFILE = "frontend.Dockerfile"
+_RUMSENDER_ENVDTS = "frontend/src/env.d.ts"
+_RUMSENDER_QUALITY_CONTRACT = "tests/test_quality_workflow_contract.py"
+_RUMSENDER_LEDGER = "quality/semgrep-dispositions.json"
+_RUMSENDER_POLICY = "quality/security-false-positive-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_RUMSENDER_PINS = {
+    _RUMSENDER_CI: (
+        bytes.fromhex(
+            "f9 b9 bb e9 fd 59 cf 70 a5 df 70 c0 98 10 9e 92"
+            " 32 5e ff 84 29 d7 8d 77 e8 2d 36 c6 18 ba be 0e"
+        ),
+        bytes.fromhex(
+            "ef 0c 30 60 25 10 b0 64 1b e5 8b f5 a5 d2 17 24"
+            " b4 71 e5 12 03 67 69 00 75 ee fb 16 a9 12 71 37"
+        ),
+    ),
+    _RUMSENDER_DOCKERFILE: (
+        bytes.fromhex(
+            "41 55 37 2c bd 53 d2 90 a7 57 bf 69 b5 6e 55 c3"
+            " c8 12 76 d6 a3 70 80 17 b2 d6 00 41 61 59 39 14"
+        ),
+        bytes.fromhex(
+            "af 0f 5d 9b aa 4e ec 02 c3 93 6e 18 95 4c 30 a6"
+            " b2 c3 7a 75 23 a0 e0 ac da ba d0 aa 22 33 53 d8"
+        ),
+    ),
+    _RUMSENDER_ENVDTS: (
+        bytes.fromhex(
+            "95 53 51 c6 e9 d6 83 9a 28 77 76 18 21 3b e5 de"
+            " d4 ba 99 3c ad ba bd cd a4 3a c3 bd 64 7d 2d 00"
+        ),
+        bytes.fromhex(
+            "6d 8b ef b8 74 d5 77 bb 4d 4d b6 19 f1 09 47 13"
+            " 6f b4 d3 32 84 2c 7e 72 b6 8c a2 a0 b3 80 0c 96"
+        ),
+    ),
+    _RUMSENDER_QUALITY_CONTRACT: (
+        bytes.fromhex(
+            "50 20 59 d7 2e 8a 06 2f bd cd 80 88 92 8f eb 48"
+            " 71 ae ea d7 ec 05 62 76 8d 80 9d 4d 03 9a 01 2f"
+        ),
+        bytes.fromhex(
+            "70 75 18 7e e2 c9 78 d2 25 59 a0 01 b4 86 3e 97"
+            " 1e 9d 3a cc 6a 7b f9 0e 89 f3 31 e9 6c 75 8c e4"
+        ),
+    ),
+    _RUMSENDER_LEDGER: (
+        bytes.fromhex(
+            "6c 1e d8 c8 cd 0f 20 f2 4b 1e e9 c1 df 53 c6 db"
+            " 27 e6 0c 3e 12 16 5b 7e af 4e 95 26 5b 83 b9 d1"
+        ),
+        bytes.fromhex(
+            "67 df c9 35 2c c2 62 f2 ef f7 1f a5 bd 99 b5 b7"
+            " 03 0e 34 f5 d1 dd 45 40 be 0c 09 c4 e4 49 e8 aa"
+        ),
+    ),
+    _RUMSENDER_POLICY: (
+        bytes.fromhex(
+            "68 f8 64 43 54 42 60 a1 0c 10 07 39 94 14 ec 10"
+            " d7 a4 19 76 96 3b 2b 29 5b ce 90 9a 1c 20 aa 8d"
+        ),
+        bytes.fromhex(
+            "1c e6 3c 15 5e 1d bb 29 cd 73 89 47 a8 5b fc 1a"
+            " 88 2b de 00 31 d8 b5 a8 be d0 b9 fd 37 a0 60 79"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs
+_RUMSENDER_REVERSALS = {
+    _RUMSENDER_CI: (
+        (
+            (
+                b"            ${{ matrix.image_name == 'frontend' && 'VITE_ENABLE_WEB_VITALS=false' || '' }}\n"
+                b"          provenance: false\n"
+            ),
+            (
+                b"            ${{ matrix.image_name == 'frontend' && 'VITE_ENABLE_WEB_VITALS=false' || '' }}\n"
+                b"            ${{ matrix.image_name == 'frontend' && 'VITE_CWV_TRUSTED_RUM=false' || '' }}\n"
+                b"            ${{ matrix.image_name == 'frontend' && 'VITE_WEB_VITALS_ENDPOINT=/api/v1/cwv' || '' }}\n"
+                b"          provenance: false\n"
+            ),
+        ),
+    ),
+    _RUMSENDER_DOCKERFILE: (
+        (
+            (
+                b"ENV VITE_ENABLE_WEB_VITALS=$VITE_ENABLE_WEB_VITALS\n"
+                b"# Opt-in unminified bundle + linked source maps so renderer errors become\n"
+            ),
+            (
+                b"ENV VITE_ENABLE_WEB_VITALS=$VITE_ENABLE_WEB_VITALS\n"
+                b'ARG VITE_CWV_TRUSTED_RUM="false"\n'
+                b"ENV VITE_CWV_TRUSTED_RUM=$VITE_CWV_TRUSTED_RUM\n"
+                b'ARG VITE_WEB_VITALS_ENDPOINT="/api/v1/cwv"\n'
+                b"ENV VITE_WEB_VITALS_ENDPOINT=$VITE_WEB_VITALS_ENDPOINT\n"
+                b"# Opt-in unminified bundle + linked source maps so renderer errors become\n"
+            ),
+        ),
+    ),
+    _RUMSENDER_ENVDTS: (
+        (
+            (
+                b"  readonly VITE_WEB_VITALS_ENDPOINT?: string\n"
+                b"  readonly VITE_E2E_MODE?: string\n"
+            ),
+            (
+                b"  readonly VITE_WEB_VITALS_ENDPOINT?: string\n"
+                b"  readonly VITE_CWV_TRUSTED_RUM?: string\n"
+                b"  readonly VITE_E2E_MODE?: string\n"
+            ),
+        ),
+    ),
+    _RUMSENDER_QUALITY_CONTRACT: (
+        (
+            (
+                b'    assert "VITE_ENABLE_WEB_VITALS=false" in build_args\n'
+                b'    assert "VITE_ENABLE_WEB_VITALS=true" not in build_args\n'
+                b'    labels = str(build["with"]["labels"]).splitlines()\n'
+            ),
+            (
+                b'    assert "VITE_ENABLE_WEB_VITALS=false" in build_args\n'
+                b'    assert "VITE_CWV_TRUSTED_RUM=false" in build_args\n'
+                b'    assert "VITE_WEB_VITALS_ENDPOINT=/api/v1/cwv" in build_args\n'
+                b'    assert "VITE_ENABLE_WEB_VITALS=true" not in build_args\n'
+                b'    assert "VITE_CWV_TRUSTED_RUM=true" not in build_args\n'
+                b'    labels = str(build["with"]["labels"]).splitlines()\n'
+            ),
+        ),
+        (
+            (
+                b'    selectors = [argument for argument in command if argument.startswith("tests/")]\n'
+                b"    assert len(selectors) == 91\n"
+                b'    assert selectors[0] == "tests/test_frozen_rc_manifest.py"\n'
+            ),
+            (
+                b'    selectors = [argument for argument in command if argument.startswith("tests/")]\n'
+                b"    assert len(selectors) == 92\n"
+                b'    assert selectors[0] == "tests/test_frozen_rc_manifest.py"\n'
+            ),
+        ),
+        (
+            (
+                b"        _gh(\"matrix.image_name == 'frontend' && 'VITE_ENABLE_WEB_VITALS=false' || ''\")\n"
+                b"        in build_args\n"
+            ),
+            (
+                b"        _gh(\"matrix.image_name == 'frontend' && 'VITE_ENABLE_WEB_VITALS=false' || ''\")\n"
+                b"        in build_args\n"
+                b"    )\n"
+                b"    assert (\n"
+                b"        _gh(\"matrix.image_name == 'frontend' && 'VITE_CWV_TRUSTED_RUM=false' || ''\")\n"
+                b"        in build_args\n"
+                b"    )\n"
+                b"    assert (\n"
+                b"        _gh(\n"
+                b"            \"matrix.image_name == 'frontend' && 'VITE_WEB_VITALS_ENDPOINT=/api/v1/cwv' || ''\"\n"
+                b"        )\n"
+                b"        in build_args\n"
+            ),
+        ),
+    ),
+}
+_RUMSENDER_COMPANIONS = (_RUMSENDER_ENVDTS, _RUMSENDER_QUALITY_CONTRACT)
+# The sentences the two records gained: (current, predecessor).
+_RUMSENDER_NOTES = (
+    (b" Rebound 2026-12-28 after the speed sender left.", b""),
+    (b"GraphQL and RUM left.", b"GraphQL left."),
+)
+
+
+def _rumsender_identity_lines(path: str, generation: int) -> bytes:
+    """The identity of the policy record of ``path`` as the policy file writes it."""
+    digest = _RUMSENDER_PINS[path][generation].hex()
+    return ",\n".join(f"          {byte}" for byte in _nov15_identity(digest)).encode()
+
+
+def _rumsender_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
+    """(exact current fragment, exact predecessor fragment) of one bound file."""
+    if path == _RUMSENDER_LEDGER:
+        return tuple(
+            (
+                _RUMSENDER_PINS[companion][1].hex().encode(),
+                _RUMSENDER_PINS[companion][0].hex().encode(),
+            )
+            for companion in _RUMSENDER_COMPANIONS
+        )
+    if path == _RUMSENDER_POLICY:
+        return (
+            *(
+                (_rumsender_identity_lines(c, 1), _rumsender_identity_lines(c, 0))
+                for c in _RUMSENDER_COMPANIONS
+            ),
+            *_RUMSENDER_NOTES,
+        )
+    return _RUMSENDER_REVERSALS[path]
+
+
+def _rumsender_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _RUMSENDER_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _rumsender_reversals(path):
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _rumsender_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _RUMSENDER_PINS
+        and hashlib.sha256(actual).digest() == _RUMSENDER_PINS[path][1]
+    ):
+        return _rumsender_source_predecessor(path, actual)
+    return actual
+
+
+def _rumsender_live_bytes(path: str) -> bytes:
+    # A release freeze appends its own record; this layer judges the policy
+    # without it, like the other layers.
+    if path == _RUMSENDER_POLICY:
+        return _frozen_rc_read_policy(_CLEANUP1212_ROOT)
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_RUMSENDER_PINS))
+def test_rumsender_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _RUMSENDER_PINS[path]
+    live = _rumsender_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _rumsender_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    for layer in (_rumsender_source_predecessor, _rumsender_source_if_current):
+        assert layer(path, restored) == restored
+        assert layer("unrelated", b"same") == b"same"
+    assert _rumsender_source_if_current(path, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _rumsender_source_if_current(path, changed) == changed
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _rumsender_source_predecessor(path, changed)
+    # The layer below sees the generation it pinned.
+    assert _cwvrev_source_if_current(path, live) == _cwvrev_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_RUMSENDER_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_rumsender_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _rumsender_live_bytes(path)
+    current_fragment, predecessor_fragment = _rumsender_reversals(path)[-1]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _current = _RUMSENDER_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _RUMSENDER_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _rumsender_source_predecessor(path, changed)
