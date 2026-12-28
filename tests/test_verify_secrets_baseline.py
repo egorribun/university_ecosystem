@@ -42830,6 +42830,8 @@ def _redesign_row_digest(row: dict[str, Any]) -> bytes:
 
 
 def _redesign_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the files from before the renamed TOTP issuer.
+    actual = _guuname_source_if_current(path, actual)
     # The newer DOMPurify layer restores its exact predecessor ledger first.
     actual = _dompurify_source_if_current(path, actual)
     pins = _REDESIGN_PINS.get(path)
@@ -42857,6 +42859,8 @@ def _redesign_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _redesign_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the files from before the renamed TOTP issuer.
+    actual = _guuname_source_if_current(path, actual)
     actual = _dompurify_source_if_current(path, actual)
     pins = _REDESIGN_PINS.get(path)
     if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
@@ -50666,6 +50670,8 @@ _GO1275_EVIDENCE = {
 
 
 def _go1275_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the files from before the renamed TOTP issuer.
+    actual = _guuname_source_if_current(path, actual)
     # The newer helper checkpoint layer restores its exact predecessor first.
     actual = _helper1275_source_if_current(path, actual)
     if path not in _GO1275_PINS:
@@ -50695,6 +50701,8 @@ def _go1275_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _go1275_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the files from before the renamed TOTP issuer.
+    actual = _guuname_source_if_current(path, actual)
     actual = _helper1275_source_if_current(path, actual)
     pins = _GO1275_PINS.get(path)
     if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
@@ -54596,6 +54604,8 @@ def _cleanup1212_ledger_predecessor(document: dict[str, Any]) -> dict[str, Any]:
 
 
 def _cleanup1212_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the files from before the renamed TOTP issuer.
+    actual = _guuname_source_if_current(path, actual)
     if isinstance(actual, _ProjectedDigest) or path not in _CLEANUP1212_SOURCES:
         return actual
     previous, current = _CLEANUP1212_SOURCES[path]
@@ -54619,6 +54629,8 @@ def _cleanup1212_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _cleanup1212_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the files from before the renamed TOTP issuer.
+    actual = _guuname_source_if_current(path, actual)
     # The newer email-change layer restores its exact predecessor first.
     actual = _email_change_mail_source_if_current(path, actual)
     if isinstance(actual, _ProjectedDigest) or path not in _CLEANUP1212_SOURCES:
@@ -54829,7 +54841,8 @@ def _cleanup1212_live_bytes(path: str) -> bytes:
     if path == _CLEANUP1212_POLICY:
         # The frozen-RC layer strips its appended record first.
         return _email_change_mail_source_if_current(
-            path, _frozen_rc_read_policy(_CLEANUP1212_ROOT)
+            path,
+            _guuname_source_if_current(path, _frozen_rc_read_policy(_CLEANUP1212_ROOT)),
         )
     return _email_change_mail_source_if_current(
         path, (_CLEANUP1212_ROOT / _cleanup1212_live_path(path)).read_bytes()
@@ -59861,6 +59874,8 @@ def _deps3_reverse_source(path: str, actual: bytes) -> bytes:
 
 
 def _deps3_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the files from before the renamed TOTP issuer.
+    actual = _guuname_source_if_current(path, actual)
     # The newer service-links layer restores its exact predecessor first.
     actual = _servicelinks_source_if_current(path, actual)
     pins = _DEPS3_PINS.get(path)
@@ -59894,6 +59909,8 @@ def _deps3_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _deps3_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the files from before the renamed TOTP issuer.
+    actual = _guuname_source_if_current(path, actual)
     # The newer service-links layer restores its exact predecessor first.
     actual = _servicelinks_source_if_current(path, actual)
     pins = _DEPS3_PINS.get(path)
@@ -59940,7 +59957,7 @@ def _deps3_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 
 def _deps3_live_bytes(path: str) -> bytes:
-    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    live = _guuname_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
     if path == _DEPS3_POLICY:
         # The newer frozen-RC layer strips its one appended record first.
         live = _frozen_rc_strip_policy_bytes(live)
@@ -78395,6 +78412,8 @@ _PYREMOVALS_HUNKS = {
 
 
 def _pyremovals_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the files from before the renamed TOTP issuer.
+    actual = _guuname_source_if_current(path, actual)
     # The queue metrics removal layer restores its exact predecessor first.
     actual = _queuedrop_source_if_current(path, actual)
     pins = _PYREMOVALS_PINS.get(path)
@@ -78416,6 +78435,8 @@ def _pyremovals_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _pyremovals_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the files from before the renamed TOTP issuer.
+    actual = _guuname_source_if_current(path, actual)
     # The queue metrics removal layer restores its exact predecessor first.
     actual = _queuedrop_source_if_current(path, actual)
     if (
@@ -78431,10 +78452,14 @@ def _pyremovals_live_bytes(path: str) -> bytes:
     # Without a release freeze's own record, and before the queue metrics removal.
     if path == "quality/security-false-positive-dispositions.json":
         live = _pr4join_source_if_current(
-            path, _frozen_rc_read_policy(_CLEANUP1212_ROOT)
+            path,
+            _guuname_source_if_current(path, _frozen_rc_read_policy(_CLEANUP1212_ROOT)),
         )
     else:
-        live = _pr4join_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+        live = _pr4join_source_if_current(
+            path,
+            _guuname_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes()),
+        )
     return _queuedrop_source_if_current(path, live)
 
 
@@ -91433,6 +91458,8 @@ _PR4PLAT_HUNKS = {
 
 # The pr3 layers get the bytes of the pr3 branch.
 def _pr4join_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the files from before the renamed TOTP issuer.
+    actual = _guuname_source_if_current(path, actual)
     # Older layers name a renamed source by its previous path.
     bound = _cleanup1212_live_path(path)
     if (
@@ -91446,6 +91473,8 @@ def _pr4join_source_if_current(path: str, actual: bytes) -> bytes:
 
 # The platform layers get the bytes of the platform branch.
 def _pr4plat_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the files from before the renamed TOTP issuer.
+    actual = _guuname_source_if_current(path, actual)
     # Older layers name a renamed source by its previous path.
     bound = _cleanup1212_live_path(path)
     if (
@@ -91459,7 +91488,7 @@ def _pr4plat_source_if_current(path: str, actual: bytes) -> bytes:
 
 # The root already leaves out a release freeze's own record of the policy.
 def _pr4join_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    return _guuname_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 _PR4JOIN_VIEWS = {
@@ -91543,3 +91572,162 @@ def test_pr4join_rebinds_three_records_and_adds_none() -> None:
 
 
 # --- pr4join layer: end ---
+
+
+# --- guuname layer: begin ---
+# The default TOTP issuer is now GUU Ecosystem (owner decision of 2026-12-28).
+# Restore only: the bound files go back to their exact predecessors before any
+# older layer reads them. Record 433 follows the new digest of the settings
+# file, one to one; no record, identity, category, date or expiry is added.
+# path -> (exact predecessor digest, exact current digest)
+_GUUNAME_PINS = {
+    "CONFIGURATION.md": (
+        bytes.fromhex(
+            "dc 60 25 44 3d f1 bc 06 85 f4 2d d4 d6 dc f1 51"
+            " 23 d0 58 7c 5e 3d 48 ee 17 72 8c 66 11 53 a7 17"
+        ),
+        bytes.fromhex(
+            "eb fc 95 b1 5d 1e ab 47 06 ac 8b 50 5d e9 84 74"
+            " 00 3b a0 15 d1 eb 8d 1d 52 9b f1 cc 8b f2 d1 c3"
+        ),
+    ),
+    "app/core/config/mixins/mfa_settings.py": (
+        bytes.fromhex(
+            "7a 67 bc 54 12 61 c5 9d 08 f7 f6 67 0b da dc a0"
+            " 94 df 2d fc 22 34 f8 ae 90 42 12 b8 70 ed 85 01"
+        ),
+        bytes.fromhex(
+            "83 c2 57 c4 fb d1 78 42 bb 39 f5 3b b0 f9 3c bb"
+            " e2 7d b7 9b b0 bc 94 27 79 6c e7 4a 5c c9 9d 56"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "cf 3e a7 61 8c 74 0d 3f 87 a8 c2 cb 8d 85 eb 7e"
+            " 9e 13 e6 f5 41 7d 5b 97 2a f7 94 2a 1b 73 c1 24"
+        ),
+        bytes.fromhex(
+            "34 6a ff 40 21 ae d1 d3 97 5e 9f 5a 49 21 99 e4"
+            " 8e 06 e9 2f 09 88 13 5a 1d f9 2e bb eb 80 39 d1"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "9c f7 7d 54 5c b5 7b 73 67 fb b9 f0 ed 9a 0f d0"
+            " 54 ec c7 63 74 1b e4 a4 73 52 31 e4 ec 99 63 ab"
+        ),
+        bytes.fromhex(
+            "cc 88 d6 39 ca 8a 32 3d b3 28 8b 9d f9 c5 60 85"
+            " 44 ec b9 0c af c4 1e f6 52 f6 2c 6d e1 56 14 6e"
+        ),
+    ),
+}
+# path -> zlib JSON list of [current start, current count, predecessor lines]
+_GUUNAME_HUNKS = {
+    "CONFIGURATION.md": bytes.fromhex(
+        "78 da 8b 8e b6 30 d0 31 d4 89 56 aa 51 48 f0 75 73 8c 0f f1 0f 09 88 f7 0c 0e 0e 75"
+        " 0d 4a 50 a8 51 00 71 15 12 0b 0a 14 f2 12 73 53 81 fc 84 d0 bc cc b2 d4 a2 e2 cc 92"
+        " 4a 05 d7 e4 fc e2 ca e2 92 d4 5c a0 42 a5 d8 d8 58 00 70 bd 18 c9"
+    ),
+    "app/core/config/mixins/mfa_settings.py": bytes.fromhex(
+        "78 da 8b 8e 36 37 d0 31 d4 89 56 52 00 82 dc b4 c4 f8 92 fc 92 82 f8 cc e2 e2 d2 d4"
+        " 22 2b 85 e2 92 22 05 5b 85 18 a5 d0 bc cc b2 d4 a2 e2 cc 92 4a 05 d7 e4 fc e2 ca e2"
+        " 92 d4 dc 18 25 a5 d8 d8 58 00 92 1a 15 7b"
+    ),
+    "quality/security-false-positive-dispositions.json": bytes.fromhex(
+        "78 da 5d 51 bb 72 c2 30 10 fc 95 1b d7 32 b1 84 5f 13 2a 66 52 a4 0b 93 47 05 14 c2"
+        " 3e e0 12 5b 72 24 19 92 bf cf 11 c8 03 a9 91 77 b5 bb f7 f0 72 29 f3 4a 55 42 8a 65"
+        " 02 df 67 95 e0 81 5a 34 0d ae 92 5b 46 8b 71 d3 51 03 4f f7 f3 54 15 25 78 3b ba 06"
+        " d3 0d 99 96 cc 0e 7a 0c ba d5 41 03 19 78 1f 75 47 e1 f3 c6 63 bf 73 38 a4 2d f9 c1"
+        " 7a 0a 64 8d 9f bc 7a 6b 40 07 e8 c8 20 e4 99 14 b0 25 ec 5a f0 7b cd b1 33 08 7b 04"
+        " fc d0 4d b8 54 80 46 73 05 8e c6 1f 25 e3 b3 5b 3b 84 8d 1d 19 72 d1 93 6f 70 74 60"
+        " 21 cc 5f ee d2 69 9d c1 a0 9b 37 0c 33 30 36 40 e3 90 87 09 a4 3b e8 59 e3 f8 63 02"
+        " 8f 78 f6 ab 4c 95 a9 54 a9 aa 40 6f f9 11 c2 d1 c2 68 1c ea 16 b0 d7 d4 c1 c3 f3 02"
+        " 02 f5 a7 51 3d 86 c0 b7 87 23 72 03 0e 7b 7b c0 76 b2 4a 44 b2 5e 8b d3 1a a7 52 a8"
+        " df 35 9e 8e 2c 6b c1 cf ff 88 ac 88 08 55 ff d9 73 21 f9 37 5c 50 5e 8a e2 2a 8c d3"
+        " af ad b2 bc 26 aa 2a 12 14 11 a1 ca b8 78 44 d4 79 94 18 61 55 4c e3 79 b2 48 21 b3"
+        " b8 cb b8 ab 3a 9a 43 a9 78 27 75 cd 2b 59 7f 01 db 19 a2 cd"
+    ),
+    "quality/semgrep-dispositions.json": bytes.fromhex(
+        "78 da 3d c6 31 0e c3 30 08 00 c0 af 44 cc 19 80 60 b0 fb 15 db 03 36 41 d9 f3 7f a9"
+        " 9d 7a d3 f5 2e 28 27 9d 1d 8e bf 01 ef e3 5c 74 c0 e7 77 73 b5 b5 8b 10 2b ed d2 02"
+        " 6b 5a aa 1a ae f0 d8 8e 4d 22 39 72 33 5f 92 d5 ef 86 c2 c4 ab 1a de 51 0b d2 00 98"
+        " 73 7e 01 25 9b 1a 77"
+    ),
+}
+_GUUNAME_REBOUND = {433: "app/core/config/mixins/mfa_settings.py"}
+
+
+def _guuname_source_if_current(path: str, actual: bytes) -> bytes:
+    # Older layers name a renamed source by its previous path.
+    bound = _cleanup1212_live_path(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and bound in _GUUNAME_PINS
+        and hashlib.sha256(actual).digest() == _GUUNAME_PINS[bound][1]
+    ):
+        return _pr3join_restore(_GUUNAME_PINS, _GUUNAME_HUNKS, bound, actual)
+    return actual
+
+
+def _guuname_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_GUUNAME_PINS))
+def test_guuname_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _GUUNAME_PINS[path]
+    live = _guuname_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _guuname_source_if_current(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _guuname_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _guuname_source_if_current(path, live + b"\n") == live + b"\n"
+
+
+@pytest.mark.parametrize("path", sorted(_GUUNAME_PINS))
+def test_guuname_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _guuname_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pr3join_restore(_GUUNAME_PINS, _GUUNAME_HUNKS, path, changed)
+    previous, _current = _GUUNAME_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _GUUNAME_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _guuname_source_if_current(path, changed)
+
+
+def test_guuname_leaves_other_sources_alone() -> None:
+    assert _guuname_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_guuname_rebinds_its_records_and_adds_none() -> None:
+    policy = "quality/security-false-positive-dispositions.json"
+    live = _guuname_live_bytes(policy)
+    records = json.loads(live)["records"]
+    before = json.loads(_guuname_source_if_current(policy, live))["records"]
+    assert len(records) == len(before) == 524
+    changed = [
+        index
+        for index, (row, prior) in enumerate(zip(records, before, strict=True))
+        if row != prior
+    ]
+    assert changed == sorted(_GUUNAME_REBOUND)
+    for index, source in _GUUNAME_REBOUND.items():
+        row, prior = records[index], before[index]
+        assert {key for key in row if row[key] != prior[key]} == {
+            "identity",
+            "evidence",
+        }
+        digest = hashlib.sha256(_guuname_live_bytes(source)).hexdigest()
+        assert row["identity"]["hashed_secret_bytes"] == list(
+            hashlib.sha1(digest.encode(), usedforsecurity=False).digest()
+        )
+
+
+# --- guuname layer: end ---

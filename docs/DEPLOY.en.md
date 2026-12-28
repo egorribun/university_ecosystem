@@ -1114,6 +1114,12 @@ The unused imgproxy service is removed: delete `IMGPROXY_KEY`, `IMGPROXY_SALT`
 and `IMGPROXY_BASE_URL` from `.env` and `.env.docker` (leftover values are
 ignored), and remove the old container, which the upgrade does not stop by itself.
 
+### Upgrading: the authenticator issuer name
+
+The default `MFA_TOTP_ISSUER` is now `GUU Ecosystem`: enrolled authenticators
+keep their old label and their codes go on working, and an installation that
+sets its own `MFA_TOTP_ISSUER` is not changed.
+
 ### Upgrading: two chart values are gone
 
 The chart schema now rejects `gateway.config.h3Enabled` and

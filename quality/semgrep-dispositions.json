@@ -402,7 +402,7 @@
         },
         {
           "path": "app/core/config/mixins/mfa_settings.py",
-          "sha256": "7a67bc541261c59d08f7f6670bdadca094df2dfc2234f8ae904212b870ed8501"
+          "sha256": "83c257c4fbd17842bb39f53bb0f93cbbe27db79bb0bc9427796ce74a5cc99d56"
         },
         {
           "path": "app/schemas/users.py",
