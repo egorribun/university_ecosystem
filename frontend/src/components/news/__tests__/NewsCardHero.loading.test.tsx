@@ -1,5 +1,5 @@
 import type { ImgHTMLAttributes } from "react"
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { renderToString } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -65,5 +65,21 @@ describe("NewsCardHero relative time guards", () => {
     expect(screen.queryByText("15 January 2026")).not.toBeInTheDocument()
     expect(screen.queryByText("5 months ago")).not.toBeInTheDocument()
     expect(mocks.formatRelativeTime).not.toHaveBeenCalled()
+  })
+})
+
+describe("NewsCardHero server markup", () => {
+  const serverShimmer = (imageUrl: string) => {
+    const host = document.createElement("div")
+    host.innerHTML = renderToString(<NewsCardHero image_url={imageUrl} created_at={CREATED} />)
+    return within(host).getByTestId("card-hero-shimmer")
+  }
+
+  it("pulses before hydration only when there is an image to wait for", () => {
+    expect(serverShimmer("https://example.test/a.png")).toHaveClass("animate-pulse")
+
+    const withoutImage = serverShimmer("")
+    expect(withoutImage).not.toHaveClass("animate-pulse")
+    expect(withoutImage).toHaveClass("opacity-0")
   })
 })

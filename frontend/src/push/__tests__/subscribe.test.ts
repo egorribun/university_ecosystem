@@ -670,22 +670,17 @@ describe("subscribe", () => {
       )
     })
 
-    it("falls back to registerServiceWorker after the readiness timeout elapses", async () => {
-      vi.useFakeTimers()
-      try {
-        const { registerServiceWorker } = await import("../register-sw")
-        vi.mocked(registerServiceWorker).mockResolvedValue(null)
-        mockSWContainer.getRegistration.mockResolvedValue(null)
-        mockSWContainer.ready = new Promise(() => {})
+    it("registers the worker itself once readiness has not arrived in two seconds", async () => {
+      const { registerServiceWorker } = await import("../register-sw")
+      mockSWContainer.ready = new Promise(() => {})
 
-        const pending = mod.resolveServiceWorkerRegistration()
-        await vi.advanceTimersByTimeAsync(2000)
+      const pending = mod.resolveServiceWorkerRegistration()
+      await vi.advanceTimersByTimeAsync(1_999)
+      expect(registerServiceWorker).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
 
-        await expect(pending).resolves.toBeNull()
-        expect(registerServiceWorker).toHaveBeenCalledOnce()
-      } finally {
-        vi.useRealTimers()
-      }
+      await expect(pending).resolves.toBeNull()
+      expect(registerServiceWorker).toHaveBeenCalledOnce()
     })
   })
 

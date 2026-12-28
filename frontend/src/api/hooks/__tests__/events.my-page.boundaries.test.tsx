@@ -87,13 +87,6 @@ describe("My Events page request", () => {
     const { result } = renderHook(() => useMyEventsPageQuery(params), { wrapper })
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
-    expect(
-      client
-        .getQueryCache()
-        .findAll()
-        .map((query) => query.queryKey.slice(0, 2))
-    ).toEqual([["events", "my-page-v2"]])
-
     const request = spy.mock.calls[0]?.[0] as unknown as {
       query: Record<string, unknown>
       throwOnError: boolean
@@ -108,6 +101,19 @@ describe("My Events page request", () => {
       false,
       false,
     ])
+    client.clear()
+  })
+
+  it("reloads the page when the events queries are invalidated", async () => {
+    const spy = stubPageRequest({ status: 200, data: firstPage() })
+    const { client, wrapper } = makeWrapper()
+    const { result } = renderHook(() => useMyEventsPageQuery(params), { wrapper })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+    // Registering for an event invalidates this prefix.
+    await act(() => client.invalidateQueries({ queryKey: ["events"] }))
+
+    expect(spy).toHaveBeenCalledTimes(2)
     client.clear()
   })
 

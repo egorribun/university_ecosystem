@@ -691,7 +691,6 @@ describe("api/client — SSR request branches", () => {
     expect(fingerprintGetter).toHaveBeenCalledOnce()
   })
 
-  // Keeps SSR cookie forwarding working when fingerprint headers are absent.
   it("forwards SSR cookies when the fingerprint getter returns undefined", async () => {
     vi.stubGlobal(
       "__ssrCookieGetter__",
@@ -750,6 +749,7 @@ describe("api/client — SSR request branches", () => {
     expect(headers.get("User-Agent")).toBe("keep-me")
     expect(headers.get("Accept-Language")).toBe("en")
   })
+
   it("preserves the request headers object when SSR metadata is absent", async () => {
     vi.doMock("@/api/interceptors/language", () => ({
       applyLanguageHeader: (config: InternalAxiosRequestConfig) => config,

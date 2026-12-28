@@ -288,13 +288,6 @@ describe("API client — a 429 on a background request", () => {
       await expect(pending).resolves.toMatchObject({ status: 200 })
     })
 
-    it("ignores an HTTP date wrapped in an array", async () => {
-      const { getBackgroundRetryDelay } = await import("@/api/client")
-      expect(getBackgroundRetryDelay({ "retry-after": ["Wed, 16 Dec 2026 11:55:30 GMT"] })).toBe(
-        2_000
-      )
-    })
-
     it("uses the default delay when the 429 carries no headers at all", async () => {
       const { default: api } = await import("@/api/client")
       const adapter = installAdapter(api, {
@@ -608,6 +601,11 @@ describe("getBackgroundRetryDelay", () => {
     ],
     ["negative seconds", { "retry-after": "-4" }, 0],
     ["a header that is not a string", { "retry-after": 3 }, 2_000],
+    [
+      "an HTTP date wrapped in an array",
+      { "retry-after": ["Wed, 16 Dec 2026 12:01:00 GMT"] },
+      2_000,
+    ],
     ["text", { "retry-after": "later" }, 2_000],
     ["an HTTP date in the future", { "retry-after": "Wed, 16 Dec 2026 12:01:00 GMT" }, 60_000],
     ["an HTTP date now", { "retry-after": "Wed, 16 Dec 2026 12:00:00 GMT" }, 0],

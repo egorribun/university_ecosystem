@@ -60,7 +60,6 @@ describe("fetchAnonymousNewsPage", () => {
     expect(headers.has("Authorization")).toBe(false)
   })
 
-  // Keeps the cursor query param absent when no cursor is provided.
   it("omits the cursor parameter when cursor is null", async () => {
     fetchMock.mockResolvedValue(new Response("{}", { status: 200 }))
 

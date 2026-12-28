@@ -583,6 +583,7 @@ describe("useEventsListQuery queryFn branches", () => {
 
   it.each([
     ["missing", undefined],
+    ["a null entry", null],
     ["empty page list", { pages: [], pageParams: [] }],
     ["malformed page list", { pages: "invalid", pageParams: [] }],
     ["malformed first page", { pages: [{ items: null }], pageParams: [null] }],

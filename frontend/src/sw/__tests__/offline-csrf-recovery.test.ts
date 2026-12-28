@@ -365,40 +365,50 @@ describe("offline replay after a marked CSRF rejection", () => {
     expect(await readPendingReports()).toEqual(original)
   })
 
-  it.each(["body", "session", "lease", "lease-expired", "attempt", "attempt-expired"])(
-    "does not replay when the %s changes during forced refresh",
-    async (changed) => {
-      let release!: (answer: unknown) => void
-      const client = installWindow(
-        () =>
-          new Promise((resolve) => {
-            release = resolve
-          })
-      )
-      await queueOneReport()
-      const [original] = await readPendingReports()
-      const fetchMock = vi.fn().mockResolvedValue(markedDenial())
-      vi.stubGlobal("fetch", fetchMock)
+  it.each([
+    "body",
+    "session",
+    "lease",
+    "lease-expired",
+    "lease-missing",
+    "attempt",
+    "attempt-expired",
+    "attempt-missing",
+  ])("does not replay when the %s changes during forced refresh", async (changed) => {
+    let release!: (answer: unknown) => void
+    const client = installWindow(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        })
+    )
+    await queueOneReport()
+    const [original] = await readPendingReports()
+    const fetchMock = vi.fn().mockResolvedValue(markedDenial())
+    vi.stubGlobal("fetch", fetchMock)
 
-      const running = processOfflineQueues()
+    const running = processOfflineQueues()
+    try {
+      await vi.waitFor(() =>
+        expect(client.postMessage.mock.calls.some(([message]) => message.type === V2)).toBe(true)
+      )
+      const db = await openDB(
+        NOTIFICATION_INTERACTIONS_DB_NAME,
+        NOTIFICATION_INTERACTIONS_DB_VERSION
+      )
       try {
-        await vi.waitFor(() =>
-          expect(client.postMessage.mock.calls.some(([message]) => message.type === V2)).toBe(true)
-        )
-        const db = await openDB(
-          NOTIFICATION_INTERACTIONS_DB_NAME,
-          NOTIFICATION_INTERACTIONS_DB_VERSION
-        )
-        try {
-          if (changed === "body" || changed === "session") {
-            await db.put(STORES.REPORT, {
-              ...original,
-              ...(changed === "body"
-                ? { payload: { displayName: "changed" } }
-                : { sessionNonce: "session-b" }),
-            })
+        if (changed === "body" || changed === "session") {
+          await db.put(STORES.REPORT, {
+            ...original,
+            ...(changed === "body"
+              ? { payload: { displayName: "changed" } }
+              : { sessionNonce: "session-b" }),
+          })
+        } else {
+          const id = changed.startsWith("lease") ? REPLAY_LEASE_KEY : REPLAY_ACTIVE_ATTEMPT_KEY
+          if (changed.endsWith("missing")) {
+            await db.delete(REPLAY_LEASE_STORE, id)
           } else {
-            const id = changed.startsWith("lease") ? REPLAY_LEASE_KEY : REPLAY_ACTIVE_ATTEMPT_KEY
             const existing = await db.get(REPLAY_LEASE_STORE, id)
             await db.put(REPLAY_LEASE_STORE, {
               ...existing,
@@ -407,33 +417,33 @@ describe("offline replay after a marked CSRF rejection", () => {
               expiresAt: Date.now() + (changed.endsWith("expired") ? -1 : 60_000),
             })
           }
-        } finally {
-          db.close()
         }
       } finally {
-        release(freshAnswer())
-        await running
+        db.close()
       }
+    } finally {
+      release(freshAnswer())
+      await running
+    }
 
-      expect(fetchMock).toHaveBeenCalledTimes(1)
-      const [remaining] = await readPendingReports()
-      expect(remaining.label).toBe(original.label)
-      expect(remaining.retryCount).toBe(original.retryCount)
-      if (changed === "body") expect(remaining.payload).toEqual({ displayName: "changed" })
-      if (changed === "session") expect(remaining.sessionNonce).toBe("session-b")
-      if (changed === "attempt") {
-        const db = await openDB(
-          NOTIFICATION_INTERACTIONS_DB_NAME,
-          NOTIFICATION_INTERACTIONS_DB_VERSION
-        )
-        try {
-          expect(await db.get(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)).toMatchObject({
-            attemptId: "another-attempt",
-          })
-        } finally {
-          db.close()
-        }
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [remaining] = await readPendingReports()
+    expect(remaining.label).toBe(original.label)
+    expect(remaining.retryCount).toBe(original.retryCount)
+    if (changed === "body") expect(remaining.payload).toEqual({ displayName: "changed" })
+    if (changed === "session") expect(remaining.sessionNonce).toBe("session-b")
+    if (changed === "attempt") {
+      const db = await openDB(
+        NOTIFICATION_INTERACTIONS_DB_NAME,
+        NOTIFICATION_INTERACTIONS_DB_VERSION
+      )
+      try {
+        expect(await db.get(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)).toMatchObject({
+          attemptId: "another-attempt",
+        })
+      } finally {
+        db.close()
       }
     }
-  )
+  })
 })

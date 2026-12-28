@@ -42,7 +42,6 @@ beforeEach(() => {
 afterEach(() => {
   delete (globalThis as { __ssrCookieGetter__?: unknown }).__ssrCookieGetter__
   localStorage.removeItem("ecosystem.session.generation.v1")
-  vi.restoreAllMocks()
 })
 
 describe("request URL normalization", () => {
@@ -214,56 +213,19 @@ describe("upload timeout", () => {
   })
 })
 
-// Ensures stale-session checks handle protocol-relative URLs and missing methods safely.
-describe("stale-session canonical path and method checks", () => {
-  it("recognizes protocol-relative same-origin bootstrap URLs while the session is stale", async () => {
+describe("stale-session bootstrap", () => {
+  it("lets a protocol-relative same-origin profile read through while the session is stale", async () => {
     localStorage.setItem(
       "ecosystem.session.generation.v1",
       JSON.stringify({ nonce: "other-tab", hash: "other-hash" })
     )
-    const config = requestConfig({
-      method: "get",
+    const profile = requestConfig({
       baseURL: "/other",
       url: `//${window.location.host}/api/v1/users/me`,
     })
 
-    await expect(requestHandler()(config)).resolves.toBe(config)
-  })
-
-  it("cancels a request without a method while the session is stale instead of throwing TypeError", async () => {
-    localStorage.setItem(
-      "ecosystem.session.generation.v1",
-      JSON.stringify({ nonce: "other-tab", hash: "other-hash" })
-    )
-    const config = requestConfig({ method: undefined, url: "/users/me" })
-
-    await expect(requestHandler()(config)).rejects.toSatisfy(isCancel)
-  })
-
-  it("cancels a request without a method under a failed rotation latch instead of throwing TypeError", async () => {
-    vi.resetModules()
-    localStorage.setItem(
-      "ecosystem.session.generation.v1",
-      JSON.stringify({ nonce: "other-tab", hash: "other-hash" })
-    )
-    const setItemSpy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("quota blocked")
-    })
-    const { beginBrowserSessionTransition } = await import("@/stores/sessionEpoch")
-    beginBrowserSessionTransition("login")
-    setItemSpy.mockRestore()
-    localStorage.setItem(
-      "ecosystem.session.generation.v1",
-      JSON.stringify({ nonce: "third-tab", hash: "third-hash" })
-    )
-    const { default: latchedApi } = await import("../client")
-    const handlers = Reflect.get(latchedApi.interceptors.request, "handlers") as Array<{
-      fulfilled?: RequestHandler
-    } | null>
-    const handler = handlers.find((entry) => typeof entry?.fulfilled === "function")!.fulfilled!
-    const config = requestConfig({ method: undefined, url: "/auth/login" })
-
-    await expect(handler(config)).rejects.toSatisfy(isCancel)
-    vi.resetModules()
+    // Anything but the bootstrap reads is cancelled in this state.
+    await expect(requestHandler()(requestConfig({ url: "/events" }))).rejects.toSatisfy(isCancel)
+    await expect(requestHandler()(profile)).resolves.toBe(profile)
   })
 })

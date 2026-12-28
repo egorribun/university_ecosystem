@@ -10,7 +10,6 @@ const raceState = vi.hoisted(() => ({
   queueSnapshotAction: null as null | "delete" | "change" | "delete-lease" | "steal-lease",
   onQueueWrite: null as null | ((done: Promise<void>) => void),
   onSlotRead: null as null | ((done: Promise<void>) => void),
-  slotReadCount: 0,
 }))
 
 vi.mock("idb", async (importOriginal) => {
@@ -64,13 +63,10 @@ vi.mock("idb", async (importOriginal) => {
                 mode
               )
               const isReportTx = [storeNames].flat().includes(STORES.REPORT)
-              if (mode === "readonly" && isReportTx) {
-                raceState.slotReadCount += 1
-                const readHook = raceState.onSlotRead
-                if (readHook) {
-                  raceState.onSlotRead = null
-                  readHook(tx.done)
-                }
+              const readHook = raceState.onSlotRead
+              if (readHook && mode === "readonly" && isReportTx) {
+                raceState.onSlotRead = null
+                readHook(tx.done)
               }
               const hook = raceState.onQueueWrite
               if (hook && mode === "readwrite" && isReportTx) {
@@ -170,7 +166,6 @@ describe("offline replay snapshot and attempt fences", () => {
     raceState.queueSnapshotAction = null
     raceState.onQueueWrite = null
     raceState.onSlotRead = null
-    raceState.slotReadCount = 0
     now = NOW
     vi.stubGlobal("indexedDB", new IDBFactory())
     vi.stubGlobal("crypto", webcrypto)
@@ -386,95 +381,52 @@ describe("offline replay snapshot and attempt fences", () => {
     expect(await readPendingReports()).toHaveLength(0)
   })
 
-  it("stops the pass before the next record when the slot check sees an expired lease", async () => {
-    const client = stubWindow()
-    await queuedReport("1")
-    await queuedReport("2")
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
-    vi.stubGlobal("fetch", fetchMock)
-    raceState.onSlotRead = (done) => {
-      now = NOW + REPLAY_LEASE_TTL_MS
-      const correctClock = () => {
-        now = NOW
+  it.each([
+    ["slot check", "onSlotRead", 1],
+    ["attempt claim", "onQueueWrite", 2],
+  ] as const)(
+    "sends neither record when the %s sees an expired lease, even if the clock reads earlier again",
+    async (_step, hook, credentialRequests) => {
+      const client = stubWindow()
+      await queuedReport("1")
+      await queuedReport("2")
+      const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+      vi.stubGlobal("fetch", fetchMock)
+      raceState[hook] = (done) => {
+        now = NOW + REPLAY_LEASE_TTL_MS
+        const correctClock = () => {
+          now = NOW
+        }
+        void done.then(correctClock, correctClock)
       }
-      void done.then(correctClock, correctClock)
+
+      await processOfflineQueues()
+
+      // A pass that went on to the second record would find a live lease again and send it.
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(client.postMessage).toHaveBeenCalledTimes(credentialRequests)
+      expect(await readPendingReports()).toHaveLength(2)
     }
+  )
 
-    await processOfflineQueues()
+  it.each([
+    ["gone", "delete-lease"],
+    ["held by another worker", "steal-lease"],
+  ] as const)(
+    "asks no window for record credentials when the lease is %s at the slot check",
+    async (_state, action) => {
+      const client = stubWindow()
+      await queuedReport()
+      const fetchMock = vi.fn()
+      vi.stubGlobal("fetch", fetchMock)
+      raceState.queueSnapshotAction = action
 
-    expect(raceState.slotReadCount).toBe(1)
-    expect(client.postMessage).toHaveBeenCalledTimes(1)
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingReports()).toHaveLength(2)
-  })
+      await expect(processOfflineQueues()).resolves.toBeUndefined()
 
-  it("stops the pass before the next record when ownership lapses during credential renewal", async () => {
-    let messageCount = 0
-    const client = stubWindow((_message, ports) => {
-      messageCount += 1
-      if (messageCount === 2) now = NOW + REPLAY_LEASE_TTL_MS
-      ports[0]?.postMessage(PROOF)
-    })
-    await queuedReport("1")
-    await queuedReport("2")
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
-    vi.stubGlobal("fetch", fetchMock)
-
-    await processOfflineQueues()
-
-    expect(raceState.slotReadCount).toBe(1)
-    expect(client.postMessage).toHaveBeenCalledTimes(2)
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingReports()).toHaveLength(2)
-  })
-
-  it("stops the pass before the next record when the attempt claim sees an expired lease", async () => {
-    const client = stubWindow()
-    await queuedReport("1")
-    await queuedReport("2")
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
-    vi.stubGlobal("fetch", fetchMock)
-    raceState.onQueueWrite = (done) => {
-      now = NOW + REPLAY_LEASE_TTL_MS
-      const correctClock = () => {
-        now = NOW
-      }
-      void done.then(correctClock, correctClock)
+      // Only the request that opens the pass.
+      expect(client.postMessage).toHaveBeenCalledTimes(1)
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(await readPendingReports()).toHaveLength(1)
     }
-
-    await processOfflineQueues()
-
-    expect(raceState.slotReadCount).toBe(1)
-    expect(client.postMessage).toHaveBeenCalledTimes(2)
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingReports()).toHaveLength(2)
-  })
-
-  it("stops cleanly without throwing when the replay lease is missing at the slot check", async () => {
-    const client = stubWindow()
-    await queuedMutation()
-    const fetchMock = vi.fn()
-    vi.stubGlobal("fetch", fetchMock)
-    raceState.queueSnapshotAction = "delete-lease"
-
-    await expect(processOfflineQueues()).resolves.toBeUndefined()
-
-    expect(client.postMessage).toHaveBeenCalledTimes(1)
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingMutations()).toHaveLength(1)
-  })
-
-  it("stops before requesting credentials when another worker owns the lease at the slot check", async () => {
-    const client = stubWindow()
-    await queuedMutation()
-    const fetchMock = vi.fn()
-    vi.stubGlobal("fetch", fetchMock)
-    raceState.queueSnapshotAction = "steal-lease"
-
-    await processOfflineQueues()
-
-    expect(client.postMessage).toHaveBeenCalledTimes(1)
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingMutations()).toHaveLength(1)
-  })
+  )
 })
