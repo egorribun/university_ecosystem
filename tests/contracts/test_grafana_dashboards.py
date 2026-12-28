@@ -19,7 +19,7 @@ BOARDS = (PLATFORM_BOARD, "docs/observability/ws-hub-dashboard.json")
 PROVIDER = (
     "infrastructure/observability/grafana/provisioning/dashboards/dashboards.yaml"
 )
-COMPOSE_FILES = ("docker-compose.observability.yml",)
+COMPOSE_FILES = ("docker-compose.full.yml", "docker-compose.observability.yml")
 # Importing one of these registers its collectors in the default registry.
 METRIC_MODULES = (
     "app.auth.rbac",

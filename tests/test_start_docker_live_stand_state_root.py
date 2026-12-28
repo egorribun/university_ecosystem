@@ -79,6 +79,9 @@ def _fixture_project(tmp_path: Path) -> tuple[Path, Path]:
         "infrastructure/observability/loki.yaml",
         "infrastructure/observability/alloy/config.alloy",
         "infrastructure/observability/grafana/provisioning/datasources/datasources.yaml",
+        "infrastructure/observability/grafana/provisioning/dashboards/dashboards.yaml",
+        "docs/observability/grafana-dashboard.json",
+        "docs/observability/ws-hub-dashboard.json",
         "k8s/flagd/flags.json",
         "infrastructure/Caddyfile",
     )
