@@ -37,6 +37,7 @@ class Tools:
         cwd: Path,
         timeout: int,
         env: dict[str, str] | None = None,
+        slot: Any = None,
     ) -> tuple[int, str, str]:
         self.calls.append((command, cwd, env))
         if self.during is not None:

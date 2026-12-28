@@ -5,9 +5,16 @@ Python type checking and tests are separate checks and are not run here.
 A recorded failure is run again on the current sources before it blocks: it is
 cleared only by a run that passes now.
 
+A type check that could not run (short memory, another check) is not a defect of
+the code. The gate says so once, then lets the agent finish: it never loops on
+it, and it never records or reports it as a success.
+
 Returns:
-- {"decision": "continue", "reason": "<diagnostics>"} if any checks fail.
+- {"decision": "continue", "reason": "<diagnostics>"} if any checks fail, and
+  once when a type check did not run.
 - {"decision": "allow", "reason": "All quality gates passed."} if all checks pass.
+- {"decision": "allow", "reason": "[Quality Gate: NOT CHECKED, ...]"} when only
+  the type check did not run and the agent has already been told.
 """
 
 from __future__ import annotations
@@ -37,6 +44,8 @@ try:
         type_check_slot,
     )
     from .post_tool_linter import (
+        TYPE_CHECK_POSTPONED_PREFIX,
+        TYPE_CHECK_TIMED_OUT_PREFIX,
         ensure_gate_state_initialization_marker,
         has_gate_state_initialization_marker,
         record_cleared_failures,
@@ -53,6 +62,8 @@ except (ImportError, ValueError):
         type_check_slot,
     )
     from post_tool_linter import (
+        TYPE_CHECK_POSTPONED_PREFIX,
+        TYPE_CHECK_TIMED_OUT_PREFIX,
         ensure_gate_state_initialization_marker,
         has_gate_state_initialization_marker,
         record_cleared_failures,
@@ -78,21 +89,36 @@ RECHECKABLE_LINTERS = ("tsc", "ruff/py_compile", "gofmt/govet")
 # so long that the compiler still has its time before the deadline.
 TYPE_CHECK_WAIT_SECONDS = 25
 TYPE_CHECK_TIMEOUT_SECONDS = 90
+RUFF_TIMEOUT_SECONDS = 90
+# A message that starts with this reports a type check that did not run.
+NOT_CHECKED_PREFIX = "NOT CHECKED: "
+# A recorded type check entry whose output starts like this reports no errors.
+TYPE_CHECK_NOT_RUN_PREFIXES = (TYPE_CHECK_POSTPONED_PREFIX, TYPE_CHECK_TIMED_OUT_PREFIX)
 
 
-def check_python_subsystem(repo_root: Path) -> tuple[bool, str]:
-    """Run Ruff across the Python app codebase."""
+def check_python_subsystem(
+    repo_root: Path, *, not_after: float | None = None
+) -> tuple[bool, str]:
+    """Run Ruff across the Python app codebase.
+
+    ``not_after`` is the deadline of a gate that has already spent time.
+    """
     app_dir = repo_root / "app"
     if not app_dir.is_dir():
         return False, "Python app directory is missing or is not a directory."
     if next(app_dir.rglob("*.py"), None) is None:
         return False, "Python app directory contains no Python source files."
 
+    timeout = RUFF_TIMEOUT_SECONDS
+    if not_after is not None:
+        timeout = min(timeout, int(not_after - monotonic()))
+        if timeout < 1:
+            return False, "Python Ruff did not run: the gate's time budget is used up."
     ruff_cmd = ["uv", "run", "ruff"] if find_executable("uv") else ["ruff"]
     code, stdout, stderr = run_process(
         [*ruff_cmd, "check", "app/"],
         cwd=repo_root,
-        timeout=90,
+        timeout=timeout,
     )
     if code != 0:
         err_msg = stdout.strip() or stderr.strip()
@@ -126,18 +152,22 @@ def check_frontend_subsystem(
         not_after = monotonic() + STOP_GATE_DEADLINE_SECONDS
     wait_seconds = max(0.0, min(TYPE_CHECK_WAIT_SECONDS, not_after - monotonic()))
     did_not_run = (
-        "Frontend TypeScript check did NOT run, so nothing is known about the "
-        "frontend and the gate stays closed: {}. Finish again when the other check "
-        "has ended or memory is free."
+        NOT_CHECKED_PREFIX + "the frontend TypeScript check did NOT run, so nothing "
+        "is known about the frontend: {}."
     )
     try:
-        with type_check_slot(wait_seconds):
+        with type_check_slot(wait_seconds) as slot:
             timeout = min(TYPE_CHECK_TIMEOUT_SECONDS, int(not_after - monotonic()))
             if timeout < 1:
                 return False, did_not_run.format("the gate's time budget is used up")
-            code, stdout, stderr = run_process(cmd, cwd=frontend_dir, timeout=timeout)
+            code, stdout, stderr = run_process(
+                cmd, cwd=frontend_dir, timeout=timeout, slot=slot
+            )
     except TypeCheckNotStarted as exc:
         return False, did_not_run.format(exc)
+    if code == -1 and timeout < TYPE_CHECK_TIMEOUT_SECONDS:
+        # The gate cut it short, so this says nothing about the code either.
+        return False, did_not_run.format(f"the gate had only {timeout} seconds for it")
     if code == -1:
         return False, f"Frontend TypeScript check did NOT finish: {stderr.strip()}"
     if code != 0:
@@ -331,8 +361,13 @@ def check_gate_state_errors() -> tuple[bool, str]:
     if not isinstance(latest_by_file, dict):
         return False, "Automated quality gate state is unreadable or malformed."
 
+    # Reported errors come before checks that only did not run.
     failed_paths = sorted(
-        file_name for file_name, entry in latest_by_file.items() if not entry["passed"]
+        (name for name, entry in latest_by_file.items() if not entry["passed"]),
+        key=lambda name: (
+            latest_by_file[name]["output"].startswith(TYPE_CHECK_NOT_RUN_PREFIXES),
+            name,
+        ),
     )
     if failed_paths:
         failed = latest_by_file[failed_paths[0]]
@@ -344,10 +379,8 @@ def check_gate_state_errors() -> tuple[bool, str]:
     return True, ""
 
 
-def _recorded_failures(
-    repo_root: Path,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Return the gate history and the failed entries that can be run again.
+def _recorded_failures() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return the gate history and every entry that is recorded as failed.
 
     An unusable state yields nothing: check_gate_state_errors reports it.
     """
@@ -355,16 +388,22 @@ def _recorded_failures(
         state = load_gate_state(get_gate_state_path(), require_existing=True)
     except (OSError, RuntimeError, UnicodeError, RecursionError):
         return [], []
-    root = repo_root.resolve()
     failures = [
         entry
         for _, entry in sorted(state["latest_by_file"].items())
         if not entry["passed"]
-        and entry["linter"] in RECHECKABLE_LINTERS
-        and Path(entry["file"]).is_absolute()
-        and Path(entry["file"]).resolve().is_relative_to(root)
     ]
     return state["history"], failures
+
+
+def _can_run_again(entry: dict[str, Any], root: Path) -> bool:
+    """Return whether the gate knows how to repeat the check of this entry."""
+    path = Path(entry["file"])
+    return (
+        entry["linter"] in RECHECKABLE_LINTERS
+        and path.is_absolute()
+        and path.resolve().is_relative_to(root)
+    )
 
 
 def _run_checks(
@@ -429,7 +468,14 @@ def _recheck_go(path: Path, repo_root: Path, deadline: float) -> tuple[bool, str
     )
 
 
-def recheck_recorded_failures(repo_root: Path, deadline: float) -> tuple[bool, str]:
+def _did_not_run(type_check: tuple[bool, str] | None) -> bool:
+    """Return whether the type check of this stop could not run."""
+    return type_check is not None and type_check[1].startswith(NOT_CHECKED_PREFIX)
+
+
+def recheck_recorded_failures(
+    repo_root: Path, deadline: float
+) -> tuple[tuple[bool, str] | None, str]:
     """Run the checks of recorded failures again on the current sources.
 
     A recorded failure says what one edit looked like. The same check can pass
@@ -437,20 +483,23 @@ def recheck_recorded_failures(repo_root: Path, deadline: float) -> tuple[bool, s
     renamed or deleted without an edit hook. Only a run that passes now clears an
     entry; everything else stays recorded as failed.
 
-    Returns whether the frontend type check ran and passed, and what the runs
-    that did not pass said.
+    Returns what the frontend type check said, None when no entry asked for it,
+    and what the runs that did not pass said.
     """
-    history, failures = _recorded_failures(repo_root)
+    history, failures = _recorded_failures()
+    root = repo_root.resolve()
     type_check: tuple[bool, str] | None = None
     cleared: list[dict[str, Any]] = []
     problems: list[str] = []
     for entry in failures:
+        if not _can_run_again(entry, root):
+            continue
         path = Path(entry["file"]).resolve()
         if entry["linter"] == "tsc":
             # One project-wide run answers for every file.
             if type_check is None:
                 type_check = check_frontend_subsystem(repo_root, not_after=deadline)
-                if not type_check[0]:
+                if not type_check[0] and not _did_not_run(type_check):
                     problems.append(type_check[1])
             passed = type_check[0]
         else:
@@ -465,7 +514,93 @@ def recheck_recorded_failures(repo_root: Path, deadline: float) -> tuple[bool, s
 
     if cleared:
         record_cleared_failures(get_gate_state_path(), history, cleared)
-    return type_check is not None and type_check[0], "\n\n".join(problems)
+    return type_check, "\n\n".join(problems)
+
+
+def _only_type_checks_are_open() -> bool:
+    """Return whether every recorded failure is one of the type check."""
+    failures = _recorded_failures()[1]
+    return bool(failures) and all(entry["linter"] == "tsc" for entry in failures)
+
+
+def _last_type_errors() -> str:
+    """Return the errors of a compiler run that no later run has cleared."""
+    for entry in _recorded_failures()[1]:
+        if entry["linter"] == "tsc" and not entry["output"].startswith(
+            TYPE_CHECK_NOT_RUN_PREFIXES
+        ):
+            return (
+                "The last type check that did run reported errors after the edit of "
+                f"'{entry['file']}'. Repair them if you have not yet:\n"
+                f"{entry['output']}"
+            )
+    return ""
+
+
+def _already_told(payload: dict[str, Any]) -> bool:
+    """Return whether this run of stops was told that nothing was checked.
+
+    Antigravity sets ``continuationActive`` when a stop hook made the agent go
+    on; a new run of stops is told again. Also True when this cannot be written
+    down: the gate must never loop.
+    """
+    state_path = get_gate_state_path()
+    marker = state_path.with_name(f".{state_path.name}.unchecked")
+    conversation = str(payload.get("conversationId", ""))
+    if payload.get("continuationActive") is not False:
+        try:
+            if marker.read_text(encoding="utf-8") == conversation:
+                return True
+        except (OSError, UnicodeError):
+            pass
+    try:
+        marker.write_text(conversation, encoding="utf-8")
+    except (OSError, UnicodeError):
+        return True
+    return False
+
+
+def _not_checked_note(messages: list[str]) -> str:
+    """Say what did not run and what the agent may and may not do about it."""
+    errors = _last_type_errors()
+    return "\n\n".join(
+        [
+            *messages,
+            *([errors] if errors else []),
+            "That it did not run says nothing about the code. Do not edit code, "
+            "hook state or limits to get past it. The check stays open. To run it "
+            "by the same rules: python .agents/hooks/run_in_type_check_slot.py -- "
+            "npm --prefix frontend run typecheck",
+        ]
+    )
+
+
+def _blocked(defects: str, unchecked: list[str]) -> dict[str, Any]:
+    """Keep the agent working on defects, apart from what could not be checked."""
+    reason = f"[Quality Gate Block] Unresolved defects detected:\n\n{defects}\n\nPlease fix the above errors before completing the session."
+    if unchecked:
+        reason += f"\n\nApart from these:\n\n{_not_checked_note(unchecked)}"
+    return {"decision": "continue", "reason": reason}
+
+
+def _not_checked_decision(
+    payload: dict[str, Any], messages: list[str]
+) -> dict[str, Any]:
+    """Tell the agent once that nothing was checked, then let it finish."""
+    note = _not_checked_note(messages)
+    if _already_told(payload):
+        return {
+            "decision": "allow",
+            "reason": f"[Quality Gate: NOT CHECKED, not a success]\n\n{note}",
+        }
+    return {
+        "decision": "continue",
+        "reason": (
+            f"[Quality Gate: NOT CHECKED]\n\n{note}\n\nThere is nothing to wait "
+            "for: finish now and say in your answer that the frontend type check "
+            "has not run."
+        ),
+    }
 
 
 NON_BLOCKING_TERMINATION_REASONS = frozenset(
@@ -544,20 +679,23 @@ def evaluate_stop(payload: dict[str, Any]) -> dict[str, Any]:
     # 1. Fail-Fast: Check recent gate state errors first (<1ms). A recorded
     # failure is run again before it blocks.
     deadline = monotonic() + STOP_GATE_DEADLINE_SECONDS
-    type_check_passed = False
+    type_check: tuple[bool, str] | None = None
     rechecked = False
+    unchecked: list[str] = []
     state_ok, state_err = check_gate_state_errors()
     if not state_ok:
         rechecked = True
-        type_check_passed, problems = recheck_recorded_failures(repo_root, deadline)
+        type_check, problems = recheck_recorded_failures(repo_root, deadline)
         state_ok, state_err = check_gate_state_errors()
+        if type_check is not None and _did_not_run(type_check):
+            unchecked.append(type_check[1])
+            # Nothing is left that could be confirmed now; the other checks of
+            # this stop still run.
+            state_ok = state_ok or _only_type_checks_are_open()
         if not state_ok and problems:
             state_err += f"\n\nChecked again now:\n\n{problems}"
     if not state_ok:
-        return {
-            "decision": "continue",
-            "reason": f"[Quality Gate Block] Unresolved defects detected:\n\n{state_err}\n\nPlease fix the above errors before completing the session.",
-        }
+        return _blocked(state_err, unchecked)
 
     # 2. Scope subsystem checks to dirty code when invoked by live Antigravity Stop hook.
     # Direct test/harness invocations without hookEventName == "Stop" evaluate all subsystems.
@@ -569,7 +707,7 @@ def evaluate_stop(payload: dict[str, Any]) -> dict[str, Any]:
     if isinstance(payload, dict) and payload.get("hookEventName") == "Stop":
         scoped = _select_dirty_subsystem_checks(repo_root)
         if scoped is not None:
-            if not scoped:
+            if not scoped and not unchecked:
                 return {
                     "decision": "allow",
                     "reason": "No modified Python/frontend/Go source files; stop checks skipped.",
@@ -577,14 +715,12 @@ def evaluate_stop(payload: dict[str, Any]) -> dict[str, Any]:
             check_functions = scoped
 
     if rechecked:
-        if type_check_passed:
+        # The re-runs have used time, and may have answered for the frontend.
+        if type_check is not None and (type_check[0] or unchecked):
             check_functions = [
                 fn for fn in check_functions if fn is not check_frontend_subsystem
             ]
-        check_functions = [
-            partial(fn, not_after=deadline) if fn is check_services_subsystem else fn
-            for fn in check_functions
-        ]
+        check_functions = [partial(fn, not_after=deadline) for fn in check_functions]
 
     # 3. Parallel evaluation of selected subsystems
     failures: list[str] = []
@@ -596,14 +732,17 @@ def evaluate_stop(payload: dict[str, Any]) -> dict[str, Any]:
         for future in concurrent.futures.as_completed(future_to_fn):
             ok, err_msg = future.result()
             if not ok and err_msg:
-                failures.append(err_msg)
+                if err_msg.startswith(NOT_CHECKED_PREFIX):
+                    unchecked.append(err_msg)
+                else:
+                    failures.append(err_msg)
 
     if failures:
-        combined_reason = "\n\n".join(failures)
-        return {
-            "decision": "continue",
-            "reason": f"[Quality Gate Block] Unresolved defects detected:\n\n{combined_reason}\n\nPlease fix the above errors before completing the session.",
-        }
+        return _blocked("\n\n".join(failures), unchecked)
+    if unchecked:
+        return _not_checked_decision(
+            payload if isinstance(payload, dict) else {}, unchecked
+        )
 
     return {
         "decision": "allow",

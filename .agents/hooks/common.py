@@ -13,10 +13,10 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 
 def find_repo_root(start_path: Path | None = None) -> Path:
@@ -104,10 +104,10 @@ def gate_state_lock(state_path: Path) -> Iterator[None]:
             _unlock(lock_file)
 
 
-# A frontend type check takes a lot of memory. Several agents that each started
-# one after their edits took the developer's computer to 99 %, so only one runs
-# at a time, and it starts only while this share of the memory or less is used.
-TYPE_CHECK_MAX_USED_MEMORY_PERCENT = 67
+# A type check takes a lot of memory. Several agents that each started one after
+# their edits took the developer's computer to 99 %, so only one runs at a time,
+# and it starts only while this share of the memory or less is used.
+TYPE_CHECK_MAX_USED_MEMORY_PERCENT = 72
 TYPE_CHECK_SLOT_POLL_SECONDS = 0.5
 
 
@@ -166,11 +166,15 @@ def used_memory_percent() -> float | None:
 
 
 @contextmanager
-def type_check_slot(wait_seconds: float = 0.0) -> Iterator[None]:
+def type_check_slot(
+    wait_seconds: float = 0.0, *, on_wait: Callable[[str], None] | None = None
+) -> Iterator[IO[bytes]]:
     """Hold the user's one type check slot while enough memory is free.
 
-    Waits at most ``wait_seconds`` for both and then raises TypeCheckNotStarted.
-    Unknown memory does not block: the slot still allows only one check.
+    Waits at most ``wait_seconds`` for both and then raises TypeCheckNotStarted;
+    ``on_wait`` hears once why a wait begins. Unknown memory does not block: the
+    slot still allows only one check. Give the yielded file to ``run_process``,
+    so that the slot stays taken as long as the compiler really runs.
     """
     deadline = time.monotonic() + wait_seconds
     try:
@@ -195,11 +199,107 @@ def type_check_slot(wait_seconds: float = 0.0) -> Iterator[None]:
                 reason = "another type check is running on this computer"
             if time.monotonic() >= deadline:
                 raise TypeCheckNotStarted(reason)
+            if on_wait is not None:
+                on_wait(reason)
+                on_wait = None
             time.sleep(TYPE_CHECK_SLOT_POLL_SECONDS)
         try:
-            yield
+            yield lock_file
         finally:
             _unlock(lock_file)
+
+
+def _slot_popen_options(slot: IO[bytes] | None) -> dict[str, Any]:
+    """Hand the slot down to the compiler, where a lock can be shared that way.
+
+    On Linux and macOS the lock belongs to the open file, so it stays taken until
+    the compiler has ended too, even when the hook that started it was killed. A
+    Windows lock belongs to one process: see ``end_children_with_this_process``.
+    """
+    if slot is None or os.name == "nt":
+        return {}
+    return {"pass_fds": (slot.fileno(),)}
+
+
+# The job of this process on Windows. Never closed by hand: it closes with the
+# process, and Windows then ends every child that is still running.
+_own_job: int | None = None
+
+
+def end_children_with_this_process() -> None:
+    """On Windows, let no child of this process outlive it, however it ends.
+
+    This process joins a job that Windows empties when its handle closes, so a
+    killed hook takes its compiler along. Children are born into the job, so
+    none can start a child of its own before it is tied. Elsewhere the compiler
+    keeps the slot instead, see ``_slot_popen_options``.
+    """
+    global _own_job
+    if os.name != "nt" or _own_job is not None:
+        return
+
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("process_user_time", ctypes.c_int64),
+            ("job_user_time", ctypes.c_int64),
+            ("limit_flags", wintypes.DWORD),
+            ("minimum_working_set", ctypes.c_size_t),
+            ("maximum_working_set", ctypes.c_size_t),
+            ("active_process_limit", wintypes.DWORD),
+            ("affinity", ctypes.c_size_t),
+            ("priority_class", wintypes.DWORD),
+            ("scheduling_class", wintypes.DWORD),
+        ]
+
+    class ExtendedLimits(ctypes.Structure):
+        _fields_ = [
+            ("basic", BasicLimits),
+            ("io_counters", ctypes.c_uint64 * 6),
+            ("process_memory", ctypes.c_size_t),
+            ("job_memory", ctypes.c_size_t),
+            ("peak_process_memory", ctypes.c_size_t),
+            ("peak_job_memory", ctypes.c_size_t),
+        ]
+
+    kill_on_job_close = 0x2000
+    extended_limit_information = 9
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = wintypes.HANDLE
+    kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel32.CreateJobObjectW.restype = handle
+    kernel32.SetInformationJobObject.argtypes = [
+        handle,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    kernel32.GetCurrentProcess.restype = handle
+    kernel32.AssignProcessToJobObject.argtypes = [handle, handle]
+    kernel32.CloseHandle.argtypes = [handle]
+
+    limits = ExtendedLimits()
+    limits.basic.limit_flags = kill_on_job_close
+    job = kernel32.CreateJobObjectW(None, None)
+    if job and (
+        kernel32.SetInformationJobObject(
+            job,
+            extended_limit_information,
+            ctypes.byref(limits),
+            ctypes.sizeof(limits),
+        )
+        and kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess())
+    ):
+        _own_job = job
+        return
+    if job:
+        kernel32.CloseHandle(job)
+    sys.stderr.write(
+        "[hooks.common] A killed hook would leave this type check running.\n"
+    )
 
 
 def _validate_gate_state_entry(entry: Any) -> dict[str, Any]:
@@ -369,33 +469,43 @@ def get_field(data: dict[str, Any], *keys: str, default: Any = None) -> Any:
 def run_process(
     cmd: list[str],
     cwd: Path | str | None = None,
-    timeout: int = 30,
+    timeout: int | None = 30,
     env: dict[str, str] | None = None,
+    *,
+    slot: IO[bytes] | None = None,
+    capture: bool = True,
 ) -> tuple[int, str, str]:
-    """Execute a subprocess command with timeout and captured output."""
+    """Execute a subprocess command with timeout and captured output.
+
+    ``slot`` is the held type check slot of a compiler run. Without ``capture``
+    the command writes to the terminal of the caller.
+    """
     process_env = os.environ.copy()
     if env:
         process_env.update(env)
 
     proc: subprocess.Popen[str] | None = None
     try:
+        if slot is not None:
+            end_children_with_this_process()
         # Python 3.14 is required; these Python <3.6 compatibility findings do not apply.
         proc = subprocess.Popen(  # noqa: S603
             cmd,
             cwd=str(cwd) if cwd else None,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stdout=subprocess.PIPE if capture else None,
+            stderr=subprocess.PIPE if capture else None,
             text=True,
             encoding="utf-8",
             errors="replace",
             env=process_env,
             shell=False,
             start_new_session=os.name != "nt",
+            **_slot_popen_options(slot),
         )
         try:
             stdout, stderr = proc.communicate(timeout=timeout)
-            return proc.returncode, stdout, stderr
+            return proc.returncode, stdout or "", stderr or ""
         except subprocess.TimeoutExpired:
             cleanup_ok, cleanup_detail = _cleanup_owned_process(proc)
             diagnostic = f"Command timed out after {timeout} seconds: {' '.join(cmd)}"

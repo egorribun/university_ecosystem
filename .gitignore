@@ -452,6 +452,7 @@ artifacts/
 .agents/**/.gate_state.json
 .agents/hooks/.gate_state.json.lock
 .agents/hooks/..gate_state.json.initialized
+.agents/hooks/..gate_state.json.unchecked
 .agents/hooks/..gate_state.json.*.tmp
 .agents/**/progress.md
 .agents/**/BRIEFING*.md

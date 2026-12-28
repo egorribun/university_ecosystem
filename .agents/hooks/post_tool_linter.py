@@ -6,7 +6,9 @@ Executes language-specific linters and formatters immediately after file edits:
   computer; postponed to the stop gate when busy or short of memory
 - Go (.go): gofmt -w & go vet in services/
 
-Always returns an empty dict `{}` on stdout per Antigravity contract.
+Returns an empty dict `{}` on stdout per Antigravity contract. Only a postponed
+type check adds `overwriteResult`: the tool's own output and a note that nothing
+was checked.
 """
 
 from __future__ import annotations
@@ -48,6 +50,10 @@ except (ImportError, ValueError):
     )
 
 GATE_STATE_HISTORY_LIMIT = 50
+# How the recorded output of a type check that reported nothing begins. The stop
+# gate tells these apart from the errors of a compiler that did run.
+TYPE_CHECK_POSTPONED_PREFIX = "TypeScript check postponed after this edit:"
+TYPE_CHECK_TIMED_OUT_PREFIX = "TypeScript check timed out in PostToolUse;"
 GATE_STATE_INITIALIZED_MARKER_CONTENT = b"hook-gate-state-initialized-v1\n"
 
 
@@ -262,17 +268,16 @@ def check_typescript(file_path: Path, repo_root: Path) -> tuple[bool, str]:
     try:
         # No waiting after an edit: a postponed check is recorded as not passing,
         # and the stop gate runs it.
-        with type_check_slot():
-            code, stdout, stderr = run_process(cmd, cwd=frontend_dir, timeout=90)
+        with type_check_slot() as slot:
+            code, stdout, stderr = run_process(
+                cmd, cwd=frontend_dir, timeout=90, slot=slot
+            )
     except TypeCheckNotStarted as exc:
-        return (
-            False,
-            f"TypeScript check postponed after this edit: {exc}. It has not run.",
-        )
+        return False, f"{TYPE_CHECK_POSTPONED_PREFIX} {exc}. It has not run."
     if code == -1:
         return (
             False,
-            "TypeScript check timed out in PostToolUse; quality status is unresolved.",
+            f"{TYPE_CHECK_TIMED_OUT_PREFIX} quality status is unresolved.",
         )
     passed = code == 0
     output = stdout.strip() if stdout else stderr.strip()
@@ -356,6 +361,15 @@ def evaluate_post_tool(payload: dict[str, Any]) -> dict[str, Any]:
     elif suffix in (".ts", ".tsx", ".js", ".jsx"):
         passed, output = check_typescript(target_path, repo_root)
         update_gate_state(str(target_path), "tsc", passed, output)
+        result = payload.get("result")
+        if output.startswith(TYPE_CHECK_POSTPONED_PREFIX) and isinstance(result, str):
+            # Antigravity shows this instead of the tool's output, so the agent
+            # learns at the edit that nothing was checked.
+            note = (
+                f"NOT CHECKED: {output} This says nothing about the code. The stop "
+                "gate runs the check later; do not change code to get past this."
+            )
+            return {"overwriteResult": f"{result}\n\n{note}"}
     elif suffix == ".go":
         passed, output = format_and_check_go(target_path, repo_root)
         update_gate_state(str(target_path), "gofmt/govet", passed, output)
