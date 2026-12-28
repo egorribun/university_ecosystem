@@ -170,6 +170,15 @@ const mergeOlderMessagePage = (
   }
 }
 
+const isNewerThanFetched = (
+  message: ApiMessage,
+  fetchedNewest: ApiMessage | undefined
+): boolean => {
+  if (!fetchedNewest) return true
+  const order = compareMessageOrder(message, fetchedNewest)
+  return order !== null && order > 0
+}
+
 const mergeHydratedMessagePage = (
   current: MessagesListResponse | undefined,
   fetched: MessagesListResponse,
@@ -179,42 +188,55 @@ const mergeHydratedMessagePage = (
 ): MessagesListResponse => {
   const byId = new Map<string, ApiMessage>()
   fetched.items.forEach((message) => byId.set(message.id, message))
+  const fetchedIds = new Set(fetched.items.map((message) => message.id))
+  const beforeById = new Map<string, ApiMessage>()
+  atRequestStart?.items.forEach((item) => beforeById.set(item.id, item))
+  // Overlap must compare the snapshot from when the request started, not
+  // `current`, or a live copy of a message in `fetched` arriving during the
+  // request would falsely keep stale cached history.
+  const pagesOverlap =
+    !cleared &&
+    current !== undefined &&
+    atRequestStart !== undefined &&
+    atRequestStart.items.some((message) => fetchedIds.has(message.id))
+  const fetchedNewest = [...fetched.items].sort(compareMessages).at(-1)
   // The cache is sampled only after this request resolves, so it may contain a
-  // newer WebSocket edit/delete/read/reaction than the REST snapshot. Compare
-  // edit timestamps when available, preserve either deletion tombstone, and
-  // otherwise retain the live record plus live-only ids.
+  // newer WebSocket edit/delete/read/reaction than the REST snapshot. Retain
+  // server-absent cached messages only when pages overlap, or when they arrived
+  // after the request started and are newer than the server page.
   current?.items.forEach((message) => {
     const server = byId.get(message.id)
-    const before = atRequestStart?.items.find((item) => item.id === message.id)
-    if (cleared && !server && before === message) return
-    let merged = server
-      ? mergeMessageVersions(
-          message,
-          server,
-          Boolean(before && before.reply_to !== message.reply_to)
-        )
-      : message
-    if (server && authoritativeEdits.has(message.id) && !message.deleted_at) {
+    const before = beforeById.get(message.id)
+    if (!server) {
+      if (pagesOverlap || (before === undefined && isNewerThanFetched(message, fetchedNewest))) {
+        byId.set(message.id, message)
+      }
+      return
+    }
+    let merged = mergeMessageVersions(
+      message,
+      server,
+      Boolean(before && before.reply_to !== message.reply_to)
+    )
+    if (authoritativeEdits.has(message.id) && !message.deleted_at) {
       merged = { ...merged, content: server.content, edited_at: server.edited_at }
     }
     // A fresh aggregate repairs missed or duplicated deltas. If a live frame
     // changed reactions during the request, retain that later transport state.
     byId.set(
       message.id,
-      server && before && before.reactions === message.reactions
+      before && before.reactions === message.reactions
         ? { ...merged, reactions: server.reactions }
         : merged
     )
   })
   const items = [...byId.values()].sort(compareMessages)
-  const fetchedIds = new Set(fetched.items.map((message) => message.id))
-  const preservesOlderFrontier =
-    !cleared && current !== undefined && current.items.length > 0 && !fetchedIds.has(items[0]!.id)
+  const preservesOlderFrontier = pagesOverlap && !fetchedIds.has(items[0]!.id)
   return {
     ...fetched,
     items,
-    has_more: preservesOlderFrontier ? current.has_more : fetched.has_more,
-    next_cursor: preservesOlderFrontier ? current.next_cursor : fetched.next_cursor,
+    has_more: preservesOlderFrontier ? current!.has_more : fetched.has_more,
+    next_cursor: preservesOlderFrontier ? current!.next_cursor : fetched.next_cursor,
   }
 }
 
