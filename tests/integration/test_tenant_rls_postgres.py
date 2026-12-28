@@ -126,6 +126,11 @@ def rls_schema(request: pytest.FixtureRequest) -> Iterator[SimpleNamespace]:
                 connection.exec_driver_sql(
                     f'GRANT SELECT (user_id, used), UPDATE (used) ON public.password_reset_tokens TO "{ordinary_role}"'
                 )
+                # It also consumes the pending email-change links, which it locks
+                # by id first.
+                connection.exec_driver_sql(
+                    f'GRANT SELECT (id, user_id, used), UPDATE (used) ON public.email_change_tokens TO "{ordinary_role}"'
+                )
                 for table in _CORE_TABLES:
                     connection.exec_driver_sql(
                         f'ALTER TABLE public.{table} OWNER TO "{ordinary_role}"'
@@ -368,7 +373,6 @@ async def test_news_service_producer_is_stamped_and_rls_scoped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The mapped News producer is owned by its transaction tenant."""
-    from unittest.mock import MagicMock
 
     from app.core.db.listeners import register_tenant_listeners
     from app.core.tenant import bypass_rls_ctx, tenant_id_ctx
@@ -376,7 +380,6 @@ async def test_news_service_producer_is_stamped_and_rls_scoped(
     from app.repositories.unit_of_work import uow_from_session
     from app.schemas import schemas
     from app.services.news_service import NewsService
-    from app.services.vector_service import VectorService
 
     def suppress_outbox_event(_self: News, _event: object) -> None:
         return None
@@ -394,9 +397,7 @@ async def test_news_service_producer_is_stamped_and_rls_scoped(
     news_id: uuid.UUID | None = None
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
-            service = NewsService(
-                uow_from_session(session), vector_service=MagicMock(spec=VectorService)
-            )
+            service = NewsService(uow_from_session(session))
             record = await service.create_news(
                 schemas.NewsCreate(title="Service ownership", content="trigger proof")
             )
