@@ -27,6 +27,21 @@ defined in [`app/core/versioning.py`](../app/core/versioning.py).
 - Infrastructure endpoints must keep stable paths unless every in-repository
   and deployed consumer is migrated together.
 
+## Marked for removal (2026-12-28)
+
+These operations are still served and behave as before. The OpenAPI document
+marks them `deprecated` because the next change removes them, and the
+compatibility check lets an operation disappear only after the released document
+marks it:
+
+- `GET /admin/audit` and `GET /admin/feature-flags`, the copies without the
+  `/api/v1` prefix. The `/api/v1/admin/*` routes stay.
+- `GET /api/v1/events/{event_id}/files`. An event's files still come with the
+  event itself.
+- `GET /api/v1/notifications/admin/dead-letter`,
+  `POST /api/v1/notifications/admin/dead-letter/retry` and
+  `POST /api/v1/notifications/admin/dead-letter/purge`.
+
 ## One-time v1 security exception: directory search (2026-10-17)
 
 The owner approved a narrow restriction in the existing v1 API:

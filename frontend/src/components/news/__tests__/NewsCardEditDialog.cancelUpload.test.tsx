@@ -361,7 +361,7 @@ describe("NewsCardEditDialog upload cancel", () => {
   })
 
   it.each(CLOSE_WAYS)(
-    "asks before discarding on %s while uploading, keeping or aborting based on choice",
+    "asks nothing on %s while uploading, and Cancel upload still stops it",
     async (way) => {
       const user = userEvent.setup()
       const capture = createSignalCapture()
@@ -370,39 +370,26 @@ describe("NewsCardEditDialog upload cancel", () => {
         .mockImplementationOnce((_url, _data, config) =>
           createAbortablePendingUpload(capture.record(config?.signal))
         )
-      const patchSpy = vi.spyOn(api, "patch").mockResolvedValueOnce(makeAxiosResponse({}))
+      const patchSpy = vi.spyOn(api, "patch")
       const { i18n, onClose } = renderDialog("en")
 
       await editDraftAndStartUpload(user, i18n, () => expect(postSpy).toHaveBeenCalledOnce())
-      expect(capture.signal).toBeInstanceOf(AbortSignal)
-      expect(screen.getByRole("button", { name: "Cancel upload" })).toBeInTheDocument()
 
       await closeBy(user, i18n, way)
-      await screen.findByRole("dialog", { name: i18n.t("common:dialogs.unsavedChanges.title") })
+
+      expect(screen.getByRole("dialog", { name: i18n.t("news:dialogs.edit.title") })).toBeVisible()
       expect(capture.signal?.aborted).toBe(false)
       expect(onClose).not.toHaveBeenCalled()
 
-      await user.click(screen.getByRole("button", { name: i18n.t("common:buttons.keepEditing") }))
-      await screen.findByRole("dialog", { name: i18n.t("news:dialogs.edit.title") })
-      expect(capture.signal?.aborted).toBe(false)
-      expect(screen.getByRole("button", { name: "Cancel upload" })).toBeInTheDocument()
-      expect(onClose).not.toHaveBeenCalled()
+      await user.click(screen.getByRole("button", { name: "Cancel upload" }))
 
-      await closeBy(user, i18n, way)
-      await screen.findByRole("dialog", { name: i18n.t("common:dialogs.unsavedChanges.title") })
-      await user.click(
-        screen.getByRole("button", { name: i18n.t("common:buttons.discardChanges") })
-      )
-
-      await waitFor(() => expect(capture.signal?.aborted).toBe(true))
-      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+      expect(capture.signal?.aborted).toBe(true)
+      await waitFor(() => expect(saveButton(i18n)).toBeEnabled())
       expect(patchSpy).not.toHaveBeenCalled()
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     }
   )
 
-  it("asks before discarding on Back navigation while uploading and aborts before returning to /prev", async () => {
+  it("stays on the form on Back while uploading, asking nothing", async () => {
     const user = userEvent.setup()
     const capture = createSignalCapture()
     const postSpy = vi
@@ -410,35 +397,24 @@ describe("NewsCardEditDialog upload cancel", () => {
       .mockImplementationOnce((_url, _data, config) =>
         createAbortablePendingUpload(capture.record(config?.signal))
       )
-    const patchSpy = vi.spyOn(api, "patch").mockResolvedValueOnce(makeAxiosResponse({}))
     const { i18n, router, onClose } = await mountOnForm("en")
 
     await editDraftAndStartUpload(user, i18n, () => expect(postSpy).toHaveBeenCalledOnce())
-    expect(capture.signal).toBeInstanceOf(AbortSignal)
-    expect(screen.getByRole("button", { name: "Cancel upload" })).toBeInTheDocument()
 
+    const popped = new Promise((resolve) =>
+      window.addEventListener("popstate", resolve, { once: true })
+    )
     window.history.back()
-    await screen.findByRole("dialog", { name: i18n.t("common:dialogs.unsavedChanges.title") })
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/form")
-      expect(window.location.pathname).toBe("/form")
-    })
+    await popped
+
+    await waitFor(() => expect(window.location.pathname).toBe("/form"))
+    expect(router.state.location.pathname).toBe("/form")
+    expect(screen.getByRole("dialog", { name: i18n.t("news:dialogs.edit.title") })).toBeVisible()
     expect(capture.signal?.aborted).toBe(false)
     expect(onClose).not.toHaveBeenCalled()
-
-    await user.click(screen.getByRole("button", { name: i18n.t("common:buttons.discardChanges") }))
-
-    await waitFor(() => expect(capture.signal?.aborted).toBe(true))
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/prev")
-      expect(window.location.pathname).toBe("/prev")
-    })
-    expect(onClose).toHaveBeenCalledOnce()
-    expect(patchSpy).not.toHaveBeenCalled()
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
-  it("hides Cancel upload, disables Cancel, ignores Escape, and lets Back leave without asking while api.patch is running", async () => {
+  it("hides Cancel upload, disables Cancel, and stays on Escape and Back while api.patch is running", async () => {
     const user = userEvent.setup()
     const deferredPatch = createDeferred<AxiosResponse<Record<string, never>>>()
     const postSpy = vi
@@ -461,14 +437,17 @@ describe("NewsCardEditDialog upload cancel", () => {
       ).not.toBeInTheDocument()
       expect(onClose).not.toHaveBeenCalled()
 
+      const popped = new Promise((resolve) =>
+        window.addEventListener("popstate", resolve, { once: true })
+      )
       window.history.back()
-      await waitFor(() => {
-        expect(router.state.location.pathname).toBe("/prev")
-        expect(window.location.pathname).toBe("/prev")
-      })
+      await popped
+      await waitFor(() => expect(window.location.pathname).toBe("/form"))
+      expect(router.state.location.pathname).toBe("/form")
       expect(
         screen.queryByRole("dialog", { name: i18n.t("common:dialogs.unsavedChanges.title") })
       ).not.toBeInTheDocument()
+      expect(screen.getByRole("status")).toHaveTextContent(i18n.t("common:statuses.saving"))
       expect(onClose).not.toHaveBeenCalled()
 
       await act(async () => {
@@ -478,45 +457,6 @@ describe("NewsCardEditDialog upload cancel", () => {
       await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
     } finally {
       await act(async () => {
-        deferredPatch.resolve(makeAxiosResponse({}))
-      })
-    }
-  })
-
-  it("dismisses an open discard prompt once upload finishes and api.patch starts", async () => {
-    const user = userEvent.setup()
-    const deferredUpload = createDeferred<AxiosResponse<{ url: string }>>()
-    const deferredPatch = createDeferred<AxiosResponse<Record<string, never>>>()
-    const postSpy = vi.spyOn(api, "post").mockImplementationOnce(() => deferredUpload.promise)
-    const patchSpy = vi.spyOn(api, "patch").mockImplementationOnce(() => deferredPatch.promise)
-    const { i18n, onClose, onSuccess } = await mountOnForm("en")
-
-    try {
-      await editDraftAndStartUpload(user, i18n, () => expect(postSpy).toHaveBeenCalledOnce())
-      await user.keyboard("{Escape}")
-      await screen.findByRole("dialog", { name: i18n.t("common:dialogs.unsavedChanges.title") })
-
-      await act(async () => {
-        deferredUpload.resolve(makeAxiosResponse({ url: "https://example.test/cover.png" }))
-      })
-      await waitFor(() => expect(patchSpy).toHaveBeenCalledOnce())
-
-      await waitFor(() =>
-        expect(
-          screen.queryByRole("dialog", { name: i18n.t("common:dialogs.unsavedChanges.title") })
-        ).not.toBeInTheDocument()
-      )
-      expect(screen.getByRole("dialog", { name: i18n.t("news:dialogs.edit.title") })).toBeVisible()
-      expect(onClose).not.toHaveBeenCalled()
-
-      await act(async () => {
-        deferredPatch.resolve(makeAxiosResponse({}))
-      })
-      await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
-      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
-    } finally {
-      await act(async () => {
-        deferredUpload.resolve(makeAxiosResponse({ url: "https://example.test/cover.png" }))
         deferredPatch.resolve(makeAxiosResponse({}))
       })
     }

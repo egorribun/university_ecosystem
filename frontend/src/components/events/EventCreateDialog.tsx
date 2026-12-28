@@ -119,8 +119,6 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     uploadAbortRef.current = null
   }, [])
 
-  const savingOnly = isCreating && !isUploadingImage
-
   const hasUnsavedChanges =
     Object.values(draft).some(Boolean) ||
     Boolean(selectedImage) ||
@@ -128,8 +126,12 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     imageUploadFailed
 
   const { proceed: proceedLeave, cancel: cancelLeave } = useLeaveGuard({
-    active: open && hasUnsavedChanges && !savingOnly,
-    onBlock: () => setDiscardConfirmationOpen(true),
+    active: open && hasUnsavedChanges,
+    // While saving, a leave is dropped without a word: the form stays for the answer.
+    onBlock: () => {
+      if (isCreating) cancelLeave()
+      else setDiscardConfirmationOpen(true)
+    },
   })
 
   useEffect(() => {
@@ -193,7 +195,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   }
 
   const requestClose = () => {
-    if (savingOnly) {
+    if (isCreating) {
       // Escape deactivates the focus trap. Remounting the visible dialog restores
       // keyboard containment without changing the draft or pending request.
       setDialogTrapVersion((current) => current + 1)
@@ -357,21 +359,21 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                       {t("common:errors.generic")}
                     </p>
                   )}
-                  {isCreating && (
-                    <p role="status" className="sr-only">
-                      {t("common:statuses.saving")}
-                    </p>
-                  )}
                 </>
               }
             />
           </DialogContent>
           <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
+            {isCreating && (
+              <p role="status" className="text-sm text-text-secondary sm:mr-auto">
+                {t("common:statuses.saving")}
+              </p>
+            )}
             <Button
               type="button"
               variant="ghost"
               onClick={requestClose}
-              disabled={savingOnly}
+              disabled={isCreating}
               className="w-full sm:w-auto"
             >
               {t("common:buttons.cancel")}

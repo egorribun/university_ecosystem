@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
 import { Button } from "@/components/ui/Button"
 import { Skeleton } from "@/components/ui/Skeleton"
+import { NoConnection } from "@/components/feedback/OfflineFallback"
 import { StoryCircle } from "@/components/ui/StoryCircle"
 import SmartImage from "@/components/media/SmartImage"
 import type { DashboardStory } from "@/hooks/useDashboardStories"
@@ -27,6 +28,8 @@ interface StoryListProps {
   stories: DashboardStory[]
   loading?: boolean
   isError?: boolean
+  /** Never loaded, and the browser is offline. */
+  offline?: boolean
   onRetry?: () => void
   onPrefetch?: () => void
   onOpenStory: (story: DashboardStory, index: number) => void
@@ -43,6 +46,7 @@ export const StoryList = memo(function StoryList({
   stories,
   loading = false,
   isError = false,
+  offline = false,
   onRetry,
   onPrefetch,
   onOpenStory,
@@ -207,7 +211,13 @@ export const StoryList = memo(function StoryList({
           ))}
         </div>
       )}
-      {!loading && !hasStories && isError && (
+      {offline && (
+        <NoConnection
+          onRetry={onRetry}
+          className="rounded-xl border border-border-subtle bg-surface px-4 py-3"
+        />
+      )}
+      {!loading && !offline && !hasStories && isError && (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface px-4 py-3"
@@ -220,7 +230,7 @@ export const StoryList = memo(function StoryList({
           )}
         </div>
       )}
-      {!loading && !hasStories && !isError && (
+      {!loading && !offline && !hasStories && !isError && (
         <div role="status" className="rounded-xl border border-border-subtle bg-surface px-4 py-3">
           <p className="text-sm font-medium text-text-primary">{t("stories.empty")}</p>
           <p className="mt-1 text-sm text-text-secondary">{t("stories.emptyDescription")}</p>

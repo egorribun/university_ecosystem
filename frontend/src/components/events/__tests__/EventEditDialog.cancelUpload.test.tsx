@@ -465,7 +465,7 @@ describe("EventDetailEditDialog upload cancellation", () => {
           [copy.titleField]: copy.updatedTitle,
           image_url: "https://cdn.example/retry.png",
         },
-        { headers: { "If-Match": '"v1"' } }
+        { headers: { "If-Match": '"v1"' }, params: { lang: language } }
       )
       expect(onError).not.toHaveBeenCalled()
       expect(onClose).toHaveBeenCalledOnce()
@@ -507,11 +507,9 @@ describe("EventDetailEditDialog upload cancellation", () => {
     expect(screen.getByAltText(copy.previewAlt)).toHaveAttribute("src", "blob:preview-1")
   })
 
-  it("asks before discarding on Escape during upload, keeps uploading on Keep editing, and aborts and closes on Discard changes", async () => {
+  it("asks nothing on Escape during upload and keeps uploading", async () => {
     const copy = COPY.en
     const onClose = vi.fn()
-    const onSuccess = vi.fn()
-    const onError = vi.fn()
     let capturedSignal: AbortSignal | undefined
     const pendingUpload = createDeferred<string>()
     mocks.uploadEventImage.mockImplementationOnce((_file, _eventId, signal) => {
@@ -519,40 +517,24 @@ describe("EventDetailEditDialog upload cancellation", () => {
       return pendingUpload.promise
     })
 
-    const { user } = await mountEditDialog({ mode: "detail", onClose, onSuccess, onError })
+    const { user } = await mountEditDialog({ mode: "detail", onClose })
     await editTitleAndPickImage(user, copy)
     await user.click(screen.getByRole("button", { name: copy.save }))
     await waitFor(() => expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1))
 
     await user.keyboard("{Escape}")
-    const question = await screen.findByRole("alertdialog", { name: copy.discardTitle })
-    expect(question).toHaveAccessibleDescription(copy.discardDescription)
 
-    await user.click(screen.getByRole("button", { name: copy.keepEditing }))
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-    expect(capturedSignal).toBeInstanceOf(AbortSignal)
-    expect(capturedSignal?.aborted).toBe(false)
+    expect(screen.getByRole("dialog", { name: copy.editTitle })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: copy.cancel })).toBeDisabled()
     expect(screen.getByRole("button", { name: copy.cancelUpload })).toBeInTheDocument()
+    expect(capturedSignal?.aborted).toBe(false)
     expect(onClose).not.toHaveBeenCalled()
-
-    await user.keyboard("{Escape}")
-    await screen.findByRole("alertdialog", { name: copy.discardTitle })
-    await user.click(screen.getByRole("button", { name: copy.discardChanges }))
-    await flushMicrotasks()
-
-    expect(capturedSignal?.aborted).toBe(true)
-    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(mocks.apiPatch).not.toHaveBeenCalled()
-    expect(onError).not.toHaveBeenCalled()
-    expect(onSuccess).not.toHaveBeenCalled()
   })
 
-  it("asks before leaving on Back during upload, and aborts and navigates back on Discard changes", async () => {
+  it("stays on the form on Back during upload, asking nothing", async () => {
     const copy = COPY.en
     const onClose = vi.fn()
-    const onSuccess = vi.fn()
-    const onError = vi.fn()
     let capturedSignal: AbortSignal | undefined
     const pendingUpload = createDeferred<string>()
     mocks.uploadEventImage.mockImplementationOnce((_file, _eventId, signal) => {
@@ -560,33 +542,22 @@ describe("EventDetailEditDialog upload cancellation", () => {
       return pendingUpload.promise
     })
 
-    const { router, user } = await mountEditDialog({ mode: "detail", onClose, onSuccess, onError })
+    const { router, user } = await mountEditDialog({ mode: "detail", onClose })
     await editTitleAndPickImage(user, copy)
     await user.click(screen.getByRole("button", { name: copy.save }))
     await waitFor(() => expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1))
 
+    const popped = new Promise((resolve) =>
+      window.addEventListener("popstate", resolve, { once: true })
+    )
     window.history.back()
+    await popped
 
-    const question = await screen.findByRole("alertdialog", { name: copy.discardTitle })
-    expect(question).toHaveAccessibleDescription(copy.discardDescription)
-    await waitFor(() => {
-      expect(window.location.pathname).toBe("/form")
-      expect(router.state.location.pathname).toBe("/form")
-    })
-
-    await user.click(screen.getByRole("button", { name: copy.discardChanges }))
-    await flushMicrotasks()
-
-    expect(capturedSignal).toBeInstanceOf(AbortSignal)
-    expect(capturedSignal?.aborted).toBe(true)
-    await waitFor(() => {
-      expect(window.location.pathname).toBe("/prev")
-      expect(router.state.location.pathname).toBe("/prev")
-    })
-    expect(await screen.findByText("Previous page")).toBeInTheDocument()
-    expect(mocks.apiPatch).not.toHaveBeenCalled()
-    expect(onError).not.toHaveBeenCalled()
-    expect(onSuccess).not.toHaveBeenCalled()
+    await waitFor(() => expect(window.location.pathname).toBe("/form"))
+    expect(router.state.location.pathname).toBe("/form")
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(capturedSignal?.aborted).toBe(false)
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it("locks the dialog without Cancel upload once the upload finishes and patch is pending", async () => {
@@ -761,9 +732,8 @@ describe("EventEditDialog wired to useEventCardLogic upload cancellation", () =>
     expect(screen.getByAltText(copy.previewAlt)).toHaveAttribute("src", "blob:preview-1")
   })
 
-  it("asks before discarding on Escape during upload, keeps uploading on Keep editing, and aborts and closes on Discard changes", async () => {
+  it("asks nothing on Escape during upload and keeps uploading", async () => {
     const copy = COPY.en
-    const onChange = vi.fn()
     let capturedSignal: AbortSignal | undefined
     const pendingUpload = createDeferred<{ data: { url: string } }>()
     mocks.apiPost.mockImplementationOnce((_url, _data, config) => {
@@ -771,31 +741,17 @@ describe("EventEditDialog wired to useEventCardLogic upload cancellation", () =>
       return pendingUpload.promise
     })
 
-    const { user } = await mountEditDialog({ mode: "card", onChange })
+    const { user } = await mountEditDialog({ mode: "card" })
     await editTitleAndPickImage(user, copy)
     await user.click(screen.getByRole("button", { name: copy.save }))
     await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledTimes(1))
 
     await user.keyboard("{Escape}")
-    const question = await screen.findByRole("alertdialog", { name: copy.discardTitle })
-    expect(question).toHaveAccessibleDescription(copy.discardDescription)
 
-    await user.click(screen.getByRole("button", { name: copy.keepEditing }))
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-    expect(capturedSignal).toBeInstanceOf(AbortSignal)
-    expect(capturedSignal?.aborted).toBe(false)
+    expect(screen.getByRole("dialog", { name: copy.editTitle })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: copy.cancelUpload })).toBeInTheDocument()
-
-    await user.keyboard("{Escape}")
-    await screen.findByRole("alertdialog", { name: copy.discardTitle })
-    await user.click(screen.getByRole("button", { name: copy.discardChanges }))
-    await flushMicrotasks()
-
-    expect(capturedSignal?.aborted).toBe(true)
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-    expect(mocks.apiPatch).not.toHaveBeenCalled()
-    expect(onChange).not.toHaveBeenCalled()
-    expect(screen.getByTestId("snackbar")).toHaveTextContent("")
+    expect(capturedSignal?.aborted).toBe(false)
   })
 
   it("locks the dialog without Cancel upload once the upload finishes and patch is pending", async () => {

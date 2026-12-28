@@ -269,7 +269,10 @@ describe("NewsDetailEditDialog mutation contracts", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "common:buttons.saving" })).toBeInTheDocument()
     )
-    expect(screen.getByRole("button", { name: "common:buttons.saving" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "common:buttons.saving" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
     expect(screen.getByRole("button", { name: "common:buttons.uploadPhoto" })).toHaveAttribute(
       "aria-disabled",
       "true"

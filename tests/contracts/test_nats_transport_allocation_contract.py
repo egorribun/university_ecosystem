@@ -462,7 +462,7 @@ _CONSUMER_SELECTORS = (
     "tests/test_auth_email_delivery.py::test_legacy_parking_keeps_logical_dedup_and_protects_reopened_rows",
     "tests/test_auth_email_delivery.py::test_sealed_round_trip_preserves_bytes_and_native_expiry",
     "tests/test_auth_email_delivery.py::test_marked_round_trip_never_falls_back_to_legacy_delivery",
-    "tests/test_auth_email_delivery.py::test_unsafe_marked_parking_uses_existing_nak_without_plaintext",
+    "tests/test_auth_email_delivery.py::test_unprotectable_auth_mail_is_ended_without_plaintext",
     "tests/test_auth_email_delivery.py::test_protected_replay_reopens_original_legacy_job_without_hash_drift",
     "tests/test_auth_email_delivery.py::test_real_worker_legacy_failure_keeps_sentry_event_secret_free",
     "tests/test_chat_remove_cache_failure.py",

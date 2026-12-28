@@ -45,8 +45,11 @@ def make_stored_event(
 
 
 @pytest.fixture
-def worker() -> OutboxWorker:
-    return OutboxWorker(poll_interval=0.01, batch_size=5, max_retries=3)
+def worker(monkeypatch) -> OutboxWorker:
+    worker = OutboxWorker(poll_interval=0.01, batch_size=5, max_retries=3)
+    # The tests below drive one loop; the push loop has tests of its own.
+    monkeypatch.setattr(worker, "_push_loop", AsyncMock())
+    return worker
 
 
 # ---------------------------------------------------------------------------
@@ -986,3 +989,90 @@ async def test_process_batch_poison_pill_dlq_runtime_error_marks_failed_and_comm
     assert se.error_count == 1
     assert se.processed_at is None
     assert _OUTBOX_BATCH_RETRY_PENDING.get() is True
+
+
+# ---------------------------------------------------------------------------
+# The push loop: a slow push batch never holds back other events
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_run_forever_drains_push_events_in_a_loop_of_their_own(monkeypatch):
+    main = OutboxWorker(poll_interval=2.5, batch_size=7, max_retries=4)
+    drained: list[OutboxWorker] = []
+    both_draining = asyncio.Event()
+
+    async def drain(self: OutboxWorker) -> None:
+        drained.append(self)
+        if len(drained) == 2:
+            both_draining.set()
+        await both_draining.wait()
+
+    monkeypatch.setattr(OutboxWorker, "_drain", drain)
+    monkeypatch.setattr(main, "_listen_loop", AsyncMock())
+
+    await asyncio.wait_for(main.run_forever(), timeout=5)
+
+    (push,) = [worker for worker in drained if worker is not main]
+    assert (push.push_only, main.push_only) == (True, False)
+    assert (push.poll_interval, push.batch_size, push.max_retries) == (2.5, 7, 4)
+    assert push._is_running is True
+    assert main._push_worker is None
+
+
+@pytest.mark.asyncio
+async def test_a_notification_wakes_both_loops_and_stop_ends_both() -> None:
+    main = OutboxWorker()
+    push = OutboxWorker(push_only=True)
+    main._push_worker = push
+    main._is_running = push._is_running = True
+
+    main._on_notification()
+    assert main._wakeup_event.is_set()
+    assert push._wakeup_event.is_set()
+
+    push._wakeup_event.clear()
+    await main.stop()
+    assert (main._is_running, push._is_running) == (False, False)
+    assert push._wakeup_event.is_set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kwargs", "has_push_loop", "expected"),
+    [
+        ({}, True, ["user.created"]),
+        ({"push_only": True}, False, ["notification.delivery_requested"]),
+        ({}, False, ["notification.delivery_requested", "user.created"]),
+    ],
+    ids=["beside-a-push-loop", "the-push-loop", "one-batch-by-hand"],
+)
+async def test_each_loop_takes_its_own_events(
+    db_session, monkeypatch, kwargs, has_push_loop, expected
+):
+    from app.models.domain_events import StoredEvent
+
+    db_session.add_all(
+        StoredEvent(
+            id=uuid.uuid4(),
+            event_type=event_type,
+            aggregate_type=event_type,
+            aggregate_id=str(uuid.uuid4()),
+            payload={},
+        )
+        for event_type in ("notification.delivery_requested", "user.created")
+    )
+    await db_session.commit()
+    worker = OutboxWorker(batch_size=10, **kwargs)
+    if has_push_loop:
+        worker._push_worker = OutboxWorker(push_only=True)
+    dispatched: list[str] = []
+
+    async def record(event: Any) -> None:
+        dispatched.append(event.event_type)
+
+    monkeypatch.setattr(worker, "_dispatch_event", record)
+
+    await worker.process_batch()
+
+    assert sorted(dispatched) == expected

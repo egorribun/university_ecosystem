@@ -345,6 +345,22 @@ describe("NewsDetailEditDialog branches", () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it("closes on the server's answer, not on the lists being fetched again", async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    const onClose = vi.fn()
+    const { invalidateSpy } = renderDialog({ ...baseProps, onSuccess, onClose })
+    // A refetch pauses when the connection drops after the save, and never settles.
+    invalidateSpy.mockReturnValue(new Promise(() => {}))
+
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated")
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["news", "news-1"] })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["news", "list"] })
+  })
+
   it("saves WITH a new image — uploads first (handleSave line 108 truthy)", async () => {
     const user = userEvent.setup()
     const onSuccess = vi.fn()
@@ -396,7 +412,7 @@ describe("NewsDetailEditDialog branches", () => {
 
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
     await waitFor(() => expect(updateNews).toHaveBeenCalledOnce())
-    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    // The person cannot close the form now; the page still can.
     rerender(
       <QueryClientProvider client={client}>
         <NewsDetailEditDialog {...props} open={false} />
@@ -407,7 +423,7 @@ describe("NewsDetailEditDialog branches", () => {
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated"))
     expect(onError).not.toHaveBeenCalled()
-    expect(onClose).toHaveBeenCalledOnce()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it("syncs editData from initialData when the dialog re-opens (effect line 69)", () => {

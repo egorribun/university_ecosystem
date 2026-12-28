@@ -311,7 +311,8 @@ describe("NewsCardEditDialog mutation contracts", () => {
       "aria-disabled",
       "true"
     )
-    expect(cancelButton).toBeEnabled()
+    // The upload is part of the save: closing waits for it, "Cancel upload" stops it.
+    expect(cancelButton).toBeDisabled()
     expect(screen.getByRole("button", { name: "common:buttons.cancelUpload" })).toBeVisible()
     expect(saveButton).toBeDisabled()
     expect(saveButton).toHaveAttribute("aria-busy", "true")

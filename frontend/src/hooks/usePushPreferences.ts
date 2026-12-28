@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ChangeEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { isAxiosError } from "axios"
 import { deleteSubscription, fetchPushTopics, updatePushTopics } from "@/api/notifications"
 import { logError, logWarning } from "@/app/logger"
 import {
@@ -63,6 +64,18 @@ function toTopicState(topics: readonly unknown[]): Record<NotificationTopicKey, 
 const readNotificationPermission = (): NotificationPermission =>
   typeof Notification === "undefined" ? "default" : Notification.permission
 
+/** The server's digest of a push endpoint (the start of its SHA-256). */
+async function endpointFingerprint(endpoint: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint))
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 12)
+}
+
+/** No answer from the server: offline, or the service worker gave up waiting. */
+const isUnreachable = (error: unknown) =>
+  isAxiosError(error) && (!error.response || error.response.status === 504)
+
 /** The session answered for another account than the query was keyed by. */
 class PushTopicsAccountChangedError extends Error {}
 
@@ -90,9 +103,17 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     enabled: confirmedUserId !== null && isPushSupported(),
   })
   const serverTopics = pushTopicsQuery.data
-  // Until the canonical preference is known, an explicit toggle would
-  // overwrite it (e.g. an opt-out) with a placeholder selection.
-  const topicsReady = pushTopicsQuery.isSuccess
+  const { refetch: refetchTopics } = pushTopicsQuery
+  // A list this device already knows stays on screen while the server cannot be
+  // reached. The switch is different: it never trusts an old answer.
+  const knownWhileUnreachable =
+    isUnreachable(pushTopicsQuery.failureReason ?? pushTopicsQuery.error) &&
+    (serverTopics !== undefined || getPersistedTopics({ userId: confirmedUserId }) !== undefined)
+  // A toggle starts from an answer of the server, fetched now or kept from
+  // earlier. A placeholder, or the list this browser only remembers, would
+  // overwrite what the server stores (e.g. an opt-out made elsewhere).
+  const topicsReady =
+    pushTopicsQuery.isSuccess || (knownWhileUnreachable && serverTopics !== undefined)
   const [topicState, setTopicState] = useState<Record<NotificationTopicKey, boolean>>(() => ({
     ...DEFAULT_NOTIFICATION_TOPICS,
   }))
@@ -120,6 +141,8 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   }
   // Topics chosen while notifications are off are sent explicitly on enable.
   const pendingExplicitTopicsRef = useRef<string[] | undefined>(undefined)
+  // The endpoint the server no longer has; switching on replaces it.
+  const droppedEndpointRef = useRef<string | undefined>(undefined)
   const [pushSupported, setPushSupported] = useState(true)
   const [notificationPermission, setNotificationPermission] = useState(readNotificationPermission)
   const [pushSubscription, setPushSubscription] = useState<PushSubscription | null>(null)
@@ -227,6 +250,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       const subscription = await ensurePushSubscription({
         registration,
         requestPermission: false,
+        droppedEndpoint: droppedEndpointRef.current,
         connect: {
           timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS,
           onRetry: () => setPushConnectStatus("retrying"),
@@ -467,6 +491,20 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
 
   useEffect(() => {
     let active = true
+    // A newer device can take this one's place on the server: push is then off here.
+    const dropIfReplaced = async (subscription: PushSubscription | null | undefined) => {
+      if (!subscription) return
+      // A topic write cancels the request under way, and the query then returns
+      // what it held before: an answer older than the question says nothing.
+      const askedAt = Date.now()
+      const { data, dataUpdatedAt, isError } = await refetchTopics({ cancelRefetch: false })
+      const registered = data?.device_fingerprints
+      if (isError || !registered || dataUpdatedAt < askedAt) return
+      if (registered.includes(await endpointFingerprint(subscription.endpoint))) return
+      droppedEndpointRef.current = subscription.endpoint
+      // Only the subscription that was asked about: the user may have made a new one since.
+      setPushSubscription((current) => (current === subscription ? null : current))
+    }
     const detectSubscription = async () => {
       try {
         const supported = isPushSupported()
@@ -483,6 +521,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         const subscription = await getOwnedPushSubscription(confirmedUserId)
         if (!active) return
         setPushSubscription(subscription)
+        return subscription
       } catch (error) {
         if (active) {
           logWarning(t("notifications:messages.detectFailed"), error)
@@ -491,20 +530,21 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         if (active) setPushInitializing(false)
       }
     }
-    void detectSubscription()
+    // The switch is usable at once; the server's answer may still turn it off.
+    void detectSubscription().then(dropIfReplaced)
     return () => {
       active = false
     }
-  }, [confirmedUserId, t])
+  }, [confirmedUserId, refetchTopics, t])
 
   return {
     topicKeys: NOTIFICATION_TOPIC_KEYS,
     topicLabels,
     topicState,
     topicsReady,
-    topicsError: pushTopicsQuery.isError,
+    topicsError: pushTopicsQuery.isError && !knownWhileUnreachable,
     topicsFetching: pushTopicsQuery.isFetching,
-    refetchTopics: pushTopicsQuery.refetch,
+    refetchTopics,
     setTopicState,
     pushSupported,
     notificationPermission,

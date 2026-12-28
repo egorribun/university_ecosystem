@@ -61,6 +61,8 @@ import { useChatWebSocket, WebSocketProvider } from "../useChatWebSocket"
 const USER_UUID = "a3f1c2d4-5b6e-4f7a-8b9c-0d1e2f3a4b5c"
 const POLICY_VIOLATION_CLOSE_CODE = 1008
 const MAX_CONNECTIONS_REASON = "max connections per user reached"
+// The other use of the same close code by ws-hub.
+const OTHER_POLICY_REASON = "Session revoked"
 const BACKOFF_DELAYS_MS = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000, 15_000, 15_000]
 
 const flush = () => act(() => vi.advanceTimersByTimeAsync(0))
@@ -93,6 +95,27 @@ function setupHook() {
     hook.unmount()
     queryClient.clear()
   })
+  return Object.assign(hook, { queryClient })
+}
+
+function socketAt(index: number): ScriptedWebSocket {
+  const socket = ScriptedWebSocket.instances[index]
+  if (!socket) throw new Error(`Expected WebSocket instance ${index}`)
+  return socket
+}
+
+/** Waits out the longest reconnect delay; the next socket then exists. */
+const nextAttempt = async () => {
+  await act(() => vi.advanceTimersByTimeAsync(15_000))
+  await flush()
+}
+
+/** The first socket opens and the server turns it away. */
+async function turnedAway() {
+  const hook = setupHook()
+  await flush()
+  act(() => socketAt(0).onopen?.())
+  act(() => socketAt(0).close(POLICY_VIOLATION_CLOSE_CODE, MAX_CONNECTIONS_REASON))
   return hook
 }
 
@@ -123,7 +146,7 @@ afterEach(() => {
 })
 
 describe("per-user connection limit handling", () => {
-  it("stops reconnecting after 10 retries on immediate 1008 closes after open", async () => {
+  it("stops reconnecting after 10 retries on immediate 1008 closes for another reason", async () => {
     const { result } = setupHook()
     await flush()
 
@@ -137,7 +160,7 @@ describe("per-user connection limit handling", () => {
       act(() => socket.onopen?.())
       expect(result.current.isConnected).toBe(true)
 
-      act(() => socket.close(POLICY_VIOLATION_CLOSE_CODE, MAX_CONNECTIONS_REASON))
+      act(() => socket.close(POLICY_VIOLATION_CLOSE_CODE, OTHER_POLICY_REASON))
       expect(result.current.isConnected).toBe(false)
 
       const delay = BACKOFF_DELAYS_MS[attempt]
@@ -167,7 +190,7 @@ describe("per-user connection limit handling", () => {
     expect(result.current.isConnected).toBe(false)
   })
 
-  it("resets retry backoff only after a stable heartbeat pong before 1008", async () => {
+  it("resets retry backoff only after a stable heartbeat pong before 1008 for another reason", async () => {
     const { result } = setupHook()
     await flush()
 
@@ -176,7 +199,7 @@ describe("per-user connection limit handling", () => {
       throw new Error("Expected initial WebSocket instance")
     }
     act(() => firstSocket.onopen?.())
-    act(() => firstSocket.close(POLICY_VIOLATION_CLOSE_CODE, MAX_CONNECTIONS_REASON))
+    act(() => firstSocket.close(POLICY_VIOLATION_CLOSE_CODE, OTHER_POLICY_REASON))
     await act(() => vi.advanceTimersByTimeAsync(500))
     await flush()
 
@@ -190,7 +213,7 @@ describe("per-user connection limit handling", () => {
     expect(nonce).toMatch(/^[0-9a-f]{32}$/)
 
     act(() => secondSocket.receiveRaw(JSON.stringify({ type: "heartbeat_pong", nonce })))
-    act(() => secondSocket.close(POLICY_VIOLATION_CLOSE_CODE, MAX_CONNECTIONS_REASON))
+    act(() => secondSocket.close(POLICY_VIOLATION_CLOSE_CODE, OTHER_POLICY_REASON))
     expect(result.current.isConnected).toBe(false)
 
     await act(() => vi.advanceTimersByTimeAsync(499))
@@ -200,5 +223,194 @@ describe("per-user connection limit handling", () => {
     expect(ScriptedWebSocket.instances).toHaveLength(3)
     expect(mocks.apiPost).toHaveBeenCalledTimes(3)
     expect(mocks.logError).not.toHaveBeenCalled()
+  })
+
+  it("says it was turned away, and only then", async () => {
+    const { result } = setupHook()
+    await flush()
+    expect(result.current.tooManyTabs).toBe(false)
+
+    act(() => socketAt(0).onopen?.())
+    act(() => socketAt(0).close(POLICY_VIOLATION_CLOSE_CODE, OTHER_POLICY_REASON))
+    expect(result.current.tooManyTabs).toBe(false)
+
+    await nextAttempt()
+    act(() => socketAt(1).onopen?.())
+    act(() => socketAt(1).close(POLICY_VIOLATION_CLOSE_CODE, MAX_CONNECTIONS_REASON))
+    expect(result.current.tooManyTabs).toBe(true)
+    expect(result.current.isConnected).toBe(false)
+  })
+
+  it("reads the reason only together with the code of a refusal", async () => {
+    const { result } = setupHook()
+    await flush()
+    act(() => socketAt(0).onopen?.())
+
+    act(() => socketAt(0).close(1006, MAX_CONNECTIONS_REASON))
+
+    expect(result.current.tooManyTabs).toBe(false)
+  })
+
+  it("keeps trying for as long as it is turned away, without calling that connected", async () => {
+    const { result, queryClient } = await turnedAway()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+
+    for (let attempt = 1; attempt <= 14; attempt += 1) {
+      await nextAttempt()
+      expect(ScriptedWebSocket.instances).toHaveLength(attempt + 1)
+      const socket = socketAt(attempt)
+      act(() => socket.onopen?.())
+      expect(result.current.isConnected).toBe(false)
+      expect(result.current.tooManyTabs).toBe(true)
+      act(() => socket.close(POLICY_VIOLATION_CLOSE_CODE, MAX_CONNECTIONS_REASON))
+    }
+
+    expect(invalidate).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
+  })
+
+  it("backs off between refusals like any other retry", async () => {
+    await turnedAway()
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    await flush()
+    act(() => socketAt(1).onopen?.())
+    act(() => socketAt(1).close(POLICY_VIOLATION_CLOSE_CODE, MAX_CONNECTIONS_REASON))
+
+    await act(() => vi.advanceTimersByTimeAsync(999))
+    expect(ScriptedWebSocket.instances).toHaveLength(2)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    await flush()
+    expect(ScriptedWebSocket.instances).toHaveLength(3)
+  })
+
+  it("is connected once the server answers a ping, and fetches what it missed", async () => {
+    const { result, queryClient } = await turnedAway()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    act(() => result.current.sendJoin("chat-1"))
+
+    await nextAttempt()
+    const socket = socketAt(1)
+    act(() => socket.onopen?.())
+    const nonce = lastHeartbeatNonce(socket)
+    act(() => socket.receiveRaw(JSON.stringify({ type: "heartbeat_pong", nonce })))
+
+    expect(result.current.isConnected).toBe(true)
+    expect(result.current.tooManyTabs).toBe(false)
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ["messages", "chat-1"],
+      refetchType: "active",
+    })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats"], refetchType: "active" })
+
+    // Admitted, so a later loss of the connection starts from the first delay again.
+    act(() => socket.close(1006))
+    expect(result.current.tooManyTabs).toBe(false)
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    await flush()
+    expect(ScriptedWebSocket.instances).toHaveLength(3)
+  })
+
+  it("asks once whether it is in again even while the tab is hidden", async () => {
+    const { result } = await turnedAway()
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+
+    await nextAttempt()
+    const socket = socketAt(1)
+    act(() => socket.onopen?.())
+    const nonce = lastHeartbeatNonce(socket)
+    act(() => socket.receiveRaw(JSON.stringify({ type: "heartbeat_pong", nonce })))
+
+    expect(result.current.isConnected).toBe(true)
+    expect(result.current.tooManyTabs).toBe(false)
+    // One question only: a hidden tab keeps no heartbeat.
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(socket.send).toHaveBeenCalledTimes(1)
+  })
+
+  it("fetches nothing on an ordinary ping answer", async () => {
+    const { queryClient } = setupHook()
+    await flush()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    act(() => socketAt(0).onopen?.())
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    const nonce = lastHeartbeatNonce(socketAt(0))
+
+    act(() => socketAt(0).receiveRaw(JSON.stringify({ type: "heartbeat_pong", nonce })))
+
+    expect(invalidate).not.toHaveBeenCalled()
+  })
+
+  /** Turned away more often than an ordinary outage is retried. */
+  async function turnedAwayForLong() {
+    const hook = await turnedAway()
+    for (let attempt = 1; attempt <= 12; attempt += 1) {
+      await nextAttempt()
+      act(() => socketAt(attempt).close(POLICY_VIOLATION_CLOSE_CODE, MAX_CONNECTIONS_REASON))
+    }
+    await nextAttempt()
+    return hook
+  }
+
+  it("treats another close after a refusal as a new, ordinary loss", async () => {
+    const { result } = await turnedAwayForLong()
+
+    act(() => socketAt(13).close(1006))
+
+    expect(result.current.tooManyTabs).toBe(false)
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    await flush()
+    expect(ScriptedWebSocket.instances).toHaveLength(15)
+  })
+
+  it("treats a failed ticket request after a refusal as a new, ordinary loss", async () => {
+    const { result } = await turnedAway()
+    mocks.apiPost.mockRejectedValueOnce(new Error("offline server"))
+
+    await nextAttempt()
+
+    expect(result.current.tooManyTabs).toBe(false)
+    await nextAttempt()
+    expect(ScriptedWebSocket.instances).toHaveLength(2)
+  })
+
+  it("keeps retrying when the ticket request fails after many refusals", async () => {
+    await turnedAwayForLong()
+    mocks.apiPost.mockRejectedValueOnce(new Error("offline server"))
+    act(() => socketAt(13).close(POLICY_VIOLATION_CLOSE_CODE, MAX_CONNECTIONS_REASON))
+
+    await nextAttempt()
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    await flush()
+
+    expect(ScriptedWebSocket.instances).toHaveLength(15)
+  })
+
+  it.each([401, 403])(
+    "leaves a ticket refused with %s to the sign-in handling, not to the tabs message",
+    async (status) => {
+      const { result } = await turnedAway()
+      mocks.apiPost.mockRejectedValueOnce({ response: { status } })
+
+      await nextAttempt()
+
+      expect(result.current.tooManyTabs).toBe(false)
+      expect(mocks.logError).toHaveBeenLastCalledWith(
+        "[WebSocket] Session invalid (status %s); aborting connection.",
+        status
+      )
+      await nextAttempt()
+      expect(mocks.apiPost).toHaveBeenCalledTimes(2)
+      expect(ScriptedWebSocket.instances).toHaveLength(1)
+    }
+  )
+
+  it("says nothing about tabs once the browser is offline", async () => {
+    const { result } = await turnedAway()
+
+    act(() => {
+      window.dispatchEvent(new Event("offline"))
+    })
+
+    expect(result.current.tooManyTabs).toBe(false)
   })
 })

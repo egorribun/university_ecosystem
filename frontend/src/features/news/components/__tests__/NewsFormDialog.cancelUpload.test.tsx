@@ -8,7 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { CanceledError } from "axios"
 import { useState } from "react"
@@ -336,7 +336,7 @@ describe("NewsFormDialog upload cancel", () => {
   })
 
   it.each(CLOSE_WAYS)(
-    "asks before discarding on %s while uploading, keeping or aborting based on choice",
+    "asks nothing on %s while uploading, and Cancel upload still stops it",
     async (way) => {
       const user = userEvent.setup()
       const capture = createSignalCapture()
@@ -346,38 +346,22 @@ describe("NewsFormDialog upload cancel", () => {
       const { i18n, onClose } = renderDialog("en")
 
       await fillDraftAndStartUpload(user, i18n)
-      expect(capture.signal).toBeInstanceOf(AbortSignal)
-      expect(screen.getByRole("button", { name: "Cancel upload" })).toBeInTheDocument()
 
       await closeBy(user, i18n, way)
-      const firstPrompt = await screen.findByRole("alertdialog")
-      expect(within(firstPrompt).getByText("Discard your changes?")).toBeInTheDocument()
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
       expect(capture.signal?.aborted).toBe(false)
       expect(onClose).not.toHaveBeenCalled()
 
-      await user.click(
-        within(firstPrompt).getByRole("button", { name: i18n.t("common:buttons.keepEditing") })
-      )
-      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
-      expect(capture.signal?.aborted).toBe(false)
-      expect(screen.getByRole("button", { name: "Cancel upload" })).toBeInTheDocument()
-      expect(onClose).not.toHaveBeenCalled()
+      await user.click(screen.getByRole("button", { name: "Cancel upload" }))
 
-      await closeBy(user, i18n, way)
-      const secondPrompt = await screen.findByRole("alertdialog")
-      await user.click(
-        within(secondPrompt).getByRole("button", { name: i18n.t("common:buttons.discardChanges") })
-      )
-
-      await waitFor(() => expect(capture.signal?.aborted).toBe(true))
-      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+      expect(capture.signal?.aborted).toBe(true)
+      await waitFor(() => expect(publishButton(i18n)).toBeEnabled())
       expect(mocks.createNews).not.toHaveBeenCalled()
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     }
   )
 
-  it("asks before discarding on Back navigation while uploading and aborts before returning to /prev", async () => {
+  it("stays on the form on Back while uploading, asking nothing", async () => {
     const user = userEvent.setup()
     const capture = createSignalCapture()
     mocks.uploadNewsImage.mockImplementationOnce((_file: File, signal?: AbortSignal) =>
@@ -386,34 +370,21 @@ describe("NewsFormDialog upload cancel", () => {
     const { i18n, router, onClose } = await mountOnForm("en")
 
     await fillDraftAndStartUpload(user, i18n)
-    expect(capture.signal).toBeInstanceOf(AbortSignal)
-    expect(screen.getByRole("button", { name: "Cancel upload" })).toBeInTheDocument()
 
+    const popped = new Promise((resolve) =>
+      window.addEventListener("popstate", resolve, { once: true })
+    )
     window.history.back()
-    const prompt = await screen.findByRole("alertdialog")
-    expect(within(prompt).getByText("Discard your changes?")).toBeInTheDocument()
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/form")
-      expect(window.location.pathname).toBe("/form")
-    })
+    await popped
+
+    await waitFor(() => expect(window.location.pathname).toBe("/form"))
+    expect(router.state.location.pathname).toBe("/form")
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(capture.signal?.aborted).toBe(false)
     expect(onClose).not.toHaveBeenCalled()
-
-    await user.click(
-      within(prompt).getByRole("button", { name: i18n.t("common:buttons.discardChanges") })
-    )
-
-    await waitFor(() => expect(capture.signal?.aborted).toBe(true))
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/prev")
-      expect(window.location.pathname).toBe("/prev")
-    })
-    expect(onClose).toHaveBeenCalledOnce()
-    expect(mocks.createNews).not.toHaveBeenCalled()
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
-  it("hides Cancel upload, disables Cancel, locks Escape, and lets Back leave without asking while createNews is running", async () => {
+  it("hides Cancel upload, disables Cancel, and stays on Escape and Back while createNews is running", async () => {
     const user = userEvent.setup()
     const deferredCreate = createDeferred<{ data: Record<string, never> }>()
     mocks.uploadNewsImage.mockResolvedValueOnce("https://example.test/uploaded.png")
@@ -434,11 +405,13 @@ describe("NewsFormDialog upload cancel", () => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
       expect(onClose).not.toHaveBeenCalled()
 
+      const popped = new Promise((resolve) =>
+        window.addEventListener("popstate", resolve, { once: true })
+      )
       window.history.back()
-      await waitFor(() => {
-        expect(router.state.location.pathname).toBe("/prev")
-        expect(window.location.pathname).toBe("/prev")
-      })
+      await popped
+      await waitFor(() => expect(window.location.pathname).toBe("/form"))
+      expect(router.state.location.pathname).toBe("/form")
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
       expect(onClose).not.toHaveBeenCalled()
 

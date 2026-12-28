@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react"
 import * as v from "valibot"
+import { getConfirmedUserId } from "@/stores/authIdentity"
+import { subscribeSessionIdentity } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { LEGACY_BOOKMARKS_KEY, bookmarksKey } from "@/utils/accountLocalData"
 
@@ -33,9 +35,9 @@ const BookmarkOperationSchema = v.object({
 type BookmarkRecord = v.InferOutput<typeof BookmarkRecordSchema>
 type BookmarkOperation = v.InferOutput<typeof BookmarkOperationSchema>
 
+/** Placeholder identities never name a scope: their records would be lost or leak. */
 function readActiveScope(): string | null {
-  const { user, loading } = useAuthStore.getState()
-  return user && !loading ? user.id : null
+  return getConfirmedUserId(useAuthStore.getState())
 }
 
 const storageKeyForScope = bookmarksKey
@@ -204,12 +206,16 @@ function handleStorageEvent(event: StorageEvent) {
   resetForScope(activeScope)
 }
 
-useAuthStore.subscribe(() => {
+function syncScope() {
   const nextScope = readActiveScope()
   if (nextScope !== activeScope) {
     resetForScope(nextScope)
   }
-})
+}
+
+useAuthStore.subscribe(syncScope)
+// The browser session can be accepted after the store already shows the user.
+subscribeSessionIdentity(syncScope)
 
 function emitChange() {
   for (const listener of listeners) listener()

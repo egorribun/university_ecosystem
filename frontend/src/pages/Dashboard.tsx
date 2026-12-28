@@ -20,6 +20,7 @@ import { DashboardSkeleton } from "@/components/dashboard/DashboardSkeleton"
 import { SkeletonMorph } from "@/components/ui/SkeletonMorph"
 import { Card } from "@/components/ui/Card"
 import { Skeleton } from "@/components/ui/Skeleton"
+import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { breakpoints } from "@/theme/tokens"
 import { useDashboardSchedule } from "@/hooks/useDashboardSchedule"
@@ -196,19 +197,30 @@ export default function Dashboard() {
   const newsQuery = useDashboardNews(language)
   const eventsQuery = useDashboardEvents()
   const scheduleData = scheduleQuery.data ?? []
-  const scheduleLoaded = !(
-    scheduleQuery.isLoading ||
-    (shouldLoadSchedule && scheduleQuery.isPlaceholderData && scheduleData.length === 0)
-  )
-  const newsLoaded = !newsQuery.isPending
-  const eventsLoaded = !eventsQuery.isPending
+  // Offline nothing will arrive: the cards say so themselves, so they must not
+  // stay under their placeholders.
+  const isOnline = useOnlineStatus()
+  const scheduleLoaded =
+    !isOnline ||
+    !(
+      scheduleQuery.isLoading ||
+      (shouldLoadSchedule && scheduleQuery.isPlaceholderData && scheduleData.length === 0)
+    )
+  const newsLoaded = !isOnline || !newsQuery.isPending
+  const eventsLoaded = !isOnline || !eventsQuery.isPending
 
   const dashboardStoriesQuery = useDashboardStories()
   const stories = dashboardStoriesQuery.data ?? []
-  const loadingStories = Boolean(
-    (dashboardStoriesQuery.isLoading || dashboardStoriesQuery.isPlaceholderData) &&
-    stories.length === 0
-  )
+  const storiesOffline =
+    !isOnline &&
+    stories.length === 0 &&
+    (dashboardStoriesQuery.isPlaceholderData || dashboardStoriesQuery.data === undefined)
+  const loadingStories =
+    !storiesOffline &&
+    Boolean(
+      (dashboardStoriesQuery.isLoading || dashboardStoriesQuery.isPlaceholderData) &&
+      stories.length === 0
+    )
   const handleRetryStories = () => {
     void dashboardStoriesQuery.refetch()
   }
@@ -250,6 +262,7 @@ export default function Dashboard() {
                   stories={stories}
                   loading={loadingStories}
                   isError={dashboardStoriesQuery.isError}
+                  offline={storiesOffline}
                   onRetry={handleRetryStories}
                   maxVisibleStories={9}
                   // Beside the greeting: whole circles only, none cut at the edge.
@@ -279,6 +292,7 @@ export default function Dashboard() {
                 stories={stories}
                 loading={loadingStories}
                 isError={dashboardStoriesQuery.isError}
+                offline={storiesOffline}
                 onRetry={handleRetryStories}
               />
             </div>

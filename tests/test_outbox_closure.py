@@ -173,6 +173,7 @@ async def test_outbox_run_forever_handles_notification_wait_timeout(monkeypatch)
 
     worker.process_batch = process_once
     monkeypatch.setattr(worker, "_listen_loop", AsyncMock())
+    monkeypatch.setattr(worker, "_push_loop", AsyncMock())
 
     async def timeout_and_close(awaitable, *, timeout):
         del timeout

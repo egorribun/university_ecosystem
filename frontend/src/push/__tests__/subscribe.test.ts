@@ -594,6 +594,18 @@ describe("subscribe", () => {
       expect(vi.getTimerCount()).toBe(0)
     })
 
+    it("registers again when `ready` answers with a registration a sign-out removed", async () => {
+      const fresh: any = { active: {} }
+      const { registerServiceWorker } = await import("../register-sw")
+      vi.mocked(registerServiceWorker).mockResolvedValue(fresh)
+      mockSWContainer.ready = Promise.resolve({ active: null })
+
+      await expect(mod.resolveServiceWorkerRegistration()).resolves.toBe(fresh)
+      expect(registerServiceWorker).toHaveBeenCalledOnce()
+      // The new worker's subscription-change notices must reach this page.
+      expect(mockSWContainer.addEventListener).toHaveBeenCalledWith("message", expect.any(Function))
+    })
+
     it("does not auto-register a worker in Lighthouse audit builds", async () => {
       vi.stubEnv("VITE_LHCI", "true")
       const { registerServiceWorker } = await import("../register-sw")
@@ -2417,6 +2429,25 @@ describe("subscribe", () => {
         expect(saveSubscription).toHaveBeenLastCalledWith(rotated.toJSON(), [])
       })
 
+      it("replaces a subscription the server has dropped with a new one", async () => {
+        const stale = { ...makeSub(), unsubscribe: vi.fn().mockResolvedValue(true) }
+        const fresh = makeSub("https://push.example.com/fresh")
+        const registration = makeReg(stale)
+        registration.pushManager.subscribe.mockResolvedValue(fresh)
+        setIdentity("owner-a")
+        await ensure(registration)
+
+        // A background run that is already under way must not swallow the request.
+        const background = ensure(registration)
+        const renewed = ensure(registration, { droppedEndpoint: stale.endpoint })
+        await expect(renewed).resolves.toBe(fresh)
+        await background
+
+        expect(stale.unsubscribe).toHaveBeenCalledOnce()
+        expect(saveSubscription).toHaveBeenCalledTimes(2)
+        expect(saveSubscription).toHaveBeenLastCalledWith(fresh.toJSON(), undefined)
+      })
+
       it("aborts without caching anything when the identity changes during the server write", async () => {
         const registration = makeReg()
         setIdentity("owner-a")
@@ -3578,7 +3609,7 @@ describe("subscribe", () => {
     })
 
     describe("releasePushServerBinding", () => {
-      it("unbinds the endpoint on the server but keeps the browser subscription", async () => {
+      it("only unbinds the server side and leaves the browser state to the sign-out response", async () => {
         const subscription = { ...makeSub(), unsubscribe: vi.fn() }
         const registration = makeReg(subscription)
         mockSWContainer.getRegistration.mockResolvedValue(registration)
@@ -3598,7 +3629,7 @@ describe("subscribe", () => {
         expect(vi.getTimerCount()).toBe(0)
       })
 
-      it("forces the next login to re-persist the same endpoint", async () => {
+      it("forces the next sync of a surviving subscription to persist it again", async () => {
         const subscription = makeSub()
         const registration = makeReg(subscription)
         mockSWContainer.getRegistration.mockResolvedValue(registration)

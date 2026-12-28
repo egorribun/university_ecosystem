@@ -101,8 +101,10 @@ async def _mfa_database(
                         "public.users, public.mfa_challenges, public.mfa_email_deliveries, "
                         "public.mfa_totp_enrollments, public.recovery_codes, public.trusted_devices, "
                         "public.active_sessions, public.stored_events, "
-                        # MFA lifecycle changes also consume outstanding reset and email-change links.
-                        "public.password_reset_tokens, public.email_change_tokens "
+                        # MFA lifecycle changes also consume outstanding reset and email-change links,
+                        # and stop Web Push to the sign-ins that they end.
+                        "public.password_reset_tokens, public.email_change_tokens, "
+                        "public.push_subscriptions "
                         f'TO "{role}"'
                     )
                 )

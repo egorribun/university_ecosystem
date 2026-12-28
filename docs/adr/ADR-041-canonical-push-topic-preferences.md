@@ -85,25 +85,50 @@ by the account that enabled push there (the `push:last_owner` marker):
 
 - only that account's confirmed login re-binds the endpoint or recovers lost
   consent automatically;
-- every sign-in registers the endpoint again, because the server deletes it when
-  a session is ended for security
+- every sign-in that still finds the browser subscription registers it again,
+  because the server deletes it when a session is ended for security
   ([ADR-004](ADR-004-notification-system.md)); until the server has accepted it,
   the settings switch shows push as off;
 - another account on the same browser sees push as disabled and must enable
   it explicitly;
-- logout detaches the endpoint on the server (`POST /push/unsubscribe`)
-  while keeping the browser subscription and the owner marker, so the same
-  account resumes push on its next login. If that unbind fails, the browser
-  revokes the endpoint itself; if it times out, the marker stays so the
-  next account's login retires it;
+- a confirmed sign-out removes the browser subscription. The client first
+  detaches the endpoint on the server (`POST /push/unsubscribe`) while the
+  session is still valid, and revokes it in the browser if that fails. The push
+  code is loaded on demand; when it cannot be loaded, the client does the same
+  without it, and a sign-in by another account still revokes the subscription.
+  The sign-out response's `Clear-Site-Data: "cache", "storage"` then
+  unregisters the service worker with its subscription and erases the owner
+  marker, the local consent and the topic mirror, so push is off after the next
+  sign-in until the user switches it on again (amendment below);
+- a sign-out the server does not confirm clears nothing: unless the browser had
+  to revoke the endpoint, it and the owner marker stay, and only the same
+  account's next confirmed login binds it again;
+- a sign-in that merely ends (expiry) clears nothing either: the subscription
+  stays, and the worker shows a neutral notice instead of the content
+  ([ADR-004](ADR-004-notification-system.md));
 - when a different account signs in on a browser whose marker names
   another account, the browser subscription is revoked, so an account whose
   session expired without logout stops receiving notifications there;
 - a cached profile id is not proof of the session's account: the boot sync
   verifies it with `GET /users/me`, while login, MFA and refresh pass the
   account id from their authenticated responses;
-- topic toggles stay disabled until the canonical preference has loaded,
-  so a placeholder selection can never overwrite a stored opt-out.
+- topic toggles stay disabled until there is an answer of the server, fetched
+  now or kept from an earlier fetch. While the server cannot be reached, a list
+  this browser only remembers is shown but cannot be changed, so neither it nor
+  a placeholder selection is ever written over a stored opt-out. A choice made
+  on a kept, older answer is still sent when push is switched on, also when the
+  preference was changed elsewhere in between.
+
+## Amendment 2026-12-26: a sign-out removes the browser subscription
+
+This record used to say that a sign-out keeps the browser subscription and the
+owner marker, so that the same account resumes push at its next login. The
+logout response's `Clear-Site-Data` never allowed that. The maintainer decided
+to keep the header and correct the record: a shared computer must not show the
+notifications of the person who left. The price is that push has to be switched
+on again after the next sign-in. The canonical topic preference lives on the
+server and is not affected. Switching push on again needs no reload: the client
+registers the service worker again when it finds the registration removed.
 
 ## Consequences
 

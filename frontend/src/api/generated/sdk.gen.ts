@@ -457,6 +457,8 @@ export const getRootGet = <ThrowOnError extends boolean = false>(
  * List Audit Logs
  *
  * List audit logs with filtering and integrity verification.
+ *
+ * @deprecated
  */
 export const listAuditLogsAdminAuditGet = <ThrowOnError extends boolean = false>(
   options?: Options<ListAuditLogsAdminAuditGetData, ThrowOnError>
@@ -2000,6 +2002,8 @@ export const updateEventApiV1EventsEventIdPatch = <ThrowOnError extends boolean 
  * Get Event Files
  *
  * Get Event Files
+ *
+ * @deprecated
  */
 export const getEventFilesApiV1EventsEventIdFilesGet = <ThrowOnError extends boolean = false>(
   options: Options<GetEventFilesApiV1EventsEventIdFilesGetData, ThrowOnError>
@@ -2505,6 +2509,8 @@ export const listNotificationsApiV1NotificationsGet = <ThrowOnError extends bool
  * List notification queue dead letters
  *
  * List notification queue dead letters
+ *
+ * @deprecated
  */
 export const listNotificationDeadLetters = <ThrowOnError extends boolean = false>(
   options?: Options<ListNotificationDeadLettersData, ThrowOnError>
@@ -2528,6 +2534,8 @@ export const listNotificationDeadLetters = <ThrowOnError extends boolean = false
  * Purge notification queue dead letters
  *
  * Purge notification queue dead letters
+ *
+ * @deprecated
  */
 export const purgeNotificationDeadLetters = <ThrowOnError extends boolean = false>(
   options: Options<PurgeNotificationDeadLettersData, ThrowOnError>
@@ -2555,6 +2563,8 @@ export const purgeNotificationDeadLetters = <ThrowOnError extends boolean = fals
  * Retry notification queue dead letters
  *
  * Retry notification queue dead letters
+ *
+ * @deprecated
  */
 export const retryNotificationDeadLetters = <ThrowOnError extends boolean = false>(
   options: Options<RetryNotificationDeadLettersData, ThrowOnError>

@@ -17,7 +17,9 @@ import { expectInlineStyle, expectInlineStyleAbsent } from "@/tests/helpers/expe
 
 const { mockController, mockUseMessenger, mockMediaQuery } = vi.hoisted(() => ({
   mockController: vi.fn(),
-  mockUseMessenger: vi.fn(() => ({ isConnected: true })),
+  mockUseMessenger: vi.fn((): { isConnected: boolean; tooManyTabs?: boolean } => ({
+    isConnected: true,
+  })),
   mockMediaQuery: vi.fn((_q: string) => false),
 }))
 
@@ -277,6 +279,7 @@ describe("MessengerFeature", () => {
       expect(status).toHaveTextContent(
         "messenger:connectionStatus.lostmessenger:connectionStatus.reconnecting"
       )
+      expect(status.querySelector("svg")).toHaveClass("lucide-wifi-off")
 
       // The strip is the first flow child, so the panes (and the page header
       // inside the sidebar) start below it instead of underneath it.
@@ -322,6 +325,22 @@ describe("MessengerFeature", () => {
       advance(1)
       expect(screen.getByRole("status")).toBe(status)
       expect(status).toHaveTextContent("messenger:connectionStatus.lost")
+    })
+
+    it("says at once that there are too many tabs, also while a retry is open", () => {
+      mockUseMessenger.mockReturnValue({ isConnected: false, tooManyTabs: true })
+      const { rerender } = render(<MessengerFeature />)
+      const status = screen.getByRole("status")
+      expect(status).toHaveTextContent(
+        "messenger:connectionStatus.tooManyTabsmessenger:connectionStatus.closeSomeTabs"
+      )
+      expect(status).not.toHaveTextContent("messenger:connectionStatus.lost")
+      // Not the icon of a lost network: the network is fine.
+      expect(status.querySelector("svg")).toHaveClass("lucide-triangle-alert")
+
+      mockUseMessenger.mockReturnValue({ isConnected: true, tooManyTabs: true })
+      rerender(<MessengerFeature />)
+      expect(status).toHaveTextContent("messenger:connectionStatus.tooManyTabs")
     })
 
     it("uses the reduced-motion disconnect transition", () => {
