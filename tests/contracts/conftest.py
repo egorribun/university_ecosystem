@@ -1,11 +1,29 @@
-"""Keep generated Pact artifacts separate from checked-in contract snapshots."""
+"""Keep contract tests away from shared state of the developer's computer.
+
+Generated Pact artifacts stay separate from checked-in contract snapshots, and
+the hook tests use their own type check slot.
+"""
 
 from __future__ import annotations
 
+import importlib
 import os
 from pathlib import Path
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def own_type_check_slot(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Make hook tests independent of this computer's memory and other agents."""
+    if getattr(request.module, "HOOKS_DIR", None) is None:
+        return
+    common = importlib.import_module("common")
+    slot = request.getfixturevalue("tmp_path") / "type-check.lock"
+    monkeypatch.setattr(common, "get_type_check_slot_path", lambda: slot)
+    monkeypatch.setattr(common, "used_memory_percent", lambda: None)
 
 
 @pytest.fixture(scope="session")

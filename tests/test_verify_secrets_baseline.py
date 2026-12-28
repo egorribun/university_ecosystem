@@ -88,6 +88,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_NIGHTLYPINS_PINS") or {}),
         **(globals().get("_PLATDEPS_PINS") or {}),
         **(globals().get("_PLATTEMPORAL_PINS") or {}),
+        **(globals().get("_PLATSLOT_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -82176,6 +82177,8 @@ _PLATTEMPORAL_HUNKS = {
 
 
 def _plattemporal_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer platslot layer restores its exact predecessor first.
+    actual = _platslot_source_if_current(path, actual)
     pins = _PLATTEMPORAL_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -82196,6 +82199,8 @@ def _plattemporal_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _plattemporal_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer platslot layer restores its exact predecessor first.
+    actual = _platslot_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _PLATTEMPORAL_PINS
@@ -82206,7 +82211,8 @@ def _plattemporal_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _plattemporal_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _platslot_source_if_current(path, live)
 
 
 @pytest.mark.parametrize("path", sorted(_PLATTEMPORAL_PINS))
@@ -82249,3 +82255,104 @@ def test_plattemporal_leaves_other_sources_alone() -> None:
 
 
 # --- plattemporal layer: end ---
+
+
+# --- platslot layer: begin ---
+# Joining the type check slot (2026-12-28): the pre-commit configuration holds both
+# the slot runner for mypy and the shorter comment of the slimmed platform. This
+# newest restore-only layer gives every older layer the exact previous bytes; no
+# record or identity changes.
+# path -> (exact predecessor digest, exact current digest)
+_PLATSLOT_PINS = {
+    ".pre-commit-config.yaml": (
+        bytes.fromhex(
+            "15 11 81 0c cc db 80 cc 3b d4 4c ba 30 1f ac 33"
+            " 6f 6a 8d e4 ef d4 a0 e4 1d e9 d7 78 3c 3d ee de"
+        ),
+        bytes.fromhex(
+            "48 25 a7 d6 09 22 1b 4f fe c3 6e 3f 30 1d 13 20"
+            " be 7e 8b 8d 5e 18 b4 b2 d0 5b 51 3a 88 c6 27 24"
+        ),
+    ),
+}
+_PLATSLOT_HUNKS = {
+    ".pre-commit-config.yaml": bytes.fromhex(
+        "78 da 8b 8e 36 35 d4 31 d2 89 8e 8d 8d 05 00 11 bd 03 19"
+    ),
+}
+
+
+def _platslot_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PLATSLOT_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_PLATSLOT_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _platslot_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PLATSLOT_PINS
+        and hashlib.sha256(actual).digest() == _PLATSLOT_PINS[path][1]
+    ):
+        return _platslot_source_predecessor(path, actual)
+    return actual
+
+
+def _platslot_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_PLATSLOT_PINS))
+def test_platslot_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _PLATSLOT_PINS[path]
+    live = _platslot_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _platslot_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _platslot_source_predecessor(path, restored) == restored
+    assert _platslot_source_if_current(path, live) == restored
+    assert _platslot_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _platslot_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _plattemporal_source_if_current(
+        path, live
+    ) == _plattemporal_source_if_current(path, restored)
+
+
+@pytest.mark.parametrize("path", sorted(_PLATSLOT_PINS))
+def test_platslot_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _platslot_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _platslot_source_predecessor(path, changed)
+    previous, _current = _PLATSLOT_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _PLATSLOT_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _platslot_source_predecessor(path, changed)
+
+
+def test_platslot_leaves_other_sources_alone() -> None:
+    assert _platslot_source_predecessor("unrelated", b"same") == b"same"
+    assert _platslot_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- platslot layer: end ---

@@ -2,10 +2,13 @@
 
 Executes language-specific linters and formatters immediately after file edits:
 - Python (.py): uv run ruff check --fix & uv run ruff format
-- TypeScript (.ts/.tsx): npx tsc --noEmit in frontend/
+- TypeScript (.ts/.tsx): npx tsc --noEmit in frontend/, one at a time on the
+  computer; postponed to the stop gate when busy or short of memory
 - Go (.go): gofmt -w & go vet in services/
 
-Always returns an empty dict `{}` on stdout per Antigravity contract.
+Returns an empty dict `{}` on stdout per Antigravity contract. Only a postponed
+type check adds `overwriteResult`: the tool's own output and a note that nothing
+was checked.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ if str(current_dir) not in sys.path:
 
 try:
     from .common import (
+        TypeCheckNotStarted,
         find_executable,
         find_repo_root,
         gate_state_lock,
@@ -30,9 +34,11 @@ try:
         get_gate_state_path,
         load_gate_state,
         run_process,
+        type_check_slot,
     )
 except (ImportError, ValueError):
     from common import (
+        TypeCheckNotStarted,
         find_executable,
         find_repo_root,
         gate_state_lock,
@@ -40,9 +46,16 @@ except (ImportError, ValueError):
         get_gate_state_path,
         load_gate_state,
         run_process,
+        type_check_slot,
     )
 
 GATE_STATE_HISTORY_LIMIT = 50
+# How the recorded output of a type check that reported nothing begins. The stop
+# gate tells these apart from the errors of a compiler that did run.
+TYPE_CHECK_POSTPONED_PREFIX = "TypeScript check postponed after this edit:"
+TYPE_CHECK_TIMED_OUT_PREFIX = "TypeScript check timed out in PostToolUse;"
+# A recorded type check entry whose output starts like this reports no errors.
+TYPE_CHECK_NOT_RUN_PREFIXES = (TYPE_CHECK_POSTPONED_PREFIX, TYPE_CHECK_TIMED_OUT_PREFIX)
 GATE_STATE_INITIALIZED_MARKER_CONTENT = b"hook-gate-state-initialized-v1\n"
 
 
@@ -133,8 +146,56 @@ def _write_gate_state_atomically(state_path: Path, state: dict[str, Any]) -> Non
                 pass
 
 
-def update_gate_state(file_path: str, linter: str, passed: bool, output: str) -> None:
-    """Record linter and syntax audit results to persistent gate state."""
+def _append_result(state: dict[str, Any], result: dict[str, Any]) -> None:
+    """Make one check result the newest one of the in-memory gate state."""
+    state["history"] = [*state["history"], result][-GATE_STATE_HISTORY_LIMIT:]
+    state["latest_by_file"][result["file"]] = result
+    state["last_status"] = result
+
+
+def record_cleared_failures(
+    state_path: Path,
+    seen_history: list[dict[str, Any]],
+    cleared: list[dict[str, Any]],
+) -> None:
+    """Record the passing re-runs of failed checks in one locked write.
+
+    Nothing is written when any check was recorded since ``seen_history`` was
+    read: that newer result may belong to an edit which the re-run never saw.
+    """
+    with gate_state_lock(state_path):
+        state = load_gate_state(state_path, acquire_lock=False, require_existing=True)
+        if state["history"] != seen_history:
+            return
+        for result in cleared:
+            _append_result(state, result)
+        _write_gate_state_atomically(state_path, state)
+
+
+def reports_type_errors(entry: dict[str, Any] | None) -> bool:
+    """Return whether this entry holds errors that a type check run reported."""
+    return (
+        entry is not None
+        and entry["linter"] == "tsc"
+        and not entry["passed"]
+        and not entry["output"].startswith(TYPE_CHECK_NOT_RUN_PREFIXES)
+    )
+
+
+def update_gate_state(
+    file_path: str,
+    linter: str,
+    passed: bool,
+    output: str,
+    *,
+    seen_history: list[dict[str, Any]] | None = None,
+) -> None:
+    """Record linter and syntax audit results to persistent gate state.
+
+    A pass never replaces a failure of the same file that was recorded after
+    ``seen_history`` was read: that edit came too late for this run. A type check
+    that did not run never replaces the errors of one that did.
+    """
     state_path = get_gate_state_path()
     try:
         with gate_state_lock(state_path):
@@ -157,18 +218,26 @@ def update_gate_state(file_path: str, linter: str, passed: bool, output: str) ->
                 acquire_lock=False,
                 require_existing=state_exists,
             )
+            latest = state["latest_by_file"].get(file_path)
+            if (
+                passed
+                and seen_history is not None
+                and state["history"] != seen_history
+                and latest is not None
+                and not latest["passed"]
+            ):
+                return
             result = {
                 "file": file_path,
                 "linter": linter,
                 "passed": passed,
                 "output": output.strip()[:1000],
             }
-            state["history"] = [
-                *state["history"],
-                result,
-            ][-GATE_STATE_HISTORY_LIMIT:]
-            state["latest_by_file"][file_path] = result
-            state["last_status"] = result
+            if reports_type_errors(latest) and result["output"].startswith(
+                TYPE_CHECK_NOT_RUN_PREFIXES
+            ):
+                result = latest
+            _append_result(state, result)
             if not marker_exists:
                 _write_gate_state_initialization_marker_atomically(state_path)
             _write_gate_state_atomically(state_path, state)
@@ -233,15 +302,19 @@ def check_typescript(file_path: Path, repo_root: Path) -> tuple[bool, str]:
         npx_bin = "npx.cmd" if os.name == "nt" else "npx"
         cmd = [npx_bin, "tsc", "--noEmit", "--skipLibCheck"]
 
-    code, stdout, stderr = run_process(
-        cmd,
-        cwd=frontend_dir,
-        timeout=90,
-    )
+    try:
+        # No waiting after an edit: a postponed check is recorded as not passing,
+        # and the stop gate runs it.
+        with type_check_slot() as slot:
+            code, stdout, stderr = run_process(
+                cmd, cwd=frontend_dir, timeout=90, slot=slot
+            )
+    except TypeCheckNotStarted as exc:
+        return False, f"{TYPE_CHECK_POSTPONED_PREFIX} {exc}. It has not run."
     if code == -1:
         return (
             False,
-            "TypeScript check timed out in PostToolUse; quality status is unresolved.",
+            f"{TYPE_CHECK_TIMED_OUT_PREFIX} quality status is unresolved.",
         )
     passed = code == 0
     output = stdout.strip() if stdout else stderr.strip()
@@ -323,8 +396,20 @@ def evaluate_post_tool(payload: dict[str, Any]) -> dict[str, Any]:
         passed, output = format_and_lint_python(target_path, repo_root)
         update_gate_state(str(target_path), "ruff/py_compile", passed, output)
     elif suffix in (".ts", ".tsx", ".js", ".jsx"):
+        seen_history = load_gate_state(get_gate_state_path())["history"]
         passed, output = check_typescript(target_path, repo_root)
-        update_gate_state(str(target_path), "tsc", passed, output)
+        update_gate_state(
+            str(target_path), "tsc", passed, output, seen_history=seen_history
+        )
+        result = payload.get("result")
+        if output.startswith(TYPE_CHECK_POSTPONED_PREFIX) and isinstance(result, str):
+            # Antigravity shows this instead of the tool's output, so the agent
+            # learns at the edit that nothing was checked.
+            note = (
+                f"NOT CHECKED: {output} This says nothing about the code. The stop "
+                "gate runs the check later; do not change code to get past this."
+            )
+            return {"overwriteResult": f"{result}\n\n{note}"}
     elif suffix == ".go":
         passed, output = format_and_check_go(target_path, repo_root)
         update_gate_state(str(target_path), "gofmt/govet", passed, output)
