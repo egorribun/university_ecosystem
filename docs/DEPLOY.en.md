@@ -544,12 +544,10 @@ reconciliation proof, and an explicit rollout applies the new values.
     `notifications-worker`, run the `migrations` service, start the new
     containers.
   - Helm: the migration Job is a `pre-upgrade` hook that runs while the previous
-    pods still serve, so scale the backend and `outbox-worker` Deployments to
-    zero before `helm upgrade`. With KEDA enabled, pause their ScaledObjects
-    first (annotation `autoscaling.keda.sh/paused-replicas: "0"`) and remove the
-    annotation after the upgrade. After the upgrade scale both Deployments back
-    to at least one replica: with `backend.autoscaling.enabled` the chart renders
-    no `replicas`, and an HPA ignores a target at zero.
+    pods still serve. Follow
+    [Upgrading a running Helm release from 1.0](#upgrading-a-running-helm-release-from-10):
+    it checks the values first and then deletes the backend and `outbox-worker`
+    Deployments; do not scale them to zero.
   - Profile covers uploaded earlier stay in the object storage under `covers/`.
     They are still served publicly and are no longer removed with an account, so
     delete that prefix after the upgrade. On the production Compose stack, with
@@ -574,7 +572,8 @@ reconciliation proof, and an explicit rollout applies the new values.
     `backend.config.storageS3Bucket` in your object store the same way.
   - Going back needs the downgrade: stop the new instances, run
     `alembic downgrade 202612220005`, then start the previous release. The
-    downgrade recreates the columns, the table and the indexes, empty.
+    downgrade recreates the columns, the table and the indexes, empty. With Helm
+    the downgrade runs as a Job, as in the section named above.
   - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL`
     variables are no longer read: remove them from the environment.
 - Revision `202612270001` adds the nullable column
@@ -629,6 +628,144 @@ reconciliation proof, and an explicit rollout applies the new values.
   (owner decision 2026-12-17). Compose runs the `db-backup` sidecar on the same cadence
   (owner decision 2026-12-20, [Database backups](#database-backups));
   see the [backup cadence](runbooks/database-backup-restore.md#backup-cadence).
+
+### Upgrading a running Helm release from 1.0
+
+Revisions `202612220002` and `202612260001` remove tables and columns that release
+1.0 reads, and the chart runs the migrations in a `pre-upgrade` hook, while the
+old pods still serve. So stop the two Deployments that use the database before
+the upgrade. The API is unavailable from step 2 until the new pods are ready.
+`$RELEASE` and `$NAMESPACE` are the name and the namespace of the release
+(`HELM_RELEASE_NAME` and `K8S_NAMESPACE` of the `deploy.yml` environment).
+
+1. Before anything changes:
+   - With `deploy.yml`, make sure that its environment has a required reviewer
+     (repository settings, Environments), and add one before you start a run.
+     Without a reviewer the `deploy` job does not wait: it upgrades under the
+     running 1.0 pods, whose backend fails on the dropped columns and whose
+     `outbox-worker` moves messages to the dead letter queue.
+   - Check the values against the new chart, in a checkout of the release (the
+     chart dependencies are committed with it). The command must exit 0. For an
+     upgrade by hand, pass every `--values` and `--set` that your `helm upgrade`
+     will have:
+
+     ```bash
+     helm template "$RELEASE" charts/university-ecosystem --namespace "$NAMESPACE" \
+       --values <your values file> > /dev/null
+     ```
+
+     With `deploy.yml` the values file alone does not pass, because
+     `.github/scripts/deploy-helm.sh` fills in the rest. Run the script instead:
+
+     ```bash
+     bash .github/scripts/deploy-helm.sh render > /dev/null
+     ```
+
+     Export first what the `env` block of the step `Deploy Helm release atomically`
+     names, as the environment has it, and `REGISTRY` and `GITHUB_REPOSITORY`.
+     `DEPLOY_VERSION` and the image digests can be any well-formed ones (40 hex
+     digits; `sha256:` and 64 hex digits), and staging also needs
+     `GITHUB_RUN_ID=1` and `GITHUB_RUN_ATTEMPT=1`. The `lint` mode of the script,
+     which the workflow runs, does not report a missing required value.
+
+     Values of 1.0 fail the check: remove `cwv.deployedAt`, `cwv.exportOIDC` and
+     `backend.config.spotifyTokenSecret`; with `internalHttpMTLS.enabled` also set
+     the new `internalHttpMTLS.frontendSpiffeID`.
+   - Check the TOTP key ring as
+     [TOTP enrollment encryption key migration](#totp-enrollment-encryption-key-migration)
+     says: 1.1 does not start with a stray character that 1.0 ignored.
+   - Note the release revision
+     (`helm history "$RELEASE" --namespace "$NAMESPACE"`) and the database
+     revision (`SELECT version_num FROM alembic_version;` in the application
+     database: `202612140001` on 1.0.1, `202612130001` on 1.0.0).
+2. With `deploy.yml`, start the run now, with `rotate-mfa-keys` off (the rotation
+   needs a running `outbox-worker`), and go on only when the `deploy` job waits for
+   the approval of its environment: earlier, the API would be down during the
+   tests and the image checks. Then delete the two Deployments; the upgrade
+   creates them again:
+
+   ```bash
+   kubectl delete deployment --namespace "$NAMESPACE" \
+     --selector "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component in (backend,outbox-worker)" \
+     --cascade=foreground --wait=true --timeout=5m
+   ```
+
+   Two `deleted` lines are expected; `No resources found` means a wrong name, and
+   the upgrade would then run under the old pods.
+
+   Do not scale them to zero instead. With `backend.autoscaling.enabled` the
+   chart renders no `replicas`, so the upgrade leaves the backend at zero, an HPA
+   does not start a target from zero, and the smoke test fails.
+3. Back up the database; the application no longer writes to it.
+4. Run the upgrade: approve the `deploy` job, or run `helm upgrade` with the flags
+   of the
+   [release sequence of the chart](../charts/university-ecosystem/README.md#safe-render-and-release-sequence);
+   without `--rollback-on-failure` a failed upgrade is not rolled back. The backend
+   starts with one replica and the HPA raises it to its minimum.
+
+If you stop before step 4 (the backup fails, or the run cannot be approved),
+cancel the waiting run and run
+`helm rollback "$RELEASE" <release revision of step 1> --namespace "$NAMESPACE" --wait`:
+it brings 1.0 back.
+
+**If the run fails**, wait until no migration Job is running
+(`kubectl get jobs --namespace "$NAMESPACE"`), then read the database revision
+again (`SELECT version_num FROM alembic_version;`).
+
+- **The same as in step 1.** The database is unchanged and 1.0 works on it. Run
+  `helm rollback "$RELEASE" <release revision of step 1> --namespace "$NAMESPACE" --wait`:
+  it creates the two Deployments again if they are missing. Do not delete them.
+  Correct the cause and start again at step 1.
+- **Another one, and the upgrade did not complete** (`helm history` does not show
+  the new revision as `deployed`). 1.0 does not start on this database
+  (`DB schema mismatch`), and its `outbox-worker` runs and moves the messages it
+  can no longer handle to the dead letter queue. Run the command of step 2 again
+  at once, correct the cause and repeat step 4. Revisions that were already
+  applied are not applied again. A killed run can leave the revision
+  `pending-upgrade` or `pending-rollback`, and Helm then refuses a new upgrade:
+  in that case run
+  `helm rollback "$RELEASE" <release revision of step 1> --namespace "$NAMESPACE"`
+  first, without `--wait`, and then the command of step 2.
+- **The upgrade completed (`Upgrade complete`) and a later check failed** (smoke
+  test, Kyverno): the workflow rolls back to 1.0. The new backend pods keep
+  serving, because the 1.0 pods never become ready, but the 1.0 `outbox-worker`
+  replaces the new one. Run
+  `helm rollback "$RELEASE" <revision of the upgrade> --namespace "$NAMESPACE" --wait`:
+  1.1 again, without downtime and without a migration. Then correct the cause.
+
+After the upgrade has succeeded, send the dead-lettered messages again:
+`GET /api/v1/admin/dlq/outbox` lists them and
+`POST /api/v1/admin/dlq/outbox/{failure_id}/requeue` requeues one (an
+administrator's request with the `X-Internal-Token` header). An MFA e-mail code
+cannot be requeued: the user asks for a new one.
+
+**To return to 1.0**, downgrade the database with the new image first; the 1.0
+image does not contain the new revisions. The downgrade drops what only 1.1 holds:
+the links of lessons to teacher accounts, the known sign-in devices and the
+sign-in links of push subscriptions, and on 1.0.0 also the chat join times. The
+removed tables and columns come back empty. Restore the backup of step 3 of the
+upgrade only if the downgrade fails: everything written after it is lost.
+
+1. Delete the two Deployments with the command of step 2 of the upgrade.
+2. Write the hooks of the upgrade to a file:
+   `helm get hooks "$RELEASE" --namespace "$NAMESPACE" --revision <revision> > downgrade.yaml`.
+   Take the newest revision that an upgrade made, not a `Rollback to` revision,
+   whose Job has the 1.0 image. Keep only the Job in the file, name it
+   `schema-downgrade` and set its command to
+   `["alembic", "downgrade", "<database revision>"]`: `202612140001` for 1.0.1 and
+   `202612130001` for 1.0.0. Keep the labels of its pods: the network policy of
+   the migration selects them.
+3. Run `kubectl apply --namespace "$NAMESPACE" -f downgrade.yaml`, then
+   `kubectl wait --namespace "$NAMESPACE" --for=condition=complete --timeout=15m job/schema-downgrade`.
+   If the Job does not complete, read
+   `kubectl logs --namespace "$NAMESPACE" job/schema-downgrade`, and remove it with
+   `kubectl delete job schema-downgrade --namespace "$NAMESPACE"` before a second
+   `apply`: under the same name `apply` does not run it again.
+4. Run
+   `helm rollback "$RELEASE" <release revision of step 1 of the upgrade> --namespace "$NAMESPACE" --wait`.
+   `--history-max 10` keeps ten revisions, so return before that one is pruned.
+
+The 1.0 pods need the `spotify-token-secret` entry of the external Secret.
 
 ### Database connection pool
 
@@ -842,13 +979,15 @@ The integration is removed ([ADR-062](adr/ADR-062-remove-spotify-integration.md)
 
 1. Stop every instance of a release that still had the integration before this
    upgrade: revision `202612220002` drops the `spotify_integrations` table, which
-   such an instance reads.
+   such an instance reads. With Helm, follow
+   [Upgrading a running Helm release from 1.0](#upgrading-a-running-helm-release-from-10).
 2. The migration deletes every stored Spotify token, profile name and last played
    track. A downgrade does not bring them back. Backups taken before the upgrade
    still hold them, so keep protecting those backups until they expire.
 3. Remove `backend.config.spotifyTokenSecret` from your own Helm values: the chart
    schema rejects it. A `spotify-token-secret` entry in an external Secret is
-   ignored and can be deleted after the rollout.
+   ignored; delete it once you no longer need to return to 1.0, whose pods do not
+   start without it.
 4. `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`,
    `SPOTIFY_SCOPES`, `SPOTIFY_OAUTH_STATE_SECRET`, `SPOTIFY_TOKEN_SECRET` and their
    `_FILE` / `_SOURCE_FILE` forms are no longer read. Keep the old token key until

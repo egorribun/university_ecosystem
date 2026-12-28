@@ -20,7 +20,7 @@ Always use the design tokens defined in the CSS layers under `src/styles/tokens/
 and `src/styles/partials/` (mirrored in the generated `src/theme/tokens.ts`; see
 [`src/styles/tokens/README.md`](src/styles/tokens/README.md)).
 
-- **Good**: `w-(--size-icon-fluid)`
+- **Good**: `w-(--size-icon-sm)`
 - **Bad**: `w-[22px]` or `w-[clamp(18px,4.5vw,22px)]`
 
 If you need a new value, add it to the right token layer first, then run:
@@ -33,8 +33,9 @@ npm run tokens:sync
 
 We enforce strict boundaries between layers using `eslint-plugin-boundaries`.
 
-- **Components (`src/components`)**: Shared UI only. Can NOT import from `features` or `pages`.
-- **Features (`src/features`)**: Business logic domains. Can NOT import from `pages`.
+- **Shared Components (`src/components`)**: Shared UI (excluding feature-UI folders below). Can NOT import from `features`, `pages`, or non-platform `app` modules.
+- **Feature UI (`src/components/{auth,dashboard,events,map,news,schedule}`)**: Feature-scoped UI. Can NOT import from `pages` or non-platform `app` modules.
+- **Features (`src/features`)**: Business logic domains. Can NOT import from `pages` or non-platform `app` modules.
 - **Pages (`src/pages`)**: Composition layer. Can import from anywhere.
 
 ### 3. Responsive Layouts

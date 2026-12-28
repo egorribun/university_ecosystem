@@ -31,7 +31,6 @@ development/diagnostic operations; they do not replace the Helm release.
 - `backend/` - Vault `ClusterSecretStore` and the service account it authenticates with
 - `external-secrets/` - `ExternalSecret` manifests that fill the Secrets the staging chart reads
 - `flagd/` - OpenFeature feature flag daemon
-- `external-secrets/` - ExternalSecret manifests for staging Helm releases
 - `kyverno/` - Kyverno admission control and security policies
 - `monitoring/` - Prometheus alert rules
 - `chaos/` - Chaos Mesh scenarios for the nightly gate and the live pod-failure proof

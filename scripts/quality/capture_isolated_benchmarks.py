@@ -14,7 +14,6 @@ import sys
 import tempfile
 import uuid
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -59,7 +58,8 @@ CONTAINER_RUN_TMPFS = "/run:rw,nosuid,nodev,size=64m,mode=1777"
 _CAPTURE_READ_BYTES = 64 * 1024
 _TERMINATE_WAIT_SECONDS = 30
 CONTROL_PLANE_TIMEOUT_SECONDS = 30
-CAPTURE_SIDE_WORKERS = 2
+PAIR_SIDE_COUNT = 2
+GO_BENCHMARK_BINARY_ROOT = "/cache/bench-bin"
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 _IMAGE_ID_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _CONTAINER_NAME_RE = re.compile(r"^quality-benchmark-[0-9a-f]{32}$")
@@ -1013,30 +1013,61 @@ def _rust_environment(*, offline: bool) -> dict[str, str]:
     return environment
 
 
-def _go_program() -> tuple[str, ...]:
-    # A previous benchmark can retain a large fixture and change the GC goal
-    # for every later benchmark in the same test process. Discover each package's
-    # complete top-level benchmark set, then measure each in a fresh process.
-    # Keep subbenchmarks together so their parent setup and naming stay intact.
+def _go_build_program(
+    binary_root: str = GO_BENCHMARK_BINARY_ROOT,
+) -> tuple[str, ...]:
+    # Compile every package's test binary before any timing, so that no compile
+    # or link runs while a side is measured, and record each package's complete
+    # top-level benchmark set. A failed build or discovery, or a suite without
+    # benchmarks, fails the capture.
     return (
         "sh",
         "-ec",
-        r'''benchmark_tmp=$(mktemp -d)
-trap 'rm -rf "$benchmark_tmp"' EXIT
-go list ./... > "$benchmark_tmp/packages"
-while IFS= read -r package; do
-    if ! go test -mod=readonly -buildvcs=false -run='^$' -list='^Benchmark' "$package" > "$benchmark_tmp/benchmarks"; then
-        cat "$benchmark_tmp/benchmarks"
+        r"""root=$1
+mkdir -p "$root"
+: > "$root/manifest"
+go list -f '{{.ImportPath}} {{.Dir}}' ./... > "$root/packages"
+index=0
+while read -r package directory; do
+    index=$((index + 1))
+    binary="$root/$index.test"
+    go test -mod=readonly -buildvcs=false -c -o "$binary" "$package"
+    # A package without test files builds no binary.
+    [ -f "$binary" ] || continue
+    if ! (cd "$directory" && "$binary" -test.list='^Benchmark' </dev/null) > "$root/benchmarks"; then
+        cat "$root/benchmarks"
         exit 1
     fi
     while IFS= read -r benchmark; do
         case "$benchmark" in
             Benchmark*)
-                go test -mod=readonly -buildvcs=false "-bench=^${benchmark}$" -run='^$' -benchmem -count=1 -benchtime=1s "$package"
+                printf '%s %s %s\n' "$index" "$benchmark" "$directory" >> "$root/manifest"
                 ;;
         esac
-    done < "$benchmark_tmp/benchmarks"
-done < "$benchmark_tmp/packages"''',
+    done < "$root/benchmarks"
+done < "$root/packages"
+[ -s "$root/manifest" ]""",
+        "sh",
+        binary_root,
+    )
+
+
+def _go_program(binary_root: str = GO_BENCHMARK_BINARY_ROOT) -> tuple[str, ...]:
+    # A previous benchmark can retain a large fixture and change the GC goal
+    # for every later benchmark in the same test process, so each one is measured
+    # in a fresh process of the binary that _go_build_program compiled.
+    # Keep subbenchmarks together so their parent setup and naming stay intact.
+    # The flags are the ones `go test` passes to a test binary.
+    return (
+        "sh",
+        "-ec",
+        r'''root=$1
+[ -s "$root/manifest" ]
+while read -r index benchmark directory; do
+    (cd "$directory" && "$root/$index.test" -test.paniconexit0 -test.timeout=10m0s "-test.bench=^${benchmark}$" '-test.run=^$' -test.benchmem -test.count=1 -test.benchtime=1s </dev/null)
+done < "$root/manifest"''',
+        "sh",
+        binary_root,
     )
 
 
@@ -1104,7 +1135,7 @@ def _capture_pair(
     )
 
 
-def _capture_pair_sides_concurrently(
+def _capture_pair_sides_in_turn(
     *,
     image: str,
     ordered_sides: Sequence[tuple[str, Path, str]],
@@ -1115,19 +1146,17 @@ def _capture_pair_sides_concurrently(
     pair: int,
     trusted_go_benchmark: Path | None = None,
 ) -> None:
-    """Capture one base/candidate pair concurrently with bounded workers.
+    """Capture one base/candidate pair, one side after the other.
 
-    Each side owns a private cache volume and output file, so the two Docker
-    containers are independent.  Keeping the pair loop itself sequential
-    preserves the alternating base/candidate measurement schedule while
-    reducing wall time by overlapping only the independent sides.  The outer
-    stop-command marker is deliberately shared: nested GitHub command markers
-    would be ambiguous when both workers start at once, and all worker output
-    is already captured to files rather than streamed to the job log.
+    The sides must never run at the same time: the side whose suite ends first
+    lets the other one time its last benchmarks on a less loaded runner, so
+    identical code can differ by far more than the comparison limit. The caller
+    alternates which side goes first. A failing side does not stop the other
+    one; the first failure then fails the pair.
     """
 
     side_names = tuple(side for side, _, _ in ordered_sides)
-    if len(side_names) != CAPTURE_SIDE_WORKERS or set(side_names) != {
+    if len(side_names) != PAIR_SIDE_COUNT or set(side_names) != {
         "base",
         "candidate",
     }:
@@ -1139,33 +1168,23 @@ def _capture_pair_sides_concurrently(
     print(f"::stop-commands::{marker}", flush=True)
     first_error: Exception | None = None
     try:
-        with ThreadPoolExecutor(
-            max_workers=CAPTURE_SIDE_WORKERS,
-            thread_name_prefix="quality-benchmark-side",
-        ) as executor:
-            futures = []
-            for side, worktree, volume in ordered_sides:
-                futures.append(
-                    executor.submit(
-                        _capture_pair,
-                        image=image,
-                        source_worktree=worktree,
-                        cache_volume=volume,
-                        workdir=workdir,
-                        environment=environment,
-                        program=program,
-                        output_path=artifact_root / side / f"pair-{pair:02d}.txt",
-                        description=f"capture {side} benchmark pair {pair:02d}",
-                        emit_markers=False,
-                        trusted_go_benchmark=trusted_go_benchmark,
-                    )
+        for side, worktree, volume in ordered_sides:
+            try:
+                _capture_pair(
+                    image=image,
+                    source_worktree=worktree,
+                    cache_volume=volume,
+                    workdir=workdir,
+                    environment=environment,
+                    program=program,
+                    output_path=artifact_root / side / f"pair-{pair:02d}.txt",
+                    description=f"capture {side} benchmark pair {pair:02d}",
+                    emit_markers=False,
+                    trusted_go_benchmark=trusted_go_benchmark,
                 )
-            for future in futures:
-                try:
-                    future.result()
-                except Exception as exc:
-                    if first_error is None:
-                        first_error = exc
+            except Exception as exc:
+                if first_error is None:
+                    first_error = exc
         if first_error is not None:
             raise first_error
     finally:
@@ -1319,7 +1338,7 @@ def capture(arguments: CaptureArguments) -> None:
             prefetch_program = ("sh", "-ec", "go mod download && go mod verify")
             prefetch_environment = _go_prefetch_environment()
             measurement_environment = _go_environment(offline=True)
-            warm_program = _go_program()
+            warm_program = _go_build_program()
             measurement_program = _go_program()
         else:
             if arguments.rust_dockerfile is None:
@@ -1394,7 +1413,7 @@ def capture(arguments: CaptureArguments) -> None:
                     ("base", base_worktree, base_volume),
                 )
             )
-            _capture_pair_sides_concurrently(
+            _capture_pair_sides_in_turn(
                 image=image,
                 ordered_sides=ordered_sides,
                 workdir=workdir,

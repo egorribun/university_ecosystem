@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
-import shutil
+import subprocess
 from collections.abc import Mapping, Sequence
-from pathlib import Path
 
-from tests.test_helm_staging_contract import CHART, _render_staging
+import pytest
+
+from tests.test_helm_staging_contract import _render_staging
 
 
 def _ws_hub_max_connections_env(
@@ -80,25 +80,12 @@ def test_staging_ws_hub_sets_max_connections_per_user_env() -> None:
     ]
 
 
-def test_ws_hub_preserves_zero_and_explicit_max_connections_per_user(
-    tmp_path: Path,
-) -> None:
-    """Chart preserves zero and explicit positive per-user connection limits."""
-    temp_chart = tmp_path / "university-ecosystem"
-    shutil.copytree(CHART, temp_chart)
-
-    schema_path = temp_chart / "values.schema.json"
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    schema["properties"]["wsHub"]["properties"]["config"]["properties"][
-        "maxConnectionsPerUser"
-    ] = {"type": "integer", "minimum": 0}
-    schema_path.write_text(json.dumps(schema), encoding="utf-8")
-
+def test_ws_hub_preserves_zero_and_explicit_max_connections_per_user() -> None:
+    """The chart accepts zero and explicit positive per-user connection limits."""
     zero_resources = _render_staging(
         "--set",
         "wsHub.config.maxConnectionsPerUser=0",
         release_name="ws-hub-limit-zero",
-        chart_path=temp_chart,
     )
     assert _ws_hub_max_connections_env(zero_resources) == [
         {
@@ -111,7 +98,6 @@ def test_ws_hub_preserves_zero_and_explicit_max_connections_per_user(
         "--set",
         "wsHub.config.maxConnectionsPerUser=7",
         release_name="ws-hub-limit-seven",
-        chart_path=temp_chart,
     )
     assert _ws_hub_max_connections_env(explicit_resources) == [
         {
@@ -119,3 +105,14 @@ def test_ws_hub_preserves_zero_and_explicit_max_connections_per_user(
             "value": "7",
         }
     ]
+
+
+def test_ws_hub_rejects_a_negative_max_connections_per_user() -> None:
+    """A negative limit means nothing to ws-hub, so the chart refuses it."""
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        _render_staging(
+            "--set",
+            "wsHub.config.maxConnectionsPerUser=-1",
+            release_name="ws-hub-limit-negative",
+        )
+    assert "maxConnectionsPerUser" in caught.value.stderr

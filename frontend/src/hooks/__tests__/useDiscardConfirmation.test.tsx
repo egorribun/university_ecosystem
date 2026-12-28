@@ -166,4 +166,23 @@ describe("useDiscardConfirmation", () => {
     rerender({ open: true, onClose: secondClose })
     expect(secondClose).not.toHaveBeenCalled()
   })
+
+  it("dismisses the question and ignores a stale confirm once locked turns true", async () => {
+    const onClose = vi.fn()
+    const { result, rerender } = renderHook(
+      ({ open, locked }: { open: boolean; locked: boolean }) =>
+        useDiscardConfirmation({ open, dirty: true, locked, onClose }),
+      { initialProps: { open: true, locked: false } }
+    )
+
+    act(() => result.current.requestClose())
+    expect(result.current.confirmation.props.open).toBe(true)
+    const staleConfirm = result.current.confirmation.props.onConfirm
+
+    rerender({ open: true, locked: true })
+    expect(result.current.confirmation.props.open).toBe(false)
+
+    act(() => staleConfirm())
+    expect(onClose).not.toHaveBeenCalled()
+  })
 })
