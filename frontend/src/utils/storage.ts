@@ -104,6 +104,10 @@ export class StorageItem<T> {
 
 // Pre-defined storage keys for non-React contexts
 export const pushConsentStorage = new StorageItem<"granted" | "denied">("push-notification-consent")
+// What the server last accepted from this browser, and for which account. Shared by
+// the push code and by the sign-out that has to work without it (push/sessionPush.ts).
+export const pushSubStorage = new StorageItem<unknown>("push:last_payload")
+export const pushOwnerStorage = new StorageItem<string>("push:last_owner")
 // Only non-PII fields may be stored here.
 // NEVER add: email, phone, role, permissions, address.
 // See: OWASP WSTG-SESS-09 — sensitive data in localStorage.

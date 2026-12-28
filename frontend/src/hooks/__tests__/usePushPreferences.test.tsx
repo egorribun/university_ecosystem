@@ -4,7 +4,7 @@ import type { PushTopicsResponse } from "@/types/notifications"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
-import type { ComponentProps, ReactNode } from "react"
+import type { ChangeEvent, ComponentProps, ReactNode } from "react"
 import { createElement } from "react"
 import {
   createMemoryHistory,
@@ -142,6 +142,9 @@ vi.mock("react-i18next", () => ({
 import { PUSH_SUBSCRIBE_TIMEOUT_MS, PushSubscribeTimeoutError } from "@/push/pushConnect"
 import { NOTIFICATION_TOPIC_KEYS, usePushPreferences } from "../usePushPreferences"
 
+// The topic handler never reads its event.
+const unusedEvent = {} as ChangeEvent<HTMLInputElement>
+
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({
     defaultOptions: {
@@ -263,14 +266,76 @@ describe("usePushPreferences", () => {
     expect(result.current.topicsError).toBe(false)
   })
 
-  it("keeps the topics this device remembers when nothing was fetched yet", async () => {
+  it("only shows the topics this device remembers when nothing was fetched yet", async () => {
     mockGetPersistedTopics.mockReturnValue(["news.published"])
 
     const { result } = await renderFailing(offline())
 
     expect(result.current.topicState).toEqual(onlyNews)
-    expect(result.current.topicsReady).toBe(true)
+    expect(result.current.topicsReady).toBe(false)
     expect(result.current.topicsError).toBe(false)
+  })
+
+  it("never writes a choice made on the remembered topics over the server's", async () => {
+    installNotification("granted")
+    mockGetPersistedTopics.mockReturnValue(["news.published"])
+    mockResolveServiceWorkerRegistration.mockResolvedValue({})
+    mockEnsurePushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
+    mockFetchPushTopics.mockRejectedValue(offline())
+    const { result } = renderHook(() => usePushPreferences(), { wrapper })
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalled())
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    await act(async () => {
+      await result.current.handleTopicToggle("events.published")(unusedEvent, true)
+    })
+    expect(result.current.topicState).toEqual(onlyNews)
+
+    // Back online, with an opt-out stored from elsewhere: switching on sends nothing.
+    mockFetchPushTopics.mockResolvedValue(serverTopics(true, []))
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+    await waitFor(() => expect(result.current.topicState).toEqual(topicStateOf([])))
+    expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+  })
+
+  it("ignores the answer from before when a topic write cuts the device check short", async () => {
+    installNotification("granted")
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    // Fetched long before the question: this device was not registered then.
+    client.setQueryData(
+      ["notifications", "push-topics", "7"],
+      { ...serverTopics(false), device_fingerprints: [] },
+      { updatedAt: 1 }
+    )
+    mockGetExistingPushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
+    // The check is still being answered when the topic is toggled.
+    mockFetchPushTopics.mockReturnValueOnce(never()).mockResolvedValue({
+      ...serverTopics(false),
+      device_fingerprints: [THIS_BROWSER_FINGERPRINT],
+    })
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      const { result } = renderHook(() => usePushPreferences(), {
+        wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+      })
+      await waitFor(() => expect(result.current.pushSubscription).not.toBeNull())
+
+      await act(async () => {
+        await result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+      // Whatever the check still has to compute is done before the switch is judged.
+      await act(async () => {
+        await Promise.all(digest.mock.results.map((call) => call.value))
+      })
+
+      expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
+      expect(result.current.notificationsEnabled).toBe(true)
+    } finally {
+      digest.mockRestore()
+    }
   })
 
   it("reports the load error when no list is known", async () => {

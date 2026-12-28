@@ -495,6 +495,7 @@ describe("login", () => {
     await act(async () => {
       await result.current.login("a@b.dev", "pw")
     })
+    await vi.dynamicImportSettled()
     expect(mocks.syncPushForConfirmedIdentity).toHaveBeenCalledOnce()
     expect(mocks.syncPushForConfirmedIdentity).toHaveBeenCalledWith({ expectedUserId: "42" })
   })
@@ -509,6 +510,7 @@ describe("login", () => {
     await act(async () => {
       await result.current.login("a@b.dev", "pw")
     })
+    await vi.dynamicImportSettled()
     expect(mocks.syncPushForConfirmedIdentity).not.toHaveBeenCalled()
   })
 
@@ -2282,6 +2284,7 @@ describe("refresh", () => {
       await pending
     })
     expect(w.setUser).not.toHaveBeenCalled()
+    await vi.dynamicImportSettled()
     expect(mocks.syncPushForConfirmedIdentity).not.toHaveBeenCalled()
   })
 
@@ -2371,6 +2374,7 @@ describe("refresh", () => {
     expect(w.resetEtagCache).toHaveBeenCalled()
     expect(mocks.fetchCurrentUser).toHaveBeenCalled()
     expect(w.setUser).toHaveBeenCalled()
+    await vi.dynamicImportSettled()
     expect(mocks.syncPushForConfirmedIdentity).toHaveBeenCalledWith({ expectedUserId: "u-1" })
     expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
   })
@@ -2387,6 +2391,7 @@ describe("refresh", () => {
       await result.current.refresh()
     })
 
+    await vi.dynamicImportSettled()
     expect(mocks.syncPushForConfirmedIdentity).toHaveBeenCalledOnce()
     expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
   })
@@ -2600,6 +2605,7 @@ describe("useAuthApi — residual defensive branches", () => {
       await result.current.submitMfaChallenge({ code: "123456", challengeToken: "ct" })
     })
 
+    await vi.dynamicImportSettled()
     expect(mocks.syncPushForConfirmedIdentity).toHaveBeenCalledWith({
       expectedUserId: "mfa-user",
     })
@@ -3039,6 +3045,7 @@ describe("authenticated MFA step-up", () => {
     expect(w.setUser).toHaveBeenCalledWith(currentUser)
     expect(w.updateSessionSigningKey).not.toHaveBeenCalled()
     expect(mocks.incrementSessionEpoch).not.toHaveBeenCalled()
+    await vi.dynamicImportSettled()
     expect(mocks.syncPushForConfirmedIdentity).not.toHaveBeenCalled()
   })
 
