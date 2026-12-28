@@ -4,7 +4,7 @@ import type { PushTopicsResponse } from "@/types/notifications"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
-import type { ComponentProps, ReactNode } from "react"
+import type { ChangeEvent, ComponentProps, ReactNode } from "react"
 import { createElement } from "react"
 import {
   createMemoryHistory,
@@ -141,6 +141,9 @@ vi.mock("react-i18next", () => ({
 
 import { PUSH_SUBSCRIBE_TIMEOUT_MS, PushSubscribeTimeoutError } from "@/push/pushConnect"
 import { NOTIFICATION_TOPIC_KEYS, usePushPreferences } from "../usePushPreferences"
+
+// The topic handler never reads its event.
+const unusedEvent = {} as ChangeEvent<HTMLInputElement>
 
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({
@@ -285,7 +288,7 @@ describe("usePushPreferences", () => {
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
-      await result.current.handleTopicToggle("events.published")({} as any, true)
+      await result.current.handleTopicToggle("events.published")(unusedEvent, true)
     })
     expect(result.current.topicState).toEqual(onlyNews)
 
@@ -321,7 +324,7 @@ describe("usePushPreferences", () => {
       await waitFor(() => expect(result.current.pushSubscription).not.toBeNull())
 
       await act(async () => {
-        await result.current.handleTopicToggle("news.published")({} as any, false)
+        await result.current.handleTopicToggle("news.published")(unusedEvent, false)
       })
       // Whatever the check still has to compute is done before the switch is judged.
       await act(async () => {
