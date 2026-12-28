@@ -278,21 +278,24 @@ func TestOptional_RejectsNonClaimsParserResult(t *testing.T) {
 	assert.False(t, authenticated)
 }
 
+// Optional authentication has one contract: a confirmed session signs the
+// request in, anything else leaves it anonymous. It never refuses a request,
+// the backend checks revocation again and fails closed there.
 func TestOptional_VerifySessionDecisionBranches(t *testing.T) {
 	oldVerify := verifySessionFunc
 	t.Cleanup(func() { verifySessionFunc = oldVerify })
 
 	cases := []struct {
-		name       string
-		valid      bool
-		deny       bool
-		err        error
-		wantStatus int
-		wantUser   bool
+		name     string
+		valid    bool
+		deny     bool
+		err      error
+		wantUser bool
 	}{
-		{name: "session invalid", valid: false, wantStatus: http.StatusOK},
-		{name: "redis error but valid", valid: true, err: assert.AnError, wantStatus: http.StatusOK, wantUser: true},
-		{name: "service unavailable", deny: true, err: assert.AnError, wantStatus: http.StatusServiceUnavailable},
+		{name: "session confirmed", valid: true, wantUser: true},
+		{name: "session invalid", valid: false},
+		{name: "check failed", valid: true, err: assert.AnError},
+		{name: "check asks to deny", deny: true, err: assert.AnError},
 	}
 
 	for _, tc := range cases {
@@ -308,7 +311,7 @@ func TestOptional_VerifySessionDecisionBranches(t *testing.T) {
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, bearerRequest(t, token))
 
-			assert.Equal(t, tc.wantStatus, rec.Code)
+			assert.Equal(t, http.StatusOK, rec.Code)
 			_, authenticated := (*captured)["user_id"]
 			assert.Equal(t, tc.wantUser, authenticated)
 		})
