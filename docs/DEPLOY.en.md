@@ -1180,6 +1180,22 @@ Development and direct-mode renders do not require ingress proxy ranges.
 - docker-compose already includes a `notifications-worker` service with the `unless-stopped` restart policy.
 - Jobs in the dead-letter queue are automatically removed after 30 days (`NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`).
 
+## Files that could not be removed from storage
+
+The files of deleted messages and chats (a cleared history, a deleted chat, a
+group whose last member left) are removed by the outbox worker after the
+database commit (event `chat.attachment_cleanup_requested`). While the storage
+cannot be reached, the worker makes `OUTBOX_MAX_RETRIES` attempts (5 by default,
+within seconds) and then moves the event to the dead-letter table. Nothing tries
+it again by itself: the chat and its messages are gone, the files stay in the
+storage until an administrator requeues the event.
+
+- Where it shows: `GET /api/v1/admin/dlq/outbox` lists the open entries, newest
+  first; the worker logs `OutboxWorker: event moved to DLQ`.
+- How to requeue: once the storage works again, call
+  `POST /api/v1/admin/dlq/outbox/{failure_id}/requeue` for each entry (an
+  administrator's request with the `X-Internal-Token` header).
+
 ## Periodic cleanup schedule
 
 The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_loop`; an initial 0–60 s jitter spreads rolling deploys). The cadence is fixed in code, not configurable per job:
