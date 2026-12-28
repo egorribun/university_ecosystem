@@ -229,6 +229,32 @@ def test_backend_scaler_has_no_dead_redis_queue_trigger_or_auth() -> None:
     ]
     assert not any(name.endswith("-trigger-auth-redis") for name in auth_names)
     assert any(name.endswith("-trigger-auth-postgresql") for name in auth_names)
+    keda = _values(CHART / "values.yaml")["keda"]
+    assert not {"redisAuth", "natsAuth"} & set(keda)
+    assert "redisQueue" not in keda["backend"]
+
+
+def test_a_backend_scaler_without_a_trigger_is_refused() -> None:
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _render_staging(
+            "--set",
+            "keda.enabled=true",
+            "--set",
+            "keda.backend.natsJetstream.enabled=false",
+        )
+
+    assert "keda.backend has no trigger" in error.value.stderr
+
+
+def test_a_hibernated_backend_scales_on_its_schedule_alone() -> None:
+    resources = _render_staging(
+        *HIBERNATION_OVERRIDES,
+        "--set",
+        "keda.backend.natsJetstream.enabled=false",
+    )
+
+    triggers = _scaled_object(resources, "-backend")["spec"]["triggers"]
+    assert [trigger["type"] for trigger in triggers] == ["cron", "cron"]
 
 
 def test_the_keda_operator_reaches_only_the_ports_its_scalers_read() -> None:

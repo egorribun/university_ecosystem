@@ -80,6 +80,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_READYREST_PINS") or {}),
         **(globals().get("_ERRORFIELD_PINS") or {}),
         **(globals().get("_TEMPOOVERLAY_PINS") or {}),
+        **(globals().get("_PLATLEFT_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -80406,6 +80407,8 @@ _SLIM_HUNKS = {
 
 
 def _slim_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer platleft layer restores its exact predecessor first.
+    actual = _platleft_source_if_current(path, actual)
     pins = _SLIM_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -80426,6 +80429,8 @@ def _slim_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _slim_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer platleft layer restores its exact predecessor first.
+    actual = _platleft_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SLIM_PINS
@@ -80436,7 +80441,8 @@ def _slim_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _slim_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _platleft_source_if_current(path, live)
 
 
 @pytest.mark.parametrize("path", sorted(_SLIM_PINS))
@@ -80477,3 +80483,113 @@ def test_slim_leaves_other_sources_alone() -> None:
 
 
 # --- compose-slim layer: end ---
+
+
+# --- platleft layer: begin ---
+# Leftovers of the removed backend task queue (2026-12-28): the values keda.redisAuth,
+# keda.natsAuth and keda.backend.redisQueue are gone, because no template reads them.
+# This restore-only layer gives every older layer the exact previous bytes; no record,
+# ledger row or baseline entry changes.
+# path -> (exact predecessor digest, exact current digest)
+_PLATLEFT_PINS = {
+    "charts/university-ecosystem/values.yaml": (
+        bytes.fromhex(
+            "bb 6b 93 65 b1 27 83 12 f4 80 26 82 a4 e1 50 03"
+            " 41 d1 d3 3b 18 e5 47 f7 64 86 be 04 0f 45 2a 82"
+        ),
+        bytes.fromhex(
+            "6d 7d 2d af f0 5c fe 83 6c b1 6c da 9f 86 bc 83"
+            " f3 c5 01 29 7b b4 c7 ce ee b5 22 1f 03 65 9f 20"
+        ),
+    ),
+}
+_PLATLEFT_HUNKS = {
+    "charts/university-ecosystem/values.yaml": bytes.fromhex(
+        "78 da 85 50 4d 4f 83 40 10 fd 2b 13 bc 52 83 8d 1a cb ad 47 a3 69 fc e8 8d 12 33 b0"
+        " 23 6c 0a bb 64 67 10 fd f7 2e b8 ad d2 34 f1 b8 6f df d7 bc 2c 5b dd 5c c7 57 71 16"
+        " 01 5c 80 36 8b b2 46 27 b0 59 6f 5f a1 b5 46 8b 75 da 54 d0 59 0f a2 51 f0 42 4a f3"
+        " e5 cf 3f 93 fb 20 fe 4b 1b b4 d4 b6 f7 cc 28 cf e3 6c 75 bb 8c 93 c9 d9 8d aa 75 2f"
+        " 75 1a c5 fe 09 40 06 8b 86 54 0a e2 7a 0a 18 53 e9 48 36 d8 52 0a bb 68 92 2c 3c a2"
+        " c8 88 c6 86 77 d1 8c f7 84 cc 83 75 ea 81 be 7e e9 5d 00 27 ee 44 37 28 e7 83 df bd"
+        " e5 f9 e4 51 32 0f 1e a7 e9 1c 56 2d a6 80 4d 63 87 46 b3 04 d5 cc 62 6b f7 64 42 a3"
+        " c9 46 46 e0 5f 83 b0 d6 5d 58 2b ec f5 dc 53 4f 87 de e7 27 03 40 a5 1c 31 8f 81 c7"
+        " 81 00 46 fb c3 39 05 96 be 83 7a 13 e4 3d 9f 70 1e c9 54 7e 1b 58 26 47 58 a1 60 81"
+        " 4c f7 46 d1 67 0a 89 ef 96 7f 03 75 86 aa af"
+    ),
+}
+
+
+def _platleft_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PLATLEFT_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_PLATLEFT_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _platleft_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PLATLEFT_PINS
+        and hashlib.sha256(actual).digest() == _PLATLEFT_PINS[path][1]
+    ):
+        return _platleft_source_predecessor(path, actual)
+    return actual
+
+
+def _platleft_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_PLATLEFT_PINS))
+def test_platleft_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _PLATLEFT_PINS[path]
+    live = _platleft_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _platleft_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _platleft_source_predecessor(path, restored) == restored
+    assert _platleft_source_if_current(path, live) == restored
+    assert _platleft_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _platleft_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _slim_source_if_current(path, live) == _slim_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_PLATLEFT_PINS))
+def test_platleft_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _platleft_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _platleft_source_predecessor(path, changed)
+    previous, _current = _PLATLEFT_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _PLATLEFT_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _platleft_source_predecessor(path, changed)
+
+
+def test_platleft_leaves_other_sources_alone() -> None:
+    assert _platleft_source_predecessor("unrelated", b"same") == b"same"
+    assert _platleft_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- platleft layer: end ---

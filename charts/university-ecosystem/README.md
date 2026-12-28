@@ -290,11 +290,12 @@ the key configured by `connections.kedaPostgresqlURLKey` from
 `connections.existingSecret` with the scaler parameter `connection`.
 
 With `keda.enabled=true`, the NATS scalers read the monitoring port of the
-in-chart NATS, which takes no credential, and the Redis scaler reads the in-chart
-Redis. The chart admits the KEDA operator on NATS 8222 and Redis 6379 only.
-`keda.operator.namespaceSelector` and `keda.operator.podSelector` name it (by
-default the namespace `keda` and the pod label `app=keda-operator`); change them
-when KEDA is installed elsewhere.
+in-chart NATS, which takes no credential. The chart admits the KEDA operator on
+NATS 8222 only. `keda.operator.namespaceSelector` and `keda.operator.podSelector`
+name it (by default the namespace `keda` and the pod label `app=keda-operator`);
+change them when KEDA is installed elsewhere. The backend scaler needs at least
+one trigger: with `keda.backend.natsJetstream.enabled=false` and no hibernation
+of the backend the chart refuses to render.
 
 The backend upload path is explicitly S3-compatible in staging and production:
 `backend.config.storageBackend` must be `s3` or `minio`, the bucket must be

@@ -7,6 +7,11 @@ Status note (2026-12-26): the standalone `k8s/outbox-worker/` manifests named be
 copies that the chart replaces (their `outbox-worker` Deployment never existed in the raw tree). The
 ScaledObjects live only in `keda-scaledobjects.yaml`; the standalone manifest check no longer applies.
 
+Status note (2026-12-28): the backend `redis` scaler and its `TriggerAuthentication` were removed,
+because nothing puts work on the `backend_tasks` list. NATS JetStream lag and the hibernation
+schedule are the only backend triggers; the chart refuses to render a backend scaler without one.
+The sections below say so.
+
 ## Context
 
 The `university-ecosystem` platform relies on both synchronous HTTP services (`frontend`, `gateway`, `backend`) and asynchronous background queue workers (`outbox-worker`, `file-processor`, `backend` task consumers).
@@ -26,11 +31,11 @@ Key technical choices:
    - `file-processor`: Native KEDA `nats-jetstream` scaler monitoring the
      `FILES_PROCESS` stream and the canonical `file-processors-temporal`
      durable consumer (`lagThreshold: 10`).
-   - `backend` task workers: Dual KEDA triggers — `redis` scaler monitoring queue depth (`backend_tasks`, `listLength: 20`) and `nats-jetstream` scaler monitoring `TASK_QUEUE` stream lag (`lagThreshold: 25`).
+   - `backend` task workers: `nats-jetstream` scaler monitoring `TASK_QUEUE` stream lag (`lagThreshold: 25`).
 2. **Off-Peak Resource Hibernation**:
    - Introduce KEDA `cron` scalers for non-critical workloads (`frontend`, `backend`, `gateway`, `fileProcessor`, `outboxWorker`) in non-production environments (`hibernation.enabled: true`).
 3. **Decoupled Secret Authentication**:
-   - Use `TriggerAuthentication` custom resources referencing standard Kubernetes Secrets (`redis-credentials`, `backend-secrets` / `nats-credentials`) to eliminate plaintext secret exposure in scaling manifests.
+   - Use a `TriggerAuthentication` custom resource referencing the connections Secret for the PostgreSQL scaler, so that no secret stands in plain text in a scaling manifest.
 4. **Helm & Deployment Guard Architecture**:
    - Suppress `replicas:` in `backend-deployment.yaml`, `frontend-deployment.yaml`, and `gateway-deployment.yaml` when KEDA or hibernation is enabled.
    - Suppress native `HorizontalPodAutoscaler` in `hpa.yaml` when KEDA backend scaling is active to prevent dual-controller reconciliation deadlocks.
@@ -46,14 +51,14 @@ Key technical choices:
 - **Impact**: Automatically scaling non-production workload pod replicas to 0 during off-peak windows reduces requested CPU core-hours and memory allocations by **~60%**, yielding substantial cloud compute cost savings.
 
 ### Dynamic Scale-from-Zero for Queued Workloads
-For event-driven background workers (`outbox-worker`, `file-processor`, `backend`), even during off-peak hibernation, if an asynchronous message enters NATS JetStream or Redis, KEDA activates the queue trigger, scales the worker from 0 to 1+ replicas to drain the backlog, and returns to 0 when idle.
+For event-driven background workers (`outbox-worker`, `file-processor`, `backend`), even during off-peak hibernation, if an asynchronous message enters NATS JetStream, KEDA activates the queue trigger, scales the worker from 0 to 1+ replicas to drain the backlog, and returns to 0 when idle.
 
 ## Technical Architecture & Scaler Specifications
 
 ### 1. TriggerAuthentication (`keda-trigger-auth.yaml`)
-- `TriggerAuthentication/university-ecosystem-trigger-auth-redis`: References secret `redis-credentials`, key `redis-password`.
+- `TriggerAuthentication/university-ecosystem-trigger-auth-postgresql`: References the key `connections.kedaPostgresqlURLKey` of `connections.existingSecret`.
 - The NATS JetStream scaler reads the monitoring endpoint, which takes no credential, so there is no NATS `TriggerAuthentication`.
-- With the in-chart stores, `network-policy.yaml` admits the KEDA operator (`keda.operator`) on NATS 8222 and Redis 6379 only.
+- With the in-chart stores, `network-policy.yaml` admits the KEDA operator (`keda.operator`) on NATS 8222 only.
 
 ### 2. ScaledObjects (`keda-scaledobjects.yaml`)
 
@@ -61,7 +66,7 @@ For event-driven background workers (`outbox-worker`, `file-processor`, `backend
 |---|---|---|---|---|---|
 | `outbox-worker` | `outbox-worker` | `postgresql`, `cron` | Unprocessed `stored_events` rows | `targetQueryValue: 50` | 1 - 10 (0 in hibernation) |
 | `file-processor` | `file-processor` | `nats-jetstream`, `cron` | `FILES_PROCESS` / `file-processors-temporal` durable lag | `lagThreshold: 10` | 1 - 10 (0 in hibernation) |
-| `backend` | `backend` | `redis`, `nats-jetstream`, `cron` | `backend_tasks` list len / `TASK_QUEUE` lag | `listLength: 20`, `lagThreshold: 25` | 2 - 8 (0 in hibernation) |
+| `backend` | `backend` | `nats-jetstream`, `cron` | `TASK_QUEUE` lag | `lagThreshold: 25` | 2 - 8 (0 in hibernation) |
 | `frontend` | `frontend` | `cron` (hibernation) | Time schedule (off-peak) | `desiredReplicas: 0` | 2 - 5 (0 in hibernation) |
 | `gateway` | `gateway` | `cron` (hibernation) | Time schedule (off-peak) | `desiredReplicas: 0` | 2 - 5 (0 in hibernation) |
 
