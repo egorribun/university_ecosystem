@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect, useRef, type ReactNode } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { focusManager, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useChatWebSocket } from "@/hooks/useChatWebSocket"
 import { useProjectedMessengerChats } from "@/hooks/messengerProjection"
 import { fetchLoadedChats } from "@/api/hooks/messenger"
@@ -13,7 +13,8 @@ import { getUnreadChatCount, MessengerContext, useMessenger } from "./MessengerC
 export { useMessenger }
 
 // A lost presence event is not repeated, so an open screen rereads the chat list
-// now and then. React Query pauses this while the tab is hidden.
+// now and then. It has its own timer: React Query restarts `refetchInterval` on
+// every write to the cache, and live events write it all the time.
 const CHAT_LIST_REFRESH_MS = 60_000
 
 const createEmptyPresenceMap = (): Record<string, PresenceStatus> =>
@@ -175,7 +176,7 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
   const { isConnected, admittedRoom, sendTyping, sendJoin, sendLeave, getTypingUsersForChat } =
     socketState
 
-  const { data: canonicalChats } = useQuery({
+  const { data: canonicalChats, refetch: refetchChats } = useQuery({
     queryKey: ["chats"],
     queryFn: async ({ signal }) => {
       const fetchStartSeq = ++presenceSeqRef.current
@@ -184,8 +185,29 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
       return result
     },
     enabled: realtimeEnabled,
-    refetchInterval: CHAT_LIST_REFRESH_MS,
   })
+  useEffect(() => {
+    if (!realtimeEnabled) return
+    let timer: number | undefined
+    const stop = () => {
+      window.clearInterval(timer)
+      timer = undefined
+    }
+    // One timer at most, and none while the tab is hidden.
+    const sync = () => {
+      if (!focusManager.isFocused()) return stop()
+      timer ??= window.setInterval(
+        () => void refetchChats({ cancelRefetch: false }),
+        CHAT_LIST_REFRESH_MS
+      )
+    }
+    sync()
+    const unsubscribe = focusManager.subscribe(sync)
+    return () => {
+      unsubscribe()
+      stop()
+    }
+  }, [realtimeEnabled, refetchChats])
   const chatsData = useProjectedMessengerChats(canonicalChats, user?.id ?? null)
 
   const unreadCount = useMemo(() => getUnreadChatCount(chatsData?.items), [chatsData?.items])

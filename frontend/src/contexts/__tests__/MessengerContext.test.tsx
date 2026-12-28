@@ -820,5 +820,60 @@ describe("MessengerContext", () => {
       await act(() => vi.advanceTimersByTimeAsync(180_000))
       expect(mocks.chatApi.getChats).toHaveBeenCalledTimes(2)
     })
+
+    it("runs one timer, stops it while the tab is hidden and on sign-out", async () => {
+      vi.useFakeTimers()
+      const started = vi.spyOn(window, "setInterval")
+      const stopped = vi.spyOn(window, "clearInterval")
+      const running = () => {
+        const ids = started.mock.results
+          .filter((_, call) => started.mock.calls[call]?.[1] === 60_000)
+          .map((result) => result.value)
+        const cleared = stopped.mock.calls.map(([id]) => id)
+        return ids.filter((id) => !cleared.includes(id)).length
+      }
+      const { rerender } = renderHook(() => useMessenger(), { wrapper })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(running()).toBe(1)
+
+      // A second report of the same visibility starts no second timer.
+      act(() => focusManager.onFocus())
+      expect(running()).toBe(1)
+
+      act(() => focusManager.setFocused(false))
+      expect(running()).toBe(0)
+
+      act(() => focusManager.setFocused(true))
+      expect(running()).toBe(1)
+
+      mocks.useAuth.mockReturnValue({ isAuth: false, user: null })
+      rerender()
+      expect(running()).toBe(0)
+
+      // Signed out, a visibility change must not start it again.
+      act(() => focusManager.setFocused(false))
+      act(() => focusManager.setFocused(true))
+      expect(running()).toBe(0)
+    })
+
+    it("keeps rereading while live events write the chat list", async () => {
+      vi.useFakeTimers()
+      let presence: ((id: string, active: boolean, at: string | null) => void) | undefined
+      mocks.useChatWebSocket.mockImplementation(
+        (options: { onPresenceUpdate: typeof presence }) => {
+          presence = options.onPresenceUpdate
+          return { isConnected: true, getTypingUsersForChat: vi.fn().mockReturnValue([]) }
+        }
+      )
+      renderHook(() => useMessenger(), { wrapper })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+
+      // An event every 45 seconds: the list is still read at 60 and 120 seconds.
+      for (const active of [true, false, true]) {
+        await act(() => vi.advanceTimersByTimeAsync(45_000))
+        act(() => presence?.("somebody", active, null))
+      }
+      expect(mocks.chatApi.getChats).toHaveBeenCalledTimes(3)
+    })
   })
 })
