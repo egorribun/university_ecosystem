@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import io
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
+from starlette.datastructures import Headers
 
+import app.services.file_scanner as file_scanner
 import app.utils.files as file_utils
+from app.core.config import settings
 from app.core.localization import translate
 from app.services.chat.attachment_service import (
     AttachmentCleanupError,
@@ -34,21 +38,14 @@ async def test_process_upload_maps_detected_file_types(
         "size": "12",
     }
 
-    with (
-        patch(
-            "app.services.chat.attachment_service.scan_for_malware",
-            new=AsyncMock(),
-        ) as scan,
-        patch(
-            "app.services.chat.attachment_service.save_attachment",
-            new=AsyncMock(return_value=meta),
-        ) as save,
-    ):
+    with patch(
+        "app.services.chat.attachment_service.save_attachment",
+        new=AsyncMock(return_value=meta),
+    ) as save:
         result = await ChatAttachmentService().process_upload(
             upload, uuid4(), locale="en"
         )
 
-    scan.assert_awaited_once_with(upload, locale="en", size_bytes=12)
     save.assert_awaited_once()
     assert result == {
         "url": "/static/chat/file",
@@ -59,16 +56,44 @@ async def test_process_upload_maps_detected_file_types(
 
 
 @pytest.mark.asyncio
+async def test_infected_chat_upload_is_scanned_once_and_quarantined(monkeypatch):
+    monkeypatch.setattr(settings, "event_file_scanner_enabled", True)
+    content = b"%PDF-1.7 infected"
+    upload = UploadFile(
+        file=io.BytesIO(content),
+        filename="report.pdf",
+        size=len(content),
+        headers=Headers({"content-type": "application/pdf"}),
+    )
+    verdict = file_scanner._ScanResult("Test-Signature", 0.0, len(content))
+
+    with (
+        patch.object(
+            file_scanner, "_scan_upload_with_clamd", AsyncMock(return_value=verdict)
+        ) as stream_scan,
+        patch.object(
+            file_scanner, "_scan_bytes_with_clamd", AsyncMock(return_value=verdict)
+        ) as bytes_scan,
+        patch.object(file_utils, "_quarantine_payload", AsyncMock()) as quarantine,
+        patch.object(file_utils, "detect_mime_type", return_value="application/pdf"),
+        pytest.raises(HTTPException) as caught,
+    ):
+        await ChatAttachmentService().process_upload(upload, uuid4(), locale="en")
+
+    assert caught.value.status_code == 400
+    assert caught.value.detail == translate("errors.files.infected", locale="en")
+    assert stream_scan.await_count + bytes_scan.await_count == 1
+    quarantine.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_process_upload_uses_content_type_and_filename_fallbacks():
     upload = SimpleNamespace(size=None, filename="upload.txt")
     meta = {"content_type": "text/plain", "size": None}
 
-    with (
-        patch("app.services.chat.attachment_service.scan_for_malware", new=AsyncMock()),
-        patch(
-            "app.services.chat.attachment_service.save_attachment",
-            new=AsyncMock(return_value=meta),
-        ),
+    with patch(
+        "app.services.chat.attachment_service.save_attachment",
+        new=AsyncMock(return_value=meta),
     ):
         result = await ChatAttachmentService().process_upload(
             upload, uuid4(), locale=None
@@ -83,12 +108,9 @@ async def test_process_upload_uses_content_type_and_filename_fallbacks():
 async def test_process_upload_rejects_missing_metadata():
     upload = SimpleNamespace(size=1, filename="file.bin")
 
-    with (
-        patch("app.services.chat.attachment_service.scan_for_malware", new=AsyncMock()),
-        patch(
-            "app.services.chat.attachment_service.save_attachment",
-            new=AsyncMock(return_value="/static/file"),
-        ),
+    with patch(
+        "app.services.chat.attachment_service.save_attachment",
+        new=AsyncMock(return_value="/static/file"),
     ):
         with pytest.raises(HTTPException) as exc_info:
             await ChatAttachmentService().process_upload(upload, uuid4(), locale="en")
@@ -144,12 +166,9 @@ async def test_best_effort_cleanup_deletes_every_file_of_a_large_history():
 
 async def _processed(meta: object, filename: str | None, locale: str | None):
     upload = SimpleNamespace(size=1, filename=filename)
-    with (
-        patch("app.services.chat.attachment_service.scan_for_malware", new=AsyncMock()),
-        patch(
-            "app.services.chat.attachment_service.save_attachment",
-            new=AsyncMock(return_value=meta),
-        ),
+    with patch(
+        "app.services.chat.attachment_service.save_attachment",
+        new=AsyncMock(return_value=meta),
     ):
         return await ChatAttachmentService().process_upload(
             upload, uuid4(), locale=locale

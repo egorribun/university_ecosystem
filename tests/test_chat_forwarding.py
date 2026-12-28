@@ -410,10 +410,6 @@ class TestForwardMessages:
 
         with (
             patch("app.utils.files._get_storage_backend", return_value=backend),
-            patch(
-                "app.services.chat.attachment_service.scan_for_malware",
-                new=AsyncMock(),
-            ) as initial_scan,
             patch("app.utils.files.scan_for_malware", new=AsyncMock()) as save_scan,
             patch("app.utils.files.detect_mime_type", return_value="application/pdf"),
         ):
@@ -427,7 +423,6 @@ class TestForwardMessages:
             assert not await backend.exists(source_url)
             assert await backend.read_file(copied_url) == content
 
-        initial_scan.assert_awaited_once()
         save_scan.assert_awaited_once()
 
     @pytest.mark.asyncio

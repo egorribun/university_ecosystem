@@ -13,7 +13,6 @@ from PIL.TiffImagePlugin import IFDRational
 from starlette.datastructures import Headers
 
 from app.core.config import settings
-from app.services.chat import attachment_service
 from app.services.chat.attachment_service import ChatAttachmentService
 from app.services.storage import StaticFSStorage
 from app.utils import files, images
@@ -71,7 +70,6 @@ async def test_chat_jpeg_scan_preserves_original_and_storage_strips_gps_orientat
     async def record_storage_scan(data: bytes, **_kwargs: object) -> None:
         scanned_payloads.append(data)
 
-    monkeypatch.setattr(attachment_service, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(files, "scan_for_malware", record_storage_scan)
     monkeypatch.setattr(files, "_get_storage_backend", lambda: backend)
     upload = UploadFile(
@@ -109,7 +107,6 @@ async def test_chat_rejects_invalid_image_without_persisting_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     backend = StaticFSStorage(tmp_path, base_url="/static")
-    monkeypatch.setattr(attachment_service, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(files, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(files, "_get_storage_backend", lambda: backend)
     monkeypatch.setattr(files, "detect_mime_type", lambda _data: "image/jpeg")
@@ -136,7 +133,6 @@ async def test_chat_rejects_sanitized_image_that_exceeds_upload_limit(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     backend = StaticFSStorage(tmp_path, base_url="/static")
-    monkeypatch.setattr(attachment_service, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(files, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(files, "_get_storage_backend", lambda: backend)
     monkeypatch.setattr(settings, "chat_attachment_max_size_bytes", 4096)
@@ -166,7 +162,6 @@ async def test_chat_non_image_attachment_bytes_are_unchanged(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     backend = StaticFSStorage(tmp_path, base_url="/static")
-    monkeypatch.setattr(attachment_service, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(files, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(files, "_get_storage_backend", lambda: backend)
     payload = b"%PDF-1.7\nsynthetic attachment bytes"
@@ -568,7 +563,6 @@ async def test_chat_gif_fallback_detection_preserves_animation_without_comment(
     async def record_storage_scan(data: bytes, **_kwargs: object) -> None:
         scanned_payloads.append(data)
 
-    monkeypatch.setattr(attachment_service, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(files, "scan_for_malware", record_storage_scan)
     monkeypatch.setattr(files, "_magic_mime_detector", None)
     monkeypatch.setattr(files, "_get_storage_backend", lambda: backend)

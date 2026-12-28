@@ -97,7 +97,9 @@ def _scan_with_clamd_stream(stream: IO[bytes]) -> str | None:
     else:
         raise FileScannerUnavailableError("malformed clamd response")
 
-    if status_value == "OK":
+    # The client's parser reads "stream: NOT OK" as OK with a name before it.
+    # Only a bare OK is a clean verdict.
+    if status_value == "OK" and signature is None:
         return None
     if status_value == "FOUND":
         return str(signature or "unknown")

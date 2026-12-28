@@ -1534,7 +1534,6 @@ def _install_cancellable_static_storage(monkeypatch, storage_root: Path):
     monkeypatch.setattr(files_module, "_get_storage_backend", lambda: backend)
     monkeypatch.setattr(files_module, "_magic_mime_detector", None)
     monkeypatch.setattr(files_module, "scan_for_malware", _no_static_scan)
-    monkeypatch.setattr(attachment_module, "scan_for_malware", _no_static_scan)
     return backend
 
 

@@ -122,7 +122,6 @@ async def test_chat_image_pixel_budget_scans_original_and_rejects_before_storage
     async def record_scan(data: bytes, **_kwargs: object) -> None:
         scanned_payloads.append(data)
 
-    monkeypatch.setattr(attachment_service, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(files, "scan_for_malware", record_scan)
     monkeypatch.setattr(files, "_get_storage_backend", lambda: backend)
     monkeypatch.setattr(files, "detect_mime_type", lambda _data: "image/jpeg")
