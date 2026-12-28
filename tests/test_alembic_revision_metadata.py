@@ -189,7 +189,8 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     result = _run_alembic_cli(["history", "--verbose"], _alembic_cli_environment())
 
     assert result.returncode == 0, result.stderr
-    assert "Rev: 202612280001 (head)\nParent: 202612270020\n" in result.stdout
+    assert "Rev: 202612280001 (head)\nParent: 202612270030\n" in result.stdout
+    assert "Rev: 202612270030\nParent: 202612270020\n" in result.stdout
     assert "Rev: 202612270020\nParent: 202612270010\n" in result.stdout
     assert "Rev: 202612270010\nParent: 202612270003\n" in result.stdout
     assert "Rev: 202612270003\nParent: 202612270002\n" in result.stdout
@@ -205,7 +206,7 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     assert "Rev: 202612130001\nParent: 202611200001\n" in result.stdout
     assert "Rev: 202611200001\nParent: 202611020000\n" in result.stdout
     assert "Rev: 202611020000\nParent: <base>\n" in result.stdout
-    assert result.stdout.count("Rev: ") == 16
+    assert result.stdout.count("Rev: ") == 17
 
 
 @pytest.mark.parametrize("environment_name", ["staging", "development"])
@@ -311,6 +312,7 @@ def test_baseline_revision_metadata_is_a_fresh_root() -> None:
         "202612270003_erase_login_history.py",
         "202612270010_drop_cwv_observations.py",
         "202612270020_search_news_and_events_in_postgresql.py",
+        "202612270030_add_audit_chain_heads.py",
         "202612280001_add_user_notification_language.py",
     ]
 

@@ -114,7 +114,9 @@ def test_upgrade_gives_every_existing_row_its_words_and_downgrade_takes_them(
     assert scratch.scalar(_FOUND_EVENTS, typed="б 204") == 1
     # No query can use it under row-level security.
     assert scratch.scalar(_EVENT_INDEX) is None
-    # The models write the expression the way PostgreSQL reports it back.
+    # The models write the expression the way PostgreSQL reports it back. A check
+    # compares them with a database at the newest revision.
+    scratch.upgrade("head")
     with warnings.catch_warnings(record=True) as recorded:
         warnings.simplefilter("always")
         command.check(scratch.config)

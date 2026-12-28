@@ -119,6 +119,7 @@ def test_baseline_revision_remains_the_graph_root(
         "202612270003_erase_login_history.py",
         "202612270010_drop_cwv_observations.py",
         "202612270020_search_news_and_events_in_postgresql.py",
+        "202612270030_add_audit_chain_heads.py",
         "202612280001_add_user_notification_language.py",
     ]
 

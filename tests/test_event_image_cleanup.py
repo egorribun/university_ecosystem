@@ -413,6 +413,8 @@ SEARCHED = frozenset(
     active_sessions.accept_language active_sessions.jti
     active_sessions.signing_key active_sessions.user_agent
     attachments.file_type attachments.filename attachments.url
+    audit_chain_heads.aggregate_id audit_chain_heads.aggregate_type
+    audit_chain_heads.last_hash audit_chain_heads.signature
     chats.demo_seed_key chats.name
     data_access_logs.resource_id data_access_logs.signature
     data_access_logs.user_agent

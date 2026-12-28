@@ -9,8 +9,9 @@ Ecosystem". They are read-only in the UI: change the JSON here.
 - Compose Prometheus reads [prometheus.yml](../../infrastructure/observability/prometheus.yml),
   which loads `infrastructure/observability/alerts/*.yaml`. The current rules
   are in [gateway.yaml](../../infrastructure/observability/alerts/gateway.yaml),
-  [backup.yaml](../../infrastructure/observability/alerts/backup.yaml)
-  and [ws-hub.yaml](../../infrastructure/observability/alerts/ws-hub.yaml).
+  [backup.yaml](../../infrastructure/observability/alerts/backup.yaml),
+  [ws-hub.yaml](../../infrastructure/observability/alerts/ws-hub.yaml)
+  and [audit-chain.yaml](../../infrastructure/observability/alerts/audit-chain.yaml).
 - Kubernetes rules are maintained separately in
   [prometheus-rules.yaml](../../k8s/monitoring/prometheus-rules.yaml).
 - Compose Grafana provisions [datasources](../../infrastructure/observability/grafana/provisioning/datasources/datasources.yaml)
@@ -38,6 +39,17 @@ Ecosystem". They are read-only in the UI: change the JSON here.
 
 The platform dashboard queries the backend, gateway and notifications-worker
 metrics. A test fails when a panel names a series that nothing exports.
+
+The CSP example uses
+`sum(rate(csp_reports_total{outcome="accepted"}[5m])) > 20`: more than 20 accepted
+reports per second across all series, averaged over the preceding five minutes.
+With `for: 5m`, the condition must stay true for five minutes before firing.
+The annotation describes this unchanged threshold; the example does not define
+an approved alert policy.
+
+The "Audit chain" row and `audit-chain.yaml` query
+`ue_audit_chain_check_timestamp_seconds`, served by the notifications worker
+([audit_chain_check.py](../../app/services/audit_chain_check.py)).
 
 `ws-hub-dashboard.json` and `ws-hub.yaml` query `ws_hub_*` metrics declared in
 [metrics.go](../../services/ws-hub/pkg/hub/metrics.go) plus `go_goroutines`,

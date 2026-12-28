@@ -1,6 +1,7 @@
 -- Narrows the table-wide runtime grants for the append-only and registry tables.
--- ue_app cannot rewrite audit rows, rewrite or delete event-store rows, change
--- tenant rows, or write the migration ledger:
+-- ue_app cannot rewrite audit rows, rewrite or delete event-store rows, remove
+-- or rename audit chain heads, change tenant rows, or write the migration
+-- ledger:
 --   data_access_logs  INSERT and SELECT, and no UPDATE at all: a signed row is
 --                     written once by a single INSERT (audit_service.create_logs).
 --                     DELETE stays on the parent table only. Leaf partitions take
@@ -12,6 +13,10 @@
 --                     Partition DROP is migrator-only (see partition_manager).
 --   stored_events     INSERT and SELECT; the outbox worker and DLQ requeue
 --                     update only the delivery-state columns. No DELETE.
+--   audit_chain_heads INSERT, SELECT and, for the runtime roles, UPDATE of the
+--                     mark itself. No DELETE or TRUNCATE: a removed mark would
+--                     hide a shortened chain. A trigger of the migration also
+--                     ties every write to a record of the same transaction.
 --   tenants           SELECT for tenant resolution; INSERT is kept for the
 --                     owner-verified disposable seed entry points, which run as
 --                     the application role. No UPDATE, DELETE or TRUNCATE.
@@ -56,6 +61,18 @@ BEGIN
         GRANT UPDATE (processed_at, error_count, last_error, status)
             ON public.stored_events TO ue_app;
     END IF;
+    IF to_regclass('public.audit_chain_heads') IS NOT NULL THEN
+        IF app IS NOT NULL THEN
+            REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_chain_heads FROM ue_app;
+            GRANT UPDATE (last_sequence, last_hash, signature)
+                ON public.audit_chain_heads TO ue_app;
+        END IF;
+        IF worker IS NOT NULL THEN
+            REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_chain_heads FROM ue_worker;
+            GRANT UPDATE (last_sequence, last_hash, signature)
+                ON public.audit_chain_heads TO ue_worker;
+        END IF;
+    END IF;
     IF to_regclass('public.tenants') IS NOT NULL THEN
         IF app IS NOT NULL THEN
             REVOKE UPDATE, DELETE, TRUNCATE ON public.tenants FROM ue_app;
@@ -81,6 +98,8 @@ BEGIN
         FROM (VALUES
             ('ue_app', app, 'public.data_access_logs', 'TRUNCATE'),
             ('ue_app', app, 'public.stored_events', 'UPDATE, DELETE, TRUNCATE'),
+            ('ue_app', app, 'public.audit_chain_heads', 'UPDATE, DELETE, TRUNCATE'),
+            ('ue_worker', worker, 'public.audit_chain_heads', 'UPDATE, DELETE, TRUNCATE'),
             ('ue_app', app, 'public.tenants', 'UPDATE, DELETE, TRUNCATE'),
             ('ue_worker', worker, 'public.tenants', 'INSERT, UPDATE, DELETE, TRUNCATE'),
             ('ue_app', app, 'public.alembic_version', 'INSERT, UPDATE, DELETE, TRUNCATE'),
@@ -102,6 +121,13 @@ BEGIN
           AND attribute.attnum > 0 AND NOT attribute.attisdropped
           AND attribute.attname NOT IN ('processed_at', 'error_count', 'last_error', 'status')
           AND has_column_privilege(app, attribute.attrelid, attribute.attnum, 'UPDATE')
+        UNION ALL
+        SELECT format('%s on public.audit_chain_heads.%s', login.name, attribute.attname)
+        FROM (VALUES ('ue_app', app), ('ue_worker', worker)) AS login(name, role_oid)
+        CROSS JOIN pg_attribute AS attribute
+        WHERE attribute.attrelid = to_regclass('public.audit_chain_heads')
+          AND attribute.attname IN ('aggregate_type', 'aggregate_id')
+          AND has_column_privilege(login.role_oid, attribute.attrelid, attribute.attnum, 'UPDATE')
     ) AS kept;
     IF held IS NOT NULL THEN
         RAISE EXCEPTION 'runtime grants cannot be narrowed, these stay: %. Remove the membership, superuser attribute or grant that gives them', held

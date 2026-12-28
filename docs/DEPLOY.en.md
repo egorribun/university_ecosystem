@@ -568,8 +568,9 @@ reconciliation proof, and an explicit rollout applies the new values.
     The command only lists what it would delete; run it again without
     `--dry-run` to delete. With Helm, delete the `covers/` prefix of the bucket
     `backend.config.storageS3Bucket` in your object store the same way.
-  - Going back needs the downgrade: stop the new instances, run
-    `alembic downgrade 202612220005`, then start the previous release. The
+  - Going back needs the downgrade: stop the new instances, save the audit head
+    marks ([audit chain runbook](runbooks/audit-chain.md#upgrade-and-rollback)),
+    run `alembic downgrade 202612220005`, then start the previous release. The
     downgrade recreates the columns, the tables and the indexes, empty. With Helm
     the downgrade runs as a Job, as in the section named above.
   - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*`, `RATE_LIMIT_GRAPHQL` and
@@ -635,10 +636,17 @@ reconciliation proof, and an explicit rollout applies the new values.
   lifetime (5 minutes by default) after that. Downgrade restores the earlier
   event words and their index, rewriting `events` under an exclusive lock again,
   and drops the news column; stop the upgraded application first.
+- Revision `202612270030` adds the table `audit_chain_heads` and the index
+  `ix_stored_events_chain_order` on `stored_events`. The index is built
+  concurrently, so writes go on; if the build is stopped (after 15 minutes),
+  run the migrations again. For a database already at `202612270020`, apply the
+  revision before starting the upgraded application. Downgrade drops both, and
+  with the table the head marks: save them first
+  ([audit chain runbook](runbooks/audit-chain.md#upgrade-and-rollback)).
 - Revision `202612280001` adds the nullable column `users.notification_language`
   (`ru` or `en`, checked by the database) without rewriting the table. The check
   is added `NOT VALID` and validated in a transaction of its own; lock waits fail
-  after 10 seconds. For a database already at `202612270020`, apply it before
+  after 10 seconds. For a database already at `202612270030`, apply it before
   starting the upgraded application; earlier instances keep working. An account
   has no stored language until its next sign-in or a switch in the settings
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column and
@@ -806,10 +814,13 @@ cannot be requeued: the user asks for a new one.
 
 **To return to 1.0**, downgrade the database with the new image first; the 1.0
 image does not contain the new revisions. The downgrade drops what only 1.1 holds:
-the links of lessons to teacher accounts, the known sign-in devices and the
-sign-in links of push subscriptions, and on 1.0.0 also the chat join times. The
-removed tables and columns come back empty. Restore the backup of step 3 of the
-upgrade only if the downgrade fails: everything written after it is lost.
+the links of lessons to teacher accounts, the known sign-in devices, the
+sign-in links of push subscriptions and the audit head marks, and on 1.0.0 also
+the chat join times. The removed tables and columns come back empty. To upgrade
+again later, save the head marks before the downgrade
+([audit chain runbook](runbooks/audit-chain.md#upgrade-and-rollback)). Restore
+the backup of step 3 of the upgrade only if the downgrade fails: everything
+written after it is lost.
 
 1. Delete the two Deployments with the command of step 2 of the upgrade.
 2. Write the hooks of the upgrade to a file:
@@ -1136,6 +1147,7 @@ Run this clean-up once:
 
 - `AUDIT_LOG_SECRET` signs audit log entries (HMAC-SHA256) and should be distinct from `SECRET_KEY`.
 - `AUDIT_LOG_SECRET` accepts comma-separated keys: the first signs new entries and configured keys verify existing supported signatures. No supported migration is provided for both audit logs and `StoredEvent` chains. Do not retire a key required by retained records until a reviewed migration and verification account for every affected record; do not put a compromised historical key in the serving configuration. See the [MVP master plan](superpowers/plans/MVP_MASTER_PLAN.md) for inventory and legacy-signature limitations.
+- Each hash chain of `stored_events` also keeps a signed mark of its newest record, so that records removed from its end are reported ([ADR-068](adr/ADR-068-signed-audit-chain-head.md)). After the upgrade to revision `202612270030`, run `python -m app.management.audit_chain mark` once in the `migrations` service; checking the chains is described in the [audit chain runbook](runbooks/audit-chain.md).
 
 ## Internal TLS for production Compose
 
@@ -1284,6 +1296,7 @@ Development and direct-mode renders do not require ingress proxy ranges.
 - Start a dedicated worker to send push notifications: `python -m app.workers.notifications`.
 - The standalone worker binds health and Prometheus metrics to `127.0.0.1:9101` by default, at `/healthz` and `/metrics`. Configure the address with `NOTIFICATIONS_WORKER_METRICS_HOST` and the port with `NOTIFICATIONS_WORKER_METRICS_PORT`; port `0` disables the listener. `docker-compose.yml` binds inside the container and publishes host access on `127.0.0.1:9102`; `docker-compose.full.yml` does not publish a worker host port.
 - docker-compose already includes a `notifications-worker` service with the `unless-stopped` restart policy.
+- The same worker checks the audit chains after its start and every night at 02:00 UTC ([nightly check](runbooks/audit-chain.md#nightly-check)).
 
 ## Periodic cleanup schedule
 

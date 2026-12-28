@@ -12,20 +12,31 @@ import json
 import logging
 import threading
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from hashlib import sha256
+from itertools import groupby
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
-from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy import (
+    Text,
+    and_,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    text,
+    tuple_,
+)
 
 from app.core.config import settings
 from app.core.exceptions.domain import PermissionDenied
 from app.core.logging import get_stdlib_logger
 from app.core.observability import get_request_id
-from app.models.domain_events import StoredEvent
+from app.models.domain_events import AuditChainHead, StoredEvent
 from app.models.logs import DataAccessLog
 from app.repositories.audit_repository import AuditRepository
 from app.schemas.admin import AuditSignatureScheme
@@ -322,6 +333,38 @@ _AUDIT_LOG_JSON_ARRAY_V1_FIELDS = (
 _ZERO_HASH = "0" * 64
 _DOMAIN_EVENT_SIGNATURE_VERSION_KEY = "_audit_signature_version"
 _DOMAIN_EVENT_SIGNATURE_VERSION = 2
+# A record written together with its chain's head mark says so in its signed
+# metadata: a chain that holds one must have a mark (ADR-068).
+_HEAD_MARK_KEY = "_audit_head_mark"
+_HEAD_SIGNATURE_PREFIX = "h1:"
+# Records of a chain that say so. An outbox row cannot: it has no hash.
+_WRITTEN_WITH_MARK = and_(
+    StoredEvent.hash.is_not(None),
+    StoredEvent.metadata_[_HEAD_MARK_KEY].as_string().is_not(None),
+)
+# The rows a verification reads: chain records and rows that still name the actor
+# of one; _is_unchained_outbox_row then decides exactly. The partial index
+# ix_stored_events_chain_order (model and migration) has the same condition.
+_METADATA_TEXT = StoredEvent.metadata_.cast(Text)
+_CHAIN_FIELDS = (
+    StoredEvent.sequence_number.is_not(None),
+    StoredEvent.prev_hash.is_not(None),
+    StoredEvent.hash.is_not(None),
+)
+_CHAIN_ROWS = or_(
+    *_CHAIN_FIELDS,
+    # Text, not a JSON operator: that one raises on a document that holds \u0000.
+    func.replace(_METADATA_TEXT, literal_column("'\"actor_id\"'"), literal_column("''"))
+    != _METADATA_TEXT,
+)
+
+# (aggregate_type, aggregate_id) of a chain; (sequence, hash) of one of its records.
+ChainKey = tuple[str, str]
+ChainLink = tuple[int, str]
+
+
+def _chain_of(event: Any) -> ChainKey:
+    return (event.aggregate_type, event.aggregate_id)
 
 
 def _is_unchained_outbox_row(event: Any) -> bool:
@@ -343,6 +386,64 @@ class AuditSignatureStatus:
     signature_scheme: AuditSignatureScheme
     authenticated_fields: tuple[str, ...]
     unauthenticated_fields: tuple[str, ...]
+
+
+class AuditHeadFault(StrEnum):
+    """Why the head mark of a chain and its records disagree."""
+
+    INVALID_SIGNATURE = "invalid_signature"
+    SHORTENED = "shortened"
+    OUTDATED = "outdated"
+    MISSING = "missing"
+
+
+@dataclass(frozen=True)
+class AuditHeadProblem:
+    """One chain whose head mark and records disagree."""
+
+    chain: ChainKey
+    fault: AuditHeadFault
+    message: str
+
+
+@dataclass(frozen=True)
+class AuditChainReport:
+    """What verifying the chains and their head marks found."""
+
+    # (event id, error) of the first bad record of every chain that does not verify.
+    chain_failures: tuple[tuple[str | None, str | None], ...]
+    head_problems: tuple[AuditHeadProblem, ...]
+    # Chains read.
+    chains: int
+    # Chains that have no mark yet; older than the marks, so not a fault.
+    unmarked: int
+    # Marks that a newer record has not moved; ``mark`` moves them.
+    behind: int
+
+    @property
+    def is_valid(self) -> bool:
+        return not self.chain_failures and not self.head_problems
+
+
+@dataclass
+class _ScannedChain:
+    """What reading one chain found."""
+
+    chain: ChainKey
+    failure: tuple[str | None, str | None] | None = None
+    # The newest position written with a mark; None when no record says so.
+    flagged: int | None = None
+
+
+class AuditMarkOutcome(StrEnum):
+    """What the controlled marking step did with one chain."""
+
+    MARKED = "marked"
+    ADVANCED = "advanced"
+    CURRENT = "current"
+    BROKEN = "broken"
+    SUSPECT = "suspect"
+    MISSING = "missing"
 
 
 class SecureAuditService:
@@ -806,11 +907,179 @@ class SecureAuditService:
             sha256(lock_identity).digest()[:8], byteorder="big", signed=True
         )
 
+    def _head_signature(
+        self, chain: ChainKey, link: ChainLink, key: bytes | None = None
+    ) -> str:
+        """Sign that ``link`` is the newest record of ``chain``."""
+        data = json.dumps(
+            {
+                "purpose": "audit-chain-head",
+                "version": 1,
+                "aggregate_type": chain[0],
+                "aggregate_id": chain[1],
+                "sequence": link[0],
+                "hash": link[1],
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+        digest = hmac.new(key or self._primary_key, data, sha256).hexdigest()
+        return f"{_HEAD_SIGNATURE_PREFIX}{digest}"
+
+    def _head_is_authentic(self, head: Any) -> bool:
+        chain = (head.aggregate_type, head.aggregate_id)
+        link = (head.last_sequence, head.last_hash)
+        return any(
+            hmac.compare_digest(
+                head.signature.encode(),
+                self._head_signature(chain, link, key).encode(),
+            )
+            for key in self._signing_keys
+        )
+
+    @staticmethod
+    def _head_query() -> Any:
+        """Head marks, each with what its chain holds in the same snapshot."""
+        same_chain = (
+            StoredEvent.aggregate_type == AuditChainHead.aggregate_type,
+            StoredEvent.aggregate_id == AuditChainHead.aggregate_id,
+        )
+        held = (
+            select(StoredEvent.id)
+            .where(
+                *same_chain,
+                StoredEvent.sequence_number == AuditChainHead.last_sequence,
+                StoredEvent.hash == AuditChainHead.last_hash,
+            )
+            .exists()
+        )
+        newest = (
+            select(func.max(StoredEvent.sequence_number))
+            .where(*same_chain)
+            .scalar_subquery()
+        )
+        # Columns, not the entity: a mark written by an upsert must not be read
+        # back from the session's identity map.
+        return select(
+            AuditChainHead.aggregate_type,
+            AuditChainHead.aggregate_id,
+            AuditChainHead.last_sequence,
+            AuditChainHead.last_hash,
+            AuditChainHead.signature,
+            held.label("held"),
+            newest.label("newest"),
+        )
+
+    async def _read_heads(
+        self,
+        db: AsyncDatabaseSession,
+        aggregate_type: str,
+        aggregate_ids: list[str],
+    ) -> dict[str, Any]:
+        overtaken = (
+            select(StoredEvent.id)
+            .where(
+                StoredEvent.aggregate_type == AuditChainHead.aggregate_type,
+                StoredEvent.aggregate_id == AuditChainHead.aggregate_id,
+                StoredEvent.sequence_number > AuditChainHead.last_sequence,
+                _WRITTEN_WITH_MARK,
+            )
+            .exists()
+        )
+        rows = await db.execute(
+            self._head_query()
+            .add_columns(overtaken.label("overtaken"))
+            .where(
+                AuditChainHead.aggregate_type == aggregate_type,
+                AuditChainHead.aggregate_id.in_(aggregate_ids),
+            )
+        )
+        return {row.aggregate_id: row for row in rows.all()}
+
+    async def _lost_marks(
+        self,
+        db: AsyncDatabaseSession,
+        aggregate_type: str,
+        aggregate_ids: list[str],
+    ) -> set[str]:
+        """Of chains without a mark, those with records written with one."""
+        if not aggregate_ids:
+            return set()
+        rows = await db.execute(
+            select(StoredEvent.aggregate_id)
+            .where(
+                StoredEvent.aggregate_type == aggregate_type,
+                StoredEvent.aggregate_id.in_(aggregate_ids),
+                _WRITTEN_WITH_MARK,
+            )
+            .distinct()
+        )
+        return set(rows.scalars().all())
+
+    def _takes_head_mark(
+        self, chain: ChainKey, head: Any | None, *, lost: bool
+    ) -> bool:
+        """Whether the next record of a chain takes its head mark with it.
+
+        A mark that is gone, does not verify, names a record the chain no longer
+        holds or is older than a record written with one stays as it is: writing
+        on must not hide what verification reports.
+        """
+        if head is None:
+            if not lost:
+                return True
+            fault = AuditHeadFault.MISSING
+        elif not self._head_is_authentic(head):
+            fault = AuditHeadFault.INVALID_SIGNATURE
+        elif not head.held:
+            fault = AuditHeadFault.SHORTENED
+        elif head.overtaken:
+            fault = AuditHeadFault.OUTDATED
+        else:
+            return True
+        logger.error("Audit chain head mark not moved (%s): %s/%s", fault, *chain)
+        return False
+
+    async def _store_heads(
+        self, db: AsyncDatabaseSession, records: Sequence[StoredEvent]
+    ) -> None:
+        """Move the head mark of each record's chain to that record."""
+        if not records:
+            return
+        from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+        from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+        postgresql = db.get_bind().dialect.name == "postgresql"
+        insert: Any = postgresql_insert if postgresql else sqlite_insert
+        statement = insert(AuditChainHead.__table__)
+        upsert = statement.on_conflict_do_update(
+            index_elements=["aggregate_type", "aggregate_id"],
+            set_={
+                column: statement.excluded[column]
+                for column in ("last_sequence", "last_hash", "signature")
+            },
+        )
+        rows = []
+        for record in records:
+            chain = (record.aggregate_type, record.aggregate_id)
+            link = (cast("int", record.sequence_number), cast("str", record.hash))
+            rows.append(
+                {
+                    "aggregate_type": chain[0],
+                    "aggregate_id": chain[1],
+                    "last_sequence": link[0],
+                    "last_hash": link[1],
+                    "signature": self._head_signature(chain, link),
+                }
+            )
+        await db.execute(upsert, rows)
+
     def _chained_event(
         self,
         prev_hash: str,
         next_seq: int,
         *,
+        marked: bool,
         event_type: str,
         aggregate_type: str,
         aggregate_id: str | uuid.UUID,
@@ -840,6 +1109,8 @@ class SecureAuditService:
         tenant_id = capture_tenant_id()
         if tenant_id is not None:
             event_metadata["tenant_id"] = tenant_id
+        if marked:
+            event_metadata[_HEAD_MARK_KEY] = 1
         signature_metadata = self._event_signature_metadata(event_metadata)
         canonical = self.canonicalize_event_payload(
             aggregate_type=aggregate_type,
@@ -892,6 +1163,9 @@ class SecureAuditService:
     ) -> Any:
         """Record a domain event with cryptographic HMAC hash chaining.
 
+        The chain's head mark moves to the new event in the same transaction
+        (ADR-068).
+
         PostgreSQL requires a caller-owned transaction with READ COMMITTED
         semantics (including READ UNCOMMITTED). Snapshot isolation is rejected
         without committing, rolling back or changing the isolation level.
@@ -919,7 +1193,8 @@ class SecureAuditService:
                 StoredEvent.aggregate_id == agg_id_str,
             )
             .order_by(
-                StoredEvent.sequence_number.desc(),
+                # PostgreSQL would put a row without a position first.
+                StoredEvent.sequence_number.desc().nulls_last(),
                 StoredEvent.created_at.desc(),
                 StoredEvent.id.desc(),
             )
@@ -935,10 +1210,19 @@ class SecureAuditService:
             if (last_event and last_event.sequence_number)
             else 1
         )
+        heads = await self._read_heads(db, aggregate_type, [agg_id_str])
+        head = heads.get(agg_id_str)
+        lost = await self._lost_marks(
+            db, aggregate_type, [agg_id_str] if last_event and not head else []
+        )
+        marked = self._takes_head_mark(
+            (aggregate_type, agg_id_str), head, lost=agg_id_str in lost
+        )
 
         event = self._chained_event(
             prev_hash,
             next_seq,
+            marked=marked,
             event_type=event_type,
             aggregate_type=aggregate_type,
             aggregate_id=aggregate_id,
@@ -950,6 +1234,9 @@ class SecureAuditService:
         )
         db.add(event)
         await db.flush()
+        # After the record: the database accepts a mark only for a written one.
+        if marked:
+            await self._store_heads(db, [event])
         return event
 
     async def record_domain_events(
@@ -964,8 +1251,9 @@ class SecureAuditService:
         """Record one event per aggregate as ``record_domain_event`` does, in a set.
 
         ``events`` holds ``(aggregate id, payload)`` with distinct ids. The
-        locks, the chain heads and the insert take one statement each, however
-        many aggregates there are.
+        locks, the newest records, the head marks, the insert and the move of
+        the marks take one statement each, however many aggregates there are;
+        one more looks at the chains that have records but no mark.
         """
         if not events:
             return
@@ -996,7 +1284,7 @@ class SecureAuditService:
                 .over(
                     partition_by=StoredEvent.aggregate_id,
                     order_by=(
-                        StoredEvent.sequence_number.desc(),
+                        StoredEvent.sequence_number.desc().nulls_last(),
                         StoredEvent.created_at.desc(),
                         StoredEvent.id.desc(),
                     ),
@@ -1012,15 +1300,25 @@ class SecureAuditService:
         rows = await db.execute(
             select(newest_first).where(newest_first.c.position == 1)
         )
-        heads = {row.aggregate_id: row for row in rows.all()}
+        newest = {row.aggregate_id: row for row in rows.all()}
+        heads = await self._read_heads(db, aggregate_type, ids)
+        lost = await self._lost_marks(
+            db, aggregate_type, [i for i in ids if i in newest and i not in heads]
+        )
 
         chained = []
+        marked_records = []
         for aggregate_id, payload in events:
-            head = heads.get(str(aggregate_id))
+            identity = str(aggregate_id)
+            last = newest.get(identity)
+            marked = self._takes_head_mark(
+                (aggregate_type, identity), heads.get(identity), lost=identity in lost
+            )
             chained.append(
                 self._chained_event(
-                    head.hash if head and head.hash else "0" * 64,
-                    head.sequence_number + 1 if head and head.sequence_number else 1,
+                    last.hash if last and last.hash else "0" * 64,
+                    last.sequence_number + 1 if last and last.sequence_number else 1,
+                    marked=marked,
                     event_type=event_type,
                     aggregate_type=aggregate_type,
                     aggregate_id=aggregate_id,
@@ -1028,15 +1326,22 @@ class SecureAuditService:
                     actor_id=actor_id,
                 )
             )
+            if marked:
+                marked_records.append(chained[-1])
         db.add_all(chained)
         await db.flush()
+        await self._store_heads(db, marked_records)
 
     def _verify_events_batch(
         self,
         events: Sequence[StoredEvent],
         agg_state: dict[tuple[str, str], tuple[int, str]],
+        flagged: dict[ChainKey, int] | None = None,
     ) -> tuple[bool, str | None, str | None]:
-        """Verify one ordered batch of StoredEvent rows against running per-aggregate state."""
+        """Verify one ordered batch of StoredEvent rows against running per-aggregate state.
+
+        ``flagged`` collects, per chain, the newest sequence written with a mark.
+        """
         chain_events = [
             event for event in events if not _is_unchained_outbox_row(event)
         ]
@@ -1196,8 +1501,241 @@ class SecureAuditService:
                 prev_seq + len(agg_events),
                 agg_events[-1].hash or "",
             )
+            if flagged is None:
+                continue
+            for event in agg_events:
+                # Only a flag that the record's signature covers counts.
+                signed = self._event_signature_metadata(
+                    getattr(event, "metadata_", None)
+                )
+                if signed and signed.get(_HEAD_MARK_KEY):
+                    flagged[agg_key] = cast("int", event.sequence_number)
 
         return True, None, None
+
+    async def _scan_chains(
+        self,
+        db: AsyncDatabaseSession,
+        aggregate_type: str | None,
+        aggregate_id: str | None,
+        batch_size: int,
+    ) -> AsyncIterator[list[_ScannedChain]]:
+        """Read the chain records chain by chain and verify them page by page.
+
+        Yields after every page the chains that ended in it. Only the chain that
+        a page ends in is carried into the next one, so memory does not grow with
+        the number of chains.
+        """
+        base_stmt = select(StoredEvent).where(_CHAIN_ROWS)
+        if aggregate_type is not None:
+            base_stmt = base_stmt.where(StoredEvent.aggregate_type == aggregate_type)
+        if aggregate_id is not None:
+            base_stmt = base_stmt.where(StoredEvent.aggregate_id == aggregate_id)
+        # The order of ix_stored_events_chain_order: a page is one range of it.
+        order = (
+            StoredEvent.aggregate_type,
+            StoredEvent.aggregate_id,
+            StoredEvent.sequence_number.asc().nulls_last(),
+            StoredEvent.created_at,
+            StoredEvent.id,
+        )
+        effective_batch_size = max(1, batch_size)
+        agg_state: dict[tuple[str, str], tuple[int, str]] = {}
+        open_chain: _ScannedChain | None = None
+        page_stmt = base_stmt
+
+        while True:
+            result = await db.execute(
+                page_stmt.order_by(*order).limit(effective_batch_size)
+            )
+            rows = list(result.scalars().all())
+            last_page = len(rows) < effective_batch_size
+            finished: list[_ScannedChain] = []
+            records = (row for row in rows if not _is_unchained_outbox_row(row))
+            for chain, events in groupby(records, key=_chain_of):
+                if open_chain is not None and open_chain.chain != chain:
+                    finished.append(open_chain)
+                    agg_state.pop(open_chain.chain, None)
+                    open_chain = None
+                if open_chain is None:
+                    open_chain = _ScannedChain(chain)
+                self._verify_part(open_chain, list(events), agg_state)
+            if last_page and open_chain is not None:
+                finished.append(open_chain)
+            yield finished
+            if last_page:
+                return
+            page_stmt = self._rows_after(base_stmt, rows[-1])
+
+    @staticmethod
+    def _rows_after(statement: Any, last: StoredEvent) -> Any:
+        """The rows that follow ``last`` in the order of the scan."""
+        key = tuple_(StoredEvent.aggregate_type, StoredEvent.aggregate_id)
+        chain = tuple_(literal(last.aggregate_type), literal(last.aggregate_id))
+        later = or_(
+            StoredEvent.created_at > last.created_at,
+            and_(StoredEvent.created_at == last.created_at, StoredEvent.id > last.id),
+        )
+        if last.sequence_number is None:
+            later = and_(StoredEvent.sequence_number.is_(None), later)
+        else:
+            later = or_(
+                StoredEvent.sequence_number > last.sequence_number,
+                and_(StoredEvent.sequence_number == last.sequence_number, later),
+                StoredEvent.sequence_number.is_(None),
+            )
+        # The first condition is where the read of the index starts.
+        return statement.where(key >= chain, or_(key > chain, later))
+
+    def _verify_part(
+        self,
+        scanned: _ScannedChain,
+        events: Sequence[StoredEvent],
+        agg_state: dict[tuple[str, str], tuple[int, str]],
+    ) -> None:
+        """Take the next records of one chain into what was found about it.
+
+        A chain that fails is not verified further. Every record written with a
+        mark counts, verified or not, so that no record fault can hide a head
+        fault.
+        """
+        for event in events:
+            # A chained record whose signature scheme covers its metadata.
+            metadata = getattr(event, "metadata_", None)
+            if (
+                getattr(event, "hash", None) is not None
+                and isinstance(metadata, dict)
+                and _DOMAIN_EVENT_SIGNATURE_VERSION_KEY in metadata
+                and metadata.get(_HEAD_MARK_KEY)
+            ):
+                scanned.flagged = max(scanned.flagged or 0, event.sequence_number or 0)
+        if scanned.failure is None:
+            is_valid, failed_id, err_msg = self._verify_events_batch(events, agg_state)
+            if not is_valid:
+                scanned.failure = (failed_id, err_msg)
+
+    def _head_problem(
+        self, head: Any, flagged_sequence: int
+    ) -> AuditHeadProblem | None:
+        """Compare one head mark with what its chain holds."""
+        chain = (head.aggregate_type, head.aggregate_id)
+        if not self._head_is_authentic(head):
+            return AuditHeadProblem(
+                chain,
+                AuditHeadFault.INVALID_SIGNATURE,
+                "the signature of the head mark does not verify",
+            )
+        if not head.held:
+            return AuditHeadProblem(
+                chain,
+                AuditHeadFault.SHORTENED,
+                f"the chain no longer holds record {head.last_sequence} of its head"
+                f" mark (newest record: {head.newest or 'none'}): records were"
+                " removed, or the database was restored only in part",
+            )
+        if flagged_sequence > head.last_sequence:
+            return AuditHeadProblem(
+                chain,
+                AuditHeadFault.OUTDATED,
+                f"the head mark names record {head.last_sequence}, but record"
+                f" {flagged_sequence} was written with a mark: an earlier mark was"
+                " put back",
+            )
+        return None
+
+    async def _marks_of(
+        self, db: AsyncDatabaseSession, chains: Sequence[ChainKey]
+    ) -> dict[ChainKey, Any]:
+        """The head marks of the chains of one page."""
+        by_type: dict[str, list[str]] = {}
+        for aggregate_type, aggregate_id in chains:
+            by_type.setdefault(aggregate_type, []).append(aggregate_id)
+        marks: dict[ChainKey, Any] = {}
+        for aggregate_type, aggregate_ids in by_type.items():
+            rows = await db.execute(
+                self._head_query().where(
+                    AuditChainHead.aggregate_type == aggregate_type,
+                    AuditChainHead.aggregate_id.in_(aggregate_ids),
+                )
+            )
+            marks.update(
+                ((row.aggregate_type, row.aggregate_id), row) for row in rows.all()
+            )
+        return marks
+
+    async def _marks_without_records(
+        self,
+        db: AsyncDatabaseSession,
+        aggregate_type: str | None,
+        aggregate_id: str | None,
+    ) -> list[Any]:
+        """Head marks of chains with no record left: no page of the scan has them."""
+        records = (
+            select(StoredEvent.id)
+            .where(
+                StoredEvent.aggregate_type == AuditChainHead.aggregate_type,
+                StoredEvent.aggregate_id == AuditChainHead.aggregate_id,
+                or_(*_CHAIN_FIELDS),
+            )
+            .exists()
+        )
+        statement = self._head_query().where(~records)
+        if aggregate_type is not None:
+            statement = statement.where(AuditChainHead.aggregate_type == aggregate_type)
+        if aggregate_id is not None:
+            statement = statement.where(AuditChainHead.aggregate_id == aggregate_id)
+        return list((await db.execute(statement)).all())
+
+    async def verify_chains(
+        self,
+        db: AsyncDatabaseSession,
+        aggregate_type: str | None = None,
+        aggregate_id: str | uuid.UUID | None = None,
+        *,
+        batch_size: int = 1000,
+    ) -> AuditChainReport:
+        """Verify the chains and every head mark, and report all head problems."""
+        chain_type = aggregate_type or None
+        chain_id = str(aggregate_id) if aggregate_id else None
+        failures: dict[ChainKey, tuple[str | None, str | None]] = {}
+        problems: dict[ChainKey, AuditHeadProblem] = {}
+        chains = unmarked = behind = 0
+
+        async for finished in self._scan_chains(db, chain_type, chain_id, batch_size):
+            marks = await self._marks_of(db, [scanned.chain for scanned in finished])
+            for scanned in finished:
+                chains += 1
+                if scanned.failure is not None:
+                    failures[scanned.chain] = scanned.failure
+                mark = marks.get(scanned.chain)
+                if mark is None:
+                    if scanned.flagged is None:
+                        unmarked += 1
+                    else:
+                        problems[scanned.chain] = AuditHeadProblem(
+                            scanned.chain,
+                            AuditHeadFault.MISSING,
+                            "the head mark is missing, although the chain holds"
+                            " records that were written with one",
+                        )
+                    continue
+                problem = self._head_problem(mark, scanned.flagged or 0)
+                if problem is not None:
+                    problems[scanned.chain] = problem
+                elif mark.newest > mark.last_sequence:
+                    behind += 1
+
+        unmet = await self._marks_without_records(db, chain_type, chain_id)
+        found = (self._head_problem(mark, 0) for mark in unmet)
+        problems.update((problem.chain, problem) for problem in found if problem)
+
+        return AuditChainReport(
+            chain_failures=tuple(failures.values()),
+            head_problems=tuple(problems[chain] for chain in sorted(problems)),
+            chains=chains,
+            unmarked=unmarked,
+            behind=behind,
+        )
 
     async def verify_chain_integrity(
         self,
@@ -1208,80 +1746,79 @@ class SecureAuditService:
         batch_size: int = 1000,
     ) -> tuple[bool, str | None, str | None]:
         """
-        Verify HMAC hash chain integrity for domain events in bounded keyset batches.
+        Verify the hash chains of domain events and their head marks.
 
         Returns:
-            (is_valid, failed_event_id_str, error_message)
+            (is_valid, failed_event_id_str, error_message); a head problem names
+            no event.
         """
-        base_stmt = select(StoredEvent)
-        if aggregate_type:
-            base_stmt = base_stmt.where(StoredEvent.aggregate_type == aggregate_type)
-        if aggregate_id:
-            base_stmt = base_stmt.where(StoredEvent.aggregate_id == str(aggregate_id))
+        report = await self.verify_chains(
+            db, aggregate_type, aggregate_id, batch_size=batch_size
+        )
+        if report.chain_failures:
+            return False, *report.chain_failures[0]
+        if report.head_problems:
+            problem = report.head_problems[0]
+            return False, None, f"{'/'.join(problem.chain)}: {problem.message}"
+        return True, None, None
 
-        effective_batch_size = max(1, batch_size)
-        agg_state: dict[tuple[str, str], tuple[int, str]] = {}
-        cursor: tuple[int | None, datetime, uuid.UUID] | None = None
+    async def list_chains(self, db: AsyncDatabaseSession) -> list[ChainKey]:
+        """Every aggregate that has chain records."""
+        rows = await db.execute(
+            select(StoredEvent.aggregate_type, StoredEvent.aggregate_id)
+            .where(StoredEvent.sequence_number.is_not(None))
+            .distinct()
+            .order_by(StoredEvent.aggregate_type, StoredEvent.aggregate_id)
+        )
+        return [(row.aggregate_type, row.aggregate_id) for row in rows.all()]
 
-        while True:
-            page_stmt = base_stmt
-            if cursor is not None:
-                last_seq, last_created_at, last_id = cursor
-                if last_seq is None:
-                    page_stmt = page_stmt.where(
-                        and_(
-                            StoredEvent.sequence_number.is_(None),
-                            or_(
-                                StoredEvent.created_at > last_created_at,
-                                and_(
-                                    StoredEvent.created_at == last_created_at,
-                                    StoredEvent.id > last_id,
-                                ),
-                            ),
-                        )
-                    )
-                else:
-                    page_stmt = page_stmt.where(
-                        or_(
-                            StoredEvent.sequence_number > last_seq,
-                            and_(
-                                StoredEvent.sequence_number == last_seq,
-                                StoredEvent.created_at > last_created_at,
-                            ),
-                            and_(
-                                StoredEvent.sequence_number == last_seq,
-                                StoredEvent.created_at == last_created_at,
-                                StoredEvent.id > last_id,
-                            ),
-                            StoredEvent.sequence_number.is_(None),
-                        )
-                    )
+    async def mark_chain(
+        self, db: AsyncDatabaseSession, chain: ChainKey
+    ) -> AuditMarkOutcome:
+        """Give one chain its head mark: the controlled step for existing chains.
 
-            page_stmt = page_stmt.order_by(
+        The caller owns the transaction and, on PostgreSQL, is the schema owner.
+        Only a chain that verifies is marked; a mark that disagrees with its
+        chain is left as it is, and a mark that is gone is not replaced.
+        """
+        aggregate_type, aggregate_id = chain
+        if db.get_bind().dialect.name == "postgresql":
+            lock_id = self._chain_lock_id(aggregate_type, aggregate_id)
+            await db.execute(select(func.pg_catalog.pg_advisory_xact_lock(lock_id)))
+        result = await db.execute(
+            select(StoredEvent)
+            .where(
+                StoredEvent.aggregate_type == aggregate_type,
+                StoredEvent.aggregate_id == aggregate_id,
+            )
+            .order_by(
                 StoredEvent.sequence_number.asc().nulls_last(),
                 StoredEvent.created_at.asc(),
                 StoredEvent.id.asc(),
-            ).limit(effective_batch_size)
-
-            result = await db.execute(page_stmt)
-            batch = list(result.scalars().all())
-            if not batch:
-                break
-
-            is_valid, failed_id, err_msg = self._verify_events_batch(batch, agg_state)
-            if not is_valid:
-                return False, failed_id, err_msg
-
-            if len(batch) < effective_batch_size:
-                break
-            last_event = batch[-1]
-            cursor = (
-                last_event.sequence_number,
-                last_event.created_at,
-                last_event.id,
             )
+        )
+        events = result.scalars().all()
+        flagged: dict[ChainKey, int] = {}
+        is_valid, _failed_id, _error = self._verify_events_batch(events, {}, flagged)
+        records = [event for event in events if not _is_unchained_outbox_row(event)]
+        if not is_valid or not records:
+            return AuditMarkOutcome.BROKEN
 
-        return True, None, None
+        head = (await self._read_heads(db, aggregate_type, [aggregate_id])).get(
+            aggregate_id
+        )
+        if head is None:
+            if flagged:
+                return AuditMarkOutcome.MISSING
+            outcome = AuditMarkOutcome.MARKED
+        elif self._head_problem(head, flagged.get(chain, 0)) is not None:
+            return AuditMarkOutcome.SUSPECT
+        elif head.last_sequence == records[-1].sequence_number:
+            return AuditMarkOutcome.CURRENT
+        else:
+            outcome = AuditMarkOutcome.ADVANCED
+        await self._store_heads(db, records[-1:])
+        return outcome
 
 
 _secure_audit_service: SecureAuditService | None = None
@@ -1300,6 +1837,10 @@ def get_secure_audit_service() -> SecureAuditService:
 
 
 __all__ = [
+    "AuditChainReport",
+    "AuditHeadFault",
+    "AuditHeadProblem",
+    "AuditMarkOutcome",
     "AuditService",
     "SecureAuditService",
     "SecurityEvent",

@@ -54,6 +54,7 @@ from app.models.dead_letter import (
 from app.models.dead_letter import (
     JobStatus as JobStatus,
 )
+from app.models.domain_events import AuditChainHead as AuditChainHead
 from app.models.domain_events import StoredEvent as StoredEvent
 from app.models.enums import UserRole as UserRole
 from app.models.events import (

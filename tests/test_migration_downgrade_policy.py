@@ -451,6 +451,7 @@ def test_repository_migrations_have_a_valid_fail_closed_downgrade_plan() -> None
         "202612270003_erase_login_history.py",
         "202612270010_drop_cwv_observations.py",
         "202612270020_search_news_and_events_in_postgresql.py",
+        "202612270030_add_audit_chain_heads.py",
         "202612280001_add_user_notification_language.py",
     ]
     assert plan.head_revision == "202612280001"
@@ -714,6 +715,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         "202612270003",
         "202612270010",
         "202612270020",
+        "202612270030",
         "202612280001",
     ]
     (
@@ -732,6 +734,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         login_erasure,
         cwv_drop,
         search_move,
+        audit_marks,
         head,
     ) = metadata
     assert baseline.parents == ()
@@ -760,7 +763,9 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
     assert cwv_drop.irreversible_reason is None
     assert search_move.parents == (cwv_drop.revision,)
     assert search_move.irreversible_reason is None
-    assert head.parents == (search_move.revision,)
+    assert audit_marks.parents == (search_move.revision,)
+    assert audit_marks.irreversible_reason is None
+    assert head.parents == (audit_marks.revision,)
     assert head.irreversible_reason is None
     assert plan.head_revision == head.revision
     assert plan.safe_target == plan.boundary_revision == baseline.revision

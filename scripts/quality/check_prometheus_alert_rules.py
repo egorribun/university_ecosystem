@@ -1,4 +1,4 @@
-"""Generate behavioral fixtures for the shipped Kubernetes, backup and ws-hub rules."""
+"""Generate behavioral fixtures for the shipped Kubernetes and Compose alert rules."""
 
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 BACKUP_RULES = "infrastructure/observability/alerts/backup.yaml"
 # The alert rules of the realtime hub, loaded by the same Prometheus.
 WS_HUB_RULES = "infrastructure/observability/alerts/ws-hub.yaml"
+# The alert rules of the nightly audit chain check, loaded by the same Prometheus.
+AUDIT_RULES = "infrastructure/observability/alerts/audit-chain.yaml"
 
 
 def image() -> str:
@@ -62,7 +64,17 @@ def rules() -> dict[str, object]:
     ws_hub = yaml.safe_load((ROOT / WS_HUB_RULES).read_text(encoding="utf-8"))
     if not isinstance(ws_hub["groups"], list) or not ws_hub["groups"]:
         raise ValueError("Expected nonempty ws-hub alert groups")
-    return {"groups": [*k8s_groups, *backup["groups"], *ws_hub["groups"]]}
+    audit = yaml.safe_load((ROOT / AUDIT_RULES).read_text(encoding="utf-8"))
+    if not isinstance(audit["groups"], list) or not audit["groups"]:
+        raise ValueError("Expected nonempty audit chain alert groups")
+    return {
+        "groups": [
+            *k8s_groups,
+            *backup["groups"],
+            *ws_hub["groups"],
+            *audit["groups"],
+        ]
+    }
 
 
 def state_check(alert: str, state: str, time: str, expected: int) -> dict[str, object]:
@@ -147,6 +159,104 @@ def backup_cases() -> list[dict[str, object]]:
     ]
 
 
+def audit_cases() -> list[dict[str, object]]:
+    """Damage fires until a later intact check; more damage and no check fire too."""
+    worker = 'instance="notifications-worker:9101",job="notifications-worker"'
+    metric = "ue_audit_chain_check_timestamp_seconds"
+    intact = f'{metric}{{{worker},result="intact"}}'
+    damaged = f'{metric}{{{worker},result="damaged"}}'
+    faulty = f'ue_audit_chain_faulty_chains{{{worker},part="records"}}'
+    # The value is the time of the check, so here it is the time of its series.
+    old_then_gone = "60+0x4 stale"
+    newer_later = "_x5 120+0x20"
+
+    def case(
+        name: str,
+        series: dict[str, str],
+        checks: list[tuple[str, str, int]],
+        interval: str = "30s",
+    ) -> dict[str, object]:
+        alert = name.split("-", 1)[0]
+        return {
+            "name": name,
+            "interval": interval,
+            "input_series": [
+                {"series": key, "values": values} for key, values in series.items()
+            ],
+            "promql_expr_test": [
+                state_check(alert, state, time, expected)
+                for time, state, expected in checks
+            ],
+        }
+
+    return [
+        case(
+            "AuditChainDamaged-high",
+            {intact: old_then_gone, damaged: newer_later},
+            [("5m", "firing", 1)],
+        ),
+        # The worker restarted and has not finished its check yet.
+        case(
+            "AuditChainDamaged-restarted",
+            {damaged: old_then_gone},
+            [("30m", "firing", 1), ("6d", "firing", 1)],
+        ),
+        case(
+            "AuditChainDamaged-low",
+            {damaged: old_then_gone, intact: newer_later},
+            [("5m", "firing", 0)],
+        ),
+        # Days later the newer intact check still counts.
+        case(
+            "AuditChainDamaged-repaired-low",
+            {damaged: old_then_gone, intact: "_x5 120+0x4 stale"},
+            [("6d", "firing", 0)],
+        ),
+        # One chain was faulty, then a second one: the first alert said it all
+        # along, this one says that there is more.
+        case(
+            "AuditChainDamageGrew-high",
+            {faulty: "1+0x5 2+0x20"},
+            [("2m", "firing", 0), ("5m", "firing", 1)],
+        ),
+        # A lasting fault, and one that was repaired, are no new damage.
+        case(
+            "AuditChainDamageGrew-low",
+            {faulty: "2+0x5 1+0x20"},
+            [("2m", "firing", 0), ("5m", "firing", 0)],
+        ),
+        # The worker stopped after the check that found more.
+        case(
+            "AuditChainDamageGrew-stopped-high",
+            {faulty: "1+0x1 2+0x1 stale"},
+            [("30m", "firing", 1)],
+        ),
+        # A week after the count last was lower it is the known damage.
+        case(
+            "AuditChainDamageGrew-week-low",
+            {faulty: "1+0x1 2+0x200"},
+            [("6d", "firing", 1), ("8d", "firing", 0)],
+            interval="1h",
+        ),
+        # The worker stopped after one check: 36 h after it, then the pending time.
+        case(
+            "AuditChainCheckStale-high",
+            {intact: "0+0x10 stale"},
+            [("36h", "firing", 0), ("36h15m", "pending", 1), ("36h31m", "firing", 1)],
+        ),
+        case(
+            "AuditChainCheckStale-never",
+            {f"up{{{worker}}}": "1+0x80"},
+            [("29m", "firing", 0), ("31m", "firing", 1)],
+        ),
+        case(
+            "AuditChainCheckStale-low",
+            {intact: "0+0x10 stale"},
+            [("35h", "pending", 0), ("35h", "firing", 0)],
+        ),
+    ]
+
+
 def fixture() -> dict[str, object]:
     cases: list[tuple[str, dict[str, int | str], dict[str, int | str], str, str]] = [
         (
@@ -225,7 +335,7 @@ def fixture() -> dict[str, object]:
     return {
         "rule_files": ["rules.json"],
         "evaluation_interval": "30s",
-        "tests": [*tests, *backup_cases()],
+        "tests": [*tests, *backup_cases(), *audit_cases()],
     }
 
 

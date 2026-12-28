@@ -1961,6 +1961,7 @@ async def _assert_grade_commit_and_replay(
             assert audit.metadata_ == {
                 "actor_id": str(teacher_id),
                 "_audit_signature_version": 2,
+                "_audit_head_mark": 1,
             }
             assert audit.hash is not None and len(audit.hash) == 64
             request = by_type[NotificationsRequested.EVENT_TYPE]

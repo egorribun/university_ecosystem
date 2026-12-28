@@ -17,6 +17,7 @@ from app.core.observability import (
     start_worker_monitoring_server,
 )
 from app.services import webpush
+from app.services.audit_chain_check import AuditChainCheck
 from app.services.notifications import generate_schedule_reminders
 
 if TYPE_CHECKING:
@@ -144,6 +145,9 @@ async def run_worker() -> None:
         metrics=metrics,
     )
 
+    # The nightly check of the audit chains shares the worker, not its loop.
+    audit_check = AuditChainCheck(registry=metrics.registry)
+
     logger.info(
         "Notifications worker starting (poll=%ss, window=%smin)",
         scheduler.poll_seconds,
@@ -152,13 +156,15 @@ async def run_worker() -> None:
 
     async with asyncio.TaskGroup() as tg:
         scheduler_task = tg.create_task(scheduler.run_forever())
+        audit_task = tg.create_task(audit_check.run_forever())
         tg.create_task(_wait_for_signals(stop_event))
 
         # Wait for the stop signal
         await stop_event.wait()
 
-        # Cancel scheduler when signal is received
+        # Cancel the loops when signal is received
         scheduler_task.cancel()
+        audit_task.cancel()
 
     if monitor_stop is not None:
         await monitor_stop()

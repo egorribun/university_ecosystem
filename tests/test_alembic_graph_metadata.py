@@ -193,6 +193,7 @@ def test_all_current_migrations_are_retained_in_the_metadata_graph() -> None:
         "202612270003_erase_login_history.py",
         "202612270010_drop_cwv_observations.py",
         "202612270020_search_news_and_events_in_postgresql.py",
+        "202612270030_add_audit_chain_heads.py",
         "202612280001_add_user_notification_language.py",
     ]
     sources = {path.name: path.read_text(encoding="utf-8") for path in paths}
@@ -241,7 +242,8 @@ def test_all_current_migrations_are_retained_in_the_metadata_graph() -> None:
         "202612270003": ("202612270002",),
         "202612270010": ("202612270003",),
         "202612270020": ("202612270010",),
-        "202612280001": ("202612270020",),
+        "202612270030": ("202612270020",),
+        "202612280001": ("202612270030",),
     }
     parent_ids = {parent for parents in expected.values() for parent in parents}
     assert parent_ids <= expected.keys()

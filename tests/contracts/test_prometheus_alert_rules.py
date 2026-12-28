@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from app.services.audit_chain_check import FAULTY_METRIC, METRIC
 from scripts.quality import check_prometheus_alert_rules as alert_contract
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,11 +27,17 @@ def test_prometheus_generator_preserves_actual_rule_groups() -> None:
             encoding="utf-8"
         )
     )
+    audit = yaml.safe_load(
+        (ROOT / "infrastructure/observability/alerts/audit-chain.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
     assert alert_contract.rules() == {
         "groups": [
             *manifest["spec"]["groups"],
             *backup["groups"],
             *ws_hub_rules["groups"],
+            *audit["groups"],
         ]
     }
 
@@ -97,8 +104,11 @@ def test_prometheus_generator_has_ten_actual_metric_boundary_cases() -> None:
     assert generated["evaluation_interval"] == "30s"
     tests = generated["tests"]
     assert isinstance(tests, list)
-    # The ten Kubernetes and ws-hub cases come first, then the Compose backup cases.
-    assert tests[10:] == alert_contract.backup_cases()
+    # The ten Kubernetes and ws-hub cases come first, then the Compose cases.
+    assert tests[10:] == [
+        *alert_contract.backup_cases(),
+        *alert_contract.audit_cases(),
+    ]
     tests = tests[:10]
     by_name = {case["name"]: case for case in tests}
     assert len(by_name) == 10
@@ -258,6 +268,47 @@ def test_the_backup_cases_cover_every_alert_with_a_firing_and_a_quiet_run() -> N
             if 'alertstate="firing"' in check["expr"]
         ]
         assert firing[-1] == int(name.endswith("-high")), name
+
+
+def test_the_audit_cases_cover_every_alert_with_a_firing_and_a_quiet_run() -> None:
+    cases = {case["name"]: case for case in alert_contract.audit_cases()}
+    rules = yaml.safe_load(
+        (ROOT / "infrastructure/observability/alerts/audit-chain.yaml").read_text(
+            encoding="utf-8"
+        )
+    )["groups"][0]["rules"]
+    for rule in rules:
+        assert {f"{rule['alert']}-high", f"{rule['alert']}-low"} <= set(cases)
+        assert METRIC in rule["expr"] or FAULTY_METRIC in rule["expr"]
+        assert rule["labels"]["severity"] == "critical"
+        assert rule["annotations"]["runbook_url"].endswith(
+            "/docs/runbooks/audit-chain.md"
+        )
+    for name, case in cases.items():
+        firing = [
+            check["exp_samples"][0]["value"]
+            for check in case["promql_expr_test"]
+            if 'alertstate="firing"' in check["expr"]
+        ]
+        assert firing[-1] == int(not name.endswith("-low")), name
+
+
+def test_the_board_shows_both_metrics_of_the_audit_chain_check() -> None:
+    dashboard = json.loads(
+        (ROOT / "docs/observability/grafana-dashboard.json").read_text(encoding="utf-8")
+    )
+    titles = [panel["title"] for panel in dashboard["panels"]]
+    panels = dashboard["panels"][titles.index("Audit chain") :]
+    assert panels[0]["type"] == "row"
+    expressions = [
+        target["expr"] for panel in panels[1:] for target in panel["targets"]
+    ]
+    assert all(
+        METRIC in expression or FAULTY_METRIC in expression
+        for expression in expressions
+    )
+    for metric in (METRIC, FAULTY_METRIC):
+        assert any(metric in expression for expression in expressions), metric
 
 
 _GO_METRIC_NAME_RE = re.compile(r'Name:\s*"(ws_hub_[a-z0-9_]+)"')
