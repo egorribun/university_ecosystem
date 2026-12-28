@@ -64,6 +64,8 @@ SQUAWK_DATA_PATH = (
     "alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py"
 )
 SQUAWK_DATA_RULES = ("ban-drop-column", "ban-drop-table")
+# The one revision that drops the unread browser speed measurements (ADR-047).
+SQUAWK_CWV_PATH = "alembic/versions/202612270010_drop_cwv_observations.py"
 
 TRIVY_SHA256 = "c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f"
 CRD_CATALOG_COMMIT = "866b2653a5334db9aed20ad74701e20fd464471b"  # pragma: allowlist secret -- immutable schema revision
@@ -102,6 +104,11 @@ def _squawk_exclusions(run: Any) -> tuple[str, ...] | None:
         *(f"--exclude {rule}" for rule in SQUAWK_DATA_RULES),
         ")",
         "fi",
+        f'if [[ "$migration" == "{SQUAWK_CWV_PATH}" ]]; then',
+        "squawk_args=(",
+        f"--exclude {SQUAWK_DROP_RULE}",
+        ")",
+        "fi",
     ]
     width = len(expected)
     matches = sum(
@@ -110,8 +117,8 @@ def _squawk_exclusions(run: Any) -> tuple[str, ...] | None:
     )
     if (
         matches != 1
-        or run.count("squawk_args") != 5
-        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 3
+        or run.count("squawk_args") != 6
+        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 4
     ):
         return None
     return SQUAWK_EXCLUSIONS
@@ -1039,6 +1046,8 @@ def test_generated_signing_keys_are_masked_before_environment_export() -> None:
         "data-wrong-path",
         "data-extra-rule",
         "data-unguarded",
+        "cwv-wrong-path",
+        "cwv-unguarded",
     ],
 )
 def test_squawk_integrity_contract_rejects_baseline_exception_scope_drift(
@@ -1085,6 +1094,14 @@ def test_squawk_integrity_contract_rejects_baseline_exception_scope_drift(
     elif defect == "data-unguarded":
         changed = run.replace(
             f'if [[ "$migration" == "{SQUAWK_DATA_PATH}" ]]; then',
+            "if true; then",
+            1,
+        )
+    elif defect == "cwv-wrong-path":
+        changed = run.replace(SQUAWK_CWV_PATH, "alembic/versions/other.py", 1)
+    elif defect == "cwv-unguarded":
+        changed = run.replace(
+            f'if [[ "$migration" == "{SQUAWK_CWV_PATH}" ]]; then',
             "if true; then",
             1,
         )

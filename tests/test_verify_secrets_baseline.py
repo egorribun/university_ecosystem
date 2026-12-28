@@ -84,6 +84,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_DEADPARTS_PINS") or {}),
         **(globals().get("_LOGINHISTORY_PINS") or {}),
         **(globals().get("_ACCOUNTLIMITS_PINS") or {}),
+        **(globals().get("_CWVREV_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -80946,6 +80947,8 @@ def _accountlimits_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
 
 
 def _accountlimits_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer browser speed revision layer restores its exact predecessor first.
+    actual = _cwvrev_source_if_current(path, actual)
     pins = _ACCOUNTLIMITS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -80964,6 +80967,8 @@ def _accountlimits_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _accountlimits_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer browser speed revision layer restores its exact predecessor first.
+    actual = _cwvrev_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _ACCOUNTLIMITS_PINS
@@ -80973,12 +80978,17 @@ def _accountlimits_source_if_current(path: str, actual: bytes) -> bytes:
     return actual
 
 
-def _accountlimits_live_bytes(path: str) -> bytes:
+def _accountlimits_bound_bytes(path: str) -> bytes:
     # A release freeze appends its own record; this layer judges the policy
     # without it, like the other layers.
     if path == _ACCOUNTLIMITS_POLICY:
         return _frozen_rc_read_policy(_CLEANUP1212_ROOT)
     return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def _accountlimits_live_bytes(path: str) -> bytes:
+    # The newer browser speed revision layer restores its exact predecessor first.
+    return _cwvrev_source_if_current(path, _accountlimits_bound_bytes(path))
 
 
 @pytest.mark.parametrize("path", sorted(_ACCOUNTLIMITS_PINS))
@@ -81048,3 +81058,223 @@ def test_accountlimits_rebinds_one_record_and_adds_no_identity() -> None:
     assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
         hashlib.sha256(schema).hexdigest()
     )
+
+
+# Browser speed table drop as its own revision (2026-12-28).
+# Revision 202612260001 has its released text again and the drop is revision
+# 202612270010. The Squawk step and its contract name that exact path and ADR-047
+# records it. This newest restore-only layer gives every older layer the exact
+# previous bytes of the three files. No record or identity changes.
+_CWVREV_CI = ".github/workflows/ci.yml"
+_CWVREV_CONTRACT = "tests/test_security_hardening_workflow_contract.py"
+_CWVREV_ADR = "docs/adr/ADR-047-risk-based-quality-policy.md"
+# path -> (exact predecessor digest, exact current digest)
+_CWVREV_PINS = {
+    _CWVREV_CI: (
+        bytes.fromhex(
+            "97 a9 e3 83 7b 58 28 38 9b d7 67 be 9d 4d 96 14"
+            " 87 f9 c8 6c f9 a3 c1 e3 ee 25 3e b9 1c f9 72 4f"
+        ),
+        bytes.fromhex(
+            "f9 b9 bb e9 fd 59 cf 70 a5 df 70 c0 98 10 9e 92"
+            " 32 5e ff 84 29 d7 8d 77 e8 2d 36 c6 18 ba be 0e"
+        ),
+    ),
+    _CWVREV_CONTRACT: (
+        bytes.fromhex(
+            "63 72 b0 66 4b 31 de 02 21 c5 2a 9b 00 29 c9 c8"
+            " 8a c6 cb b3 50 fb 65 6f 4d 41 a0 72 26 ff 7d 9e"
+        ),
+        bytes.fromhex(
+            "45 cf 87 9a f7 ca da 74 60 ed 50 f0 46 25 42 bc"
+            " e0 5e ea 54 9c 92 7f f5 1d d2 be f0 9b da d9 a9"
+        ),
+    ),
+    _CWVREV_ADR: (
+        bytes.fromhex(
+            "50 0a 91 eb 1d bb 63 80 26 2f 8a e2 82 cf 37 79"
+            " 4d 03 70 38 74 ee b5 49 84 a2 47 f9 26 1f 00 3f"
+        ),
+        bytes.fromhex(
+            "35 6e 69 b4 13 b3 9b 53 f6 7b be 7b 13 eb 84 cd"
+            " 4c 55 cb 10 5d 2a f8 42 fe 51 c3 92 b2 02 9a b8"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs
+_CWVREV_REVERSALS = {
+    _CWVREV_CI: (
+        (
+            (
+                b"                --exclude ban-drop-column\n"
+                b"                --exclude ban-drop-table\n"
+                b"              )\n"
+                b"            fi\n"
+                b'            if [[ "$migration" == "alembic/versions/202612270010_drop_cwv_observations.py" ]]; then\n'
+                b"              squawk_args=(\n"
+                b"                --exclude ban-drop-table\n"
+            ),
+            (
+                b"                --exclude ban-drop-column\n"
+                b"                --exclude ban-drop-table\n"
+            ),
+        ),
+    ),
+    _CWVREV_CONTRACT: (
+        (
+            (
+                b'SQUAWK_DATA_RULES = ("ban-drop-column", "ban-drop-table")\n'
+                b"# The one revision that drops the unread browser speed measurements (ADR-047).\n"
+                b'SQUAWK_CWV_PATH = "alembic/versions/202612270010_drop_cwv_observations.py"\n'
+                b"\n"
+            ),
+            (b'SQUAWK_DATA_RULES = ("ban-drop-column", "ban-drop-table")\n\n'),
+        ),
+        (
+            (
+                b'        "fi",\n'
+                b'        f\'if [[ "$migration" == "{SQUAWK_CWV_PATH}" ]]; then\',\n'
+                b'        "squawk_args=(",\n'
+                b'        f"--exclude {SQUAWK_DROP_RULE}",\n'
+                b'        ")",\n'
+                b'        "fi",\n'
+                b"    ]\n"
+            ),
+            (b'        "fi",\n    ]\n'),
+        ),
+        (
+            (
+                b"        matches != 1\n"
+                b'        or run.count("squawk_args") != 6\n'
+                b'        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 4\n'
+                b"    ):\n"
+            ),
+            (
+                b"        matches != 1\n"
+                b'        or run.count("squawk_args") != 5\n'
+                b'        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 3\n'
+                b"    ):\n"
+            ),
+        ),
+        (
+            (
+                b'        "data-unguarded",\n'
+                b'        "cwv-wrong-path",\n'
+                b'        "cwv-unguarded",\n'
+                b"    ],\n"
+            ),
+            (b'        "data-unguarded",\n    ],\n'),
+        ),
+        (
+            (
+                b"        )\n"
+                b'    elif defect == "cwv-wrong-path":\n'
+                b'        changed = run.replace(SQUAWK_CWV_PATH, "alembic/versions/other.py", 1)\n'
+                b'    elif defect == "cwv-unguarded":\n'
+                b"        changed = run.replace(\n"
+                b'            f\'if [[ "$migration" == "{SQUAWK_CWV_PATH}" ]]; then\',\n'
+                b'            "if true; then",\n'
+                b"            1,\n"
+                b"        )\n"
+                b"    else:\n"
+            ),
+            (b"        )\n    else:\n"),
+        ),
+    ),
+    _CWVREV_ADR: (
+        (
+            (
+                b"\n"
+                b"Note (2026-12-28): the drop of `cwv_observations` (browser speed measurements,\n"
+                b"removed from the product) had been added to this revision after it reached\n"
+                b"`main`. The revision has its released text again, and the drop is revision\n"
+                b"`alembic/versions/202612270010_drop_cwv_observations.py`, for which the lint\n"
+                b"step excludes `ban-drop-table` by that exact path. The contracts of the step pin\n"
+                b"it in the same way.\n"
+                b"\n"
+                b"### Spotify removal: one table drop and three rebinds (owner approved 2026-12-22)\n"
+            ),
+            (
+                b"\n"
+                b"### Spotify removal: one table drop and three rebinds (owner approved 2026-12-22)\n"
+            ),
+        ),
+    ),
+}
+
+
+def _cwvrev_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _CWVREV_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _CWVREV_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _cwvrev_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _CWVREV_PINS
+        and hashlib.sha256(actual).digest() == _CWVREV_PINS[path][1]
+    ):
+        return _cwvrev_source_predecessor(path, actual)
+    return actual
+
+
+def _cwvrev_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_CWVREV_PINS))
+def test_cwvrev_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _CWVREV_PINS[path]
+    live = _cwvrev_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _cwvrev_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    for layer in (_cwvrev_source_predecessor, _cwvrev_source_if_current):
+        assert layer(path, restored) == restored
+        assert layer("unrelated", b"same") == b"same"
+    assert _cwvrev_source_if_current(path, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _cwvrev_source_if_current(path, changed) == changed
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _cwvrev_source_predecessor(path, changed)
+    # The layer below sees the generation it pinned.
+    assert _accountlimits_source_if_current(
+        path, live
+    ) == _accountlimits_source_if_current(path, restored)
+
+
+@pytest.mark.parametrize("path", sorted(_CWVREV_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_cwvrev_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _cwvrev_live_bytes(path)
+    current_fragment, predecessor_fragment = _CWVREV_REVERSALS[path][-1]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _current = _CWVREV_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _CWVREV_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _cwvrev_source_predecessor(path, changed)

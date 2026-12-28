@@ -189,7 +189,8 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     result = _run_alembic_cli(["history", "--verbose"], _alembic_cli_environment())
 
     assert result.returncode == 0, result.stderr
-    assert "Rev: 202612270003 (head)\nParent: 202612270002\n" in result.stdout
+    assert "Rev: 202612270010 (head)\nParent: 202612270003\n" in result.stdout
+    assert "Rev: 202612270003\nParent: 202612270002\n" in result.stdout
     assert "Rev: 202612270002\nParent: 202612270001\n" in result.stdout
     assert "Rev: 202612270001\nParent: 202612260001\n" in result.stdout
     assert "Rev: 202612260001\nParent: 202612220005\n" in result.stdout
@@ -202,7 +203,7 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     assert "Rev: 202612130001\nParent: 202611200001\n" in result.stdout
     assert "Rev: 202611200001\nParent: 202611020000\n" in result.stdout
     assert "Rev: 202611020000\nParent: <base>\n" in result.stdout
-    assert result.stdout.count("Rev: ") == 13
+    assert result.stdout.count("Rev: ") == 14
 
 
 @pytest.mark.parametrize("environment_name", ["staging", "development"])
@@ -306,6 +307,7 @@ def test_baseline_revision_metadata_is_a_fresh_root() -> None:
         "202612270001_add_push_subscription_sign_in.py",
         "202612270002_retire_notification_queue_jobs.py",
         "202612270003_erase_login_history.py",
+        "202612270010_drop_cwv_observations.py",
     ]
 
 
@@ -451,6 +453,7 @@ _DROP_SQUAWK_PATH = "alembic/versions/202612220002_drop_spotify_integration.py"
 _DATA_SQUAWK_PATH = (
     "alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py"
 )
+_CWV_SQUAWK_PATH = "alembic/versions/202612270010_drop_cwv_observations.py"
 
 
 def _assert_squawk_live_scope(step: str) -> None:
@@ -478,17 +481,22 @@ def _assert_squawk_live_scope(step: str) -> None:
         "--exclude ban-drop-table",
         ")",
         "fi",
+        f'if [[ "$migration" == "{_CWV_SQUAWK_PATH}" ]]; then',
+        "squawk_args=(",
+        "--exclude ban-drop-table",
+        ")",
+        "fi",
     ]
     normalized = "\n".join(lines)
     exception = "\n".join(scoped)
     assert normalized.count(exception) == 1
-    # Removing the exact reset block with its three path-bound exceptions must
+    # Removing the exact reset block with its four path-bound exceptions must
     # leave no exception.
     # All other changed migrations retain every original rule, including index,
     # foreign-key and timeout rules. No extra assignment may leak baseline args.
     ordinary = normalized.replace(exception, "", 1)
     assert "--exclude" not in ordinary
-    assert step.count("squawk_args") == 5
+    assert step.count("squawk_args") == 6
     for rule in _SQUAWK_RULES_THAT_MUST_LINT:
         assert f"--exclude {rule}" not in ordinary
     for rule in (
@@ -502,7 +510,7 @@ def _assert_squawk_live_scope(step: str) -> None:
 
 
 def test_squawk_lints_live_sql_with_only_the_approved_exceptions() -> None:
-    """Two exact path exceptions; other changed revisions keep all rules."""
+    """Only exact path exceptions; other changed revisions keep all rules."""
     step = _squawk_step(Path(".github/workflows/ci.yml").read_text(encoding="utf-8"))
     _assert_squawk_live_scope(step)
 
@@ -522,6 +530,8 @@ def test_squawk_lints_live_sql_with_only_the_approved_exceptions() -> None:
         "data-wrong-path",
         "data-extra-rule",
         "data-unguarded",
+        "cwv-wrong-path",
+        "cwv-unguarded",
     ],
 )
 def test_squawk_live_scope_rejects_exception_widening(defect: str) -> None:
@@ -569,6 +579,14 @@ def test_squawk_live_scope_rejects_exception_widening(defect: str) -> None:
     elif defect == "data-unguarded":
         changed = step.replace(
             f'if [[ "$migration" == "{_DATA_SQUAWK_PATH}" ]]; then',
+            "if true; then",
+            1,
+        )
+    elif defect == "cwv-wrong-path":
+        changed = step.replace(_CWV_SQUAWK_PATH, "alembic/versions/other.py")
+    elif defect == "cwv-unguarded":
+        changed = step.replace(
+            f'if [[ "$migration" == "{_CWV_SQUAWK_PATH}" ]]; then',
             "if true; then",
             1,
         )

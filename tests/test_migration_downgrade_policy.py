@@ -449,8 +449,9 @@ def test_repository_migrations_have_a_valid_fail_closed_downgrade_plan() -> None
         "202612270001_add_push_subscription_sign_in.py",
         "202612270002_retire_notification_queue_jobs.py",
         "202612270003_erase_login_history.py",
+        "202612270010_drop_cwv_observations.py",
     ]
-    assert plan.head_revision == "202612270003"
+    assert plan.head_revision == "202612270010"
     assert plan.safe_target == "202611020000"
     assert plan.boundary_revision == "202611020000"
     assert plan.boundary_parent == "base"
@@ -614,7 +615,7 @@ def test_baseline_adr_matches_current_plan_without_rewriting_historical_scope() 
     assert "There is no upgrade path from a pre-squash database." in normalized
     assert "a downgrade to base is refused." in normalized
     assert plan.safe_target == plan.boundary_revision == "202611020000"
-    assert plan.head_revision == "202612270003"
+    assert plan.head_revision == "202612270010"
     assert plan.boundary_parent == "base"
     assert plan.boundary_reason == BASELINE_BOUNDARY_REASON
     assert (
@@ -709,6 +710,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         "202612270001",
         "202612270002",
         "202612270003",
+        "202612270010",
     ]
     (
         baseline,
@@ -723,6 +725,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         data_drop,
         sign_in,
         queue_retirement,
+        login_erasure,
         head,
     ) = metadata
     assert baseline.parents == ()
@@ -745,7 +748,9 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
     assert sign_in.irreversible_reason is None
     assert queue_retirement.parents == (sign_in.revision,)
     assert queue_retirement.irreversible_reason is None
-    assert head.parents == (queue_retirement.revision,)
+    assert login_erasure.parents == (queue_retirement.revision,)
+    assert login_erasure.irreversible_reason is None
+    assert head.parents == (login_erasure.revision,)
     assert head.irreversible_reason is None
     assert plan.head_revision == head.revision
     assert plan.safe_target == plan.boundary_revision == baseline.revision

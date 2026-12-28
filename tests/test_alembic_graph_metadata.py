@@ -191,6 +191,7 @@ def test_all_current_migrations_are_retained_in_the_metadata_graph() -> None:
         "202612270001_add_push_subscription_sign_in.py",
         "202612270002_retire_notification_queue_jobs.py",
         "202612270003_erase_login_history.py",
+        "202612270010_drop_cwv_observations.py",
     ]
     sources = {path.name: path.read_text(encoding="utf-8") for path in paths}
     expected: dict[str, tuple[str, ...]] = {}
@@ -236,6 +237,7 @@ def test_all_current_migrations_are_retained_in_the_metadata_graph() -> None:
         "202612270001": ("202612260001",),
         "202612270002": ("202612270001",),
         "202612270003": ("202612270002",),
+        "202612270010": ("202612270003",),
     }
     parent_ids = {parent for parents in expected.values() for parent in parents}
     assert parent_ids <= expected.keys()

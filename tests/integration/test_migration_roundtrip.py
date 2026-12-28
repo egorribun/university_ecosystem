@@ -26,7 +26,7 @@ from tests.test_helm_staging_contract import _render_staging
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_REVISION = "202611020000"
-CURRENT_HEAD = "202612270003"
+CURRENT_HEAD = "202612270010"
 
 _RUN = os.getenv("RUN_INTEGRATION_TESTS") == "1"
 
@@ -57,7 +57,7 @@ def migration_postgres() -> Iterator[_OwnedMigrationPostgres]:
         yield _OwnedMigrationPostgres(server)
 
 
-# Tables that revision 202612260001 changes or drops.
+# Tables that revisions 202612260001 and 202612270010 change or drop.
 _DATA_DROP_TABLES = (
     "cwv_observations",
     "events",

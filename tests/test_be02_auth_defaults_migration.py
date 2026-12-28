@@ -117,6 +117,7 @@ def test_baseline_revision_remains_the_graph_root(
         "202612270001_add_push_subscription_sign_in.py",
         "202612270002_retire_notification_queue_jobs.py",
         "202612270003_erase_login_history.py",
+        "202612270010_drop_cwv_observations.py",
     ]
 
 

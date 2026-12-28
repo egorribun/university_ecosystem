@@ -537,9 +537,9 @@ reconciliation proof, and an explicit rollout applies the new values.
   sign-in and on every request that loads a user, a news item or an event, and
   its `outbox-worker` fails on news and event messages.
   - The revision drops the `embedding` columns of `events` and `news` with their
-    indexes, the tables `vector_chunks` (ADR-064) and `cwv_observations`, and
-    the column `user_profiles.cover_url`. News and events themselves do not
-    change. The dropped values are lost: back up the database first.
+    indexes, the table `vector_chunks` (ADR-064) and the column
+    `user_profiles.cover_url`. News and events themselves do not change. The
+    dropped values are lost: back up the database first.
   - Compose: stop `backend`, `outbox-worker` and any active
     `notifications-worker`, run the `migrations` service, start the new
     containers.
@@ -609,6 +609,12 @@ reconciliation proof, and an explicit rollout applies the new values.
   apply it before starting the upgraded application. Downgrade cannot restore
   the rows. The `GEOIP_DATABASE_PATH` variable is no longer read: remove it from
   the environment.
+- Revision `202612270010` drops the table `cwv_observations` of the removed
+  browser speed measurement intake; the stored measurements are lost, so back up
+  the database first if you need them. An earlier release writes to that table,
+  so stop every instance of it first. For a database already at `202612270003`,
+  apply the revision before starting the upgraded application. Downgrade
+  recreates the table, empty.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
@@ -655,8 +661,8 @@ reconciliation proof, and an explicit rollout applies the new values.
 
 ### Upgrading a running Helm release from 1.0
 
-Revisions `202612220002` and `202612260001` remove tables and columns that release
-1.0 reads, and the chart runs the migrations in a `pre-upgrade` hook, while the
+Revisions `202612220002`, `202612260001` and `202612270010` remove tables and
+columns that release 1.0 uses, and the chart runs the migrations in a `pre-upgrade` hook, while the
 old pods still serve. So stop the two Deployments that use the database before
 the upgrade. The API is unavailable from step 2 until the new pods are ready.
 `$RELEASE` and `$NAMESPACE` are the name and the namespace of the release

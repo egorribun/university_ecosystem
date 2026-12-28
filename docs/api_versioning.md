@@ -243,7 +243,7 @@ nothing reads the stored observations any more. Both operations were marked
   at the gateway or HTTP 404/403 when forwarded to the backend).
 - `POST /api/v1/cwv/observations` (same).
 
-Revision `202612260001` drops the `cwv_observations` table; downgrade recreates
+Revision `202612270010` drops the `cwv_observations` table; downgrade recreates
 it empty. This exception is limited to these two operations and does not
 authorize other breaking v1 changes.
 

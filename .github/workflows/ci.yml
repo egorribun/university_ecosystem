@@ -1520,6 +1520,11 @@ jobs:
                 --exclude ban-drop-table
               )
             fi
+            if [[ "$migration" == "alembic/versions/202612270010_drop_cwv_observations.py" ]]; then
+              squawk_args=(
+                --exclude ban-drop-table
+              )
+            fi
             migration_mode="$(git ls-tree --format='%(objectmode)' HEAD -- "$migration")"
             if [[ "$migration_mode" != "100644" || ! -f "$migration" || -L "$migration" ]]; then
               echo "::error::Alembic migration must be a checked-out regular Git blob" >&2

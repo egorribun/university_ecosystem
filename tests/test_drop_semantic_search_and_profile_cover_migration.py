@@ -49,7 +49,6 @@ def test_upgrade_drops_exactly_the_named_objects() -> None:
         "ALTER TABLE public.news DROP COLUMN IF EXISTS embedding",
         "DROP TABLE IF EXISTS public.vector_chunks",
         "ALTER TABLE public.user_profiles DROP COLUMN IF EXISTS cover_url",
-        "DROP TABLE IF EXISTS public.cwv_observations",
     ]
 
 
@@ -57,7 +56,6 @@ def test_no_model_or_retained_table_keeps_a_dropped_object() -> None:
     target = build_migration_metadata(models.Base.metadata, dialect_name="postgresql")
     assert {"events", "news", "user_profiles"} <= set(target.tables)
     assert "vector_chunks" not in target.tables
-    assert "cwv_observations" not in target.tables
     assert "cover_url" not in target.tables["user_profiles"].columns
     assert [
         table.name for table in target.tables.values() if "embedding" in table.columns
@@ -88,33 +86,6 @@ def test_downgrade_restores_the_structure_of_the_baseline() -> None:
         "CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1
     )
 
-    [cwv_table] = [
-        _flat(s)
-        for s in baseline._TABLES
-        if "CREATE TABLE public.cwv_observations (" in s
-    ]
-    cwv_unique = [
-        _flat(s).split(" ADD CONSTRAINT ", 1)[1]
-        for s in baseline._CONSTRAINTS
-        if "ALTER TABLE ONLY public.cwv_observations " in _flat(s)
-    ]
-    assert len(cwv_unique) == 4
-    expected_cwv = (
-        cwv_table.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)[:-1]
-        + ", "
-        + ", ".join(f"CONSTRAINT {constraint}" for constraint in cwv_unique)
-        + ")"
-    )
-    assert statements[6] == expected_cwv
-    for section in (
-        baseline._ROW_LEVEL_SECURITY,
-        baseline._POLICIES,
-        baseline._FOREIGN_KEYS,
-        baseline._TRIGGERS,
-        baseline._PG_CRON_STATEMENTS,
-    ):
-        assert not [item for item in section if "cwv_observations" in item]
-
     indexes = [
         _flat(s).replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)
         for s in baseline._INDEXES
@@ -124,9 +95,8 @@ def test_downgrade_restores_the_structure_of_the_baseline() -> None:
                 " ix_events_embedding ",
                 " ix_news_embedding ",
                 " ON public.vector_chunks ",
-                " ON public.cwv_observations ",
             )
         )
     ]
-    assert len(indexes) == 13
-    assert sorted(statements[7:]) == sorted(indexes)
+    assert len(indexes) == 11
+    assert sorted(statements[6:]) == sorted(indexes)
