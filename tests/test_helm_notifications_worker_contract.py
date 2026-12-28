@@ -298,6 +298,21 @@ async def test_startup_probe_waits_for_the_monitoring_listener(
     assert env["NOTIFICATIONS_WORKER_METRICS_PORT"] == "9101"
 
 
+def _port(number: int, protocol: str = "TCP") -> dict[str, Any]:
+    return {"protocol": protocol, "port": number}
+
+
+def _named(name: str) -> dict[str, Any]:
+    return {"podSelector": {"matchLabels": {"app.kubernetes.io/name": name}}}
+
+
+def _peer(selectors: dict[str, dict[str, str]]) -> dict[str, Any]:
+    return {
+        kind: {"matchLabels": selectors[kind]}
+        for kind in ("namespaceSelector", "podSelector")
+    }
+
+
 def test_scheduler_network_is_postgres_telemetry_dns_and_prometheus_only() -> None:
     resources = _render()
     (policy,) = _policies(resources)
@@ -306,14 +321,21 @@ def test_scheduler_network_is_postgres_telemetry_dns_and_prometheus_only() -> No
 
     assert spec["podSelector"]["matchLabels"].items() <= labels.items()
     assert spec["policyTypes"] == ["Ingress", "Egress"]
-    (ingress,) = spec["ingress"]
-    assert ingress["ports"] == [{"protocol": "TCP", "port": 9101}]
-    assert set(ingress["from"][0]) == {"namespaceSelector", "podSelector"}
-    ports = sorted(
-        port["port"] for rule in spec["egress"] for port in rule.get("ports", [])
-    )
-    assert ports == [53, 53, 4317, 5432]
-    assert all("ipBlock" not in peer for rule in spec["egress"] for peer in rule["to"])
+    values = yaml.safe_load(
+        (ROOT / "charts" / "university-ecosystem" / "values.yaml").read_text(
+            encoding="utf-8"
+        )
+    )["networkPolicy"]
+    # Who may be reached matters as much as the port: a database rule that
+    # selects no database leaves the worker without one.
+    assert spec["ingress"] == [
+        {"from": [_peer(values["prometheus"])], "ports": [_port(9101)]}
+    ]
+    assert spec["egress"] == [
+        {"to": [_named("postgresql")], "ports": [_port(5432)]},
+        {"to": [_named("otel-collector")], "ports": [_port(4317)]},
+        {"to": [_peer(values["dns"])], "ports": [_port(53, "UDP"), _port(53)]},
+    ]
     assert not [name for name in labels if name.endswith("-client")]
 
 

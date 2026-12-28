@@ -120,7 +120,9 @@ the pushes and this worker reaches only PostgreSQL, telemetry and DNS. The
 Compose attachment to `public` is unchanged.
 
 Open: the chart renders no VAPID settings for any workload, so Web Push is not
-configured on Kubernetes; reminders are visible in the application only.
+configured on Kubernetes; reminders are visible in the application only. The
+outbox worker finishes the push requests of the scan without sending: nothing is
+retried or parked in the dead letters.
 
 ## Addendum 2026-11-13b: outbox-worker public egress for Web Push
 
