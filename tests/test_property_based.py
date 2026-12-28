@@ -13,7 +13,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from hypothesis import HealthCheck, given
+from hypothesis import HealthCheck, example, given
 from hypothesis import settings as hypo_settings
 from hypothesis import strategies as st
 from hypothesis.stateful import (
@@ -205,14 +205,17 @@ def test_uuidv7_round_trip_timestamp(dt: datetime) -> None:
         unique=True,
     )
 )
+# Two instants of one millisecond, then the next millisecond.
+@example([datetime(2025, 1, 1, 0, 0, 0, microsecond) for microsecond in (1, 2, 1000)])
 def test_uuidv7_temporal_ordering(dts: list[datetime]) -> None:
-    """UUIDv7 sorting matches temporal ordering of their timestamps."""
+    """A later millisecond sorts later; within one millisecond no order is promised."""
     from app.utils.uuid_v7 import generate_uuid7
 
-    sorted_dts = sorted([dt.replace(tzinfo=UTC) for dt in dts])
-    uuids = [generate_uuid7(dt) for dt in sorted_dts]
+    instants = [dt.replace(tzinfo=UTC) for dt in dts]
+    ids = [generate_uuid7(dt) for dt in instants]
+    millis = [int(dt.timestamp() * 1000) for dt in instants]
 
-    assert uuids == sorted(uuids)
+    assert [ms for _, ms in sorted(zip(ids, millis, strict=True))] == sorted(millis)
 
 
 # ── 7. Sanitization Invariants ───────────────────────────────────────────────
