@@ -111,7 +111,7 @@ end_of_record
         ),
         "artifacts/coverage/go/shared/coverage.out": (
             "services/pkg/logging/logging.go",
-            "services/pkg/spicedb/client.go",
+            "services/pkg/spiffe/auth.go",
         ),
     }
     for report_path, source_paths in go_paths.items():

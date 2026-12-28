@@ -1182,9 +1182,6 @@
             },
             "otelEndpoint": {
               "type": "string"
-            },
-            "h3Enabled": {
-              "type": "boolean"
             }
           }
         }
@@ -1249,7 +1246,6 @@
             "maxClients",
             "clientMessageRateLimit",
             "clientMessageBurst",
-            "ticketTTLSeconds",
             "revocationReplayWindowSeconds",
             "natsConsumer",
             "otelEndpoint",
@@ -1306,11 +1302,6 @@
             "clientMessageBurst": {
               "type": "integer",
               "minimum": 1
-            },
-            "ticketTTLSeconds": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 300
             },
             "revocationReplayWindowSeconds": {
               "type": "integer",

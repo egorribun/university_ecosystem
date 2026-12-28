@@ -2043,9 +2043,7 @@ def test_internal_chat_auth_token_is_shared_by_backend_and_ws_hub() -> None:
         container = next(
             item for item in pod_spec["containers"] if item["name"] == component
         )
-        expected_keys = (
-            {"jwt-secret", "ws-hub-internal-secret"} if component == "ws-hub" else None
-        )
+        expected_keys = {"ws-hub-internal-secret"} if component == "ws-hub" else None
         for variable in ("INTERNAL_AUTH_TOKEN_FILE", "WS_HUB_INTERNAL_SECRET_FILE"):
             _assert_projected_secret_file(
                 container,
@@ -2129,9 +2127,8 @@ def test_ws_hub_env_uses_only_explicit_values_and_secret_files() -> None:
 
     application_secret = "university-application"  # pragma: allowlist secret
     connection_secret = "university-connections"  # pragma: allowlist secret
-    application_keys = {"jwt-secret", "ws-hub-internal-secret"}
+    application_keys = {"ws-hub-internal-secret"}
     for variable, key in {
-        "JWT_SECRET_FILE": "jwt-secret",
         "WS_HUB_INTERNAL_SECRET_FILE": "ws-hub-internal-secret",
         "INTERNAL_AUTH_TOKEN_FILE": "ws-hub-internal-secret",
     }.items():
@@ -2177,7 +2174,6 @@ def test_ws_hub_env_uses_only_explicit_values_and_secret_files() -> None:
         "WS_HUB_MAX_CLIENTS",
         "WS_CLIENT_MSG_RATE_LIMIT",
         "WS_CLIENT_MSG_BURST",
-        "WS_TICKET_TTL_SECONDS",
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "OTEL_EXPORTER_OTLP_INSECURE",
         "ENABLE_JETSTREAM",
@@ -2187,6 +2183,9 @@ def test_ws_hub_env_uses_only_explicit_values_and_secret_files() -> None:
     ):
         assert required in env
         assert "value" in env[required]
+    # ws-hub verifies no token and issues no ticket: it gets neither the JWT
+    # signing secret nor a ticket lifetime.
+    assert not {"JWT_SECRET_FILE", "JWT_SECRET", "WS_TICKET_TTL_SECONDS"} & set(env)
     # ws-hub owns only the ephemeral and stream-wide consumers, so no
     # durable consumer name is rendered for it.
     assert "NATS_DURABLE_CHAT" not in env

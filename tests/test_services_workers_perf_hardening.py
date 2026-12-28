@@ -689,67 +689,8 @@ async def test_perf_009_dlq_quarantine_expired_uses_batched_update(
 
 
 # ---------------------------------------------------------------------------
-#  GraphQL skips COUNT(*) unless selected + bounds schedule
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_perf_032_graphql_skips_count_when_not_selected_and_bounds_schedule() -> (
-    None
-):
-    from app.graphql.queries import Query
-
-    q = Query()
-    executed: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        executed.append(stmt)
-        res = MagicMock()
-        res.scalars.return_value.all.return_value = []
-        res.scalar.return_value = 0
-        return res
-
-    session = MagicMock()
-    session.execute = AsyncMock(side_effect=_fake_execute)
-    checker = MagicMock()
-    checker.check_permission = AsyncMock(return_value=True)
-
-    selected_page_info = SimpleNamespace(
-        name="pageInfo",
-        selections=[SimpleNamespace(name="hasNextPage", selections=[])],
-    )
-    selected_root = SimpleNamespace(
-        name="news",
-        selections=[
-            SimpleNamespace(name="items", selections=[]),
-            selected_page_info,
-        ],
-    )
-    info = SimpleNamespace(
-        context=SimpleNamespace(
-            session=session,
-            checker=checker,
-            current_user=SimpleNamespace(id=uuid.uuid4()),
-        ),
-        selected_fields=[selected_root],
-    )
-    conn = await q.news(cast(Any, info), limit=0)
-    assert conn.items == []
-    assert len(executed) == 1
-    assert "COUNT(" not in str(executed[0]).upper()
-
-    executed.clear()
-    entries = await q.schedule(cast(Any, info), group_id=cast(Any, str(uuid.uuid4())))
-    assert entries == []
-    assert len(executed) == 1
-    sched_sql = str(executed[0].compile(dialect=postgresql.dialect())).upper()
-    assert "ORDER BY" in sched_sql
-    assert "LIMIT" in sched_sql
-
-
-# ---------------------------------------------------------------------------
 # Additional branch coverage for SQLite dialect upserts, multi-batch keyset
-# pagination, DLQ CAS fallback, Redis fallback client, and GraphQL events
+# pagination, DLQ CAS fallback, and Redis fallback client
 # ---------------------------------------------------------------------------
 
 
@@ -895,51 +836,6 @@ async def test_svc_023_nats_publish_serializes_decimal() -> None:
     assert b"12.34" in fake_client.publish.await_args.args[1]
     with pytest.raises(TypeError):
         await nats_svc.publish("test.bad", {"bad": object()})
-
-
-@pytest.mark.asyncio
-async def test_perf_032_graphql_events_count_gating_and_selected_total_count() -> None:
-    from app.graphql.queries import Query
-
-    q = Query()
-    executed: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        executed.append(stmt)
-        res = MagicMock()
-        res.scalars.return_value.all.return_value = []
-        res.scalar.return_value = 42
-        return res
-
-    session = MagicMock()
-    session.execute = AsyncMock(side_effect=_fake_execute)
-
-    # 1. totalCount selected -> COUNT(*) runs
-    selected_with_count = [
-        SimpleNamespace(
-            name="events",
-            selections=[
-                SimpleNamespace(
-                    name="pageInfo",
-                    selections=[SimpleNamespace(name="totalCount", selections=[])],
-                )
-            ],
-        )
-    ]
-    info_count = SimpleNamespace(
-        context=SimpleNamespace(session=session),
-        selected_fields=selected_with_count,
-    )
-    conn = await q.events(cast(Any, info_count), limit=10)
-    assert conn.page_info.total_count == 42
-    assert len(executed) == 2
-
-    # 2. selected_fields omitted -> COUNT(*) runs for backwards-compat
-    executed.clear()
-    info_no_meta = SimpleNamespace(context=SimpleNamespace(session=session))
-    conn2 = await q.events(cast(Any, info_no_meta), limit=10)
-    assert conn2.page_info.total_count == 42
-    assert len(executed) == 2
 
 
 @pytest.mark.asyncio

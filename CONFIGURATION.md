@@ -547,9 +547,6 @@ precedence over the unprefixed name.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `GATEWAY_PORT` | Gateway HTTP listen port. | `8080` |
-| `GATEWAY_H3_ENABLED` | Enables the HTTP/3 listener on the gateway and its `Alt-Svc` advertisement. The Compose stacks set `false`: UDP 8443 is neither published nor routed, and Caddy advertises HTTP/3 on :443. | `true` |
-| `GATEWAY_H3_PORT` | HTTP/3 listen port on the gateway. | `8443` |
-| `GATEWAY_H3_ALT_SVC_MAX_AGE` | `Alt-Svc` max-age advertised for HTTP/3, in seconds. | `2592000` |
 | `GATEWAY_TRUSTED_PROXIES` | Comma-separated proxy addresses whose forwarded client IP is trusted. Production Compose requires it (Caddy's address on the `public` network); unset, every user would share one rate-limit bucket. | Unset (no trusted proxies) |
 | `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket upgrade `Origin` allow-listing (exact string match; non-empty `Origin` headers outside `ALLOWED_ORIGINS` and `WS_ALLOWED_ORIGINS` are rejected). | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
 | `APP_VERSION` | Version label reported by the gateway; the backend also accepts it as an alias for `SERVICE_VERSION`. | `unknown` (Go gateway); Empty (backend, same as `SERVICE_VERSION`) |
@@ -570,14 +567,11 @@ precedence over the unprefixed name.
 | `GRPC_CLIENT_IDENTITY_URI` | Expected SPIFFE URI SAN of the gRPC client identity. | Unset |
 | `GRPC_SERVER_NAME` | Server name used to verify the gRPC TLS certificate. | Unset |
 | `INTERNAL_HTTP_MTLS_ENABLED` | Enables mutual TLS for internal HTTP calls in the gateway and backend; must parse as a boolean. The backend requires its server identity, allowed clients and Workload API socket when enabled. | `false` |
-| `TLS_CERT_FILE` | Certificate file for the gateway's own TLS listener. | Unset |
-| `TLS_KEY_FILE` | Private key file for `TLS_CERT_FILE`. | Unset |
 | `JWT_SECRET` | Gateway JWT verification secret (`_FILE` supported). | Validated at startup |
 | `JWKS_ENDPOINT` | Gateway JWKS URL for RS256 key discovery. | Unset |
 | `JWKS_PUBLIC_KEY_PEM` | Optional RS256 public key in PEM form. | Unset |
 | `JWKS_REFRESH_INTERVAL` | JWKS refresh interval in seconds. | `300` |
 | `JWKS_URL` | ws-hub JWKS URL used to verify tokens. | `http://backend:8000/.well-known/jwks.json` |
-| `JWT_SECRETS` | ws-hub ring of JWT verification secrets for rotation (`_FILE` supported). | Unset (single-secret mode) |
 | `REDIS_URL` | Redis URL read by the gateway and ws-hub (`_FILE` supported). | Gateway: `redis://redis:6379/3`; ws-hub: `redis:6379` |
 | `REDIS_DB` | Redis logical database index for ws-hub. | `0` |
 | `REDIS_PASSWORD` | Redis password for ws-hub (`_FILE` supported). | Unset |

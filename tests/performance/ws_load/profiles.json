@@ -16,7 +16,7 @@
       "group_members_max": "app/core/config/storage.py chat_group_max_members, enforced in app/services/chat/creation_service.py (3..100 members including the creator)",
       "send_buffer_size": "services/ws-hub/pkg/config/config.go SendBufferSize",
       "message_bytes_max": "app/core/chat_constants.py CHAT_MAX_MESSAGE_LENGTH",
-      "ticket_ttl_seconds": "services/ws-hub/pkg/config/config.go TicketTTLSeconds",
+      "ticket_ttl_seconds": "app/core/config/app_gen.py ws_ticket_ttl_seconds",
       "heartbeat_interval_seconds": "frontend/src/hooks/useChatWebSocket.ts CLIENT_HEARTBEAT_INTERVAL_MS"
     }
   },

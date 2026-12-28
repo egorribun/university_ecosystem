@@ -236,8 +236,7 @@
     ],
     "go-shared": [
       "services/pkg/logging",
-      "services/pkg/spiffe",
-      "services/pkg/spicedb"
+      "services/pkg/spiffe"
     ],
     "rust-native": [
       "native/rust_ext"
@@ -283,8 +282,7 @@
     ],
     "go-shared": [
       "services/pkg/logging",
-      "services/pkg/spiffe",
-      "services/pkg/spicedb"
+      "services/pkg/spiffe"
     ],
     "rust-native": [
       "native/rust_ext"

@@ -970,6 +970,13 @@ The unused imgproxy service is removed: delete `IMGPROXY_KEY`, `IMGPROXY_SALT`
 and `IMGPROXY_BASE_URL` from `.env` and `.env.docker` (leftover values are
 ignored), and remove the old container, which the upgrade does not stop by itself.
 
+### Upgrading: two chart values are gone
+
+The chart schema now rejects `gateway.config.h3Enabled` and
+`wsHub.config.ticketTTLSeconds`: remove them from your own Helm values before the
+upgrade. The gateway serves plain HTTP; TLS and HTTP/3 are the job of the ingress
+or Caddy in front of it. The backend alone sets the lifetime of a WebSocket ticket.
+
 ### Upgrading from a release with the Spotify integration
 
 The integration is removed ([ADR-062](adr/ADR-062-remove-spotify-integration.md)).

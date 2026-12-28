@@ -10,8 +10,7 @@ $services = @(
     @{ Name = "file-processor"; Path = "services/file-processor" },
     @{ Name = "caddy"; Path = "services/caddy" },
     @{ Name = "logging"; Path = "services/pkg/logging" },
-    @{ Name = "spiffe"; Path = "services/pkg/spiffe" },
-    @{ Name = "spicedb"; Path = "services/pkg/spicedb" }
+    @{ Name = "spiffe"; Path = "services/pkg/spiffe" }
 )
 
 Write-Host "=========================================="

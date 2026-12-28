@@ -30,7 +30,6 @@ GO_MODULES = (
     "file-processor",
     "pkg/logging",
     "pkg/spiffe",
-    "pkg/spicedb",
     # A newly introduced module must be discovered without updating a
     # production allowlist.
     "pkg/new-module",

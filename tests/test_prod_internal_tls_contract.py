@@ -665,9 +665,14 @@ def test_the_gateway_audience_is_configurable_and_matches_the_backend() -> None:
 
 
 def test_the_gateway_does_not_advertise_an_unpublished_http3_port() -> None:
+    gateway_main = (ROOT / "services/gateway/cmd/gateway/main.go").read_text(
+        encoding="utf-8"
+    )
+    assert "AltSvc" not in gateway_main
+    assert "http3" not in gateway_main
     for relative in (BASE, GO, "docker-compose.full.yml", PROD_TLS):
         source = (ROOT / relative).read_text(encoding="utf-8")
-        assert 'GATEWAY_H3_ENABLED: "false"' in source, relative
+        assert "GATEWAY_H3_ENABLED" not in source, relative
 
 
 # ---------------------------------------------------------------- scripts and docs

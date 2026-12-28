@@ -288,35 +288,6 @@ async def test_ratelimit_middleware_logs_fallback_rejection_when_circuit_open(
 
 
 @pytest.mark.asyncio
-async def test_graphql_events_skips_count_when_total_count_not_selected() -> None:
-    """Cover app/graphql/queries.py:275->282."""
-    from app.graphql.queries import Query
-
-    session = AsyncMock()
-    rows_result = MagicMock()
-    rows_result.scalars.return_value.all.return_value = []
-    session.execute = AsyncMock(return_value=rows_result)
-
-    selection = SimpleNamespace(
-        selections=[SimpleNamespace(name="items", selections=[])]
-    )
-    info = SimpleNamespace(
-        context=SimpleNamespace(session=session),
-        selected_fields=[selection],
-    )
-
-    connection = await Query().events(
-        cast(Any, info),
-        limit=10,
-        active_only=True,
-    )
-
-    assert connection.items == []
-    assert connection.page_info.total_count == 0
-    assert session.execute.await_count == 1
-
-
-@pytest.mark.asyncio
 async def test_set_user_topics_upsert_handles_missing_identity_map() -> None:
     """Cover app/services/push_topics.py:255->260."""
     from app.services.push_topics import upsert_user_topics

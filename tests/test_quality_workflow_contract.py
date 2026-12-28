@@ -178,7 +178,6 @@ REQUIRED_CI_CONTEXTS = frozenset(
         "Go Tests (services/file-processor) / Test Go Service (services/file-processor)",
         "Go Tests (services/pkg/logging) / Test Go Service (services/pkg/logging)",
         "Go Tests (services/pkg/spiffe) / Test Go Service (services/pkg/spiffe)",
-        "Go Tests (services/pkg/spicedb) / Test Go Service (services/pkg/spicedb)",
         "Rust - cargo test (x3 crates) + wasm-pack + coverage",
         "Rust Lint & Format",
         "Alembic Migrations",
@@ -1749,7 +1748,6 @@ def test_sbom_go_gate_uses_symbol_aware_reachable_vulnerability_analysis() -> No
         "./services/file-processor/...",
         "./services/pkg/logging/...",
         "./services/pkg/spiffe/...",
-        "./services/pkg/spicedb/...",
     )
     assert scan_script.strip().startswith("govulncheck \\")
     assert all(package in scan_script for package in expected_packages)
@@ -2052,7 +2050,6 @@ def test_active_go_toolchain_pins_use_current_security_patch() -> None:
         "services/file-processor/go.mod",
         "services/gateway/go.mod",
         "services/pkg/logging/go.mod",
-        "services/pkg/spicedb/go.mod",
         "services/pkg/spiffe/go.mod",
         "services/ws-hub/go.mod",
     )
@@ -5494,7 +5491,6 @@ def test_benchmark_go_cache_covers_every_workspace_dependency_file() -> None:
         "services/file-processor/go.sum",
         "services/ws-hub/go.sum",
         "services/pkg/spiffe/go.sum",
-        "services/pkg/spicedb/go.mod",
         "services/pkg/logging/go.mod",
         "gen/go/go.sum",
         "go.sum",
@@ -5517,7 +5513,6 @@ def test_reusable_go_cache_covers_every_workspace_dependency_file() -> None:
         "services/file-processor/go.sum",
         "services/ws-hub/go.sum",
         "services/pkg/spiffe/go.sum",
-        "services/pkg/spicedb/go.mod",
         "services/pkg/logging/go.mod",
         "gen/go/go.sum",
         "go.sum",
@@ -6043,7 +6038,7 @@ def test_coverage_aggregate_uses_scoped_current_run_artifacts_only() -> None:
         in str(backend_verify["run"])
     )
     assert (
-        "test \"$(find artifacts/coverage/go/shared-inputs -name 'coverage.out' -type f | wc -l)\" -eq 3"
+        "test \"$(find artifacts/coverage/go/shared-inputs -name 'coverage.out' -type f | wc -l)\" -eq 2"
         in verify_run
     )
 

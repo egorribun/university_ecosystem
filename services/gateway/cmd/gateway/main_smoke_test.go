@@ -157,14 +157,23 @@ func TestSetupRouter_WiresRoutesAndProbes(t *testing.T) {
 
 	t.Run("admin route aborts without authentication", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/admin/users", nil))
+		router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/admin/users", nil))
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	})
 
 	t.Run("public optional route reaches the backend proxy", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/public/config", nil))
+		router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/campus/config", nil))
 		assert.Equal(t, http.StatusBadGateway, rec.Code)
+	})
+
+	t.Run("removed admin and public route groups return local 404", func(t *testing.T) {
+		for _, path := range []string{"/api/admin/users", "/api/public/config"} {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+			assert.Equal(t, http.StatusNotFound, rec.Code, path)
+			assert.JSONEq(t, `{"error":"endpoint not found"}`, rec.Body.String(), path)
+		}
 	})
 
 	t.Run("retired backend GraphQL paths and URL aliases return local 404", func(t *testing.T) {
@@ -266,17 +275,17 @@ func TestSetupRouter_WiresRoutesAndProbes(t *testing.T) {
 
 		mr.FlushAll()
 		validAdmin := makeToken("admin", "jti-admin", cfg.JWTSecret)
-		assert.Equal(t, http.StatusBadGateway, requestPath("/api/admin/users", validAdmin), "a verified admin route request should reach the backend")
+		assert.Equal(t, http.StatusBadGateway, requestPath("/api/v1/admin/users", validAdmin), "a verified admin route request should reach the backend")
 		mr.FlushAll()
 		seedUserBucket("admin")
-		assert.Equal(t, http.StatusTooManyRequests, requestPath("/api/admin/users", validAdmin), "a saturated verified admin identity should abort at the user limiter")
+		assert.Equal(t, http.StatusTooManyRequests, requestPath("/api/v1/admin/users", validAdmin), "a saturated verified admin identity should abort at the user limiter")
 
 		mr.FlushAll()
 		validPublic := makeToken("public", "jti-public", cfg.JWTSecret)
-		assert.Equal(t, http.StatusBadGateway, requestPath("/api/public/config", validPublic), "optional public auth should preserve verified identity when a token is present")
+		assert.Equal(t, http.StatusBadGateway, requestPath("/api/v1/campus/config", validPublic), "optional public auth should preserve verified identity when a token is present")
 		mr.FlushAll()
 		seedUserBucket("public")
-		assert.Equal(t, http.StatusTooManyRequests, requestPath("/api/public/config", validPublic), "optional public auth should enforce a saturated verified user bucket")
+		assert.Equal(t, http.StatusTooManyRequests, requestPath("/api/v1/campus/config", validPublic), "optional public auth should enforce a saturated verified user bucket")
 
 		mr.FlushAll()
 		assert.Equal(t, http.StatusBadGateway, requestPath("/ws/socket", ""), "non-ticket websocket routes remain owned by ws-hub")

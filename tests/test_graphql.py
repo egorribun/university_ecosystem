@@ -1,52 +1,30 @@
 """MVP contract for the retired backend GraphQL HTTP surface."""
 
-from unittest.mock import AsyncMock, MagicMock, call
+import importlib.util
 
 import pytest
 from httpx import AsyncClient
 
+from app.main import app
+
+_RETIRED_GRAPHQL_PATHS = ("/graphql", "/graphql/", "/graphql/query", "/api/v1/graphql")
+
 
 @pytest.mark.asyncio
 async def test_backend_graphql_paths_return_not_found(root_client: AsyncClient) -> None:
-    for path in ("/graphql", "/graphql/", "/graphql/query"):
+    for path in _RETIRED_GRAPHQL_PATHS:
         response = await root_client.post(path, json={"query": "{ __typename }"})
         assert response.status_code == 404, path
 
-    get_response = await root_client.get("/graphql", params={"query": "{ __typename }"})
-    assert get_response.status_code == 404
+        get_response = await root_client.get(path, params={"query": "{ __typename }"})
+        assert get_response.status_code == 404, path
 
 
-@pytest.mark.asyncio
-async def test_get_context_direct() -> None:
-    from app.auth.rbac import PermissionChecker
-    from app.core.protocols import AsyncDatabaseSession
-    from app.graphql.context import GraphQLContext
-    from app.graphql.dataloaders import DataLoaderRegistry
-    from app.graphql.schema import get_context
-
-    mock_request = MagicMock()
-    mock_container = MagicMock()
-    mock_request.state.dishka_container = mock_container
-    mock_request.headers = {}
-    mock_request.app.dependency_overrides = {}
-    session = MagicMock(name="session")
-    checker = MagicMock(name="permission_checker")
-    mock_container.get = AsyncMock(side_effect=[session, checker])
-
-    # Keep this internal generator smoke test independent of the HTTP route.
-    gen = get_context(mock_request)
-    context = await gen.__anext__()
-    with pytest.raises(StopAsyncIteration):
-        await gen.__anext__()
-
-    assert isinstance(context, GraphQLContext)
-    assert context.session is session
-    assert isinstance(context.loaders, DataLoaderRegistry)
-    assert context.loaders._session is session
-    assert context.checker is checker
-    assert context.current_user is None
-    assert context.request is mock_request
-    assert mock_container.get.await_args_list == [
-        call(AsyncDatabaseSession),
-        call(PermissionChecker),
-    ]
+def test_backend_registers_no_graphql_route_or_module() -> None:
+    route_paths = [str(getattr(route, "path", "")) for route in app.routes]
+    assert not [path for path in route_paths if "graphql" in path.lower()]
+    # A left-over app/graphql/__pycache__ of an older checkout still makes the name
+    # a namespace package, which has a spec without an origin and holds no code.
+    spec = importlib.util.find_spec("app.graphql")
+    assert spec is None or spec.origin is None
+    assert importlib.util.find_spec("app.services.auth.graphql_token_validator") is None

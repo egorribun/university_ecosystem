@@ -20,7 +20,6 @@ import app.api.websocket as websocket_api
 import app.core.database as database_core
 import app.core.metrics as metrics_core
 import app.core.observability as observability_core
-import app.graphql.extensions as graphql_extensions
 import app.routers.notifications as push_router
 from app.core.localization import translate
 from tests.conftest import call_injected
@@ -531,26 +530,6 @@ async def test_websocket_chat_connect_rejected():
         assert active_connections[user.id] == {existing_connection}
     finally:
         active_connections.pop(user.id, None)
-
-
-# ----------------------------------------------------
-# 9. app/graphql/extensions.py
-# ----------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_increment_user_cost_redis_error():
-    mock_redis = MagicMock()
-    mock_redis.pipeline.side_effect = ConnectionError("redis-down")
-
-    with patch("app.deps.cache.get_cache_client", AsyncMock(return_value=mock_redis)):
-        cost1 = await graphql_extensions._increment_user_cost("user1", 10, 12345)
-        assert cost1 == 10
-        cost2 = await graphql_extensions._increment_user_cost("user1", 15, 12345)
-        assert cost2 == 25
-
-        cost3 = await graphql_extensions._increment_user_cost("user1", 5, 12346)
-        assert cost3 == 5
 
 
 # ----------------------------------------------------

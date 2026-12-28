@@ -2292,7 +2292,7 @@ WS_HUB_CONNECTION_SECRET_KEYS = {
     "redis-backend-url",
     "redis-revocation-url",
 }
-WS_HUB_APPLICATION_SECRET_KEYS = {"jwt-secret", "ws-hub-internal-secret"}
+WS_HUB_APPLICATION_SECRET_KEYS = {"ws-hub-internal-secret"}
 
 
 def _assert_readonly_secret_mounts(
@@ -2672,7 +2672,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
         ws_hub_env,
         application_secret,
         {
-            "JWT_SECRET": "jwt-secret",
             "WS_HUB_INTERNAL_SECRET": "ws-hub-internal-secret",
             "INTERNAL_AUTH_TOKEN": "ws-hub-internal-secret",
         },

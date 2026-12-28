@@ -301,7 +301,6 @@ def test_governance_quality_configuration_matches_contract() -> None:
         "go-shared": [
             "services/pkg/logging/",
             "services/pkg/spiffe/",
-            "services/pkg/spicedb/",
         ],
         "rust-native": ["native/rust_ext/"],
         "rust-wasm-sanitizer": ["frontend/wasm-sanitizer/"],
