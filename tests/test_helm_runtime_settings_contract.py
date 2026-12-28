@@ -482,7 +482,9 @@ def test_every_process_that_creates_notifications_knows_the_web_push_keys(
                     _text(_mapping(entry)["name"]) for entry in _items(container["env"])
                 }
     # Each Python workload of the chart, so a new one has to be placed here.
-    creators = {"backend", "outbox-worker"}
+    # The reminder worker only records the push request, and records none
+    # without both keys: without them no reminder would ever be pushed.
+    creators = {"backend", "outbox-worker", "notifications-worker"}
     one_shot = {"migration", "partition-maintenance"}  # schema and partitions only
     assert set(python) == creators | one_shot
     for component in creators:

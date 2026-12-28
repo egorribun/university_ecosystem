@@ -1045,9 +1045,10 @@ def test_script_sets_the_tenant_id_through_the_chart_value() -> None:
     # The chart drops these keys from the generic env maps; they must not return.
     assert "backend.env.MVP_TENANT_ID" not in script
     assert "outboxWorker.env.MVP_TENANT_ID" not in script
+    assert "notificationsWorker.env.MVP_TENANT_ID" not in script
     assert "app.services.tenant_bootstrap" in script
     assert "partition-maintenance" in script
-    names = {"backend", "outbox-worker"}
+    names = {"backend", "outbox-worker", "notifications-worker"}
     seen = set()
     for doc in _rendered():
         if doc["kind"] != "Deployment":
@@ -1467,6 +1468,7 @@ def test_overlay_render_has_only_digest_pinned_images_and_no_secret_objects() ->
             "ws-hub",
             "file-processor",
             "outbox-worker",
+            "notifications-worker",
         )
     }
 

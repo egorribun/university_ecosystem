@@ -15,8 +15,9 @@ The `charts/university-ecosystem` Helm chart is the sole canonical producer
 and single canonical deployment artifact for Kubernetes application workloads
 in staging and production. It renders and owns the
 complete first-party workload set: `backend`, `gateway`, `ws-hub`,
-`file-processor`, `frontend`, and `outbox-worker`. Use the chart's reviewed
-values, digest-pinned images, and release gates for those environments.
+`file-processor`, `frontend`, `outbox-worker`, and `notifications-worker`. Use
+the chart's reviewed values, digest-pinned images, and release gates for those
+environments.
 
 The raw `k8s/` tree does not duplicate the Go service Deployments or Services,
 and it holds no `backend`, `frontend` or `outbox-worker` workload either: the

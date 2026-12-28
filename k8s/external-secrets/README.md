@@ -51,6 +51,7 @@ when `webPush.publicKey` is set; the check renders staging with both.
 - migration-database-url
 - nats-auth-token
 - nats-url
+- notifications-database-url
 - rate-limit-storage-uri
 - redis-backend-url
 - redis-gateway-url

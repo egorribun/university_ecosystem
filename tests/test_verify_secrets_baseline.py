@@ -89,6 +89,9 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_PLATDEPS_PINS") or {}),
         **(globals().get("_PLATTEMPORAL_PINS") or {}),
         **(globals().get("_PLATSLOT_PINS") or {}),
+        **(globals().get("_NOTIFWORKER_PINS") or {}),
+        **(globals().get("_KEYCHECK_PINS") or {}),
+        **(globals().get("_PLATJOIN_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -82393,6 +82396,8 @@ _CISELECTOR_REVERSAL = (
 
 
 def _ciselector_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer reminder scheduler layer restores its exact predecessor first.
+    actual = _notifworker_source_if_current(path, actual)
     pins = _CISELECTOR_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -82411,6 +82416,8 @@ def _ciselector_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _ciselector_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer reminder scheduler layer restores its exact predecessor first.
+    actual = _notifworker_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _CISELECTOR_PINS
@@ -82465,3 +82472,617 @@ def test_ciselector_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _ciselector_source_predecessor(path, changed)
+
+
+# The chart runs the reminder scheduler that only Compose ran (2026-12-27):
+# the values block of the workload, its schema and the mutual-TLS proof that
+# switches it off like the outbox worker. This newest restore-only layer gives
+# every older layer the exact previous bytes; no record or identity changes.
+# It stands on the platform layers, which ask it first.
+_NOTIFWORKER_VALUES = "charts/university-ecosystem/values.yaml"
+_NOTIFWORKER_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_NOTIFWORKER_PROOF = "scripts/kind/internal_mtls_proof.sh"
+# path -> (exact predecessor digest, exact current digest)
+_NOTIFWORKER_PINS = {
+    _NOTIFWORKER_VALUES: (
+        bytes.fromhex(
+            "6d 7d 2d af f0 5c fe 83 6c b1 6c da 9f 86 bc 83"
+            " f3 c5 01 29 7b b4 c7 ce ee b5 22 1f 03 65 9f 20"
+        ),
+        bytes.fromhex(
+            "8f 8e a2 57 37 45 7a 08 8c 35 0e d9 36 54 4c 38"
+            " 76 59 3e 55 33 d6 22 d7 d7 d7 3c fa cc 6d e4 b4"
+        ),
+    ),
+    _NOTIFWORKER_SCHEMA: (
+        bytes.fromhex(
+            "22 ab a9 19 a5 8f 25 76 91 2c 0a a7 9d 20 6a 69"
+            " ac dd 5c d2 11 47 0d 22 2c 02 e7 a8 f8 c7 43 f3"
+        ),
+        bytes.fromhex(
+            "67 83 f0 36 d1 3e 23 b6 2a 23 31 1b bf d5 b5 51"
+            " 83 63 03 5d 19 0f 52 3c 63 a6 85 5d 59 8e bd ab"
+        ),
+    ),
+    _NOTIFWORKER_PROOF: (
+        bytes.fromhex(
+            "8b 80 9f 99 77 42 c8 bd 0a a6 41 92 7c df 62 ca"
+            " 7a 1c cb 49 7d d7 00 77 5e a2 57 6d fe 2c 1d 0d"
+        ),
+        bytes.fromhex(
+            "2b 95 36 16 40 09 11 16 e8 66 51 a6 4a 8f 53 26"
+            " f9 2f e8 73 d9 9b 41 d8 77 e9 ab 9b 8b 0c 0d 7a"
+        ),
+    ),
+}
+# ((current fragment, predecessor fragment), ...) per source; each fragment keeps
+# a neighbouring line, so an insertion that moved does not restore.
+_NOTIFWORKER_REVERSALS = {
+    _NOTIFWORKER_VALUES: (
+        (
+            b"#     mounted only into the migration Job; must differ from database-url)\n"
+            b"#   notifications-database-url: postgresql+asyncpg://ue_worker:... (member of\n"
+            b"#     ue_rls_bypass, because the reminder scan spans tenants; reminder worker only)\n",
+            b"#     mounted only into the migration Job; must differ from database-url)\n",
+        ),
+        (
+            b'  migrationDatabaseURLKey: "migration-database-url"\n'
+            b'  notificationsDatabaseURLKey: "notifications-database-url"\n',
+            b'  migrationDatabaseURLKey: "migration-database-url"\n',
+        ),
+        (
+            b"# Scheduled reminders (python -m app.workers.notifications). It is a scheduler,\n"
+            b"# so the chart always runs exactly one pod, from backend.image.\n"
+            b"notificationsWorker:\n"
+            b"  enabled: true\n"
+            b"  resources:\n"
+            b"    requests:\n"
+            b"      cpu: 100m\n"
+            b"      memory: 256Mi\n"
+            b"    limits:\n"
+            b"      cpu: 500m\n"
+            b"      memory: 512Mi\n"
+            b"  # Non-secret extra environment variables; chart-managed names are ignored.\n"
+            b"  env: {}\n"
+            b"\n"
+            b"# Ingress\n",
+            b"# Ingress\n",
+        ),
+    ),
+    _NOTIFWORKER_SCHEMA: (
+        (
+            b'        "notificationsDatabaseURLKey": {\n'
+            b'          "$ref": "#/definitions/secretDataKey"\n'
+            b"        },\n"
+            b'        "redisBackendURLKey": {\n',
+            b'        "redisBackendURLKey": {\n',
+        ),
+        (
+            b'    "notificationsWorker": {\n'
+            b'      "type": "object",\n'
+            b'      "additionalProperties": false,\n'
+            b'      "properties": {\n'
+            b'        "enabled": {\n'
+            b'          "type": "boolean"\n'
+            b"        },\n"
+            b'        "resources": {\n'
+            b'          "$ref": "#/definitions/resources"\n'
+            b"        },\n"
+            b'        "env": {\n'
+            b'          "type": "object",\n'
+            b'          "additionalProperties": {\n'
+            b'            "type": [\n'
+            b'              "string",\n'
+            b'              "number",\n'
+            b'              "boolean"\n'
+            b"            ]\n"
+            b"          }\n"
+            b"        }\n"
+            b"      }\n"
+            b"    },\n"
+            b'    "ingress": {\n',
+            b'    "ingress": {\n',
+        ),
+    ),
+    _NOTIFWORKER_PROOF: (
+        (
+            b"notificationsWorker:\n  enabled: false\n${backend_fields}\n",
+            b"${backend_fields}\n",
+        ),
+    ),
+}
+
+
+def _notifworker_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Secret check layer restores its exact predecessor first.
+    actual = _keycheck_source_if_current(path, actual)
+    # Older layers name the renamed proof script by its previous path.
+    bound = _cleanup1212_live_path(path)
+    pins = _NOTIFWORKER_PINS.get(bound)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _NOTIFWORKER_REVERSALS[bound]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _notifworker_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Secret check layer restores its exact predecessor first.
+    actual = _keycheck_source_if_current(path, actual)
+    bound = _cleanup1212_live_path(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and bound in _NOTIFWORKER_PINS
+        and hashlib.sha256(actual).digest() == _NOTIFWORKER_PINS[bound][1]
+    ):
+        return _notifworker_source_predecessor(path, actual)
+    return actual
+
+
+def _notifworker_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _keycheck_source_if_current(path, live)
+
+
+@pytest.mark.parametrize("path", sorted(_NOTIFWORKER_PINS))
+def test_notifworker_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _NOTIFWORKER_PINS[path]
+    live = _notifworker_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _notifworker_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _notifworker_source_predecessor(path, restored) == restored
+    assert _notifworker_source_if_current(path, live) == restored
+    assert _notifworker_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _notifworker_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _ciselector_source_if_current(path, live) == (
+        _ciselector_source_if_current(path, restored)
+    )
+
+
+def test_notifworker_restores_the_proof_under_its_previous_path() -> None:
+    previous_path = _cleanup1212_previous_path(_NOTIFWORKER_PROOF)
+    assert previous_path != _NOTIFWORKER_PROOF
+    live = _notifworker_live_bytes(_NOTIFWORKER_PROOF)
+    restored = _notifworker_source_predecessor(_NOTIFWORKER_PROOF, live)
+    assert _notifworker_source_predecessor(previous_path, live) == restored
+    assert _notifworker_source_if_current(previous_path, live) == restored
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (_NOTIFWORKER_VALUES, 0),
+        (_NOTIFWORKER_VALUES, 1),
+        (_NOTIFWORKER_VALUES, 2),
+        (_NOTIFWORKER_SCHEMA, 0),
+        (_NOTIFWORKER_SCHEMA, 1),
+        (_NOTIFWORKER_PROOF, 0),
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_notifworker_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _notifworker_live_bytes(path)
+    current_fragment, predecessor_fragment = _NOTIFWORKER_REVERSALS[path][index]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _notifworker_source_predecessor(path, changed)
+    previous, _current = _NOTIFWORKER_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _NOTIFWORKER_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _notifworker_source_predecessor(path, changed)
+
+
+def test_notifworker_leaves_other_sources_alone() -> None:
+    assert _notifworker_source_predecessor("unrelated", b"same") == b"same"
+    assert _notifworker_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_notifworker_adds_no_identity() -> None:
+    policy = "quality/security-false-positive-dispositions.json"
+    records = json.loads((_CLEANUP1212_ROOT / policy).read_bytes())["records"]
+    assert len(records) == 524
+    baseline = json.loads((_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 238
+
+
+# The deploy workflow gains a run that only checks the cluster Secrets, so that a
+# missing key is found before the upgrade from 1.0 deletes anything, and verifies
+# the image of the reminder worker (2026-12-28). The workflow is a companion of
+# three reviewed Semgrep rows: its digest and record 476 are rebound one to one
+# and no identity is added. This newest restore-only layer gives every older
+# layer the exact previous bytes.
+_KEYCHECK_DEPLOY = ".github/workflows/deploy.yml"
+_KEYCHECK_POLICY = "quality/security-false-positive-dispositions.json"
+_KEYCHECK_LEDGER = "quality/semgrep-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_KEYCHECK_PINS = {
+    _KEYCHECK_DEPLOY: (
+        bytes.fromhex(
+            "b6 0d ba 36 61 d9 25 c8 82 db 61 40 fb 1d e5 1e"
+            " 2c bf 34 41 e6 8f 97 0c ee a5 e1 52 c6 e2 03 26"
+        ),
+        bytes.fromhex(
+            "ba 5d d2 f3 8a 2a 27 4d 76 ed bd 19 26 ff 20 69"
+            " 8b f5 63 17 1d 82 a9 22 a6 ce 1b ad 99 cc 95 77"
+        ),
+    ),
+    _KEYCHECK_POLICY: (
+        bytes.fromhex(
+            "30 88 ed 92 a1 ff 9e 3b 7c ab a4 67 72 d4 b8 30"
+            " f5 3d d6 b5 b3 41 76 7d 39 36 1f b4 f4 2f 38 bf"
+        ),
+        bytes.fromhex(
+            "1e 00 6b bc 80 09 e6 37 38 96 1f a1 34 83 7e 25"
+            " 80 a3 8e ed df e6 9f be f4 e2 c1 e9 d6 20 da 89"
+        ),
+    ),
+    _KEYCHECK_LEDGER: (
+        bytes.fromhex(
+            "98 75 cc ff 6d 33 75 fd 74 c8 ea f7 75 73 c1 fa"
+            " 83 8b 77 38 65 27 0e 1a 72 d6 fe 64 a1 b5 cd a7"
+        ),
+        bytes.fromhex(
+            "8d ab 87 ef e2 a6 a5 e5 1e 4a 6b cd 3d ea 2e a4"
+            " 86 a9 aa cd a1 28 70 39 8c 14 ce 9b 25 ba cc 57"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_KEYCHECK_HUNKS = {
+    _KEYCHECK_DEPLOY: bytes.fromhex(
+        "78 da 8b 8e 36 31 d2 31 d5 89 8e 8d d5 89 36 36 b1 d4 31 34 36 81 70 4c 2c 4c 75 0c"
+        " 21 4c 43 73 4b 23 1d 73 10 3b 16 00 1d 9d 0c 0c"
+    ),
+    _KEYCHECK_POLICY: bytes.fromhex(
+        "78 da b5 53 4d 93 da 30 0c fd 2b 1a 2e dd 9d 49 02 31 05 96 dd 53 6f 3d 76 ba bd 01"
+        " b3 23 1c 91 b8 24 b6 6b 3b b0 f9 f7 55 c2 57 71 0f ed a1 f5 25 b1 24 4b 4f ef 49 ab"
+        " 55 3e cf 9f 96 49 9e ac 46 30 9c f5 88 0e aa 20 2d 69 3d 7a e6 db 97 76 5b 2b 09 af"
+        " 9f 3f a5 62 36 07 6f 5a 27 29 55 3a 50 e9 54 e8 40 9a c6 a2 56 46 83 55 1a 30 c0 8f"
+        " 16 6b 76 8c 3d 35 a5 23 9b 16 ca 5b e3 55 e0 10 9f 7d f7 46 3f 0b 31 83 9d 71 90 95"
+        " 2a 54 ed 76 7c 34 6e bf ab cd d1 8f 0b b2 b5 e9 b2 ae a9 13 28 48 d6 e8 a8 80 6d 07"
+        " af a7 5c f0 4b ae 07 ff 78 97 c4 4b a7 6c f0 e3 03 57 2f 30 d0 5b b3 c3 37 df 98 3d"
+        " bd 59 0c 55 66 3b 78 b0 5d a8 8c ce 6a d4 65 e6 49 b6 7d 03 19 b6 85 0a 59 c1 36 72"
+        " a6 f5 a9 6f b7 d6 19 49 de a7 ad a7 34 60 df 6b 91 92 3e a4 e8 4a ff f7 91 8f 19 7c"
+        " ab 08 e8 1d 65 00 a6 84 1c d6 d0 60 90 15 79 08 ec 61 00 8e 74 60 1b 33 77 22 96 9b"
+        " 0d ec 45 5d 80 f2 60 4f dc df c8 6e 28 20 37 87 09 68 13 40 32 3b fc 5e 9d d2 92 e3"
+        " 9f 97 6b 21 d3 a8 c0 68 32 f8 4a 5b d3 72 3e a3 09 82 19 3e 2c 96 98 88 79 9a 8b 54"
+        " 2c 80 9d e4 06 40 57 a3 00 b4 dc 1a 73 39 70 7c c8 b3 1c 70 17 ce 61 27 95 e0 22 1b"
+        " b0 32 35 4a 56 aa 77 ee 14 d5 05 48 72 41 ed 94 c4 5e 2a 28 19 1d 1c 59 a7 21 c2 07"
+        " 2c 95 2e e1 32 67 83 fb 85 b3 20 0f 47 02 fc 86 4a e3 ba e4 86 a1 d7 73 e0 84 de ad"
+        " 72 1d f0 58 30 6a 59 f5 4a fc 97 0e d9 53 b4 f2 86 3d 18 b3 87 2d ca 3d a8 e0 61 21"
+        " a0 62 b5 00 4b 62 ba 99 e7 7f 01 fe 8a 6c d6 f7 70 a6 99 74 cf 50 c7 a5 79 6a d8 c8"
+        " eb d5 98 c3 79 7c 2e fc 7f f0 fd ea 69 e6 1f e5 69 cb d6 a3 64 b4 d9 24 fd 6e 2f a7"
+        " 89 98 5c 97 bb 3f 22 17 09 fb 6f 86 3c 8f ef 51 80 98 4e ee 0d f3 45 f4 22 ba cf 66"
+        " 91 5f 44 06 31 89 6b 46 15 f2 65 5c 22 5f 46 35 96 31 c8 e9 bd e1 e9 b7 9a d3 3f 80"
+        " 10 93 08 c5 c7 a8 c6 42 30 ad 9b 9f a3 9c 8f cd"
+    ),
+    _KEYCHECK_LEDGER: bytes.fromhex(
+        "78 da bd 8d b1 11 c4 20 0c 04 5b f1 10 13 48 07 92 f1 b7 82 09 10 88 f9 fc fb 9f b1"
+        " 23 77 f0 de 68 a3 dd 5a 81 1c 39 d6 b0 3d 9c e1 f7 ed 10 3d c3 e7 76 53 9a d6 93 2a"
+        " cf 03 32 4a c1 34 e5 4c cb 78 ba b0 63 d8 4a 39 b3 6b 59 c7 4e c3 bd 8b b3 60 a8 83"
+        " 12 ee 4a 68 2d 56 08 5e d9 14 fa ff a6 5d f9 7b 4e bd"
+    ),
+}
+
+
+def _keycheck_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer platjoin layer restores its exact predecessor first.
+    actual = _platjoin_source_if_current(path, actual)
+    pins = _KEYCHECK_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_KEYCHECK_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _keycheck_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer platjoin layer restores its exact predecessor first.
+    actual = _platjoin_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _KEYCHECK_PINS
+        and hashlib.sha256(actual).digest() == _KEYCHECK_PINS[path][1]
+    ):
+        return _keycheck_source_predecessor(path, actual)
+    return actual
+
+
+def _keycheck_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _platjoin_source_if_current(path, live)
+
+
+@pytest.mark.parametrize("path", sorted(_KEYCHECK_PINS))
+def test_keycheck_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _KEYCHECK_PINS[path]
+    live = _keycheck_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _keycheck_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _keycheck_source_predecessor(path, restored) == restored
+    assert _keycheck_source_if_current(path, live) == restored
+    assert _keycheck_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _keycheck_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _notifworker_source_if_current(path, live) == _notifworker_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_KEYCHECK_PINS))
+def test_keycheck_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _keycheck_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _keycheck_source_predecessor(path, changed)
+    previous, _current = _KEYCHECK_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _KEYCHECK_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _keycheck_source_predecessor(path, changed)
+
+
+def test_keycheck_leaves_other_sources_alone() -> None:
+    assert _keycheck_source_predecessor("unrelated", b"same") == b"same"
+    assert _keycheck_source_if_current("unrelated", b"same") == b"same"
+
+
+def _keycheck_documents(path: str) -> tuple[Any, Any]:
+    live = _keycheck_live_bytes(path)
+    return (
+        json.loads(_keycheck_source_predecessor(path, live)),
+        json.loads(live),
+    )
+
+
+def test_keycheck_rebinds_one_companion_record() -> None:
+    previous, live = (
+        document["records"] for document in _keycheck_documents(_KEYCHECK_POLICY)
+    )
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, live, strict=True))
+        if before != after
+    ]
+    assert changed == [476]
+    old, new = previous[476], live[476]
+    digests = _KEYCHECK_PINS[_KEYCHECK_DEPLOY]
+    for row, digest in zip((old, new), digests, strict=True):
+        assert row["identity"]["path"] == _KEYCHECK_LEDGER
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(digest.hex())
+    assert {key for key in old if old[key] != new[key]} == {"evidence", "identity"}
+    assert new["evidence"].startswith(old["evidence"])
+
+
+def test_keycheck_ledger_changes_only_the_workflow_digest() -> None:
+    previous, live = (
+        document["dispositions"] for document in _keycheck_documents(_KEYCHECK_LEDGER)
+    )
+    rebound = 0
+    for before, after in zip(previous, live, strict=True):
+        assert {key for key in before if before[key] != after[key]} <= {"companions"}
+        for old, new in zip(before["companions"], after["companions"], strict=True):
+            if old != new:
+                assert old["path"] == new["path"] == _KEYCHECK_DEPLOY
+                assert [old["sha256"], new["sha256"]] == [
+                    digest.hex() for digest in _KEYCHECK_PINS[_KEYCHECK_DEPLOY]
+                ]
+                rebound += 1
+    assert rebound == 3
+
+
+def test_keycheck_only_adds_to_the_workflow() -> None:
+    live = _keycheck_live_bytes(_KEYCHECK_DEPLOY)
+    before = _keycheck_source_predecessor(_KEYCHECK_DEPLOY, live).split(b"\n")
+    # Every earlier line is still there, in the same order.
+    remaining = iter(live.split(b"\n"))
+    assert all(line in remaining for line in before)
+
+
+# --- platjoin layer: begin ---
+# Joining the reminder worker and the check-only deploy run (2026-12-28): the
+# detect-secrets line numbers, the configuration guide, the chart guide and the
+# chart validation take their part of both sides. This newest restore-only layer
+# gives every older layer the exact previous bytes; no record or identity changes.
+# path -> (exact predecessor digest, exact current digest)
+_PLATJOIN_PINS = {
+    ".secrets.baseline": (
+        bytes.fromhex(
+            "fa 80 e0 ed 64 8a 91 5f 16 6e c5 eb 4a 06 02 65"
+            " d2 b5 8b f6 85 cc 8d 1c 86 0c b2 1b 80 52 c9 10"
+        ),
+        bytes.fromhex(
+            "69 76 19 81 e2 4d 44 0e d7 de 49 28 92 50 93 9c"
+            " ca 4c d6 bc 84 c4 9f 30 67 c0 8c 98 b9 6f db e7"
+        ),
+    ),
+    "CONFIGURATION.md": (
+        bytes.fromhex(
+            "c3 96 e0 a2 52 4d d4 e0 44 04 6a 04 43 28 6f 08"
+            " e6 e5 84 b6 50 1b 22 dd 40 82 9d c1 08 53 1e 9c"
+        ),
+        bytes.fromhex(
+            "89 8d c5 1f db 1c b5 17 2e de a8 0d bc d4 b9 3a"
+            " 41 1e 68 62 09 22 ef 11 64 4b 93 64 cd 4c 5c 77"
+        ),
+    ),
+    "charts/university-ecosystem/README.md": (
+        bytes.fromhex(
+            "f0 f2 66 43 89 d3 93 ef 5d 51 3e 1e 4a 67 5e 72"
+            " 06 36 6b 02 b9 5a f7 ab df ad e4 dc 07 e1 af 7a"
+        ),
+        bytes.fromhex(
+            "5a b6 c5 5c e0 5b e9 fa 72 12 2f db af af 2c 17"
+            " d6 04 8b a8 14 ac 42 d1 4b eb 52 84 d4 70 8f 82"
+        ),
+    ),
+    "charts/university-ecosystem/templates/validate-config.yaml": (
+        bytes.fromhex(
+            "8e da f7 32 41 b7 fd 04 6b 09 91 38 e3 4e d8 cf"
+            " 7c 15 35 60 e2 7a 1a 51 83 f1 6a e2 ef b1 ca 15"
+        ),
+        bytes.fromhex(
+            "59 62 cc 77 70 6d 31 78 49 0d 8e 06 d8 b5 19 00"
+            " d9 20 26 68 c2 3d db 77 e4 bb 75 31 fc a6 e7 21"
+        ),
+    ),
+}
+_PLATJOIN_HUNKS = {
+    ".secrets.baseline": bytes.fromhex(
+        "78 da 85 cb cd 0e 45 30 10 40 e1 57 91 59 57 62 a6 3f e8 73 dc 95 4e 23 c4 44 24 74"
+        " 21 ee fb 23 d8 72 d6 df 09 c1 18 ad 50 05 c8 ee 18 e6 29 49 9b fe 4b 2f 2b 83 cf b4"
+        " 51 10 a3 0a c6 e2 3b 74 55 f5 c8 fa 4b d6 97 24 b2 74 53 86 51 92 ac dd 26 43 db 6d"
+        " a7 62 a0 82 5c 8e 94 53 f9 43 f4 d6 79 8d 0d c3 71 c6 1d fa e0 2f 75"
+    ),
+    "CONFIGURATION.md": bytes.fromhex(
+        "78 da 2d 8f 4d 6b c3 30 0c 86 ff ca 4b cf 6d 60 bb 6d b7 b4 db 20 b0 b5 d0 66 a7 10"
+        " 12 27 56 1b 53 7f d5 72 36 0c fd f1 73 c9 0e 3a 48 3c d2 a3 b7 69 9e 5f d6 4f eb 66"
+        " 75 47 bf 3f d4 d5 47 b5 2b eb ea b0 3f 75 6f 65 5d 6e cb d3 7b f7 7d fc ec 71 c7 ce"
+        " 19 ef 98 c0 51 8c 57 86 b3 3a bd a2 9f a9 fb 75 e1 4a a1 87 76 17 65 71 76 01 71 22"
+        " 58 17 d5 59 8d 22 2a 67 19 0b 53 e0 8b cc 40 81 27 e5 91 d9 c7 76 d0 dc 0d c9 0b e6"
+        " 7c 81 22 43 e5 e2 71 22 39 6b da 04 32 ca 4a 0a 79 22 2c 02 09 09 fa a1 90 10 c9 0a"
+        " 1b 0b d4 59 25 bc d7 ff 26 48 47 fc 70 2f 6c 9c 54 ee 84 a1 22 07 38 d2 6d 56 81 24"
+        " 86 84 5e ba 31 3f b4 19 97 50 45 32 3a 67 5c b5 6d fb 07 15 87 61 a7"
+    ),
+    "charts/university-ecosystem/README.md": bytes.fromhex(
+        "78 da 75 52 c1 6e db 30 0c fd 15 22 67 d9 d8 92 0c 5b 8e c5 da 43 06 b4 28 86 a0 3b"
+        " 04 41 25 cb 74 2c c4 96 04 91 4e 9a bf 1f 6d c5 2d 3a 60 07 43 22 45 3e 3e be e7 fd"
+        " 7e b5 56 5f d5 7e c1 2d 42 18 b8 0a 6f 70 09 e9 84 a9 84 2d 83 23 c0 3e f2 15 aa 2b"
+        " d4 d8 98 a1 63 05 97 d6 d9 16 4e 88 91 60 6c 33 31 76 ce 1a 76 c1 cf 45 8b c3 41 ed"
+        " 57 3f d4 52 90 75 65 ec 09 7d 5d da e0 1b 77 2c fb 73 dc a1 37 9e b7 b5 86 24 0f 98"
+        " 08 f4 e3 cb f3 eb ee e1 e9 ee 69 f7 ba bd d7 d0 84 34 61 df 7a c1 c8 27 f1 42 2d 3e"
+        " 91 14 32 8e db a9 f2 67 e8 63 20 04 c2 5e b0 9d 25 08 0d dc dd ff 2e be 7c 5b fd 77"
+        " 97 89 e7 26 2b f0 ce 13 fd 59 2b d0 79 d0 9f 2c 46 ce d1 50 d9 d6 24 06 8d 6f 9c cc"
+        " 83 3f bf 98 44 e3 83 ab d1 ca 35 03 2e 65 f3 d5 88 98 b0 76 54 dc 70 8b 21 75 23 6e"
+        " 4e 1e 0d e3 c5 5c df 93 12 16 9d eb 1d 17 c4 21 99 23 ca 8b fb 28 4f 78 0e 59 e2 dc"
+        " 21 42 68 6f 98 6e fd a3 3c 39 36 03 b7 05 07 19 a8 cb b9 d9 ca 81 a2 89 e9 48 43 3f"
+        " 10 83 58 c1 c6 f9 b9 20 1a 22 11 b4 d6 65 e6 bf de a8 a5 58 37 dd 37 9b 49 9d dd 87"
+        " 19 0a fe f1 a0 77 c7 94 ed ff 15 2a 05 b7 d5 c4 1b 2a da a1 ca ec 1a d7 61 11 53 b0"
+        " 48 14 d2 34 66 fd 7d 33 c9 14 93 2c 1b 05 a2 c6 cf 50 60 8d f7 61 62 eb d1 f2 fc 13"
+        " c0 5c dc 18 d7 d1 48 f9 f0 17 ce c0 f7 be"
+    ),
+    "charts/university-ecosystem/templates/validate-config.yaml": bytes.fromhex(
+        "78 da 65 8f c1 6a c3 30 10 44 7f 65 f0 29 01 c5 6d 5c e8 a5 3f d0 7b a0 3d 28 3a c8"
+        " f2 da 15 91 57 46 5a 85 84 90 7f 8f 92 42 29 ed 65 4e 6f de ee 68 bd dd aa 57 a5 8d"
+        " 51 ba 7b e9 54 a7 74 03 5c 2e 1b f8 11 31 61 35 09 56 81 18 ed 87 0d 85 72 db 5b 77"
+        " 20 1e 5a e2 e3 1a cf eb ff 40 2c d2 c7 d3 67 4c 07 4a 3f d4 e6 7a 6d 54 15 7f ab 47"
+        " eb 03 f6 cd 2f 15 2c 0f f8 db c4 5c b2 a0 27 d0 bc c8 19 9e 91 c5 4e 9e a7 a7 25 c5"
+        " a1 38 f1 91 df 50 72 05 4e 4b f0 ce 0b dc 97 4d 35 23 8f 7e 2a c9 de 89 fb 8a 1d b9"
+        " 44 82 44 23 25 62 47 19 39 56 5f f0 4c 38 3e de c6 10 c1 51 40 2c 94 f0 4e 61 ae 74"
+        " 20 5b e5 f5 a8 d0 be 79 6c 30 c6 dc 00 c7 ed 68 9c"
+    ),
+}
+
+
+def _platjoin_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PLATJOIN_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_PLATJOIN_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _platjoin_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PLATJOIN_PINS
+        and hashlib.sha256(actual).digest() == _PLATJOIN_PINS[path][1]
+    ):
+        return _platjoin_source_predecessor(path, actual)
+    return actual
+
+
+def _platjoin_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_PLATJOIN_PINS))
+def test_platjoin_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _PLATJOIN_PINS[path]
+    live = _platjoin_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _platjoin_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _platjoin_source_predecessor(path, restored) == restored
+    assert _platjoin_source_if_current(path, live) == restored
+    assert _platjoin_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _platjoin_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _keycheck_source_if_current(path, live) == _keycheck_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_PLATJOIN_PINS))
+def test_platjoin_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _platjoin_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _platjoin_source_predecessor(path, changed)
+    previous, _current = _PLATJOIN_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _PLATJOIN_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _platjoin_source_predecessor(path, changed)
+
+
+def test_platjoin_leaves_other_sources_alone() -> None:
+    assert _platjoin_source_predecessor("unrelated", b"same") == b"same"
+    assert _platjoin_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- platjoin layer: end ---

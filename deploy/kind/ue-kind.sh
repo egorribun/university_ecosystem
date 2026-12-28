@@ -232,6 +232,7 @@ generate_secret_files() {
   printf '%s' "$revocation_pw" > "${dir}/revocation/revocation-redis-password"
   printf '%s' "postgresql+asyncpg://ue_app:${app}@postgres:5432/university" > "${dir}/connections/database-url"
   printf '%s' "postgresql+asyncpg://ue_migrator:${migrator}@postgres:5432/university" > "${dir}/connections/migration-database-url"
+  printf '%s' "postgresql+asyncpg://ue_worker:${worker}@postgres:5432/university" > "${dir}/connections/notifications-database-url"
   printf '%s' "redis://:${redis_pw}@${RELEASE}-redis-master:6379/0" > "${dir}/connections/redis-backend-url"
   printf '%s' "redis://:${redis_pw}@${RELEASE}-redis-master:6379/3" > "${dir}/connections/redis-gateway-url"
   printf '%s' "redis://:${redis_pw}@${RELEASE}-redis-master:6379/1" > "${dir}/connections/rate-limit-storage-uri"

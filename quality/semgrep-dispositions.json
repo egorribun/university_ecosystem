@@ -222,7 +222,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "b60dba3661d925c882db6140fb1de51e2cbf3441e68f970ceea5e152c6e20326"
+          "sha256": "ba5dd2f38a2a274d76edbd1926ff20698bf563171d82a922a6ce1bad99cc9577"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -250,7 +250,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "b60dba3661d925c882db6140fb1de51e2cbf3441e68f970ceea5e152c6e20326"
+          "sha256": "ba5dd2f38a2a274d76edbd1926ff20698bf563171d82a922a6ce1bad99cc9577"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -278,7 +278,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "b60dba3661d925c882db6140fb1de51e2cbf3441e68f970ceea5e152c6e20326"
+          "sha256": "ba5dd2f38a2a274d76edbd1926ff20698bf563171d82a922a6ce1bad99cc9577"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",

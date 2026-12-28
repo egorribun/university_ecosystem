@@ -87,7 +87,7 @@ spec:
           env:
             {{- $deliveryNames := include "university-ecosystem.deliveryEnvNames" . | fromJsonArray }}
             {{- range $key, $value := .Values.outboxWorker.env }}
-            {{- if and (not (has $key $deliveryNames)) (not (has $key (list "DATABASE_URL" "CACHE_REDIS_URL" "REVOCATION_REDIS_URL" "NATS_URL" "NATS_AUTH_TOKEN" "ENVIRONMENT" "SECRET_KEY" "ALGORITHM" "JWT_PRIVATE_KEY_PATH" "INTERNAL_HMAC_SECRET" "WS_HUB_INTERNAL_SECRET" "CSRF_HMAC_SECRET" "ELASTICSEARCH_PASSWORD" "SPICEDB_PRESHARED_KEY" "AUDIT_LOG_SECRET" "TOKEN_HMAC_SECRET" "IDEMPOTENCY_HMAC_SECRET" "MFA_TOTP_ENCRYPTION_KEYS" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID" "MFA_EMAIL_OTP_HMAC_KEYS" "MFA_TOTP_ENCRYPTION_KEYS_FILE" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE" "MFA_EMAIL_DELIVERY_KEKS" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID" "MFA_TRUSTED_DEVICE_HMAC_KEYS" "MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID" "MINIO_SECURE" "ELASTICSEARCH_URL" "EVENT_FILE_SCANNER_ENABLED" "EVENT_FILE_SCANNER_HOST" "EVENT_FILE_SCANNER_PORT" "CAMPUS_TIMEZONE" "MVP_TENANT_ID" "KEDA_POSTGRESQL_CONNECTION" "DATABASE_URL_FILE" "CACHE_REDIS_URL_FILE" "REVOCATION_REDIS_URL_FILE" "NATS_URL_FILE" "NATS_AUTH_TOKEN_FILE" "SECRET_KEY_FILE" "INTERNAL_HMAC_SECRET_FILE" "WS_HUB_INTERNAL_SECRET_FILE" "CSRF_HMAC_SECRET_FILE" "ELASTICSEARCH_PASSWORD_FILE" "SPICEDB_PRESHARED_KEY_FILE" "AUDIT_LOG_SECRET_FILE" "TOKEN_HMAC_SECRET_FILE" "IDEMPOTENCY_HMAC_SECRET_FILE" "MFA_EMAIL_DELIVERY_KEKS_FILE" "STORAGE_BACKEND" "STORAGE_S3_BUCKET" "STORAGE_S3_REGION" "STORAGE_S3_ACCESS_KEY_ID" "STORAGE_S3_SECRET_ACCESS_KEY" "STORAGE_S3_ENDPOINT_URL" "STORAGE_S3_BASE_URL" "STORAGE_S3_ACCESS_KEY_ID_FILE" "STORAGE_S3_SECRET_ACCESS_KEY_FILE"))) (not (has (upper $key) (list "RATE_LIMIT_STORAGE_BACKEND" "RATE_LIMIT_STORAGE_URI" "RATE_LIMIT_STORAGE_URI_FILE"))) }}
+            {{- if and (not (has $key $deliveryNames)) (not (has $key (list "DATABASE_URL" "CACHE_REDIS_URL" "REVOCATION_REDIS_URL" "NATS_URL" "NATS_AUTH_TOKEN" "ENVIRONMENT" "SECRET_KEY" "ALGORITHM" "JWT_PRIVATE_KEY_PATH" "INTERNAL_HMAC_SECRET" "WS_HUB_INTERNAL_SECRET" "INTERNAL_AUTH_TOKEN" "CSRF_HMAC_SECRET" "ELASTICSEARCH_PASSWORD" "SPICEDB_PRESHARED_KEY" "AUDIT_LOG_SECRET" "TOKEN_HMAC_SECRET" "IDEMPOTENCY_HMAC_SECRET" "MFA_TOTP_ENCRYPTION_KEYS" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID" "MFA_EMAIL_OTP_HMAC_KEYS" "MFA_TOTP_ENCRYPTION_KEYS_FILE" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE" "MFA_EMAIL_DELIVERY_KEKS" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID" "MFA_TRUSTED_DEVICE_HMAC_KEYS" "MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID" "MINIO_SECURE" "ELASTICSEARCH_URL" "EVENT_FILE_SCANNER_ENABLED" "EVENT_FILE_SCANNER_HOST" "EVENT_FILE_SCANNER_PORT" "CAMPUS_TIMEZONE" "MVP_TENANT_ID" "KEDA_POSTGRESQL_CONNECTION" "DATABASE_URL_FILE" "CACHE_REDIS_URL_FILE" "REVOCATION_REDIS_URL_FILE" "NATS_URL_FILE" "NATS_AUTH_TOKEN_FILE" "SECRET_KEY_FILE" "INTERNAL_HMAC_SECRET_FILE" "WS_HUB_INTERNAL_SECRET_FILE" "INTERNAL_AUTH_TOKEN_FILE" "CSRF_HMAC_SECRET_FILE" "ELASTICSEARCH_PASSWORD_FILE" "SPICEDB_PRESHARED_KEY_FILE" "AUDIT_LOG_SECRET_FILE" "TOKEN_HMAC_SECRET_FILE" "IDEMPOTENCY_HMAC_SECRET_FILE" "MFA_EMAIL_DELIVERY_KEKS_FILE" "STORAGE_BACKEND" "STORAGE_S3_BUCKET" "STORAGE_S3_REGION" "STORAGE_S3_ACCESS_KEY_ID" "STORAGE_S3_SECRET_ACCESS_KEY" "STORAGE_S3_ENDPOINT_URL" "STORAGE_S3_BASE_URL" "STORAGE_S3_ACCESS_KEY_ID_FILE" "STORAGE_S3_SECRET_ACCESS_KEY_FILE"))) (not (has (upper $key) (list "RATE_LIMIT_STORAGE_BACKEND" "RATE_LIMIT_STORAGE_URI" "RATE_LIMIT_STORAGE_URI_FILE"))) }}
             - name: {{ $key }}
               value: {{ tpl $value $ | quote }}
             {{- end }}
@@ -119,7 +119,7 @@ spec:
               value: "RS256"
             - name: JWT_PRIVATE_KEY_PATH
               value: {{ printf "/run/secrets/%s/%s" $applicationSecret "jwt-rsa-private-key" | quote }}
-            {{- range $variable, $key := dict "INTERNAL_HMAC_SECRET" "internal-hmac-secret" "WS_HUB_INTERNAL_SECRET" "ws-hub-internal-secret" "CSRF_HMAC_SECRET" "csrf-hmac-secret" "ELASTICSEARCH_PASSWORD" "elasticsearch-password" "SPICEDB_PRESHARED_KEY" "spicedb-preshared-key" "AUDIT_LOG_SECRET" "audit-log-secret" "TOKEN_HMAC_SECRET" "token-hmac-secret" "IDEMPOTENCY_HMAC_SECRET" "idempotency-hmac-secret" }}
+            {{- range $variable, $key := dict "INTERNAL_HMAC_SECRET" "internal-hmac-secret" "WS_HUB_INTERNAL_SECRET" "ws-hub-internal-secret" "INTERNAL_AUTH_TOKEN" "ws-hub-internal-secret" "CSRF_HMAC_SECRET" "csrf-hmac-secret" "ELASTICSEARCH_PASSWORD" "elasticsearch-password" "SPICEDB_PRESHARED_KEY" "spicedb-preshared-key" "AUDIT_LOG_SECRET" "audit-log-secret" "TOKEN_HMAC_SECRET" "token-hmac-secret" "IDEMPOTENCY_HMAC_SECRET" "idempotency-hmac-secret" }}
             - name: {{ printf "%s_FILE" $variable }}
               value: {{ printf "/run/secrets/%s/%s" $applicationSecret $key | quote }}
             {{- end }}
@@ -205,4 +205,191 @@ spec:
             medium: Memory
             sizeLimit: 32Mi
         {{- include "university-ecosystem.secretVolumes" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 8 }}
+{{- end }}
+
+{{- if .Values.notificationsWorker.enabled }}
+---
+# Scheduled reminders: the chart counterpart of the Compose notifications-worker.
+# It only writes notification rows and their outbox events, which the outbox
+# worker above delivers, so it needs PostgreSQL and no other data plane.
+#
+# Exactly one pod: replicas is not configurable and a rollout stops the old pod
+# first. A second scheduler would be harmless (every reminder is created under a
+# PostgreSQL advisory lock on its dedupe key) but would repeat the whole scan.
+{{- $connectionSecret := required "connections.existingSecret must be set" .Values.connections.existingSecret -}}
+{{- $databaseKey := required "connections.notificationsDatabaseURLKey must be set" .Values.connections.notificationsDatabaseURLKey -}}
+{{- $rateLimitURIKey := required "connections.rateLimitStorageURIKey must be set" .Values.connections.rateLimitStorageURIKey -}}
+{{- $natsAuthTokenKey := required "connections.natsAuthTokenKey must be set" .Values.connections.natsAuthTokenKey -}}
+{{- $applicationSecret := include "university-ecosystem.applicationSecretName" . -}}
+{{- $connectionSecretKeys := list $databaseKey $rateLimitURIKey $natsAuthTokenKey -}}
+{{- /* Settings refuse to start without these, although the scan itself signs nothing. */ -}}
+{{- $applicationVariables := dict
+  "SECRET_KEY" "jwt-secret"
+  "INTERNAL_HMAC_SECRET" "internal-hmac-secret"
+  "WS_HUB_INTERNAL_SECRET" "ws-hub-internal-secret"
+  "INTERNAL_AUTH_TOKEN" "ws-hub-internal-secret"
+  "ELASTICSEARCH_PASSWORD" "elasticsearch-password"
+  "SPICEDB_PRESHARED_KEY" "spicedb-preshared-key"
+  "AUDIT_LOG_SECRET" "audit-log-secret"
+  "TOKEN_HMAC_SECRET" "token-hmac-secret"
+  "IDEMPOTENCY_HMAC_SECRET" "idempotency-hmac-secret"
+-}}
+{{- $applicationSecretKeys := values $applicationVariables | uniq | sortAlpha -}}
+{{- /* A due reminder is recorded for push only where both Web Push keys are configured;
+       the outbox worker sends it. */ -}}
+{{- if .Values.webPush.publicKey -}}
+  {{- $applicationSecretKeys = (concat $applicationSecretKeys (list "vapid-private-key")) -}}
+{{- end -}}
+{{- $secrets := list
+  (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys)
+  (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys)
+-}}
+{{- $env := dict
+  "APP_PROCESS_ROLE" "notifications-worker"
+  "REVOCATION_REDIS_ACCESS_ENABLED" "false"
+  "ENVIRONMENT" .Values.global.environment
+  "DATABASE_URL_FILE" (printf "/run/secrets/%s/%s" $connectionSecret $databaseKey)
+  "RATE_LIMIT_STORAGE_BACKEND" "redis"
+  "RATE_LIMIT_STORAGE_URI_FILE" (printf "/run/secrets/%s/%s" $connectionSecret $rateLimitURIKey)
+  "NATS_AUTH_TOKEN_FILE" (printf "/run/secrets/%s/%s" $connectionSecret $natsAuthTokenKey)
+  "CACHE_BACKEND" "none"
+  "NOTIFICATIONS_WORKER_METRICS_HOST" "0.0.0.0"
+  "NOTIFICATIONS_WORKER_METRICS_PORT" "9101"
+  "MINIO_SECURE" .Values.backend.config.minioSecure
+  "ELASTICSEARCH_URL" .Values.backend.config.elasticsearchURL
+  "EVENT_FILE_SCANNER_ENABLED" .Values.backend.config.eventFileScannerEnabled
+-}}
+{{- range $variable, $key := $applicationVariables -}}
+  {{- $_ := set $env (printf "%s_FILE" $variable) (printf "/run/secrets/%s/%s" $applicationSecret $key) -}}
+{{- end -}}
+{{- if .Values.webPush.publicKey -}}
+  {{- $_ := set $env "VAPID_PUBLIC_KEY" .Values.webPush.publicKey -}}
+  {{- $_ := set $env "VAPID_PRIVATE_KEY_FILE" (printf "/run/secrets/%s/vapid-private-key" $applicationSecret) -}}
+  {{- with .Values.webPush.subject -}}
+    {{- $_ := set $env "VAPID_SUBJECT" . -}}
+  {{- end -}}
+{{- end -}}
+{{- /* Lesson times are read in the campus zone, and tenants are routed like the API (ADR-053). */ -}}
+{{- with .Values.backend.config.campusTimezone -}}
+  {{- $_ := set $env "CAMPUS_TIMEZONE" . -}}
+{{- end -}}
+{{- with .Values.backend.config.mvpTenantId -}}
+  {{- $_ := set $env "MVP_TENANT_ID" . -}}
+{{- end -}}
+{{- /* Names notificationsWorker.env may not set, in any letter case. */ -}}
+{{- $managed := dict "CAMPUS_TIMEZONE" true "MVP_TENANT_ID" true "REVOCATION_REDIS_URL" true "REVOCATION_REDIS_URL_FILE" true "NATS_URL" true "NATS_URL_FILE" true -}}
+{{- range $name, $_value := $env -}}
+  {{- $_ := set $managed $name true -}}
+  {{- $_ := set $managed (trimSuffix "_FILE" $name) true -}}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "university-ecosystem.fullname" . }}-notifications-worker
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "university-ecosystem.labels" . | nindent 4 }}
+    app.kubernetes.io/component: notifications-worker
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "university-ecosystem.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: notifications-worker
+  template:
+    metadata:
+      labels:
+        {{- include "university-ecosystem.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: notifications-worker
+      annotations:
+        university-ecosystem.io/source-sha: {{ .Values.global.imageTag | quote }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9101"
+        prometheus.io/path: "/metrics"
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . | quote }}
+        {{- end }}
+      {{- end }}
+      serviceAccountName: {{ .Release.Name }}-notifications-worker
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: notifications-worker
+          image: {{ include "university-ecosystem.image" (dict "root" . "image" .Values.backend.image) | quote }}
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          command: ["python", "-m", "app.workers.notifications"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            {{- range $key, $value := $env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- range $key, $value := .Values.notificationsWorker.env }}
+            {{- if not (hasKey $managed (upper $key)) }}
+            - name: {{ $key }}
+              value: {{ tpl (toString $value) $ | quote }}
+            {{- end }}
+            {{- end }}
+          ports:
+            - name: metrics
+              containerPort: 9101
+          startupProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=4)"
+            failureThreshold: 30
+            periodSeconds: 5
+            timeoutSeconds: 5
+          # /healthz answers 200 even when the loop stalls, so both probes read its
+          # timestamps. 900 s is three times the longest retry backoff (300 s).
+          livenessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import json, time, urllib.request; seen = json.load(urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=4)).get('last_run'); raise SystemExit(0 if seen and time.time() - seen < 900 else 1)"
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # Ready only after a scan succeeded, so a wrong database login fails the rollout.
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import json, time, urllib.request; seen = json.load(urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=4)).get('last_success'); raise SystemExit(0 if seen and time.time() - seen < 900 else 1)"
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.notificationsWorker.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" $secrets) | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi
+        {{- include "university-ecosystem.secretVolumes" (dict "secrets" $secrets) | nindent 8 }}
 {{- end }}

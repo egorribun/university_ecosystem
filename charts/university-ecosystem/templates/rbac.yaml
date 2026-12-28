@@ -19,10 +19,11 @@
   "ws-hub" "wsHub"
   "file-processor" "fileProcessor"
   "outbox-worker" "outboxWorker"
+  "notifications-worker" "notificationsWorker"
   "backup" "backup"
   "partition-maintenance" "partitionMaintenance"
 -}}
-{{- range $component := list "backend" "gateway" "frontend" "ws-hub" "file-processor" "outbox-worker" "backup" "partition-maintenance" }}
+{{- range $component := list "backend" "gateway" "frontend" "ws-hub" "file-processor" "outbox-worker" "backup" "partition-maintenance" "notifications-worker" }}
 ---
 apiVersion: v1
 kind: ServiceAccount

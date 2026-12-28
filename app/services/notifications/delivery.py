@@ -350,9 +350,14 @@ async def redeliver_notifications(
     if not identifiers:
         return NotificationRedeliveryOutcome()
     if not _is_push_configured():
-        raise NotificationRedeliveryError(
-            NotificationRedeliveryOutcome(retryable_failures=len(identifiers))
+        # Push is switched off: there is nothing to send and nothing to retry.
+        # A retry signal would end every queued batch in the dead letters; the
+        # in-app rows are already stored.
+        logger.info(
+            "web_push_not_configured_redelivery_skipped",
+            notification_count=len(identifiers),
         )
+        return NotificationRedeliveryOutcome()
 
     outcome = NotificationRedeliveryOutcome()
     for chunk in batched(identifiers, _REDELIVERY_CHUNK_SIZE, strict=False):

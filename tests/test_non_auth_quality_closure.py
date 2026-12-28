@@ -603,9 +603,11 @@ async def test_notification_redelivery_early_contracts(
         == delivery.NotificationRedeliveryOutcome()
     )
     monkeypatch.setattr(delivery, "_is_push_configured", lambda: False)
-    with pytest.raises(delivery.NotificationRedeliveryError) as unavailable:
+    assert (
         await delivery.redeliver_notifications(db, notification_ids=[uuid4()])
-    assert unavailable.value.outcome.retryable_failures == 1
+        == delivery.NotificationRedeliveryOutcome()
+    )
+    db.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio

@@ -26,6 +26,9 @@
 {{- if or .Values.migrations.enabled .Values.partitionMaintenance.enabled -}}
   {{- $connectionKeys = append $connectionKeys .Values.connections.migrationDatabaseURLKey -}}
 {{- end -}}
+{{- if .Values.notificationsWorker.enabled -}}
+  {{- $connectionKeys = append $connectionKeys .Values.connections.notificationsDatabaseURLKey -}}
+{{- end -}}
 {{- if and .Values.keda.enabled .Values.outboxWorker.enabled .Values.keda.outboxWorker.enabled .Values.keda.outboxWorker.postgresql.enabled -}}
   {{- $connectionKeys = append $connectionKeys .Values.connections.kedaPostgresqlURLKey -}}
 {{- end -}}
