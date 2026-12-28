@@ -156,14 +156,17 @@ export function useScheduleData() {
         return { parity, weekStart: null }
       })
     },
-    [automaticParity, shownWeekStart]
+    [automaticParity, setParityChoice, shownWeekStart]
   )
-  const showDateParity = useCallback((date: Date) => {
-    setParityChoice({
-      parity: calendarDateParity(date.getFullYear(), date.getMonth(), date.getDate()),
-      weekStart: calendarWeekStart(date),
-    })
-  }, [])
+  const showDateParity = useCallback(
+    (date: Date) => {
+      setParityChoice({
+        parity: calendarDateParity(date.getFullYear(), date.getMonth(), date.getDate()),
+        weekStart: calendarWeekStart(date),
+      })
+    },
+    [setParityChoice]
+  )
 
   // ── Config (i18n weekdays + lesson types) ──────────
   const config = useScheduleConfig()

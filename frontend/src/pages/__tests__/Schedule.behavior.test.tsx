@@ -102,6 +102,7 @@ const {
       currentProgress: 0,
       currentParity: "odd",
       setCurrentParity: vi.fn(),
+      showDateParity: vi.fn(),
     } as ScheduleData,
     uiState: {
       weekOffset: 0,
