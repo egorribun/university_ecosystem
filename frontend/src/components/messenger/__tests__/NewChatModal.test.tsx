@@ -707,22 +707,24 @@ describe("NewChatModal", () => {
       mocks.apiGet.mockResolvedValue({
         data: [{ id: "u-reduced", full_name: "Reduced User", email: "reduced@x.com" }],
       })
-      render(
+      const onCreateGroup = vi.fn()
+      const modal = (isCreatingGroup: boolean) => (
         <NewChatModal
           open={true}
           onClose={() => {}}
           onSelect={() => {}}
-          onCreateGroup={() => {}}
-          isCreatingGroup
-        />,
-        { wrapper }
+          onCreateGroup={onCreateGroup}
+          isCreatingGroup={isCreatingGroup}
+        />
       )
+      const { rerender } = render(modal(false), { wrapper })
       fireEvent.click(screen.getByRole("tab", { name: "messenger:modeGroup" }))
+      rerender(modal(true))
       fireEvent.change(screen.getByRole("textbox", { name: "messenger:searchUsers" }), {
         target: { value: "reduced" },
       })
       const createBtn = screen.getByRole("button", { name: "messenger:creatingGroup" })
-      expect(createBtn).toBeDisabled()
+      expect(createBtn).toHaveAttribute("aria-disabled", "true")
       expect(screen.getByText("messenger:error.minMembers")).toBeInTheDocument()
       expect(await screen.findByRole("option", { name: /Reduced User/ })).toBeDisabled()
     })

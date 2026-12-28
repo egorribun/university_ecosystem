@@ -624,7 +624,9 @@ describe("NewChatModal motion/layout mutation contract", () => {
       />
     )
     const creating = screen.getByRole("button", { name: "messenger:creatingGroup" })
-    expect(creating).toBeDisabled()
+    expect(creating).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(creating)
+    expect(onCreateGroup).toHaveBeenCalledOnce()
   })
 
   it("uses the two-character query boundary and keeps focus-trap options explicit", async () => {

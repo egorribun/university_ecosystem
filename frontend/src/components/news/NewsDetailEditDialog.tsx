@@ -220,13 +220,13 @@ export function NewsDetailEditDialog({
     onClose()
   }, [cancelUpload, resetPreview, onClose])
 
-  // While the source is loading there is no form, so nothing to lose. Leaving
-  // during a save asks too: a failed save loses the text.
+  // While the source is loading there is no form, so nothing to lose.
   const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty:
       sourceReady &&
       (newImage !== null || Object.keys(changedFields(editData, openedData)).length > 0),
+    saving,
     onClose: handleClose,
   })
 
@@ -280,7 +280,8 @@ export function NewsDetailEditDialog({
         )
       )
       queryClient.setQueryData(["news", newsId, language], data)
-      await telemetryContext.run(() =>
+      // Not awaited: saved is saved, and a refetch may wait for the connection.
+      void telemetryContext.run(() =>
         Promise.all([
           queryClient.invalidateQueries({ queryKey: ["news", newsId] }),
           queryClient.invalidateQueries({ queryKey: ["news", "list"] }),
@@ -290,11 +291,10 @@ export function NewsDetailEditDialog({
       // A form left and opened again meanwhile stays open with what it holds now.
       if (openingRef.current === opening) handleClose()
     } catch (error) {
-      if (isEditConflict(error)) {
-        if (openingRef.current === opening) {
-          dirtyRef.current = true
-          conflict.report(values.version)
-        }
+      // A form opened again meanwhile holds another version than the refused one.
+      if (isEditConflict(error) && openingRef.current === opening) {
+        dirtyRef.current = true
+        conflict.report(values.version)
       } else onError(textProcessingError(error, t) ?? t("news:notifications.savedError"))
     } finally {
       if (openingRef.current === opening) setSaving(false)
@@ -343,8 +343,8 @@ export function NewsDetailEditDialog({
 
   return (
     <>
-      {/* Before the dialog: when a save closes both, the form's focus trap is
-          released last, so the focus returns to the button that opened it. */}
+      {/* Before the dialog: should the form close with the question up, its focus
+          trap is released last, so the focus returns to the button that opened it. */}
       {confirmation}
       <Dialog
         open={open}
@@ -379,7 +379,8 @@ export function NewsDetailEditDialog({
                   />
                 </div>
               )}
-              <div className="space-y-4">
+              {/* What is typed during the save would be lost when the form closes. */}
+              <fieldset className="min-w-0 space-y-4" disabled={saving}>
                 <Field label={t("news:form.title") ?? ""} htmlFor="edit-title" required>
                   <Input
                     id="edit-title"
@@ -402,8 +403,8 @@ export function NewsDetailEditDialog({
                     rows={6}
                   />
                 </Field>
-              </div>
-              <div className="space-y-4">
+              </fieldset>
+              <fieldset className="min-w-0 space-y-4" disabled={saving}>
                 <Field label={t("news:form.title_en") ?? ""} htmlFor="edit-title-en">
                   <Input
                     id="edit-title-en"
@@ -473,12 +474,22 @@ export function NewsDetailEditDialog({
                     </Button>
                   )}
                 </div>
-              </div>
+              </fieldset>
             </div>
           )}
         </DialogContent>
         <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
-          <Button variant="ghost" onClick={requestClose} className="w-full sm:w-auto">
+          {saving && (
+            <p role="status" className="mr-auto text-sm text-text-secondary">
+              {t("common:statuses.saving")}
+            </p>
+          )}
+          <Button
+            variant="ghost"
+            onClick={requestClose}
+            disabled={saving}
+            className="w-full sm:w-auto"
+          >
             {t("common:buttons.cancel")}
           </Button>
           {imageLoading && (
@@ -491,16 +502,17 @@ export function NewsDetailEditDialog({
               {t("common:buttons.cancelUpload")}
             </Button>
           )}
+          {/* A busy save stays focusable (aria-disabled), so focus is not lost. */}
           <Button
             variant="solid"
             onClick={handleSave}
+            loading={saving}
             disabled={
               !sourceReady ||
               sourceLoading ||
               sourceLoadFailed ||
               !editData.title.trim() ||
               !editData.content.trim() ||
-              saving ||
               blocksSaving(conflict.state)
             }
             className="w-full sm:w-auto min-w-32"

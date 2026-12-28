@@ -303,7 +303,7 @@ describe("NewsFormDialog edge behaviors", () => {
     const publishingButton = await screen.findByRole("button", {
       name: enCommon.statuses.publishing,
     })
-    expect(publishingButton).toBeDisabled()
+    expect(publishingButton).toHaveAttribute("aria-disabled", "true")
     expect(screen.getByRole("button", { name: enCommon.buttons.cancel })).toBeDisabled()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
 

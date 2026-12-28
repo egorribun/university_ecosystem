@@ -109,6 +109,7 @@
     "uploading": "Uploading…",
     "publishing": "Publishing…",
     "error": "Something went wrong",
+    "noConnection": "No connection",
     "tryAgain": "Try again",
     "live": "Live",
     "cached": "Cached"

@@ -214,6 +214,10 @@ export function EditLessonDialog({
   // the first one's unconfirmed values as what to roll back to.
   const [savingIds, setSavingIds] = useState<ReadonlySet<Lesson["id"] | undefined>>(new Set())
   const isSaving = savingIds.has(editLesson?.id)
+  // The dialog session whose save is running: only that form waits for it. A form
+  // opened again meanwhile holds text of its own.
+  const [savingSessionId, setSavingSessionId] = useState<number | null>(null)
+  const savingHere = savingSessionId === dialogSessionId
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const isFormValid = isEditLessonFormValid(editLesson)
@@ -230,8 +234,6 @@ export function EditLessonDialog({
     setSaveError(null)
   }, [isOpen, selectedLesson])
 
-  // Leaving while a save runs asks too: a failed one loses the values, and a form
-  // opened again meanwhile holds text of its own.
   const { requestClose, confirmation } = useDiscardConfirmation({
     open: isOpen,
     dirty:
@@ -243,6 +245,7 @@ export function EditLessonDialog({
           selectedLesson
         )
       ).some((value) => value !== undefined),
+    saving: savingHere,
     onClose: closeDialog,
   })
 
@@ -270,6 +273,7 @@ export function EditLessonDialog({
     try {
       setSaveError(null)
       setSavingIds((ids) => new Set(ids).add(optimisticId))
+      setSavingSessionId(sessionId)
       await api.patch(
         `/schedule/${optimisticId}`,
         buildLessonUpdatePayload(lesson, backendLessonType, selectedLesson)
@@ -297,6 +301,7 @@ export function EditLessonDialog({
         rest.delete(optimisticId)
         return rest
       })
+      setSavingSessionId((current) => (current === sessionId ? null : current))
     }
   }
 
@@ -341,8 +346,8 @@ export function EditLessonDialog({
 
   return (
     <>
-      {/* Before the dialog: when a save closes both, the form's focus trap is
-          released last, so the focus returns to the button that opened it. */}
+      {/* Before the dialog: should the form close with the question up, its focus
+          trap is released last, so the focus returns to the button that opened it. */}
       {confirmation}
       <Dialog
         open={isOpen}
@@ -360,7 +365,8 @@ export function EditLessonDialog({
         <form onSubmit={handleSubmit}>
           <DialogContent className="space-y-5 pt-4">
             {editLesson && (
-              <div className="space-y-5">
+              // What is typed during the save would be lost when the form closes.
+              <fieldset className="min-w-0 space-y-5" disabled={savingHere}>
                 <div>
                   <label
                     htmlFor="edit-lesson-subject"
@@ -488,11 +494,22 @@ export function EditLessonDialog({
                     placeholder={t("schedule:form.week")}
                   />
                 </div>
-              </div>
+              </fieldset>
             )}
           </DialogContent>
           <DialogActions>
-            <Button id="edit-lesson-cancel" variant="ghost" type="button" onClick={requestClose}>
+            {savingHere && (
+              <p role="status" className="mr-auto text-sm text-text-secondary">
+                {t("common:statuses.saving")}
+              </p>
+            )}
+            <Button
+              id="edit-lesson-cancel"
+              variant="ghost"
+              type="button"
+              onClick={requestClose}
+              disabled={savingHere}
+            >
               {t("common:buttons.cancel")}
             </Button>
             <Button

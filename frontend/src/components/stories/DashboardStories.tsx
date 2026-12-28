@@ -29,6 +29,7 @@ type DashboardStoriesProps = {
   loading?: boolean
   /** Shows an error alert when no stories are cached. */
   isError?: boolean
+  offline?: boolean
   onRetry?: () => void
   onPrefetch?: () => void
   onStoryOpen?: (story: DashboardStory) => void
@@ -41,6 +42,7 @@ export default function DashboardStories({
   stories,
   loading = false,
   isError = false,
+  offline = false,
   onRetry,
   onPrefetch,
   onStoryOpen,
@@ -170,6 +172,7 @@ export default function DashboardStories({
         stories={displayStories}
         loading={loading}
         isError={isError}
+        offline={offline}
         onRetry={onRetry}
         onPrefetch={onPrefetch}
         onOpenStory={showStory}

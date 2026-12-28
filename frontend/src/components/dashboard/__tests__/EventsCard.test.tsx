@@ -156,6 +156,40 @@ describe("EventsCard", () => {
     campusZone.current = undefined
   })
 
+  it("keeps events that were loaded when offline and a refetch has failed", () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    const running = {
+      id: 7,
+      title: "Running hackathon",
+      starts_at: new Date(Date.now() - 3600_000).toISOString(),
+      ends_at: new Date(Date.now() + 3600_000).toISOString(),
+    } as unknown as Event
+    eventsState.current = {
+      data: [running],
+      isPending: false,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+    }
+
+    renderCard()
+
+    expect(screen.getByText("Running hackathon")).toBeInTheDocument()
+    expect(screen.queryByText("common:statuses.noConnection")).not.toBeInTheDocument()
+    onLine.mockRestore()
+  })
+
+  it("keeps an empty day that was loaded when offline", () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    eventsState.current = { data: [], isPending: false, isLoading: false, isFetching: false }
+
+    renderCard()
+
+    expect(screen.getByText("dashboard:events.empty")).toBeInTheDocument()
+    expect(screen.queryByText("common:statuses.noConnection")).not.toBeInTheDocument()
+    onLine.mockRestore()
+  })
+
   it("does not mount perpetual decorative animations", () => {
     const { container } = renderCard()
 

@@ -449,9 +449,8 @@ describe("AddLessonDialog", () => {
     await user.click(screen.getByRole("button", { name: "schedule:buttons.add" }))
     await waitFor(() => expect(apiMocks.post).toHaveBeenCalledTimes(1))
 
-    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
-    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
+    // Only the page can close the form while its save runs (a group change does).
+    fireEvent.click(screen.getByRole("button", { name: "close-add-session" }))
     await user.click(screen.getByRole("button", { name: "open-new-add-session" }))
     fillRequiredFields()
     expect(screen.getByRole("button", { name: "schedule:buttons.add" })).toBeEnabled()
@@ -475,9 +474,8 @@ describe("AddLessonDialog", () => {
     await user.click(screen.getByRole("button", { name: "schedule:buttons.add" }))
     await waitFor(() => expect(apiMocks.post).toHaveBeenCalledTimes(1))
 
-    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
-    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
+    // Only the page can close the form while its save runs (a group change does).
+    fireEvent.click(screen.getByRole("button", { name: "close-add-session" }))
     await user.click(screen.getByRole("button", { name: "open-new-add-session" }))
     fillRequiredFields()
     fireEvent.change(screen.getByLabelText("schedule:form.subject"), {
@@ -507,9 +505,8 @@ describe("AddLessonDialog", () => {
     await user.click(screen.getByRole("button", { name: "schedule:buttons.add" }))
     await waitFor(() => expect(apiMocks.post).toHaveBeenCalledTimes(1))
 
-    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
-    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
+    // Only the page can close the form while its save runs (a group change does).
+    fireEvent.click(screen.getByRole("button", { name: "close-add-session" }))
     await user.click(screen.getByRole("button", { name: "open-new-add-session" }))
     fillRequiredFields()
     fireEvent.change(screen.getByLabelText("schedule:form.subject"), {

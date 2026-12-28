@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactElement } from "react"
+import { useState, type ReactElement } from "react"
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import {
@@ -65,11 +65,10 @@ const testUser: User = {
   is_active: true,
 }
 
-const FormHarnessContext = createContext<{ locked: boolean }>({ locked: false })
-
 function FormPage(): ReactElement {
-  const { locked } = useContext(FormHarnessContext)
   const [open, setOpen] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [held, setHeld] = useState(0)
   const [note, setNote] = useState("")
   const [savedNote, setSavedNote] = useState("")
   const dirty = note !== savedNote
@@ -77,7 +76,8 @@ function FormPage(): ReactElement {
   const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty,
-    locked,
+    saving,
+    onCloseWhileSaving: () => setHeld((count) => count + 1),
     onClose: () => setOpen(false),
   })
 
@@ -93,6 +93,7 @@ function FormPage(): ReactElement {
   return (
     <div>
       <h1>Form page</h1>
+      <output aria-label="Held leaves">{held}</output>
       <input aria-label="Note" value={note} onChange={(event) => setNote(event.target.value)} />
       <button
         type="button"
@@ -105,6 +106,12 @@ function FormPage(): ReactElement {
       </button>
       <button type="button" onClick={requestClose}>
         Cancel
+      </button>
+      <button type="button" onClick={() => setSaving(true)}>
+        Start save
+      </button>
+      <button type="button" onClick={() => setSaving(false)}>
+        Fail save
       </button>
       <Link<TestRouter, "/form", "/next"> to="/next">Go next</Link>
       <Link<TestRouter, "/form", "/form"> to="/form" search={{ tab: 2 }}>
@@ -176,14 +183,12 @@ let activeHistory: ReturnType<typeof createBrowserHistory> | undefined
 
 interface MountOptions {
   language?: Language
-  locked?: boolean
   pathsBefore?: readonly ("/start" | "/prev")[]
   forwardPath?: "/next"
 }
 
 async function mountForm({
   language = "en",
-  locked = false,
   pathsBefore = ["/prev"],
   forwardPath,
 }: MountOptions = {}) {
@@ -223,9 +228,7 @@ async function mountForm({
 
   render(
     <I18nextProvider i18n={i18n}>
-      <FormHarnessContext.Provider value={{ locked }}>
-        <RouterProvider router={router} />
-      </FormHarnessContext.Provider>
+      <RouterProvider router={router} />
     </I18nextProvider>
   )
 
@@ -549,19 +552,40 @@ describe("useDiscardConfirmation route leave guard", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
   })
 
-  it("leaves immediately and does not prevent beforeunload while the form is locked", async () => {
-    const { router, user } = await mountForm({ locked: true })
+  it("stays on the form and asks nothing while a save runs", async () => {
+    const { router, user } = await mountForm()
     await typeNote(user, "draft")
+    await user.click(screen.getByRole("button", { name: "Start save" }))
 
-    expect(dispatchBeforeUnload().defaultPrevented).toBe(false)
+    // A reload would lose the text of a save that then fails, so the browser still asks.
+    expect(dispatchBeforeUnload().defaultPrevented).toBe(true)
 
-    window.history.back()
-
-    await waitFor(() => {
-      expect(window.location.pathname).toBe("/prev")
-      expect(router.state.location.pathname).toBe("/prev")
+    await act(async () => {
+      const popped = waitForPopstate()
+      window.history.back()
+      await popped
     })
-    expect(await screen.findByText("Previous page")).toBeInTheDocument()
+    await waitFor(() => expect(window.location.pathname).toBe("/form"))
+    await user.click(screen.getByRole("link", { name: "Go next" }))
+
+    expect(router.state.location.pathname).toBe("/form")
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(noteInput()).toHaveValue("draft")
+    expect(screen.getByRole("status", { name: "Held leaves" })).toHaveTextContent("2")
+  })
+
+  it("forgets a leave held during a save that then failed", async () => {
+    const { router, user } = await mountForm()
+    await typeNote(user, "draft")
+    await user.click(screen.getByRole("button", { name: "Start save" }))
+    await user.click(screen.getByRole("link", { name: "Go next" }))
+    await user.click(screen.getByRole("button", { name: "Fail save" }))
+    expect(noteInput()).toHaveValue("draft")
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+    await user.click(screen.getByRole("button", { name: COPY.en.discardChanges }))
+
+    expect(await screen.findByText("Form closed")).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/form")
   })
 })

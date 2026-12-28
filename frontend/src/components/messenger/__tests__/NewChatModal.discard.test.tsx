@@ -404,7 +404,7 @@ describe("NewChatModal discard confirmation", () => {
   })
 
   it.each(["escape", "close", "backdrop"] as const)(
-    "asks on %s while the group is being created, for a failed request loses it",
+    "asks nothing on %s and stays while the group is being created",
     async (trigger) => {
       const { onClose, rerenderModal } = renderModal()
       fireEvent.click(screen.getByRole("tab", { name: "Group" }))
@@ -416,10 +416,64 @@ describe("NewChatModal discard confirmation", () => {
       rerenderModal({ isCreatingGroup: true })
       closeBy(trigger)
 
-      expectConfirmationOpen()
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
       expect(onClose).not.toHaveBeenCalled()
+
+      // The request failed: the name is still there, and leaving asks again.
+      rerenderModal({ isCreatingGroup: false })
+      expect(screen.getByRole("textbox", { name: "Group name" })).toHaveValue("Project Team")
+      closeBy(trigger)
+      expectConfirmationOpen()
     }
   )
+
+  it("takes nothing more while the group is created, keeps the focus and says so", async () => {
+    const user = userEvent.setup()
+    mocks.apiGet.mockResolvedValue({
+      data: ["Alice", "Bruno"].map((name) => ({
+        id: name,
+        full_name: name,
+        email: `${name}@example.invalid`,
+        avatar_url: null,
+      })),
+    })
+    const onCreateGroup = vi.fn()
+    const { rerenderModal } = renderModal({ onCreateGroup })
+    fireEvent.click(screen.getByRole("tab", { name: "Group" }))
+    fireEvent.change(screen.getByRole("textbox", { name: "Group name" }), {
+      target: { value: "Project Team" },
+    })
+    await selectMember("Alice")
+    await selectMember("Bruno")
+    await user.click(screen.getByRole("button", { name: "Create group" }))
+    expect(onCreateGroup).toHaveBeenCalledOnce()
+
+    rerenderModal({ isCreatingGroup: true })
+
+    const locked = () => [
+      screen.getByRole("button", { name: "Close" }),
+      screen.getByRole("tab", { name: "Direct" }),
+      screen.getByRole("tab", { name: "Group" }),
+      screen.getByRole("textbox", { name: "Group name" }),
+      screen.getByRole("button", { name: "Remove Alice" }),
+      screen.getByRole("button", { name: "Remove Bruno" }),
+      ...screen.getAllByRole("option"),
+    ]
+    for (const control of locked()) expect(control).toBeDisabled()
+    expect(screen.getByRole("status")).toHaveTextContent("Creating…")
+    const submit = screen.getByRole("button", { name: "Creating…" })
+    expect(submit).toHaveFocus()
+    // Not natively disabled: a browser would drop the focus from it.
+    expect(submit).toBeEnabled()
+    expect(submit).toHaveAttribute("aria-disabled", "true")
+    expect(submit).toHaveAttribute("aria-busy", "true")
+    await user.click(submit)
+    expect(onCreateGroup).toHaveBeenCalledOnce()
+
+    rerenderModal({ isCreatingGroup: false })
+    for (const control of locked()) expect(control).toBeEnabled()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
 
   it("drops an open confirmation dialog when closed externally", () => {
     const { onClose, rerenderModal } = renderModal()
