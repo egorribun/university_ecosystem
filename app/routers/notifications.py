@@ -10,7 +10,7 @@ from hashlib import sha256
 from typing import Annotated, Any
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -72,11 +72,15 @@ from app.services.webpush import (
 
 logger = get_logger(__name__)
 
+# One account keeps push on at most this many devices; one more replaces the
+# device that has not registered or received anything for the longest time.
+MAX_PUSH_DEVICES = 10
+
 router = APIRouter(prefix="/push", tags=["push"])
 
 
 def _endpoint_fingerprint(endpoint: str) -> str:
-    """Return a stable log reference without exposing the bearer endpoint."""
+    """Return a stable reference without exposing the bearer endpoint."""
     return sha256(endpoint.encode("utf-8")).hexdigest()[:12]
 
 
@@ -199,6 +203,37 @@ async def _require_live_sign_in(
         raise_unauthorized(locale, "errors.auth.credentials_invalid")
 
 
+async def _retire_devices_over_the_limit(
+    db: AsyncSession, *, user_id: uuid.UUID, keep_id: uuid.UUID
+) -> None:
+    """Delete the account's devices beyond the limit, never the one registering.
+
+    Call under the owner lock, so that registrations made at the same time count
+    one after another.
+    """
+    last_used = func.coalesce(
+        PushSubscription.last_seen_at, PushSubscription.created_at
+    )
+    surplus = (
+        select(PushSubscription.id)
+        .where(PushSubscription.user_id == user_id, PushSubscription.id != keep_id)
+        .order_by(last_used.desc(), PushSubscription.id.desc())
+        .offset(MAX_PUSH_DEVICES - 1)
+    )
+    replaced = (
+        await db.scalars(
+            delete(PushSubscription)
+            .where(PushSubscription.id.in_(surplus))
+            .returning(PushSubscription.id)
+        )
+    ).all()
+    if replaced:
+        logger.info(
+            "push.subscribe.devices_replaced",
+            extra={"user_id": user_id, "replaced": len(replaced)},
+        )
+
+
 async def _commit_subscription_snapshot(
     db: AsyncSession, subscription: PushSubscription
 ) -> PushSubscriptionOut:
@@ -256,6 +291,7 @@ async def _bind_subscription_to_user(
             db, user_id=user_id, requested_topics=requested_topics
         )
     )
+    await _retire_devices_over_the_limit(db, user_id=user_id, keep_id=subscription.id)
 
 
 async def _validate_subscription_payload(
@@ -728,9 +764,12 @@ async def unsubscribe(
 @router.get("/topics", response_model=PushTopicsResponse, responses=UNAUTHENTICATED)
 @inject
 async def get_push_topics(
+    response: Response,
     db: FromDishka[AsyncDatabaseSession],
     user: Annotated[User, Depends(get_current_user_from_dishka)],
 ) -> PushTopicsResponse:
+    # A stored list would not name a device registered since it was made.
+    response.headers["Cache-Control"] = "private, no-store"
     record = (
         await db.execute(select(UserPushTopic).where(UserPushTopic.user_id == user.id))
     ).scalar_one_or_none()
@@ -739,11 +778,15 @@ async def get_push_topics(
         record.topics if record else [],
         allowed_topics=allowed,
     )
+    endpoints = await db.execute(
+        select(PushSubscription.endpoint).where(PushSubscription.user_id == user.id)
+    )
     return PushTopicsResponse(
         allowed=allowed,
         topics=topics,
         has_preferences=record is not None,
         updated_at=record.updated_at if record else None,
+        device_fingerprints=sorted(map(_endpoint_fingerprint, endpoints.scalars())),
     )
 
 

@@ -73,8 +73,20 @@ works as before ([ADR-041](ADR-041-canonical-push-topic-preferences.md)), an
 account lock ends no session, and deleting an account deletes its
 subscriptions. A registration checks under the account lock that its session is
 still active, so a revoked session cannot store a row afterwards. The web client
-registers the browser again after every sign-in and shows push as on only while
-the server has accepted it.
+registers the browser again after every sign-in that still finds its
+subscription and shows push as on only while the server has accepted it.
+
+### Device limit and delivery queue
+An account keeps push on at most ten devices. Registering one more deletes, in
+the same transaction and under the account lock, the device that has not
+registered or received anything for the longest time. The replaced device
+learns it from `GET /push/topics`, which lists a digest of every registered
+endpoint of the account (never from a stored copy), and then shows push as
+off. Switching it on there makes a new browser subscription, so a device that
+was dropped because its push service no longer knows the endpoint recovers too.
+
+Push events have their own outbox loop. A batch waits for the slowest provider,
+so it must never hold back the other events, sign-in code mail among them.
 
 ## Consequences
 **Positive:**

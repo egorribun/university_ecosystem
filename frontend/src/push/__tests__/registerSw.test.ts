@@ -1053,6 +1053,120 @@ describe("registerServiceWorker", () => {
     )
   })
 
+  describe("after a sign-out removed the registration", () => {
+    // Clear-Site-Data unregisters the worker: every slot of the old object is
+    // emptied, the page loses its controller, and `container.ready` (settled once
+    // per document) keeps answering with that dead object.
+    const liveRegistration = () => ({
+      installing: null as object | null,
+      waiting: null,
+      active: { postMessage: vi.fn() } as { postMessage: () => void } | null,
+      addEventListener: vi.fn(),
+      sync: { register: vi.fn().mockResolvedValue(undefined) },
+    })
+
+    const stubPage = (ready: object, register: ReturnType<typeof vi.fn>) => {
+      const container = Object.assign(new EventTarget(), {
+        controller: null as object | null,
+        ready: Promise.resolve(ready),
+        register,
+      })
+      vi.stubGlobal("navigator", { serviceWorker: container, onLine: true })
+      return container
+    }
+
+    it("registers again and takes the dead registration's page listeners down", async () => {
+      const removed = liveRegistration()
+      const fresh = liveRegistration()
+      const register = vi.fn().mockResolvedValueOnce(removed).mockResolvedValueOnce(fresh)
+      const container = stubPage(removed, register)
+      container.controller = removed.active
+      const prompts: Event[] = []
+      const recordPrompt = (event: Event) => prompts.push(event)
+      window.addEventListener(PWA_REFRESH_EVENT, recordPrompt)
+
+      await expect(registerServiceWorker("/removed.js")).resolves.toBe(removed)
+      await expect(registerServiceWorker("/removed.js")).resolves.toBe(removed)
+      expect(register).toHaveBeenCalledTimes(1)
+
+      removed.active = null
+      container.controller = null
+      await expect(registerServiceWorker("/removed.js")).resolves.toBe(fresh)
+      expect(register).toHaveBeenCalledTimes(2)
+
+      removed.sync.register.mockClear()
+      fresh.sync.register.mockClear()
+      window.dispatchEvent(new Event("online"))
+      document.dispatchEvent(new Event("visibilitychange"))
+      expect(removed.sync.register).not.toHaveBeenCalled()
+      expect(fresh.sync.register).toHaveBeenCalledTimes(2)
+
+      // The first claim of the new worker is not an update of the dead one.
+      container.controller = fresh.active
+      container.dispatchEvent(new Event("controllerchange"))
+      expect(prompts).toHaveLength(0)
+      window.removeEventListener(PWA_REFRESH_EVENT, recordPrompt)
+    })
+
+    const installing = () => {
+      let stateChange: (() => void) | undefined
+      const worker = {
+        state: "installing",
+        postMessage: vi.fn(),
+        addEventListener: vi.fn((_event: string, listener: () => void) => {
+          stateChange = listener
+        }),
+      }
+      const registration = {
+        installing: worker as object | null,
+        waiting: null,
+        active: null as object | null,
+        addEventListener: vi.fn(),
+      }
+      return {
+        registration,
+        change: (state: string) => {
+          worker.state = state
+          if (state === "activated") registration.active = worker
+          if (state !== "installing") registration.installing = null
+          stateChange?.()
+        },
+        listening: () => vi.waitFor(() => expect(stateChange).toBeDefined()),
+      }
+    }
+
+    it("waits for the new worker instead of trusting the settled `ready`", async () => {
+      const fresh = installing()
+      stubPage({ active: null }, vi.fn().mockResolvedValue(fresh.registration))
+      let settled = false
+      const registering = registerServiceWorker("/stale-ready.js").then((registration) => {
+        settled = true
+        return registration
+      })
+
+      await fresh.listening()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      fresh.change("installed")
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(settled).toBe(false)
+
+      fresh.change("activated")
+      await expect(registering).resolves.toBe(fresh.registration)
+    })
+
+    it("reports a failed install while `ready` still answers with the removed one", async () => {
+      const fresh = installing()
+      stubPage({ active: null }, vi.fn().mockResolvedValue(fresh.registration))
+
+      await withExpectedConsole("error", "Service worker registration failed", async () => {
+        const registering = registerServiceWorker("/stale-ready-fails.js")
+        await fresh.listening()
+        fresh.change("redundant")
+        await expect(registering).resolves.toBeNull()
+      })
+    })
+  })
+
   it("returns null and logs when register throws an error", async () => {
     const mockServiceWorkerContainer = {
       register: vi.fn().mockRejectedValue(new Error("Network Error")),

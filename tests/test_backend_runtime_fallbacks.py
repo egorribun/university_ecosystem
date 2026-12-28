@@ -280,6 +280,7 @@ async def test_subscribe_integrity_error_retry():
         mock_result = MagicMock()
         mock_result.scalar_one_or_none.return_value = None
         db.execute.return_value = mock_result
+        db.scalars.return_value.all = MagicMock(return_value=[])
 
         persisted_id = uuid.uuid4()
         events = []
