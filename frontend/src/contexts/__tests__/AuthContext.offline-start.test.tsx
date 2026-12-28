@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { AxiosError, AxiosHeaders } from "axios"
 import { clear, get, set } from "idb-keyval"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import api from "@/api/client"
 import * as logger from "@/app/logger"
 import {
@@ -11,6 +11,7 @@ import {
   getQueryCacheIdentity,
   idbPersister,
   setQueryCacheIdentity,
+  subscribeQueryCacheIdentity,
 } from "@/app/queryClient"
 import {
   AuthProvider,
@@ -20,6 +21,7 @@ import {
 } from "@/contexts/AuthContext"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { persistUserToCacheAsync } from "@/hooks/auth/useProfileSync"
 import { testUser } from "@/tests/mocks/handlers"
 
 const OWNER = String(testUser.id)
@@ -134,6 +136,17 @@ describe("a first profile load the server does not answer", () => {
     // Nobody is confirmed, so nothing that was saved is readable.
     expect(getQueryCacheIdentity()).toBeNull()
     await expect(idbPersister.restoreClient()).resolves.toBeUndefined()
+  })
+
+  it("keeps what the account saved when a page answers instead of the profile", async () => {
+    await leaveDataOf(OWNER)
+    answerProfile(() => Promise.resolve({ status: 200, data: "<!doctype html>Sign in" }))
+
+    const view = start()
+    await settled()
+
+    expect(view.result.current.user).toBeNull()
+    await expectKept(OWNER)
   })
 
   it("keeps what the account saved when the browser starts offline", async () => {
@@ -271,5 +284,43 @@ describe("a first profile load the server does not answer", () => {
 
     act(signOutInAnotherTab)
     await expectErased(OWNER)
+  })
+
+  it("keeps the envelope of the session that replaced this tab's own", async () => {
+    answerProfile(() => Promise.resolve({ data: testUser }))
+    start()
+    await waitFor(() => expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).not.toBeNull())
+
+    // Another tab signs in: a new generation and an envelope under its own key.
+    localStorage.setItem(
+      "ecosystem.session.generation.v1",
+      JSON.stringify({ nonce: "next", hash: null })
+    )
+    await persistUserToCacheAsync({ ...testUser, id: OTHER }, "next-signing-key")
+    const next = localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)
+    const read = vi.spyOn(Storage.prototype, "getItem")
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: PROFILE_CACHE_STORAGE_KEY }))
+    })
+
+    // A replaced session never opens the shared envelope, so it cannot delete it.
+    expect(read).not.toHaveBeenCalledWith(PROFILE_CACHE_STORAGE_KEY)
+    expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).toBe(next)
+  })
+
+  it("does not publish the leaving account again when its session ends", async () => {
+    answerProfile(() => Promise.resolve({ data: testUser }))
+    const view = start()
+    await waitFor(() => expect(getQueryCacheIdentity()).toBe(OWNER))
+    const published: (string | null)[] = []
+    const unsubscribe = subscribeQueryCacheIdentity(() => published.push(getQueryCacheIdentity()))
+    onTestFinished(() => {
+      unsubscribe()
+    })
+
+    act(() => view.result.current.endExpiredSession())
+    await waitFor(() => expect(view.result.current.user).toBeNull())
+
+    expect(published).toEqual([null])
   })
 })

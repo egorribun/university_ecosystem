@@ -2705,14 +2705,14 @@ describe("useProfileSync mutation contracts", () => {
     }
   )
 
-  it("clears cache through the no-key path without attempting cryptography", async () => {
+  it("leaves another tab's envelope alone in a tab that holds no key", async () => {
     await writeEncryptedEnvelope(snapshot("no-key-cache-user"))
+    const envelope = localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)
     const warningSpy = vi.spyOn(logger, "logWarning").mockImplementation(() => undefined)
     const importKeySpy = vi.spyOn(window.crypto.subtle, "importKey")
 
     const { unmount } = renderProfile(null)
     await act(async () => {
-      await Promise.resolve()
       window.dispatchEvent(
         new StorageEvent("storage", {
           key: PROFILE_CACHE_STORAGE_KEY,
@@ -2721,14 +2721,8 @@ describe("useProfileSync mutation contracts", () => {
       )
     })
 
-    await waitFor(() =>
-      expect(warningSpy).toHaveBeenCalledWith("profile_cache.cleared", {
-        reason: "missing_signing_key",
-      })
-    )
-    expect(warningSpy).not.toHaveBeenCalledWith("profile_cache.cleared", {
-      reason: "parse_error",
-    })
+    expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).toBe(envelope)
+    expect(warningSpy).not.toHaveBeenCalledWith("profile_cache.cleared", expect.anything())
     expect(importKeySpy).not.toHaveBeenCalled()
     unmount()
   })

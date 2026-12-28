@@ -297,7 +297,7 @@ describe("AuthProvider caching", () => {
     queryClient.clear()
   })
 
-  it("discards tampered cached envelopes", { timeout: 20000 }, async () => {
+  it("never adopts a tampered envelope in a signed-out tab", { timeout: 20000 }, async () => {
     vi.spyOn(api, "get").mockImplementation((url) => {
       if (url === "/users/me") {
         return Promise.reject({ response: { status: 401 }, isAxiosError: true })
@@ -349,21 +349,9 @@ describe("AuthProvider caching", () => {
       )
     })
 
-    await waitFor(
-      () => {
-        expect(result.current.user).toBeNull()
-      },
-      { timeout: 15000 }
-    )
-    await waitFor(
-      () => {
-        const val = localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)
-        expect(val).toBeNull()
-      },
-      {
-        timeout: 10000,
-      }
-    )
+    // A signed-out tab holds no key to judge the envelope: it neither adopts nor deletes it.
+    expect(result.current.user).toBeNull()
+    expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).toBe(JSON.stringify(parsed))
     expect(queryClient.getQueryData(currentUserQueryKey)).toBeNull()
 
     queryClient.clear()

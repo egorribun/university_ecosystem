@@ -45,6 +45,7 @@ import {
   getBrowserSessionGeneration,
   getSessionEpoch,
   acceptBrowserSessionGeneration,
+  hasStaleBrowserSessionBinding,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { markLogoutUnconfirmed, markSignedOut } from "@/stores/logoutNoticeStore"
@@ -803,6 +804,14 @@ type FetchCurrentUserOptions = {
   signal?: AbortSignal
 }
 
+/** A page a proxy or a network sign-in form answers with (200, HTML) is not a profile. */
+const readProfileBody = (body: User): User => {
+  if (typeof body !== "object" || body === null) {
+    throw new Error("The profile request was not answered with a profile")
+  }
+  return body
+}
+
 export const fetchCurrentUser = async ({ signal }: FetchCurrentUserOptions = {}) => {
   const cachedEnvelope = getCachedEnvelopeHeader()
   let headers: Record<string, string> | undefined
@@ -819,7 +828,7 @@ export const fetchCurrentUser = async ({ signal }: FetchCurrentUserOptions = {})
       headers,
       skipRateLimitQueue: true,
     } as ApiRequestConfig)
-    return response.data
+    return readProfileBody(response.data)
   } catch (error) {
     if (cachedEnvelope && isAxiosError(error) && !signal?.aborted && error.response) {
       // If the cached envelope causes the request to fail (even with a 500),
@@ -829,7 +838,7 @@ export const fetchCurrentUser = async ({ signal }: FetchCurrentUserOptions = {})
         signal,
         skipRateLimitQueue: true,
       } as ApiRequestConfig)
-      return retry.data
+      return readProfileBody(retry.data)
     }
     throw error
   }
@@ -1340,8 +1349,11 @@ export const useProfileSync = (
       updatePendingMfa(null, { broadcast })
       setAuthOperation(false)
       setInitializing(false)
-      // A 401 or a sign-out: the question is answered.
-      useAuthStore.setState({ sessionUnknown: false })
+      // A 401 or a sign-out: the question is answered. Write only an open one:
+      // the store still holds the leaving account, and any write republishes it.
+      if (useAuthStore.getState().sessionUnknown) {
+        useAuthStore.setState({ sessionUnknown: false })
+      }
       if (shouldBroadcastProfileUnauthorized(broadcast)) {
         broadcastProfileEvent({
           type: "unauthorized",
@@ -1403,6 +1415,9 @@ export const useProfileSync = (
     let active = true
     const syncFromCache = async () => {
       const key = sessionSigningKeyRef.current
+      // Reading deletes an envelope this tab cannot verify. A tab that shows nobody
+      // and has no key, or whose session another tab replaced, must not judge it.
+      if ((key === null && userStateRef.current === null) || hasStaleBrowserSessionBinding()) return
       const revision = profileRevisionRef.current
       const actionSequence = profileRevisionSequenceRef.current
       const sessionEpoch = getSessionEpoch()
