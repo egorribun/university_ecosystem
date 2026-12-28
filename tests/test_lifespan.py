@@ -2648,3 +2648,36 @@ async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_dispo
     assert app.state.background_tasks == set()
     assert task.cancelled()
     mock_dispose_db.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_broker_task_is_reported_under_its_own_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A broker task is a wrapper function, so its type names no task."""
+    from app.core import lifespan
+    from app.tasks import cleanups
+
+    stop = asyncio.Event()
+    monkeypatch.setattr(lifespan, "_SCHEDULER_STOP", stop)
+    monkeypatch.setattr(lifespan.random, "uniform", lambda low, high: 0.0)
+
+    async def broker_is_away() -> None:
+        stop.set()
+        raise OSError("broker is away")
+
+    for name in dir(cleanups):
+        if name.endswith("_task"):
+            monkeypatch.setattr(getattr(cleanups, name), "kick", AsyncMock())
+    monkeypatch.setattr(cleanups.cleanup_stories_task, "kick", broker_is_away)
+
+    with (
+        patch.object(lifespan, "_logger") as logger,
+        patch("app.core.metrics.record_background_task_error") as counted,
+    ):
+        await lifespan._periodic_scheduler_loop()
+
+    logger.exception.assert_called_once_with(
+        "Cleanup failed for %s", "cleanup_stories_task"
+    )
+    counted.assert_called_once_with("cleanup_stories_task")

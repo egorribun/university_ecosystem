@@ -357,7 +357,8 @@ async def _periodic_scheduler_loop() -> None:
             async with asyncio.timeout(300):
                 await task.kick()
         except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — cleanup task failure must not crash scheduler
-            task_name = type(task).__name__
+            # A broker task is a wrapper function: its type is just "function".
+            task_name = getattr(task, "__name__", type(task).__name__)
             _logger.exception("Cleanup failed for %s", task_name)
             # Increment Prometheus counter for Grafana alerting.
             from app.core.metrics import record_background_task_error
