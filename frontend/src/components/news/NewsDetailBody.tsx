@@ -147,7 +147,55 @@ function slugifyArticleText(text: string): string {
     .slice(0, 64)
 }
 
-function collectArticleHeadings(tokens: readonly Token[]): ArticleHeading[] {
+function allocateHeadingId(text: string, usedIds: Set<string>): string {
+  if (!text) return ""
+  const base = slugifyArticleText(text) || "section"
+  if (!usedIds.has(base)) {
+    usedIds.add(base)
+    return base
+  }
+  let suffix = 2
+  while (usedIds.has(`${base}-${suffix}`)) {
+    suffix += 1
+  }
+  const uniqueId = `${base}-${suffix}`
+  usedIds.add(uniqueId)
+  return uniqueId
+}
+
+function assignHeadingIds(tokens: readonly Token[]): Map<Tokens.Heading, string> {
+  const headingIds = new Map<Tokens.Heading, string>()
+  const usedIds = new Set<string>()
+
+  const visit = (blockTokens: readonly Token[]) => {
+    for (const token of blockTokens) {
+      switch (token.type) {
+        case "heading": {
+          const heading = token as Tokens.Heading
+          const text = getInlineText(heading.tokens).trim()
+          headingIds.set(heading, allocateHeadingId(text, usedIds))
+          break
+        }
+        case "blockquote":
+          visit((token as Tokens.Blockquote).tokens)
+          break
+        case "list":
+          for (const item of (token as Tokens.List).items) {
+            visit(item.tokens)
+          }
+          break
+      }
+    }
+  }
+
+  visit(tokens)
+  return headingIds
+}
+
+function collectArticleHeadings(
+  tokens: readonly Token[],
+  headingIds: ReadonlyMap<Tokens.Heading, string>
+): ArticleHeading[] {
   const headings: ArticleHeading[] = []
 
   for (const token of tokens) {
@@ -156,7 +204,7 @@ function collectArticleHeadings(tokens: readonly Token[]): ArticleHeading[] {
     if (heading.depth !== 2 && heading.depth !== 3) continue
     const text = getInlineText(heading.tokens).trim()
     if (!text) continue
-    headings.push({ id: slugifyArticleText(text), text, level: heading.depth })
+    headings.push({ id: headingIds.get(heading)!, text, level: heading.depth })
   }
 
   return headings
@@ -366,6 +414,7 @@ function renderBlockTokens(
   tokens: readonly Token[],
   path: string,
   taskLabels: TaskCheckboxLabels,
+  headingIds: ReadonlyMap<Tokens.Heading, string>,
   depth = 0
 ): ReactNode[] {
   const parts: ReactNode[] = []
@@ -380,7 +429,7 @@ function renderBlockTokens(
       case "heading": {
         const heading = token as Tokens.Heading
         const tag = `h${heading.depth}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
-        const headingId = slugifyArticleText(getInlineText(heading.tokens))
+        const headingId = headingIds.get(heading)!
         parts.push(
           createElement(
             tag,
@@ -398,7 +447,13 @@ function renderBlockTokens(
       case "blockquote":
         {
           const quote = token as Tokens.Blockquote
-          const children = renderBlockTokens(quote.tokens, `${key}-quote`, taskLabels, depth + 1)
+          const children = renderBlockTokens(
+            quote.tokens,
+            `${key}-quote`,
+            taskLabels,
+            headingIds,
+            depth + 1
+          )
           parts.push(...within(depth, <blockquote key={key}>{children}</blockquote>, children))
         }
         break
@@ -426,6 +481,7 @@ function renderBlockTokens(
               [itemToken],
               `${key}-item-${itemIndex}-${tokenIndex}`,
               taskLabels,
+              headingIds,
               depth + 1
             )
           )
@@ -516,14 +572,18 @@ function renderBlockTokens(
 function MarkdownArticleBody({
   tokens,
   taskLabels,
+  headingIds,
 }: {
   tokens: readonly Token[]
   taskLabels: TaskCheckboxLabels
+  headingIds: ReadonlyMap<Tokens.Heading, string>
 }) {
   const [sanitized] = useState(() => new Map<string, RenderedRawNodes>())
   return (
     <SanitizedSources.Provider value={sanitized}>
-      <div className={ARTICLE_CLASS}>{renderBlockTokens(tokens, "article", taskLabels)}</div>
+      <div className={ARTICLE_CLASS}>
+        {renderBlockTokens(tokens, "article", taskLabels, headingIds)}
+      </div>
     </SanitizedSources.Provider>
   )
 }
@@ -546,7 +606,11 @@ export function NewsDetailBody({ content }: NewsDetailBodyProps) {
     () => (legacyParts === null ? renderArticleMarkdown(content) : { tokens: [] }),
     [content, legacyParts]
   )
-  const headings = useMemo(() => collectArticleHeadings(article.tokens), [article])
+  const headingIds = useMemo(() => assignHeadingIds(article.tokens), [article])
+  const headings = useMemo(
+    () => collectArticleHeadings(article.tokens, headingIds),
+    [article, headingIds]
+  )
   const showToc = headings.length >= 3
 
   return (
@@ -572,7 +636,11 @@ export function NewsDetailBody({ content }: NewsDetailBodyProps) {
         {legacyParts !== null ? (
           <div className={ARTICLE_CLASS}>{legacyParts}</div>
         ) : (
-          <MarkdownArticleBody tokens={article.tokens} taskLabels={taskLabels} />
+          <MarkdownArticleBody
+            tokens={article.tokens}
+            taskLabels={taskLabels}
+            headingIds={headingIds}
+          />
         )}
       </div>
     </section>
