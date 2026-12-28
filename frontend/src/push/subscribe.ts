@@ -313,7 +313,7 @@ export async function resolveServiceWorkerRegistration(
   // controllerchange reload, so Lighthouse measures a second document and
   // spends the navigation budget on a reload instead of the requested route.
   // Keep the audit profile side-effect free; this literal is tree-shaken from
-  // normal production/development bundles, which retain the full push flow.
+  // normal bundles, which retain the full push flow.
   if (import.meta.env.VITE_LHCI === "true") return null
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
     return null
