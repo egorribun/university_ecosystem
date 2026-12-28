@@ -101,7 +101,7 @@ STAGING_OVERRIDES: dict[str, Any] = {
     "smtp.user": "university-mailer",
     "smtp.from": "no-reply@university.staging.example.org",
     "smtp.egressCIDRs[0]": "192.0.2.0/24",
-    "webPush.publicKey": "BStagingContractPublicPoint",
+    "webPush.publicKey": "BStagingContractPublicPoint".ljust(87, "A"),
     "webPush.subject": "mailto:admin@university.staging.example.org",
     "cwv.deploymentRunID": 0,
     "cwv.deploymentRunAttempt": 0,

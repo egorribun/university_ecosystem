@@ -34,7 +34,8 @@ MAIL = (
     "--set-json",
     f"smtp.egressCIDRs={json.dumps([MAIL_PEER])}",
 )
-PUSH_PUBLIC = "BContractRenderPublicPoint"
+# The shape of a key: "B" and 86 more characters.
+PUSH_PUBLIC = "BContractRenderPublicPoint".ljust(87, "A")
 PUSH_SUBJECT = "mailto:admin@university.example.org"
 PUSH = (
     "--set-string",
@@ -831,3 +832,27 @@ def test_deployment_contract_asks_for_the_file_processor_secret_only_with_it(
     server_keys = {key for key in keys if "-file-processor-server-" in key}
     assert len(server_keys) == (2 if enabled else 0)
     assert "internal-grpc-gateway-client-secret-name" in keys
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        PUSH_PUBLIC[:1],
+        PUSH_PUBLIC[:41],
+        PUSH_PUBLIC[:86],
+        PUSH_PUBLIC + "AA",
+        "A" + PUSH_PUBLIC[1:],
+    ],
+)
+def test_a_cut_or_foreign_web_push_public_key_is_refused(key: str) -> None:
+    result = _render("--set-string", f"webPush.publicKey={key}")
+
+    assert result.returncode != 0
+    assert "webPush/publicKey" in result.stderr.replace(".", "/")
+
+
+@pytest.mark.parametrize("key", [PUSH_PUBLIC, PUSH_PUBLIC + "="])
+def test_a_whole_web_push_public_key_is_accepted(key: str) -> None:
+    result = _render("--set-string", f"webPush.publicKey={key}")
+
+    assert result.returncode == 0, result.stderr

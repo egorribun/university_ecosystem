@@ -109,6 +109,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_NOTIFWORKER_PINS") or {}),
         **(globals().get("_KEYCHECK_PINS") or {}),
         **(globals().get("_PLATJOIN_PINS") or {}),
+        **(globals().get("_PLATPUSHKEY_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -83053,6 +83054,8 @@ _PLATJOIN_HUNKS = {
 
 
 def _platjoin_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer platpushkey layer restores its exact predecessor first.
+    actual = _platpushkey_source_if_current(path, actual)
     pins = _PLATJOIN_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -83073,6 +83076,8 @@ def _platjoin_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _platjoin_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer platpushkey layer restores its exact predecessor first.
+    actual = _platpushkey_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _PLATJOIN_PINS
@@ -83083,7 +83088,7 @@ def _platjoin_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _platjoin_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    return _platpushkey_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 @pytest.mark.parametrize("path", sorted(_PLATJOIN_PINS))
@@ -83126,3 +83131,137 @@ def test_platjoin_leaves_other_sources_alone() -> None:
 
 
 # --- platjoin layer: end ---
+
+
+# --- platpushkey layer: begin ---
+# The chart takes only a whole Web Push public key (2026-12-28): the schema and
+# the dummy keys of the two render-context scripts get the shape of a P-256
+# point. This newest restore-only layer gives every older layer the exact
+# previous bytes; no record or identity changes.
+# path -> (exact predecessor digest, exact current digest)
+_PLATPUSHKEY_PINS = {
+    "charts/university-ecosystem/values.schema.json": (
+        bytes.fromhex(
+            "67 83 f0 36 d1 3e 23 b6 2a 23 31 1b bf d5 b5 51"
+            " 83 63 03 5d 19 0f 52 3c 63 a6 85 5d 59 8e bd ab"
+        ),
+        bytes.fromhex(
+            "44 9a 01 3c db cd 36 af 15 d6 36 87 38 c1 fe b6"
+            " 57 6b ad 45 32 52 44 c9 4b 39 e3 91 5d ff d8 df"
+        ),
+    ),
+    "scripts/quality/helm_rendered_target_overlay.py": (
+        bytes.fromhex(
+            "fd f7 66 69 7d 3b e7 f3 98 75 f1 2d eb 14 81 db"
+            " 0a 15 c4 5c c7 a2 45 1e 56 4e 4e 70 61 f6 56 2f"
+        ),
+        bytes.fromhex(
+            "27 cf f4 e7 a7 9f e0 c5 84 11 01 3d 24 0b 20 77"
+            " e2 e9 03 10 f7 3b 76 c5 38 97 8e a1 03 0e 08 68"
+        ),
+    ),
+    "tests/test_helm_staging_contract.py": (
+        bytes.fromhex(
+            "9b 56 2e 88 4e 96 23 72 97 34 f4 0c e6 49 01 ae"
+            " bb c2 6d 02 c1 c1 cf b0 f1 3c ee 1f ee 67 3d cb"
+        ),
+        bytes.fromhex(
+            "13 e5 59 0b f8 76 0c ca 92 37 0f 70 f4 91 1f 2e"
+            " 74 f2 9e 4f 2e f1 f9 b6 c6 94 cf 87 5e 2f 14 14"
+        ),
+    ),
+}
+_PLATPUSHKEY_HUNKS = {
+    "charts/university-ecosystem/values.schema.json": bytes.fromhex(
+        "78 da 8b 8e 36 35 33 d7 31 d4 89 56 52 80 83 18 a5 82 c4 92 92 d4 a2 bc 18 25 2b 20"
+        " 27 2e da 51 37 2a 51 b7 ca 40 d7 32 5e 37 56 cb b6 da 40 c7 a8 56 25 46 49 29 36 36"
+        " 16 00 ec 49 10 41"
+    ),
+    "scripts/quality/helm_rendered_target_overlay.py": bytes.fromhex(
+        "78 da 8b 8e 36 37 b6 d4 31 d1 89 56 52 80 02 8d 18 25 5d dd e2 d4 12 dd e2 92 a2 cc"
+        " bc f4 18 25 1d 85 18 a5 f2 d4 a4 80 d2 e2 0c bd 82 d2 a4 9c cc 64 ef d4 4a 5b a7 e0"
+        " 92 c4 74 a0 bc 73 7e 5e 49 51 62 72 49 00 58 26 20 3f 33 af 24 46 49 53 47 29 36 36"
+        " 16 00 de 83 1d 6e"
+    ),
+    "tests/test_helm_staging_contract.py": bytes.fromhex(
+        "78 da 8b 8e b6 30 d6 31 d4 89 56 52 80 82 18 a5 f2 d4 a4 80 d2 e2 0c bd 82 d2 a4 9c"
+        " cc 64 ef d4 ca 18 25 2b a0 b0 53 70 49 62 7a 66 5e ba 73 7e 5e 49 51 62 72 49 00 58"
+        " 3a 20 3f 33 af 24 46 49 47 29 36 36 16 00 58 79 18 49"
+    ),
+}
+
+
+def _platpushkey_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PLATPUSHKEY_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_PLATPUSHKEY_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _platpushkey_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PLATPUSHKEY_PINS
+        and hashlib.sha256(actual).digest() == _PLATPUSHKEY_PINS[path][1]
+    ):
+        return _platpushkey_source_predecessor(path, actual)
+    return actual
+
+
+def _platpushkey_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_PLATPUSHKEY_PINS))
+def test_platpushkey_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _PLATPUSHKEY_PINS[path]
+    live = _platpushkey_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _platpushkey_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _platpushkey_source_predecessor(path, restored) == restored
+    assert _platpushkey_source_if_current(path, live) == restored
+    assert _platpushkey_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _platpushkey_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _platjoin_source_if_current(path, live) == _platjoin_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_PLATPUSHKEY_PINS))
+def test_platpushkey_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _platpushkey_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _platpushkey_source_predecessor(path, changed)
+    previous, _current = _PLATPUSHKEY_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _PLATPUSHKEY_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _platpushkey_source_predecessor(path, changed)
+
+
+def test_platpushkey_leaves_other_sources_alone() -> None:
+    assert _platpushkey_source_predecessor("unrelated", b"same") == b"same"
+    assert _platpushkey_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- platpushkey layer: end ---

@@ -565,7 +565,7 @@
       "properties": {
         "publicKey": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9_-]*={0,2}$"
+          "pattern": "^$|^B[A-Za-z0-9_-]{86}=?$"
         },
         "subject": {
           "type": "string",

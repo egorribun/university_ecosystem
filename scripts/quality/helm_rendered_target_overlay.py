@@ -737,7 +737,10 @@ _DELIVERY_ARGS = [
         ("--set-string", "smtp.user=university-mailer"),
         ("--set-string", "smtp.from=no-reply@university.staging.example.org"),
         ("--set-json", 'smtp.egressCIDRs=["192.0.2.0/24"]'),
-        ("--set-string", "webPush.publicKey=BStagingContractPublicPoint"),
+        (
+            "--set-string",
+            "webPush.publicKey=" + "BStagingContractPublicPoint".ljust(87, "A"),
+        ),
         (
             "--set-string",
             "webPush.subject=mailto:admin@university.staging.example.org",

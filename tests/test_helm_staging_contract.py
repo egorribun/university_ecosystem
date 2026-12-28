@@ -81,7 +81,7 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "smtp.host": "smtp.staging.example.org",
         "smtp.user": "university-mailer",
         "smtp.from": "no-reply@university.staging.example.org",
-        "webPush.publicKey": "BStagingContractPublicPoint",
+        "webPush.publicKey": "BStagingContractPublicPoint".ljust(87, "A"),
         "webPush.subject": "mailto:admin@university.staging.example.org",
     }
     overrides["redis.metrics.passwordFileInitImage.tag"] = overrides["global.imageTag"]
