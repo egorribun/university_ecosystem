@@ -11459,7 +11459,7 @@
     },
     "/api/v1/search": {
       "get": {
-        "description": "Unified search across news, events and the caller's own chats.\n\nNews and events come from Elasticsearch full-text search. Chats are matched\nby title and participant names only, among the chats the caller is a member\nof. Results are grouped by type for the frontend SearchDialog.",
+        "description": "Unified search across news, events and the caller's own chats.\n\nNews and events are matched by the words of their texts, Russian and English\nword forms included; typos are not forgiven. Chats are matched by title and\nparticipant names only, among the chats the caller is a member of. Results\nare grouped by type for the frontend SearchDialog. A failed search fails the\nrequest: an empty group always means nothing was found.",
         "operationId": "unified_search_api_v1_search_get",
         "parameters": [
           {

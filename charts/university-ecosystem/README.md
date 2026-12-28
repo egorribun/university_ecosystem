@@ -18,7 +18,8 @@ Security policies apply. Before rendering or installing the application:
    set `global.imageTag` to the exact Git SHA used to build those images.
 3. Reconcile the existing Secrets below and validate names and key presence
    without printing values.
-4. Make PostgreSQL, S3 object storage, Temporal, OTLP, Elasticsearch, SpiceDB, and flagd
+4. Make PostgreSQL 17 or newer (a database migration refuses an older server),
+   S3 object storage, Temporal, OTLP, Elasticsearch, SpiceDB, and flagd
    reachable over their production TLS contracts and permit the exact egress in
    NetworkPolicy.
 5. Replace the required ingress hosts, verify DNS, and wait for the referenced

@@ -25,28 +25,6 @@ def news_repo(mock_db):
 
 
 @pytest.mark.asyncio
-async def test_search(news_repo, mock_db):
-    id1 = uuid.uuid4()
-    mock_news = MagicMock()
-    mock_news.id = id1
-    mock_news.title = "found"
-    mock_news.content = "content"
-    mock_news.created_at = datetime.now(UTC)
-    mock_news.author_id = None
-    mock_news.title_en = None
-    mock_news.content_en = None
-    mock_news.image_url = None
-
-    mock_result = MagicMock()
-    mock_result.scalars().all.return_value = [mock_news]
-    mock_db.execute.return_value = mock_result
-
-    result = await news_repo.search("test")
-
-    assert len(result) == 1
-    assert result[0].title == "found"
-
-
 @pytest.mark.asyncio
 async def test_list_news_basic(news_repo, mock_db):
     id1 = uuid.uuid4()

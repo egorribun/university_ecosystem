@@ -536,8 +536,8 @@ reconciliation proof, and an explicit rollout applies the new values.
   previous release reads the dropped columns, so after the migration it fails on
   sign-in and on every request that loads a user, a news item or an event, and
   its `outbox-worker` fails on news and event messages.
-  - The revision drops the `embedding` columns of `events` and `news` with their
-    indexes, the table `vector_chunks` (ADR-064) and the column
+  - Revision `202612260001` drops the `embedding` columns of `events` and
+    `news` with their indexes, the table `vector_chunks` (ADR-064) and the column
     `user_profiles.cover_url`. News and events themselves do not change. The
     dropped values are lost: back up the database first.
   - Compose: stop `backend`, `outbox-worker` and any active
@@ -615,10 +615,29 @@ reconciliation proof, and an explicit rollout applies the new values.
   so stop every instance of it first. For a database already at `202612270003`,
   apply the revision before starting the upgraded application. Downgrade
   recreates the table, empty.
+- For databases already at `202612270010`, apply `202612270020` before starting
+  the upgraded application. News and events are then searched in PostgreSQL.
+  **PostgreSQL 17 or newer is required**: the last step uses
+  `ALTER COLUMN ... SET EXPRESSION`, and an older server is refused before
+  anything changes (the Compose files already run PostgreSQL 17). The migration
+  role must not be filtered by row-level security (`ue_migrator` is a superuser
+  and is not); any such role is refused before anything changes too. The revision adds `news.search_vector` with the trigger `ue_search_vector`, fills
+  it in committed batches of 500 rows and drops the unused index
+  `ix_events_search_vector`. Its last step changes the generated
+  `events.search_vector`, which rewrites `events` under an exclusive lock. It
+  waits at most 10 seconds for a lock and lets the fill run for 15 minutes and
+  every other statement for 60 seconds; run it again after a failure. Previous
+  instances that are already running keep working (they cannot restart). After
+  the last step their events page search looks for words as typed in a column
+  that holds word stems, so it misses most words, exact ones included, until
+  they are replaced; answers cached meanwhile can be served for the cache
+  lifetime (5 minutes by default) after that. Downgrade restores the earlier
+  event words and their index, rewriting `events` under an exclusive lock again,
+  and drops the news column; stop the upgraded application first.
 - Revision `202612280001` adds the nullable column `users.notification_language`
   (`ru` or `en`, checked by the database) without rewriting the table. The check
   is added `NOT VALID` and validated in a transaction of its own; lock waits fail
-  after 10 seconds. For a database already at `202612270010`, apply it before
+  after 10 seconds. For a database already at `202612270020`, apply it before
   starting the upgraded application; earlier instances keep working. An account
   has no stored language until its next sign-in or a switch in the settings
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column and
@@ -813,13 +832,20 @@ The 1.0 pods need the `spotify-token-secret` entry of the external Secret.
 - SQLite connections use `NullPool`, so each connection opens anew and pool size, overflow, timeout, and recycle settings are ignored. PostgreSQL uses the configured SQLAlchemy pool in development and testing as well as production; include these processes in the connection budget.
 - Before deploying to PostgreSQL or another production database, choose values within the database limits. For example, on a server limited to 20 connections you could set `DATABASE_POOL_SIZE=5` and `DATABASE_MAX_OVERFLOW=5`, leaving room for background jobs and external tools.
 
-### Event search
+### News and event search
 
-- Event search (`EventRepository.search_events`) relies on PostgreSQL's
-  `tsvector` type with a GIN index. There is no SQLite fallback: run search
-  against PostgreSQL.
+- `GET /api/v1/search` and the search of the events page use PostgreSQL full-text
+  search over stored columns: `events.search_vector` is generated and the
+  trigger `ue_search_vector` fills `news.search_vector`. Russian and English
+  word forms are found, typos are not. Nothing needs to be built after a
+  deployment or a restore, and there is no SQLite fallback: run search against
+  PostgreSQL. No index helps: under row-level security each query reads the
+  whole table.
+- Elasticsearch is still deployed and written to until it is removed, but nothing
+  reads its indices `news` and `events`: they need no rebuild. With Helm an empty
+  `ELASTICSEARCH_URL` turns the writes off.
 
-### Search indices
+### Search text in traces and logs
 
 - The backend and gateway remove the typed text (`q`, `search`, `query`,
   `full_name`, `location`, `loc`) from the addresses in traces and Sentry
@@ -831,18 +857,6 @@ The 1.0 pods need the `spotify-token-secret` entry of the external Secret.
   `$request` and `$http_referer` fields): to keep it out, set your own
   `log-format-upstream` in the controller ConfigMap with `$request_method $uri`
   in place of `$request` and without `$http_referer`.
-- `GET /api/v1/search` reads news and events from the Elasticsearch indices
-  `news` and `events`, and the caller's own chats from PostgreSQL. The workers
-  create the indices with the Russian and English analyzer mappings (and the
-  `title.suggest` field) when they first index a document, so a fresh deployment
-  needs no manual step.
-- Content that exists before its first indexing, such as a restored database, and
-  every later change to the mappings need one rebuild in a maintenance window with
-  content writes paused: `python -m app.cli search reindex` (it requires
-  `MVP_TENANT_ID`).
-- Revision `202612220005` rewrites stored news bodies (see below) with plain SQL,
-  which the indices do not see. Run the same rebuild once after that upgrade, or
-  search summaries keep showing `&amp;` for older articles.
 
 ### News bodies
 

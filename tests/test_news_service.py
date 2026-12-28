@@ -348,8 +348,6 @@ class _RecordingNewsRepo:
         self.replace_result: bool = True
         self.get_result: NewsDTO | None = None
         self.get_calls: list[uuid.UUID] = []
-        self.interactions_calls: list[tuple[uuid.UUID, uuid.UUID | None]] = []
-        self.interactions_return: tuple[int, bool] = (0, False)
         self.orm_for_update: SimpleNamespace | None = None
         self.update_result: NewsDTO = _make_dto()
         self.comment_obj: SimpleNamespace | None = None
@@ -389,12 +387,6 @@ class _RecordingNewsRepo:
     ) -> bool:
         del storage_url, owner_user_id, news_id
         return self.claim_result
-
-    async def get_with_interactions(
-        self, news_id: uuid.UUID, user_id: uuid.UUID | None
-    ) -> tuple[int, bool]:
-        self.interactions_calls.append((news_id, user_id))
-        return self.interactions_return
 
     async def get(self, news_id: uuid.UUID) -> NewsDTO | None:
         self.get_calls.append(news_id)
