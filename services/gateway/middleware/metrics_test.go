@@ -118,14 +118,14 @@ func TestRequestMetricsMeasureSizesWithoutReadingADeclaredBody(t *testing.T) {
 	measure := func(path string, length int64) (read int, requestBytes, responseBytes float64) {
 		body := &meteredBody{Reader: strings.NewReader("12345")}
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, body)
-		request.Header = http.Header{}
+		request.Header = http.Header{"X-Probe": {"one", "two"}}
 		request.ContentLength = length
 		beforeRequest, beforeResponse := sampleSum(t, httpRequestSize), sampleSum(t, httpResponseSize)
 		router.ServeHTTP(httptest.NewRecorder(), request)
 		return body.read, sampleSum(t, httpRequestSize) - beforeRequest, sampleSum(t, httpResponseSize) - beforeResponse
 	}
 	head := func(path string) float64 {
-		return float64(len("POST") + len(path) + len("HTTP/1.1") + len("example.com"))
+		return float64(len("POST") + len(path) + len("HTTP/1.1") + len("example.com") + len("X-Probe") + len("onetwo"))
 	}
 
 	read, requestBytes, responseBytes := measure("/refused", 5)
