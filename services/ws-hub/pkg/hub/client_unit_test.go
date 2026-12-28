@@ -138,7 +138,6 @@ func TestIsNormalCloseError(t *testing.T) {
 	assert.True(t, isNormalCloseError(net.ErrClosed))
 	assert.True(t, isNormalCloseError(&websocket.CloseError{Code: websocket.CloseNormalClosure}))
 	assert.True(t, isNormalCloseError(&websocket.CloseError{Code: websocket.CloseGoingAway}))
-	assert.True(t, isNormalCloseError(errors.New("QUIC normal closure")))
 	assert.False(t, isNormalCloseError(errors.New("unexpected database connection drop")))
 }
 

@@ -660,7 +660,6 @@ func (s *blockedRoomWriteSession) SetWriteDeadline(time.Time) error  { return ni
 func (s *blockedRoomWriteSession) SetPongHandler(func(string) error) {}
 func (s *blockedRoomWriteSession) Close() error                      { return nil }
 func (s *blockedRoomWriteSession) RemoteAddr() net.Addr              { return &net.TCPAddr{} }
-func (s *blockedRoomWriteSession) TransportType() string             { return "test" }
 
 func (s *blockedRoomWriteSession) WriteMessage(_ int, data []byte) error {
 	var frame struct {

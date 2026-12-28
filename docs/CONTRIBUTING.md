@@ -85,7 +85,7 @@ and are outside the MVP blocking release gate.
 
 ## 🚀 Go Microservices Workflow (`services/`)
 
-- **Services**: `gateway`, `ws-hub`, `file-processor`, `cmd/uni-cli`.
+- **Services**: `gateway`, `ws-hub`, `file-processor`.
 - **Linting**: `.golangci.yml` with `exhaustive` and `gosec` linters. Run `golangci-lint run ./...` inside service directories.
 - **Unit & Integration Testing**:
   - From the repository root, run `make go-test` for the Go unit suites with the race detector.

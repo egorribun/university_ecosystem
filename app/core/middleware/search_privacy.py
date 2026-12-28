@@ -2,8 +2,8 @@
 
 A search box puts its text in the query string: ``q`` for the unified search and
 the pages with a box of their own, ``search`` and ``location`` (``loc`` in the
-page address) for events, ``query`` for the semantic search and ``full_name``
-for people. Access logs are filtered at the edge; this covers the two other
+page address) for events and ``full_name`` for people; ``query`` is hidden too,
+as a common name a caller may send. Access logs are filtered at the edge; this covers the two other
 places a request URL is exported from this process: the OpenTelemetry server
 span and the Sentry event, including the ``Referer`` header of a request made
 from a page whose address carries the text, also when that address is encoded

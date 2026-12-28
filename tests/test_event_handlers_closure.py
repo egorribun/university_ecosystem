@@ -11,11 +11,9 @@ import pytest
 from app.core.events import (
     AttachmentCleanupRequested,
     MessageSent,
-    NewsCreated,
 )
 from app.core.log_reference import log_reference
 from app.services.event_handlers import (
-    generate_news_embedding,
     handle_attachment_cleanup_requested,
     handle_message_sent,
 )
@@ -40,24 +38,6 @@ def _configure_message_rls_mock(db: AsyncMock, member_id=None) -> None:
     db.get_bind = MagicMock(
         return_value=SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
     )
-
-
-@pytest.mark.asyncio
-async def test_generate_news_embedding_returns_when_news_is_missing(monkeypatch):
-    db = AsyncMock()
-    vector_service = AsyncMock()
-    db.get.return_value = None
-    monkeypatch.setattr(
-        "app.services.event_handlers.async_session", lambda: _session(db)
-    )
-    monkeypatch.setattr(
-        "app.services.event_handlers.VectorService", lambda **_: vector_service
-    )
-
-    await generate_news_embedding(NewsCreated(news_id=uuid4(), title="Missing"))
-
-    vector_service.get_embedding.assert_not_awaited()
-    db.commit.assert_not_awaited()
 
 
 def _message(sender_id: UUID, chat_id: UUID) -> SimpleNamespace:

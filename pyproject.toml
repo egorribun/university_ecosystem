@@ -35,7 +35,7 @@ dependencies = [
   "defusedxml>=0.7.1,<1",                              # SEC-09: cap XML parser major upgrades
   "elasticsearch[async]>=9.3.0,<10.0.0",
   "email-validator>=2.3.0,<3",  # upper bound prevents silent major-version breakage
-  "fastapi>=0.142.2,<0.143",                          # tight minor bound; update consciously via Renovate
+  "fastapi>=0.142.2,<0.143",                          # tight minor bound; update consciously
   "maxminddb>=3.1.1,<4",                               # GeoLite2 reader used directly by app/services/geolocation.py
   "grpcio>=1.81.0,<1.85",  # 1.82.0 was yanked
   "gunicorn>=26.2.0,<27",                              # SEC-09: cap WSGI server major upgrades
@@ -57,7 +57,6 @@ dependencies = [
   "opentelemetry-instrumentation-sqlalchemy>=0.62b0,<1.0",
   "opentelemetry-sdk>=1.41.0,<2.0",
   "opentelemetry-semantic-conventions>=0.62b0,<1.0",
-  "pgvector>=0.4.2,<1",                                # SEC-09: cap vector extension API major upgrades
   "pillow>=13.0.0,<14",                                # SEC-09: cap imaging API major upgrades
   "pillow-avif-plugin>=1.5.5,<2",  # TD-26-04: upper bound
   "prometheus-client>=0.25.0,<1",                      # SEC-09: cap metrics API major upgrades
@@ -67,7 +66,7 @@ dependencies = [
   "pydantic>=2.12.0,<2.14.0",  # FIX-41-01: Python 3.14 Field.__init__(doc=) support requires 2.13+; retain the tested cap pending the next Strawberry/graphql-core compatibility matrix
   "pydantic-settings>=2.13.1,<3",
   "pyjwt>=2.15.1,<3",                                  # SEC-09: CVE-2026-101918 fix; cap JWT API major upgrades
-  "pyotp>=2.9,<3",                                    # TD-06 (audit 2026-03-15): upper bound; Renovate will open PR for v3
+  "pyotp>=2.9,<3",                                    # TD-06 (audit 2026-03-15): upper bound; Dependabot will open a PR for v3
   "pyroscope-io>=1.0.4,<2 ; sys_platform != 'win32'", # SEC-09: cap profiler API major upgrades
   "python-dotenv>=1.2.2,<2",                           # SEC-09: cap environment loader major upgrades
   "python-magic>=0.4.27,<1",                           # SEC-09: cap libmagic wrapper major upgrades
@@ -82,7 +81,7 @@ dependencies = [
   "uvicorn-worker==0.4.0,<0.5",  # Nondeprecated Gunicorn ASGI worker adapter
   "sqlalchemy[asyncio]>=2.0.54,<2.1",
   "starlette>=1.0.0,<2.0",                             # MOD-W10-01: upper bound
-  "strawberry-graphql[fastapi]>=0.314.3,<0.328.0",    # FIX-41-02: Python 3.14 compat; Renovate opens PR to advance
+  "strawberry-graphql[fastapi]>=0.314.3,<0.328.0",    # FIX-41-02: Python 3.14 compat; Dependabot opens a PR to advance
   "structlog>=26.1.0,<27",                             # SEC-09: cap logging API major upgrades
   "typer>=0.24.1,<1",                                  # SEC-09: cap CLI API major upgrades
   "uvicorn[standard]>=0.44.0,<1",                      # SEC-09: cap ASGI server API major upgrades
@@ -228,7 +227,6 @@ module = [
   "prometheus_client.*",
   "sentry_sdk.*",
   "openfeature.*",
-  "pgvector.*",
   "asyncpg.*",
   "httpx",
   "pillow_avif",
@@ -258,7 +256,7 @@ ignore_missing_imports = true
 [tool.ruff]
 target-version = "py314"
 line-length = 88
-exclude = ["gen", ".agents/skills"]
+exclude = ["gen"]
 
 [tool.ruff.lint]
 select = [
@@ -409,6 +407,9 @@ dev = [
   "virtualenv>=21.14.13",
   "types-requests>=2.33.0.20260408",
   "types-pyyaml>=6.0.12.20260408",
+  # Test-only: the reviewed baseline model snapshot of the migration tests
+  # imports it (ADR-064).
+  "pgvector>=0.4.2,<1",
   "types-redis>=4.6.0.20241004",
   "types-jsonschema==4.25.1.20251008",
   # Consumer-driven contract tests for the
@@ -682,7 +683,6 @@ also_copy = [
     "docker-compose.runtime-app.allowlist",
     "docker-compose.runtime-worker.allowlist",
     "codecov.yml",
-    "renovate.json",
     "uv.lock",
     ".pre-commit-config.yaml",
     "Makefile",
@@ -693,11 +693,6 @@ also_copy = [
     "k8s/kyverno",
     # Singleton alert-rule directory; copying it creates its destination.
     "k8s/monitoring",
-    # Standalone Kubernetes contracts read the root ingress and example secret
-    # manifests directly; keep these inputs in the isolated baseline tree so
-    # mutmut's stats pass exercises the same repository surface as CI.
-    "k8s/ingress.yaml",
-    "k8s/secrets-example.yaml",
     # test_infra_audit_contract reads the canonical-owner guidance from the
     # raw Kubernetes tree; keep that documentation in the isolated baseline
     # so stats collection cannot fail before mutation execution.
@@ -709,7 +704,6 @@ also_copy = [
     # Its narrow directory also creates the destination parent for mutmut.
     "k8s/gateway-api",
     "k8s/backend",
-    "k8s/frontend",
     # test_feature_flag_architecture_contract reads the flagd deployment,
     # service, network policy, and GitOps flag definitions.
     "k8s/flagd",
@@ -806,14 +800,12 @@ also_copy = [
     "go.mod",
     "go.sum",
     "go.work",
-    # The chaos, outbox and logging manifests are read whole by the chaos,
-    # KEDA, HPA and secret-contract tests; their directories are small and hold
-    # manifests only. tools/oasdiff holds the lockfile contract inputs only.
+    # The chaos manifests are read whole by the chaos tests; the directory is
+    # small and holds manifests only. tools/oasdiff holds the lockfile contract
+    # inputs only.
     ".zap",
     "k8s/chaos",
-    "k8s/outbox-worker",
     "k8s/external-secrets",
-    "k8s/logging",
     "tools/oasdiff",
     # Generated Go module metadata is read by the dependency-pin contracts. The
     # directory creates its own parents and holds generated sources only.

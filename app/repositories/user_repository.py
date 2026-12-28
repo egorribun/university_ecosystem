@@ -462,7 +462,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         {
             "full_name",
             "avatar_url",
-            "cover_url",
             "about",
             "telegram",
             "profile_status",

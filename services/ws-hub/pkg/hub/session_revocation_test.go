@@ -32,7 +32,6 @@ type revocationTestSession struct {
 	closed      bool
 	closeCalls  int
 	writes      []recordedSessionWrite
-	transportID string
 	deadlineErr error
 	writeErr    error
 	closeErr    error
@@ -77,8 +76,6 @@ func (s *revocationTestSession) Close() error {
 
 func (s *revocationTestSession) RemoteAddr() net.Addr { return &net.TCPAddr{} }
 
-func (s *revocationTestSession) TransportType() string { return s.transportID }
-
 func (s *revocationTestSession) wasClosed() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -91,9 +88,9 @@ func (s *revocationTestSession) closeCount() int {
 	return s.closeCalls
 }
 
-func newRevocationTestClient(h *Hub, id, userID, jti, transport string, frames ...[]byte) (*Client, *revocationTestSession) {
+func newRevocationTestClient(h *Hub, id, userID, jti string, frames ...[]byte) (*Client, *revocationTestSession) {
 	ctx, cancel := context.WithCancel(context.Background())
-	session := &revocationTestSession{frames: frames, transportID: transport}
+	session := &revocationTestSession{frames: frames}
 	return &Client{
 		ID:               id,
 		UserID:           userID,
@@ -108,13 +105,13 @@ func newRevocationTestClient(h *Hub, id, userID, jti, transport string, frames .
 	}, session
 }
 
-func TestDisconnectSessionTargetsOnlyMatchingJTIAcrossTransports(t *testing.T) {
+func TestDisconnectSessionTargetsOnlyMatchingJTIAcrossSessions(t *testing.T) {
 	h := setupTestHub()
 	h.Unregister = make(chan *Client, 2)
 	targetJTI := uuid.NewString()
 	otherJTI := uuid.NewString()
-	target, targetSession := newRevocationTestClient(h, "websocket-client", "same-user", targetJTI, "websocket")
-	other, otherSession := newRevocationTestClient(h, "webtransport-client", "same-user", otherJTI, "webtransport")
+	target, targetSession := newRevocationTestClient(h, "websocket-client", "same-user", targetJTI)
+	other, otherSession := newRevocationTestClient(h, "second-device-client", "same-user", otherJTI)
 
 	h.mu.Lock()
 	h.Clients[target.ID] = target
@@ -145,7 +142,6 @@ func TestProcessNextMessageFailsClosedWhenTombstoneCheckFails(t *testing.T) {
 		"blocked-client",
 		"user-1",
 		uuid.NewString(),
-		"websocket",
 		[]byte(`{"type":"join","room":"must-not-join"}`),
 	)
 
@@ -167,7 +163,6 @@ func TestProcessNextMessageFailsClosedWithoutSessionJTI(t *testing.T) {
 		"missing-jti-client",
 		"user-1",
 		"",
-		"webtransport",
 		[]byte(`{"type":"leave","room":"room-1"}`),
 	)
 
@@ -179,14 +174,14 @@ func TestProcessNextMessageFailsClosedWithoutSessionJTI(t *testing.T) {
 func TestAuthorizeAndHandleIncomingMessageFailsClosedForAllRevocationStates(t *testing.T) {
 	t.Run("already revoked", func(t *testing.T) {
 		h := setupTestHub()
-		client, _ := newRevocationTestClient(h, "revoked", "user-1", uuid.NewString(), "websocket")
+		client, _ := newRevocationTestClient(h, "revoked", "user-1", uuid.NewString())
 		client.sessionRevoked.Store(true)
 		err := client.authorizeAndHandleIncomingMessage(context.Background(), Message{Type: "leave"}, nil)
 		assert.Error(t, err)
 	})
 
 	t.Run("missing hub", func(t *testing.T) {
-		client, _ := newRevocationTestClient(nil, "orphan", "user-1", uuid.NewString(), "websocket")
+		client, _ := newRevocationTestClient(nil, "orphan", "user-1", uuid.NewString())
 		err := client.authorizeAndHandleIncomingMessage(context.Background(), Message{Type: "leave"}, nil)
 		assert.Error(t, err)
 	})
@@ -194,14 +189,14 @@ func TestAuthorizeAndHandleIncomingMessageFailsClosedForAllRevocationStates(t *t
 	t.Run("missing checker", func(t *testing.T) {
 		h := setupTestHub()
 		h.sessionRevocationCheck = nil
-		client, _ := newRevocationTestClient(h, "unchecked", "user-1", uuid.NewString(), "websocket")
+		client, _ := newRevocationTestClient(h, "unchecked", "user-1", uuid.NewString())
 		err := client.authorizeAndHandleIncomingMessage(context.Background(), Message{Type: "leave"}, nil)
 		assert.Error(t, err)
 	})
 
 	t.Run("revoked during lookup", func(t *testing.T) {
 		h := setupTestHub()
-		client, _ := newRevocationTestClient(h, "mid-check", "user-1", uuid.NewString(), "websocket")
+		client, _ := newRevocationTestClient(h, "mid-check", "user-1", uuid.NewString())
 		h.sessionRevocationCheck = func(context.Context, string) error {
 			client.sessionRevoked.Store(true)
 			return nil
@@ -213,7 +208,7 @@ func TestAuthorizeAndHandleIncomingMessageFailsClosedForAllRevocationStates(t *t
 
 func TestCloseTransportWithControlFrameSerializesErrorsAndPhysicalClose(t *testing.T) {
 	h := setupTestHub()
-	client, session := newRevocationTestClient(h, "close-errors", "user-1", uuid.NewString(), "websocket")
+	client, session := newRevocationTestClient(h, "close-errors", "user-1", uuid.NewString())
 	session.deadlineErr = errors.New("deadline failed")
 	session.writeErr = errors.New("write failed")
 	session.closeErr = errors.New("close failed")
@@ -262,7 +257,7 @@ func TestTransportCloseFailuresLogOnlySafeContext(t *testing.T) {
 			var logs bytes.Buffer
 			h := setupTestHub()
 			h.Logger = logging.NewJSONLogger(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})
-			client, session := newRevocationTestClient(h, "synthetic-client-id", "synthetic-account-id", uuid.NewString(), "websocket")
+			client, session := newRevocationTestClient(h, "synthetic-client-id", "synthetic-account-id", uuid.NewString())
 			failure := &net.OpError{
 				Op:   "write",
 				Net:  "tcp",
@@ -306,7 +301,7 @@ func TestDisconnectSessionRejectsEmptyMissingAndLoggerlessTargets(t *testing.T) 
 		Unregister: make(chan *Client, 1),
 	}
 	jti := uuid.NewString()
-	client, session := newRevocationTestClient(loggerless, "loggerless", "user-1", jti, "websocket")
+	client, session := newRevocationTestClient(loggerless, "loggerless", "user-1", jti)
 	loggerless.Clients[client.ID] = client
 	assert.NotPanics(t, func() {
 		loggerless.disconnectSessionContext(context.Background(), jti, websocket.ClosePolicyViolation, "Session revoked")
@@ -324,8 +319,8 @@ func TestSessionRevocationListenerClosesPublishedJTIAndStops(t *testing.T) {
 	assert.Equal(t, baseline+1, testutil.ToFloat64(ActiveGoroutines), "hub limiter is tracked")
 	h.Unregister = make(chan *Client, 2)
 	targetJTI := uuid.NewString()
-	target, targetSession := newRevocationTestClient(h, "target", "user-1", targetJTI, "websocket")
-	other, otherSession := newRevocationTestClient(h, "other", "user-1", uuid.NewString(), "webtransport")
+	target, targetSession := newRevocationTestClient(h, "target", "user-1", targetJTI)
+	other, otherSession := newRevocationTestClient(h, "other", "user-1", uuid.NewString())
 
 	h.mu.Lock()
 	h.Clients[target.ID] = target
@@ -760,7 +755,6 @@ func TestConcurrentRevocationAndActionSerializeTransportClose(t *testing.T) {
 		"racing-client",
 		"user-1",
 		jti,
-		"websocket",
 		[]byte(`{"type":"leave","room":"room-1"}`),
 	)
 	h.mu.Lock()
@@ -887,7 +881,7 @@ func TestStartSessionRevocationListenerContainsBootstrapRegistrationError(t *tes
 func TestRevocationEventReservesCloseBeforeSessionGate(t *testing.T) {
 	h := setupTestHub()
 	h.Unregister = make(chan *Client, 2)
-	client, session := newRevocationTestClient(h, "session-close-order", "user", validSessionJTI, "websocket")
+	client, session := newRevocationTestClient(h, "session-close-order", "user", validSessionJTI)
 	h.Clients[client.ID] = client
 
 	client.sessionGate.Lock()

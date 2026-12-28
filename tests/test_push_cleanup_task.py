@@ -1,7 +1,7 @@
 """RED contracts for canonical admin Web Push result processing.
 
 These tests intentionally describe the Task 13 contract before the shared
-orchestration exists: admin test/broadcast must process the exact delivery
+orchestration exists: the admin test push must process the exact delivery
 results, and duplicate result entries must not cause duplicate cleanup writes.
 """
 
@@ -97,55 +97,6 @@ async def test_send_test_processes_results_after_delivery() -> None:
 
 
 @pytest.mark.asyncio
-async def test_broadcast_processes_results_for_each_batch() -> None:
-    """Broadcast batches use the same post-delivery result processor."""
-
-    from app.routers import notifications
-    from app.schemas.notifications import NotifyBody
-
-    subscription = SimpleNamespace(
-        id=uuid.uuid4(),
-        user_id=uuid.uuid4(),
-        endpoint="https://push.example.test/sub",
-        topics=["system"],
-        user=None,
-    )
-    result = WebPushResult(
-        subscription_id=subscription.id,
-        endpoint=subscription.endpoint,
-        user_id=subscription.user_id,
-        status="gone",
-        status_code=410,
-    )
-    first = MagicMock()
-    first.scalars.return_value.all.return_value = [subscription]
-    second = MagicMock()
-    second.scalars.return_value.all.return_value = []
-    db = AsyncMock()
-    db.execute.side_effect = [first, second]
-    process = AsyncMock()
-    with (
-        patch.object(notifications, "enforce_rate_limit", new=AsyncMock()),
-        patch.object(
-            notifications,
-            "deliver_push_to_subscriptions",
-            new=AsyncMock(return_value=[result]),
-        ),
-        patch.object(webpush_module, "process_push_results", new=process),
-    ):
-        response = await call_injected(
-            notifications.broadcast,
-            data=NotifyBody(title="Test", body="Body", topic="system"),
-            request=_request(),
-            user=_admin(),
-            provides={"AsyncDatabaseSession": db},
-        )
-
-    assert response.removed == 1
-    process.assert_awaited_once_with([result])
-
-
-@pytest.mark.asyncio
 async def test_send_test_removes_gone_and_marks_sent_subscription(
     db_session, user_factory, push_subscription_factory
 ) -> None:
@@ -229,120 +180,6 @@ async def test_send_test_removes_gone_and_marks_sent_subscription(
     assert [row.id for row in rows] == [sent.id]
     assert rows[0].last_seen_at is not None
     assert rows[0].last_seen_at != old_seen
-
-
-@pytest.mark.asyncio
-async def test_broadcast_removes_stale_and_marks_successful_subscription(
-    db_session, user_factory, push_subscription_factory
-) -> None:
-    """Broadcast fan-out applies terminal cleanup and success timestamps."""
-
-    from app.routers import notifications
-    from app.schemas.notifications import NotifyBody
-
-    admin = await user_factory(role="admin")
-    target = await user_factory()
-    stale = await push_subscription_factory(user=target)
-    sent = await push_subscription_factory(user=target, last_seen_at=None)
-    target_id = target.id
-    stale_id = stale.id
-    sent_id = sent.id
-
-    results = [
-        WebPushResult(
-            subscription_id=stale_id,
-            endpoint=stale.endpoint,
-            user_id=target_id,
-            status="gone",
-            status_code=410,
-            _binding_version=stale.binding_version or 0,
-        ),
-        WebPushResult(
-            subscription_id=sent_id,
-            endpoint=sent.endpoint,
-            user_id=target_id,
-            status="sent",
-            _binding_version=sent.binding_version or 0,
-        ),
-    ]
-    request = MagicMock()
-    request.client.host = "127.0.0.1"
-    with (
-        patch.object(notifications, "enforce_rate_limit", new=AsyncMock()),
-        patch.object(
-            notifications,
-            "deliver_push_to_subscriptions",
-            new=AsyncMock(return_value=results),
-        ),
-    ):
-        response = await call_injected(
-            notifications.broadcast,
-            data=NotifyBody(title="Broadcast", body="Body", topic="system"),
-            request=request,
-            user=admin,
-            provides={"AsyncDatabaseSession": db_session},
-        )
-
-    assert response.total == 2
-    assert response.sent == 1
-    assert response.removed == 1
-    assert response.failed == 0
-
-    await db_session.rollback()
-    rows = (
-        (
-            await db_session.execute(
-                select(PushSubscription).where(PushSubscription.user_id == target_id)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert [row.id for row in rows] == [sent_id]
-    assert rows[0].last_seen_at is not None
-
-
-@pytest.mark.asyncio
-async def test_broadcast_stops_on_malformed_pagination_cursor() -> None:
-    """Malformed subscription IDs cannot create an unbounded broadcast loop."""
-
-    from app.routers import notifications
-    from app.schemas.notifications import NotifyBody
-
-    subscription = SimpleNamespace(
-        id=object(),
-        user_id=uuid.uuid4(),
-        endpoint="https://push.example.test/sub",
-        topics=["system"],
-        user=None,
-    )
-    result = WebPushResult(
-        subscription_id=uuid.uuid4(),
-        endpoint=subscription.endpoint,
-        user_id=subscription.user_id,
-        status="sent",
-    )
-    first = MagicMock()
-    first.scalars.return_value.all.return_value = [subscription]
-    db = AsyncMock()
-    db.execute.return_value = first
-    deliver = AsyncMock(return_value=[result])
-    with (
-        patch.object(notifications, "enforce_rate_limit", new=AsyncMock()),
-        patch.object(notifications, "deliver_push_to_subscriptions", new=deliver),
-        patch.object(webpush_module, "process_push_results", new=AsyncMock()),
-    ):
-        response = await call_injected(
-            notifications.broadcast,
-            data=NotifyBody(title="Test", body="Body", topic="system"),
-            request=_request(),
-            user=_admin(),
-            provides={"AsyncDatabaseSession": db},
-        )
-
-    assert response.sent == 1
-    deliver.assert_awaited_once()
-    db.execute.assert_awaited_once()
 
 
 @pytest.mark.asyncio

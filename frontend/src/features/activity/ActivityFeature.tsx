@@ -35,7 +35,7 @@ const retryButtonClassName =
  * match the News/Events pattern. Behaviour is byte-equivalent — the only
  * changes are import paths (relative within the feature) and the removal of
  * <PageLayout> + SEO wrapping (now lives in `pages/Activity.tsx` to keep the
- * feature reusable in non-page contexts like Storybook).
+ * feature reusable in non-page contexts).
  *
  * Data layer (`useActivityData` + `useActivityComparative`) is internally
  * backed by TanStack Query (`useActivitySummaryQuery`) — see

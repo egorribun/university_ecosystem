@@ -60,7 +60,7 @@ func TestQueuedRoomWriteStopsWaitingWhenClientContextCancels(t *testing.T) {
 		},
 	}
 	h := newNatsTestHub(auth, "", 10)
-	client, session := newRevocationTestClient(h, "queued-canceled", userID, "11111111-1111-4111-8111-111111111111", "websocket")
+	client, session := newRevocationTestClient(h, "queued-canceled", userID, "11111111-1111-4111-8111-111111111111")
 	client.JoinRoom(roomID)
 	// A fresh durable session check derives a timeout context, which also
 	// calls Done. Keep the check cached so the first Done call is the permit

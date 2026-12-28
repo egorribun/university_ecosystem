@@ -6,7 +6,6 @@ Targets uncovered paths across 17 service/utility files.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
@@ -279,26 +278,6 @@ class TestSessionCleanup:
         with patch("app.services.session_cleanup.async_session", fake_session):
             count = await cleanup_expired_sessions()
             assert count >= 0  # May be 0 or 3 depending on implementation
-
-
-# ===========================================================================
-# Data Access logging
-# ===========================================================================
-
-
-class TestDataAccess:
-    def test_normalize_time(self):
-        from app.services.data_access import _normalize_time
-
-        assert _normalize_time(None) is None
-
-        naive = datetime(2024, 1, 1, 12, 0, 0)
-        result = _normalize_time(naive)
-        assert result is not None
-        assert result.tzinfo is not None
-
-        aware = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
-        assert _normalize_time(aware) == aware
 
 
 # ===========================================================================

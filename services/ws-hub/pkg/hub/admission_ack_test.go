@@ -404,7 +404,6 @@ func (s *r23ScriptedSession) ReadMessage() (int, []byte, error) {
 func (*r23ScriptedSession) WriteMessage(int, []byte) error    { return nil }
 func (*r23ScriptedSession) Close() error                      { return nil }
 func (*r23ScriptedSession) RemoteAddr() net.Addr              { return &net.TCPAddr{} }
-func (*r23ScriptedSession) TransportType() string             { return "synthetic" }
 func (*r23ScriptedSession) SetReadLimit(int64)                {}
 func (*r23ScriptedSession) SetReadDeadline(time.Time) error   { return nil }
 func (*r23ScriptedSession) SetWriteDeadline(time.Time) error  { return nil }

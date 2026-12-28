@@ -534,7 +534,6 @@ def test_normalizer_v2_frontend_inventory_matches_vitest_production_scope(
     excluded_sources = {
         "frontend/src/tests/helper.ts": "export const helper = 1\n",
         "frontend/src/example.test.ts": "export const tested = 1\n",
-        "frontend/src/example.stories.tsx": "export const Story = () => null\n",
         "frontend/src/setupTests.ts": "export {}\n",
         "frontend/src/routeTree.gen.ts": "export {}\n",
         "frontend/src/api/generated/client.ts": "export const generated = 1\n",
@@ -604,22 +603,22 @@ def test_normalizer_v2_reads_frontend_inventory_from_shared_source_policy(
                         "src/routeTree.gen.ts",
                         "src/api/generated/**/*",
                         "**/*.d.ts",
-                        "src/test/**/*",
                     ],
                 }
             }
         ),
         encoding="utf-8",
     )
-    story = evidence_repo / "frontend/src/example.stories.tsx"
-    story.write_text("export const Story = () => null\n", encoding="utf-8")
-    _commit_all(evidence_repo, "make stories coverable in shared source policy")
+    helper = evidence_repo / "frontend/src/test/example.tsx"
+    helper.parent.mkdir(parents=True, exist_ok=True)
+    helper.write_text("export const Example = () => null\n", encoding="utf-8")
+    _commit_all(evidence_repo, "make src/test coverable in shared source policy")
 
     result = _run(evidence_repo, _full_arguments(evidence_repo))
 
     assert result.returncode == 2
     assert (
-        "frontend coverage is missing tracked source frontend/src/example.stories.tsx"
+        "frontend coverage is missing tracked source frontend/src/test/example.tsx"
         in result.stderr
     )
 

@@ -1,9 +1,9 @@
 package hub
 
 // Coverage tests (testing session 9) for the WebSocket upgrade path:
-// validateUpgradeTicketIdentity (mock RESP server — idiom ported from
-// services/cmd/uni-cli/main_test.go) and the full HandleWebSocket upgrade →
-// join → broadcast → deliver E2E flow with a real gorilla/websocket dial.
+// validateUpgradeTicketIdentity (mock RESP server) and the full HandleWebSocket
+// upgrade → join → broadcast → deliver E2E flow with a real gorilla/websocket
+// dial.
 //
 // Client-to-hub frames are limited to join/leave; chat mutations are never
 // relayed from the socket, so these tests need no NATS connection.
@@ -28,14 +28,14 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Mock RESP server (GETDEL-aware) — ported from uni-cli's setupMockRedisServer
+// Mock RESP server (GETDEL-aware)
 // ---------------------------------------------------------------------------
 
 // startTicketRESPServer serves the minimal RESP dialect go-redis needs for
 // ticket validation. getdelReply == "" replies nil ($-1) — ticket not found.
 // respondTicketRESP writes a canned RESP reply for the uppercased request
 // fragment. Extracted from the accept loop to keep startTicketRESPServer under
-// the gocognit gate (mirrors the respondRESP idiom in cmd/uni-cli/main_test.go).
+// the gocognit gate.
 func respondTicketRESP(write func(string), upper, getdelReply, existsReply string) {
 	switch {
 	case strings.Contains(upper, "HELLO"):
@@ -342,7 +342,7 @@ func TestHandleWebSocket_E2EUpgradeJoinAndDeliver(t *testing.T) {
 	require.NotNil(t, client.Identity)
 	assert.Equal(t, "tenant-e2e", client.Identity.TenantID)
 	assert.Equal(t, "tenant-e2e", client.ctx.Value(tenantIDKey))
-	assert.NotEmpty(t, client.SessionJTI)
+	assert.Equal(t, "11111111-1111-4111-8111-111111111111", client.SessionJTI)
 	assert.Equal(t, time.Unix(9999999999, 0), client.SessionExpiresAt)
 
 	// Join a room through ReadPump (NATS-free message type).
@@ -456,5 +456,9 @@ func TestHandleWebSocket_EdgeCases(t *testing.T) {
 		h.HandleWebSocket(rec, req, cfg)
 		// Gorilla upgrader returns 400 Bad Request if upgrade fails
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+		h.mu.RLock()
+		defer h.mu.RUnlock()
+		assert.Empty(t, h.Clients, "a failed upgrade must not register a client")
 	})
 }

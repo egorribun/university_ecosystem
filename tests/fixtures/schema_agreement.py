@@ -98,12 +98,6 @@ KNOWN_DIFFERENCES = (
     "enum userrole: models student, teacher, admin, superuser, anonymous, "
     "migrations STUDENT, TEACHER, ADMIN, SUPERUSER, "
     "student, teacher, admin, superuser, anonymous",
-    # m=16 and ef_construction=64 are the pgvector defaults the migrations get.
-    "index options events.ix_events_embedding: "
-    "models WITH (m='16', ef_construction='64'), migrations none",
-    # The same pgvector defaults.
-    "index options news.ix_news_embedding: "
-    "models WITH (m='16', ef_construction='64'), migrations none",
     # The migrations index every job: the same queries, only a larger index.
     "index options notification_queue_jobs.ix_notification_queue_jobs_pending_claim: "
     "models WHERE ((dead_lettered = false) AND (claimed_at IS NULL)), migrations none",

@@ -15,7 +15,7 @@ async def delete_static_file(path: str) -> None:
     await _delete_static_file(path)
 
 
-ProfileMediaKind = Literal["avatar", "cover"]
+ProfileMediaKind = Literal["avatar"]
 
 
 def _is_owned_profile_media_path(
@@ -39,7 +39,7 @@ def _is_owned_profile_media_path(
     if not key:
         return False
 
-    directory = {"avatar": "avatars", "cover": "covers"}.get(media_kind)
+    directory = {"avatar": "avatars"}.get(media_kind)
     if directory is None:
         return False
 
@@ -79,7 +79,6 @@ def update_user_attributes(user: models.User, data: dict[str, Any]) -> None:
     profile_fields = {
         "full_name",
         "avatar_url",
-        "cover_url",
         "about",
         "telegram",
         "status",
@@ -161,7 +160,6 @@ async def anonymize_user_data(user: models.User) -> str:
         # but clear all other PII.
         user.profile.full_name = "Deleted User"
         user.profile.avatar_url = None
-        user.profile.cover_url = None
         user.profile.about = None
         user.profile.telegram = None
         user.profile.achievements = None

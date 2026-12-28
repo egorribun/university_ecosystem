@@ -235,7 +235,6 @@
       "services/file-processor"
     ],
     "go-shared": [
-      "services/cmd/uni-cli",
       "services/pkg/logging",
       "services/pkg/spiffe",
       "services/pkg/spicedb"
@@ -283,7 +282,6 @@
       "services/file-processor"
     ],
     "go-shared": [
-      "services/cmd/uni-cli",
       "services/pkg/logging",
       "services/pkg/spiffe",
       "services/pkg/spicedb"

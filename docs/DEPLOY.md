@@ -13,14 +13,18 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - Для включения клиентского мониторинга ошибок задайте `VITE_SENTRY_DSN` и, при необходимости, `VITE_ENVIRONMENT`. В дев-сборке SDK автоматически не активируется.
 - Логгер на фронтенде (`src/app/logger.ts`) автоматически отправляет `logError`/`logWarning` в Sentry и дублирует вывод в консоль. Необработанные `Promise`/`axios` ошибки перехватываются глобальными хендлерами (`initGlobalErrorHandlers()` вызывается в `src/main.tsx`).
 - Для отдельной диагностики Web Vitals можно при сборке задать `VITE_ENABLE_WEB_VITALS=true` и, при необходимости, `VITE_WEB_VITALS_ENDPOINT`; без эндпоинта метрики пишутся в консоль. Canonical MVP release image задаёт endpoint `/api/v1/cwv`, но отключает сбор через `VITE_ENABLE_WEB_VITALS=false` и `VITE_CWV_TRUSTED_RUM=false`.
-- Field Core Web Vitals (field CWV) и их сертификация находятся вне MVP: приёмка
+- Field Core Web Vitals (field CWV) находятся вне MVP: приёмка
   не использует внешнее staging/production или измерения на реальных устройствах,
   а canonical release frontend не включает сбор field CWV. Для MVP применяются
   локальные Lighthouse/CI проверки и текущие Compose/Core-проверки. Полная
   приёмка опубликованных образов в kind остаётся планом v1.1 и не является
-  текущим сертификатом. Ручная сертификация в `cwv-field-certification.yml` и
-  production-only certificate guard остаются для будущих внешних развёртываний;
-  они не являются предусловием выпуска `v1.0.0`.
+  текущим сертификатом. Сертификации field CWV в репозитории нет.
+- Production-запуск `deploy.yml` требует успешного staging-запуска того же
+  workflow для того же коммита и тех же образов: передайте его
+  `staging-deploy-run-id` и `staging-deploy-run-attempt`. С завершения задания
+  `Deploy to staging` этого запуска и попытки до проверки в production должно
+  пройти не больше 72 часов (время берётся из GitHub API); иначе staging-деплой
+  повторяют.
 - В production браузерный трафик к frontend, API и asset-маршрутам должен идти через HTTPS, чтобы браузер не блокировал mixed content при загрузке `/static` и `/storage`. Поддерживаемый локальный full-Compose стек намеренно открывает приложение на том же origin по `http://localhost` через Caddy на порту 80; это HTTP-исключение только для локальной разработки.
 - Для лимитирования запросов настройте backend с помощью `RATE_LIMIT_STORAGE_BACKEND` и `RATE_LIMIT_STORAGE_URI`. Значение `redis` и URI, полученный из защищённого хранилища через переменные окружения, включает общий сторедж для middleware и чувствительных эндпоинтов; не помещайте учётные данные в URL или историю shell. Для однопроцессного режима разработки и тестирования задайте `RATE_LIMIT_STORAGE_BACKEND=memory` и `RATE_LIMIT_STORAGE_URI=memory://`. В staging и production обязательны `RATE_LIMIT_STORAGE_BACKEND=redis` и корректный Redis URI; режим memory отклоняется при валидации настроек.
 - Проверку объектного хранилища в health настраивают `HEALTH_STORAGE_PROBE_ENABLED` (при `true` выполняется проверка записи и удаления) и `HEALTH_STORAGE_PROBE_MIN_INTERVAL_SECONDS` (результат кешируется между интервалами). Когда она выключена, проверка по возможности использует дешёвые вызовы bucket/list, что щадит внешних провайдеров.
@@ -524,6 +528,54 @@ Workflow проверяет эти права до мутаций и прину�
   `SHARE ROW EXCLUSIVE` на `users`; прежние экземпляры работают во время и после
   обновления. Downgrade удаляет таблицу, и устройства становятся неизвестными до
   следующего входа; сначала остановите обновлённое приложение.
+- Для баз с `202612220005` остановите все экземпляры прежнего релиза, примените
+  `202612260001` и только потом запускайте новый релиз. **Это не rolling
+  upgrade**, и запустить новые экземпляры первыми нельзя: приложение не
+  стартует, пока база на другой ревизии. Прежний релиз читает удалённые
+  колонки, поэтому после миграции он отвечает ошибкой на вход и на любой запрос,
+  который загружает пользователя, новость или событие, а его `outbox-worker`
+  падает на сообщениях о новостях и событиях.
+  - Ревизия удаляет колонки `embedding` таблиц `events` и `news` вместе с
+    индексами, таблицу `vector_chunks` (ADR-064) и колонку
+    `user_profiles.cover_url`. Сами новости и события не меняются. Удалённые
+    значения теряются: сначала сделайте резервную копию.
+  - Compose: остановите `backend`, `outbox-worker` и работающий
+    `notifications-worker`, выполните сервис `migrations`, запустите новые
+    контейнеры.
+  - Helm: migration Job идёт `pre-upgrade`-хуком, пока старые поды ещё
+    обслуживают запросы, поэтому перед `helm upgrade` масштабируйте Deployment
+    backend и `outbox-worker` до нуля. При включённом KEDA сначала поставьте их
+    ScaledObject на паузу (аннотация `autoscaling.keda.sh/paused-replicas: "0"`)
+    и снимите аннотацию после обновления. После обновления верните оба Deployment
+    минимум к одной реплике: при `backend.autoscaling.enabled` чарт не задаёт
+    `replicas`, а HPA не трогает цель с нулём реплик.
+  - Загруженные ранее обложки профиля остаются в объектном хранилище в
+    `covers/`. Они по-прежнему раздаются публично и больше не удаляются вместе с
+    аккаунтом, поэтому после обновления удалите этот префикс. На
+    production-стенде Compose, задав в shell `MINIO_ROOT_USER`,
+    `MINIO_ROOT_PASSWORD` и `INTERNAL_TLS_SOURCE_DIR` значениями из `.env`:
+
+    ```bash
+    image=$(sed -n 's/^ *s3ClientImage: "\(.*\)"$/\1/p' charts/university-ecosystem/values.yaml)
+    store=$(docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps -q minio)
+    export RCLONE_CONFIG_STORE_ACCESS_KEY_ID="$MINIO_ROOT_USER"
+    export RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY="$MINIO_ROOT_PASSWORD"
+    docker run --rm --network "container:$store" \
+      -v "$INTERNAL_TLS_SOURCE_DIR/internal-ca.crt:/internal-ca.crt:ro" \
+      -e RCLONE_CONFIG_STORE_TYPE=s3 -e RCLONE_CONFIG_STORE_PROVIDER=SeaweedFS \
+      -e RCLONE_CONFIG_STORE_ENDPOINT=https://localhost:9000 \
+      -e RCLONE_CONFIG_STORE_ACCESS_KEY_ID -e RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY \
+      "$image" --ca-cert /internal-ca.crt delete --dry-run store:uploads/covers
+    ```
+
+    Команда только перечисляет, что она удалила бы; чтобы удалить, запустите её
+    ещё раз без `--dry-run`. С Helm так же удалите префикс `covers/` бакета
+    `backend.config.storageS3Bucket` в вашем объектном хранилище.
+  - Возврат требует downgrade: остановите новые экземпляры, выполните
+    `alembic downgrade 202612220005` и запустите прежний релиз. Downgrade
+    воссоздаёт колонки, таблицу и индексы пустыми.
+  - Переменные `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` и `RATE_LIMIT_GRAPHQL`
+    больше не читаются — удалите их из окружения.
 - Запускайте Alembic в выделенном окружении мигратора, а не с runtime-логином
   приложения:
 
@@ -579,9 +631,8 @@ Workflow проверяет эти права до мутаций и прину�
 ### Поиск по событиям
 
 - Поиск по событиям (`EventRepository.search_events`) использует PostgreSQL-тип
-  `tsvector` и GIN-индекс, а при включённом `SEMANTIC_SEARCH_ENABLED` (по
-  умолчанию) и наличии эмбеддинга запроса добавляет косинусную близость pgvector.
-  Fallback для SQLite нет: поиск выполняется только на PostgreSQL.
+  `tsvector` и GIN-индекс. Fallback для SQLite нет: поиск выполняется только на
+  PostgreSQL.
 
 ### Поисковые индексы
 

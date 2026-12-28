@@ -55,7 +55,7 @@ Core-job через 7268 с, в каждом 224 passed / 0 failed / 0 flaky, р
 `AUDIT-2026-10.md`, этот файл и `docs/README.md`. `docs/audits/*` меняются только по hosted-доказательствам
 на точном SHA.
 
-The current policy-file inventory is **524 dispositions / 242 baseline identities / 27 Gitleaks fingerprints / 15 Semgrep rows**. This is inventory only, not evidence of a passing scan or required checks.
+The current policy-file inventory is **524 dispositions / 238 baseline identities / 27 Gitleaks fingerprints / 15 Semgrep rows**. This is inventory only, not evidence of a passing scan or required checks.
 
 Открытых находок нет: [current complement](../../audits/AUDIT-2026-10-30-reconciliation.md#current-0-finding-reconciliation--2026-11-29).
 
@@ -115,7 +115,7 @@ Snapshot снят под владельцем схемы: роль прилож�
   перезапусков, образы после зелёных Core и frozen-RC smoke на Y и проверенных подписей, тег сразу после образов; любой новый flaky
   уходит владельцу с доказательствами. Страница Release v1.0.0 создана вручную из-за лимита GitHub на длину описания (2026-12-18).
 - Для строки `mocked-firefox-webkit` обязательны mocked-сценарии Messenger в desktop Firefox и WebKit. Физический Safari проверяется
-  отдельно. PR Owned Live остаётся advisory, Chromatic выключен.
+  отдельно. PR Owned Live остаётся advisory; Chromatic удалён 2026-12-26.
 - Независимое review auth, сессий и данных — на финальном кандидате до freeze. Шифртекст
   reset-ссылок в JetStream и DLQ убран в #1736 (решение 2026-11-29 заменило принятие риска).
 - Email участников чата скрыт; блокировка входа по email принята для MVP (ADR-056); CSRF привязывается

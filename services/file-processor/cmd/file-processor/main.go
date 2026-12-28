@@ -6,7 +6,6 @@ import (
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -17,17 +16,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/graph-gophers/graphql-go"
-	graphqllog "github.com/graph-gophers/graphql-go/log"
-	"github.com/graph-gophers/graphql-go/relay"
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/auth"
 	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
 	"github.com/nats-io/nats.go"
@@ -58,9 +52,7 @@ import (
 
 	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
 	"github.com/university-ecosystem/file-processor/internal/config"
-	gql "github.com/university-ecosystem/file-processor/internal/graphql"
 	"github.com/university-ecosystem/file-processor/internal/jobcontract"
-	"github.com/university-ecosystem/file-processor/internal/middleware"
 	"github.com/university-ecosystem/file-processor/internal/service"
 	"github.com/university-ecosystem/file-processor/internal/workflow"
 	"github.com/university-ecosystem/services/pkg/logging"
@@ -70,9 +62,8 @@ import (
 type contextKey string
 
 const (
-	userIDKey         contextKey = "user_id"
-	tenantIDKey       contextKey = "tenant_id"
-	graphqlSchemaName            = "schema.graphql"
+	userIDKey   contextKey = "user_id"
+	tenantIDKey contextKey = "tenant_id"
 )
 
 var (
@@ -86,18 +77,16 @@ var (
 	drainSubscriptionFunc     = func(sub *nats.Subscription) error { return drainSubscriptionAndWait(sub, fileProcessDrainTimeout) }
 	initSpiffeClientFunc      = initSpiffeClient
 	setupGRPCServerFunc       = setupGRPCServer
-	setupGraphQLServerFunc    = setupGraphQLServer
 	runServersFunc            = runServers
 	newSpiffeClientFunc       = spiffe.NewClient
 	closeSpiffeClientFunc     = func(client *spiffe.Client) error { return client.Close() }
 	grpcServerCredentialsFunc = func(client *spiffe.Client, allowedIDs ...string) (credentials.TransportCredentials, error) {
 		return client.GRPCServerCredentials(allowedIDs...)
 	}
-	parseGraphQLSchemaFunc    = graphql.ParseSchema
 	temporalRetryWaitFunc     = func(duration time.Duration) <-chan time.Time { return time.After(duration) }
 	grpcServeFunc             = func(server *grpc.Server, listener net.Listener) error { return server.Serve(listener) }
-	graphqlListenAndServeFunc = func(server *http.Server) error { return server.ListenAndServe() }
-	graphqlShutdownFunc       = func(server *http.Server, ctx context.Context) error { return server.Shutdown(ctx) }
+	metricsListenAndServeFunc = func(server *http.Server) error { return server.ListenAndServe() }
+	metricsShutdownFunc       = func(server *http.Server, ctx context.Context) error { return server.Shutdown(ctx) }
 	parseJWTFunc              = func(tokenString string, keyFunc jwt.Keyfunc, options ...jwt.ParserOption) (*jwt.Token, error) {
 		return jwt.Parse(tokenString, keyFunc, options...)
 	}
@@ -229,11 +218,7 @@ func runMain(ctx context.Context) error {
 		return err
 	}
 
-	graphqlSrv, err := setupGraphQLServerFunc(ctx, cfg, rsaPublicKey, c, logger, jwtOptions, replayGuard)
-	if err != nil {
-		logger.ErrorContext(ctx, "Failed to setup GraphQL server", "err", err)
-		return err
-	}
+	metricsSrv := newMetricsServer(cfg)
 
 	serverCtx, cancelServers := context.WithCancel(context.WithoutCancel(ctx))
 	shutdownDone := make(chan struct{})
@@ -251,7 +236,7 @@ func runMain(ctx context.Context) error {
 		<-shutdownDone
 	}()
 
-	return runServersFunc(serverCtx, grpcSrv, graphqlSrv, cfg, logger)
+	return runServersFunc(serverCtx, grpcSrv, metricsSrv, cfg, logger)
 }
 
 // initRevocationAndReplay wires the optional shared Redis authority used for
@@ -790,7 +775,7 @@ func handleFileProcessDelivery(ctx context.Context, msg processDeliveryMessage, 
 		return
 	}
 	// Temporal's deterministic workflow ID is the authoritative idempotency
-	// boundary shared with the HTTP/gRPC ingresses. Consume the nonce only after
+	// boundary shared with the gRPC ingress. Consume the nonce only after
 	// ExecuteWorkflow succeeds; a transient start failure must leave the proof
 	// retryable. A failure to record this defense-in-depth signal cannot undo an
 	// already-started workflow, so acknowledge the message and rely on Temporal's
@@ -838,7 +823,7 @@ func verifyProcessingCapabilityForJob(job workflow.ProcessJob, secret []byte, no
 	if !claims.Matches(pb.ProcessingCapabilityExpectation{
 		ID: job.ID, Type: job.Type, SourceKey: job.SourceKey, DestKey: job.DestKey,
 		// The NATS envelope has no live user/session context. Those claims
-		// were authenticated and bound at the HTTP/gRPC ingress; echo them
+		// were authenticated and bound at the gRPC ingress; echo them
 		// from the MAC-verified proof here so Matches still compares every
 		// security-relevant field without making valid async proofs
 		// impossible to consume.
@@ -1147,145 +1132,19 @@ func validateConventionalServerCertificate(certificate tls.Certificate, now time
 	return nil
 }
 
-func schemaPathContainsParentSegment(path string) bool {
-	for _, segment := range strings.FieldsFunc(path, func(r rune) bool {
-		return r == '/' || r == '\\'
-	}) {
-		if segment == ".." {
-			return true
-		}
-	}
-	return false
-}
-
-func readConfiguredGraphQLSchema(path string) ([]byte, error) {
-	cleanPath := filepath.Clean(path)
-	if cleanPath == "." || filepath.Base(cleanPath) != graphqlSchemaName || schemaPathContainsParentSegment(path) {
-		return nil, fmt.Errorf("invalid GraphQL schema path")
-	}
-
-	root, err := os.OpenRoot(filepath.Dir(cleanPath))
-	if err != nil {
-		return nil, fmt.Errorf("open GraphQL schema root: %w", err)
-	}
-	contents, readErr := root.ReadFile(filepath.Base(cleanPath))
-	closeErr := root.Close()
-	return contents, errors.Join(readErr, closeErr)
-}
-
-func readBundledGraphQLSchema() ([]byte, error) {
-	contents, err := os.ReadFile(graphqlSchemaName)
-	if err == nil {
-		return contents, nil
-	}
-	return os.ReadFile(filepath.Join("..", graphqlSchemaName))
-}
-
-func loadGraphQLSchema() ([]byte, error) {
-	if configuredPath := os.Getenv("FP_SCHEMA_PATH"); configuredPath != "" {
-		return readConfiguredGraphQLSchema(configuredPath)
-	}
-	return readBundledGraphQLSchema()
-}
-
-func setupGraphQLServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.PublicKey, c client.Client, options ...any) (srv *http.Server, err error) {
-	logger := slog.Default()
-	var authOptions jwtAuthOptions
-	var authOptionsProvided bool
-	var replayGuard pb.CapabilityReplayGuard
-	for _, option := range options {
-		switch value := option.(type) {
-		case *slog.Logger:
-			logger = value
-		case jwtAuthOptions:
-			authOptions = value
-			authOptionsProvided = true
-		case pb.CapabilityReplayGuard:
-			replayGuard = value
-		}
-	}
-	if !authOptionsProvided {
-		authOptions, err = strictJWTOptions(cfg, rsaPub, nil)
-	} else {
-		authOptions = authOptions.normalized()
-		err = validateJWTAuthOptions(authOptions, rsaPub)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if replayGuard == nil {
-		replayGuard = pb.NewCapabilityReplayRegistry(0)
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			logger.ErrorContext(ctx, "GraphQL schema parsing panicked", "panic", r)
-			err = fmt.Errorf("graphql schema parse panic: %v", r)
-		}
-	}()
-
-	s, readErr := loadGraphQLSchema()
-	if readErr != nil {
-		logger.ErrorContext(ctx, "schema.graphql not found", "err", readErr)
-		return nil, readErr
-	}
-
-	resolver := &gql.Resolver{
-		TemporalClient:    c,
-		CapabilitySecret:  []byte(strings.TrimSpace(cfg.ProcessingCapabilitySecret)),
-		RequireCapability: strings.TrimSpace(cfg.ProcessingCapabilitySecret) != "",
-		ReplayGuard:       replayGuard,
-	}
-
-	// Enforce expanded field depth in the AST validator: lexical brace counts
-	// in the HTTP middleware cannot account for named fragment spreads.
-	schemaOpts := []graphql.SchemaOpt{graphql.MaxDepth(10), graphql.Logger(graphQLPanicLog(logger))}
-	// Introspection is a development convenience only. Every other accepted
-	// environment, test and testing included, withholds the schema (here) and
-	// rejects the query outright (HTTP layer below), so a deployment can never
-	// leak its schema by default.
-	introspectionAllowed := strings.ToLower(strings.TrimSpace(cfg.Environment)) == "development"
-	if !introspectionAllowed {
-		schemaOpts = append(schemaOpts, graphql.RestrictIntrospection(denyGraphQLIntrospection))
-	}
-
-	schema, parseErr := parseGraphQLSchemaFunc(string(s), resolver, schemaOpts...)
-	if parseErr != nil {
-		logger.ErrorContext(ctx, "Failed to parse GraphQL schema", "err", parseErr)
-		return nil, parseErr
-	}
+// newMetricsServer serves the Prometheus scrape endpoint.
+func newMetricsServer(cfg *config.Config) *http.Server {
 	mux := http.NewServeMux()
-	var executor http.Handler = &relay.Handler{Schema: schema}
-	if !introspectionAllowed {
-		executor = middleware.RejectIntrospectionMiddleware(executor)
-	}
-	graphqlHandler := httpJWTMiddlewareWithOptions(cfg.JWTSecret, rsaPub, logger, authOptions,
-		middleware.RequestTimeoutMiddleware(30*time.Second,
-			middleware.MaxQueryDepthMiddleware(10, executor),
-		),
-	)
-	mux.Handle("/graphql", graphqlHandler)
 	mux.Handle("/metrics", promhttp.Handler())
 
 	return &http.Server{
-		Addr:              ":" + cfg.GraphQLPort,
-		Handler:           otelhttp.NewHandler(mux, "graphql_metrics"),
+		Addr:              ":" + cfg.MetricsPort,
+		Handler:           otelhttp.NewHandler(mux, "metrics"),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      35 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 13,
-	}, nil
-}
-
-func denyGraphQLIntrospection(context.Context) bool { return false }
-
-// graphQLPanicLog records a panic that graphql-go recovered in a resolver. The
-// library's own logger prints the panic's words and every string of the request
-// context, the signed-in user among them.
-func graphQLPanicLog(logger *slog.Logger) graphqllog.LoggerFunc {
-	return func(ctx context.Context, recovered any) {
-		logger.ErrorContext(ctx, "Panic recovered",
-			"panic", logging.PanicSummary(recovered), "stack", string(debug.Stack()))
 	}
 }
 
@@ -1314,7 +1173,7 @@ func stopGRPCServer(grpcSrv *grpc.Server, timeout time.Duration, logger *slog.Lo
 	<-drained
 }
 
-func runServers(ctx context.Context, grpcSrv *grpc.Server, graphqlSrv *http.Server, cfg *config.Config, logger *slog.Logger) error {
+func runServers(ctx context.Context, grpcSrv *grpc.Server, metricsSrv *http.Server, cfg *config.Config, logger *slog.Logger) error {
 	lc := net.ListenConfig{}
 	lis, err := lc.Listen(ctx, "tcp", ":"+cfg.GRPCPort)
 	if err != nil {
@@ -1324,7 +1183,7 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, graphqlSrv *http.Serv
 
 	baseCtx, cancelBase := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelBase()
-	graphqlSrv.BaseContext = func(net.Listener) context.Context { return baseCtx }
+	metricsSrv.BaseContext = func(net.Listener) context.Context { return baseCtx }
 
 	errChan := make(chan error, 2)
 	var serveWg sync.WaitGroup
@@ -1341,8 +1200,8 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, graphqlSrv *http.Serv
 
 	go func() {
 		defer serveWg.Done()
-		logger.InfoContext(ctx, "GraphQL & Metrics Server listening", "addr", ":"+cfg.GraphQLPort)
-		if err := graphqlListenAndServeFunc(graphqlSrv); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		logger.InfoContext(ctx, "Metrics Server listening", "addr", ":"+cfg.MetricsPort)
+		if err := metricsListenAndServeFunc(metricsSrv); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.ErrorContext(ctx, "Failed to serve HTTP", "err", err)
 			errChan <- err
 		}
@@ -1362,9 +1221,9 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, graphqlSrv *http.Serv
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // parent ctx is already cancelled
 	defer cancel()
-	if err := graphqlShutdownFunc(graphqlSrv, shutdownCtx); err != nil { //nolint:contextcheck // uses fresh context because parent is cancelled
+	if err := metricsShutdownFunc(metricsSrv, shutdownCtx); err != nil { //nolint:contextcheck // uses fresh context because parent is cancelled
 		logger.ErrorContext(ctx, "HTTP Server forced to shutdown", "err", err)
-		logCloseError(ctx, logger, "Failed to close HTTP server", graphqlSrv.Close)
+		logCloseError(ctx, logger, "Failed to close HTTP server", metricsSrv.Close)
 		cancelBase()
 	}
 	serveWg.Wait()
@@ -1430,83 +1289,6 @@ func jwtKeyFunc(secret string, rsaPub *rsa.PublicKey) jwt.Keyfunc {
 			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
 		}
 	}
-}
-
-// checkJWTAlgHeader rejects downgraded non-RS256 JWT headers when RS256 is required.
-func checkJWTAlgHeader(tokenStr string, requireRS256 bool, log *slog.Logger, r *http.Request) bool {
-	if !requireRS256 {
-		return true
-	}
-	parts := strings.SplitN(tokenStr, ".", 3)
-	if len(parts) == 3 {
-		if headerBytes, decErr := base64.RawURLEncoding.DecodeString(parts[0]); decErr == nil {
-			var hdr struct {
-				Alg string `json:"alg"`
-			}
-			if jsonErr := json.Unmarshal(headerBytes, &hdr); jsonErr == nil && hdr.Alg != "RS256" {
-				log.WarnContext(r.Context(), "GraphQL HTTP JWT algorithm downgrade attempt rejected",
-					"event", "jwt_alg_downgrade",
-				)
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func httpJWTMiddlewareWithOptions(secret string, rsaPub *rsa.PublicKey, log *slog.Logger, options jwtAuthOptions, next http.Handler) http.Handler {
-	if log == nil {
-		log = slog.Default()
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		authHeader := r.Header.Get("Authorization")
-		const prefix = "Bearer "
-		if len(authHeader) <= len(prefix) || authHeader[:len(prefix)] != prefix {
-			log.WarnContext(r.Context(), "GraphQL HTTP request missing or malformed Authorization header")
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
-		tokenStr := authHeader[len(prefix):]
-
-		if !checkJWTAlgHeader(tokenStr, rsaPub != nil || options.RequireRS256, log, r) {
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
-
-		claims, err := parseAndValidateJWT(r.Context(), tokenStr, secret, rsaPub, options)
-		if err != nil {
-			log.WarnContext(r.Context(), "GraphQL HTTP JWT validation failed",
-				"error_type", fmt.Sprintf("%T", err),
-				"error_reason", authFailureReason(err),
-			)
-			if errors.Is(err, errRevocationStoreUnavailable) {
-				http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
-				return
-			}
-			if errors.Is(err, errInactiveToken) {
-				http.Error(w, "Forbidden", http.StatusForbidden)
-				return
-			}
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
-		ctx := r.Context()
-		sub := claims["sub"].(string)
-		ctx = context.WithValue(ctx, userIDKey, sub)
-		// Tenant identity must come from the verified token. HTTP headers are
-		// caller-controlled and cannot establish tenant membership.
-		tenantID, _ := claims["tenant_id"].(string)
-		if tenantID != "" {
-			ctx = context.WithValue(ctx, tenantIDKey, tenantID)
-		}
-		sessionID := claims["jti"].(string)
-		ctx = pb.WithProcessingIdentity(ctx, pb.ProcessingIdentity{
-			UserID: sub, SessionID: sessionID, TenantID: tenantID,
-		})
-		r = r.WithContext(ctx)
-
-		next.ServeHTTP(w, r)
-	})
 }
 
 func authFuncWithOptions(secret string, rsaPub *rsa.PublicKey, logger *slog.Logger, options jwtAuthOptions) auth.AuthFunc {

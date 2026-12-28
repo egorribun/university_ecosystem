@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	"github.com/quic-go/quic-go/http3"
-	"github.com/quic-go/webtransport-go"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -135,7 +133,7 @@ func TestEmpirical_SingleUseTicket_ValidationRules(t *testing.T) {
 	})
 }
 
-// TestEmpirical_RateLimitingEnforcement verifies rate limiting for WebSocket and WebTransport upgrades under high request rates.
+// TestEmpirical_RateLimitingEnforcement verifies rate limiting for WebSocket upgrades under high request rates.
 func TestEmpirical_RateLimitingEnforcement(t *testing.T) {
 	h := setupEmpiricalHub(t, nil)
 	cfg := &config.Config{MaxClients: 1000}
@@ -158,19 +156,10 @@ func TestEmpirical_RateLimitingEnforcement(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), "Too Many Requests")
 	})
 
-	t.Run("WebTransport rate limit hit (429)", func(t *testing.T) {
-		req := httptest.NewRequest("GET", "/wt?ticket="+testTicket, nil)
-		req.RemoteAddr = targetIP + ":54321"
-		rec := httptest.NewRecorder()
-
-		h.HandleWebTransport(rec, req, cfg)
-		assert.Equal(t, http.StatusTooManyRequests, rec.Code)
-		assert.Contains(t, rec.Body.String(), "Too Many Requests")
-	})
 }
 
-// TestEmpirical_DualStack_MessageDispatch verifies that broadcast messages reach both TCP WebSocket and UDP WebTransport clients.
-func TestEmpirical_DualStack_MessageDispatch(t *testing.T) {
+// TestEmpirical_MessageDispatch verifies that a room broadcast reaches every client in the room.
+func TestEmpirical_MessageDispatch(t *testing.T) {
 	mr := miniredis.RunT(t)
 	rdb := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { assert.NoError(t, rdb.Close()) })
@@ -182,40 +171,40 @@ func TestEmpirical_DualStack_MessageDispatch(t *testing.T) {
 	go h.Run(ctx)
 
 	// Create simulated client contexts
-	wsClientCtx, wsCancel := context.WithCancel(ctx)
-	defer wsCancel()
+	firstCtx, firstCancel := context.WithCancel(ctx)
+	defer firstCancel()
 
-	wtClientCtx, wtCancel := context.WithCancel(ctx)
-	defer wtCancel()
+	secondCtx, secondCancel := context.WithCancel(ctx)
+	defer secondCancel()
 
-	wsSend := make(chan []byte, 10)
-	wtSend := make(chan []byte, 10)
+	firstSend := make(chan []byte, 10)
+	secondSend := make(chan []byte, 10)
 
-	wsClient := &Client{
-		ID:       "client-ws-1",
-		UserID:   "user-ws-1",
+	first := &Client{
+		ID:       "client-1",
+		UserID:   "user-1",
 		Identity: &ClientIdentity{TenantID: "tenant-1"},
-		Send:     wsSend,
+		Send:     firstSend,
 		Hub:      h,
 		Rooms:    make(map[string]bool),
-		ctx:      wsClientCtx,
-		cancel:   wsCancel,
+		ctx:      firstCtx,
+		cancel:   firstCancel,
 	}
 
-	wtClient := &Client{
-		ID:       "client-wt-1",
-		UserID:   "user-wt-1",
+	second := &Client{
+		ID:       "client-2",
+		UserID:   "user-2",
 		Identity: &ClientIdentity{TenantID: "tenant-1"},
-		Send:     wtSend,
+		Send:     secondSend,
 		Hub:      h,
 		Rooms:    make(map[string]bool),
-		ctx:      wtClientCtx,
-		cancel:   wtCancel,
+		ctx:      secondCtx,
+		cancel:   secondCancel,
 	}
 
-	// Register both dual-stack clients
-	h.Register <- wsClient
-	h.Register <- wtClient
+	// Register both clients
+	h.Register <- first
+	h.Register <- second
 
 	// Wait for registration
 	require.Eventually(t, func() bool {
@@ -225,8 +214,8 @@ func TestEmpirical_DualStack_MessageDispatch(t *testing.T) {
 	}, 1*time.Second, 10*time.Millisecond)
 
 	// Join room "room-empirical"
-	wsClient.JoinRoom("room-empirical")
-	wtClient.JoinRoom("room-empirical")
+	first.JoinRoom("room-empirical")
+	second.JoinRoom("room-empirical")
 
 	require.Eventually(t, func() bool {
 		h.mu.RLock()
@@ -235,7 +224,7 @@ func TestEmpirical_DualStack_MessageDispatch(t *testing.T) {
 	}, 1*time.Second, 10*time.Millisecond)
 
 	// Broadcast message to room
-	payloadRaw := json.RawMessage(`"Dual-stack test message"`)
+	payloadRaw := json.RawMessage(`"room test message"`)
 	msg := &Message{
 		Type:    "chat",
 		Room:    "room-empirical",
@@ -243,55 +232,22 @@ func TestEmpirical_DualStack_MessageDispatch(t *testing.T) {
 	}
 	h.Broadcast <- msg
 
-	// Verify both TCP WS client and UDP WT client received the message
+	// Verify both clients received the message
 	select {
-	case receivedBytes := <-wsSend:
+	case receivedBytes := <-firstSend:
 		var receivedMsg Message
 		require.NoError(t, json.Unmarshal(receivedBytes, &receivedMsg))
 		assert.Equal(t, "room-empirical", receivedMsg.Room)
 	case <-time.After(1 * time.Second):
-		t.Fatal("TCP WebSocket client did not receive broadcast message")
+		t.Fatal("first client did not receive broadcast message")
 	}
 
 	select {
-	case receivedBytes := <-wtSend:
+	case receivedBytes := <-secondSend:
 		var receivedMsg Message
 		require.NoError(t, json.Unmarshal(receivedBytes, &receivedMsg))
 		assert.Equal(t, "room-empirical", receivedMsg.Room)
 	case <-time.After(1 * time.Second):
-		t.Fatal("UDP WebTransport client did not receive broadcast message")
+		t.Fatal("second client did not receive broadcast message")
 	}
-}
-
-// TestEmpirical_UDPUnavailable_FallbackToTCP verifies non-fatal UDP/HTTP3 listener failure handling.
-func TestEmpirical_UDPUnavailable_FallbackToTCP(t *testing.T) {
-	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-
-	// Attempting to start WebTransport server on an invalid port or without TLS config
-	wtServer := &webtransport.Server{
-		H3: &http3.Server{
-			Addr: "invalid_address:-1",
-		},
-	}
-
-	errChan := make(chan error, 1)
-
-	// Launch UDP listener goroutine matching ws-hub main.go fallback logic
-	go func() {
-		err := wtServer.ListenAndServe()
-		if err != nil && err != http.ErrServerClosed {
-			logger.WarnContext(context.Background(), "WebTransport HTTP/3 listener stopped", "err", err)
-			// UDP failure is logged as warning and DOES NOT push to errChan
-		}
-	}()
-
-	// Verify main TCP server channel receives NO fatal error from UDP listener
-	select {
-	case err := <-errChan:
-		t.Fatalf("UDP WebTransport failure fatally crashed main server loop: %v", err)
-	case <-time.After(100 * time.Millisecond):
-		// Success: UDP failure degraded gracefully without stopping main process
-	}
-
-	assert.NoError(t, wtServer.Close())
 }

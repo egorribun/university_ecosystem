@@ -147,10 +147,6 @@ def test_normalize_explainable_query_rejects_unsafe_input(query: str) -> None:
             "SELECT * FROM users WHERE metadata ? 'admin' "
             "AND payload @? '$.active' AND id = $1",
         ),
-        (
-            "SELECT embedding <=> :embedding FROM items",
-            "SELECT embedding <=> array_fill(0::real, ARRAY[1536])::vector FROM items",
-        ),
     ],
 )
 def test_substitute_placeholders_preserves_bind_semantics(
