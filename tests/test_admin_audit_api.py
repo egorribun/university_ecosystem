@@ -140,6 +140,41 @@ async def test_list_audit_logs_filtering(root_client, user_factory, db_session):
     )
 
 
+async def test_unfiltered_list_shows_a_row_whose_action_is_no_filter_choice(
+    root_client, user_factory, db_session
+):
+    """A stored row stays in the list when the filter does not offer its action."""
+    password = uuid4().hex + "Aa1!"
+    admin = await user_factory(
+        role="admin",
+        email="admin-old-row@example.com",
+        hashed_password=await get_password_hash(password),
+    )
+    login_response = await root_client.post(
+        "/api/v1/auth/login",
+        data={"username": admin.email, "password": password},
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    token = login_response.cookies.get("access_token_v2")
+    db_session.add(
+        models.DataAccessLog(
+            actor_user_id=admin.id,
+            action="users.delete",
+            resource_type="profile",
+            created_at=datetime.now(UTC),
+        )
+    )
+    await db_session.commit()
+
+    response = await root_client.get(
+        f"/api/v1/admin/audit?actor_id={admin.id}",
+        headers={"Authorization": f"Bearer {token}", "X-Query-Budget": "15"},
+    )
+
+    assert response.status_code == 200
+    assert "users.delete" in [item["action"] for item in response.json()["items"]]
+
+
 async def test_list_audit_logs_pagination(root_client, user_factory, db_session):
     password = "PaginationPass123!"
     hashed = await get_password_hash(password)
