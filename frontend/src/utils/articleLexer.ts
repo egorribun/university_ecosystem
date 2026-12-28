@@ -21,8 +21,9 @@ const hasTooManyMarks = (run: string) =>
 
 /**
  * Marked gives every row of a table as many cells as its header has, so a wide
- * header over short rows makes millions of them. A table with more cells than
- * this stays as it is written.
+ * header over short rows makes millions of them. The tables of one article may
+ * have this many cells together; a table that would go beyond stays as it is
+ * written.
  */
 export const MAX_TABLE_CELLS = 10_000
 
@@ -53,6 +54,7 @@ type TableTokenizer = Pick<Tokenizer, "rules"> & {
 class ArticleLexer extends Lexer {
   judge = startsTextAngle
   private nesting = 0
+  private cells = 0
 
   constructor(options: MarkedOptions) {
     super(options)
@@ -74,16 +76,21 @@ class ArticleLexer extends Lexer {
   private limitTables(tokenizer: TableTokenizer) {
     const tokenize = tokenizer.table
     tokenizer.table = (source) => {
-      const match = tokenizer.rules.block.table?.exec(source)
-      const [written = "", header = "", delimiter = "", body = ""] = match ?? []
-      const rows = body.trimEnd()
+      // Marked refuses a source by its first two lines, so ask about those
+      // first: the rule for a whole table reads on to the end of the source.
+      const head = tokenizer.rules.other.tableHeader.exec(source)
+      if (!head || !tokenize.call(tokenizer, head[0])) return undefined
+      // The head is a table, so the rule for a whole one matches too.
+      const match = tokenizer.rules.block.table.exec(source) as RegExpExecArray
+      const rows = (match[3] ?? "").trimEnd()
       const lines = 1 + (rows ? rows.split("\n").length : 0)
-      if (lines * (delimiter.split(/-+/).length - 1) <= MAX_TABLE_CELLS) {
-        return tokenize.call(tokenizer, source)
+      const wanted = lines * (match[2]!.split(/-+/).length - 1)
+      // A quote that marked reads again makes its cells again: count them again.
+      if (this.cells + wanted > MAX_TABLE_CELLS) {
+        return { type: "code", raw: match[0], text: match[0].trimEnd() }
       }
-      // Without its rows marked still says whether this is a table at all.
-      if (!tokenize.call(tokenizer, `${header}\n${delimiter}`)) return undefined
-      return { type: "code", raw: written, text: written.trimEnd() }
+      this.cells += wanted
+      return tokenize.call(tokenizer, source)
     }
   }
 

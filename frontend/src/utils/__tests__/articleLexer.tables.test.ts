@@ -41,7 +41,36 @@ describe("lexArticle tables", () => {
     const { tokens, cells } = lexCounting(table(100, LIMIT / 100))
 
     expect(tokens.map((token) => token.type)).toEqual(["table"])
-    expect(cells).toBe(LIMIT)
+    // The header is read twice: once to ask marked whether this is a table.
+    expect(cells).toBe(LIMIT + 100)
+  })
+
+  it("counts the cells of all tables of an article together", () => {
+    const half = table(100, LIMIT / 200)
+
+    const { tokens, cells } = lexCounting([half, half, table(2, 2)].join("\n\n"))
+
+    const types = tokens.map((token) => token.type).filter((type) => type !== "space")
+    expect(types).toEqual(["table", "table", "code"])
+    // Each built table reads its header twice, the last one only asks about it.
+    expect(cells).toBe(LIMIT + 2 * 100 + 2)
+    // The next article starts from nothing.
+    expect(lexArticle(table(2, 2)).map((token) => token.type)).toEqual(["table"])
+  })
+
+  it.each([
+    ["lines underlined as headings", "a\n--\n"],
+    ["a header and a delimiter of different widths", "a\n|-|-\n"],
+  ])("does not read on to the end for %s", (_name, lines) => {
+    const wholeTable = vi.spyOn(Lexer.rules.block.gfm.table, "exec")
+
+    lexArticle(lines.repeat(20))
+
+    expect(wholeTable).not.toHaveBeenCalled()
+  })
+
+  it("builds a table of a header alone at the end of an article", () => {
+    expect(lexArticle("|a|\n|-|").map((token) => token.type)).toEqual(["table"])
   })
 
   it("leaves a table with one row more as it is written", () => {
