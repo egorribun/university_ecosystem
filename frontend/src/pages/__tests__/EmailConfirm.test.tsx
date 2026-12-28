@@ -336,7 +336,10 @@ describe("EmailConfirm", () => {
   it("does not start when the session is not current at mount", async () => {
     mocks.isCurrent.mockReturnValue(false)
     render(<EmailConfirm />)
+    // The page sends after its effects have settled.
+    await act(async () => {})
 
+    expect(mocks.captureOperation).toHaveBeenCalled()
     expect(mocks.post).not.toHaveBeenCalled()
   })
 })
