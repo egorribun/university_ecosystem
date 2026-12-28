@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -24,7 +23,6 @@ def reset_spicedb_state():
     rbac._spicedb_breaker._internal_state.state = CircuitBreakerState.CLOSED
     rbac._spicedb_breaker._internal_state.failure_count = 0
     rbac._spicedb_breaker._internal_state.success_count = 0
-    rbac._spicedb_breaker._internal_state.last_state_change_time = time.monotonic()
     yield
     rbac._permission_cache.clear()
 
