@@ -4,7 +4,7 @@ Validates:
 1. shutdown_observability() execution is strictly bounded (<= 2.05s) under unreachable collector conditions (e.g. http://127.0.0.1:49999).
 2. Clean executor teardown without deadlocks or thread resource leaks.
 3. High-concurrency multi-threaded telemetry logging under structlog + OTEL context + PII redaction.
-4. High-concurrency metric recording (WorkerMetrics, PeriodicTaskMetrics, NotificationQueueMetrics).
+4. High-concurrency metric recording (WorkerMetrics, PeriodicTaskMetrics).
 5. Thread-safety and re-entrancy of double-checked locking under concurrent initialization and teardown.
 6. Multi-trial empirical latency benchmarking under simulated network blackhole.
 """
@@ -447,34 +447,6 @@ async def test_concurrency_stress_periodic_task_metrics():
     assert task_metrics.runs_total._value.get() > 0
     assert task_metrics.errors_total._value.get() > 0
     assert task_metrics.deleted_total._value.get() > 0
-
-
-def test_concurrency_stress_notification_queue_metrics_reinitialization():
-    """Stress test: Concurrent updates and reinitializations of NotificationQueueMetrics."""
-    num_threads = 20
-    iterations = 50
-    errors = []
-
-    def queue_worker(thread_id: int):
-        try:
-            for i in range(iterations):
-                if i % 15 == 0:
-                    obs.reinitialize_notification_queue_metrics()
-                metrics = obs.get_notification_queue_metrics()
-                metrics.queue_size.set(i)
-                metrics.dropped_jobs_total.labels(kind="email").inc(1)
-                metrics.failed_jobs_total.labels(kind="sms").inc(1)
-                metrics.processed_jobs_total.labels(kind="push").inc(1)
-                metrics.processing_latency_seconds.observe(0.05)
-                metrics.dead_lettered_jobs.set(i % 3)
-        except Exception as e:
-            errors.append((thread_id, e))
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=num_threads) as executor:
-        futures = [executor.submit(queue_worker, tid) for tid in range(num_threads)]
-        concurrent.futures.wait(futures, timeout=10.0)
-
-    assert len(errors) == 0, f"Notification queue metric errors: {errors}"
 
 
 @pytest.mark.asyncio

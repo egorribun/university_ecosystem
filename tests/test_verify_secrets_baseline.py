@@ -77370,6 +77370,8 @@ _BENCHCAP_EVIDENCE = ("checkpoint 46dd7cb7;", "checkpoint 84e78e47;")
 
 
 def _benchcap_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The queue metrics removal layer restores its exact predecessor first.
+    actual = _queuedrop_source_if_current(path, actual)
     pins = _BENCHCAP_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -77392,6 +77394,8 @@ def _benchcap_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _benchcap_source_if_current(path: str, actual: bytes) -> bytes:
+    # The queue metrics removal layer restores its exact predecessor first.
+    actual = _queuedrop_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _BENCHCAP_PINS
@@ -77438,8 +77442,10 @@ def _benchcap_live_bytes(path: str) -> bytes:
     # A release freeze appends its own record; this layer judges the policy
     # without it, like the other layers.
     if path == _BENCHCAP_POLICY:
-        return _frozen_rc_read_policy(_CLEANUP1212_ROOT)
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+        live = _frozen_rc_read_policy(_CLEANUP1212_ROOT)
+    else:
+        live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _queuedrop_source_if_current(path, live)
 
 
 def _benchcap_restored(path: str) -> bytes:
@@ -78205,3 +78211,334 @@ def test_pyremovals_ledger_changes_only_two_companion_digests() -> None:
                 rebound.append(path)
         assert {key for key in before if before[key] != after[key]} <= {"companions"}
     assert sorted(rebound) == sorted(_PYREMOVALS_RECORDS.values())
+
+
+# Unused queue metrics and web vitals secret names (2026-12-28).
+# The unused notification queue metrics and two web vitals secret names
+# are gone. This newest layer restores the exact predecessor of every bound
+# file that change touched, so each older layer keeps judging the
+# generation it pinned. Two semgrep companion digests are rebound one to
+# one; no record is added or removed.
+_QUEUEDROP_LOGGING = "app/core/logging.py"
+_QUEUEDROP_OBSERVABILITY = "app/core/observability.py"
+_QUEUEDROP_POLICY = "quality/security-false-positive-dispositions.json"
+_QUEUEDROP_LEDGER = "quality/semgrep-dispositions.json"
+_QUEUEDROP_REDACTION_CONTRACT = "tests/test_logging_pii_redaction_contract.py"
+# path -> (exact predecessor digest, exact current digest)
+_QUEUEDROP_PINS = {
+    _QUEUEDROP_LOGGING: (
+        bytes.fromhex(
+            "be 4e c5 ff 1e 5f ad 5a cb 4c 83 63 06 6a a4 d7"
+            " d0 87 04 7b 81 ee ee 55 b1 0e d4 81 73 61 e1 a2"
+        ),
+        bytes.fromhex(
+            "e0 7a 27 bf d8 ef 6f 5a ca 94 a2 9a 44 96 ed e2"
+            " ea 18 a9 82 dd a6 ec 62 87 83 5b 58 e5 64 42 54"
+        ),
+    ),
+    _QUEUEDROP_OBSERVABILITY: (
+        bytes.fromhex(
+            "a3 a4 31 5c b8 3a f1 16 d7 29 5f 28 6e 12 11 79"
+            " aa dc b3 5d 60 60 2a f3 a6 37 d0 d2 44 1f 5c ae"
+        ),
+        bytes.fromhex(
+            "be a0 c4 16 a9 8a 7a 40 8b 45 6a fb d2 90 ff 8e"
+            " 0f 41 84 5c 01 bc 57 79 eb a4 2b 71 a2 16 8d 05"
+        ),
+    ),
+    _QUEUEDROP_POLICY: (
+        bytes.fromhex(
+            "9d d2 59 72 f7 81 4c 32 fa 5d 1d b6 3d f4 29 40"
+            " e2 40 26 bf 79 ff 73 88 6a b4 98 43 54 53 dc 68"
+        ),
+        bytes.fromhex(
+            "6a a9 05 af 31 ac 01 92 76 16 bc 8f 8e 68 58 b4"
+            " a1 e6 5a db 86 07 b5 4a 3b db 56 3f fe 24 5f 86"
+        ),
+    ),
+    _QUEUEDROP_LEDGER: (
+        bytes.fromhex(
+            "00 67 6e e5 f8 67 c3 33 bd 1e ec de 0a e3 40 85"
+            " 3a b9 b5 47 be 9f 2d 61 0e c2 7b cb 8c 82 b8 f1"
+        ),
+        bytes.fromhex(
+            "0b 00 c1 86 02 0d 05 4b 2a a6 a1 0a c5 aa d1 0d"
+            " b8 13 09 0a e1 72 aa ca cd 1f 0f 32 75 45 67 b7"
+        ),
+    ),
+    _QUEUEDROP_REDACTION_CONTRACT: (
+        bytes.fromhex(
+            "9e 53 55 dd 77 cd 2a 80 fd 2e 54 aa 02 d1 96 ba"
+            " eb 4c 26 39 11 f2 14 42 01 3b ec 7f 52 d5 7b 61"
+        ),
+        bytes.fromhex(
+            "89 e5 16 ab db 81 c3 1a c3 e8 34 8c aa f5 c1 b1"
+            " 72 1e dd 99 68 34 0c 10 17 08 c6 22 dd 1b 47 20"
+        ),
+    ),
+}
+# zlib-compressed [live start, live count, predecessor lines] per bound source
+_QUEUEDROP_HUNKS = {
+    _QUEUEDROP_LOGGING: bytes.fromhex(
+        "78 da 8b 8e 36 34 36 d1 31 d0 89 56 52 80 82 18 a5 e4 f2 b2 f8 dc c4 bc"
+        " d2 c4 9c f8 92 d4 e2 92 d4 a2 f8 d2 62 20 91 99 52 1c a3 a4 a3 14 1b 1b"
+        " 0b 00 90 8d 10 95"
+    ),
+    _QUEUEDROP_OBSERVABILITY: bytes.fromhex(
+        "78 da ed 59 6d 6f db 36 10 fe 2b 84 f7 c5 1e 1c c3 69 da 22 08 e0 61 5b"
+        " 5b 74 c3 d6 62 f3 fa 65 48 0c 81 96 ce b6 56 5a 72 49 2a 81 8b fd f8 1d"
+        " f5 6e f1 44 49 79 1b 30 4c 09 60 5b bc 7b 48 de 3d e4 1d 79 d7 d7 e7 f3"
+        " 97 d3 f9 f4 7a e4 45 b1 0e 37 a1 cf 75 18 47 de 97 04 12 f0 f6 a0 65 e8"
+        " ab 2b f6 b1 d6 f6 bb 69 fa 90 b5 b0 bf b1 29 02 b6 48 3f 46 ab d5 14 f1"
+        " 2e bb f0 3c 11 fb 9f 51 47 ef 24 f0 20 8c b6 b3 e5 af f8 66 3c 49 01 2e"
+        " 5f be 4e 01 46 d3 d1 f7 01 d7 dc 17 5c 29 fc 91 7e b6 8e e4 0a 25 18 3e"
+        " 37 23 f3 f7 9b 8c b1 af 1d 24 8a e5 7d b2 00 94 2f c3 35 f6 86 fd 02 ab"
+        " 8f 8e a5 a3 63 4a 73 0d b3 0c 00 d1 72 c0 6c e4 2a fc 0a 57 ec 3d 4f b6"
+        " 90 bf 0f 64 7c 38 40 e0 fd 15 af 95 a7 63 cd c5 15 7b 13 27 91 06 99 4b"
+        " 6c 78 28 9c 02 10 65 e0 46 30 91 d0 22 75 90 b1 0f 4a 39 91 72 19 9c 9c"
+        " 27 70 12 91 7f f4 14 f8 71 14 a0 ef 7e 0a 95 8e b7 92 ef 4f 26 74 c7 43"
+        " ed e9 70 0f ed 82 12 2d 77 f4 02 10 dc 81 16 a0 07 3d 01 1a c7 92 8f f0"
+        " d4 4c b1 40 c3 6b af 26 e6 f1 2d d5 69 4e a5 b2 ef 2d 36 c8 a3 99 a8 10"
+        " e0 eb 58 2e f3 57 95 6b 02 d8 a0 a0 02 3d 56 20 36 13 76 f6 5d 0a 51 50"
+        " a1 a2 c3 8f 38 84 33 d8 6c 62 a9 d9 0e c4 01 24 4b d0 a0 6c 7d 64 1a 9b"
+        " 14 d3 31 fb 0a 32 46 34 3f 96 01 b6 dc 72 91 80 b2 c8 60 1e bf 18 90 42"
+        " 0a 5f d7 1a cc 63 06 32 ab 28 33 a5 9a 6d e6 90 62 16 7d 48 29 9a 43 a4"
+        " 28 45 24 97 20 c1 a6 69 fb 74 2d 42 91 b2 04 a7 68 1b 59 b4 aa 8b ad 6a"
+        " df c3 4d a6 e1 26 1a 0b 95 59 f2 16 3f 4e 1d 3a e3 e8 98 28 18 f7 00 9c"
+        " 9c 92 02 a9 55 e1 b0 30 aa 81 36 bb bb 0b f5 8e a9 e4 70 40 6f a9 f1 2f"
+        " 70 7c 27 65 2c 27 4d b1 9a c9 32 de cf 92 28 fb 0a 72 5c a2 37 87 81 98"
+        " 3b a4 a5 8f 1b ab 06 c7 16 3c 2e 50 17 27 7d 4c 6a 58 0d 2a 23 6a 8a 5e"
+        " 7b d5 14 b6 89 5d 2a d9 4d 4d 65 8b ee a5 ae d5 d2 54 a5 d7 40 a9 4f 37"
+        " 37 41 a8 d5 51 42 50 8d 2d 00 c4 aa 69 c2 10 22 b4 dd ad 35 d5 70 82 d5"
+        " de 84 21 96 5b 09 41 b4 59 0e b5 56 61 e5 50 ab a9 a9 dc b1 20 0b 20 b7"
+        " 58 46 6f fc 37 7b fd 16 b4 8b d2 79 00 e8 93 1f 2c 41 27 32 62 9c 19 5f"
+        " 60 af 98 03 ac 93 28 10 c0 e2 0d 23 92 07 b3 bc 4d d6 90 76 68 45 85 ad"
+        " 88 d7 48 16 c7 d8 72 c1 6f d8 db 38 59 0b 38 f3 77 e0 7f c6 30 63 12 21"
+        " 93 91 e0 5e 70 0b 11 06 22 9c b4 9f 48 89 df f3 ec 08 fb c6 e1 94 fa c5"
+        " 0e 60 94 82 e4 20 4c 6f 50 1f 71 2d 3a 71 6d 52 1a a9 93 c3 2c d7 c7 bd"
+        " d2 31 48 b3 47 36 f7 c7 74 b3 ea 4a e5 9a 5b d7 f0 6e 6a 9a 63 e2 b5 79"
+        " d2 a4 a2 d0 6d 91 41 2f e5 79 51 b7 60 95 78 f4 c0 6c a4 20 dd 2a cb 77"
+        " ef 7f fe e3 d3 f2 4f 87 24 b9 e3 a7 b9 0f 0f 15 b0 25 ce 03 57 76 1a 1c"
+        " da 6c 92 11 fa 50 7a ff cc 17 a1 a1 0e 76 2a e1 4b 12 e2 d2 34 a9 4d 16"
+        " 0d a8 94 37 77 c9 cd a8 a5 83 46 78 29 1e 97 77 fb 04 9f b6 89 17 31 a9"
+        " b0 1e 65 b5 6a 44 32 5b c4 ee 65 57 ed 1e bd 87 f5 ed d4 95 7e 36 8e 3c"
+        " d3 d1 80 6d e7 4d e6 08 ce 22 b8 ab 6d 38 ed 8e b1 b6 9a c6 02 69 5b 14"
+        " ce 85 d0 41 fe 9e 84 6f 27 f9 09 b1 bb c9 fc e8 04 ae 51 04 b7 3f 13 34"
+        " 0a 77 a2 d3 ca af b5 f1 57 f2 15 89 db 1c 5a 1f 7d 95 09 2d 52 47 d8 33"
+        " 23 c8 66 c4 6f 46 53 4b f4 63 b2 5f a3 bb 90 0e 26 05 35 fb fb c9 74 d3"
+        " e0 cb 4d c0 cf e2 45 91 48 d8 50 e5 2a 6a 4c be 2e 37 a9 ff b0 73 b3 45"
+        " 4e 9e 5e 13 b2 d5 a9 e9 7d 4a f3 29 7b 4a b9 36 06 33 30 9e ce 4f e2 1c"
+        " 57 76 2a 64 43 09 be 06 11 f1 3d a8 c5 f8 66 84 d1 33 40 99 c9 83 8d 60"
+        " 25 99 83 6c 60 69 0f 31 01 1e 47 f7 3c 42 da 8b 63 3e 0c 43 4e 93 10 9d"
+        " 15 09 d6 b3 99 81 ce 95 07 d9 82 86 18 62 10 bd c3 d4 25 b7 04 72 62 0d"
+        " c5 b0 9e cf 0e 54 c2 3f c8 0a 14 c0 10 1b a8 c4 37 fa 9b 44 20 2b 4a b0"
+        " e7 9e 3f 71 52 59 94 b1 63 88 1d 08 20 d2 1a 18 24 98 3a 98 10 50 29 e2"
+        " 71 3a 08 6f c3 20 21 0d 85 67 ed 56 c0 75 82 59 b6 46 cb 10 89 c4 7c 36"
+        " 3f 9f d2 ef 5f d1 ef 5b c4 49 e9 f3 d9 9c 7a fd 82 96 7e 45 4b 9f cf ed"
+        " f7 0f 77 6d cb d1 71 a0 5f 5b 50 5a 9d 4a 30 dc c4 39 56 44 34 74 63 79"
+        " c0 c2 15 8f 07 2e 70 46 b9 7e bc ff 0f 12 c0 3c 17 2d ef 5f 3f 09 61 88"
+        " 8b 82 81 64 21 10 28 a2 bc 35 02 0c ef e0 30 09 0c 0a 12 a4 ba 86 21 79"
+        " 40 b0 88 f4 3f 37 ee cd 8d 14 e7 c5 93 90 c6 be 1f 1a 90 23 db ca ee 8c"
+        " 99 8c 0a 66 3b a9 25 51 d9 d6 f2 08 e9 b2 fb c2 6a e0 ca 70 83 51 b3 fe"
+        " c1 1c f8 ca 98 67 66 6f 26 9a e1 9c 26 8d 96 59 86 05 c8 16 96 3e 31 1d"
+        " 2f e6 ad 0a 6d 04 be 6c 6b b9 20 75 1e 63 43 74 2b 4c 4e 4f 93 b5 1b f3"
+        " 99 29 56 cd 9b ed 36 dd 4f e5 f2 8b 0e ea 52 43 42 18 61 00 e5 02 c1 ff"
+        " d5 ab 8d 25 1c 04 f7 21 25 a3 cf f1 7e 33 70 1c d7 b3 6b 45 9e 97 2b c2"
+        " 08 af 29 23 ff 9e f7 aa bd af 36 a9 f2 8f b9 77 0d e3 44 79 ce a2 9e 03"
+        " d8 51 eb 73 69 75 97 00 5d da 9d 95 41 97 72 bf 82 a1 0b a1 4f 1d b1 87"
+        " 7e 8f f2 62 b7 e1 3b ab 8e 2e 88 1e c5 48 a7 13 87 d4 28 5d 40 f7 2f 5d"
+        " 12 fc 2d 6a 98 c3 ae 6d bb cb 30 cd 4b d8 d6 ca 27 31 a6 07 94 40 dd fe"
+        " eb 57 19 75 df 02 d6 2d 65 6d 89 58 54 42 e7 91 f7 a1 85 4f 18 08 bc e1"
+        " ac df 7f 5a 97 89 03 ca b1 8d b1 16 58 ee 1b f7 d3 2a 93 1d 2e 56 ab d5"
+        " 3f 21 4b a5 98"
+    ),
+    _QUEUEDROP_POLICY: bytes.fromhex(
+        "78 da 85 93 4b 93 da 30 0c c7 bf 8a 86 73 02 b1 f3 a4 9c 76 66 0f bd b5"
+        " 53 a6 27 e0 60 12 11 dc 06 3b 75 0c cb 7e fb 2a 84 57 b4 d3 6d 2e d8 42"
+        " 8f bf a5 9f 56 2b 91 88 22 0e 44 b0 9a c0 e5 5b 4f f0 a4 2b 34 25 ae 27"
+        " 5f e8 f6 fd b8 6d 74 09 cb af 2f a1 4c 33 e8 ec d1 95 18 6e b5 a9 b4 a9"
+        " e1 80 5e 55 ca 2b d0 06 fe 1c 55 a3 fd fb ac c3 43 ed b0 0d 2b dd b5 b6"
+        " d3 5e 5b d3 4d 7f 75 d6 80 f2 d0 68 83 10 cb 34 80 9d c6 a6 82 6e af 28"
+        " ed 02 fc 1e 01 cf aa f4 d7 0a 50 2a aa 40 a9 f1 e6 49 f7 21 5a 39 84 ad"
+        " 3d d2 95 8a f6 71 ad d3 27 72 84 97 9f af 61 5c 44 d0 aa f2 37 fa 05 18"
+        " eb a1 74 48 8f f1 5a 35 70 20 1f 47 87 29 fc c0 21 de 1a 0c bd 0d e9 87"
+        " 8e 20 23 99 85 42 86 32 86 9d 75 97 cc 8e 7a 81 6f 48 85 6d 5d f7 ef a5"
+        " 6c a4 91 5e 04 a5 35 de f5 7a 29 11 0e de f6 cd d0 49 b5 ad b3 27 aa 67"
+        " 77 8f 94 f2 92 f2 24 a6 62 ba 9e 04 93 cd 26 b8 34 3e 0f e6 f7 c6 f7 9f"
+        " 88 a2 80 fe 7e 32 e4 f9 d8 10 cf 99 43 91 31 43 16 33 43 94 8e 0d 32 4d"
+        " c6 86 5c b0 08 c1 22 84 8c ee 9a e7 79 20 a2 91 e8 b4 18 7b 17 4c 62 c1"
+        " b3 73 c5 1f ea 4b 26 38 62 29 52 d6 25 29 f3 41 5e 26 d2 f4 13 96 97 03"
+        " 99 f0 44 26 cd f1 d0 2a d3 9f 6e 88 f7 93 a2 21 ce 4a eb 70 66 b7 1d ba"
+        " 93 da ea 1e ed 69 fb be 20 06 09 a3 01 a7 72 8f 1d 4d 9e b0 2e 8f ce 11"
+        " 66 84 6a 83 b0 57 dd fe 82 6b 0f 45 85 65 43 c4 56 4f 85 ae d8 e2 59 77"
+        " be 87 ea 59 ce 83 bc 1a cf e1 eb b7 25 a5 1c 56 ad df 9f 9b aa 2b 8e a4"
+        " 67 0a d7 05 bd 2e a6 36 1e 6b 47 5a ef ab 19 fc 6b 0f 1e 4f b1 07 ed 3d"
+        " 56 0f 34 a9 8f f3 40 8e d1 cc d9 d8 a4 60 73 4e 24 9f 2b 1b 1b 03 b3 e0"
+        " 53 8c 99 21 61 f1 d9 ff 96 83 ef 82 4c 3f 80 cc 51 4b b8 47 9c dd 7b 90"
+        " c9 40 e4 a3 26 48 ee 9e cc 79 53 b8 82 98 b2 6d fe 02 9c 97 58 9f"
+    ),
+    _QUEUEDROP_LEDGER: bytes.fromhex(
+        "78 da 7d cd 3b 0e 02 31 0c 00 d1 ab a0 d4 5b f8 9f 84 ab 64 b7 70 e2 58"
+        " db 73 7f 09 44 41 c9 54 d3 bd 31 18 da 81 c7 28 8f 5f 67 79 dd 4e 6a 67"
+        " 79 7e de d9 85 51 d7 6c ec 89 68 51 a9 6b 52 b3 8d 84 58 bb 7b ac c9 1a"
+        " 06 06 e4 c9 6e 5c 03 82 44 30 75 f9 3e 4b b9 ae 63 30 c9 5f a6 6f 65 d5"
+        " 88 5a 57 90 37 c8 a0 ad e2 0e 14 d8 6d fa 9e b2 c8 b8 23 26 a1 08 01 f2"
+        " dc ab a6 52 68 9d 86 5f e6 7a 03 a1 51 34 3b"
+    ),
+    _QUEUEDROP_REDACTION_CONTRACT: bytes.fromhex(
+        "78 da a5 52 4d 4f c2 40 14 fc 2b 9b 9e 20 a9 a6 20 50 3c 70 30 5a 4c 13"
+        " 84 44 c0 0b 90 97 b5 fb 80 8d 65 8b fb 81 fa ef 7d 65 09 4a ac 86 c4 36"
+        " d9 c3 66 76 66 de bc 99 cd ae a2 66 18 85 b3 80 1d be 79 90 bd ed 40 bb"
+        " 0d 18 b9 52 52 ad c0 60 a6 d1 ce 83 30 58 2c c2 59 bb 75 5d 81 df 70 e5"
+        " 78 0e 16 8d 45 0d ce d0 21 85 29 df 84 67 33 77 c8 49 e3 c0 cc 0d 51 58"
+        " 96 a3 aa c1 38 19 8e d3 49 fa 94 40 3f 1d 24 70 3b 1a f6 d3 fb e9 e3 cd"
+        " 24 1d 0d e9 2a 19 dc 8d eb ac d7 63 cd b6 a7 69 b5 ff 63 f0 61 0f 9c ec"
+        " 71 53 82 a5 1e e5 99 e3 bd 41 81 4b 56 12 c1 8b 2a de 14 64 85 52 98 59"
+        " 59 28 e0 4a c0 56 cb 1d b7 48 d7 eb 42 5b 58 4a cc 85 01 ae 11 34 0a 9e"
+        " 59 14 c0 2d e0 0e f5 07 08 dc da 75 cd 93 b7 a3 e3 f4 f3 a0 fc 93 77 42"
+        " b3 2f 76 c6 73 c9 0d 1a 46 2a cc ae 91 1d 94 98 1f 8a 79 41 46 4a ac d8"
+        " f2 57 87 97 9e c7 d3 77 ba 27 a9 d4 7c 2c 64 20 2f 3e 36 a8 2c 38 9d d3"
+        " a0 a4 bd 75 cf b9 cc 2e 0a 2d 57 52 cd 83 fa 61 f8 b8 59 45 50 9d 2b 0d"
+        " ef 54 b9 58 5a 4a fd 7b c4 b5 df 32 be 2d d4 52 ae 1c 45 54 be 9a 68 87"
+        " 47 dd b8 62 9d 3f 7c 7b 6c b7 71 f6 ea 8f 16 cf 28 c0 89 b9 bd 52 1c 75"
+        " 7e 2a fd 51 9d 38 ea 9e 56 87 d6 6a f1 dd c2 33 b9 10 df 2a 64 aa 3a a4"
+        " ca b6 50 7d 78 b6 a6 53 09 d4 a8 4d 59 9b c5 27 38 98 34 bd"
+    ),
+}
+
+
+def _queuedrop_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _QUEUEDROP_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_QUEUEDROP_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _queuedrop_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _QUEUEDROP_PINS
+        and hashlib.sha256(actual).digest() == _QUEUEDROP_PINS[path][1]
+    ):
+        return _queuedrop_source_predecessor(path, actual)
+    return actual
+
+
+def _queuedrop_live_bytes(path: str) -> bytes:
+    # Without a release freeze's own record.
+    if path == "quality/security-false-positive-dispositions.json":
+        live = _frozen_rc_read_policy(_CLEANUP1212_ROOT)
+    else:
+        live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return live
+
+
+@pytest.mark.parametrize("path", sorted(_QUEUEDROP_PINS))
+def test_queuedrop_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _QUEUEDROP_PINS[path]
+    live = _queuedrop_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _queuedrop_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _queuedrop_source_predecessor(path, restored) == restored
+    assert _queuedrop_source_if_current(path, live) == restored
+    assert _queuedrop_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _queuedrop_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _benchcap_source_if_current(path, live) == (
+        _benchcap_source_if_current(path, restored)
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_QUEUEDROP_PINS))
+def test_queuedrop_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _queuedrop_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _queuedrop_source_predecessor(path, changed)
+    previous, _current = _QUEUEDROP_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _QUEUEDROP_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _queuedrop_source_predecessor(path, changed)
+
+
+def test_queuedrop_leaves_other_sources_alone() -> None:
+    assert _queuedrop_source_predecessor("unrelated", b"same") == b"same"
+    assert _queuedrop_source_if_current("unrelated", b"same") == b"same"
+
+
+# policy record -> rebound companion
+_QUEUEDROP_RECORDS = {
+    417: _QUEUEDROP_REDACTION_CONTRACT,
+    475: _QUEUEDROP_OBSERVABILITY,
+}
+
+
+def _queuedrop_documents(path: str) -> tuple[Any, Any]:
+    live = _queuedrop_live_bytes(path)
+    return (
+        json.loads(_queuedrop_source_predecessor(path, live)),
+        json.loads(live),
+    )
+
+
+def test_queuedrop_rebinds_only_companion_records() -> None:
+    previous, live = (
+        document["records"] for document in _queuedrop_documents(_QUEUEDROP_POLICY)
+    )
+    assert len(previous) == len(live) == 524
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, live, strict=True))
+        if before != after
+    ]
+    assert changed == sorted(_QUEUEDROP_RECORDS)
+    for index, companion in _QUEUEDROP_RECORDS.items():
+        old, new = previous[index], live[index]
+        digests = _QUEUEDROP_PINS.get(companion)
+        assert digests is not None
+        for row, digest in zip((old, new), digests, strict=True):
+            assert row["identity"]["path"] == _QUEUEDROP_LEDGER
+            assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
+                digest.hex()
+            )
+        assert {key for key in old if old[key] != new[key]} == {
+            "evidence",
+            "identity",
+        }
+        assert new["evidence"].startswith(old["evidence"])
+
+
+def test_queuedrop_ledger_changes_only_companion_digests() -> None:
+    previous, live = (
+        document["dispositions"] for document in _queuedrop_documents(_QUEUEDROP_LEDGER)
+    )
+    rebound = []
+    for before, after in zip(previous, live, strict=True):
+        for old, new in zip(before["companions"], after["companions"], strict=True):
+            if old != new:
+                path = new["path"]
+                assert old["path"] == path
+                assert [old["sha256"], new["sha256"]] == [
+                    digest.hex() for digest in _QUEUEDROP_PINS[path]
+                ]
+                rebound.append(path)
+        assert {key for key in before if before[key] != after[key]} <= {"companions"}
+    assert sorted(rebound) == sorted(_QUEUEDROP_RECORDS.values())

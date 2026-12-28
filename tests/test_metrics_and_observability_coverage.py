@@ -264,13 +264,3 @@ def test_periodic_task_metrics():
         registry.get_sample_value("periodic_task_test_periodic_duration_seconds_count")
         == 1.0
     )
-
-
-def test_notification_queue_metrics():
-    registry = CollectorRegistry()
-    nqm = obs.create_notification_queue_metrics(registry=registry)
-    assert nqm is not None
-    nqm.dead_lettered_jobs.set(1)
-    val = registry.get_sample_value("notification_queue_dead_lettered_jobs")
-    assert val is not None
-    assert val == 1.0

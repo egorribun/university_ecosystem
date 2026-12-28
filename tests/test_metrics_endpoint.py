@@ -184,20 +184,6 @@ async def test_custom_business_metrics_increment(root_client, _configure_metrics
     assert 'login_failure_total{reason="invalid_password"}' in body
 
 
-def test_metrics_reset_isolation():
-    """Verify that calling reset on metrics collectors zeroes out values and ensures isolation."""
-    from app.core.observability import get_notification_queue_metrics
-
-    metrics_bundle = get_notification_queue_metrics()
-    metrics_bundle.queue_size.set(42)
-    assert metrics_bundle.queue_size._value.get() == 42.0
-
-    # Reset metrics bundle
-    metrics_bundle.reset()
-    # After reset, the fresh collector should be zeroed (default 0.0)
-    assert metrics_bundle.queue_size._value.get() == 0.0
-
-
 def test_alert_inputs_are_real_exported_gauges():
     from prometheus_client import CollectorRegistry, generate_latest
     from prometheus_client.parser import text_string_to_metric_families
