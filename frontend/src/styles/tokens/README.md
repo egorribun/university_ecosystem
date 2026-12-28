@@ -116,16 +116,14 @@ The canonical box-shadow focus-ring primitive is:
 ```css
 /* primitives.css */
 --focus-ring-default: 0 0 0 2px var(--color-brand);
---focus-ring-thick: 0 0 0 3px var(--color-brand);
 --focus-ring-isolated: var(--raw-shadow-focus); /* WCAG-AA double-ring */
 ```
 
-Use `--focus-ring-default` for most cases. Use `--focus-ring-thick` when
-the visual demands more emphasis (large buttons, hero CTAs). Use
-`--focus-ring-isolated` for elements rendered on **colored backgrounds**
-where the solid brand color alone would have insufficient contrast — the
-double-ring (2px bg-page + 4px primary-main) provides a WCAG-AA compliant
-focus indicator regardless of the underlying background.
+Use `--focus-ring-default` for most cases. Use `--focus-ring-isolated` for
+elements rendered on **colored backgrounds** where the solid brand color alone
+would have insufficient contrast — the double-ring (2px bg-page + 4px
+primary-main) provides a WCAG-AA compliant focus indicator regardless of the
+underlying background.
 
 These tokens are **CSS-only primitives**. Use them via `box-shadow`,
 including the `inset` variant:
