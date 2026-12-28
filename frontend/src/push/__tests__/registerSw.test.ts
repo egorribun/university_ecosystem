@@ -1144,10 +1144,14 @@ describe("registerServiceWorker", () => {
         return registration
       })
 
+      // Every step here is a promise: all of them run without a clock.
+      const promisesSettled = async () => {
+        for (let step = 0; step < 50; step += 1) await Promise.resolve()
+      }
       await fresh.listening()
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await promisesSettled()
       fresh.change("installed")
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await promisesSettled()
       expect(settled).toBe(false)
 
       fresh.change("activated")

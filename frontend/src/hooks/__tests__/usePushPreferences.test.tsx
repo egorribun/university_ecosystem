@@ -173,31 +173,57 @@ describe("usePushPreferences", () => {
     mockFetchPushTopics.mockImplementation(answer)
     const rendered = renderHook(() => usePushPreferences(), { wrapper })
     await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalled())
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    })
+    await waitFor(() => expect(rendered.result.current.pushInitializing).toBe(false))
     return rendered
   }
 
-  it("shows push as off on a device that a newer one replaced", async () => {
-    const { result } = await renderOwned(async () => ({
-      ...serverTopics(false),
-      device_fingerprints: ["000000000000"],
-    }))
+  /** The server's answer is in and the browser found the subscription. */
+  const answerArrived = (result: { current: ReturnType<typeof usePushPreferences> }) =>
+    waitFor(() => expect(result.current.topicsFetching).toBe(false))
 
-    expect(result.current.notificationsEnabled).toBe(false)
-    expect(result.current.pushSubscription).toBeNull()
-    expect(mockFetchPushTopics).toHaveBeenCalledOnce()
+  /** The answer named devices, and this endpoint has been compared with them. */
+  const deviceCheckRan = async (digest: { mock: { results: { value: unknown }[] } }) => {
+    await waitFor(() => expect(digest.mock.results).not.toHaveLength(0))
+    await act(async () => {
+      await Promise.all(digest.mock.results.map((call) => call.value))
+    })
+  }
+
+  it("shows push as off on a device that a newer one replaced", async () => {
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      const { result } = await renderOwned(async () => ({
+        ...serverTopics(false),
+        device_fingerprints: ["000000000000"],
+      }))
+      await deviceCheckRan(digest)
+
+      expect(result.current.notificationsEnabled).toBe(false)
+      expect(result.current.pushSubscription).toBeNull()
+      expect(mockFetchPushTopics).toHaveBeenCalledOnce()
+    } finally {
+      digest.mockRestore()
+    }
   })
 
-  it.each([
-    ["the server lists this device", [THIS_BROWSER_FINGERPRINT]],
-    ["the answer names no devices", undefined],
-  ])("keeps push on while %s", async (_case, devices) => {
-    const { result } = await renderOwned(async () => ({
-      ...serverTopics(false),
-      device_fingerprints: devices,
-    }))
+  it("keeps push on while the server lists this device", async () => {
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      const { result } = await renderOwned(async () => ({
+        ...serverTopics(false),
+        device_fingerprints: [THIS_BROWSER_FINGERPRINT],
+      }))
+      await deviceCheckRan(digest)
+
+      expect(result.current.notificationsEnabled).toBe(true)
+    } finally {
+      digest.mockRestore()
+    }
+  })
+
+  it("keeps push on while the answer names no devices", async () => {
+    const { result } = await renderOwned(async () => serverTopics(false))
+    await answerArrived(result)
 
     expect(result.current.notificationsEnabled).toBe(true)
   })
@@ -218,18 +244,24 @@ describe("usePushPreferences", () => {
       await result.current.enableNotifications()
     })
 
-    await act(async () => {
-      answer({ ...serverTopics(false), device_fingerprints: [] })
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    })
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      await act(async () => {
+        answer({ ...serverTopics(false), device_fingerprints: [] })
+      })
+      await deviceCheckRan(digest)
 
-    expect(result.current.pushSubscription).toBe(renewed)
+      expect(result.current.pushSubscription).toBe(renewed)
+    } finally {
+      digest.mockRestore()
+    }
   })
 
   it("keeps push on when the server cannot be asked", async () => {
     const { result } = await renderOwned(async () => {
       throw new Error("offline")
     })
+    await answerArrived(result)
 
     expect(result.current.notificationsEnabled).toBe(true)
   })
@@ -246,10 +278,9 @@ describe("usePushPreferences", () => {
     const rendered = renderHook(() => usePushPreferences(), {
       wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
     })
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalled())
     await waitFor(() => expect(rendered.result.current.topicsFetching).toBe(false))
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    })
+    await waitFor(() => expect(rendered.result.current.pushInitializing).toBe(false))
     return rendered
   }
 
