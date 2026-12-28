@@ -1,5 +1,5 @@
 import { render, renderHook, waitFor, act } from "@testing-library/react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useEffect, type ReactNode } from "react"
 
@@ -798,6 +798,27 @@ describe("MessengerContext", () => {
         active: true,
         last_seen_at: null,
       })
+    })
+  })
+
+  describe("presence refresh", () => {
+    afterEach(() => {
+      focusManager.setFocused(undefined)
+      vi.useRealTimers()
+    })
+
+    it("rereads the chat list every minute, and not in a hidden tab", async () => {
+      vi.useFakeTimers()
+      renderHook(() => useMessenger(), { wrapper })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(mocks.chatApi.getChats).toHaveBeenCalledTimes(1)
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(mocks.chatApi.getChats).toHaveBeenCalledTimes(2)
+
+      focusManager.setFocused(false)
+      await act(() => vi.advanceTimersByTimeAsync(180_000))
+      expect(mocks.chatApi.getChats).toHaveBeenCalledTimes(2)
     })
   })
 })

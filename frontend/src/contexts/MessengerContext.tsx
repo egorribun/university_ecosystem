@@ -12,6 +12,10 @@ import { getUnreadChatCount, MessengerContext, useMessenger } from "./MessengerC
 // shell imports only the dependency-free core module.
 export { useMessenger }
 
+// A lost presence event is not repeated, so an open screen rereads the chat list
+// now and then. React Query pauses this while the tab is hidden.
+const CHAT_LIST_REFRESH_MS = 60_000
+
 const createEmptyPresenceMap = (): Record<string, PresenceStatus> =>
   Object.create(null) as Record<string, PresenceStatus>
 
@@ -180,6 +184,7 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
       return result
     },
     enabled: realtimeEnabled,
+    refetchInterval: CHAT_LIST_REFRESH_MS,
   })
   const chatsData = useProjectedMessengerChats(canonicalChats, user?.id ?? null)
 
