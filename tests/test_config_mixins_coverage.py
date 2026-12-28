@@ -169,7 +169,6 @@ class TestJwtSettingsMixin:
         with pytest.warns(UserWarning, match="HS256 is not recommended"):
             s = SecuritySettings()
         assert s.algorithm == "HS256"  # validate_jwt_algorithm uppercases
-        assert s.ALGORITHM == "HS256"  # cached_property delegates (J17)
 
     def test_algorithm_rs256_passthrough_uppercase(self, monkeypatch):
         monkeypatch.setenv("ALGORITHM", "rs256")

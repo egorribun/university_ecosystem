@@ -146,12 +146,7 @@ async def test_get_auth_by_email_and_id(user_repo, test_user):
     assert by_email is not None
     assert by_email.id == test_user.id
 
-    by_id = await user_repo.get_auth_by_id(test_user.id)
-    assert by_id is not None
-    assert by_id.id == test_user.id
-
-    # Invalid-UUID + missing-email branches return None.
-    assert await user_repo.get_auth_by_id("not-a-uuid") is None
+    # Missing-email branch returns None.
     assert await user_repo.get_auth_by_email("missing@example.com") is None
 
 
@@ -585,16 +580,6 @@ async def test_list_users_restricts_group_membership(
 
     assert {user.id for user in results} == {first.id, second.id}
     assert all(user.group_id == group.id for user in results)
-
-
-@pytest.mark.asyncio
-async def test_count_active_excludes_disabled_accounts(user_repo, user_factory):
-    assert await user_repo.count_active() == 0
-    await user_factory(is_active=True)
-    await user_factory(is_active=False)
-    await user_factory(is_active=True)
-
-    assert await user_repo.count_active() == 2
 
 
 @pytest.mark.asyncio

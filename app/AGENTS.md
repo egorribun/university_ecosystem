@@ -154,7 +154,6 @@ except Exception as err:  # RZ-22-01-JUSTIFIED: fail-closed auth fallback with a
   - `settings.cache`
   - `settings.observability`
   - `settings.storage`
-  - `settings.notifications`
   - `settings.integrations`
 - Phase 2 implementation returns `_NamespaceView[T]` proxy objects instead of leaking monolithic `self`.
 
@@ -165,7 +164,7 @@ except Exception as err:  # RZ-22-01-JUSTIFIED: fail-closed auth fallback with a
 
 ### 5.3. Cache Decorator & Clustering
 - The `@cached()` decorator forwards `_l1_ttl` parameter to the `TieredCache` in-memory L1 layer (TD-33-09).
-- `RedisClusterCache.invalidate()` supports glob patterns via `SCAN` iteration (TD-33-10).
+- `RedisCache.invalidate()` supports glob patterns via `SCAN` iteration (TD-33-10).
 - Rate limiter uses `RedisCircuitBreaker` (`app/core/ratelimit/circuit_breaker.py`) with 3-state machine and exponential backoff (PERF-30-01).
 
 ---

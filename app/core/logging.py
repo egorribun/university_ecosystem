@@ -876,14 +876,8 @@ def is_logger_enabled(logger: Any, level: int) -> bool:
     return bool(logger.isEnabledFor(level))
 
 
-def clear_context() -> None:
-    """Clear all bound context variables."""
-    structlog.contextvars.clear_contextvars()
-
-
 __all__ = [
     "bind_context",
-    "clear_context",
     "configure_logging",
     "get_logger",
     "get_stdlib_logger",

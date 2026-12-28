@@ -44,25 +44,6 @@ class SessionRepository(
         row = result.scalars().first()
         return self._to_dto(row) if row else None
 
-    async def revoke(
-        self, session_id: uuid.UUID | str | int, user_id: uuid.UUID | str | int
-    ) -> bool:
-        """Revoke a specific session. Returns True if session was revoked."""
-        now = datetime.now(UTC)
-        result = await self.db.execute(
-            update(ActiveSession)
-            .where(
-                and_(
-                    ActiveSession.id == session_id,
-                    ActiveSession.user_id == user_id,
-                    ActiveSession.revoked_at.is_(None),
-                )
-            )
-            .values(revoked_at=now)
-        )
-        await self.db.flush()
-        return (int(getattr(result, "rowcount", 0) or 0)) > 0
-
     async def revoke_all_except(
         self, user_id: uuid.UUID | str | int, current_session_id: uuid.UUID | str | int
     ) -> int:
@@ -98,16 +79,6 @@ class SessionRepository(
         await self.db.flush()
         return int(getattr(result, "rowcount", 0) or 0)
 
-    async def touch(self, session_id: uuid.UUID | str | int) -> None:
-        """Update last_seen_at timestamp for a session."""
-        now = datetime.now(UTC)
-        await self.db.execute(
-            update(ActiveSession)
-            .where(ActiveSession.id == session_id)
-            .values(last_seen_at=now)
-        )
-        await self.db.flush()
-
     async def touch_by_jti(self, jti: str) -> None:
         """Update last_seen_at timestamp for a session by its JTI."""
         now = datetime.now(UTC)
@@ -138,9 +109,4 @@ class SessionRepository(
         return {row[0]: row[1] for row in result.all()}
 
 
-def get_session_repository(db: AsyncDatabaseSession) -> SessionRepository:
-    """Factory function for dependency injection."""
-    return SessionRepository(db)
-
-
-__all__ = ["SessionRepository", "get_session_repository"]
+__all__ = ["SessionRepository"]

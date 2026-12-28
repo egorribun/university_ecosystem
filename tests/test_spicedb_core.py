@@ -327,6 +327,23 @@ def test_format_target_preserves_host_boundaries(host, expected):
     assert _format_target(host, 1234) == expected
 
 
+@pytest.mark.asyncio
+async def test_shared_channel_brackets_an_ipv6_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created = MagicMock()
+    created.close = AsyncMock()
+    factory = MagicMock(return_value=created)
+    monkeypatch.setattr(spicedb, "_global_channel", None)
+    monkeypatch.setattr(spicedb, "create_async_spicedb_channel", factory)
+    monkeypatch.setattr(spicedb.settings, "spicedb_endpoint", "https://[::1]")
+
+    assert await spicedb.acquire_shared_spicedb_channel() is created
+
+    assert factory.call_args.args[0] == "[::1]:443"
+    await close_global_spicedb_channel()
+
+
 @pytest.mark.parametrize("use_ssl", [True, False], ids=["tls", "plain"])
 def test_channel_carries_the_target_and_the_token(
     monkeypatch: pytest.MonkeyPatch, use_ssl

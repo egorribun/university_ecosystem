@@ -296,29 +296,6 @@ def _log_slow_query(
     )
 
 
-def _after_cursor_execute(
-    conn: Any,
-    cursor: Any,
-    statement: str,
-    parameters: Any,
-    context: Any,
-    executemany: bool,
-) -> None:
-    """Middleware-level slow query detection (uses global settings)."""
-    start_time = _query_start_time.get()
-    if start_time is None:
-        return
-
-    elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-    _query_start_time.set(None)
-
-    # Future — split into READ (200ms) and WRITE (500ms) thresholds
-    # for better OLTP monitoring granularity.
-    threshold = getattr(settings, "slow_query_threshold_ms", 500.0)
-    if elapsed_ms >= threshold:
-        _log_slow_query(statement, elapsed_ms, threshold, executemany)
-
-
 def _setup_slow_query_logging(engine: AsyncEngine, current_settings: Settings) -> None:
     """
     Set up slow query logging for the given engine.
@@ -365,9 +342,8 @@ def _setup_slow_query_logging(engine: AsyncEngine, current_settings: Settings) -
         return  # Already registered — idempotent, no-op.
 
     event.listen(sync_engine, "before_cursor_execute", _before_cursor_execute)
-    # Use the closure that captured _threshold_ms at setup time,
-    # replacing the module-level _after_cursor_execute which called
-    # getattr(settings, ...) on every single query execution.
+    # Use the closure that captured _threshold_ms at setup time
+    # rather than calling getattr(settings, ...) on every query execution.
     event.listen(sync_engine, "after_cursor_execute", _after_cursor_execute_closure)
     logger.info(
         "Slow query logging enabled",

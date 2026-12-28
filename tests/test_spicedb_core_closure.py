@@ -65,6 +65,7 @@ async def test_close_global_channel_is_noop_when_channel_is_absent(monkeypatch):
     ("endpoint", "insecure", "expected"),
     [
         ("https://:443", None, ("localhost", 443, True)),
+        ("https://[::1]", None, ("::1", 443, True)),
         ("spicedb:50051", None, ("spicedb", 50051, True)),
         ("spicedb:50051", "TRUE", ("spicedb", 50051, False)),
         ("grpc://spicedb", "true", ("spicedb", 50051, False)),

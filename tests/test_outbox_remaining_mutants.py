@@ -26,10 +26,10 @@ async def test_multiple_durable_deferrals_are_excluded_from_completed_batch_coun
     rows = [
         StoredEvent(
             id=uuid.uuid4(),
-            event_type="user.created",
+            event_type="event.updated",
             aggregate_type="User",
             aggregate_id=user_id,
-            payload={"user_id": user_id, "email": "user@example.test"},
+            payload={"event_id_entity": user_id, "title": "user@example.test"},
             error_count=0,
         )
         for user_id in user_ids
@@ -41,11 +41,11 @@ async def test_multiple_durable_deferrals_are_excluded_from_completed_batch_coun
     bus = EventBus()
 
     async def handler(event):
-        if event.user_id in deferred_users:
+        if event.event_id_entity in deferred_users:
             raise DurableEventDeferred()
         delivered_users.append(event.user_id)
 
-    bus.subscribe("user.created", handler)
+    bus.subscribe("event.updated", handler)
     monkeypatch.setattr("app.workers.outbox.event_bus", bus)
     worker = OutboxWorker(batch_size=3)
 

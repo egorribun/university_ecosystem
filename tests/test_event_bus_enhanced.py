@@ -17,7 +17,7 @@ from app.core.events import (
     DomainEvent,
     EventBus,
     EventMetadata,
-    UserCreated,
+    EventUpdated,
 )
 
 # ============================================================
@@ -58,7 +58,7 @@ def test_event_metadata_custom_values():
 
 def test_domain_event_has_metadata():
     """Test DomainEvent includes metadata field."""
-    event = UserCreated(user_id=1, email="test@example.com")
+    event = EventUpdated(event_id_entity=1, title="test@example.com")
 
     assert event.metadata is not None
     assert isinstance(event.metadata, EventMetadata)
@@ -68,7 +68,7 @@ def test_domain_event_has_metadata():
 def test_domain_event_custom_metadata():
     """Test DomainEvent with custom metadata."""
     metadata = EventMetadata(correlation_id="test-123", user_id=1)
-    event = UserCreated(user_id=1, email="test@example.com", metadata=metadata)
+    event = EventUpdated(event_id_entity=1, title="test@example.com", metadata=metadata)
 
     assert event.metadata.correlation_id == "test-123"
     assert event.metadata.user_id == 1
@@ -102,9 +102,9 @@ async def test_event_bus_middleware():
         execution_order.append("handler")
 
     bus.add_middleware(middleware)
-    bus.subscribe("user.created", handler)
+    bus.subscribe("event.updated", handler)
 
-    event = UserCreated(user_id=1, email="test@example.com")
+    event = EventUpdated(event_id_entity=1, title="test@example.com")
     await bus.publish(event)
 
     assert execution_order == ["middleware_before", "handler", "middleware_after"]
@@ -131,9 +131,9 @@ async def test_event_bus_middleware_chain():
 
     bus.add_middleware(mw1)
     bus.add_middleware(mw2)
-    bus.subscribe("user.created", handler)
+    bus.subscribe("event.updated", handler)
 
-    await bus.publish(UserCreated(user_id=1, email="test@example.com"))
+    await bus.publish(EventUpdated(event_id_entity=1, title="test@example.com"))
 
     # First added is outermost
     assert order == [
@@ -155,9 +155,9 @@ async def test_event_bus_dlq_integration():
     async def failing_handler(event: DomainEvent) -> None:
         raise ValueError("Test error")
 
-    bus.subscribe("user.created", failing_handler)
+    bus.subscribe("event.updated", failing_handler)
 
-    event = UserCreated(user_id=1, email="test@example.com")
+    event = EventUpdated(event_id_entity=1, title="test@example.com")
     await bus.publish(event)
 
     assert dlq.size == 1
@@ -193,7 +193,7 @@ def test_event_bus_clear():
 async def test_dlq_add_and_get():
     """Test adding and retrieving failed events."""
     dlq = DeadLetterQueue()
-    event = UserCreated(user_id=1, email="test@example.com")
+    event = EventUpdated(event_id_entity=1, title="test@example.com")
     error = ValueError("Test error")
 
     await dlq.add(event, error, "test_handler")
@@ -212,13 +212,13 @@ async def test_dlq_max_size():
     dlq = DeadLetterQueue(max_size=3)
 
     for i in range(5):
-        event = UserCreated(user_id=i, email=f"user{i}@example.com")
+        event = EventUpdated(event_id_entity=i, title=f"user{i}@example.com")
         await dlq.add(event, ValueError("error"), None)
 
     assert dlq.size == 3
     events = list(dlq._queue)
     # Should have the last 3 events (oldest dropped)
-    user_ids = [e.event.user_id for e in events]
+    user_ids = [e.event.event_id_entity for e in events]
     assert user_ids == [2, 3, 4]
 
 
@@ -226,8 +226,8 @@ async def test_dlq_max_size():
 async def test_dlq_remove():
     """Test removing specific event from DLQ."""
     dlq = DeadLetterQueue()
-    event1 = UserCreated(user_id=1, email="test1@example.com")
-    event2 = UserCreated(user_id=2, email="test2@example.com")
+    event1 = EventUpdated(event_id_entity=1, title="test1@example.com")
+    event2 = EventUpdated(event_id_entity=2, title="test2@example.com")
 
     await dlq.add(event1, ValueError("error1"), None)
     await dlq.add(event2, ValueError("error2"), None)
@@ -242,7 +242,7 @@ async def test_dlq_remove():
 
 def test_failed_event_to_dict():
     """Test FailedEvent serialization."""
-    event = UserCreated(user_id=1, email="test@example.com")
+    event = EventUpdated(event_id_entity=1, title="test@example.com")
     failed = FailedEvent(
         event=event,
         error="Test error",
@@ -253,7 +253,7 @@ def test_failed_event_to_dict():
     data = failed.to_dict()
 
     assert data["event_id"] == event.event_id
-    assert data["event_type"] == "user.created"
+    assert data["event_type"] == "event.updated"
     assert data["error"] == "Test error"
     assert data["error_type"] == "ValueError"
     assert data["handler_name"] == "test_handler"

@@ -275,7 +275,6 @@ async def test_sensitive_login_rate_limit(
     # (with IP 127.0.0.1) don't prematurely trigger the sensitive-route rate limiter
     # and block our attempts with 429 before the lockout mechanism fires with 423.
     ratelimit_module.clear_memory_state()
-    ratelimit_module.clear_delay_memory()
 
     # Mock AuditService.log to avoid SQLite lock contention during rapid-fire hits
     monkeypatch.setattr(
@@ -892,7 +891,6 @@ async def test_sensitive_dependency_memory_backend(monkeypatch):
     monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
     monkeypatch.setattr(settings, "rate_limit_storage_uri", "memory://")
     ratelimit_module.clear_memory_state()
-    ratelimit_module.clear_delay_memory()
 
     dependency = ratelimit_module.sensitive_route_limit(
         limit=2, window_sec=60, key_prefix="memory-dep"
@@ -924,7 +922,6 @@ async def test_sensitive_dependency_memory_backend_resolves_proxy_headers(monkey
     monkeypatch.setattr(settings, "rate_limit_storage_uri", "memory://")
     monkeypatch.setattr(settings, "trusted_proxies", "127.0.0.1")
     ratelimit_module.clear_memory_state()
-    ratelimit_module.clear_delay_memory()
 
     dependency = ratelimit_module.sensitive_route_limit(
         limit=2, window_sec=60, key_prefix="memory-proxy"
@@ -967,7 +964,6 @@ async def test_sensitive_dependency_memory_backend_ignores_untrusted_proxy_heade
     monkeypatch.setattr(settings, "rate_limit_storage_uri", "memory://")
     monkeypatch.setattr(settings, "trusted_proxies", "")
     ratelimit_module.clear_memory_state()
-    ratelimit_module.clear_delay_memory()
 
     dependency = ratelimit_module.sensitive_route_limit(
         limit=2, window_sec=60, key_prefix="memory-untrusted-proxy"
@@ -1390,11 +1386,6 @@ async def test_fastapi_ratelimit_additional_coverage(monkeypatch):
             with pytest.raises(RateLimitStorageUnavailable):
                 await client.get("/test-unavailable-limit")
 
-    # 5. Test get_progressive_delay_tracker settings exception
-    with patch("app.core.ratelimit.fastapi.settings", new=None):
-        tracker = ratelimit_module.get_progressive_delay_tracker()
-        assert tracker._redis_url is None
-
     # 6. Test rate limit disabled
     monkeypatch.setattr(settings, "rate_limit_enabled", False)
     dependency = ratelimit_module.sensitive_route_limit(limit=1, window_sec=60)
@@ -1606,7 +1597,6 @@ async def test_sensitive_login_lockout_alone_answers_423_within_limiter_budget(
     headers = {"Content-Type": "application/x-www-form-urlencoded"}
 
     ratelimit_module.clear_memory_state()
-    ratelimit_module.clear_delay_memory()
     monkeypatch.setattr(
         "app.services.audit_service.AuditService.log", lambda *args, **kwargs: None
     )

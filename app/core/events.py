@@ -108,47 +108,7 @@ def register_domain_event[E: type[DomainEvent]](cls: E) -> E:
     return cls
 
 
-# User Events
-@register_domain_event
-@dataclass
-class UserCreated(DomainEvent):
-    """Fired when a new user is created."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    user_id: UUID | None = None
-    email: str = ""
-
-    EVENT_TYPE: ClassVar[str] = "user.created"
-
-
 # Auth Events
-@register_domain_event
-@dataclass
-class UserLoggedIn(DomainEvent):
-    """Fired when a user logs in successfully."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    user_id: UUID | None = None
-    ip_address: str | None = None
-
-    EVENT_TYPE: ClassVar[str] = "auth.login"
-
-
-@register_domain_event
-@dataclass
-class MfaEnabled(DomainEvent):
-    """Fired when MFA is enabled for a user."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    user_id: UUID | None = None
-    method: str = "totp"
-
-    EVENT_TYPE: ClassVar[str] = "auth.mfa_enabled"
-
-
 @register_domain_event
 @dataclass
 class MfaEmailDeliveryRequested(DomainEvent):
@@ -298,19 +258,6 @@ class EventUpdated(DomainEvent):
     title: str = ""
 
     EVENT_TYPE: ClassVar[str] = "event.updated"
-
-
-@register_domain_event
-@dataclass
-class EventRegistration(DomainEvent):
-    """Fired when a user registers for an event."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    event_id_entity: UUID | None = None
-    user_id: UUID | None = None
-
-    EVENT_TYPE: ClassVar[str] = "event.registration"
 
 
 @register_domain_event
@@ -490,20 +437,6 @@ class AttachmentCleanupRequested(DomainEvent):
     attachment_urls: list[str] = field(default_factory=list)
 
     EVENT_TYPE: ClassVar[str] = "chat.attachment_cleanup_requested"
-
-
-@register_domain_event
-@dataclass
-class NotificationSent(DomainEvent):
-    """Fired when a notification is sent."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    notification_id: str = ""
-    user_id: UUID | None = None
-    notification_type: str = ""
-
-    EVENT_TYPE: ClassVar[str] = "notification.sent"
 
 
 @register_domain_event
@@ -956,23 +889,18 @@ __all__ = [
     "EventHandler",
     "EventMetadata",
     "EventMiddleware",
-    "EventRegistration",
     "EventUpdated",
     "MessageDeleted",
     "MessageEdited",
     "MessageSent",
     "MfaEmailDeliveryRequested",
-    "MfaEnabled",
     "NewsCommentCreated",
     "NewsCreated",
     "NewsUpdated",
     "NotificationDeadLetterPurged",
     "NotificationDeadLetterRetried",
-    "NotificationSent",
     "NotificationsRequested",
     "ScheduleDeleted",
-    "UserCreated",
-    "UserLoggedIn",
     "capture_domain_events",
     "event_bus",
     "register_domain_event",

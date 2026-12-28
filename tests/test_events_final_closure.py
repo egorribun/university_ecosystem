@@ -7,10 +7,10 @@ import pytest
 
 @pytest.mark.asyncio
 async def test_event_bus_handler_lifecycle_and_successful_publish():
-    from app.core.events import EventBus, UserCreated
+    from app.core.events import EventBus, EventUpdated
 
     bus = EventBus()
-    event = UserCreated(email="events@example.com")
+    event = EventUpdated(title="events@example.com")
     handler = AsyncMock()
     all_handler = AsyncMock()
 
@@ -33,10 +33,10 @@ async def test_event_bus_handler_lifecycle_and_successful_publish():
 
 @pytest.mark.asyncio
 async def test_event_bus_handler_failure_without_dlq_is_contained():
-    from app.core.events import EventBus, UserCreated
+    from app.core.events import EventBus, EventUpdated
 
     bus = EventBus()
-    event = UserCreated(email="events@example.com")
+    event = EventUpdated(title="events@example.com")
     failure_attempts = []
 
     async def failing_handler(received_event):

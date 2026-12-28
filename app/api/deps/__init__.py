@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from app.api.deps.auth import (
     _enforce_fresh_mfa,
-    get_current_admin_user,
     get_current_admin_user_from_dishka,
     get_current_user,
     get_current_user_auth_dto,
@@ -25,7 +24,6 @@ from app.core.database import get_db, get_read_db
 
 __all__ = [
     "_enforce_fresh_mfa",
-    "get_current_admin_user",
     "get_current_admin_user_from_dishka",
     "get_current_user",
     "get_current_user_auth_dto",

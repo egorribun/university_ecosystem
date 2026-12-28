@@ -339,13 +339,7 @@ async def test_svc_027_upsert_user_topics_uses_atomic_on_conflict_upsert() -> No
 async def test_svc_028_event_handlers_format_uuids_with_percent_s(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.core.events import (
-        EventRegistration,
-        MfaEnabled,
-        NotificationSent,
-        UserCreated,
-        UserLoggedIn,
-    )
+    from app.core.events import EventCreated
     from app.services import event_handlers
 
     recorded: list[tuple[str, tuple[Any, ...]]] = []
@@ -359,21 +353,12 @@ async def test_svc_028_event_handlers_format_uuids_with_percent_s(
 
     uid = uuid.uuid4()
     eid = uuid.uuid4()
-    nid = uuid.uuid4()
-    await event_handlers.handle_user_created(UserCreated(user_id=uid))
-    await event_handlers.handle_user_logged_in(
-        UserLoggedIn(user_id=uid, ip_address="1.2.3.4")
+    await event_handlers.handle_event_created(
+        EventCreated(event_id_entity=eid, organizer_id=uid, title="Event")
     )
-    await event_handlers.handle_mfa_enabled(MfaEnabled(user_id=uid, method="totp"))
-    await event_handlers.handle_event_registration(
-        EventRegistration(event_id_entity=eid, user_id=uid)
-    )
-    await event_handlers.handle_notification_sent(
-        NotificationSent(notification_id=nid, user_id=uid, notification_type="system")
-    )
-    assert len(recorded) == 5
-    for rendered, _ in recorded:
-        assert str(uid) in rendered
+    assert len(recorded) == 1
+    assert str(eid) in recorded[0][0]
+    assert str(uid) in recorded[0][0]
 
 
 # ---------------------------------------------------------------------------

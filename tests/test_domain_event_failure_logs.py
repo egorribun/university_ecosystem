@@ -13,7 +13,7 @@ async def test_handler_failure_logs_class_and_preserves_dlq_record(
     bus = events.EventBus()
     queue = DeadLetterQueue()
     bus.set_dlq(queue)
-    event = events.UserCreated()
+    event = events.EventUpdated()
 
     async def failing_handler(_event: events.DomainEvent) -> None:
         raise ValueError("synthetic private handler detail")
@@ -45,7 +45,7 @@ async def test_double_failure_logs_both_classes_without_record_data() -> None:
     queue = AsyncMock(spec=DeadLetterQueue)
     queue.add.side_effect = OSError("synthetic private DLQ detail")
     bus.set_dlq(queue)
-    event = events.UserCreated()
+    event = events.EventUpdated()
     handler_error = ValueError("synthetic private handler detail")
 
     async def failing_handler(_event: events.DomainEvent) -> None:

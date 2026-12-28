@@ -1,12 +1,12 @@
 from unittest.mock import AsyncMock, patch
 
 from app.core import event_dlq
-from app.core.events import EventBus, UserCreated
+from app.core.events import EventBus, EventUpdated
 
 
 async def test_in_memory_dlq_add_and_remove_only_log_event_types() -> None:
     queue = event_dlq.DeadLetterQueue()
-    event = UserCreated()
+    event = EventUpdated()
 
     with (
         patch.object(event_dlq.logger, "warning") as warning,
@@ -26,7 +26,7 @@ async def test_in_memory_dlq_add_and_remove_only_log_event_types() -> None:
 
 async def test_terminal_dlq_replay_failure_logs_type_and_retry_count() -> None:
     queue = event_dlq.DeadLetterQueue()
-    event = UserCreated()
+    event = EventUpdated()
     await queue.add(event, RuntimeError("initial"))
     bus = AsyncMock(spec=EventBus)
     bus.publish.side_effect = OSError("synthetic transport detail")

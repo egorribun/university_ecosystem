@@ -5,7 +5,6 @@ import re
 from hashlib import sha256
 from pathlib import Path
 
-SOURCE_URL = "https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt"
 SOURCE_SHA256 = "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a"
 EXPECTED_VERSION = "18.0"
 ACCEPTED_STATUSES = frozenset({"fully-qualified", "minimally-qualified"})

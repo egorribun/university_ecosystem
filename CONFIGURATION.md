@@ -98,11 +98,11 @@ corresponding plaintext variable.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `CACHE_BACKEND` | `redis`, `memory`, `tiered`, `none`, `nats` | `redis` |
+| `CACHE_BACKEND` | `redis`, `memory`, `tiered`, `none` | `redis` |
 | `CACHE_ENABLED` | Enable caching | `true` |
 | `CACHE_REDIS_URL` | Redis URL | `redis://127.0.0.1:6379/0` |
 | `REVOCATION_REDIS_URL` | Dedicated persistent/noeviction Redis URL for session revocation. The Go gateway defaults to `redis://redis:6379/0`, while ws-hub defaults to `redis://revocation-redis:6379/0`; deployment configuration must supply the intended store. | Required outside development |
-| `SHARED_REDIS_SOCKET_TIMEOUT_SECONDS` | Read/write timeout of the shared Redis client used by the revocation check, the rate limiter, the progressive login delay and the session cache. A stalled instance fails the call after this long: authenticated requests then get `503 session_verification_unavailable` (revocation is never skipped), rate limiting falls back to the stricter in-process limiter, and the session cache degrades to a miss. Must be above 0 and at most 30. | `2.0` |
+| `SHARED_REDIS_SOCKET_TIMEOUT_SECONDS` | Read/write timeout of the shared Redis client used by the revocation check, the rate limiter and the session cache. A stalled instance fails the call after this long: authenticated requests then get `503 session_verification_unavailable` (revocation is never skipped), rate limiting falls back to the stricter in-process limiter, and the session cache degrades to a miss. Must be above 0 and at most 30. | `2.0` |
 | `SHARED_REDIS_CONNECT_TIMEOUT_SECONDS` | Connect timeout of the same shared Redis client; same failure behaviour and limits. | `2.0` |
 | `NATS_URL` | NATS message bus endpoint | `nats://127.0.0.1:4222` |
 | `NATS_AUTH_TOKEN` | NATS authentication token | Empty locally; required in production |
@@ -293,16 +293,8 @@ and are not part of this inventory.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `CACHE_CONFIG_MAX_SIZE` | Cache config max size. Defined in `app/core/config/cache.py`. | `100` |
-| `CACHE_CONFIG_TTL_S` | Cache config TTL s. Defined in `app/core/config/cache.py`. | `300.0` |
 | `CACHE_DEFAULT_TTL_SECONDS` | Cache default TTL (seconds). Defined in `app/core/config/cache.py`. | `300` |
 | `CACHE_L1_TTL_SECONDS` | Cache l1 TTL (seconds). Defined in `app/core/config/cache.py`. | `60` |
-| `CACHE_NATS_BUCKET` | Cache NATS bucket. Defined in `app/core/config/cache.py`. | `ue_cache` |
-| `CACHE_NEWS_L1_MAX_SIZE` | Cache news l1 max size. Defined in `app/core/config/cache.py`. | `200` |
-| `CACHE_NEWS_L1_TTL_S` | Cache news l1 TTL s. Defined in `app/core/config/cache.py`. | `60.0` |
-| `CACHE_NEWS_L2_TTL_S` | Cache news l2 TTL s. Defined in `app/core/config/cache.py`. | `3600.0` |
-| `CACHE_USER_MAX_SIZE` | Cache user max size. Defined in `app/core/config/cache.py`. | `500` |
-| `CACHE_USER_TTL_S` | Cache user TTL s. Defined in `app/core/config/cache.py`. | `60.0` |
 | `CACHE_WARMUP_ENABLED` | Cache warmup enabled. Defined in `app/core/config/cache.py`. | `false` |
 | `CACHE_WARMUP_MAX_AGE_SECONDS` | Cache warmup max age (seconds). Defined in `app/core/config/cache.py`. | `120` |
 | `CACHE_WARMUP_PERIODS` | Cache warmup periods. Defined in `app/core/config/cache.py`. | `30d,90d` |

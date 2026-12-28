@@ -9,9 +9,7 @@ from redis.exceptions import RedisError
 
 from app.deps.cache import (
     MemoryCache,
-    NatsKVCache,
     RedisCache,
-    RedisClusterCache,
     cached,
 )
 
@@ -110,26 +108,14 @@ async def test_backend_error_logs_do_not_emit_cache_key_or_exception_text() -> N
     secret_key = secrets.token_urlsafe(32)
 
     with patch("app.deps.cache.logger") as cache_logger:
-        for cache in (
-            RedisCache(url="redis://localhost:6379/0", default_ttl=60),
-            RedisClusterCache(url="redis://localhost:6379/0", default_ttl=60),
-        ):
-            fake = AsyncMock()
-            for operation in ("get", "set", "delete"):
-                getattr(fake, operation).side_effect = RedisError(secret_key)
-            cache._client = fake
-            await cache.get(secret_key)
-            await cache.set(secret_key, "payload")
-            await cache.invalidate(secret_key)
-
-        nats = NatsKVCache(bucket="aud250-cache", default_ttl=60)
-        fake_kv = AsyncMock()
-        for operation in ("get", "put", "delete"):
-            getattr(fake_kv, operation).side_effect = OSError(secret_key)
-        nats._kv = fake_kv
-        await nats.get(secret_key)
-        await nats.set(secret_key, "payload")
-        await nats.invalidate(secret_key)
+        cache = RedisCache(url="redis://localhost:6379/0", default_ttl=60)
+        fake = AsyncMock()
+        for operation in ("get", "set", "delete"):
+            getattr(fake, operation).side_effect = RedisError(secret_key)
+        cache._client = fake
+        await cache.get(secret_key)
+        await cache.set(secret_key, "payload")
+        await cache.invalidate(secret_key)
 
         class CredentialIdentifier:
             def __str__(self) -> str:
@@ -162,15 +148,12 @@ async def test_invalid_payload_logs_redact_cache_key() -> None:
     secret_key = secrets.token_urlsafe(32)
 
     with patch("app.deps.cache.logger") as cache_logger:
-        for cache in (
-            RedisCache(url="redis://localhost:6379/0", default_ttl=60),
-            RedisClusterCache(url="redis://localhost:6379/0", default_ttl=60),
-        ):
-            fake = AsyncMock()
-            fake.get.return_value = "not-json"
-            fake.delete.return_value = 1
-            cache._client = fake
-            await cache.get(secret_key)
+        cache = RedisCache(url="redis://localhost:6379/0", default_ttl=60)
+        fake = AsyncMock()
+        fake.get.return_value = "not-json"
+        fake.delete.return_value = 1
+        cache._client = fake
+        await cache.get(secret_key)
 
     calls = cache_logger.debug.call_args_list
     assert calls

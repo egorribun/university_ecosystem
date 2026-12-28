@@ -117,22 +117,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         obj = result.scalars().first()
         return UserAuthDTO.model_validate(obj) if obj else None
 
-    async def get_auth_by_id(self, id: uuid.UUID | str) -> UserAuthDTO | None:
-        """Get user authentication data by ID, eagerly loading MFA collections.
-
-        See get for rationale.
-        """
-        if isinstance(id, str):
-            try:
-                id = uuid.UUID(id)
-            except ValueError:
-                return None
-
-        stmt = select(User).where(User.id == id).options(*USER_AUTH_WITH_MFA_OPTIONS)
-        result = await self.db.execute(stmt)
-        obj = result.scalars().first()
-        return UserAuthDTO.model_validate(obj) if obj else None
-
     async def get_orm_for_update_with_relations(
         self, id: uuid.UUID | str
     ) -> User | None:
@@ -266,13 +250,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         # by the JOIN (a user with multiple profile associations would appear twice).
         objs = result.unique().scalars().all()
         return [self._to_dto(obj) for obj in objs]
-
-    async def count_active(self) -> int:
-        """Count active users."""
-        result = await self.db.execute(
-            select(func.count()).where(User.is_active.is_(True))
-        )
-        return result.scalar() or 0
 
     async def get_user_sessions(
         self,

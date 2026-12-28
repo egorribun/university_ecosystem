@@ -1,7 +1,7 @@
 """Coverage tests: Core events, CSRF, middleware, DLQ, database config.
 
 Targets:
-- app/core/events.py: from_dict() on all domain event types
+- app/core/events.py: event registry and domain event serialisation
 - app/core/csrf.py: _compute_csrf_hmac, _build_signed_token, _verify_signed_token
 - app/core/middleware/content_size.py: invalid Content-Length, payload too large,
   chunked body replay
@@ -322,8 +322,8 @@ class TestEventRegistry:
         from app.core.events import _EVENT_REGISTRY
 
         # Registered under both class name and EVENT_TYPE
-        assert "UserCreated" in _EVENT_REGISTRY
-        assert "user.created" in _EVENT_REGISTRY
+        assert "EventUpdated" in _EVENT_REGISTRY
+        assert "event.updated" in _EVENT_REGISTRY
 
     def test_domain_event_registry_lookup(self):
         from app.core.events import _EVENT_REGISTRY, MessageSent

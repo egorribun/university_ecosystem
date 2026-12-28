@@ -678,14 +678,14 @@ async def test_process_batch_releases_db_session_before_external_dispatch(
 
     se1 = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=str(uuid.uuid4()),
         payload={"user_id": "u1", "email": "a@example.com"},
     )
     se2 = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=str(uuid.uuid4()),
         payload={"user_id": "u2", "email": "b@example.com"},
@@ -726,14 +726,14 @@ async def test_process_batch_commits_each_event_independently(db_session, monkey
 
     se1 = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=str(uuid.uuid4()),
         payload={"user_id": "u1", "email": "a@example.com"},
     )
     se2 = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=str(uuid.uuid4()),
         payload={"user_id": "u2", "email": "b@example.com"},
@@ -822,7 +822,7 @@ async def test_process_batch_excludes_in_flight_events_from_concurrent_worker(
     agg_b = str(uuid.uuid4())
     head = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=agg_a,
         sequence_number=1,
@@ -831,7 +831,7 @@ async def test_process_batch_excludes_in_flight_events_from_concurrent_worker(
     )
     successor = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=agg_a,
         sequence_number=2,
@@ -840,7 +840,7 @@ async def test_process_batch_excludes_in_flight_events_from_concurrent_worker(
     )
     unrelated = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=agg_b,
         sequence_number=1,
@@ -906,7 +906,7 @@ async def test_workers_sharing_a_fetched_row_cannot_both_claim_it(
 
     event = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=str(uuid.uuid4()),
         payload={"user_id": "u1", "email": "a@example.com"},

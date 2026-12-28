@@ -659,11 +659,10 @@ async def clear_redis_between_tests(
     This prevents rate limits and cache data from leaking between tests.
     """
     await mock_global_redis.flushall()
-    from app.core.ratelimit import clear_delay_memory, clear_memory_state
+    from app.core.ratelimit import clear_memory_state
     from app.core.ratelimit.circuit_breaker import get_circuit_breaker
 
     clear_memory_state()
-    clear_delay_memory()
     # The rate-limit circuit breaker is a process-wide singleton.  Mutation
     # clean-test unions run many otherwise independent tests in one process;
     # an earlier Redis-failure scenario must not force later memory/Redis
@@ -783,10 +782,6 @@ def link_dishka_auth_to_legacy_auth():
         (
             auth_deps.get_current_user_optional,
             auth_deps.get_current_user_optional_from_dishka,
-        ),
-        (
-            auth_deps.get_current_admin_user,
-            auth_deps.get_current_admin_user_from_dishka,
         ),
     )
     original = app.dependency_overrides

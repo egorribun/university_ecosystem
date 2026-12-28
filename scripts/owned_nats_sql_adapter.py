@@ -51,8 +51,6 @@ from scripts.owned_nats_process import PrivateProcessRequest, PrivateProcessResu
 _SQL_STDOUT_LIMIT = 262_144
 _SQL_STDERR_LIMIT = 8_192
 _SQL_OPERATION_CAP_SECONDS = 10.0
-_SQL_STATEMENT_TIMEOUT_MS = 5_000
-_SQL_LOCK_TIMEOUT_MS = 1_000
 _MAX_COUNT = 2**63 - 1
 _MAX_JSON_DEPTH = 16
 _MAX_COMPOSE_JSON_DEPTH = 64
@@ -68,30 +66,6 @@ _UUID_VARIABLES = MappingProxyType(
     }
 )
 
-_REQUIRED_COLUMNS = (
-    ("users", "id", "pg_catalog", "uuid"),
-    ("users", "email", "pg_catalog", "varchar"),
-    ("users", "role", "public", "userrole"),
-    ("users", "is_active", "pg_catalog", "bool"),
-    ("users", "demo_seed_key", "pg_catalog", "varchar"),
-    ("chats", "id", "pg_catalog", "uuid"),
-    ("chats", "chat_type", "pg_catalog", "varchar"),
-    ("chats", "demo_seed_key", "pg_catalog", "varchar"),
-    ("chat_participants", "chat_id", "pg_catalog", "uuid"),
-    ("chat_participants", "user_id", "pg_catalog", "uuid"),
-    ("messages", "id", "pg_catalog", "uuid"),
-    ("messages", "chat_id", "pg_catalog", "uuid"),
-    ("messages", "sender_id", "pg_catalog", "uuid"),
-    ("messages", "content", "pg_catalog", "varchar"),
-    ("stored_events", "id", "pg_catalog", "uuid"),
-    ("stored_events", "event_type", "pg_catalog", "varchar"),
-    ("stored_events", "aggregate_type", "pg_catalog", "varchar"),
-    ("stored_events", "aggregate_id", "pg_catalog", "varchar"),
-    ("stored_events", "payload", "pg_catalog", "json"),
-    ("stored_events", "processed_at", "pg_catalog", "timestamptz"),
-    ("stored_events", "error_count", "pg_catalog", "int4"),
-    ("failed_outbox_events", "original_event_id", "pg_catalog", "uuid"),
-)
 _SQL_HEADER = """BEGIN READ ONLY;
 SET LOCAL search_path TO pg_catalog, pg_temp;
 SET LOCAL statement_timeout = '5000ms';

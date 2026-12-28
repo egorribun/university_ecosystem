@@ -24,22 +24,17 @@ from app.core.events import (
     DomainEvent,
     DurableEventDeferred,
     EventCreated,
-    EventRegistration,
     EventUpdated,
     MessageDeleted,
     MessageEdited,
     MessageSent,
     MfaEmailDeliveryRequested,
-    MfaEnabled,
     NewsCommentCreated,
     NewsCreated,
     NewsUpdated,
-    NotificationSent,
     NotificationsRequested,
     ScheduleDeleted,
     ScheduleUpdated,
-    UserCreated,
-    UserLoggedIn,
     event_bus,
 )
 from app.core.log_reference import log_reference
@@ -62,42 +57,6 @@ async def log_all_events(event: DomainEvent) -> None:
         event.event_type,
         event.event_id,
     )
-
-
-async def handle_user_created(event: UserCreated) -> None:
-    """Handle user creation events."""
-    logger.info(
-        "New user registered: user_id=%s",
-        event.user_id,
-    )
-    # Could trigger:
-    # - Welcome email
-    # - Analytics tracking
-    # - Onboarding workflow
-
-
-async def handle_user_logged_in(event: UserLoggedIn) -> None:
-    """Handle successful login events."""
-    logger.debug(
-        "User login: user_id=%s, ip=%s",
-        event.user_id,
-        event.ip_address or "unknown",
-    )
-    # Could trigger:
-    # - Session activity metrics
-    # - Security anomaly detection
-
-
-async def handle_mfa_enabled(event: MfaEnabled) -> None:
-    """Handle MFA enablement events."""
-    logger.info(
-        "MFA enabled: user_id=%s, method=%s",
-        event.user_id,
-        event.method,
-    )
-    # Could trigger:
-    # - Security notification to user
-    # - Compliance audit logging
 
 
 async def handle_mfa_email_delivery_requested(
@@ -203,32 +162,6 @@ async def handle_news_comment_created_notification(event: NewsCommentCreated) ->
             return
         await notify_about_comment(db, news, comment, author, locale=event.locale)
         await db.commit()
-
-
-async def handle_event_registration(event: EventRegistration) -> None:
-    """Handle event registration events."""
-    logger.debug(
-        "Event registration: event_id=%s, user_id=%s",
-        event.event_id_entity,
-        event.user_id,
-    )
-    # Could trigger:
-    # - Confirmation email
-    # - Calendar invite
-    # - Cache invalidation for event stats
-
-
-async def handle_notification_sent(event: NotificationSent) -> None:
-    """Handle notification sent events."""
-    logger.debug(
-        "Notification sent: notification_id=%s, user_id=%s, type=%s",
-        event.notification_id,
-        event.user_id,
-        event.notification_type,
-    )
-    # Could trigger:
-    # - Delivery tracking
-    # - Analytics
 
 
 async def index_news_for_search(event: NewsCreated | NewsUpdated) -> None:
@@ -624,9 +557,6 @@ def configure_event_handlers() -> None:
     event_bus.subscribe_all(log_all_events)
 
     # Register specific handlers
-    event_bus.subscribe("user.created", handle_user_created)  # type: ignore[arg-type]
-    event_bus.subscribe("auth.login", handle_user_logged_in)  # type: ignore[arg-type]
-    event_bus.subscribe("auth.mfa_enabled", handle_mfa_enabled)  # type: ignore[arg-type]
     event_bus.subscribe(
         "auth.mfa_email.requested",
         handle_mfa_email_delivery_requested,  # type: ignore[arg-type]
@@ -642,8 +572,6 @@ def configure_event_handlers() -> None:
         "news.comment_created",
         handle_news_comment_created_notification,  # type: ignore[arg-type]
     )
-    event_bus.subscribe("event.registration", handle_event_registration)  # type: ignore[arg-type]
-    event_bus.subscribe("notification.sent", handle_notification_sent)  # type: ignore[arg-type]
     event_bus.subscribe("chat.message_sent", handle_message_sent)  # type: ignore[arg-type]
     event_bus.subscribe("chat.message_edited", handle_message_edited)  # type: ignore[arg-type]
     event_bus.subscribe("chat.message_deleted", handle_message_deleted)  # type: ignore[arg-type]
@@ -686,17 +614,12 @@ __all__ = [
     "configure_event_handlers",
     "handle_event_created",
     "handle_event_created_notification",
-    "handle_event_registration",
     "handle_message_deleted",
     "handle_message_edited",
     "handle_message_sent",
     "handle_mfa_email_delivery_requested",
-    "handle_mfa_enabled",
     "handle_news_comment_created_notification",
     "handle_news_created_notification",
-    "handle_notification_sent",
     "handle_notifications_requested",
-    "handle_user_created",
-    "handle_user_logged_in",
     "log_all_events",
 ]

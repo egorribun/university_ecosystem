@@ -578,6 +578,7 @@ def test_canonicalizer_retries_when_content_changes_before_replace(
 
     with baseline_module._baseline_lock(baseline):
         assert baseline_module._canonicalize_baseline_file_unlocked(baseline) is True
+        assert baseline_module._canonicalize_baseline_file_unlocked(baseline) is False
     assert list(json.loads(baseline.read_text(encoding="utf-8"))["results"]) == [
         "app/two.py"
     ]

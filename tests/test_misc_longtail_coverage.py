@@ -1,6 +1,6 @@
 """Long Tail coverage tests.
 
-Targets remaining from_dict() on domain events, schema validators,
+Targets domain events, schema validators,
 model edge cases, CQRS commands, notification templates, localization,
 sanitization, retry, request coalescing, privacy cleanup, and misc utilities.
 """

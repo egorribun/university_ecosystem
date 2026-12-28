@@ -2876,17 +2876,6 @@ def _compose_resource_evidence_from_project(
     )
 
 
-def _compose_resource_fingerprint(
-    worktree: Path,
-    project_name: str,
-    published_ports: Mapping[str, int],
-) -> str:
-    """Fingerprint the resolved Compose identity used by destructive cleanup."""
-    return _compose_resource_evidence(
-        worktree, project_name, published_ports
-    ).fingerprint
-
-
 _DOCKER_INSPECT_MAX_CONTAINER_IDS = 10_000
 _DOCKER_INSPECT_BATCH_SIZE = 64
 _DOCKER_INSPECT_CONTAINER_ID = re.compile(r"[0-9a-f]{64}\Z")

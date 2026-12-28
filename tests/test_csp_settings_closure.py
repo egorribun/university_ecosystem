@@ -159,7 +159,7 @@ def test_csp_properties_cover_overrides_and_deduplicate_connect_sources():
     assert settings.corp_enabled is False
 
 
-def test_csp_effective_flags_and_strict_policy_cover_remaining_paths():
+def test_csp_effective_flags_cover_remaining_paths():
     explicit = _settings(
         is_development=False,
         security_csp_report_only=False,

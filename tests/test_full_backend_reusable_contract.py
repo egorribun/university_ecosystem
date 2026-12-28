@@ -1883,15 +1883,6 @@ def _run_helm_provenance_guard(
     )
 
 
-def _frontend_job_ids() -> tuple[str, ...]:
-    return (
-        "frontend-mutation-preflight",
-        "frontend-mutation-shards",
-        "frontend-mutation-tests-full",
-        "frontend-mutation-roundtrip",
-    )
-
-
 def _manual_frontend_job_ids() -> tuple[str, ...]:
     return (
         "manual-frontend-mutation-preflight",

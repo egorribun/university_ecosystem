@@ -54,15 +54,10 @@ async def test_user_repository_like_escaping(db_session):
 async def test_event_registry_contains_all_events():
     """Verify that all standard domain events are registered."""
     expected_events = {
-        "UserCreated",
-        "UserLoggedIn",
-        "MfaEnabled",
         "EventCreated",
         "EventUpdated",
-        "EventRegistration",
         "NewsCreated",
         "NewsUpdated",
-        "NotificationSent",
     }
     for event_name in expected_events:
         assert event_name in _EVENT_REGISTRY, f"{event_name} missing from registry"
@@ -84,17 +79,17 @@ def test_csrf_anonymous_session_binding():
 @pytest.mark.asyncio
 async def test_outbox_worker_safe_reconstruction(db_session):
     """Verify that OutboxWorker uses the registry and filters payload."""
-    from app.core.events import UserCreated
+    from app.core.events import EventUpdated
     from app.workers.outbox import OutboxWorker
 
     worker = OutboxWorker()
 
-    # Create a stored event for UserCreated
+    # Create a stored event for EventUpdated
     se = StoredEvent(
-        event_type="UserCreated",
+        event_type="EventUpdated",
         payload={
-            "user_id": str(uuid.uuid4()),
-            "email": "test@example.com",
+            "event_id_entity": str(uuid.uuid4()),
+            "title": "test@example.com",
             "malicious_attr": "evil",  # Should be filtered out
         },
     )
@@ -104,7 +99,7 @@ async def test_outbox_worker_safe_reconstruction(db_session):
     from app.core.events import event_bus
 
     # We use the actual registry key
-    assert "UserCreated" in _EVENT_REGISTRY
+    assert "EventUpdated" in _EVENT_REGISTRY
 
     with mock.patch.object(
         event_bus, "publish", new_callable=mock.AsyncMock
@@ -113,6 +108,6 @@ async def test_outbox_worker_safe_reconstruction(db_session):
 
         assert mock_publish.called
         event = mock_publish.call_args[0][0]
-        assert isinstance(event, UserCreated)
-        assert event.email == "test@example.com"
+        assert isinstance(event, EventUpdated)
+        assert event.title == "test@example.com"
         assert not hasattr(event, "malicious_attr")

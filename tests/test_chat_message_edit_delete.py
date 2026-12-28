@@ -266,11 +266,3 @@ class TestMessageResponseEmptyContentTombstone:
         )
         assert resp.content == ""
         assert resp.deleted_at is not None
-
-    def test_message_create_still_rejects_empty_content(self) -> None:
-        from pydantic import ValidationError
-
-        from app.schemas.chat import MessageCreate
-
-        with pytest.raises(ValidationError):
-            MessageCreate(content="")

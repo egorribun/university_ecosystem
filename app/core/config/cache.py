@@ -37,7 +37,6 @@ class CacheSettings(BaseAppSettings):
     revocation_redis_url: str = DEFAULT_REVOCATION_REDIS_URL
     nats_url: str = "nats://127.0.0.1:4222"
     nats_auth_token: str | None = None
-    cache_nats_bucket: str = "ue_cache"
     session_storage_backend: str = "redis"
     cache_default_ttl_seconds: int = 300
     stats_cache_ttl_seconds: int = 180
@@ -48,10 +47,9 @@ class CacheSettings(BaseAppSettings):
     cache_warmup_max_age_seconds: int = 120
 
     # Socket limits of the shared Redis client behind the revocation check, the
-    # rate limiter, the progressive login delay and the session cache. A
-    # stalled instance must fail a call within these bounds so the fail-closed
-    # (revocation) and degrade-to-memory (rate limit, cache) paths run instead
-    # of the request waiting indefinitely.
+    # rate limiter and the session cache. A stalled instance must fail a call
+    # within these bounds so the fail-closed (revocation) and degrade-to-memory
+    # (rate limit, cache) paths run instead of the request waiting indefinitely.
     shared_redis_socket_timeout_seconds: float = 2.0
     shared_redis_connect_timeout_seconds: float = 2.0
 
@@ -88,10 +86,8 @@ class CacheSettings(BaseAppSettings):
     @classmethod
     def _validate_cache_backend(cls, value: str) -> str:
         normalized = value.strip().lower()
-        if normalized not in {"redis", "memory", "tiered", "none", "nats"}:
-            raise ValueError(
-                "CACHE_BACKEND must be redis, memory, tiered, none, or nats"
-            )
+        if normalized not in {"redis", "memory", "tiered", "none"}:
+            raise ValueError("CACHE_BACKEND must be redis, memory, tiered, or none")
         return normalized
 
     @field_validator("revocation_redis_url")

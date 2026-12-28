@@ -9,7 +9,7 @@ import pytest
 
 from app.core import event_dlq
 from app.core.event_dlq import DeadLetterQueue
-from app.core.events import EventBus, UserCreated
+from app.core.events import EventBus, EventUpdated
 from tests.helpers.log_events import captured_log_events
 
 
@@ -111,7 +111,7 @@ async def test_real_event_bus_replay_requires_handler_success(outcome):
     bus = EventBus()
     queue = DeadLetterQueue()
     bus.set_dlq(queue)
-    event = UserCreated()
+    event = EventUpdated()
     effects = []
 
     async def completed(evt):
@@ -155,7 +155,7 @@ async def test_real_event_bus_replay_cancellation_retains_event():
     bus = EventBus()
     queue = DeadLetterQueue()
     bus.set_dlq(queue)
-    event = UserCreated()
+    event = EventUpdated()
     entered = asyncio.Event()
     cleaned = asyncio.Event()
 
@@ -188,7 +188,7 @@ async def test_real_event_bus_replay_cancellation_retains_event():
 @pytest.mark.asyncio
 async def test_auto_replay_without_bus_preserves_queued_record_and_status():
     queue = DeadLetterQueue()
-    event = UserCreated()
+    event = EventUpdated()
     await queue.add(event, RuntimeError("initial"))
     original = next(iter(queue._queue))
     before = await queue.get_replay_status()
@@ -267,7 +267,7 @@ async def test_new_queue_warns_that_it_is_not_durable_and_starts_empty() -> None
     assert queue.is_replaying is False
 
 
-async def test_attached_breaker_is_listened_to_and_reported() -> None:
+async def test_attached_breaker_is_kept_and_reported() -> None:
     circuit = _Circuit()
     queue = DeadLetterQueue(circuit_breaker=circuit)
 

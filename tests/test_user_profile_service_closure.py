@@ -20,7 +20,6 @@ def profile_service() -> UserProfileService:
     repo.get = AsyncMock()
     repo.get_by_email = AsyncMock()
     repo.get_auth_by_email = AsyncMock()
-    repo.get_auth_by_id = AsyncMock()
     repo.get_orm_for_update_with_relations = AsyncMock()
     repo.list_users = AsyncMock()
 
@@ -35,15 +34,11 @@ def profile_service() -> UserProfileService:
 
 @pytest.mark.asyncio
 async def test_profile_lookup_delegates_to_repository(profile_service):
-    user_id = uuid4()
     profile_service.repo.get_auth_by_email.return_value = "auth-email"
-    profile_service.repo.get_auth_by_id.return_value = "auth-id"
 
     assert (
         await profile_service.get_auth_user_by_email("user@example.com") == "auth-email"
     )
-    assert await profile_service.get_auth_user_by_id(user_id) == "auth-id"
-    profile_service.repo.get_auth_by_id.assert_awaited_once_with(user_id)
 
 
 @pytest.mark.asyncio

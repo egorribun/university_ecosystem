@@ -9,13 +9,8 @@ from app.core.events import (
     ChatDeleted,
     ChatParticipantRemoved,
     EventCreated,
-    EventRegistration,
     MessageSent,
-    MfaEnabled,
-    NotificationSent,
     NotificationsRequested,
-    UserCreated,
-    UserLoggedIn,
 )
 from app.models import Message, User
 from app.services import event_handlers
@@ -25,13 +20,8 @@ from app.services.event_handlers import (
     handle_chat_deleted,
     handle_chat_participant_removed,
     handle_event_created,
-    handle_event_registration,
     handle_message_sent,
-    handle_mfa_enabled,
-    handle_notification_sent,
     handle_notifications_requested,
-    handle_user_created,
-    handle_user_logged_in,
     log_all_events,
 )
 
@@ -52,36 +42,18 @@ def _configure_message_rls_mock(db: AsyncMock) -> None:
 
 @pytest.mark.asyncio
 async def test_simple_handlers():
-    user_created = UserCreated(user_id=1, email="a@b.com")
-    logged_in = UserLoggedIn(user_id=1, ip_address="127.0.0.1")
-    mfa_enabled = MfaEnabled(user_id=1, method="totp")
     event_created = EventCreated(event_id_entity=1, organizer_id=1, title="Test")
-    registration = EventRegistration(event_id_entity=1, user_id=1)
-    notification = NotificationSent(
-        notification_id="1", user_id=1, notification_type="test"
-    )
 
     with (
         patch.object(event_handlers.logger, "info") as info,
         patch.object(event_handlers.logger, "debug") as debug,
     ):
-        assert (await log_all_events(user_created)) is None
-        assert (await handle_user_created(user_created)) is None
-        assert (await handle_user_logged_in(logged_in)) is None
-        assert (await handle_mfa_enabled(mfa_enabled)) is None
+        assert (await log_all_events(event_created)) is None
         assert (await handle_event_created(event_created)) is None
-        assert (await handle_event_registration(registration)) is None
-        assert (await handle_notification_sent(notification)) is None
 
     assert info.call_args_list == [
         call(
-            "Domain event: %s (id=%s)", user_created.event_type, user_created.event_id
-        ),
-        call("New user registered: user_id=%s", user_created.user_id),
-        call(
-            "MFA enabled: user_id=%s, method=%s",
-            mfa_enabled.user_id,
-            mfa_enabled.method,
+            "Domain event: %s (id=%s)", event_created.event_type, event_created.event_id
         ),
         call(
             "Event created: event_id=%s, organizer=%s, title=%s",
@@ -90,24 +62,7 @@ async def test_simple_handlers():
             event_created.title,
         ),
     ]
-    assert debug.call_args_list == [
-        call(
-            "User login: user_id=%s, ip=%s",
-            logged_in.user_id,
-            logged_in.ip_address,
-        ),
-        call(
-            "Event registration: event_id=%s, user_id=%s",
-            registration.event_id_entity,
-            registration.user_id,
-        ),
-        call(
-            "Notification sent: notification_id=%s, user_id=%s, type=%s",
-            notification.notification_id,
-            notification.user_id,
-            notification.notification_type,
-        ),
-    ]
+    debug.assert_not_called()
 
 
 @pytest.mark.asyncio

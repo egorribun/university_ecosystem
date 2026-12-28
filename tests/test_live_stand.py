@@ -9367,15 +9367,6 @@ def test_live_playwright_suppresses_story_setup_diagnostics_on_success(
     ]
 
 
-_AUTH_REGISTRATION_PHASES = (
-    "before-submit",
-    "submit-click",
-    "response-wait",
-    "response-received",
-    "navigation",
-)
-
-
 def _auth_registration_diag_record(
     *,
     project: str = "desktop",

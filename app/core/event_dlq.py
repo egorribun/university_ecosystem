@@ -76,7 +76,8 @@ class DeadLetterQueue:
             max_size: Maximum number of events to store. Oldest events
                       are dropped when limit is reached.
             event_bus: Optional EventBus instance for replay.
-            circuit_breaker: Optional RedisCircuitBreaker instance for auto-recovery.
+            circuit_breaker: Optional RedisCircuitBreaker; ``auto_replay`` pauses
+                             while it is open.
         """
         logger.warning(
             "DeadLetterQueue is using in-memory storage — all events will be "

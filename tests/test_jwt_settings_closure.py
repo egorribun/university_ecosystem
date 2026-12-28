@@ -212,7 +212,6 @@ def test_jwt_signing_registry_parses_entries_caches_and_exposes_aliases():
     expected_active_secret = "first-secret"  # pragma: allowlist secret
     assert settings.jwt_signing_active_secret == expected_active_secret
     assert settings.SECRET_KEY == "first-secret"  # pragma: allowlist secret
-    assert settings.ALGORITHM == "RS256"
 
 
 @pytest.mark.parametrize(

@@ -90,9 +90,6 @@ class UserProfileService:
     async def get_auth_user_by_email(self, email: str) -> UserAuthDTO | None:
         return await self.repo.get_auth_by_email(email)
 
-    async def get_auth_user_by_id(self, user_id: uuid.UUID | str) -> UserAuthDTO | None:
-        return await self.repo.get_auth_by_id(user_id)
-
     @auditable(SecurityEvent.USER_PROFILE_UPDATE, user_id_param="user")
     async def update_user_profile(
         self,

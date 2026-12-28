@@ -5,8 +5,6 @@ import fnmatch
 import hashlib
 import inspect
 import math
-import re
-import string
 import threading
 import time as time_module
 from dataclasses import dataclass
@@ -15,25 +13,6 @@ from functools import wraps
 from typing import TYPE_CHECKING, Any, Literal, ParamSpec, TypeVar, cast
 
 from fastapi.encoders import jsonable_encoder
-from nats.errors import (
-    ConnectionClosedError,
-    ConnectionDrainingError,
-    ConnectionReconnectingError,
-    NoRespondersError,
-    NoServersError,
-    OutboundBufferLimitError,
-    StaleConnectionError,
-)
-from nats.errors import Error as NatsError
-from nats.js.errors import (
-    BucketNotFoundError,
-    KeyNotFoundError,
-    NoKeysError,
-    NoStreamResponseError,
-    NotFoundError,
-    ServerError,
-    ServiceUnavailableError,
-)
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
@@ -57,30 +36,6 @@ class CacheBackendUnavailable(RuntimeError):
 
 class StrictCacheInvalidationError(CacheBackendUnavailable):
     """A strict cache invalidation did not complete and must be retried."""
-
-
-_NATS_CACHE_UNAVAILABLE_ERRORS = (
-    OSError,
-    CacheBackendUnavailable,
-    ConnectionClosedError,
-    ConnectionDrainingError,
-    ConnectionReconnectingError,
-    NoRespondersError,
-    NoServersError,
-    OutboundBufferLimitError,
-    StaleConnectionError,
-    NoStreamResponseError,
-    NotFoundError,
-    ServerError,
-    ServiceUnavailableError,
-)
-
-
-def _missing_nats_bucket(exc: NotFoundError) -> bool:
-    # A cached KV handle reports the deleted stream as JetStream 404/10059.
-    return isinstance(exc, BucketNotFoundError) or (
-        type(exc) is NotFoundError and exc.code == 404 and exc.err_code == 10059
-    )
 
 
 def _strict_exact_keys(keys: tuple[str, ...]) -> tuple[str, ...]:
@@ -481,379 +436,6 @@ class RedisCache(BaseCache):
         return ttl if ttl > 0 else 0
 
 
-class RedisClusterCache(BaseCache):
-    """Redis Cluster cache backend for horizontal scaling."""
-
-    enabled = True
-
-    def __init__(self, url: str, default_ttl: int) -> None:
-        self._url = url
-        self._default_ttl = max(int(default_ttl or 0), 0)
-        self._client: Any = None
-        self._client_lock = asyncio.Lock()
-
-    async def _get_client(self) -> Any:
-        if self._client is not None:
-            return self._client
-        async with self._client_lock:
-            if self._client is None:
-                try:
-                    from redis.asyncio.cluster import RedisCluster
-
-                    self._client = RedisCluster.from_url(
-                        self._url,
-                        decode_responses=True,
-                        health_check_interval=30,
-                        socket_timeout=5.0,
-                        socket_connect_timeout=5.0,
-                    )
-                except ImportError:
-                    logger.warning("redis cluster not available, fallback to single")
-                    self._client = Redis.from_url(
-                        self._url,
-                        decode_responses=True,
-                        health_check_interval=30,
-                        socket_timeout=5.0,
-                        socket_connect_timeout=5.0,
-                    )
-        return self._client
-
-    async def get_client(self) -> Any:
-        """Return the underlying async Redis Cluster client for this cache instance."""
-        return await self._get_client()
-
-    async def close(self) -> None:
-        if self._client is None:
-            return
-        client, self._client = self._client, None
-        start = time_module.perf_counter()
-        success = False
-        try:
-            if hasattr(client, "aclose"):
-                await client.aclose()
-            elif hasattr(client, "close"):
-                await client.close()
-            success = True
-        except (RedisError, OSError, AttributeError):
-            logger.debug("Failed to close Redis cluster client", exc_info=True)
-        finally:
-            record_redis_command(
-                "close", time_module.perf_counter() - start, success=success
-            )
-
-    async def get(self, key: str) -> CacheEntry | None:
-        start = time_module.perf_counter()
-        success = False
-        try:
-            client = await self._get_client()
-            raw = await client.get(key)
-            if raw is None:
-                success = True
-                record_cache_miss("redis")
-                return None
-            parsed = json_codec.loads(raw)
-            success = True
-            record_cache_hit("redis")
-            return CacheEntry(
-                etag=str(parsed.get("etag", "")),
-                payload=parsed.get("payload"),
-                stored_at=float(parsed.get("stored_at") or time_module.time()),
-                ttl_seconds=float(parsed.get("ttl_seconds") or 0.0),
-            )
-        except json_codec.JSONDecodeError:
-            logger.debug(
-                "Invalid cache payload in cluster",
-                cache_key_fingerprint=_cache_key_fingerprint(key),
-            )
-            return None
-        except (RedisError, OSError) as exc:
-            logger.warning(
-                "Redis cluster get failed",
-                cache_key_fingerprint=_cache_key_fingerprint(key),
-                error_type=type(exc).__name__,
-            )
-            return None
-        finally:
-            record_redis_command(
-                "get", time_module.perf_counter() - start, success=success
-            )
-
-    async def set(self, key: str, payload: Any, ttl: int | None = None) -> CacheEntry:
-        normalized, serialized = _normalize_payload(payload)
-        etag = hashlib.sha256(serialized).hexdigest()
-        effective_ttl = self._resolve_ttl(ttl)
-        stored_at = time_module.time()
-        envelope = json_codec.dumps_str(
-            {
-                "etag": etag,
-                "payload": normalized,
-                "stored_at": stored_at,
-                "ttl_seconds": float(effective_ttl),
-            }
-        )
-        start = time_module.perf_counter()
-        success = False
-        try:
-            client = await self._get_client()
-            if effective_ttl:
-                await client.set(key, envelope, ex=effective_ttl)
-            else:
-                await client.set(key, envelope)
-            success = True
-        except (RedisError, OSError) as exc:
-            logger.warning(
-                "Redis cluster set failed",
-                cache_key_fingerprint=_cache_key_fingerprint(key),
-                error_type=type(exc).__name__,
-            )
-        finally:
-            record_redis_command(
-                "set", time_module.perf_counter() - start, success=success
-            )
-        return CacheEntry(
-            etag=etag,
-            payload=normalized,
-            stored_at=stored_at,
-            ttl_seconds=float(effective_ttl),
-        )
-
-    async def invalidate(self, *keys: str) -> None:
-        filtered = [str(k) for k in keys if k]
-        if not filtered:
-            return
-        start = time_module.perf_counter()
-        success = False
-        try:
-            client = await self._get_client()
-
-            # Separate exact keys and patterns (same as RedisCache).
-            exact_keys = []
-            patterns = []
-            for key in filtered:
-                if "*" in key:
-                    patterns.append(key)
-                else:
-                    exact_keys.append(key)
-
-            # Delete exact keys individually to avoid CROSSSLOT on
-            # Redis Cluster when keys hash to different slots.
-            for key in exact_keys:
-                await client.delete(key)
-
-            # Use scan_iter (handles per-node dict cursors on
-            # RedisCluster as well as single-node fallback) and delete per-key.
-            for pattern in patterns:
-                async for matched_key in client.scan_iter(match=pattern, count=100):
-                    await client.delete(matched_key)
-            success = True
-        except (RedisError, OSError) as exc:
-            logger.warning(
-                "Redis cluster invalidate failed",
-                cache_key_count=len(filtered),
-                cache_key_fingerprints=_cache_key_fingerprints(filtered),
-                error_type=type(exc).__name__,
-            )
-        finally:
-            record_redis_command(
-                "invalidate",
-                time_module.perf_counter() - start,
-                success=success,
-            )
-
-    async def invalidate_strict(self, *keys: str) -> StrictInvalidationScope:
-        exact = _strict_exact_keys(keys)
-        if not exact:
-            return "shared"
-        try:
-            client = await self._get_client()
-            # Exact keys may belong to different Redis Cluster hash slots.
-            for key in exact:
-                await client.delete(key)
-        except (RedisError, OSError) as exc:
-            raise StrictCacheInvalidationError(
-                "Redis cluster invalidation failed"
-            ) from exc
-        return "shared"
-
-    def _resolve_ttl(self, ttl: int | None) -> int:
-        if ttl is None:
-            ttl = self._default_ttl
-        ttl = int(ttl or 0)
-        return ttl if ttl > 0 else 0
-
-
-# NATS KV keys must match ``^[-/_=.a-zA-Z0-9]+$``; cache keys such as
-# ``v1:chat:<id>`` do not. Every other byte is escaped as ``=XX`` (lowercase
-# hex), which keeps the mapping reversible, so glob invalidation can decode
-# listed keys back to their cache names before matching.
-_KV_SAFE_CHARS = frozenset(string.ascii_letters + string.digits + "-_/.")
-_KV_ESCAPED_RE = re.compile(r"^(?:[-_/.a-zA-Z0-9]|=[0-9a-f]{2})*$")
-
-
-def _encode_kv_key(key: str) -> str:
-    return "".join(
-        char
-        if char in _KV_SAFE_CHARS
-        else "".join(f"={byte:02x}" for byte in char.encode())
-        for char in key
-    )
-
-
-def _decode_kv_key(stored: str) -> str:
-    if not _KV_ESCAPED_RE.fullmatch(stored):
-        return stored  # raw name, not one of our encodings
-    raw = bytearray()
-    index = 0
-    while index < len(stored):
-        if stored[index] == "=":
-            raw.append(int(stored[index + 1 : index + 3], 16))
-            index += 3
-        else:
-            raw.append(ord(stored[index]))
-            index += 1
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return stored  # escapes that are not UTF-8: keep the raw name
-
-
-class NatsKVCache(BaseCache):
-    """NATS Key-Value store cache backend."""
-
-    enabled = True
-
-    def __init__(self, bucket: str, default_ttl: int) -> None:
-        self._bucket_name = bucket
-        self._default_ttl = default_ttl
-        self._kv: Any = None
-        self._lock = asyncio.Lock()
-
-    async def _get_kv(self) -> Any:
-        if self._kv is not None:
-            return self._kv
-        async with self._lock:
-            if self._kv is None:
-                from app.core.nats_broker import broker as global_broker
-
-                if not global_broker.is_connected:
-                    await global_broker.connect()
-
-                js = global_broker.js
-                if js is None:
-                    raise CacheBackendUnavailable("NATS JetStream not initialized")
-                self._kv = await js.key_value(bucket=self._bucket_name)
-        return self._kv
-
-    async def get(self, key: str) -> CacheEntry | None:
-        try:
-            kv = await self._get_kv()
-            entry = await kv.get(_encode_kv_key(key))
-            if entry is None:
-                return None
-            parsed = json_codec.loads(entry.value)
-            stored_at = float(parsed.get("stored_at") or time_module.time())
-            ttl_seconds = float(parsed.get("ttl_seconds") or 0.0)
-            if ttl_seconds > 0 and stored_at + ttl_seconds <= time_module.time():
-                return None
-            return CacheEntry(
-                etag=str(parsed.get("etag", "")),
-                payload=parsed.get("payload"),
-                stored_at=stored_at,
-                ttl_seconds=ttl_seconds,
-            )
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NATS KV get failures return None (cache miss)
-            # nats.js.errors.KeyNotFoundError is common on cache miss if bucket exists
-            # but key doesn't.
-            logger.debug(
-                "NATS KV get failed",
-                cache_key_fingerprint=_cache_key_fingerprint(key),
-                error_type=type(exc).__name__,
-            )
-            return None
-
-    async def set(self, key: str, payload: Any, ttl: int | None = None) -> CacheEntry:
-        normalized, serialized = _normalize_payload(payload)
-        etag = hashlib.sha256(serialized).hexdigest()
-        effective_ttl = self._resolve_ttl(ttl)
-        stored_at = time_module.time()
-        envelope = json_codec.dumps(
-            {
-                "etag": etag,
-                "payload": normalized,
-                "stored_at": stored_at,
-                "ttl_seconds": float(effective_ttl),
-            }
-        )
-        try:
-            kv = await self._get_kv()
-            await kv.put(_encode_kv_key(key), envelope)
-        except (
-            _NATS_CACHE_UNAVAILABLE_ERRORS
-        ) as exc:  # RZ-22-01: NATS availability failures
-            if isinstance(exc, NotFoundError) and not _missing_nats_bucket(exc):
-                raise
-            logger.warning(
-                "NATS KV set failed",
-                cache_key_fingerprint=_cache_key_fingerprint(key),
-                error_type=type(exc).__name__,
-            )
-        return CacheEntry(
-            etag=etag,
-            payload=normalized,
-            stored_at=stored_at,
-            ttl_seconds=float(effective_ttl),
-        )
-
-    async def invalidate(self, *keys: str) -> None:
-        filtered = [str(k) for k in keys if k]
-        if not filtered:
-            return
-        try:
-            kv = await self._get_kv()
-            for key in filtered:
-                if "*" in key:
-                    # NATS KV lists keys before applying the glob locally.
-                    try:
-                        keys_to_del = await kv.keys()
-                    except NoKeysError:
-                        # An empty listing has no matches; process later keys too.
-                        continue
-                    for k in keys_to_del:
-                        if fnmatch.fnmatch(_decode_kv_key(k), key):
-                            await kv.delete(k)
-                else:
-                    await kv.delete(_encode_kv_key(key))
-        except (
-            _NATS_CACHE_UNAVAILABLE_ERRORS
-        ) as exc:  # RZ-22-01: NATS availability failures
-            if isinstance(exc, NotFoundError) and not _missing_nats_bucket(exc):
-                raise
-            logger.warning("NATS KV invalidate failed", error_type=type(exc).__name__)
-
-    async def invalidate_strict(self, *keys: str) -> StrictInvalidationScope:
-        exact = _strict_exact_keys(keys)
-        if not exact:
-            return "shared"
-        try:
-            kv = await self._get_kv()
-            for key in exact:
-                try:
-                    await kv.delete(_encode_kv_key(key))
-                except KeyNotFoundError:
-                    continue
-        except (NatsError, OSError, CacheBackendUnavailable) as exc:
-            raise StrictCacheInvalidationError("NATS KV invalidation failed") from exc
-        return "shared"
-
-    async def close(self) -> None:
-        self._kv = None
-
-    def _resolve_ttl(self, ttl: int | None) -> int:
-        if ttl is None:
-            ttl = self._default_ttl
-        return max(int(ttl or 0), 0)
-
-
 # Cache key versioning for safe invalidation
 _cache_key_version: int = 1
 
@@ -978,19 +560,7 @@ async def supports_bounded_retention(cache: BaseCache, max_age_seconds: int) -> 
         return await supports_bounded_retention(
             cache.l1, max_age_seconds
         ) and await supports_bounded_retention(cache.l2, max_age_seconds)
-    if isinstance(cache, NatsKVCache):
-        # KV put() does not apply its per-entry TTL; the bucket must enforce it.
-        try:
-            bucket = await cache._get_kv()
-            bucket_ttl = (await bucket.status()).ttl
-        except (NatsError, OSError, CacheBackendUnavailable):
-            return False
-        return (
-            isinstance(bucket_ttl, int | float)
-            and not isinstance(bucket_ttl, bool)
-            and 0 < bucket_ttl <= max_age_seconds
-        )
-    return isinstance(cache, MemoryCache | RedisCache | RedisClusterCache | NullCache)
+    return isinstance(cache, MemoryCache | RedisCache | NullCache)
 
 
 def bounded_cache_ttl(cache: BaseCache, max_age_seconds: int) -> int:
@@ -1128,10 +698,6 @@ def create_cache_backend() -> BaseCache:
             return NullCache()
         return RedisCache(url=url, default_ttl=ttl)
 
-    if backend == "nats":
-        bucket = getattr(settings, "cache_nats_bucket", "ue_cache")
-        return NatsKVCache(bucket=bucket, default_ttl=ttl)
-
     return NullCache()
 
 
@@ -1172,7 +738,7 @@ async def shutdown_cache() -> None:
         _cache_backend = None
     if backend is None:
         return
-    # RedisCache, RedisClusterCache, NatsKVCache, TieredCache — TieredCache.close()
+    # RedisCache, TieredCache — TieredCache.close()
     # already closes both l1 and l2.
     if hasattr(backend, "close"):
         await backend.close()
@@ -1217,7 +783,6 @@ __all__ = [
     "BaseCache",
     "CacheEntry",
     "MemoryCache",
-    "NatsKVCache",
     "NullCache",
     "RedisCache",
     "TieredCache",

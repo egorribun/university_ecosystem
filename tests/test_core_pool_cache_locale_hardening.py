@@ -290,27 +290,6 @@ async def test_be_core_021_cache_version_uses_passed_redis_cache() -> None:
 
 
 @pytest.mark.asyncio
-async def test_be_core_021_nats_kv_cache_enforces_per_key_ttl() -> None:
-    from app.core import json_codec
-    from app.deps.cache import NatsKVCache
-
-    kv_cache = NatsKVCache(bucket="test", default_ttl=10)
-    expired_payload = json_codec.dumps(
-        {
-            "etag": "abc",
-            "payload": {"v": 1},
-            "stored_at": time.time() - 120.0,
-            "ttl_seconds": 60.0,
-        }
-    )
-    fake_kv = AsyncMock()
-    fake_kv.get = AsyncMock(return_value=SimpleNamespace(value=expired_payload))
-    kv_cache._kv = fake_kv
-
-    assert await kv_cache.get("k:expired") is None
-
-
-@pytest.mark.asyncio
 async def test_be_core_021_shutdown_cache_closes_tiered_l2_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -703,7 +682,7 @@ async def test_perf_007_require_mvp_tenant_caches_active_lookup(
 
 # ---------------------------------------------------------------------------
 # Additional branch coverage for RateLimitMiddleware Redis circuit breaker,
-# tenant cache hit/expiry, and RedisClusterCache.get_client
+# and tenant cache hit/expiry
 # ---------------------------------------------------------------------------
 
 
@@ -793,18 +772,6 @@ async def test_be_core_020_middleware_redis_circuit_breaker_paths(
     await mw(scope, _receive, _send)
     err_cb.record_failure.assert_called_once()
     err_cb.abandon_request.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_be_core_021_redis_cluster_get_client_and_cache_ttl_zero(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.deps.cache import RedisClusterCache
-
-    cluster = RedisClusterCache(url="redis://localhost:6379/0", default_ttl=60)
-    sentinel = object()
-    monkeypatch.setattr(cluster, "_get_client", AsyncMock(return_value=sentinel))
-    assert await cluster.get_client() is sentinel
 
 
 @pytest.mark.asyncio

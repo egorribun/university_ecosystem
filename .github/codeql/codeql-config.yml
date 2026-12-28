@@ -12,7 +12,8 @@ paths-ignore:
 # Now:
 # - py/path-injection: scoped to image_proxy.py only (reviewed 2024-12-26,
 #   _sanitize_path_input blocks "..", null bytes, absolute paths;
-#   _validate_path_within_base ensures paths stay within base_dir).
+#   StaticFSStorage._resolve_validated_path in app/services/storage.py:172-194
+#   rejects symlinks and ensures resolved paths stay within base_dir).
 # - py/weak-cryptographic-algorithm: removed here; inline lgtm suppression
 #   added to the specific bcrypt function in security.py instead.
 

@@ -12,15 +12,16 @@ from app.core.config.cache import CacheSettings
 
 
 def test_cache_backend_validator_accepts_all_modes_and_normalizes():
-    for backend in ("redis", "memory", "tiered", "none", "nats"):
+    for backend in ("redis", "memory", "tiered", "none"):
         settings = CacheSettings(cache_backend=f"  {backend.upper()}  ")
         assert settings.cache_backend == backend
         assert settings.cache_backend_normalized == backend
 
 
-def test_cache_backend_validator_rejects_unknown_mode():
+@pytest.mark.parametrize("backend", ["filesystem", "nats"])
+def test_cache_backend_validator_rejects_unknown_mode(backend):
     with pytest.raises(ValidationError, match="CACHE_BACKEND must be"):
-        CacheSettings(cache_backend="filesystem")
+        CacheSettings(cache_backend=backend)
 
 
 def test_revocation_redis_url_validator_rejects_blank_value():

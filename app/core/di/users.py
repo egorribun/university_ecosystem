@@ -3,7 +3,6 @@ from __future__ import annotations
 from dishka import Provider, Scope, provide
 
 from app.core.protocols import AsyncDatabaseSession
-from app.repositories.active_session_repository import ActiveSessionRepository
 from app.repositories.unit_of_work import UnitOfWork
 from app.repositories.user_repository import UserRepository
 from app.services.audit_service import AuditService
@@ -53,12 +52,6 @@ class UserProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def user_repository(self, db: AsyncDatabaseSession) -> UserRepository:
         return UserRepository(db)
-
-    @provide(scope=Scope.REQUEST)
-    def active_session_repository(
-        self, db: AsyncDatabaseSession
-    ) -> ActiveSessionRepository:
-        return ActiveSessionRepository(db)
 
     @provide(scope=Scope.REQUEST)
     def session_service(self, uow: UnitOfWork) -> SessionService:

@@ -100,7 +100,6 @@ allow-dependencies-licenses:
   # package licenses from lockfile metadata, but upstream package metadata is
   # permissive and these are test/fuzz/build-only dependencies.
   - "pkg:cargo/cc"
-  - "pkg:cargo/chrono"
   - "pkg:pypi/harfile"
   - "pkg:npm/is-my-json-valid"
   - "pkg:npm/is-my-ip-valid"

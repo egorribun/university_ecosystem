@@ -7,12 +7,10 @@ import pytest
 
 import app.core.database as db_module
 from app.core.database import (
-    _after_cursor_execute,
     _LazyProxy,
     _on_checkout_failed,
     _on_invalidate,
     _pool_metrics,
-    _query_start_time,
     _setup_slow_query_logging,
     create_session_factory,
     get_read_db,
@@ -71,24 +69,6 @@ def test_setup_slow_query_logging_idempotence():
         db_module._before_cursor_execute,
     )
     listen.assert_not_called()
-
-
-def test_after_cursor_execute_fallback():
-    # Trigger _after_cursor_execute directly (lines 267-274)
-    # 1. No start time
-    _query_start_time.set(None)
-    _after_cursor_execute(None, None, "SELECT 1", None, None, False)
-
-    # 2. With start time and exceeding threshold
-    _query_start_time.set(1.0)
-    with (
-        patch("time.perf_counter", return_value=10.0),
-        patch("app.core.database._log_slow_query") as mock_log,
-        patch("app.core.database.settings") as mock_settings,
-    ):
-        mock_settings.slow_query_threshold_ms = 100.0  # 0.1ms
-        _after_cursor_execute(None, None, "SELECT 1", None, None, False)
-        mock_log.assert_called()
 
 
 def test_lazy_proxy_dunder_methods():
