@@ -7,6 +7,7 @@ import {
   parseAchievements,
   serializeAchievementDrafts,
 } from "@/components/profile/profileUtils"
+import type { User } from "@/types/User"
 
 describe("achievement records", () => {
   it("splits line-based records on line breaks only, so names keep commas", () => {
@@ -151,14 +152,27 @@ describe("profileUtils closure paths", () => {
     })
   })
 
+  it("takes the organization and the title from the fields the server sends", () => {
+    const fromServer: Partial<User> = {
+      full_name: "Ada Lovelace",
+      profile_department: "Mathematics",
+      profile_status: "Student",
+    }
+
+    const lines = buildVCardString(fromServer).split("\r\n")
+
+    expect(lines).toContain("ORG:Mathematics")
+    expect(lines).toContain("TITLE:Student")
+  })
+
   it("builds vCards with optional contact fields", () => {
     const full = buildVCardString({
       full_name: "Ada Lovelace",
       email: "ada@example.test",
       institute: "GUU",
-      department: "Computer Science",
+      profile_department: "Computer Science",
       position: "Researcher",
-      status: "Student",
+      profile_status: "Student",
     })
     expect(full).toContain("FN:Ada Lovelace")
     expect(full).toContain("EMAIL:ada@example.test")
@@ -177,9 +191,9 @@ describe("profileUtils closure paths", () => {
     const partial = buildVCardString({
       full_name: "Server User",
       institute: "",
-      department: "Mathematics; Physics, Lab\\Wing\r\nCampus",
+      profile_department: "Mathematics; Physics, Lab\\Wing\r\nCampus",
       position: "",
-      status: "Student",
+      profile_status: "Student",
     })
     expect(partial.split("\r\n")).toContain("ORG:Mathematics\\; Physics\\, Lab\\\\Wing\\nCampus")
     expect(partial).toContain("TITLE:Student")
