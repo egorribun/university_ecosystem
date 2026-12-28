@@ -42,10 +42,10 @@ development/diagnostic operations; they do not replace the Helm release.
 
 Render and install the complete application through the Helm chart. Follow
 [`charts/university-ecosystem/README.md`](../charts/university-ecosystem/README.md)
-for the immutable-image, Secret, TLS, policy, and rollback gates:
+for the immutable-image, Secret, TLS, policy, and rollback gates. The chart
+dependencies are committed with it, so nothing has to be built first:
 
 ```bash
-helm dependency build charts/university-ecosystem
 helm lint charts/university-ecosystem --strict \
   --values charts/university-ecosystem/values-staging.yaml \
   --values .staging-resolved-nonsecret-values.yaml
