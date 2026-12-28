@@ -849,7 +849,6 @@ async def test_shutdown_subsystems() -> None:
                 "app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock
             ) as mock_spicedb,
             patch("app.core.lifespan.shutdown_observability") as mock_otel,
-            patch("app.services.geolocation.shutdown_geolocation_service") as mock_geo,
             patch(
                 "app.auth.security.close_hibp_client", new_callable=AsyncMock
             ) as mock_hibp,
@@ -873,7 +872,6 @@ async def test_shutdown_subsystems() -> None:
             mock_ratelimit.assert_awaited_once()
             mock_spicedb.assert_awaited_once()
             mock_otel.assert_called_once()
-            mock_geo.assert_called_once()
             mock_hibp.assert_awaited_once()
     finally:
         # Clean up tasks
@@ -895,7 +893,6 @@ async def test_shutdown_subsystems() -> None:
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
         patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
     ):
         await _shutdown_subsystems(app_empty)
@@ -1753,7 +1750,6 @@ async def test_shutdown_stops_the_cdc_worker_before_cancelling_tasks() -> None:
                 "app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock
             ),
             patch("app.core.lifespan.shutdown_observability"),
-            patch("app.services.geolocation.shutdown_geolocation_service"),
             patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
         ):
             await _shutdown_subsystems(app)
@@ -1782,7 +1778,6 @@ async def test_shutdown_is_unaffected_when_no_cdc_worker_was_started() -> None:
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
         patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
     ):
         await _shutdown_subsystems(app)
@@ -2182,10 +2177,6 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
             ("app.api.health.set_shutdown_flag", "readiness"),
             ("app.core.lifespan.webpush.cleanup", "webpush"),
             ("app.core.lifespan.shutdown_observability", "observability"),
-            (
-                "app.services.geolocation.shutdown_geolocation_service",
-                "geolocation",
-            ),
         ):
             monkeypatch.setattr(
                 target, MagicMock(side_effect=lambda name=name: record(name))
@@ -2242,7 +2233,6 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
             "ratelimit",
             "spicedb",
             "observability",
-            "geolocation",
             "hibp",
         ]
     finally:
@@ -2618,7 +2608,6 @@ async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_dispo
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
         patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
         patch("app.core.nats_broker.broker.close", new_callable=AsyncMock),
         patch("app.core.nats_broker.set_app"),

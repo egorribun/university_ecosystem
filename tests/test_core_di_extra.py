@@ -164,14 +164,6 @@ async def test_infrastructure_provider():
     assert provider.secure_audit_service() is not None
     assert provider.redis_session_service() is not None
 
-    # Geolocation
-    with patch(
-        "app.services.geolocation.get_geolocation_service_instance",
-        new_callable=AsyncMock,
-    ) as mock_geo:
-        mock_geo.return_value = AsyncMock()
-        assert await provider.geolocation_service() is not None
-
     # db connection generator
     mock_session_factory = MagicMock()
     mock_session = AsyncMock()

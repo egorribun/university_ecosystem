@@ -601,6 +601,14 @@ reconciliation proof, and an explicit rollout applies the new values.
   `helm upgrade`. `fileProcessor.config.minioSecure` stays. The `MINIO_SECURE`,
   `TRUSTED_HOSTS` and `NATS_STREAM_NOTIFICATIONS` variables are no longer read
   by the backend and the WebSocket hub.
+- Revision `202612270003` erases the rows of `login_history` (the address, user
+  agent and location of each sign-in, which the application no longer records);
+  the erased rows are lost, so back up the database first if you need them. The
+  empty table stays, so earlier instances keep working during and after the
+  upgrade; a later release drops it. For a database already at `202612270002`,
+  apply it before starting the upgraded application. Downgrade cannot restore
+  the rows. The `GEOIP_DATABASE_PATH` variable is no longer read: remove it from
+  the environment.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 

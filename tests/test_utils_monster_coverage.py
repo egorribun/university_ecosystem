@@ -121,7 +121,6 @@ async def test_monster_coverage_run():
     session_manager = LoginSessionManager(
         session_service=mock_session_service,
         redis_session_service=AsyncMock(),
-        geolocation_service=AsyncMock(),
         audit=mock_audit,
     )
     auth_uow = MagicMock()

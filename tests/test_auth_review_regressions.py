@@ -190,9 +190,7 @@ async def test_login_paused_after_old_password_validation_cannot_mint_after_chan
             return 0
 
     redis_service = RedisSessionService()
-    manager = LoginSessionManager(
-        SessionService(uow), redis_service, MagicMock(), MagicMock()
-    )
+    manager = LoginSessionManager(SessionService(uow), redis_service, MagicMock())
     validator = CredentialValidator(
         uow,
         repo,
@@ -295,7 +293,7 @@ async def test_late_password_rehash_cannot_restore_prechange_password(
     import asyncio
 
     from argon2 import PasswordHasher
-    from fastapi import BackgroundTasks, HTTPException
+    from fastapi import HTTPException
 
     from app.auth.security import get_password_hash, verify_password
     from app.core.protocols import AsyncDatabaseSession
@@ -373,9 +371,7 @@ async def test_late_password_rehash_cannot_restore_prechange_password(
         hash_then_pause,
     ):
         pending = asyncio.create_task(
-            validator.validate_credentials(
-                test_user.email, old_password, request, "en", BackgroundTasks()
-            )
+            validator.validate_credentials(test_user.email, old_password, request, "en")
         )
         await asyncio.wait_for(credentials_verified.wait(), timeout=5)
         try:

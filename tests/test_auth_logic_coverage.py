@@ -569,9 +569,8 @@ async def test_verify_totp_for_user_edge_cases(db_session, user_factory):
             challenge_token=challenge_for_invalid.challenge_token,
         )
 
-    # With challenge token — clear last_used_code_hash to avoid replay
+    # With challenge token — clear the accepted counter to avoid replay
     # rejection, then use totp.now() (always valid in current window).
-    enrollment.last_used_code_hash = None
     enrollment.last_used_timecode = None
     await db_session.commit()
 

@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from fastapi import BackgroundTasks, HTTPException, Request
+from fastapi import HTTPException, Request
 from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -216,9 +216,7 @@ async def _guess(db, address: str, password: str) -> Any:
             session_manager,
         )
         try:
-            await validator.validate_credentials(
-                db.email, password, request, "en", BackgroundTasks()
-            )
+            await validator.validate_credentials(db.email, password, request, "en")
         except HTTPException as error:
             return error.status_code, error.detail, error.headers
         return "signed in"

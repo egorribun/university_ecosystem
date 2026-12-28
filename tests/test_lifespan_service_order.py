@@ -53,7 +53,6 @@ STOP = [
     "rate limit cleanup stopped",
     "spicedb channel closed",
     "observability stopped",
-    "geolocation stopped",
     "breach check client closed",
     "task bus closed",
     "task bus unbound",
@@ -255,9 +254,6 @@ async def operator(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Operator]:
         ),
         "app.core.spicedb.close_global_spicedb_channel": seen.wait(
             "spicedb channel closed"
-        ),
-        "app.services.geolocation.shutdown_geolocation_service": seen.call(
-            "geolocation stopped"
         ),
         "app.auth.security.close_hibp_client": seen.wait("breach check client closed"),
         "app.core.ratelimit.strategies.base.close_shared_clients": seen.wait(

@@ -359,7 +359,6 @@ _CONSUMER_SELECTORS = (
     "tests/test_check_no_python2_except.py",
     "tests/test_health_endpoint.py::test_healthcheck_tiered_cache_reports_shared_layer_failure",
     "tests/test_health_endpoint.py::test_healthcheck_storage_probe_recovers_errors_and_caps_success_cache",
-    "tests/test_geolocation.py::test_geolocation_service_init_success",
     "tests/test_partition_scheduler_resilience.py",
     "tests/test_chat_query_projection_regressions.py::test_message_history_projects_page_senders_in_one_public_profile_query",
     "tests/test_chat_query_projection_regressions.py::test_message_sender_profiles_empty_batch_skips_database",

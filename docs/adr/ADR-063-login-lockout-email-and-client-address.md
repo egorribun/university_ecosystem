@@ -65,9 +65,9 @@ Guesses that pass the first check together are decided one at a time under the
 per-email lock. A wrong password that finds a lock already active records nothing
 and is answered by the same code as a correct password that finds it: the same
 status, body and `Retry-After` (the remaining time of that lock), the same audit
-event and metric, no login history entry and no e-mail. Only guesses decided
-while no lock is active therefore say anything about the password, and sending
-them in parallel yields no more such answers than sending them one by one.
+event and metric and no e-mail. Only guesses decided while no lock is active
+therefore say anything about the password, and sending them in parallel yields
+no more such answers than sending them one by one.
 
 An outdated password hash is upgraded only after a login is accepted, so a locked
 login neither computes a new hash nor writes the account.

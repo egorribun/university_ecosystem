@@ -15,9 +15,6 @@ from app.models.auth import (
     KnownLoginDevice as KnownLoginDevice,
 )
 from app.models.auth import (
-    LoginHistory as LoginHistory,
-)
-from app.models.auth import (
     MfaChallenge as MfaChallenge,
 )
 from app.models.auth import (

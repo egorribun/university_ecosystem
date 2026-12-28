@@ -124,7 +124,6 @@
     "services/ws-hub/**",
     "services/file-processor/**",
     "tests/chaos/**",
-    "tests/test_uuid7_and_geolocation.py",
     "frontend/**",
     "services/gateway/**"
   ],

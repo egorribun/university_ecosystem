@@ -183,9 +183,6 @@ class SecuritySettings(
     via Pydantic BaseSettings.
     """
 
-    # ── General ──────────────────────────────────────────────────────────────
-    geoip_database_path: str | None = None
-
     # ── ABAC & Subnet Security ─────────────────────────────────────────────
     campus_subnets: list[str] | str = Field(
         default_factory=lambda: ["192.168.0.0/16", "10.0.0.0/8", "127.0.0.1/32"]

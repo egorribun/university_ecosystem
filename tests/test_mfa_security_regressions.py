@@ -831,9 +831,9 @@ async def test_trusted_device_creation_persists_usage_time_and_binding_hashes(
     device = db.add.call_args.args[0]
     assert token
     assert expires_at > fixed_now
-    assert device.last_used_at == fixed_now
-    assert device.ip_hash == trusted_device_module._sha256_hex(ip_address)
-    assert device.ua_hash == trusted_device_module._sha256_hex(user_agent)
+    assert device.binding_digest == trusted_device_module._binding_digest(
+        key, ip_address, user_agent
+    )
 
 
 def _api_request(*, active_session: object | None = None) -> MagicMock:

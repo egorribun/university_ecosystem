@@ -894,8 +894,6 @@ async def test_sec_007_complete_totp_enrollment_budget_and_replay_persistence(
         confirmed_at=None,
         is_active=False,
         last_used_timecode=None,
-        last_used_code_hash=None,
-        last_used_at=None,
     )
 
     user_res = MagicMock()

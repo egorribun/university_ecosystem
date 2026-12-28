@@ -30,11 +30,6 @@ def _base64url_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + padding)
 
 
-def _sha256_hex(value: str) -> str:
-    """Return lowercase hex-encoded SHA-256 digest of a string."""
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
 def _configured_keyring() -> tuple[dict[str, bytes], str]:
     keys: dict[str, bytes] = {}
     for entry in settings.mfa_trusted_device_hmac_keys.split(","):
@@ -81,21 +76,14 @@ async def create_trusted_device_token(
     now = _utcnow()
     expires_at = now + timedelta(days=settings.trusted_device_expire_days)
 
-    # P1-W5-07: Store SHA-256 hashes for constant-time binding verification.
-    ip_hash = _sha256_hex(ip_address)
-    ua_hash = _sha256_hex(user_agent)
-
     device = TrustedDevice(
         user_id=user.id,
         token_hash=token_hash,
         token_key_id=active_key_id,
         binding_digest=_binding_digest(key, ip_address, user_agent),
         expires_at=expires_at,
-        last_used_at=now,
         user_agent=user_agent[:512] if user_agent else None,
         ip_address=ip_address[:64] if ip_address else None,
-        ip_hash=ip_hash,
-        ua_hash=ua_hash,
         mfa_epoch=int(user.mfa_epoch or 0),
     )
     db.add(device)
@@ -199,7 +187,6 @@ async def _consume_trusted_device_token(
         await db.flush()
         return None
 
-    device.last_used_at = now
     rotated_token = secrets.token_urlsafe(48)
     active_key = keys[active_key_id]
     device.token_hash = _token_digest(active_key, rotated_token)

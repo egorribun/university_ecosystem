@@ -181,13 +181,6 @@ async def test_infrastructure_provider():
             with pytest.raises(StopAsyncIteration):
                 await gen_nats.__anext__()
 
-    # geolocation_service
-    with patch(
-        "app.services.geolocation.get_geolocation_service_instance", AsyncMock()
-    ) as mock_geo:
-        await provider.geolocation_service()
-        mock_geo.assert_called_once()
-
 
 # 6. app/core/di/users.py
 def test_users_provider():

@@ -82,6 +82,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_TEMPOOVERLAY_PINS") or {}),
         **(globals().get("_PYREMOVALS_PINS") or {}),
         **(globals().get("_DEADPARTS_PINS") or {}),
+        **(globals().get("_LOGINHISTORY_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -80417,6 +80418,8 @@ _DEADPARTS_HUNKS = {
 
 
 def _deadparts_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The login history removal layer restores its exact predecessor first.
+    actual = _loginhistory_source_if_current(path, actual)
     # Older layers still name the renamed cache key test by its previous path.
     key = _cleanup1212_live_path(path)
     pins = _DEADPARTS_PINS.get(key)
@@ -80438,6 +80441,8 @@ def _deadparts_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _deadparts_source_if_current(path: str, actual: bytes) -> bytes:
+    # The login history removal layer restores its exact predecessor first.
+    actual = _loginhistory_source_if_current(path, actual)
     pins = _DEADPARTS_PINS.get(_cleanup1212_live_path(path))
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -80451,8 +80456,11 @@ def _deadparts_source_if_current(path: str, actual: bytes) -> bytes:
 def _deadparts_live_bytes(path: str) -> bytes:
     # Without a release freeze's own record.
     if path == _DEADPARTS_POLICY:
-        return _frozen_rc_read_policy(_CLEANUP1212_ROOT)
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+        live = _frozen_rc_read_policy(_CLEANUP1212_ROOT)
+    else:
+        live = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The login history removal layer restores its exact predecessor first.
+    return _loginhistory_source_if_current(path, live)
 
 
 @pytest.mark.parametrize("path", sorted(_DEADPARTS_PINS))
@@ -80555,3 +80563,243 @@ def test_deadparts_ledger_changes_only_companion_digests() -> None:
                 rebound.append(path)
         assert {key for key in before if before[key] != after[key]} <= {"companions"}
     assert sorted(rebound) == sorted(_DEADPARTS_RECORDS.values())
+
+
+# Login history, GeoIP and write-only column removal (2026-12-27).
+# Nothing read the login history, the location lookup served only it, and no
+# model maps the columns that were only written. This newest layer restores
+# the exact predecessor of every bound file their removal touched, so each
+# older layer keeps judging the generation it pinned. Restore only: no record
+# or identity changes.
+_LOGINHISTORY_CI = ".github/workflows/ci.yml"
+_LOGINHISTORY_RETAINED = "app/core/db/retained_table_metadata.py"
+# path -> (exact predecessor digest, exact current digest)
+_LOGINHISTORY_PINS = {
+    _LOGINHISTORY_CI: (
+        bytes.fromhex(
+            "a2 0c fe 34 92 f4 39 96 38 cb 4e b5 97 55 3b 46"
+            " 31 f3 6b 50 a7 cb a9 9c f3 26 75 23 d6 7b 65 f6"
+        ),
+        bytes.fromhex(
+            "97 a9 e3 83 7b 58 28 38 9b d7 67 be 9d 4d 96 14"
+            " 87 f9 c8 6c f9 a3 c1 e3 ee 25 3e b9 1c f9 72 4f"
+        ),
+    ),
+    _LOGINHISTORY_RETAINED: (
+        bytes.fromhex(
+            "ca 6d e6 65 4c 56 b8 04 42 f3 88 17 03 c1 0c 11"
+            " e3 af 1f 59 83 58 d3 bf f8 37 c9 ee 07 8b 5b 8d"
+        ),
+        bytes.fromhex(
+            "f3 fd 95 3d 8e 89 bf 54 a9 e2 97 62 f2 26 39 31"
+            " f9 65 ca aa e7 86 4a 53 3c d0 2b 11 98 c3 8d 8a"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs
+_LOGINHISTORY_REVERSALS = {
+    _LOGINHISTORY_CI: (
+        (
+            (
+                b"            tests/test_health_endpoint.py::test_healthcheck_storage_probe_recovers_errors_and_caps_success_cache \\\n"
+                b"            tests/test_partition_scheduler_resilience.py \\\n"
+            ),
+            (
+                b"            tests/test_health_endpoint.py::test_healthcheck_storage_probe_recovers_errors_and_caps_success_cache \\\n"
+                b"            tests/test_geolocation.py::test_geolocation_service_init_success \\\n"
+                b"            tests/test_partition_scheduler_resilience.py \\\n"
+            ),
+        ),
+    ),
+    _LOGINHISTORY_RETAINED: (
+        (
+            (b"\nfrom typing import Any, cast\n\n"),
+            (b"\nfrom typing import cast\n\n"),
+        ),
+        (
+            (
+                b"\n"
+                b'RETAINED_TABLES = frozenset({"login_history", "notification_queue_jobs", "user_stats"})\n'
+                b"\n"
+            ),
+            (
+                b"\n"
+                b'RETAINED_TABLES = frozenset({"notification_queue_jobs", "user_stats"})\n'
+                b"\n"
+            ),
+        ),
+        (
+            (
+                b"_MIGRATION_OWNED_TENANT_REVISION = _BASELINE_REVISION\n"
+                b"\n"
+                b"# Baseline columns that the application only ever wrote, so no model maps them.\n"
+                b"# They stay until the revision that drops the login history, so that an earlier\n"
+                b"# release keeps working during a rolling update.\n"
+                b"_RETAINED_COLUMNS: tuple[tuple[str, str, sa.types.TypeEngine[Any]], ...] = (\n"
+                b'    ("failed_login_attempts", "user_agent", sa.String(512)),\n'
+                b'    ("mfa_email_deliveries", "sent_at", sa.DateTime(timezone=True)),\n'
+                b'    ("mfa_totp_enrollments", "last_used_code_hash", sa.String(64)),\n'
+                b'    ("mfa_totp_enrollments", "last_used_at", sa.DateTime(timezone=True)),\n'
+                b'    ("recovery_codes", "used_at", sa.DateTime(timezone=True)),\n'
+                b'    ("trusted_devices", "last_used_at", sa.DateTime(timezone=True)),\n'
+                b'    ("trusted_devices", "ip_hash", sa.String(64)),\n'
+                b'    ("trusted_devices", "ua_hash", sa.String(64)),\n'
+                b")\n"
+                b"\n"
+            ),
+            (b"_MIGRATION_OWNED_TENANT_REVISION = _BASELINE_REVISION\n\n"),
+        ),
+        (
+            (
+                b"    _register_retained_tables(metadata)\n"
+                b"    _register_retained_columns(metadata)\n"
+                b"    _register_migration_owned_tenant_columns(metadata)\n"
+            ),
+            (
+                b"    _register_retained_tables(metadata)\n"
+                b"    _register_migration_owned_tenant_columns(metadata)\n"
+            ),
+        ),
+        (
+            (
+                b"        raise ValueError(diagnostic)\n"
+                b"\n"
+                b"\n"
+                b"def _register_retained_columns(metadata: sa.MetaData) -> None:\n"
+                b'    """Keep the unmapped columns, and their index, in the migration metadata."""\n'
+                b"    for table_name, column_name, column_type in _RETAINED_COLUMNS:\n"
+                b"        table = metadata.tables.get(table_name)\n"
+                b"        if table is None:\n"
+                b"            # Small isolated metadata fixtures may not model the table.\n"
+                b"            continue\n"
+                b"        if column_name in table.c:\n"
+                b"            raise ValueError(\n"
+                b'                "Retained column has competing runtime ownership: "\n'
+                b'                f"{table_name}.{column_name}"\n'
+                b"            )\n"
+                b"        table.append_column(sa.Column(column_name, column_type, nullable=True))\n"
+                b'    devices = metadata.tables.get("trusted_devices")\n'
+                b"    if devices is not None:\n"
+                b'        sa.Index("ix_trusted_devices_last_used_at", devices.c.last_used_at)\n'
+                b"\n"
+            ),
+            (b"        raise ValueError(diagnostic)\n\n"),
+        ),
+        (
+            (
+                b"    )\n"
+                b"    # The login history was removed and revision 202612270003 erased its rows.\n"
+                b"    login_history = sa.Table(\n"
+                b'        "login_history",\n'
+                b"        metadata,\n"
+                b'        sa.Column("ip_address", sa.String(45), nullable=False),\n'
+                b'        sa.Column("user_agent", sa.String(512)),\n'
+                b'        sa.Column("country", sa.String(2)),\n'
+                b'        sa.Column("city", sa.String(128)),\n'
+                b'        sa.Column("latitude", sa.Numeric(9, 6)),\n'
+                b'        sa.Column("longitude", sa.Numeric(9, 6)),\n'
+                b'        sa.Column("status", sa.String(20), nullable=False),\n'
+                b"        sa.Column(\n"
+                b'            "created_at",\n'
+                b"            sa.DateTime(timezone=True),\n"
+                b"            server_default=sa.func.now(),\n"
+                b"            nullable=False,\n"
+                b"        ),\n"
+                b"        sa.Column(\n"
+                b'            "is_suspicious", sa.Boolean(), server_default="false", nullable=False\n'
+                b"        ),\n"
+                b'        sa.Column("id", sa.UUID(), nullable=False),\n'
+                b"        # The type comes from the foreign key to users.id.\n"
+                b'        sa.Column("user_id", nullable=False),\n'
+                b'        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),\n'
+                b'        sa.PrimaryKeyConstraint("id"),\n'
+                b"        # Revision 202612270003 set it; the drift check compares comments.\n"
+                b"        comment=(\n"
+                b'            "The data of the removed login history was erased; "\n'
+                b'            "a later revision drops this table."\n'
+                b"        ),\n"
+                b"    )\n"
+                b'    sa.Index("ix_login_history_created_at", login_history.c.created_at)\n'
+                b'    sa.Index("ix_login_history_user_id", login_history.c.user_id)\n'
+            ),
+            (b"    )\n"),
+        ),
+    ),
+}
+
+
+def _loginhistory_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _LOGINHISTORY_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _LOGINHISTORY_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _loginhistory_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _LOGINHISTORY_PINS
+        and hashlib.sha256(actual).digest() == _LOGINHISTORY_PINS[path][1]
+    ):
+        return _loginhistory_source_predecessor(path, actual)
+    return actual
+
+
+def _loginhistory_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_LOGINHISTORY_PINS))
+def test_loginhistory_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _LOGINHISTORY_PINS[path]
+    live = _loginhistory_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _loginhistory_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _loginhistory_source_predecessor(path, restored) == restored
+    assert _loginhistory_source_if_current(path, live) == restored
+    assert _loginhistory_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _loginhistory_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _pyremovals_source_if_current(path, live) == (
+        _pyremovals_source_if_current(path, restored)
+    )
+    assert _loginhistory_source_predecessor("unrelated", b"same") == b"same"
+    assert _loginhistory_source_if_current("unrelated", b"same") == b"same"
+
+
+@pytest.mark.parametrize("path", sorted(_LOGINHISTORY_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_loginhistory_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _loginhistory_live_bytes(path)
+    current_fragment, predecessor_fragment = _LOGINHISTORY_REVERSALS[path][-1]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _loginhistory_source_predecessor(path, changed)
+    previous, _current = _LOGINHISTORY_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _LOGINHISTORY_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _loginhistory_source_predecessor(path, changed)

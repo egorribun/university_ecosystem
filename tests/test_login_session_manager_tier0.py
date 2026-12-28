@@ -38,7 +38,6 @@ async def test_finalize_login_updates_plain_user_after_mfa_completion() -> None:
     manager = LoginSessionManager(
         session_service=session_service,
         redis_session_service=redis_session,
-        geolocation_service=MagicMock(),
         audit=audit,
     )
     manager.extract_client_info = MagicMock(return_value=("127.0.0.1", "pytest"))
@@ -95,7 +94,7 @@ async def test_finalize_login_uses_model_copy_and_supports_password_login() -> N
     )
     redis_session = AsyncMock()
     audit = MagicMock()
-    manager = LoginSessionManager(session_service, redis_session, MagicMock(), audit)
+    manager = LoginSessionManager(session_service, redis_session, audit)
     manager.extract_client_info = MagicMock(return_value=("127.0.0.1", "pytest"))
     manager.build_token_response = AsyncMock(return_value=MagicMock())
     user = SimpleNamespace(
@@ -181,7 +180,7 @@ async def test_build_token_response_handles_pending_email_and_signing_key() -> N
         created_at=None,
     )
     pending_user = user.model_copy(update={"pending_email": "new@example.com"})
-    manager = LoginSessionManager(MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    manager = LoginSessionManager(MagicMock(), MagicMock(), MagicMock())
     session = SimpleNamespace(signing_key="key-1")
 
     with (
@@ -243,7 +242,7 @@ async def test_build_token_response_accepts_bounded_education_dto() -> None:
         hashed_password=ANONYMIZED_USER_CREDENTIAL,
         education_path=UserEducationDTO.model_validate(education_path),
     )
-    manager = LoginSessionManager(MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    manager = LoginSessionManager(MagicMock(), MagicMock(), MagicMock())
 
     with patch(
         "app.services.auth_service.attach_pending_email",
@@ -267,7 +266,7 @@ async def test_build_token_response_accepts_bounded_education_dto() -> None:
 def test_extract_client_info_resolves_ip_and_user_agent() -> None:
     from app.services.auth.login_session_manager import LoginSessionManager
 
-    manager = LoginSessionManager(MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    manager = LoginSessionManager(MagicMock(), MagicMock(), MagicMock())
     request = MagicMock()
     request.headers.get.return_value = "pytest-agent"
 
@@ -283,7 +282,7 @@ def test_set_access_token_cookie_uses_safe_ttl_fallback(monkeypatch) -> None:
     from app.core.config import settings
     from app.services.auth.login_session_manager import LoginSessionManager
 
-    manager = LoginSessionManager(MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    manager = LoginSessionManager(MagicMock(), MagicMock(), MagicMock())
     response = MagicMock()
     monkeypatch.setattr(
         settings.security, "access_token_expire_minutes", "not-an-integer"
@@ -292,73 +291,6 @@ def test_set_access_token_cookie_uses_safe_ttl_fallback(monkeypatch) -> None:
     manager._set_access_token_cookie(response, "token")
 
     assert response.set_cookie.call_args.kwargs["max_age"] == 3600
-
-
-@pytest.mark.asyncio
-async def test_record_login_history_bg_skips_missing_user_id() -> None:
-    from app.services.auth.login_session_manager import LoginSessionManager
-
-    manager = LoginSessionManager(MagicMock(), MagicMock(), MagicMock(), MagicMock())
-    with patch("app.services.auth.login_session_manager.async_session") as session_fn:
-        await manager.record_login_history_bg(None, "127.0.0.1", "pytest", "failure")
-
-    session_fn.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_record_login_history_bg_persists_bounded_metadata() -> None:
-    from app.services.auth.login_session_manager import LoginSessionManager
-
-    db = MagicMock()
-    db.commit = AsyncMock()
-    db_context = MagicMock()
-    db_context.__aenter__ = AsyncMock(return_value=db)
-    db_context.__aexit__ = AsyncMock(return_value=None)
-    location = SimpleNamespace(
-        country="RU", city="Moscow", latitude=55.75, longitude=37.62
-    )
-    repository = MagicMock()
-    repository.record_login_history = AsyncMock()
-    user_id = uuid4()
-    manager = LoginSessionManager(
-        MagicMock(),
-        MagicMock(),
-        MagicMock(),
-        MagicMock(),
-    )
-
-    with (
-        patch(
-            "app.services.auth.login_session_manager.async_session",
-            MagicMock(return_value=db_context),
-        ),
-        patch("asyncio.to_thread", AsyncMock(return_value=location)),
-        patch(
-            "app.repositories.auth_repository.AuthRepository",
-            MagicMock(return_value=repository),
-        ) as repository_cls,
-    ):
-        await manager.record_login_history_bg(
-            user_id,
-            "127.0.0.1",
-            "u" * 600,
-            "success",
-            is_suspicious=True,
-        )
-
-    repository_cls.assert_called_once_with(db)
-    repository.record_login_history.assert_awaited_once_with(
-        user_id=user_id,
-        ip_address="127.0.0.1",
-        user_agent="u" * 512,
-        country="RU",
-        city="Moscow",
-        latitude=55.75,
-        longitude=37.62,
-        status="success",
-        is_suspicious=True,
-    )
-    db.commit.assert_awaited_once()
 
 
 _SIGNED_IN_AT = datetime(2030, 1, 1, 12, tzinfo=UTC)
@@ -401,9 +333,7 @@ def signing_in(monkeypatch):
     session = SimpleNamespace(id=uuid4(), jti=uuid4(), mfa_verified_at=None)
     sessions = AsyncMock()
     sessions.create_access_token.return_value = ("signed-token", session)
-    manager = module.LoginSessionManager(
-        sessions, AsyncMock(), MagicMock(), MagicMock()
-    )
+    manager = module.LoginSessionManager(sessions, AsyncMock(), MagicMock())
     manager.build_token_response = AsyncMock()
     return SimpleNamespace(
         manager=manager,
@@ -470,9 +400,7 @@ async def test_a_login_opens_a_session_bound_to_the_request_and_reports_it(
         "SameSite=strict",
         "Secure",
     }
-    background.add_task.assert_called_once_with(
-        manager.record_login_history_bg, user.id, "192.0.2.7", "agent/1", "success"
-    )
+    background.add_task.assert_not_called()
     manager.redis_session.create_session.assert_awaited_once_with(
         jti=str(session.jti),
         user_id=user.id,
@@ -539,35 +467,6 @@ async def test_a_step_up_elevates_the_current_session(signing_in, monkeypatch) -
     manager.build_token_response.assert_awaited_once_with(user, session, db)
 
 
-async def test_login_history_without_client_details_is_recorded_as_unknown(
-    db_session, user_factory, monkeypatch
-) -> None:
-    from sqlalchemy import select
-
-    from app.models import LoginHistory
-    from app.services.auth.login_session_manager import LoginSessionManager
-
-    user = await user_factory()
-    geolocation = MagicMock()
-    geolocation.resolve.return_value = SimpleNamespace(
-        country=None, city=None, latitude=None, longitude=None
-    )
-    manager = LoginSessionManager(MagicMock(), MagicMock(), geolocation, MagicMock())
-
-    await manager.record_login_history_bg(user.id, None, None, "failure")
-
-    geolocation.resolve.assert_called_once_with("")
-    entry = await db_session.scalar(
-        select(LoginHistory).where(LoginHistory.user_id == user.id)
-    )
-    assert (entry.ip_address, entry.user_agent, entry.status, entry.is_suspicious) == (
-        "unknown",
-        None,
-        "failure",
-        False,
-    )
-
-
 def _login_manager(session: object) -> tuple:
     from app.services.auth.login_session_manager import LoginSessionManager
 
@@ -576,7 +475,6 @@ def _login_manager(session: object) -> tuple:
     manager = LoginSessionManager(
         session_service=session_service,
         redis_session_service=AsyncMock(),
-        geolocation_service=MagicMock(),
         audit=MagicMock(),
     )
     return manager, session_service
@@ -667,38 +565,6 @@ async def test_a_token_response_never_carries_the_token(db_session, user_factory
     copied = UserOut.model_validate(user)
     again = await manager.build_token_response(copied, None, db_session)
     assert (again.access_token, again.user.email) == (None, user.email)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("client_ip", "located", "stored"),
-    [("192.0.2.5", "192.0.2.5", "192.0.2.5"), (None, "", "unknown")],
-)
-async def test_login_history_records_the_address_or_says_it_is_unknown(
-    client_ip, located, stored
-):
-    manager, _ = _login_manager(None)
-    manager.geolocation.resolve.return_value = SimpleNamespace(
-        country="c", city="d", latitude=1.0, longitude=2.0
-    )
-    repository = AsyncMock()
-    database = AsyncMock()
-    database.__aenter__.return_value = database
-
-    with (
-        patch(
-            "app.services.auth.login_session_manager.async_session",
-            return_value=database,
-        ),
-        patch(
-            "app.repositories.auth_repository.AuthRepository",
-            return_value=repository,
-        ),
-    ):
-        await manager.record_login_history_bg(uuid4(), client_ip, None, "success")
-
-    manager.geolocation.resolve.assert_called_once_with(located)
-    assert repository.record_login_history.await_args.kwargs["ip_address"] == stored
 
 
 @pytest.mark.asyncio

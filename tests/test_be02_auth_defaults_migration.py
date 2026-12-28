@@ -11,6 +11,7 @@ import sqlalchemy as sa
 
 import app.models  # noqa: F401  # register all mapped metadata
 from app.core.database import Base
+from app.core.db.retained_table_metadata import build_migration_metadata
 from tests.fixtures.baseline_defaults import assert_default_columns, replace_column
 from tests.fixtures.baseline_migration import BASELINE_PATH, capture_baseline
 
@@ -26,6 +27,8 @@ EXPECTED_COLUMNS = {
     "invite_codes.is_active": "true",
     "invite_codes.is_used": "false",
 }
+# Retired runtime models remain physical baseline tables with reviewed defaults.
+RETIRED_RUNTIME_TABLES = frozenset({"login_history"})
 
 # Finite reviewed indexes referencing these ten auth columns. They must each
 # occur exactly once; any extra or changed reference still reaches the shared
@@ -68,6 +71,15 @@ def test_auth_boolean_phase_is_dual_declared() -> None:
     assert len(EXPECTED_COLUMNS) == 10
     for qualified_name, expected in EXPECTED_COLUMNS.items():
         table_name, column_name = qualified_name.split(".", 1)
+        if table_name in RETIRED_RUNTIME_TABLES:
+            assert table_name not in Base.metadata.tables, qualified_name
+            metadata = build_migration_metadata(
+                Base.metadata, dialect_name="postgresql"
+            )
+            retained = metadata.tables[table_name].c[column_name]
+            assert retained.nullable is False, qualified_name
+            assert str(retained.server_default.arg) == expected, qualified_name
+            continue
         column = Base.metadata.tables[table_name].c[column_name]
         assert isinstance(column.type, sa.Boolean), qualified_name
         assert column.nullable is False, qualified_name
@@ -104,6 +116,7 @@ def test_baseline_revision_remains_the_graph_root(
         "202612260001_drop_semantic_search_and_profile_cover.py",
         "202612270001_add_push_subscription_sign_in.py",
         "202612270002_retire_notification_queue_jobs.py",
+        "202612270003_erase_login_history.py",
     ]
 
 
