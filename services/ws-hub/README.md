@@ -11,7 +11,8 @@ credentials for now (a rotation in progress), does not cost the hub its client:
 credentials and then turns ready without a restart. A revocation Redis that
 never answers, or rejects its credentials, fails the start and logs the reason
 once (`Revocation Redis initialization failed`), so the orchestrator restarts
-the process.
+the process. The start also fails when Redis does not confirm the revocation
+subscription within 5 s (log event `session_revocation_subscribe_timeout`).
 After start, command clients and the revocation Pub/Sub subscription reconnect
 on their own; a notice published during the gap is covered by the durable
 checks described under Session lifetime.
@@ -36,8 +37,8 @@ replay and notification frames share the same final authorization boundary.
 Successful delivery checks may be reused for at most one second per connection,
 so broadcast volume does not cause one Redis request per frame. A missed Pub/Sub
 notice leaves at most this bounded window before subsequent delivery must
-revalidate. Idle sessions are also checked by a one-second timer, independently
-of WebSocket pongs. Lookup failures fail closed and cannot be revived by another
+revalidate. Idle sessions are also checked on their own timer, every 30 to 35
+seconds (jittered), independently of WebSocket pongs. Lookup failures fail closed and cannot be revived by another
 pump. A terminated revocation subscription disconnects its active clients;
 reconnect gaps are covered by the durable checks.
 
@@ -55,7 +56,12 @@ other non-2xx response and transport error (including `401`, `429`, and `5xx`)
 is a failed lookup: it is retried with jitter in the upper half of each backoff
 step, counts toward the circuit breaker, and is never cached. A `401` response
 logs an error and increments
-`ws_hub_auth_failures_total{reason="backend_token_rejected"}`. On the backend,
+`ws_hub_auth_failures_total{reason="backend_token_rejected"}`.
+
+A lookup that a targeted cache invalidation overtakes is neither an allow nor a
+denial. The join waits up to 2 s for the invalidation to end and looks up again
+on the same connection, at most three times; after that the connection closes
+with `1013` so the client retries. On the backend,
 requests carrying a valid internal token to that callback peek the chat
 rate-limit bucket without consuming a slot.
 

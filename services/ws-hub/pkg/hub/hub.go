@@ -330,12 +330,13 @@ type Hub struct {
 	// stopOnce cannot cancel a callback installed after it has run.
 	stopped atomic.Bool
 	jwksMu  sync.Mutex
-	// redisClient owns ephemeral upgrade tickets and L2 authorization cache data.
-	// tickets replace JWT-in-Sec-WebSocket-Protocol.
+	// redisClient is the ephemeral cache Redis (REDIS_URL), where the
+	// authorization client keeps its L2 entries.
 	redisClient *goredis.Client
-	// revocationRedisClient is a distinct durable/noeviction security store.
-	// Keeping it separate prevents cache pressure or restart from erasing live
-	// revoked:jti tombstones.
+	// revocationRedisClient is a distinct durable/noeviction security store. It
+	// holds the one-time upgrade tickets (which replace
+	// JWT-in-Sec-WebSocket-Protocol) and the revoked:jti tombstones; keeping it
+	// separate prevents cache pressure or restart from erasing them.
 	revocationRedisClient *goredis.Client
 	// sessionRevocationCheck is deliberately injected for deterministic tests;
 	// production always uses the durable Redis tombstone lookup below.

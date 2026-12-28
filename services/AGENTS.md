@@ -97,7 +97,7 @@ if exists {
 
 ### 3.5. WebSocket Routing & One-Time Tokens (OTT)
 - **Path**: Frontend clients connect to `/ws/chat`; Caddy rewrites the request path to `/ws`.
-- **Ticket Validation**: WebSocket connections require a one-time ticket (`ott:ws:<ticket>`) issued by the backend and validated against Redis using `REDIS_PASSWORD`.
+- **Ticket Validation**: WebSocket connections require a one-time ticket (`ott:ws:<ticket>`) that the backend writes to the revocation Redis and ws-hub redeems from it (`REVOCATION_REDIS_URL`, not the `REDIS_URL` cache Redis).
 - **Allowed Origins**: `ALLOWED_ORIGINS` must include `http://localhost` (port 80 Caddy) in development and local compose configurations.
 - **Message Types**: Client-to-hub frames are limited to `join`, `leave`, and `heartbeat_ping`, validated against `allowedMessageTypes`. A `heartbeat_ping` must contain a `nonce` of exactly 32 ASCII lowercase hexadecimal characters. After the normal rate-limit and session-revocation checks, the hub may return a bounded `heartbeat_pong` with that nonce through the client's local send queue. Heartbeat is a liveness control only: it must not change room membership, publish to NATS, or enter a `chat.*` stream. `heartbeat_pong` and unknown client-to-hub types remain rejected. Chat mutations are backend-owned REST/outbox operations; never relay an arbitrary client payload into the trusted `chat.*` event stream.
 
