@@ -82319,7 +82319,9 @@ def test_profilelang_rebinds_one_record_and_adds_no_identity() -> None:
 # server view gives the server layers the bytes they pinned, and the site view
 # gives the site layers theirs. The joined policy rebinds records 434 and 505 to
 # the joined files, one to one, under the owner approval of 2026-12-22 for v1.1;
-# no record, identity, category, date or expiry is added or removed.
+# no record, identity, category, date or expiry is added or removed. Record 418
+# follows the reviewed regex span of app/core/logging.py the same way: one field
+# name left the redaction list inside it, so the span is one line shorter.
 _PR3JOIN_CONTRACT = "tests/test_quality_workflow_contract.py"
 _PR3JOIN_STARTUP = "tests/test_docker_startup_contracts.py"
 _PR3JOIN_SCHEMA = "app/schemas/users.py"
@@ -82339,8 +82341,8 @@ _PR3JOIN_PINS = {
             " 1e 9d 3a cc 6a 7b f9 0e 89 f3 31 e9 6c 75 8c e4"
         ),
         bytes.fromhex(
-            "5a 8c 74 b0 22 60 4b a5 71 35 9b aa 50 df 68 3b"
-            " 4e 0e 4d cb 9f b7 2f ea 84 85 1e 4d 4e 47 29 e4"
+            "de a4 fc 45 fc 95 56 69 10 e4 70 44 9d 77 b6 ec"
+            " cf 9c 7e c1 8d 31 a5 33 cf 96 f8 9b 93 4d b7 85"
         ),
     ),
     _PR3JOIN_STARTUP: (
@@ -82379,8 +82381,8 @@ _PR3JOIN_PINS = {
             " 02 17 f7 f0 69 68 50 1a ee 70 d9 dd 95 0b 95 bd"
         ),
         bytes.fromhex(
-            "4f a8 f0 dd 7b f7 9b 88 14 b8 b3 98 5f 73 09 34"
-            " f4 e8 38 23 8c ab 08 c0 b7 9b 05 9c f8 0a 26 84"
+            "6d 01 de ae f0 d4 79 a9 81 a0 97 1c bb 0c 78 fc"
+            " f3 f8 7b 56 17 e1 1a 23 1a a4 cb 6a 7d 4e 44 ab"
         ),
     ),
     _PR3JOIN_POLICY: (
@@ -82389,8 +82391,8 @@ _PR3JOIN_PINS = {
             " 69 b1 a5 0f 67 b2 37 31 80 dd 43 49 b0 a9 ef a2"
         ),
         bytes.fromhex(
-            "70 37 19 66 6c 83 ef cd ee 3b e9 20 78 b6 97 56"
-            " 80 f3 ca 5a 83 d9 fc 8f ef 03 04 3e 29 5e b1 af"
+            "70 26 b3 f9 b0 c4 30 df 66 9a 6f 47 da 97 21 c8"
+            " 6d c1 42 e3 dd 29 5e e9 2c 49 0d bb d3 23 26 f9"
         ),
     ),
 }
@@ -82402,8 +82404,8 @@ _PR3SITE_PINS = {
             " 26 83 52 18 4a a5 4a 59 6e a4 d7 06 f4 ac fd fe"
         ),
         bytes.fromhex(
-            "5a 8c 74 b0 22 60 4b a5 71 35 9b aa 50 df 68 3b"
-            " 4e 0e 4d cb 9f b7 2f ea 84 85 1e 4d 4e 47 29 e4"
+            "de a4 fc 45 fc 95 56 69 10 e4 70 44 9d 77 b6 ec"
+            " cf 9c 7e c1 8d 31 a5 33 cf 96 f8 9b 93 4d b7 85"
         ),
     ),
     _PR3JOIN_STARTUP: (
@@ -82442,8 +82444,8 @@ _PR3SITE_PINS = {
             " ed 83 75 8f 70 9f c5 c2 ca 9a 42 f7 f6 e5 30 f5"
         ),
         bytes.fromhex(
-            "4f a8 f0 dd 7b f7 9b 88 14 b8 b3 98 5f 73 09 34"
-            " f4 e8 38 23 8c ab 08 c0 b7 9b 05 9c f8 0a 26 84"
+            "6d 01 de ae f0 d4 79 a9 81 a0 97 1c bb 0c 78 fc"
+            " f3 f8 7b 56 17 e1 1a 23 1a a4 cb 6a 7d 4e 44 ab"
         ),
     ),
     _PR3JOIN_POLICY: (
@@ -82452,33 +82454,35 @@ _PR3SITE_PINS = {
             " f9 59 ea 11 f0 5e 13 2e 3d 61 66 27 e7 da 66 c2"
         ),
         bytes.fromhex(
-            "70 37 19 66 6c 83 ef cd ee 3b e9 20 78 b6 97 56"
-            " 80 f3 ca 5a 83 d9 fc 8f ef 03 04 3e 29 5e b1 af"
+            "70 26 b3 f9 b0 c4 30 df 66 9a 6f 47 da 97 21 c8"
+            " 6d c1 42 e3 dd 29 5e e9 2c 49 0d bb d3 23 26 f9"
         ),
     ),
 }
 # path -> zlib JSON list of [joined start, joined count, server lines]
 _PR3JOIN_HUNKS = {
     _PR3JOIN_CONTRACT: bytes.fromhex(
-        "78 da 8d 52 f1 6b 9b 40 18 fd 57 0e 09 44 89 a6 75 1b 6c 2b 64 2c 5d 1c"
-        " 08 6d 2d ea 36 82 ca 71 d1 cf 22 35 77 72 77 4a fa df ef 3b 63 f6 43 da"
-        " 86 1d a2 1e f7 7d ef bd ef bd cb 32 ff d3 87 af ee b5 9b 59 64 5a 71 f0"
-        " 18 25 61 1a c5 5b 1a 47 51 4a ae 48 6e 6d 44 f9 0c b2 6e 5a 58 6a 50 3a"
-        " b7 5c ab 28 dc ec b3 ef 7f 1c 7b 2b a8 89 39 a0 ad 28 59 4b 1b 5e 4b 46"
-        " 15 e3 d5 4e 1c a8 2a 45 07 8a 56 4c b3 1d 53 40 25 28 d0 54 74 1a eb a8"
-        " 16 b4 7b 31 ad b6 43 bc 6f e4 41 70 b8 41 74 23 64 cf 24 92 92 15 f2 ff"
-        " 7a 08 7f 07 31 aa da d2 e0 47 94 6c 93 34 b8 a7 8f db 34 48 52 ba be bb"
-        " 8b fe d0 cd 3a 5d df ae 93 80 c6 41 12 a4 b9 35 61 a8 52 36 9d 46 0c fb"
-        " ad b1 8e a7 2a b7 c6 9d ec b9 67 94 78 93 f0 65 a7 fc dc 72 96 12 58 45"
-        " 35 1c b4 3d 81 9a 05 bc 14 55 c3 9f 56 b9 d5 eb da fb f2 8f d1 99 be 3b"
-        " 86 96 f1 0a a9 8f 2c 4b d5 b5 8d b6 e7 21 1f c4 33 78 89 86 0e 39 6f a7"
-        " aa a3 07 64 41 4a 31 80 64 4f 90 5b 73 17 1d 38 8c 5d 2b df c9 fc e2 15"
-        " f0 f4 77 42 6e 6a 62 cf 7e 36 ad 46 d3 bc 86 93 ef 76 6e b1 b6 c5 b0 c6"
-        " e1 4c 6c 8e 73 86 7a 7d 42 65 4a 81 d4 58 38 eb 24 0c 8d e8 d5 66 ca 2b"
-        " 36 71 45 9d 0e 39 52 ce 80 0f 37 e8 d7 e2 94 0e f2 4c 32 ce 81 46 39 bd"
-        " 82 d0 5c 06 07 7b de 2f 7d 85 ba 20 f3 31 77 f4 7f 7e a1 af 1f 08 86 76"
-        " 32 cf bc d4 d5 45 a2 ba e1 e8 c8 cb c5 9a 18 f6 98 81 17 6a d8 93 c0 e8"
-        " 32 eb bf 26 7e 63 0c dc a1 69 ef 5b 7a ae c4 3c 45 51 fc 05 79 dc 1e 3e"
+        "78 da 8d 53 7f 6f 9b 30 14 fc 2a 16 8a 14 50 20 2d 5b f7 a3 95 32 2d 5d"
+        " 98 84 d4 96 0a d8 a6 28 44 96 03 8f 0a 95 d8 c8 76 50 fa ed f7 4c 9c fd"
+        " 91 b6 d1 2c 04 58 bc 77 77 ef 0e af 56 e1 d5 87 6b ff d2 5f 39 c4 ae 34"
+        " 7a 4c b2 38 4f d2 25 4d 93 24 27 17 a4 70 16 a2 7c 06 59 37 2d 4c 35 28"
+        " 5d 38 be b3 5e fb ab 2f 61 f8 71 e8 ad a0 26 e6 03 6d 45 c9 5a da f0 5a"
+        " 32 aa 18 af 36 62 4f 55 29 3a 50 b4 62 9a 6d 98 02 2a 41 81 a6 a2 d3 58"
+        " 47 b5 a0 dd 8b 69 75 3d 12 7c 23 0f 82 c3 0d a2 1b 21 5b 26 91 94 cc 90"
+        " ff d7 43 fc 3b 4a 51 d5 92 46 3f 92 6c 99 e5 d1 3d 7d 5c e6 51 96 d3 f9"
+        " dd 5d f2 87 2e e6 f9 fc 76 9e 45 34 8d b2 28 2f 1c 8b a1 4a d9 74 1a 31"
+        " dc b7 c6 3a 7c 55 85 33 ec e4 8e 07 46 49 60 85 4f 3b 15 16 8e 37 95 c0"
+        " 2a aa 61 af 5d 0b 6a 16 f0 52 54 0d 7f 9a 15 ce 4e d7 c1 d7 7f 8c 9e 7d"
+        " 6e 18 5a c6 2b a4 3e b0 4c 55 d7 36 da 1d c7 bc 17 cf 10 64 1a 3a e4 bc"
+        " b5 55 07 0f c8 84 94 a2 07 c9 9e a0 70 c6 3e 3a b0 1f ba 66 a1 b7 0a d7"
+        " af 80 ed db 11 b9 a9 89 3b fa d9 b4 1a 4d 0b 1a 4e be bb 85 c3 da 16 c3"
+        " 1a 86 33 b1 79 de 09 ea e5 11 95 29 05 52 63 e1 a8 93 d0 37 62 a7 16 36"
+        " af d4 c4 95 74 3a e6 48 39 02 de df a0 5f 93 63 3a c8 63 65 9c 02 0d 72"
+        " 76 0a 62 f3 33 78 d8 f3 7e e9 2b d4 09 19 0f b9 a3 ff e3 33 7d bb 9e 60"
+        " 68 47 f3 cc 4d 5d 9c 25 aa 1b 8e 8e bc 9c ad 49 61 8b 19 04 b1 86 2d 89"
+        " 8c 2e b3 fe 6b e2 37 c6 c0 1d 9a f6 be a5 a7 4a cc 35 9c ac 4f 9f af fc"
+        " d0 9e 4a 4b d0 02 77 15 b4 50 6a 21 95 47 66 33 72 1d 62 f1 fa 2f e3 84"
+        " 2b 37"
     ),
     _PR3JOIN_STARTUP: bytes.fromhex(
         "78 da 85 91 5f 6b c2 30 14 c5 bf ca 25 08 2a 34 5d eb 74 83 82 83 81 0f"
@@ -82503,68 +82507,73 @@ _PR3JOIN_HUNKS = {
         "78 da 8b 8e 36 31 35 34 d3 31 32 d0 89 8e 8d 8d 05 00 1a 82 03 b3"
     ),
     _PR3JOIN_LEDGER: bytes.fromhex(
-        "78 da 7d 8d 39 0e c3 30 0c c0 be 52 78 ce a0 c3 b2 a4 7e c5 c9 20 db 32"
-        " ba f7 ff 40 83 0e 1d cb 89 e0 c2 de d9 e0 c0 a3 97 c7 8f b3 bc 5f 41 d2"
-        " ce f2 bc 5d 41 05 4d 33 69 ba da 22 12 f1 00 c0 51 ad 71 ba 62 fa e2 98"
-        " b3 85 8e ed 90 e6 9b f9 8e 6d aa d8 cc 7a 96 72 5d 47 af 60 7f 37 4d 32"
-        " 03 73 ec ac 10 bc c8 b1 b2 05 c4 1a 46 88 3a 7c cd 58 cc a9 2b 6d d4 5d"
-        " 87 10 01 84 a7 6c a1 26 fa dd 5c 1f 8b d4 34 88"
+        "78 da 7d cd 3d 6a 03 41 0c 40 e1 ab 84 ad b7 d0 ef 48 93 ab ec 2e 41 9a"
+        " d1 e0 ca 04 7c 7f 88 31 2e 5c e5 95 af f9 8e 83 b9 ed b8 1f db d7 ab 73"
+        " 7b fc c6 fd e7 71 0b d2 76 6e df cf 81 21 4d 63 58 af ee 49 b3 59 4c c5"
+        " a9 11 20 53 d7 10 e3 20 10 ce 14 e1 60 92 a0 95 a2 90 ce 8e 6b 59 9e db"
+        " 76 5d fb c1 0e 1f ce db fa 60 0c 4c d1 ad 8a 46 37 9f 44 aa 3d 00 30 c5"
+        " 1b 57 37 ac 3e 39 c6 68 61 b9 3a 94 f7 c5 fc 9c 6d 98 fa 28 79 33 02 fe"
+        " 2f d3 b4 2a b0 72 95 40 f0 a4 8e c2 1e 10 33 9d 10 2d fb 1c 31 99 cb 66"
+        " 79 ca 92 54 22 80 e8 a5 4b a9 a9 bd 98 eb 0f 77 02 50 25"
     ),
     _PR3JOIN_POLICY: bytes.fromhex(
-        "78 da ed 98 dd 4f db 48 10 c0 ff 95 11 cf 76 60 ed c4 76 e0 a9 ba 4a 77"
-        " 27 51 b5 07 ed bd 00 42 1b 7b e2 ec 61 7b dd dd 75 02 fc f5 9d f5 47 12"
-        " 1c 68 92 1e 8a 50 45 1e c0 1f fb 31 33 bf 99 d9 19 5f 5d 31 df 1b 8f 1d"
-        " e6 5c 1d 41 fd bb 3e c2 b9 48 b0 88 f1 fa e8 94 ee be 54 93 4c c4 70 f9"
-        " d7 07 d7 1b 05 a0 65 a5 62 74 27 a2 48 44 91 42 8e 86 27 dc 70 10 05 7c"
-        " af 78 26 cc c3 b1 c6 3c 55 58 ba 89 d0 a5 d4 c2 08 59 e8 c1 7f 5a 16 c0"
-        " 0d 64 a2 40 60 c1 d8 81 a9 c0 2c 01 3d e3 b4 ec 19 98 19 02 de f3 d8 b4"
-        " 3b 40 cc 69 07 5a 1a bb 91 74 df cc e6 0a 61 22 2b ba a5 4d ed bc 52 89"
-        " 39 0d 84 0f df 3e ba 7e 74 02 25 8f ef d0 9c 41 21 0d c4 0a 49 19 23 78"
-        " 06 39 8d 51 74 31 80 0b 6c e6 4b 5a cd c8 fa 1f 49 e7 9d 78 81 cb 3c d7"
-        " 8b 80 5e a2 aa d7 5e 3e f4 80 97 a5 92 73 5a 68 2a 15 cc d9 80 01 9f 9a"
-        " 76 58 55 54 1a 13 98 d8 9d 69 e1 58 26 08 0b ae 41 61 2e e7 98 9c d1 05"
-        " 27 0b 38 a4 96 c1 54 aa 07 67 b5 9c 55 b2 d6 0e ef 4b a1 1e 6a fd aa 22"
-        " 9e f1 22 c5 64 70 7d e4 1c dd dc 38 c4 c9 0f c2 43 73 0a c3 77 4e 7b 73"
-        " 0a 42 ff c0 9c 3c e6 bf 73 da 97 d3 90 45 87 e6 e4 7b a3 b7 c2 c9 35 d2"
-        " ed 73 f2 6b 12 76 65 45 b6 c0 05 01 c8 64 9a 5a 7d 69 35 92 91 34 22 14"
-        " 85 51 56 de 15 53 b9 28 e8 6a 69 7f 39 5d a7 dc c1 dd c1 4b 5a fc 0b d9"
-        " 61 86 05 4e 60 2e 0c cf 34 68 34 86 24 d1 90 e1 d4 b4 42 76 32 65 42 1b"
-        " ed ec e8 65 2b 41 36 b7 a6 a9 1a b9 8a 67 f4 4f cd e9 89 dd 6c cd 65 fc"
-        " d1 c1 5d 66 f8 7e 54 ee 1f da a1 77 e8 a3 72 78 c2 de 32 a7 70 0d 80 0d"
-        " b0 aa 20 2b 93 19 73 2e 32 f8 fc f5 0b 18 91 5b e5 97 51 b6 40 85 1d 92"
-        " 5d 23 eb 75 d0 05 ec e0 e8 de 74 56 ee 92 53 81 0b e0 71 4c 43 8d 86 54"
-        " 36 39 30 96 59 95 53 02 c4 22 35 33 5d 4b 55 23 16 39 c2 a3 5d 29 9e 61"
-        " 7c e7 ec 9d ac d7 79 8c 9c 68 c9 c3 fe 6c b5 41 af 57 0f 86 4f 6f 19 3b"
-        " e9 3d 08 59 ff 41 f4 f4 81 e7 87 bd 11 63 af 37 82 20 3d 1d 31 1a 2d 45"
-        " 0c 87 0e 63 4f 64 8c 82 be 4c 3d 91 37 44 ec ed c7 4e 7a 4a b2 be c8 5e"
-        " 5f a9 61 7f 86 17 f6 b5 64 ad c4 91 77 e8 96 6b f8 db 95 88 06 e9 d0 b7"
-        " fe db d4 02 4d c1 30 25 75 68 68 49 22 08 9b 84 96 e5 82 d0 a4 53 86 af"
-        " 92 a2 a2 c0 3f 38 bd f0 9d de eb d0 0b 6c e2 78 99 de 65 c3 02 d6 58 50"
-        " 92 cd 4b 5e d8 ab 0e aa 55 88 36 3e 8e a5 c2 63 39 b1 c5 22 9f 08 0b 73"
-        " 50 3e 9c 91 d5 49 cd c6 80 94 7f 35 29 40 20 e3 4a 29 32 6c ad 08 cc b8"
-        " 9e 2d b3 75 82 71 46 d2 26 6b 1b b5 a0 f0 9e 2a 5b eb 36 eb e2 ac 8a f4"
-        " 14 ef dd 8f 9f 2f 69 c9 c6 b9 ac c7 74 52 b5 95 3b c9 33 80 d6 25 5b 57"
-        " 14 05 d9 4e 91 ac 4b 67 74 5e 22 bf 52 45 e6 c2 18 b2 e3 ce 55 fc aa d2"
-        " a3 b5 c5 d4 f2 b4 c2 7f af b0 42 bb b1 12 f1 af 55 19 6b 28 23 7f b4 3d"
-        " 10 5f d4 fa b4 35 be c1 da eb 44 ad 3c bd 17 ba 7e 61 59 33 6b da 14 15"
-        " 05 0c 91 6b bd b5 03 d9 39 c3 8a 5a 29 1a 3a 3a 56 a2 34 fa 38 13 73 bc"
-        " d5 86 38 13 06 cb f4 39 ef 52 72 01 a1 8d f4 ad e9 e0 94 45 e3 01 7c b5"
-        " d1 d0 08 4b 71 4e 67 3e 94 8d a2 34 c7 0e a7 a8 e8 52 42 22 52 0a b3 da"
-        " cf 68 ce ef 55 e3 87 2c 1c ed 9e 85 57 8c 5a 9b d4 41 64 73 d0 b1 fd 7b"
-        " db da fe 76 21 d5 dd 34 93 8b db ae cd dd 02 8e f9 bb 91 f3 23 ea 3b ff"
-        " 25 7b 13 32 b2 cb 43 93 86 45 51 d0 5d e3 81 ae 46 82 43 39 b1 6c 9a ef"
-        " ce db 9a 1c ff 89 97 e7 62 42 61 7d 71 7e b9 6a c1 69 13 aa f4 78 8a 5b"
-        " 8b c8 a6 b4 ab ca 4c f2 c4 d5 9c e4 80 e1 c0 1f 0f c2 9f 56 86 75 de 4a"
-        " f8 c3 f3 4d fc 73 fb 04 6b 4e 50 27 3a 5a 2c 46 ad 69 fe b4 7a 7c 04 c3"
-        " 55 8a a6 49 eb 0b 61 66 20 48 e3 3f 15 2f 67 ff 9c 83 0d 51 45 67 00 3a"
-        " ff eb e3 c2 73 72 85 4f 9c 53 b8 71 26 20 97 49 95 35 ae 76 81 85 ac 4f"
-        " c4 b5 8f 0b 5d 30 39 af fe a5 23 d8 3f a0 2e ad 24 13 29 ef 9a 60 4e 32"
-        " 74 3b 57 6d 82 ca e6 ea 5f 0e aa 7d ba 47 5a d0 c8 49 35 85 14 c9 16 bc"
-        " ce 9c d6 05 97 a7 d9 1f e7 7f d7 91 65 63 2e af 6b 10 b2 e9 2b 7c 9c e9"
-        " bc a4 e6 f5 ed 53 ef d3 0c a5 83 71 af 4f a1 c6 60 4b 53 b1 d9 98 6c 4c"
-        " f1 7a cd 4d bf ea f7 fc f1 cf fb 84 8d ae 80 79 db 1a 89 fe 83 8d e6 68"
-        " a3 7b 09 d8 96 ee 65 14 2d ed 14 45 fd 66 69 73 fa 30 a0 d1 37 3f 00 3e"
-        " 51 51 46"
+        "78 da ed 58 db 6e db 48 0c fd 15 22 cf 92 63 5d 2c c9 c9 53 b1 05 76 17"
+        " 48 d1 6e d2 ee 4b 12 04 63 89 96 67 23 6b d4 99 91 1d e7 eb 97 a3 8b 2f"
+        " b2 53 db dd c0 1b 14 f1 43 a2 0b c5 21 79 c8 43 ce dc de 3a 9e 3b 1c 5a"
+        " 8e 75 7b 06 d5 ef ee 0c 67 3c c1 3c c6 bb b3 0b ba fb 52 8e 32 1e c3 cd"
+        " 1f 1f 6c 77 10 80 12 a5 8c d1 1e f1 3c e1 79 0a 53 d4 2c 61 9a 01 cf e1"
+        " 7b c9 32 ae 17 e7 0a a7 a9 c4 c2 4e b8 2a 84 e2 9a 8b 5c f5 fe 51 22 07"
+        " a6 21 e3 39 82 13 0c 2d 18 73 cc 12 50 13 46 6a 2f 41 4f 10 f0 89 c5 ba"
+        " 59 01 62 46 2b 90 6a 6c 25 e9 be fe 9a 49 84 91 28 e9 96 16 35 df 15 92"
+        " cf 48 10 3e 7c fb 68 7b 51 1f 0a 16 3f a2 be 84 5c 68 88 25 92 33 9a b3"
+        " 0c a6 24 23 e9 a2 07 d7 58 7f 2f 48 9b 16 d5 3f b2 ce ed bb 81 ed b8 b6"
+        " 1b 01 bd 44 59 e9 5e 3e 74 81 15 85 14 33 52 34 16 12 66 4e cf 01 36 d6"
+        " 8d 58 99 97 0a 13 18 99 95 49 71 2c 12 84 39 53 20 71 2a 66 98 5c d2 05"
+        " a3 08 58 e4 96 c6 54 c8 85 b5 52 67 9c ac bc c3 a7 82 cb 45 e5 5f 99 c7"
+        " 13 96 a7 98 f4 ee ce ac b3 fb 7b 8b 70 f2 82 f0 d4 38 85 e1 3b 4e 47 e3"
+        " 14 84 de 89 71 72 1d ef 1d a7 63 71 f2 9d e8 d4 38 79 ee e0 ad e0 64 6b"
+        " 61 77 71 f2 2a 24 8c 66 49 b1 c0 39 01 90 89 34 35 fe 92 36 b2 91 3c 22"
+        " 28 72 2d 8d bd 2b 4c c5 3c a7 ab 65 fc c5 78 1d e5 16 dc 03 b2 a4 81 7f"
+        " 2e 5a 98 61 8e 23 98 71 cd 32 05 0a b5 26 4b 14 64 38 d6 8d 91 ad 4d 19"
+        " 57 5a 59 07 66 d9 ca 90 ed a5 e9 53 85 4c c6 13 fa 27 67 f4 c4 2c b6 96"
+        " 32 ae 13 9e 3c 65 a2 65 ca 14 2c 7f f8 3f f2 66 cd 7f d7 b1 9c fe 32 00"
+        " e6 e7 f4 1d 8b de af 1e b8 ce 70 29 ee b9 d6 70 43 3a 1c 6c 0a 3b 51 e7"
+        " 3e e8 6a f3 dd 8e 84 eb 77 1f 0c f7 e8 f4 bc 8e 4e cf d9 bb 6a e7 13 67"
+        " e0 76 75 84 5d 89 8e 6b 81 b7 47 a7 eb 0f 9b 38 79 83 93 33 91 ff 3e 81"
+        " 1d df 31 42 f7 d4 e5 ef 53 75 bd 61 9c c2 35 00 0c 6f 97 39 45 99 c2 38"
+        " 65 3c 83 cf 5f bf 80 e6 53 e3 fc 92 bc e7 28 b1 85 e4 50 c2 7e 1d e8 a8"
+        " c4 4f 0d dd 9b 6e f6 6d cf cb 71 0e 2c 8e 49 54 2b 48 45 dd 5a 63 91 95"
+        " 53 ea ab 98 a7 7a a2 2a ab 2a 88 f9 14 e1 d9 68 8a 27 18 3f 5a 47 cf 00"
+        " eb 78 0c ac 68 a3 35 98 21 76 83 1f bb 3c 4f 8d 67 f3 41 d8 a5 f1 30 da"
+        " 47 d2 c3 2e 8d f7 07 3b 68 bc 31 31 f4 2d c7 d9 b0 31 0a ba 36 75 4c de"
+        " 32 b1 db bd fa de 8f 9b 95 e9 b0 9b 02 5b ad c8 0d b7 da 59 63 71 e4 9e"
+        " 7a 27 ef ff 72 3b 0f 8d 34 4b 9a fc ad 47 cc 7a 0e 1d 93 3b 24 5a 90 09"
+        " dc 90 d0 72 0a e5 8a 7c ca f0 55 28 2a 0a bc 93 a3 17 be a3 f7 3a e8 05"
+        " 86 38 5e 46 ef a6 c6 02 d6 b0 20 92 9d d2 44 6f ae 5a 50 8d 43 b4 f0 79"
+        " 2c 24 9e 8b 91 d9 83 b0 11 37 60 f6 8a c5 25 45 9d dc ac 03 48 fc ab c8"
+        " 01 02 32 2e a5 a4 c0 56 8e c0 84 a9 c9 92 ad 13 8c 33 b2 36 59 5b a8 01"
+        " 0a 9f 68 c3 64 d2 66 dd 9c d5 de 2f c5 27 fb e3 e7 1b 52 59 27 97 c9 98"
+        " d6 aa 66 43 48 f6 f4 a0 49 c9 26 15 79 4e b1 93 64 eb 32 19 ad 97 90 5f"
+        " b9 22 a6 5c 6b 8a e3 c1 9b c3 d5 a4 47 ba f9 d8 e0 69 8c ff 5e 62 89 66"
+        " 61 c9 e3 9f 9b 32 d6 a0 8c bc c1 fe 42 7c d1 eb 8b 26 f8 1a ab ac e3 95"
+        " f3 f4 9e ab ea 85 c1 da 31 a1 4d 51 52 c1 10 72 4d b6 b6 40 b6 c9 b0 42"
+        " ad e0 35 3a 2a 96 bc d0 ea 3c e3 33 7c 50 9a 70 26 18 0c a6 bb b2 4b 8a"
+        " 39 84 a6 d2 f7 d2 c1 85 13 0d 7b f0 d5 54 43 6d 2c d5 39 f5 7c 28 6a 47"
+        " e9 1b 23 4e 55 d1 52 42 c2 53 2a b3 2a cf e8 9b 5f 6b c6 0f 9d 70 70 38"
+        " 0b af 30 6a 62 52 15 91 e1 a0 73 f3 f7 a1 89 fd c3 5c c8 c7 71 26 e6 0f"
+        " ed e9 c9 1e e0 1c ef 30 e4 bc 88 8e 33 fe a6 78 13 64 14 97 45 4d c3 3c"
+        " cf e9 ae ce 40 5b 21 81 43 9c 58 d4 67 3a 6d b6 d5 1c ff 89 15 57 7c 44"
+        " 65 7d 7d 75 b3 3a d9 a1 45 68 d2 63 29 ee 1d 22 eb d1 ae 2c 32 c1 12 5b"
+        " 31 b2 03 fc 9e 37 ec 85 3f 9c 0c 2b de 4a d8 62 f7 d9 d0 ae 75 82 b5 24"
+        " a8 88 8e 94 c5 a8 14 7d 3f 2e 9f 9f 41 33 99 a2 ae 69 7d ce f5 04 38 79"
+        " fc bb 64 c5 e4 af 2b 30 25 2a a9 07 a0 f5 9f ce ac 76 d9 15 6e 24 27 b7"
+        " e3 8c c3 54 24 65 56 a7 da 35 e6 a2 ea 88 6b 67 56 6d 31 59 af 7e 80 16"
+        " 1c 5f 50 37 c6 92 91 10 8f 75 31 27 19 da 6d aa d6 45 65 b8 fa a7 8b ea"
+        " 98 dd 23 29 d4 62 54 8e 21 45 8a 05 ab 98 d3 a4 e0 b2 9b fd 76 f5 67 55"
+        " 59 a6 e6 a6 d5 0c 42 31 7d 85 33 bf 36 4b 2a bc be 7d ea 9c f8 11 1d 0c"
+        " ad c1 e6 81 97 bf 6b 53 d1 48 47 44 1e fe 1e f1 ee 01 56 77 e2 77 bd 3d"
+        " 07 5a 5b 3b 02 c7 dd b7 89 e8 3e d8 da 18 6d ed 5c ba 47 62 5b 3b 97 41"
+        " c7 aa 41 b0 4f 83 1f 50 98 ee ff 05 f9 29 db 00"
     ),
 }
 # path -> zlib JSON list of [joined start, joined count, site lines]
@@ -82634,120 +82643,125 @@ _PR3SITE_HUNKS = {
         "78 da 8b 8e 36 31 b6 b0 d4 31 d7 89 8e 8d 8d 05 00 17 de 03 90"
     ),
     _PR3JOIN_LEDGER: bytes.fromhex(
-        "78 da bd 95 3b 6e 6b 47 0c 86 b7 12 a8 76 c1 e7 90 93 ad d8 2e 38 e4 10"
-        " e9 b3 7f 20 74 00 b9 94 ba ab 4a d0 11 f0 91 fc 1f e7 f3 93 e0 03 3f 3e"
-        " 1f 7f fd 7e be 1e ff fe 13 a4 eb eb f1 f7 7c df aa ac 98 eb ee 5a ce 3b"
-        " c8 cd 6c a1 13 f2 b9 5a b7 e4 c4 de 9c 51 27 4e 65 85 70 24 9f 5a 62 45"
-        " 05 f0 f5 78 7c 7f 7f 7c e2 92 97 18 95 32 e4 dd de 7e b9 4f 4b 97 9f 2b"
-        " 62 22 7e 93 02 8f c2 b6 3c 97 d1 5a a0 ef dd 5b 56 f2 b6 93 db 8a 9f 18"
-        " a3 97 18 06 c0 15 51 d5 a9 29 a6 c5 67 47 5a 82 ca ad a6 75 c3 43 40 79"
-        " 27 0f da 97 1e df d7 31 64 b1 a8 a2 3c 31 ee 6f 8e b6 68 ed 75 d7 12 4c"
-        " 2c 8c be 9e 8d 1d 9b 6e 95 6b cc 6a 70 ef 21 de 47 68 fe e6 68 11 0a c4"
-        " 66 c7 f8 b9 0d c1 6b 8c 5b 13 ec a3 ae 6b f4 98 39 17 d7 5d 39 8a e1 95"
-        " 73 92 99 8f 96 c1 b2 db 0e cc 05 31 f7 8b e2 4d b6 12 ed 89 a1 d7 da 80"
-        " b7 b2 07 2b 71 db 82 6c be 27 da 5d bb 80 a5 b3 ac 73 31 d0 a1 b3 a2 72"
-        " 2c 01 94 d7 84 52 70 b9 ec 27 46 e9 8f 60 1c fe 04 86 df 68 13 3c 49 40"
-        " cd e3 1c 8d b8 ca 68 6b 93 af 8b 84 68 7b 4c 98 87 b5 16 2c a0 68 8e c5"
-        " 56 50 24 82 ad 19 f7 89 79 a3 cd be 13 4f ad 32 cb a2 70 e8 a2 ab 12 01"
-        " 54 b8 d7 89 7b 24 69 f1 46 6c 42 11 82 9f d8 a6 b5 52 a9 9d 85 4f cc 1b"
-        " 6d f6 c9 9c e1 61 12 72 26 10 e0 77 a6 dc 59 53 04 67 cb ac 27 cd c6 d7"
-        " 0c 42 ef a6 fe 69 07 41 72 9c 67 74 7b 3d 31 6f b4 91 5c 33 d5 11 35 ed"
-        " f4 9e 4e 90 9c 7b 45 4f f4 a7 79 0e 4d 05 29 a1 cf 82 b3 a4 4e c2 42 7e"
-        " fc dd 12 d9 d5 cf a3 09 bc 3e 9a df 38 a0 10 0d f7 ac 34 40 9c ec 8f 20"
-        " 3f c1 f1 29 b1 e9 9b ce 29 1f 37 c7 dc 13 65 57 97 c9 b3 a8 e3 6d c5 5f"
-        " cc 6b 0b 20 f4 74 16 ea 1a e9 4b eb 14 e0 b9 08 a9 83 c5 95 7b 56 9d 1f"
-        " 58 61 32 7c 86 36 75 93 61 b3 0f 67 cf 3a bf 18 5c 6f 2c 30 0a 8b 1c 94"
-        " ab d3 ce 4a 3d 3d a2 d3 57 64 db 02 e7 72 61 a4 66 fc e3 80 3a 53 09 de"
-        " 21 3e 06 70 a6 92 78 62 de bc 08 04 0b 64 8f a7 db a4 37 40 ee 4e ab 62"
-        " 86 16 9b f1 2b e6 2d c1 6b b3 57 6e 39 00 e3 7c 9e da 9b 1a 5f 71 b5 ff"
-        " c7 7c ff 07 6f 03 9f 2b"
+        "78 da bd 95 4b 8a 24 47 0c 86 af 62 7a 3d 0b 3d 43 0a 5f a5 bb 31 0a 29"
+        " 84 57 c6 e0 fb 83 55 03 d5 cc aa 6b 37 b9 2a 32 0b be 90 fe 47 bc bf 13"
+        " fc c0 1f ef 6f 7f 7c 3d 1f 6f ff fd 1d a4 eb e3 ed cf f9 bd 55 59 31 d7"
+        " dd b5 9c 77 90 9b d9 42 27 e4 73 b5 6e c9 89 bd 39 a3 4e 9c ca 0a e1 48"
+        " 3e b5 c4 8a 0a e0 e3 ed ed f3 f3 c7 3b 2e f9 16 a3 52 86 bc db db 2f f7"
+        " 69 e9 f2 73 45 4c c4 6f 52 e0 51 d8 96 e7 32 5a 0b f4 bd 7b cb 4a de 76"
+        " 72 5b f1 13 63 f4 2d 86 01 70 45 54 75 6a 8a 69 f1 d9 91 96 a0 72 ab 69"
+        " dd f0 10 50 de c9 83 f6 a5 c7 f7 75 0c 59 2c aa 28 4f 8c fb 8b a5 2d 5a"
+        " 7b dd b5 04 13 0b a3 af 67 63 c7 a6 5b e5 1a 33 1a dc 7b 88 f7 11 9a bf"
+        " 39 5a 84 02 b1 d9 31 7e 4e 43 f0 3d c6 ad 09 f6 51 d7 35 7a cc 39 17 d7"
+        " 5d 39 8a e1 95 73 92 99 8f 96 c1 b2 db 0e cc 05 31 fb 8b e2 4d b6 12 ed"
+        " 89 a1 ef b5 01 6f 65 0f 56 e2 b6 05 d9 7c 4f b4 bb 76 01 4b 67 59 e7 62"
+        " a0 43 67 45 e5 58 02 28 af 09 a5 e0 72 d9 4f 8c d2 6f c1 38 fc 0e 0c bf"
+        " d0 26 78 92 80 9a c7 39 1a 71 95 d1 d6 26 5f 17 09 d1 f6 98 30 0f 6b 2d"
+        " 58 40 d1 1c 8b ad a0 48 04 5b 33 ee 13 f3 42 9b 7d 27 9e 5a 65 96 45 e1"
+        " d0 45 57 25 02 a8 70 af 13 f7 48 d2 e2 8d d8 84 22 04 8f d8 a6 b5 52 a9"
+        " 9d 85 4f 0c af 5f 30 83 f8 37 fe f9 eb 57 ce 23 02 3a 49 d9 77 fb a1 5a"
+        " 16 a5 58 3a 20 29 ed 89 12 07 81 f0 39 32 f9 9f 43 07 f5 11 85 99 de b1"
+        " db ce 93 f3 c2 03 fb 64 ce 92 60 92 78 26 78 e0 77 b6 b1 b3 a6 70 ce 96"
+        " 59 a3 34 1b 5f 33 08 bd 9b fa d1 42 82 e4 38 df e8 f6 7a 62 5e 78 40 72"
+        " cd f4 73 40 9b b3 7b 4f f7 48 8e 2e d1 53 31 d3 70 87 a6 ea 94 d0 67 91"
+        " b3 4c 9d 24 87 3c 72 d4 12 d9 d5 4f 71 04 be 17 c7 6f 1c 50 88 86 7b 56"
+        " 1a 20 4e c7 8c f0 8f 80 fa 94 e5 f4 5a e7 94 9c 9b 63 ee a9 0c 57 97 e9"
+        " 0d 51 c7 db 8a 5f 98 ef ad 86 d0 d3 8d a8 6b 2c 56 5a a7 00 cf 45 48 1d"
+        " 2c ae dc 33 ea bc 60 85 e9 8a d1 c7 a7 d6 32 6c e6 e1 ec 19 e7 0b 83 eb"
+        " 85 d5 c6 49 22 07 e5 ea dc 02 4a 3d 7d a5 d3 8b 64 db 02 67 73 61 a4 66"
+        " fc 70 5a 9d a9 1e ef 10 1f a3 39 53 49 3c 31 2f 2e 1c c1 02 d9 93 9d 36"
+        " e9 0d 90 bb d3 aa 98 a1 c5 e6 f8 15 73 1b f1 da ec 95 5b 0e 3c 3c c6 53"
+        " af 73 5d ac b8 da 3f 31 9f ff 03 83 e7 ba c8"
     ),
     _PR3JOIN_POLICY: bytes.fromhex(
-        "78 da cd 5a 4d 8f db 36 10 fd 2b c4 9e 12 40 f2 9a 94 44 51 c9 29 40 80"
-        " f6 90 a2 6d b6 ed 25 09 16 b4 44 db ec da 92 2a 51 bb 71 7e 7d 87 fa b0"
-        " ac e1 c6 da 34 88 bb 39 24 96 c4 8f 21 f9 66 de 9b 61 3e 7c a0 2c 14 81"
-        " 47 bd 0f 57 a4 fd f3 f1 4a dd eb 4c e5 a9 fa 78 f5 0a 9e 7e 6b 56 3b 9d"
-        " 92 9b 9f df f8 2c e2 a4 2e 9a 2a 55 fe 4a e7 99 ce 37 64 af 8c cc a4 91"
-        " 44 e7 e4 9f 46 ee b4 39 5c d7 6a bf a9 54 e9 67 ba 2e 8b 5a 1b 5d e4 f5"
-        " e2 ef ba c8 89 34 64 a7 73 45 58 e4 91 b5 56 bb 8c d4 5b 09 a3 be 26 66"
-        " ab 88 fa 2c 53 d3 4f 40 52 09 13 c0 c8 6a 68 09 cf 5d 67 59 29 b2 2a 1a"
-        " 78 84 39 6d bf b2 d2 f7 d0 90 bc f9 f3 ad 1f 88 25 29 65 7a a7 cc 6b 92"
-        " 17 86 a4 95 82 b5 18 2d 77 64 0f 6d 2a f8 b1 f8 78 e5 5d 7d fa e4 b5 2b"
-        " 8f 3d b6 3c 2e dd fe 61 cb d8 83 ef a7 2f c4 f4 05 4d 50 0b 8e 1a b0 64"
-        " fa 1c 05 e8 7b 88 1a 04 7c fa 9c 84 d3 e7 18 4d 48 f1 0c 2c 40 53 84 4b"
-        " 34 03 1a 00 af 29 c2 6b 64 e8 39 42 cf 21 45 2f 82 a0 db d3 80 25 c9 85"
-        " d1 44 79 f2 2c e0 14 04 4b 70 24 36 81 13 4d 28 86 13 46 07 de da 25 3a"
-        " 3b 8a f1 45 05 3f 7f da 54 60 c0 08 0c 00 86 66 65 14 77 89 51 97 00 4f"
-        " c2 c4 8c a3 c4 d1 cc d2 85 38 ee 1c e5 5e 3c f5 c3 20 1c be f1 f8 d2 80"
-        " 02 87 7b 1e 80 8a a9 27 bc 0f fd 83 58 7a 94 4e 37 89 a1 43 11 68 cb 43"
-        " ec c7 1c bd 88 d1 91 84 08 06 18 38 08 79 1c 35 0f f1 89 e3 d0 87 43 1d"
-        " c3 91 85 e3 15 a0 21 c5 f2 fc 0a f1 02 c5 b2 df 4b 1e 5f 9c e5 68 f0 3c"
-        " 60 c4 01 cf 88 e5 f0 b9 2c 1d 8a c1 c8 09 71 08 89 f1 51 2e 43 4c 94 98"
-        " d7 46 83 44 1b 28 fb 27 88 91 1c 99 87 e9 85 61 64 51 14 6c 04 9e 1c 07"
-        " 45 ee 04 b8 f3 2c cd b1 09 49 1f 90 42 7a 71 bd 14 fc bf 82 89 bc 57 5d"
-        " ff 22 57 be 29 7c f8 07 7e c2 81 33 ee 53 e6 b3 80 ac 8b aa 1d b9 82 bd"
-        " 50 0f 0a 26 2e 36 1b bb 5e 18 0d 6c 84 15 91 b4 c8 4d 65 ed 85 81 54 d7"
-        " ba 78 c8 e1 97 2c cb aa b8 87 f9 8a f5 38 24 6b 87 bc a7 0b 3a e2 38 b4"
-        " bc 36 c5 b1 4b 96 58 2b 05 c9 d8 1b 40 97 4c bb 73 47 18 61 ce 8a b0 16"
-        " c3 b0 70 a4 11 8e c9 0e 98 b1 d8 12 98 16 f1 0c 1c af 91 9e 57 6b 0e 13"
-        " 47 d8 24 16 f7 9b 12 44 17 c7 72 f8 3c d4 1a 2c 3d f6 82 29 1c b0 6e 62"
-        " 8e 74 5f e2 ad c7 61 87 26 e7 f9 c9 9e 5d 3f 3f 44 98 08 cd ef 80 8b ce"
-        " e8 b6 c4 c9 2d f0 12 42 3e b7 26 9c 4c 58 00 0f 26 0a cf f1 98 fe 5b cc"
-        " 2e 2d cb 42 d8 fc 67 81 9c 18 3c 7a 1a 87 b0 ee a2 7c 06 37 6c e9 c8 7e"
-        " 7c 0a e8 58 f0 77 fc ec f0 1d 06 2a 7a e1 60 8d e3 1e 42 cc 48 00 8b b5"
-        " 61 47 18 8e ad 2c 74 56 e8 c4 31 36 74 07 57 b8 34 96 9e 35 a3 0a 22 d7"
-        " a6 67 49 60 c7 b5 de 29 d2 94 d6 16 b2 91 60 41 d6 7e 91 69 0a 83 c0 8a"
-        " 64 be 69 e4 06 ec fc ef dc 1a 83 f0 a6 53 50 47 f1 f9 e4 c2 f9 8e f1 e3"
-        " 54 29 dc b2 47 3f 39 68 c9 69 28 8c 9c 24 18 4f 1e 1e 3b 0b 86 e3 b8 1b"
-        " 15 31 f4 02 2c 6f 03 07 ec 58 71 e2 7c d7 2d eb d0 de 22 c1 2e 5d 02 09"
-        " 9f 49 aa 01 a5 c4 00 27 a9 34 08 cf 07 47 5c 22 71 34 dc 7c 2e 92 38 b1"
-        " 06 77 61 47 de 15 10 98 c4 d4 42 ac c8 22 76 9e 65 dd 5a 08 c6 02 0d ce"
-        " d7 42 1c 3c 43 2d 12 b7 58 0e 06 f3 e0 e2 70 8a 9f 09 9c b8 5b a0 c5 67"
-        " ef 48 30 57 02 e1 d4 6f 79 9e 5b b1 60 c7 54 4c 13 31 83 07 e7 45 8c 25"
-        " ba 23 ea 9d 52 09 56 8e 98 8e 71 15 30 88 67 f6 01 e4 6d b7 ad 9c 42 d1"
-        " f1 eb 88 ba e9 f0 41 4e f0 01 d9 db be 94 b9 fd 35 00 cd 72 08 d0 cb 75"
-        " 5a 54 ea ba 58 d5 aa ba 97 2b 6d 01 b6 28 0f af 01 09 70 98 dd a1 a6 5b"
-        " 55 03 0e 00 5c 69 53 55 70 d8 a4 e5 b3 ad ac b7 2d 68 2c 44 32 95 ee 00"
-        " 37 d9 c9 44 3d 78 d4 67 5d 1b 0b e5 53 73 c6 7c 73 a3 3e fb 6f 7f bd 81"
-        " 21 3b c0 5b 14 0f 56 f5 49 28 d8 b3 20 bd 9b f4 ee a1 73 a3 36 15 d8 7a"
-        " 74 10 ef 6b 68 1c 97 52 ec b5 31 2a 1b e1 09 fb 98 78 a8 de eb 54 45 e6"
-        " 12 02 1a 8b b3 b5 7a e1 a4 93 b8 02 86 fa f3 b9 94 58 38 19 41 f4 48 b0"
-        " 9c 42 09 b7 38 72 37 b7 25 45 1a 9f 97 7e f8 c2 03 8f 0f 39 c9 30 9a f8"
-        " 76 ea 1c 0f 73 04 4f a9 db 68 36 1b f2 5e 31 16 b5 68 5a 6c b4 d9 36 ab"
-        " eb 87 a2 ba 5b ef 8a 87 fa 3a 53 e5 ae 38 2c 0e fb 9d 37 c2 73 75 20 8f"
-        " b8 c7 8b fa e5 64 90 3a ad 74 69 ea 6b 50 5e 6d 88 bc dd af e5 6d bd 2f"
-        " ee d4 6d 29 cd 16 00 49 5e 94 07 b3 2d f2 85 d5 6e 8b 5a 81 67 58 cf 91"
-        " 4d a6 cd 22 83 77 aa 2a 9a da af 9b 15 08 b8 54 d5 b5 df d4 a0 14 a5 5d"
-        " 6b e6 ab fc de 97 d5 a6 7e 7a cb 97 0b f2 c7 31 82 bb be a9 8e ae b9 87"
-        " 8e 43 88 5f 1d 0c 7c b5 2e aa 6b 52 76 7b ff 5d 9e 73 2a 7b 89 29 08 96"
-        " bd f1 89 80 3d 91 ab 47 15 3b e8 d6 13 75 dc 9d 12 19 8e 0d 22 42 b9 93"
-        " 69 2f 90 3b 62 4a 55 65 f4 5a a7 b2 0d 1d 1b cb 44 0f 70 4e 6d 8b da c8"
-        " b6 4e 35 e0 ac fd fc 1a 46 91 00 0e 0f 48 0e 56 5b 54 07 6f b4 a1 15 e1"
-        " 76 4f d4 e7 52 57 87 96 ed 9a 3c dd da 93 f8 21 2b 84 2f 59 93 8e b6 9b"
-        " a2 b8 23 2b a0 50 a2 4d 4d 62 46 b6 70 5a 04 e4 3f 6c 37 ec f3 77 18 7f"
-        " 12 d8 40 f1 20 4d 1d cf 5d 4b e1 0b 23 37 a1 74 6f 11 cf de 1e b8 04 e6"
-        " 5c 84 e2 fa 88 c3 81 58 7b 3a ab 08 c7 40 06 f7 ba 74 5a 87 a6 4e b0 c6"
-        " c1 97 27 33 d2 e2 58 6a e3 22 88 e6 43 db 57 f9 e9 55 8f 76 a3 52 03 18"
-        " d1 ad b3 c1 77 dd b9 af 0d 89 d4 92 20 84 03 90 5b e0 c8 90 f1 9d fa f5"
-        " 10 33 a7 21 d2 c2 6d 08 56 3b 7d af 6e c1 1f f2 cc c6 27 f8 f8 98 0e a8"
-        " c0 c5 e2 a7 45 56 08 e5 36 e8 80 81 9d b1 e0 8c 10 4c 86 38 02 7d 6c 73"
-        " 80 e7 10 6d 32 bd 51 b5 19 c2 cd ac 36 84 fd 4c f0 79 89 47 2a 59 67 6f"
-        " 4e a9 73 7e 3c 39 8e 1f 71 ec 03 38 e3 65 4e 1a e9 24 9a 38 11 61 4e 36"
-        " 84 93 0f 3c 26 ce 33 71 5a 3d 5b 72 a4 91 53 d4 c6 7a b6 4f 35 62 1a 47"
-        " 4f a7 df 11 4a fd d1 b5 aa 0c 7e d4 d7 f6 ef db 1e 22 b7 43 6c be 1d ae"
-        " 00 66 f0 45 83 a7 01 2c 10 74 41 fe 02 58 00 b2 5a 66 6e a3 a5 ce 6d 79"
-        " a4 73 14 1f 88 b5 52 10 25 cb ee 62 62 70 8a 8e 06 7f 91 e5 3b bd 02 9d"
-        " f8 fe dd cd 78 3d 01 93 18 bd 87 70 3a 5b a4 e9 ea 28 0d f0 8f cc fc 5a"
-        " 82 1d 24 5c 04 c9 22 3e 5b 86 69 85 70 26 0f 63 11 66 6e 1e 7e 42 06 ad"
-        " 72 ee 89 1e fa af 9b 2f 5f 88 01 82 57 c0 ea 6a 6d 3a 62 b3 bc f0 53 25"
-        " cb ed ef ef 5a be ae d6 c0 88 df 5e 1c 9a b3 2b 3e b1 ab c9 b5 9f ee 34"
-        " d9 03 57 ed 3a 8a 79 af f2 a2 4d fb 5a c3 3a b5 3e f8 fc f7 19 f3 18 b1"
-        " f2 6f 27 d6 1b 6b c9 ca b2 69 1b 73 b2 9d f2 4f 64 c4 de 76 fb 81 4a 40"
-        " 9c 18 5c cb bd 1a c7 ed 2c 6c 72 d0 71 d9 10 9d bb 44 c9 3a 99 4d b4 34"
-        " 1c 3f 79 50 95 ea ec 3c a5 6e 70 e1 04 5f 2b e0 da 32 26 41 5c fb 72 13"
-        " 02 27 a5 08 67 92 70 16 44 73 25 b8 d8 65 ca 99 2b 5c 7a bc 3c 89 29 14"
-        " 23 61 ce 49 c9 70 2e 4b 67 4e e9 80 cf 14 d5 bb ff d5 f4 e9 5f 39 33 db"
-        " 99"
+        "78 da cd 5a db 92 db b8 11 fd 15 d4 3c ed 56 51 1a 01 bc 81 f6 d3 56 6d"
+        " 55 f2 e0 54 12 4f 92 17 db 35 05 91 90 84 58 22 19 5e 66 ac fd fa 6d f0"
+        " 22 89 07 63 d1 8e 6b b5 33 0f b6 28 e2 d2 00 4e 9f 3e dd d0 87 0f 5c 04"
+        " d2 f7 b8 f7 e1 8e 75 7f 1f ef f4 93 c9 74 9e ea 8f 77 6f e8 e9 1f ed 7a"
+        " 6f 52 f6 f0 d7 5f 16 22 8c 58 5d b4 55 aa 17 6b 93 67 26 df b2 83 6e 54"
+        " a6 1a c5 4c ce fe d7 aa bd 69 8e f7 b5 3e 6c 2b 5d 2e 32 53 97 45 6d 1a"
+        " 53 e4 f5 f2 bf 75 91 33 d5 b0 bd c9 35 13 a1 c7 36 46 ef 33 56 ef 14 8d"
+        " fa 96 35 3b cd f4 17 95 36 c3 04 2c 55 34 01 8d ac c7 96 f4 dc 77 56 95"
+        " 66 eb a2 a5 47 9a d3 f6 2b 2b f3 44 0d d9 2f ff fe 75 e1 cb 15 2b 55 fa"
+        " 59 37 6f 59 5e 34 2c ad 34 ad a5 31 6a cf 0e d4 a6 a2 0f cb 8f 77 de dd"
+        " a7 4f 5e b7 f2 d8 13 ab d3 d2 ed 9f 58 c5 1e bd bf fc 42 4e bf e0 09 b4"
+        " 88 a0 81 48 a6 cf a1 0f ef 03 68 e0 47 d3 e7 24 98 3e c7 30 21 c7 19 84"
+        " 0f 53 04 2b 98 01 06 c0 35 85 b8 46 01 cf 21 3c 07 1c be f0 fd 7e 4f 7d"
+        " 91 24 37 46 13 8f 92 57 01 27 df 5f 91 23 89 09 9c 78 c2 11 4e 88 0e dc"
+        " da 15 9c 1d 47 7c 71 19 5d 3f 6d 2e 11 30 12 01 20 60 56 c1 b1 4b 0c 5d"
+        " 7c 9c 44 c8 19 47 89 c3 99 a5 4b 79 da 39 1e 79 f1 d4 0f fd 60 7c 17 c5"
+        " b7 06 14 39 dc eb 00 54 cc 3d e9 7d 18 1e e4 ca e3 7c ba 49 02 0e 45 c2"
+        " 96 07 e8 c7 11 7c 11 c3 91 04 00 03 04 0e 20 2f 82 e6 01 9e 38 52 1f 52"
+        " 9d 40 66 89 70 05 30 a4 5c 5d 5f 21 2e 50 ae 86 bd 8c e2 9b 47 39 ee bf"
+        " 0e 18 45 84 67 88 72 78 2e 2b 27 c4 20 72 02 a4 90 18 8f 72 15 60 a0 c4"
+        " b8 76 36 48 76 44 39 3c 11 47 46 60 1e 86 17 81 c8 e2 40 36 12 27 47 52"
+        " 8c 1c 82 bb 1e a5 23 34 21 19 08 29 e0 37 d7 4b fe 9f 2b 98 d8 7b dd f7"
+        " 2f 72 bd 68 8a 05 fd 47 1f e9 c0 45 b4 e0 62 21 7c b6 29 aa 6e e4 8a f6"
+        " 42 3f 6b 9a b8 d8 6e ed 7a 69 34 b2 91 56 c4 d2 22 6f 2a 6b 2f 0d a4 fb"
+        " d6 c5 73 4e 9f 54 59 56 c5 13 cd 57 6c ce 43 8a 6e c8 27 be e4 67 1c 07"
+        " 36 ae 4d 71 ec 06 4b d4 4a 7e 72 ee 4d a0 4b a6 dd 23 47 18 61 cc 0a 51"
+        " 8b 21 2c 1c 69 84 9c ec 80 19 c5 96 c4 b0 88 33 44 b8 46 7e 5d ad 39 91"
+        " 38 44 93 44 3c 6c 8a 8d fb b7 c6 b2 3c 61 b9 54 f9 e3 9f 4a 8d 81 10 dc"
+        " e3 88 29 94 6c fc 84 21 e1 0b 6f 0a 21 14 39 c8 4b 1c 79 44 38 31 19 b9"
+        " cd 91 f7 ce 98 be 3f 03 b1 17 66 45 a4 87 08 1a 1f 09 12 95 69 e4 cf 8c"
+        " 49 89 cd b0 4f 7e 78 73 8a 0c 5e 47 12 40 4b 8f 3d 7f 0a 28 94 e3 c2 c9"
+        " 08 11 72 1c 21 c1 93 eb b2 c7 52 c2 30 3f 1d 7d 08 f3 3b 9c c5 67 d2 81"
+        " c4 39 59 5c 42 10 cd ad 09 73 54 cb 8b a3 89 d2 73 88 78 78 17 8b 5b 13"
+        " 52 40 9b ff 2a 90 13 93 17 4f a9 08 e5 3c 8f 66 70 23 56 4e 36 89 a7 00"
+        " c7 82 ef f1 d9 91 51 08 54 f8 c2 c1 5a 84 3d a4 9c 51 96 16 6b e3 8e 08"
+        " 0c d9 22 70 56 e8 84 47 31 76 27 57 b8 35 96 5e b5 50 93 4c 6d 9a 41 7c"
+        " 91 e8 da 98 bd 66 6d 69 6d 61 5b 45 16 64 dd 1b 95 a6 34 08 ad 48 e5 db"
+        " 56 6d c9 ce ff 5f b2 c5 94 cf 41 7c 0d e3 eb 39 ab f3 1e f1 e3 14 bf dc"
+        " 6a da 30 39 a5 28 53 2a 0c 9d da 0a 4e 1e 9c 3a 4b 81 3c ee b2 22 42 cf"
+        " c7 d8 ee 3b 60 c7 44 06 cb 28 6e b5 90 0f 16 49 71 eb ca 5a f0 4a 32 58"
+        " aa 50 fb 58 fb e0 7e 70 9d 1c b1 f2 e6 a4 06 f3 29 6e e2 70 8d a3 dd 4e"
+        " 71 57 12 31 c9 a9 85 28 f4 51 72 25 b3 25 36 c4 02 f7 af 97 d8 1c 3c 53"
+        " 89 1b 5b ac 46 83 23 ff e6 70 8a 5f 09 9c 22 b7 ee 8f 67 ef 48 30 57 02"
+        " a1 60 5e 5d 8f ad 28 d2 1d 99 9f c8 19 3c 38 5f c4 28 e2 9d 5c d1 a9 c0"
+        " a1 72 c4 70 8c c5 65 27 2d 70 96 2d 87 64 32 b2 19 c3 d7 11 f5 d0 e3 83"
+        " 5d e0 83 8a 02 07 ca 01 ed a7 11 68 36 86 50 78 b9 4f 8b 4a df 17 eb 5a"
+        " 57 4f 6a 6d 2c c0 96 e5 f1 2d 21 81 0e b3 3f d4 74 a7 6b c2 01 81 2b 6d"
+        " ab 8a 0e 9b 75 f1 6c a7 ea 5d 07 1a 0b 91 4c a7 7b c2 4d 76 31 d1 00 1e"
+        " fd c5 d4 8d 85 f2 a5 39 e7 32 c6 56 7f 59 fc fa f7 07 1a b2 07 bc 45 f1"
+        " 68 d5 50 db 20 7b 96 6c 70 93 c1 3d 4c de e8 6d 45 b6 9e 1c c4 fb 1a 1a"
+        " cf 4b 29 0e a6 69 74 76 86 27 ed 63 e2 c1 35 82 53 6c 9b 4b 08 78 2c af"
+        " 5e 01 49 a7 4a 81 85 55 e8 1f cd 55 5a a4 93 11 84 2f 90 e5 14 4a d8 e2"
+        " 14 bb 23 5b a9 e6 f1 75 e9 87 f7 68 38 3e e5 24 e3 68 f2 fb 43 e7 f9 30"
+        " cf e0 29 4d c7 66 b3 94 f7 46 88 b0 43 d3 72 6b 9a 5d bb be 7f 2e aa cf"
+        " 9b 7d f1 5c df 67 ba dc 17 c7 e5 f1 b0 f7 ce f0 5c 1f d9 0b ee f1 53 fd"
+        " f3 64 90 3a ad 4c d9 d4 f7 a4 bc 3a 8a 7c 3c 6c d4 63 7d 28 3e eb c7 52"
+        " 35 3b 02 24 fb a9 3c 36 bb 22 5f 5a ed b6 ac 35 79 86 f5 1c d5 66 a6 59"
+        " 66 f4 9d ae 8a b6 5e d4 ed 9a 04 5c aa eb 7a d1 d6 a4 14 95 5d 6b b6 d0"
+        " f9 d3 42 55 db fa db 5b fe bc 64 ff 3a 31 b8 eb 9b fa e4 9a 07 ea 38 52"
+        " fc fa d8 d0 5b eb a2 a6 66 65 bf f7 3f e4 39 97 b2 97 35 05 43 d9 1b 5f"
+        " 08 d8 0b b9 7a 52 b1 a3 6e bd 50 c7 fd 29 b1 f1 d8 88 11 ca bd 4a 07 81"
+        " dc 07 a6 54 57 8d d9 98 54 75 d4 b1 b5 91 e8 99 ce a9 6b 51 37 aa 2b 7f"
+        " 8e 38 eb 5e bf a5 51 14 81 c3 a3 20 47 ab 2d aa a3 77 b6 a1 13 e1 76 4f"
+        " f4 97 d2 54 c7 2e da b5 79 ba b3 27 f1 87 ac 90 de 64 6d 7a b6 bd 29 8a"
+        " cf 6c 4d 21 94 99 a6 66 b1 60 3b 3a 2d 46 f2 9f b6 9b f6 f9 07 8c bf 20"
+        " 36 52 3c a0 a9 e3 b9 db 4e bc 87 74 13 4a f7 72 fa ea a5 94 1b c0 9c fb"
+        " 75 ac 8f 38 31 10 b5 a7 b3 8a e0 4c 64 f4 73 01 3e bd de e0 0e 59 23 f9"
+        " 46 c9 8c b4 38 55 70 23 e9 87 f3 d4 f6 d5 f8 f4 66 40 7b a3 d3 86 30 62"
+        " 3a 67 a3 f7 a6 77 5f 4b 89 dc 06 41 a2 03 92 5b e4 c8 94 f1 5d fa f5 c8"
+        " 99 53 8a b4 70 1b c9 6a 6f 9e f4 23 f9 43 9e 59 7e a2 97 2f e9 80 8a 5c"
+        " 2c fe 36 66 25 2a b7 a4 43 06 f6 c6 92 33 12 99 8c 3c 42 7d 6c 73 82 e7"
+        " c8 36 99 d9 ea ba 19 e9 66 56 1b d2 7e 26 78 5e f2 85 4a d6 d5 0b 79 ee"
+        " 9c 5f 94 9c c6 0f 23 f4 01 cc 78 85 93 46 3a 89 e6 ca a9 de 22 ca 31 f9"
+        " c0 31 31 cf c4 b4 7a b6 e4 e8 d4 87 b1 88 c8 93 21 d5 88 79 1c 7e 7b f8"
+        " 3d 43 69 38 ba 4e 95 d1 87 fa de fe fb 38 40 e4 71 e4 e6 c7 f1 66 69 06"
+        " 5f dc ff 36 80 f9 92 2f d9 7f 08 16 84 ac 2e 32 77 6c 69 72 5b 1e e9 1d"
+        " 65 41 81 b5 d2 c4 92 65 7f df 35 3a 45 1f 06 ff a6 ca 77 66 4d 3a f1 fd"
+        " bb 87 f3 ad 17 4d d2 98 03 d1 e9 6c 91 a6 af a3 b4 14 7f 54 b6 a8 15 d9"
+        " c1 82 a5 9f 2c e3 ab 65 98 4e 08 67 ea 78 2e c2 cc cd 13 5d 04 83 4e 39"
+        " 0f 81 9e fa 6f da df 7e 63 0d 05 78 4d 51 5d 6f 9a 3e b0 d9 b8 f0 97 4a"
+        " 95 bb 7f be eb e2 75 b5 a1 88 f8 fd c5 a1 39 bb e2 0b bb da dc 2c d2 bd"
+        " 61 07 8a 55 fb 3e c4 bc d7 79 d1 a5 7d 9d 61 bd 5a 1f 7d fe c7 8c 79 29"
+        " b0 46 df 1f 58 1f ac 25 6b 1b 4d 3b ce c9 f6 7a 71 21 23 0e b6 db 1f a8"
+        " 04 e4 85 c1 b5 3a e8 f3 b8 bd 85 6d 4e 3a 2e 1b d9 b9 4f 94 ac 93 d9 44"
+        " cb d0 f1 b3 67 5d e9 de ce cb d0 4d 2e 9c e0 b5 02 d6 96 31 08 62 ed cb"
+        " 4d 08 9c 94 22 98 49 c2 85 1f ce 95 e0 62 37 52 be f0 cb 80 61 51 54 7b"
+        " 04 2e c6 b4 27 7c 29 49 1f 7b 27 ce dd 61 34 53 4f ef 7f 27 f7 e9 77 5c"
+        " 97 66 25"
     ),
 }
 
@@ -82869,7 +82883,7 @@ def test_pr3join_rebinds_two_records_and_adds_none() -> None:
         for index, (row, prior) in enumerate(zip(records, server, strict=True))
         if row != prior
     ]
-    rebound_records = {_PROFILELANG_RECORD, _DEVDROP_RECORD}
+    rebound_records = {_PROFILELANG_RECORD, _DEVDROP_RECORD, 418}
     assert changed == sorted(rebound_records | _PR3JOIN_SHORTENED)
     for index in changed:
         row, prior = records[index], server[index]
@@ -82893,6 +82907,26 @@ def test_pr3join_rebinds_two_records_and_adds_none() -> None:
         path: hashlib.sha256(_pr3join_live_bytes(path)).hexdigest()
         for path in (_PR3JOIN_SCHEMA, _PR3JOIN_CONTRACT)
     }
+    spans = [
+        (new["path"], old["span_sha256"], new["span_sha256"])
+        for old, new in zip(
+            json.loads(previous_ledger)["dispositions"],
+            json.loads(ledger)["dispositions"],
+            strict=True,
+        )
+        if old.get("span_sha256") != new.get("span_sha256")
+    ]
+    source = (_CLEANUP1212_ROOT / "app/core/logging.py").read_text(encoding="utf-8")
+    reviewed = "\n".join(source.splitlines()[49:214])
+    [(path, before_span, after_span)] = spans
+    assert path == "app/core/logging.py"
+    assert after_span == hashlib.sha256(reviewed.encode("utf-8")).hexdigest()
+    assert records[418]["identity"]["hashed_secret_bytes"] == _nov15_identity(
+        after_span
+    )
+    assert server[418]["identity"]["hashed_secret_bytes"] == _nov15_identity(
+        before_span
+    )
 
 
 # News and events are searched in PostgreSQL (2026-12-28): a failed search is an
@@ -83481,6 +83515,8 @@ def _esremoval_reversals(path: str) -> tuple[tuple[bytes, bytes, int], ...]:
 
 
 def _esremoval_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest layer drops two dead workflow selectors.
+    actual = _deadnodes_source_if_current(path, actual)
     # The join of both stacks restores its server view first.
     actual = _pr3join_source_if_current(path, actual)
     # The newer Python socket removal layer restores its exact predecessor first.
@@ -83513,6 +83549,8 @@ def _esremoval_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _esremoval_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest layer drops two dead workflow selectors.
+    actual = _deadnodes_source_if_current(path, actual)
     # The join of both stacks restores its server view first.
     actual = _pr3join_source_if_current(path, actual)
     # The newer Python socket removal layer restores its exact predecessor first.
@@ -83529,7 +83567,8 @@ def _esremoval_source_if_current(path: str, actual: bytes) -> bytes:
 
 def _esremoval_live_bytes(path: str) -> bytes:
     # The newer Python socket removal layer restores its exact predecessor first.
-    live = _pysocket_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    raw = (_CLEANUP1212_ROOT / path).read_bytes()
+    live = _pysocket_source_if_current(path, _deadnodes_source_if_current(path, raw))
     return _pr3join_source_if_current(path, live)
 
 
@@ -83697,7 +83736,8 @@ def _pysocket_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _pysocket_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    raw = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _deadnodes_source_if_current(path, raw)
 
 
 @pytest.mark.parametrize("path", sorted(_PYSOCKET_PINS))
@@ -83830,3 +83870,210 @@ def test_pysocket_only_renames_four_borrowed_cases() -> None:
         assert rebuilt.count(old) == 1
         rebuilt = rebuilt.replace(old, new)
     assert rebuilt == live.decode("utf-8")
+
+
+# Two workflow steps still selected a test whose subject had left: the scoped
+# audit job one SSRF case of the removed synchronous validator (22 to 21 cases),
+# the frozen-RC step one case of the removed Python chat socket. Both workflows
+# are bound sources, so this newest restore-only layer gives every older layer
+# the exact previous bytes. No ledger row, identity or expiry changes here.
+_DEADNODES_CI = ".github/workflows/ci.yml"
+_DEADNODES_BACKEND = ".github/workflows/reusable-backend-tests.yml"
+# path -> (exact predecessor digest, exact current digest)
+_DEADNODES_PINS = {
+    _DEADNODES_CI: (
+        bytes.fromhex(
+            "f1 2d 78 75 2d ce ff a1 fa 91 c7 04 74 64 34 b9"
+            " b4 a8 67 72 1d 7f 66 d3 0f c8 6d 85 3b df b7 54"
+        ),
+        bytes.fromhex(
+            "0c 50 85 91 a8 b7 9f 59 bf 96 19 67 b5 15 bc 65"
+            " ed dd 40 91 e1 fa 7b b5 e8 05 84 20 45 85 50 08"
+        ),
+    ),
+    _DEADNODES_BACKEND: (
+        bytes.fromhex(
+            "93 b3 22 cb 9a fe f6 07 e2 bd 1c bd 1e fe 03 f5"
+            " 83 12 b7 eb 3a 7a be 61 7d 7c 74 ea e2 e9 7f b2"
+        ),
+        bytes.fromhex(
+            "16 cb cb 57 d7 99 3e b5 ce 08 48 e1 6f 14 37 7b"
+            " aa 9d 31 b7 cf f6 ca 7f 73 0a 69 79 36 7e 08 57"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_DEADNODES_HUNKS = {
+    _DEADNODES_CI: bytes.fromhex(
+        "78 da a5 92 d1 4b c3 30 10 c6 ff 95 b3 4f 1b d4 b9 95 e1 d6 c2 9e b4 2f"
+        " 3e 09 53 10 da 11 62 7b c5 68 4c 4a ee ba ad 88 ff bb a9 ab cc d1 f9 e4"
+        " 05 72 f0 41 be df 97 4b b2 2c 5a ce e3 70 1a 66 01 0c 2a 0f 18 89 05 b5"
+        " a6 10 5b a9 55 29 d9 3a e1 f0 15 0b 26 d1 18 aa b1 50 95 c2 52 a8 7a 7b"
+        " 2d b4 62 74 52 8b 9d e2 17 db b0 28 0d e5 41 e8 d7 a9 eb 78 28 8d 06 ca"
+        " 11 4f 93 43 08 72 d5 01 f3 8b db d9 6f 36 61 16 c5 8b 38 9c 0d ee c0 96"
+        " a5 26 58 c1 47 6f 95 07 89 77 8d 22 7f ce f7 4a 2a dd 38 ec d5 e9 41 44"
+        " e7 ac 3b 95 e8 4d d5 75 07 eb b5 cf 9e b9 9c 9d 61 76 e5 a4 22 84 75 4b"
+        " 8c ef e9 5e f1 28 0f d6 85 f5 16 20 9b 52 31 dc 3d 1a bf f7 e9 a4 43 30"
+        " 96 01 f7 b2 60 dd 02 ef d0 70 7b c9 3b 0b b5 24 ea e2 8d 7f 80 f3 33 40"
+        " 55 81 46 33 b2 cf 84 6e 8b e5 18 2e 56 10 45 60 1d 10 f2 a9 9c 3e dd a7"
+        " 37 0f e9 6d d2 fb c5 8b c1 c3 7f 8f e9 ea ef 89 4f ea 36 49 fe fb 2b 20"
+        " cf 7d 82 cd 17 7d 0d bd f9"
+    ),
+    _DEADNODES_BACKEND: bytes.fromhex(
+        "78 da ad 59 db 92 db 36 0c fd 95 4c 9f 9b b6 49 da 97 ce f4 4b 32 19 0e"
+        " 2d 41 16 6b 8a 54 78 59 af fa f5 3d 00 75 a1 6c ef c6 de 4d 1f 3a 59 89"
+        " 3a 00 71 3d 80 bf 7e fd f4 d7 9f bf 7e fa f5 eb 2f 1f 6e fc 97 28 a6 f8"
+        " 3b ff 5f 0d 94 82 69 a2 6a ac 8f 39 d0 6f e3 f4 f7 df f2 a2 d1 4d 4f eb"
+        " eb 31 f8 03 a9 84 27 ba 49 59 5b 15 a8 35 51 59 3d 51 a8 e1 22 e9 d0 f4"
+        " 4a 8f 66 43 d2 aa d3 c6 52 bb bc c4 77 da 29 0a c1 07 fc a3 55 ce 27 79"
+        " 30 8c 69 52 c7 e0 f3 58 23 5a f3 44 2a 26 1c dc 10 e5 d9 08 e1 e7 60 8e"
+        " 7d 52 5d b6 56 35 3e 3b dc 47 27 e8 8d fb 78 6b a9 49 90 6a dc 13 b9 e4"
+        " c3 f4 28 6a 3c 99 11 5f b7 f4 fc d3 51 07 3d 6e 98 39 04 40 b1 89 ff 05"
+        " b6 3a 66 1d 5a d5 52 63 75 d0 c9 78 17 6b 11 3d d9 81 45 1c 8d 3b 42 1d"
+        " 97 02 1c b2 49 eb 02 1e 91 63 5b 87 27 d3 40 b2 0f 9b 51 9c 6f 09 0a 45"
+        " 9c d8 bb cd 1f f8 bc 3e 18 6b e0 83 ab 58 38 fb 70 a2 c0 62 53 8e 8a 45"
+        " 9e d8 f7 fc 61 4e 8d 1f 48 7c 78 d6 ec 05 eb 9b 53 0d 5d e2 e8 0a 32 19"
+        " 42 08 a9 03 a0 3a 83 ef 5a 2f fa 25 45 cf 45 7f 9f 03 d4 47 88 d8 4f 78"
+        " 36 9a bd a5 5f 47 2d c1 49 70 91 f5 23 b1 65 07 cf 96 c4 bf 88 2f 0a 51"
+        " 8f 42 3a 7c 3d d0 00 87 57 70 81 be 67 03 48 95 dd 01 d1 d7 d2 a2 f7 23"
+        " aa e2 2d 9b b3 28 a4 74 97 60 69 7d d6 26 b1 87 ed e7 fb a1 ca 5b 98 ab"
+        " 37 08 bb cf 9b 6d 39 c9 06 13 e3 23 5a 75 39 e2 5e 83 b6 9d 0f c3 7a 2f"
+        " ae 07 ba d5 49 df 0f 55 5b 6b be 6a b9 a3 03 b0 b6 e6 3f 89 f1 b7 e0 6d"
+        " ce b4 21 cb 25 47 3d 59 af 5b e5 cf 88 ef d8 9b f1 7e d8 35 fe 0e d3 a8"
+        " 63 5c 7c 1d f3 01 79 88 bf 23 a5 ab 4c d7 4d 43 23 b2 1d 76 e1 0c e9 ac"
+        " 3f 03 f7 47 05 c1 e9 14 39 6f f4 91 b5 31 ec 78 cf b6 66 a5 5b c9 31 84"
+        " fd 78 95 f8 3f 82 5a 63 b1 c6 39 10 dc 47 f3 1f d1 20 fb a9 eb 50 64 76"
+        " c8 e5 83 0a eb e2 12 d5 fb c6 a3 56 59 f1 d8 cb 87 a0 04 0a e3 0f 0e cd"
+        " 25 65 f4 d6 34 d3 cb c7 a0 d0 c1 3f 97 0b bc 7c ea 10 3c c0 5e 7e df 92"
+        " 6e ad 71 14 f9 c8 c7 a7 5d 54 f8 61 b4 46 7c b8 94 cc c6 3f 51 28 66 98"
+        " ed 1c e8 c8 45 33 28 24 45 90 6e 86 10 52 d6 1f 95 1f 4c e2 dc e5 40 e0"
+        " 98 bc cc 0d f9 00 21 8b 3c ac 04 5c c6 e0 91 ca 49 d6 d4 19 f6 a1 c3 a9"
+        " 5e 73 6d 97 4c 71 4a b7 83 71 ea 7b a6 80 f7 ef 91 80 22 ed cf 28 e2 67"
+        " 5f 49 60 dc a9 a4 d0 9a 54 e8 4b d1 87 f7 88 7a 42 7a c3 20 5c 6d 25 ea"
+        " 38 82 9d 1e d6 b0 b4 74 d4 0d c4 c2 fe ef ba d2 a6 b3 a0 e3 cf 86 60 48"
+        " 7c c4 37 9a a5 74 b8 38 57 c4 9f 23 68 ef a0 e2 9c 42 6f 7e 0e be 41 17"
+        " 0f 0e 3c 6b 2f e8 5a 04 4a 96 e9 4c 23 d9 a6 92 8e a7 39 07 b9 1d 81 ba"
+        " 8d 9b 98 9c 4d bb 3f 6e da f9 a0 e2 93 60 77 f8 e3 d8 17 00 81 9a eb 69"
+        " 2d 4f e7 d4 a3 b3 b6 a3 87 8a f1 b5 5c 59 0e d5 5f 2f b6 40 47 31 7a 2b"
+        " d3 db d7 f1 4b 65 04 0d 05 42 44 12 73 b4 98 a3 2b 1f a8 13 4d 8f 62 b6"
+        " 64 29 d5 88 0b e9 5a 11 d5 d9 a4 1e d5 46 39 4a 5c 9b 5e 2d 90 b8 b6 0f"
+        " ad c1 13 7f 59 75 c4 e5 4b 8d 64 3d 54 1e 25 07 2a 47 c8 03 a5 13 ac 7e"
+        " c8 ac 56 13 48 d2 84 09 14 aa 14 f3 cb a6 37 b6 85 8a 0f 62 cf 5f cf cf"
+        " 15 8c c6 89 d6 19 b2 ad 28 2f 3d 40 b0 4b 21 60 32 18 df 26 63 b1 fb 7c"
+        " 9d e5 0e 4c 34 98 b9 cc af 6b ec 36 97 ae a0 22 02 ba bd 4d 60 d7 33 03"
+        " 05 18 ba d4 57 47 67 b1 0d 73 e7 91 e3 01 c0 f1 a2 5c f5 26 5e d2 f1 37"
+        " c8 3b 11 8d 5c cf a9 c9 7c c7 c2 9c 9e 67 91 0a 1f 98 81 6f 39 4b 99 53"
+        " 7a 69 25 bd 16 7e 3e 22 00 37 01 3d 30 24 3a 63 e4 c8 89 1c 75 a0 57 d0"
+        " 9b 19 39 f4 e7 0c 93 e1 08 fc 31 5c 98 ed 1e 01 92 d2 93 d8 68 11 b2 f8"
+        " 62 cc b1 e7 e4 51 1e 93 5b e0 d8 4f a6 31 a3 76 7b 9f 73 0f d4 08 93 51"
+        " 1b e1 e4 28 9d fd a0 c3 a9 12 c2 44 45 8f e8 94 40 e5 29 30 f2 58 28 c9"
+        " 8e 8b 44 b6 9f 10 60 bd 77 00 d7 5b 26 f3 18 07 55 c0 74 66 06 5a 5d f0"
+        " fa 0d 04 2d ae e3 e7 de d5 68 f7 ba 6d 78 fc 40 05 db 4d 9f 60 78 6d b6"
+        " 4c 86 06 1e dc c2 8d b9 76 3d e3 9b 52 04 50 92 85 eb 36 7a 80 bd 94 04"
+        " b3 8c 32 a2 2e 4b 36 d1 ab 33 11 d7 c3 80 f9 e8 85 d2 00 cf c1 53 f1 a2"
+        " 1e 54 2a 81 e6 19 0e d1 57 74 aa 0e 05 4a 39 b8 6d 3c 64 66 71 d0 11 67"
+        " d0 be 77 de fb 8e 6b ae 08 25 dc ea f8 28 c1 c0 03 2b 48 52 5c db 10 d7"
+        " 3b 1e e6 e7 21 1c 63 9b de 67 eb 8f 70 e7 bc 2f 15 94 0b ec 51 62 4e 06"
+        " 78 0e 55 07 37 26 bf c8 7b 04 b9 54 eb 2b e4 db 60 f4 54 32 6a 35 5c 7b"
+        " a8 c6 61 63 93 d0 fb 72 2a f9 84 96 ba 4c c3 f4 dc eb 1c 85 95 70 19 44"
+        " 7d b8 c6 7d b5 69 cb 91 58 e8 59 61 37 9d 09 dc 91 38 82 25 a6 8a 40 d9"
+        " 4c bc 0d bb 90 b0 82 78 c8 86 ab b8 c3 84 bc 3c 5f 9a 96 c8 d9 d1 02 02"
+        " c7 13 9f ce 03 56 9d ca 20 11 5c 0c e9 b9 dc 1a 9d fa 08 03 f4 3c d8 bb"
+        " 38 57 7e c5 45 86 9b c3 3c ad 95 3a 75 d7 b2 83 3e a3 dc f1 a6 01 5b 0e"
+        " f1 5a 27 15 b4 de 81 10 6f 51 2e c6 be 7b 96 27 24 ed c0 3b 3b ad e4 b2"
+        " ad f8 78 a3 ef 1a 9b ae d6 47 33 c0 3c e3 ae 8d 71 8d 14 d9 78 b0 24 de"
+        " 33 c5 6c 12 7d b8 92 51 e8 81 84 ac f4 0a 64 5d 7b 35 93 14 c7 97 bc 09"
+        " 5c ee fb 94 c6 5b 67 16 cf df 7e c7 f5 f4 2a 6a b8 64 2d ef b9 6d 4d 2b"
+        " 92 b4 ce b9 93 dc d6 db 1a f0 f3 09 91 c1 46 3c dd 31 c4 72 cb f0 5c 8c"
+        " 68 36 da bc bd e2 4e 20 56 da 92 6c 0e b2 73 40 ff d8 6f 9d 1e 05 6e 98"
+        " cb 54 03 4a b1 80 dc b6 24 fa 45 0a 3f 8a 3f 4f 0a 9b 04 ae 51 83 7e 0f"
+        " e4 86 b5 ad 52 38 37 6c d9 7f c6 9f 83 2d 86 59 93 ea ad d0 b3 87 2a 5c"
+        " fc ab f6 6b 49 93 1d 70 a7 85 81 53 67 39 93 2e 02 67 ff 12 95 3c 36 60"
+        " 03 9a 77 9d 06 6b 39 ee af 28 5e 17 1f c9 82 13 c9 a6 c1 e8 0e 3c 03 dd"
+        " d8 23 70 b8 46 d0 98 aa 83 f6 39 b5 c8 3e 66 d5 bc 48 8e b2 b8 1d 99 53"
+        " 39 6e 03 8e 0b 21 f3 01 cc 69 92 79 b7 e0 64 73 01 8e 54 d3 c4 5d df 42"
+        " d6 81 00 60 7c b2 a8 c8 dc 3e 01 3b a1 4a 56 ad cb 68 50 6e 44 7c 53 28"
+        " 0c af 06 6c 6e 69 af cf dc fb 38 2d 8e 7a 7c 50 04 53 31 f8 c7 c8 8d 16"
+        " ae ba 32 30 bc 1a 79 6f 4c 28 91 58 06 0f 85 ca f0 ed ee 34 20 36 5e 71"
+        " 02 c1 1f e2 bd 1f 24 3f 16 52 d8 b4 cd b2 d7 99 27 fc 86 17 2b 56 2e ca"
+        " 03 e5 bd 90 86 37 aa 5a 76 06 c8 97 73 4f 0e 4d b6 86 3f eb a8 c4 55 d4"
+        " 3e b2 1c 9f bb 73 c0 8e 7b 69 be bc 31 28 05 13 71 4a 42 07 23 0e c2 93"
+        " 8e 57 dc 07 b2 fb 5d 59 d9 47 15 35 ea 8e 52 76 ea bc e3 f4 ce f1 86 ad"
+        " 74 29 26 df f3 13 a9 30 3e de 03 b7 7b 3c 83 e3 5b 3f 6e 9b a6 1d 0c f3"
+        " a3 b3 9e a4 2f 88 0d ae ef 5e 1f e1 0c b1 dc 83 b6 4c 4f 36 ca d6 3c f0"
+        " 2f 10 62 0d e8 40 08 67 78 28 ed 37 0e 8f ea 7c eb d7 a6 65 37 50 77 2f"
+        " 42 e2 19 37 66 ee 5f 41 fa a7 95 dd 28 3b 19 ea e7 e3 be f2 ac 7c 18 9b"
+        " 59 6e 30 37 a8 3e 12 ce fa 69 90 1f 57 bc c7 6f 0c d4 e9 6c 53 2c cd e9"
+        " 1a e1 9d f0 bc 0a 09 b2 63 7d c6 28 51 a6 10 6d 9c ac f6 b1 e5 34 e9 81"
+        " 5f 5c d6 9f 13 96 94 f8 d7 33 92 c4 d4 1c f8 bc af 01 c7 88 85 c9 f3 88"
+        " cb b3 5b 6e c1 1e 3f 7c fc b8 cc b5 f1 9f 2f 7f d4 7f 7e c4 60 f4 cf 1f"
+        " bf 7d fa e5 db b7 6f ff 03 6a ab 60 04"
+    ),
+}
+
+
+def _deadnodes_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _DEADNODES_PINS
+        and hashlib.sha256(actual).digest() == _DEADNODES_PINS[path][1]
+    ):
+        return _pr3join_restore(_DEADNODES_PINS, _DEADNODES_HUNKS, path, actual)
+    return actual
+
+
+def _deadnodes_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_DEADNODES_PINS))
+def test_deadnodes_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _DEADNODES_PINS[path]
+    live = _deadnodes_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _deadnodes_source_if_current(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _deadnodes_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _deadnodes_source_if_current(path, live + b"\n") == live + b"\n"
+    # Every older layer sees the previous generation whatever path reaches it.
+    assert _esremoval_source_if_current(path, live) == _esremoval_source_if_current(
+        path, restored
+    )
+
+
+def test_deadnodes_rejects_an_unreviewed_predecessor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = _DEADNODES_CI
+    changed = _deadnodes_live_bytes(path) + b"\n"
+    previous, _current = _DEADNODES_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _DEADNODES_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _deadnodes_source_if_current(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "gone", "mentions"),
+    [
+        (
+            _DEADNODES_CI,
+            b"test_sync_validator_rejects_unspecified_ipv6_literal_without_dns",
+            2,
+        ),
+        (
+            _DEADNODES_BACKEND,
+            b"test_notify_new_message_bounds_metrics_and_preserves_broadcast_ids",
+            1,
+        ),
+    ],
+)
+def test_deadnodes_drops_the_selector_of_a_removed_test(
+    path: str, gone: bytes, mentions: int
+) -> None:
+    live = _deadnodes_live_bytes(path)
+    assert gone not in live
+    assert _deadnodes_source_if_current(path, live).count(gone) == mentions

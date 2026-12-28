@@ -334,7 +334,7 @@
       "owner": "egorribun",
       "path": "app/core/logging.py",
       "reason": "Candidate false positive for catastrophic regex backtracking only. The email matcher bounds its first label and separates repeated letter-only labels with literal dots; phone quantifiers are fixed-width, UUID matching is fixed-width, and local scanning is monotonic. Current OTel logging reuses the central redactors with a fixed number of additional passes. Inputs are not length-capped, so this does not claim bounded cost for arbitrarily large log strings.",
-      "span_sha256": "1a465ac79e98b2d67ad51d5aa04d5fc473a2043bb443a324a2fb450b8381ff7b"
+      "span_sha256": "df8405ad5015b39848a1cb2ebc18de89521967469d535a8d076174ec69110ede"
     },
     {
       "approved": "2026-12-15",
@@ -378,7 +378,7 @@
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "5a8c74b022604ba571359baa50df683b4e0e4dcb9fb72fea84851e4d4e4729e4"
+          "sha256": "dea4fc45fc95566910e470449d77b6eccf9c7ec18d31a533cf96f89b934db785"
         }
       ],
       "expires": "2027-03-15",
