@@ -13,9 +13,9 @@ from sqlalchemy.pool import NullPool
 from typer.testing import CliRunner
 
 import app.cli.db as candidate_cli
-from app.core.database import Base
-from app.models import ActiveSession, Group, PasswordResetToken, User, UserRole
+from app.models import ActiveSession, PasswordResetToken, User, UserRole
 from app.models.tenant import Tenant
+from tests.fixtures.database.database import create_sqlite_schema
 
 
 @pytest.fixture(autouse=True)
@@ -42,8 +42,9 @@ def _session(existing):
     tenant_result.scalar_one_or_none.return_value = UUID(
         "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     )
-    # A reset of an existing account also consumes its outstanding reset links.
-    db.execute.side_effect = [tenant_result, result, MagicMock()]
+    # Only the two lookups read rows; whatever a reset writes answers empty.
+    answers = iter([tenant_result, result])
+    db.execute.side_effect = lambda *_args, **_kwargs: next(answers, MagicMock())
     db.add = MagicMock()
     return db
 
@@ -63,8 +64,9 @@ def test_existing_admin_reset_rotates_epoch_and_revokes_before_commit():
 
     async def revoke(**kwargs):
         events.append("revoke")
-        # Reset links are consumed after the account lock, before session locks.
-        assert db.execute.await_count == 3
+        # Push rows and pending links go after the account lock, before session
+        # locks: two lookups, the lock and three writes have run by now.
+        assert db.execute.await_count == 6
         assert kwargs["db"] is db
         assert kwargs["lock_rows"] is True
         compiled = kwargs["whereclause"].compile(dialect=postgresql.dialect())
@@ -104,14 +106,17 @@ def test_existing_admin_reset_rotates_epoch_and_revokes_before_commit():
     assert result.exit_code == 0, result.output
     assert existing.hashed_password == replacement_digest
     assert existing.mfa_epoch == 12
-    account_lock_sql = str(
-        db.execute.await_args_list[1].args[0].compile(dialect=postgresql.dialect())
-    )
+    statements = [
+        call.args[0].compile(dialect=postgresql.dialect())
+        for call in db.execute.await_args_list
+    ]
+    account_lock_sql = str(statements[1])
     assert "FROM users" in account_lock_sql
     assert account_lock_sql.rstrip().endswith("FOR UPDATE")
-    reset_links = (
-        db.execute.await_args_list[2].args[0].compile(dialect=postgresql.dialect())
-    )
+    push_rows, email_links, reset_links = statements[3:]
+    assert str(push_rows).startswith("DELETE FROM push_subscriptions")
+    assert push_rows.params == {"user_id_1": existing.id}
+    assert str(email_links).startswith("UPDATE email_change_tokens")
     assert str(reset_links).startswith("UPDATE password_reset_tokens")
     assert reset_links.params == {"used": True, "user_id_1": existing.id}
     revoker.assert_awaited_once()
@@ -133,17 +138,7 @@ def test_actual_session_helper_redis_failure_rolls_back_database_but_keeps_prior
     second_jti = str(uuid4())
 
     async def setup_database() -> UUID:
-        async with engine.begin() as connection:
-            await connection.run_sync(
-                Base.metadata.create_all,
-                tables=[
-                    Tenant.__table__,
-                    Group.__table__,
-                    User.__table__,
-                    ActiveSession.__table__,
-                    PasswordResetToken.__table__,
-                ],
-            )
+        await create_sqlite_schema(engine)
         async with session_factory() as db:
             db.add(
                 Tenant(

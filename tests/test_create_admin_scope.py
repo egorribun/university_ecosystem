@@ -19,6 +19,7 @@ from app.core.tenant import (
     get_current_tenant,
     tenant_id_ctx,
 )
+from tests.fixtures.database.database import create_sqlite_schema
 
 A = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 B = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
@@ -277,17 +278,7 @@ def sqlite_cli(tmp_path, monkeypatch):
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
     from sqlalchemy.pool import NullPool
 
-    from app.core.database import Base
-    from app.models import (
-        ActiveSession,
-        EmailChangeToken,
-        Group,
-        PasswordResetToken,
-        PushSubscription,
-        User,
-    )
     from app.models.tenant import Tenant
-    from app.models.users import UserProfile
 
     engine = create_async_engine(
         f"sqlite+aiosqlite:///{tmp_path / 'cli.sqlite'}", poolclass=NullPool
@@ -295,20 +286,8 @@ def sqlite_cli(tmp_path, monkeypatch):
     factory = async_sessionmaker(engine, expire_on_commit=False)
 
     async def setup():
-        async with engine.begin() as connection:
-            await connection.run_sync(
-                Base.metadata.create_all,
-                tables=[
-                    Tenant.__table__,
-                    Group.__table__,
-                    User.__table__,
-                    UserProfile.__table__,
-                    ActiveSession.__table__,
-                    PasswordResetToken.__table__,
-                    EmailChangeToken.__table__,
-                    PushSubscription.__table__,
-                ],
-            )
+        # The whole schema: a hand-picked list falls behind what a reset writes.
+        await create_sqlite_schema(engine)
         async with factory() as session:
             session.add_all(
                 [Tenant(id=A, name="A", slug="a"), Tenant(id=B, name="B", slug="b")]
