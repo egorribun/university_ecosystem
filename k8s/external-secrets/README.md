@@ -19,7 +19,6 @@ This directory declares `external-secrets.io/v1` `ExternalSecret` manifests cove
 
 - audit-log-secret
 - csrf-hmac-secret
-- elasticsearch-password
 - idempotency-hmac-secret
 - internal-hmac-secret
 - jwt-rsa-private-key

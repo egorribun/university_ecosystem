@@ -24,7 +24,7 @@
 #   - postgres, redis (cache and a separate session-revocation instance), nats:
 #     GitHub Actions `services:`
 #
-# ws-hub, file-processor, Temporal, MinIO and Elasticsearch are not started:
+# ws-hub, file-processor, Temporal and MinIO are not started:
 # the 8 audited SSR routes are read-only renders.
 #
 # ## RS256 keypair
@@ -264,7 +264,7 @@ jobs:
           echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
 
       - name: Wait for backend health
-        # 180s timeout (90 × 2s): lifespan connect attempts (NATS/SpiceDB/ES)
+        # 180s timeout (90 × 2s): lifespan connect attempts (NATS/SpiceDB)
         # may wait for long default timeouts before continuing. On timeout,
         # tail the backend log for diagnostic visibility.
         #

@@ -13297,7 +13297,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 169, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound one to one on 2026-12-28 under the 2026-12-22 approval for v1.1 after the unused backend code was removed; reason, category, approval date and expiry are unchanged.",
+      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 169, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound 2026-12-28 after the unused backend code was removed.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
@@ -13365,7 +13365,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 177, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound one to one on 2026-12-28 under the 2026-12-22 approval for v1.1 after the unused backend code was removed; reason, category, approval date and expiry are unchanged.",
+      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 177, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound 2026-12-28 after the unused backend code was removed.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
@@ -13671,7 +13671,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 213, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound one to one on 2026-12-28 under the 2026-12-22 approval for v1.1 after the unused backend code was removed; reason, category, approval date and expiry are unchanged.",
+      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 213, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound 2026-12-28 after the unused backend code was removed.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
@@ -14181,30 +14181,30 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 325, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound one-to-one on 2026-12-23 for the reviewed logging redaction contract under the owner approval of 2026-12-22 for v1.1. Rebound one to one on 2026-12-28 after two removed web vitals settings left the redaction lists, under the 2026-12-22 approval for v1.1.",
+      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 325, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound one-to-one on 2026-12-23 for the reviewed logging redaction contract under the owner approval of 2026-12-22 for v1.1. Rebound 2026-12-28 after two web vitals settings left the redaction lists. Rebound 2026-12-28 after the search server left.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
-          220,
-          164,
-          185,
-          110,
-          36,
-          35,
-          59,
-          219,
-          217,
-          231,
-          165,
-          85,
-          63,
-          20,
-          224,
-          238,
+          186,
           82,
-          119,
-          250,
-          159
+          214,
+          173,
+          201,
+          205,
+          235,
+          46,
+          169,
+          62,
+          133,
+          150,
+          30,
+          108,
+          3,
+          61,
+          132,
+          31,
+          146,
+          221
         ],
         "path": "quality/semgrep-dispositions.json",
         "type": "Hex High Entropy String"
@@ -14351,7 +14351,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 349, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound one to one on 2026-12-28 under the 2026-12-22 approval for v1.1 after the unused backend code was removed; reason, category, approval date and expiry are unchanged.",
+      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 349, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound 2026-12-28 after the unused backend code was removed.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
@@ -14725,7 +14725,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 401, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound one to one on 2026-12-27 after the two unread email OTP timing settings were removed, under the 2026-12-22 approval for v1.1; reason, category, approval date and expiry are unchanged.",
+      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 401, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound 2026-12-27 after two unread email OTP timing settings were removed.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
@@ -14759,7 +14759,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 405, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound one-to-one on 2026-12-28 after the profile update gained the account language, under the owner approval of 2026-12-22 for v1.1. Rebound one-to-one on 2026-12-28 after new accounts got the column lengths and the time zone check, under the owner approval of 2026-12-22 for v1.1.",
+      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 405, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound 2026-12-28 after the account language and new account limits.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
@@ -14827,7 +14827,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 413, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound one to one on 2026-12-28 under the 2026-12-22 approval for v1.1 after the tests of the removed factor predicates left this file; reason, category, approval date and expiry are unchanged.",
+      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 413, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound 2026-12-28 after the removed factor predicate tests left this file.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
@@ -14861,7 +14861,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 417, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound one to one on 2026-12-28 under the 2026-12-22 approval for v1.1 after the tests of the removed factor predicates left this file; reason, category, approval date and expiry are unchanged.",
+      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 417, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material. Rebound 2026-12-28 after the removed factor predicate tests left this file.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
@@ -16153,7 +16153,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Semgrep disposition companion SHA-256 for app/core/observability.py; literal matches that current file hash and the declared companion in the existing disposition for the regex-DOS finding on app/core/logging.py. Public source-integrity metadata, not credential material; literal omitted. Rebound one to one on 2026-12-28 after the unused notification queue metrics were removed, under the 2026-12-22 approval for v1.1.",
+      "evidence": "Semgrep disposition companion SHA-256 for app/core/observability.py; literal matches that current file hash and the declared companion in the existing disposition for the regex-DOS finding on app/core/logging.py. Public source-integrity metadata, not credential material; literal omitted. Rebound 2026-12-28 after the unused notification queue metrics were removed.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
@@ -16187,30 +16187,30 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 source-integrity companion pin at quality/semgrep-dispositions.json:225 for .github/workflows/deploy.yml, declared by Semgrep disposition(s) for .github/scripts/validate_mfa_smoke_path.py (python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args). The exact literal matches the current main source bytes and is public integrity metadata, not credential material; literal omitted. Rebound one to one on 2026-12-27 under the 2026-12-22 approval for v1.1 after the deploy workflow replaced the field certification gate with the staging evidence gate; reason, category, approval date and expiry are unchanged. Rebound one to one on 2026-12-27 under the 2026-12-22 approval for v1.1 after the production gate took back its 72 hour age limit; reason, category, approval date and expiry are unchanged.",
+      "evidence": "Public SHA-256 source-integrity companion pin at quality/semgrep-dispositions.json:225 for .github/workflows/deploy.yml, declared by Semgrep disposition(s) for .github/scripts/validate_mfa_smoke_path.py (python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args). The exact literal matches the current main source bytes and is public integrity metadata, not credential material; literal omitted. Rebound one to one on 2026-12-27 under the 2026-12-22 approval for v1.1 after the deploy workflow replaced the field certification gate with the staging evidence gate; reason, category, approval date and expiry are unchanged. Rebound one to one on 2026-12-27 under the 2026-12-22 approval for v1.1 after the production gate took back its 72 hour age limit; reason, category, approval date and expiry are unchanged. Rebound 2026-12-28 after the search server left.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
-          170,
-          168,
-          73,
-          166,
-          115,
-          14,
-          4,
-          147,
-          177,
-          111,
-          37,
-          134,
-          70,
-          146,
+          76,
+          103,
+          200,
           243,
-          142,
-          130,
-          69,
-          109,
-          227
+          48,
+          126,
+          119,
+          93,
+          185,
+          19,
+          82,
+          44,
+          205,
+          234,
+          29,
+          50,
+          115,
+          139,
+          81,
+          34
         ],
         "path": "quality/semgrep-dispositions.json",
         "type": "Hex High Entropy String"
@@ -16833,7 +16833,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public source-integrity metadata: the detector identity is the SHA-1 fingerprint of the current SHA-256 companion pin for scripts/live_stand.py in Semgrep disposition row 7 at quality/semgrep-dispositions.json:189. This identifies a public repository source digest and is not credential material. Rebound one to one on 2026-12-28 under the 2026-12-22 approval for v1.1 after the unused backend code was removed; reason, category, approval date and expiry are unchanged.",
+      "evidence": "Public source-integrity metadata: the detector identity is the SHA-1 fingerprint of the current SHA-256 companion pin for scripts/live_stand.py in Semgrep disposition row 7 at quality/semgrep-dispositions.json:189. This identifies a public repository source digest and is not credential material. Rebound 2026-12-28 after the unused backend code was removed.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
@@ -17173,7 +17173,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 companion digest for tests/test_quality_workflow_contract.py in Semgrep disposition row 13 at quality/semgrep-dispositions.json:381. Verified by the pinned detect-secrets preview of the exact MapLibre/RLS contract postimage. Rebound one-to-one on 2026-12-22 for upload-sarif 4.39.7 under the owner approval of that day for v1.1. Rebound one-to-one on 2026-12-26 after the file processor fuzz target left with its GraphQL interface, under the owner approval of 2026-12-22 for v1.1. Rebound one-to-one on 2026-12-27 after the uni-cli module and Renovate left the repository, under the owner approval of 2026-12-22 for v1.1. Rebound one to one on 2026-12-26 under the 2026-12-22 approval for v1.1 after the Storybook and idle-workflow removal; reason, category, approval date and expiry are unchanged. Rebound one to one on 2026-12-27 after the protobuf generator image and the CLI test command left, under the 2026-12-22 approval for v1.1. Rebound 2026-12-28 after GraphQL, RUM, scripts.",
+      "evidence": "Public SHA-256 companion digest for tests/test_quality_workflow_contract.py in Semgrep disposition row 13 at quality/semgrep-dispositions.json:381. Verified by the pinned detect-secrets preview of the exact MapLibre/RLS contract postimage. Rebound one-to-one on 2026-12-22 for upload-sarif 4.39.7 under the owner approval of that day for v1.1. Rebound one-to-one on 2026-12-26 after the file processor fuzz target left with its GraphQL interface, under the owner approval of 2026-12-22 for v1.1. Rebound one-to-one on 2026-12-27 after the uni-cli module and Renovate left the repository, under the owner approval of 2026-12-22 for v1.1. Rebound one to one on 2026-12-26 under the 2026-12-22 approval for v1.1 after the Storybook and idle-workflow removal; reason, category, approval date and expiry are unchanged. Rebound 2026-12-28 after GraphQL, RUM, scripts, protobuf image, CLI command.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [

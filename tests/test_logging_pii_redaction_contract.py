@@ -289,7 +289,7 @@ def test_account_recovery_and_csrf_values_never_reach_log_renderers(
         "NewPassword",
         "NEW_PASSWORD",
         "smtp_password",
-        "elasticsearch_password",
+        "database_password",
         "token_hmac_secret",
         "token-hmac-secret",
         "tokenHmacSecret",
@@ -548,7 +548,6 @@ _SENSITIVE_FILE_CONFIGURATION_FIELDS = frozenset(
         "cache_redis_url",
         "csrf_hmac_secret",
         "database_url",
-        "elasticsearch_password",
         "idempotency_hmac_secret",
         "internal_auth_token",
         "internal_hmac_secret",
@@ -600,7 +599,7 @@ def test_file_configuration_fields_have_an_explicit_redaction_disposition() -> N
     assert isinstance(declaration.args[0], ast.Set)
     inventory = ast.literal_eval(declaration.args[0])
 
-    assert len(_SENSITIVE_FILE_CONFIGURATION_FIELDS) == 23
+    assert len(_SENSITIVE_FILE_CONFIGURATION_FIELDS) == 22
     assert len(_NON_SECRET_FILE_CONFIGURATION_IDENTIFIERS) == 4
     assert _SENSITIVE_FILE_CONFIGURATION_FIELDS.isdisjoint(
         _NON_SECRET_FILE_CONFIGURATION_IDENTIFIERS

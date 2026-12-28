@@ -1,9 +1,8 @@
-"""Render contracts for file-processor and outbox-worker external egress.
+"""Render contracts for the external egress of the file processor.
 
-The guards fail chart rendering when an external MinIO or Elasticsearch endpoint
-has no owner-declared TCP 443 CIDRs, and they reject broad CIDR prefixes. The
-CIDRs used here are reserved TEST-NET documentation ranges, never deployment
-values.
+The guards fail chart rendering when an external MinIO endpoint has no
+owner-declared TCP 443 CIDRs, and they reject broad CIDR prefixes. The CIDRs
+used here are reserved TEST-NET documentation ranges, never deployment values.
 """
 
 from __future__ import annotations
@@ -27,10 +26,6 @@ TEST_NET_CIDR = "192.0.2.0/24"
 EXTERNAL_MINIO_MESSAGE = (
     "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs must contain owner-verified "
     "CIDRs when fileProcessor.config.minioEndpoint is external"
-)
-EXTERNAL_ELASTICSEARCH_MESSAGE = (
-    "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs must contain owner-verified "
-    "CIDRs when backend.config.elasticsearchURL is external"
 )
 
 pytestmark = pytest.mark.skipif(HELM is None, reason="Helm is not installed")
@@ -184,74 +179,6 @@ def test_minio_endpoint_port_must_match_the_declared_egress(
     _assert_fails(result, message)
 
 
-def test_outbox_cidr_opt_in_changes_only_its_policy_with_neutral_defaults() -> None:
-    default_resources = _rendered()
-    configured_resources = _rendered(
-        "--set-json",
-        f'networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs=["{TEST_NET_CIDR}"]',
-    )
-    default_policies = {
-        resource["metadata"]["name"]: resource
-        for resource in default_resources
-        if resource.get("kind") == "NetworkPolicy"
-    }
-    configured_policies = {
-        resource["metadata"]["name"]: resource
-        for resource in configured_resources
-        if resource.get("kind") == "NetworkPolicy"
-    }
-    assert _ipblock_egress(_policy(default_resources, "-outbox-worker-policy")) == []
-    egress = _policy(configured_resources, "-outbox-worker-policy")["spec"]["egress"]
-    expected_rule = {
-        "to": [{"ipBlock": {"cidr": TEST_NET_CIDR}}],
-        "ports": [{"protocol": "TCP", "port": 443}],
-    }
-    assert egress.count(expected_rule) == 1
-    egress.remove(expected_rule)
-    assert configured_policies == default_policies
-
-
-def test_external_elasticsearch_without_cidrs_fails_the_render() -> None:
-    _assert_fails(
-        _render(
-            "--set-string", "backend.config.elasticsearchURL=https://es.example.test"
-        ),
-        EXTERNAL_ELASTICSEARCH_MESSAGE,
-    )
-
-
-def test_external_elasticsearch_with_declared_cidr_opens_outbox_443_only() -> None:
-    resources = _rendered(
-        "--set-string",
-        "backend.config.elasticsearchURL=https://es.example.test",
-        "--set-json",
-        f'networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs=["{TEST_NET_CIDR}"]',
-    )
-    outbox = _policy(resources, "-outbox-worker-policy")
-    assert _ipblock_egress(outbox) == [
-        (TEST_NET_CIDR, [{"protocol": "TCP", "port": 443}])
-    ]
-    file_processor = _policy(resources, "-file-processor-policy")
-    assert _ipblock_egress(file_processor) == []
-
-
-def test_in_cluster_elasticsearch_fails_closed_for_outbox_without_a_peer() -> None:
-    _assert_fails(
-        _render("--set-string", "backend.config.elasticsearchURL=elasticsearch:9200"),
-        "names an in-cluster service; set networkPolicy.elasticsearch.namespaceSelector and podSelector",
-    )
-
-
-def test_disabled_elasticsearch_and_disabled_outbox_need_no_cidrs() -> None:
-    _rendered("--set-string", "backend.config.elasticsearchURL=")
-    _rendered(
-        "--set-string",
-        "backend.config.elasticsearchURL=https://es.example.test",
-        "--set",
-        "outboxWorker.enabled=false",
-    )
-
-
 RELEASE_SCOPED_COMPONENTS = {
     "backend",
     "gateway",
@@ -291,18 +218,6 @@ def test_every_component_selector_and_peer_is_release_scoped(release: str) -> No
     assert checked >= 8
 
 
-def test_external_elasticsearch_must_use_443_for_outbox() -> None:
-    _assert_fails(
-        _render(
-            "--set-string",
-            "backend.config.elasticsearchURL=https://es.example.test:9200",
-            "--set-json",
-            f'networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs=["{TEST_NET_CIDR}"]',
-        ),
-        "must use TCP 443 for outbox-worker",
-    )
-
-
 @pytest.mark.parametrize(
     "cidr",
     ["10.0.0.0/8", "10.0.0.0/24", "192.0.2.1/32", "2001:db8::/16", "2001:db8::/32"],
@@ -312,7 +227,7 @@ def test_prefixes_in_the_allowed_range_render(cidr: str) -> None:
         "--set-json",
         f'networkPolicy.fileProcessorHTTPSEgress.egressCIDRs=["{cidr}"]',
         "--set-json",
-        f'networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs=["{cidr}"]',
+        f'networkPolicy.httpsEgress.privateCIDRs=["{cidr}"]',
     )
 
 
@@ -331,7 +246,7 @@ def test_prefixes_in_the_allowed_range_render(cidr: str) -> None:
     "value_path",
     [
         "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs",
-        "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs",
+        "networkPolicy.httpsEgress.privateCIDRs",
     ],
 )
 def test_broad_prefixes_are_rejected_without_relying_on_the_schema(
@@ -350,10 +265,10 @@ def test_broad_prefixes_are_rejected_without_relying_on_the_schema(
 def test_schema_rejects_the_default_route_before_template_rendering() -> None:
     result = _render(
         "--set-json",
-        'networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs=["0.0.0.0/0"]',
+        'networkPolicy.fileProcessorHTTPSEgress.egressCIDRs=["0.0.0.0/0"]',
     )
     assert result.returncode != 0
-    assert "outboxWorkerHTTPSEgress" in result.stderr
+    assert "fileProcessorHTTPSEgress" in result.stderr
 
 
 def test_ws_hub_backend_peer_carries_the_release_instance_labels() -> None:
@@ -392,7 +307,7 @@ _DEPLOY_VERSION = hashlib.sha256(b"aud-189-deploy-render").hexdigest()[:40]
 
 
 def _deploy_environment(**overrides: str) -> dict[str, str]:
-    """Staging inputs for the deploy renderer; external MinIO and Elasticsearch."""
+    """Staging inputs for the deploy renderer; external MinIO."""
     base = {
         "DEPLOY_ENVIRONMENT": "staging",
         "K8S_NAMESPACE": NAMESPACE,
@@ -413,7 +328,6 @@ def _deploy_environment(**overrides: str) -> dict[str, str]:
         "API_HOST": "api.university.staging.example.org",
         "TLS_SECRET_NAME": _TLS_RESOURCE_NAME,
         "CERT_MANAGER_ISSUER_NAME": "university-issuer",
-        "ELASTICSEARCH_URL": "es.staging.example.org",
         "FLAGD_HOST": "flagd.staging.example.org",
         "OTLP_ENDPOINT": "otel.staging.example.org:4317",
         "MINIO_ENDPOINT": "minio.staging.example.org:443",
@@ -424,7 +338,6 @@ def _deploy_environment(**overrides: str) -> dict[str, str]:
         "GITHUB_RUN_ID": "1",
         "GITHUB_RUN_ATTEMPT": "1",
         "MINIO_EGRESS_CIDRS": "",
-        "ELASTICSEARCH_EGRESS_CIDRS": "",
     }
     base.update(overrides)
     return base
@@ -451,15 +364,7 @@ def test_deploy_fails_closed_without_minio_egress_cidrs() -> None:
     assert "MINIO_ENDPOINT is external; set MINIO_EGRESS_CIDRS" in result.stderr
 
 
-def test_deploy_fails_closed_without_elasticsearch_egress_cidrs() -> None:
-    result = _run_deploy_render(_deploy_environment(MINIO_EGRESS_CIDRS=TEST_NET_CIDR))
-    assert result.returncode != 0
-    assert "ELASTICSEARCH_URL is external; set ELASTICSEARCH_EGRESS_CIDRS" in (
-        result.stderr
-    )
-
-
-def test_deploy_passes_declared_cidrs_to_both_policies() -> None:
+def test_deploy_passes_declared_cidrs_to_the_file_processor_policy() -> None:
     from tests.test_mfa_helm_contract import _bash
 
     # Traced run: the renderer continues into helm after the CIDR gate, and helm
@@ -470,8 +375,7 @@ def test_deploy_passes_declared_cidrs_to_both_policies() -> None:
         env={
             **os.environ,
             **_deploy_environment(
-                MINIO_EGRESS_CIDRS=f" {TEST_NET_CIDR} ",
-                ELASTICSEARCH_EGRESS_CIDRS="198.51.100.0/24, 2001:db8::/32",
+                MINIO_EGRESS_CIDRS=f" {TEST_NET_CIDR}, 2001:db8::/32",
             ),
         },
         check=False,
@@ -486,10 +390,6 @@ def test_deploy_passes_declared_cidrs_to_both_policies() -> None:
         in result.stderr
     )
     assert (
-        "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs[0]=198.51.100.0/24"
-        in result.stderr
-    )
-    assert (
-        "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs[1]=2001:db8::/32"
+        "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs[1]=2001:db8::/32"
         in result.stderr
     )

@@ -173,7 +173,6 @@ async def test_worker_passes_composed_host_to_monitor(
         environment="testing",
         database_url="sqlite+aiosqlite:///:memory:",
         secret_key=secrets.token_urlsafe(48),
-        elasticsearch_password="",
         _env_file=None,
     )
     monkeypatch.setattr(worker, "settings", settings)

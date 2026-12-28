@@ -24,29 +24,6 @@ def test_namespace_view():
     assert repr(view) == "<_NamespaceView(DatabaseSettings)>"
 
 
-def test_config_reject_insecure_production():
-    """Test insecure production configuration validation checks."""
-    settings = Settings(_allow_missing=True)
-
-    # 1. Non-production or SQLite database doesn't raise
-    settings.environment = "development"
-    settings.elasticsearch_url = "http://localhost:9200"
-    assert settings._reject_insecure_production_config() is settings
-
-    settings.environment = "production"
-    settings.database_url = "sqlite+aiosqlite:///test.db"
-    assert settings._reject_insecure_production_config() is settings
-
-    # 2. Production PostgreSQL raises on HTTP Elasticsearch
-    settings.database_url = "postgresql+asyncpg://localhost/db"
-    settings.elasticsearch_url = "http://localhost:9200"
-    with pytest.raises(ValueError, match="ELASTICSEARCH_URL must use https://"):
-        settings._reject_insecure_production_config()
-
-    settings.elasticsearch_url = "https://localhost:9200"
-    assert settings._reject_insecure_production_config() is settings
-
-
 def test_minio_secure_setting_is_removed() -> None:
     assert "minio_secure" not in Settings.model_fields
 
@@ -312,7 +289,6 @@ def test_integration_settings_file_secrets():
             if env_name
             in [
                 "SPICEDB_PRESHARED_KEY_FILE",
-                "ELASTICSEARCH_PASSWORD_FILE",
                 "WS_HUB_INTERNAL_SECRET_FILE",
             ]
             else v
@@ -322,11 +298,9 @@ def test_integration_settings_file_secrets():
             _allow_missing=True,
             environment="development",
             spicedb_preshared_key="dummy",  # pragma: allowlist secret
-            elasticsearch_password="dummy",  # pragma: allowlist secret
             ws_hub_internal_secret="dummy",  # pragma: allowlist secret
         )
         assert s.spicedb_preshared_key == loaded
-        assert s.elasticsearch_password == loaded
         assert s.ws_hub_internal_secret == loaded
 
 
@@ -336,39 +310,31 @@ def test_integration_settings_production_validation():
 
     prod_env = {"ENVIRONMENT": "production", "CI": "false", "GITHUB_ACTIONS": "false"}
 
-    # 1. Missing elasticsearch password
-    with patch.dict(os.environ, prod_env):
-        with pytest.raises(ValueError, match="ELASTICSEARCH_PASSWORD is required"):
-            IntegrationSettings(_allow_missing=True, elasticsearch_password="")
-
-    # 2. SpiceDB preshared key using default development value
+    # 1. SpiceDB preshared key using default development value
     with patch.dict(os.environ, prod_env):
         with pytest.raises(
             ValueError, match="SPICEDB_PRESHARED_KEY must not use the default"
         ):
             IntegrationSettings(
                 _allow_missing=True,
-                elasticsearch_password="secure-password",  # pragma: allowlist secret
                 spicedb_preshared_key="development-preshared-key",
             )
 
-    # 3. WS hub internal secret missing
+    # 2. WS hub internal secret missing
     with patch.dict(os.environ, prod_env):
         with pytest.raises(ValueError, match="WS_HUB_INTERNAL_SECRET must be set"):
             IntegrationSettings(
                 _allow_missing=True,
-                elasticsearch_password="secure-password",  # pragma: allowlist secret
                 spicedb_preshared_key="secure-preshared-key",
                 ws_hub_internal_secret="",
             )
 
-    # 4. Success in production with secure values
+    # 3. Success in production with secure values
     with patch.dict(os.environ, prod_env):
         s = IntegrationSettings(
             _allow_missing=True,
-            elasticsearch_password="secure-password",  # pragma: allowlist secret
             spicedb_preshared_key="secure-preshared-key",
             ws_hub_internal_secret="secure-internal-secret",  # pragma: allowlist secret
             idempotency_hmac_secret=secrets.token_urlsafe(32),
         )
-        assert s.elasticsearch_password == "secure-password"  # pragma: allowlist secret
+        assert s.spicedb_preshared_key == "secure-preshared-key"

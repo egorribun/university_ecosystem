@@ -772,7 +772,7 @@ async def test_services_diff_coverage_edge_paths(
         id=uuid.uuid4(),
         aggregate_type="User",
         aggregate_id="u1",
-        event_type="user.created",
+        event_type="news.created",
         sequence_number=None,
         created_at=now,
         payload={},

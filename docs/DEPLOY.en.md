@@ -98,7 +98,7 @@ all of them.
 | `MVP_TENANT_ID`, `MVP_TENANT_NAME`, `MVP_TENANT_SLUG` | The one organization this deployment serves, see [Tenant](#tenant) | |
 | `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID`, `MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID`, `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID`, `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID` | Non-secret IDs; each names an entry of its key ring file | ring entry |
 | `SMTP_HOST`, `SMTP_USER`, `MAIL_FROM` | Outbound mail (`SMTP_PORT` 587 and `SMTP_SECURITY=starttls` by default) | |
-| `ELASTICSEARCH_URL`, `SPICEDB_ENDPOINT`, `EVENT_FILE_SCANNER_HOST` | HTTPS Elasticsearch, a TLS-capable SpiceDB endpoint and a reachable clamd; the stack does not provision them | |
+| `SPICEDB_ENDPOINT`, `EVENT_FILE_SCANNER_HOST` | A TLS-capable SpiceDB endpoint and a reachable clamd; the stack does not provision them | |
 
 The secret files and the `.env` values that duplicate them must agree, because
 the Python services read the files while Compose hands the same values to
@@ -122,14 +122,14 @@ The remaining secret files need no counterpart: `AUDIT_LOG_SECRET_SOURCE_FILE`,
 `TOKEN_HMAC_SECRET_SOURCE_FILE`, `IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE`,
 `CSRF_HMAC_SECRET_SOURCE_FILE`, `MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE`,
 `MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE`, `MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE`,
-`MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`, `ELASTICSEARCH_PASSWORD_SOURCE_FILE`,
+`MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`,
 `SMTP_PASSWORD_SOURCE_FILE`, and `VAPID_PRIVATE_KEY_SOURCE_FILE`, which may be
 empty while Web Push is off.
 
 The script below creates every file with random values (run it from
-the repository root on a Linux host with `openssl`; replace the host name, mail,
-Elasticsearch and SpiceDB placeholders, and write the two real passwords into
-`elasticsearch_password` and `smtp_password`). It is a starting point, not a
+the repository root on a Linux host with `openssl`; replace the host name, mail
+and SpiceDB placeholders, and write the real password into
+`smtp_password`). It is a starting point, not a
 secret manager: move the files to your store and keep `.env` and `.secrets/` out of
 version control.
 
@@ -185,7 +185,6 @@ put mfa_totp_encryption_keys "totp1:$(fernet)"
 put mfa_email_otp_hmac_keys "otp1:$(b64url)"
 put mfa_email_delivery_keks "kek1:$(b64url)"
 put mfa_trusted_device_hmac_keys "trusted1:$(b64url)"
-put elasticsearch_password "<password of your HTTPS Elasticsearch>"
 put smtp_password "<password of your SMTP account>"
 # Empty while Web Push is off.
 : > "$S/vapid_private_key"
@@ -238,7 +237,6 @@ MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID=trusted1
 SMTP_HOST=smtp.example.org
 SMTP_USER=mailer@example.org
 MAIL_FROM=no-reply@example.org
-ELASTICSEARCH_URL=https://elasticsearch.example.org:9200
 SPICEDB_ENDPOINT=grpcs://spicedb.example.org:443
 EVENT_FILE_SCANNER_HOST=clamd.example.org
 ENV
@@ -409,8 +407,8 @@ Core mode uses the same reviewed Compose file but scopes startup to the
 application and required dependencies: PostgreSQL, Valkey, NATS, SeaweedFS
 object storage, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers, and
 Caddy. File processing and Temporal-backed attachment workflows are intentionally
-unavailable because `file-processor` is omitted. It stops already-running search, Temporal, and observability containers
-(`redis-exporter`, Elasticsearch, Grafana, Prometheus, Tempo, Loki, Alloy,
+unavailable because `file-processor` is omitted. It stops already-running Temporal and observability containers
+(`redis-exporter`, Grafana, Prometheus, Tempo, Loki, Alloy,
 Pyroscope, and their probe sidecars) without deleting images or named volumes,
 so switching back to the full mode is lossless. Health checks and Prometheus
 target validation for intentionally omitted services are skipped. Core mode is
@@ -618,13 +616,16 @@ reconciliation proof, and an explicit rollout applies the new values.
 - For databases already at `202612270010`, apply `202612270020` before starting
   the upgraded application. News and events are then searched in PostgreSQL.
   **PostgreSQL 17 or newer is required**: the last step uses
-  `ALTER COLUMN ... SET EXPRESSION`, and an older server is refused before
-  anything changes (the Compose files already run PostgreSQL 17). The migration
-  role must not be filtered by row-level security (`ue_migrator` is a superuser
-  and is not); any such role is refused before anything changes too. The revision adds `news.search_vector` with the trigger `ue_search_vector`, fills
+  `ALTER COLUMN ... SET EXPRESSION`. The migration run refuses an older server
+  before the first revision changes anything (the Compose files already run
+  PostgreSQL 17). The migration role must not be filtered by row-level security
+  (`ue_migrator` is a superuser and is not); this revision refuses such a role
+  before it changes anything. The revision adds `news.search_vector` with the
+  trigger `ue_search_vector`, fills
   it in committed batches of 500 rows and drops the unused index
   `ix_events_search_vector`. Its last step changes the generated
-  `events.search_vector`, which rewrites `events` under an exclusive lock. It
+  `events.search_vector`, which rewrites `events` under an exclusive lock (about
+  20 seconds for 100,000 events). It
   waits at most 10 seconds for a lock and lets the fill run for 15 minutes and
   every other statement for 60 seconds; run it again after a failure. Previous
   instances that are already running keep working (they cannot restart). After
@@ -696,6 +697,9 @@ the upgrade. The API is unavailable from step 2 until the new pods are ready.
 (`HELM_RELEASE_NAME` and `K8S_NAMESPACE` of the `deploy.yml` environment).
 
 1. Before anything changes:
+   - The application database must run PostgreSQL 17 or newer (`SHOW
+     server_version;`): the migration of this release refuses an older server
+     before it changes anything.
    - With `deploy.yml`, make sure that its environment has a required reviewer
      (repository settings, Environments), and add one before you start a run.
      Without a reviewer the `deploy` job does not wait: it upgrades under the
@@ -726,8 +730,10 @@ the upgrade. The API is unavailable from step 2 until the new pods are ready.
 
      Values of 1.0 fail the check: remove the whole `cwv` block,
      `backend.config.spotifyTokenSecret`, `backend.config.minioSecure`,
-     `gateway.config.h3Enabled`, `wsHub.config.ticketTTLSeconds` and
-     `wsHub.config.jetstream.notificationsStream`, where your values set them; with
+     `backend.config.elasticsearchURL`, `backend.config.elasticsearchPassword`,
+     `gateway.config.h3Enabled`, `wsHub.config.ticketTTLSeconds`,
+     `wsHub.config.jetstream.notificationsStream`, `networkPolicy.elasticsearch`
+     and `networkPolicy.outboxWorkerHTTPSEgress`, where your values set them; with
      `internalHttpMTLS.enabled` also set the new
      `internalHttpMTLS.frontendSpiffeID`.
    - Check the TOTP key ring as
@@ -824,7 +830,11 @@ upgrade only if the downgrade fails: everything written after it is lost.
    `helm rollback "$RELEASE" <release revision of step 1 of the upgrade> --namespace "$NAMESPACE" --wait`.
    `--history-max 10` keeps ten revisions, so return before that one is pruned.
 
-The 1.0 pods need the `spotify-token-secret` entry of the external Secret.
+The 1.0 pods need the `spotify-token-secret` and `elasticsearch-password`
+entries of the external Secret. After the return, rebuild the search indices
+of 1.0 with content writes paused (`python -m app.cli search reindex` in a
+backend pod): they miss what was written on 1.1 and still hold what was
+deleted or hidden there.
 
 ### Database connection pool
 
@@ -841,9 +851,8 @@ The 1.0 pods need the `spotify-token-secret` entry of the external Secret.
   deployment or a restore, and there is no SQLite fallback: run search against
   PostgreSQL. No index helps: under row-level security each query reads the
   whole table.
-- Elasticsearch is still deployed and written to until it is removed, but nothing
-  reads its indices `news` and `events`: they need no rebuild. With Helm an empty
-  `ELASTICSEARCH_URL` turns the writes off.
+- The Elasticsearch server of release 1.0 is removed, see
+  [Upgrading from a release with Elasticsearch](#upgrading-from-a-release-with-elasticsearch).
 
 ### Search text in traces and logs
 
@@ -1058,6 +1067,38 @@ The integration is removed ([ADR-062](adr/ADR-062-remove-spotify-integration.md)
    `_FILE` / `_SOURCE_FILE` forms are no longer read. Keep the old token key until
    no TOTP enrollment depends on it (see the section on TOTP key migration above),
    then delete it and revoke the application in the Spotify developer dashboard.
+
+### Upgrading from a release with Elasticsearch
+
+The search server is removed
+([ADR-066](adr/ADR-066-search-in-postgresql.md)): news and events are searched in
+PostgreSQL, and nothing reads or writes the indices `news` and `events`. They held
+copies of rows that PostgreSQL has, so there is nothing to export or rebuild, and
+the command `python -m app.cli search reindex` is gone. `ELASTICSEARCH_URL`,
+`ELASTICSEARCH_USER`, `ELASTICSEARCH_PASSWORD` with its `_FILE` / `_SOURCE_FILE`
+forms and `ELASTIC_PASSWORD` are no longer read; leftover values are ignored.
+
+The upgrade deletes nothing of the old server. Do that by hand:
+
+- Local stack (`start-docker.ps1`): the old container keeps running and keeps its
+  volume. Remove both:
+
+  ```bash
+  docker rm -f university_ecosystem-elasticsearch-1
+  docker volume rm university_ecosystem_elasticsearch-data
+  ```
+
+- Production Compose: the search server was your own. Shut it down, delete the
+  password file that `ELASTICSEARCH_PASSWORD_SOURCE_FILE` names and remove that
+  variable and `ELASTICSEARCH_URL` from `.env`.
+- Helm: the chart schema rejects the four values named in step 1 of the upgrade
+  from 1.0. A private address of `networkPolicy.outboxWorkerHTTPSEgress` that is
+  not the search server goes into `networkPolicy.httpsEgress.privateCIDRs`
+  (public addresses on port 443 are open already). Keep your search server and the
+  `elasticsearch-password` entry of the external Secret until you no longer need
+  to return to 1.0, whose pods do not start without the entry; then delete both.
+  With `deploy.yml`, delete the environment variables `ELASTICSEARCH_URL` and
+  `ELASTICSEARCH_EGRESS_CIDRS` at that time too.
 
 ### Upgrading: clear old stored error texts
 

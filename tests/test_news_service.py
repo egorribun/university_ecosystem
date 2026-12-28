@@ -9,7 +9,6 @@ import pytest
 
 import app.models as models
 import app.services.news_media as news_media
-import app.services.search_indexer as search_indexer
 from app.schemas import schemas
 from app.schemas.dtos.news import NewsCommentDTO, NewsDTO, NewsListingDTO
 from app.services.news_service import NewsImageOwnershipError, NewsService
@@ -262,27 +261,6 @@ async def test_list_news_holds_twenty_items_unless_told_otherwise(
 
     assert [item.title for item in page.items] == [f"News {n}" for n in range(20)]
     assert page.has_more is True
-
-
-@pytest.mark.asyncio
-async def test_deleted_news_leaves_the_search_index(
-    news_service, mock_repo, monkeypatch
-):
-    from app.services import search_indexer
-
-    news_id, other_id = uuid4(), uuid4()
-    indexed = {
-        (search_indexer.NEWS_INDEX, news_id),
-        (search_indexer.NEWS_INDEX, other_id),
-    }
-
-    async def remove_document(index_name, document_id):
-        indexed.discard((index_name, document_id))
-
-    monkeypatch.setattr(search_indexer, "remove_document", remove_document)
-
-    assert await news_service.delete_news(news_id) is True
-    assert indexed == {(search_indexer.NEWS_INDEX, other_id)}
 
 
 def test_serialize_news_keeps_counts_and_picks_the_requested_language(news_service):
@@ -575,24 +553,15 @@ async def test_update_news_exact_errors_and_ownership_checks(
 
 
 @pytest.mark.asyncio
-async def test_delete_news_removes_exact_news_id_from_search_index(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_delete_news_deletes_exactly_that_news() -> None:
     service, uow, repo = _make_service()
     news_id = uuid.uuid4()
     repo.get_result = _make_dto(news_id=news_id)
-    removed: list[tuple[str, uuid.UUID]] = []
-
-    async def _record_remove(index: str, doc_id: uuid.UUID) -> None:
-        removed.append((index, doc_id))
-
-    monkeypatch.setattr(search_indexer, "remove_document", _record_remove)
 
     assert await service.delete_news(news_id) is True
     assert repo.get_calls == [news_id]
     assert repo.deleted_ids == [news_id]
     assert uow.commits == 1
-    assert removed == [(search_indexer.NEWS_INDEX, news_id)]
 
 
 @pytest.mark.asyncio

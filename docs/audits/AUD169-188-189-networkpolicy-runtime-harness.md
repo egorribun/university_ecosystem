@@ -171,15 +171,6 @@ The link-local proof depends on the kind node accepting a link-local `/32` on
 `eth0` and on the host-network route to it; a failure of either is a setup failure,
 not a pass.
 
-### Elasticsearch peer (AUD-189, chart contract)
-
-An in-cluster `backend.config.elasticsearchURL` (a single-label host or a host in
-the release namespace) is admitted only through `networkPolicy.elasticsearch`
-selectors and its explicit port. Without them, or without an explicit port, the
-chart fails to render. External endpoints keep their TCP/443 CIDR requirement. These
-rules are checked by the chart contract tests, not by the kind job. The
-Elasticsearch release must admit this workload in its own policy.
-
 Local validation run (2026-11-12, not hosted): the probe was run against a local
 kind v1.36.4 cluster with Calico v3.30.3 on Docker Desktop, using the uncommitted
 working tree. The verdict was `pass`: 27 probe rows, 4 AUD-169 checks, 9 AUD-188

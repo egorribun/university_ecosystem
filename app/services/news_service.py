@@ -186,10 +186,6 @@ class NewsService:
         async with self.uow:
             await self.uow.commit()
 
-        from app.services import search_indexer
-
-        await search_indexer.remove_document(search_indexer.NEWS_INDEX, news_id)
-
         # The legacy news_images key has no news-specific ownership proof.
         # Retain the object until uploads carry a verifiable owner key.
         return True

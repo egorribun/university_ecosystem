@@ -1041,9 +1041,9 @@ async def test_a_notification_wakes_both_loops_and_stop_ends_both() -> None:
 @pytest.mark.parametrize(
     ("kwargs", "has_push_loop", "expected"),
     [
-        ({}, True, ["user.created"]),
+        ({}, True, ["news.created"]),
         ({"push_only": True}, False, ["notification.delivery_requested"]),
-        ({}, False, ["notification.delivery_requested", "user.created"]),
+        ({}, False, ["news.created", "notification.delivery_requested"]),
     ],
     ids=["beside-a-push-loop", "the-push-loop", "one-batch-by-hand"],
 )
@@ -1060,7 +1060,7 @@ async def test_each_loop_takes_its_own_events(
             aggregate_id=str(uuid.uuid4()),
             payload={},
         )
-        for event_type in ("notification.delivery_requested", "user.created")
+        for event_type in ("notification.delivery_requested", "news.created")
     )
     await db_session.commit()
     worker = OutboxWorker(batch_size=10, **kwargs)

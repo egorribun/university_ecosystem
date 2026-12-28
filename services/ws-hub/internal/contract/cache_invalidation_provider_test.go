@@ -42,17 +42,6 @@ type chatDeleted struct {
 	ParticipantID string `json:"participant_id"`
 }
 
-type userCreated struct {
-	Email  string `json:"email"`
-	UserID string `json:"user_id"`
-}
-
-type notificationSent struct {
-	NotificationID   string `json:"notification_id"`
-	NotificationType string `json:"notification_type"`
-	UserID           string `json:"user_id"`
-}
-
 type taskEnvelope struct {
 	Args         []string       `json:"args"`
 	ID           string         `json:"id"`
@@ -117,25 +106,6 @@ func TestRemainingNatsPactMessageShapes(t *testing.T) {
 			}, pactMessage.Metadata{
 				"contentType":  "application/json",
 				"nats_subject": "chat.deleted",
-			}, nil
-		},
-		"a user.created domain event": func(_ []models.ProviderState) (pactMessage.Body, pactMessage.Metadata, error) {
-			return userCreated{
-				UserID: "user-uuid-new",
-				Email:  "newuser@university.test",
-			}, pactMessage.Metadata{
-				"contentType":  "application/json",
-				"nats_subject": "user.created",
-			}, nil
-		},
-		"a notification.sent event": func(_ []models.ProviderState) (pactMessage.Body, pactMessage.Metadata, error) {
-			return notificationSent{
-				NotificationID:   "notif-uuid-001",
-				UserID:           "user-uuid-001",
-				NotificationType: "push",
-			}, pactMessage.Metadata{
-				"contentType":  "application/json",
-				"nats_subject": "notification.sent",
 			}, nil
 		},
 		"a generic NATS task envelope": func(_ []models.ProviderState) (pactMessage.Body, pactMessage.Metadata, error) {

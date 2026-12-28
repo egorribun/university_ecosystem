@@ -88,6 +88,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
   - [ADR-060 Envoy Gateway and Gateway API for the v1.1 kind deployment (proposed)](adr/ADR-060-envoy-gateway-kind-deployment.md)
   - [ADR-061 per-mutant equivalent registry](adr/ADR-061-per-mutant-equivalent-registry.md)
   - [ADR-063 login lockout by email and client address](adr/ADR-063-login-lockout-email-and-client-address.md)
+  - [ADR-066 news and events are searched in PostgreSQL](adr/ADR-066-search-in-postgresql.md)
 - Testing guides:
   - [quality dashboard](testing/dashboard.md)
   - [CI check catalog runbook](testing/ci-check-catalog-runbook.md)

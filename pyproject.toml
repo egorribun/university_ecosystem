@@ -32,7 +32,6 @@ dependencies = [
   "clamd>=1.0.2,<2",                                   # SEC-09: cap scanner client major upgrades
   "cryptography>=50.0.0,<51",                          # SEC-09: cap crypto API changes; >=50 fixes CVE-2026-69247
   "defusedxml>=0.7.1,<1",                              # SEC-09: cap XML parser major upgrades
-  "elasticsearch[async]>=9.3.0,<10.0.0",
   "email-validator>=2.3.0,<3",  # upper bound prevents silent major-version breakage
   "fastapi>=0.142.2,<0.143",                          # tight minor bound; update consciously
   "grpcio>=1.81.0,<1.85",  # 1.82.0 was yanked
@@ -241,7 +240,6 @@ module = [
   "redis.*",
   "grpc.*",
   "clamd",
-  "elasticsearch.*",
   "structlog.*",
 ]
 ignore_missing_imports = true

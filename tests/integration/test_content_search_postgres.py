@@ -332,6 +332,36 @@ async def test_each_tenant_finds_only_its_own_rows(session_of) -> None:
     assert [row.event.id for row in rows] == [_id(16)]
 
 
+async def test_a_deactivated_or_deleted_row_is_not_found(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    db = session_of()
+    news, events = NewsRepository(db), EventRepository(db)
+    db.add(News(id=_id(108), title="Спелеология", content="Текст"))
+    db.add(
+        Event(
+            id=_id(109),
+            title="Спелеология",
+            starts_at=_NOW + dt.timedelta(days=1),
+            ends_at=_NOW + dt.timedelta(days=1, hours=1),
+            is_active=True,
+        )
+    )
+    await db.flush()
+    assert await _news(db, "спелеология") == [108]
+    assert await _events(db, "спелеология") == [109]
+
+    await events.update(_id(109), {"is_active": False})
+    assert await _events(db, "спелеология") == []
+
+    await events.update(_id(109), {"is_active": True})
+    assert await events.delete(_id(109))
+    assert await news.delete(_id(108))
+    assert await _events(db, "спелеология") == []
+    assert await _news(db, "спелеология") == []
+    await db.rollback()
+
+
 async def test_a_hit_is_shown_in_the_readers_language_with_marked_words(
     session_of,
 ) -> None:
