@@ -233,7 +233,7 @@ async def test_event_notification_times_use_campus_timezone(monkeypatch) -> None
         await news_events.notify_about_event(AsyncMock(), event, locale="en")
 
     template_payload = render.call_args.args[1]
-    assert template_payload["date"] == "19.10"
+    assert template_payload["date"] == "Oct 19"
     assert template_payload["time"] == "02:00"
 
 
@@ -362,10 +362,10 @@ async def test_a_news_item_is_sent_with_both_languages(outbox, template) -> None
     assert await news_events.notify_about_news(None, _full_news(), locale="ru") == 1
 
     assert outbox.sent == {
-        "title": "Новая новость: Заголовок",
+        "title": "Новость: Заголовок",
         "body": "Текст",
         "title_translations": {
-            "ru": "Новая новость: Заголовок",
+            "ru": "Новость: Заголовок",
             "en": "New article: Headline",
         },
         "body_translations": {"ru": "Текст", "en": "Text"},
@@ -451,7 +451,7 @@ async def test_a_missing_language_of_a_news_item_falls_back_to_the_other(
     await news_events.notify_about_news(None, _full_news(**overrides), locale="ru")
 
     assert outbox.sent["title_translations"] == {
-        "ru": f"Новая новость: {ru}",
+        "ru": f"Новость: {ru}",
         "en": f"New article: {en}",
     }
     body = "Текст" if ru == "Заголовок" else "Text"
@@ -469,7 +469,7 @@ async def test_a_news_item_without_texts_or_id_uses_the_generic_wording(
     await news_events.notify_about_news(None, empty, locale="ru")
 
     assert outbox.sent["title_translations"] == {
-        "ru": "Новая новость",
+        "ru": "Новая публикация",
         "en": "New article",
     }
     assert outbox.sent["body_translations"] == {
@@ -510,7 +510,7 @@ async def test_an_event_is_sent_with_both_languages_in_campus_time(
         },
         "body_translations": {
             "ru": russian,
-            "en": "Description\n01.06 · 12:30 · Hall · Ann · Lecture",
+            "en": "Description\nJun 1 · 12:30 · Hall · Ann · Lecture",
         },
         "type": "events.new",
         "url": _EVENT_URL,
@@ -573,7 +573,7 @@ async def test_an_event_with_nothing_but_a_time_uses_the_generic_wording(
         "ru": "Новое мероприятие",
         "en": "New event",
     }
-    assert outbox.sent["body"] == "01.06 · 12:30"
+    assert outbox.sent["body"] == "Jun 1 · 12:30"
     assert (outbox.sent["url"], outbox.sent["tag"], outbox.sent["dedupe_key"]) == (
         "/events",
         "event",
@@ -582,7 +582,7 @@ async def test_an_event_with_nothing_but_a_time_uses_the_generic_wording(
     assert outbox.sent["payload_data"] == {
         "url": "/events",
         "category": "events",
-        "startText": "01.06 · 12:30",
+        "startText": "Jun 1 · 12:30",
         "startsAt": "2026-06-01T09:30:00+00:00",
     }
 

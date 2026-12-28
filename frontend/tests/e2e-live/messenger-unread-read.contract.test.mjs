@@ -78,7 +78,7 @@ test("Messenger live unread-to-read acceptance uses owned users, REST state, and
     /messenger-contact-\$\{activeChatId\}/u,
     "the generated chat's real list row is inspected"
   )
-  requireMatch(/getByLabel\(\/1 непрочитано\//u, "the UI presents the unread badge")
+  requireMatch(/getByLabel\(\/1 непрочитанное сообщение\//u, "the UI presents the unread badge")
   requireMatch(/receiverPage\.reload\(\)/u, "the unread state is checked after a real reload")
   requireMatch(
     /getChatListItem\(receiverPage, activeSecondChatId\)[\s\S]{0,180}\.toBe\(1\)/u,
@@ -102,7 +102,7 @@ test("Messenger live unread-to-read acceptance uses owned users, REST state, and
     "the second message remains unread until its own chat opens"
   )
   requireMatch(
-    /secondReceiverChatRow\.getByLabel\(\/1 непрочитано\/u\)\)\.toHaveCount\(1\)/u,
+    /secondReceiverChatRow\.getByLabel\(\/1 непрочитанное сообщение\/u\)\)\.toHaveCount\(1\)/u,
     "the second unread badge remains visible after opening the first DM"
   )
   requireMatch(

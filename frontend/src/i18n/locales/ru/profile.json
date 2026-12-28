@@ -22,7 +22,7 @@
   },
   "placeholders": {
     "email": "Email не указан",
-    "about": "Расскажи о себе"
+    "about": "Расскажите о себе"
   },
   "fields": {
     "achievementIssuerFallback": "Учёный совет",

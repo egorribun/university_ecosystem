@@ -411,7 +411,7 @@ describe("ForwardModal search, paging and failures", () => {
     expect(screen.getByRole("button", { name: /Jane Smith/ })).toBeInTheDocument()
 
     fireEvent.change(search(), { target: { value: "nobody" } })
-    expect(screen.getByRole("status")).toHaveTextContent("messenger:forwardNoChats")
+    expect(screen.getByRole("status")).toHaveTextContent("messenger:forwardNoMatch")
 
     fireEvent.change(search(), { target: { value: "" } })
     expect(screen.getByRole("button", { name: /John Doe/ })).toBeInTheDocument()

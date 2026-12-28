@@ -8,6 +8,7 @@ from .core import (
     resolve_locale,
 )
 from .formatting import (
+    format_day_month,
     translate,
     translate_lesson_type,
 )
@@ -15,6 +16,7 @@ from .formatting import (
 __all__ = [
     "DEFAULT_LOCALE",
     "SUPPORTED_LOCALES",
+    "format_day_month",
     "localized_text",
     "normalize_locale",
     "resolve_locale",

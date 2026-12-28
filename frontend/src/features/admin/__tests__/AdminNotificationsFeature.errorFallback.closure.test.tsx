@@ -224,7 +224,8 @@ describe("AdminNotificationsFeature defensive error handling", () => {
     await userEvent.click(screen.getByRole("button", { name: /Retry selected/i }))
     await settleQueue(queryClient)
 
-    expect(screen.getByRole("alert")).toHaveTextContent("request failed")
+    expect(screen.getByRole("alert")).toHaveTextContent("Unable to update the queue.")
+    expect(screen.getByRole("alert")).not.toHaveTextContent("request failed")
     queryClient.clear()
   })
 

@@ -10,7 +10,7 @@ import {
 describe("SEO Component", () => {
   it("renders with title only", () => {
     render(<SEO title="Home" />)
-    expect(document.title).toBe("Home | University Ecosystem")
+    expect(document.title).toBe("Home | GUU Ecosystem")
   })
 
   it("renders with all props (title, description, image, type)", () => {
@@ -22,7 +22,7 @@ describe("SEO Component", () => {
         type="article"
       />
     )
-    expect(document.title).toBe("Custom Page | University Ecosystem")
+    expect(document.title).toBe("Custom Page | GUU Ecosystem")
   })
 
   it("renders every social metadata field with the supplied values", () => {

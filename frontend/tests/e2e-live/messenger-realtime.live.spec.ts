@@ -793,7 +793,9 @@ test.describe("live messenger delivery", () => {
             `/api/v1/chats/${chatId}/messages/${sentMessage.id}/reactions`
         )
       })
-      await reactionPicker.getByRole("button", { name: "Отреагировать 👍", exact: true }).click()
+      await reactionPicker
+        .getByRole("button", { name: "Поставить реакцию 👍", exact: true })
+        .click()
       const reactionResponse = await reactionResponsePromise
       expect(reactionResponse.ok()).toBe(true)
       await expect(
@@ -1232,7 +1234,9 @@ test.describe("live messenger delivery", () => {
             `/api/v1/chats/${activeChatId}/messages/${createdMessage?.id}/reactions`
         )
       })
-      await reactionPicker.getByRole("button", { name: "Отреагировать 👍", exact: true }).click()
+      await reactionPicker
+        .getByRole("button", { name: "Поставить реакцию 👍", exact: true })
+        .click()
       const reactionResponse = await reactionResponsePromise
       expect(reactionResponse.ok()).toBe(true)
 

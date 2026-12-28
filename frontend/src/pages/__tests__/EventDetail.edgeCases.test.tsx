@@ -221,7 +221,7 @@ describe("EventDetail edge cases", () => {
     expect(await screen.findByRole("button", { name: enCommon.buttons.back })).toBeInTheDocument()
     expect(screen.getByText(enEvents.detail.messages.notFound)).toBeInTheDocument()
     await waitFor(() => {
-      expect(document.title).toBe(`${enEvents.pageTitle} | University Ecosystem`)
+      expect(document.title).toBe(`${enEvents.pageTitle} | GUU Ecosystem`)
     })
     expect(failedNamespaces).toEqual([])
   })
@@ -606,7 +606,7 @@ describe("EventDetail edge cases", () => {
     renderEventDetail()
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("")
-    expect(document.title).toBe("| University Ecosystem")
+    expect(document.title).toBe("| GUU Ecosystem")
     expect(document.head.querySelector('meta[name="description"]')).toHaveAttribute(
       "content",
       enNavigation.brandDescription

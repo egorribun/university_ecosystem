@@ -32,6 +32,7 @@ from app.api.deps.etag import cached_endpoint
 from app.api.utils import save_upload
 from app.api.validation import (
     raise_forbidden,
+    raise_http_error,
     raise_not_found,
     raise_validation_error,
 )
@@ -43,6 +44,7 @@ from app.core.localization import (
     DEFAULT_LOCALE,
     SUPPORTED_LOCALES,
     resolve_locale,
+    translate,
 )
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
@@ -66,11 +68,11 @@ _NEWS_LIST_CACHE_PREFIX = news_cache_version.prefix
 _CACHE_LOCALES = frozenset(SUPPORTED_LOCALES)
 
 
-def _comment_author_name(user: models.User) -> str:
-    if user.profile is None:
-        return "User"
-    full_name = user.profile.full_name
-    return full_name if full_name and full_name.strip() else "User"
+def _comment_author_name(user: models.User, locale: str = "en") -> str:
+    full_name: str | None = None if user.profile is None else user.profile.full_name
+    if full_name and full_name.strip():
+        return full_name
+    return translate("news.comment.unnamed_user", locale=locale)
 
 
 def _normalized_cache_locale(locale: str | None) -> str:
@@ -360,7 +362,7 @@ async def comment_on_news(
         "id": comment.id,
         "content": comment.content,
         "user_id": comment.user_id,
-        "user_name": _comment_author_name(user),
+        "user_name": _comment_author_name(user, locale),
         "created_at": comment.created_at,
     }
 
@@ -391,26 +393,29 @@ async def get_news_interact(
     cursor_key = None
     if cursor is not None:
         if offset:
-            raise HTTPException(status_code=422, detail="Invalid pagination cursor")
+            raise_http_error(422, "errors.pagination.invalid_cursor", locale)
         if cursor != "start":
             decoded = decode_datetime_cursor(cursor)
             if decoded is None:
-                raise HTTPException(status_code=422, detail="Invalid pagination cursor")
+                raise_http_error(422, "errors.pagination.invalid_cursor", locale)
             try:
                 cursor_key = (decoded[0], uuid.UUID(decoded[1]))
             except ValueError:
-                raise HTTPException(
-                    status_code=422, detail="Invalid pagination cursor"
-                ) from None
+                raise_http_error(422, "errors.pagination.invalid_cursor", locale)
     news = await service.get_news_item(id)
     if not news:
         raise_not_found("news", locale, resource_id=id)
 
     # Cursor paging reads one row past the page to learn whether another page exists.
     fetch_limit = limit if cursor is None else limit + 1
+    unnamed_user = translate("news.comment.unnamed_user", locale=locale)
     if cursor_key is None:
         interactions = await service.get_interactions(
-            id, user.id if user else None, limit=fetch_limit, offset=offset
+            id,
+            user.id if user else None,
+            limit=fetch_limit,
+            offset=offset,
+            unnamed_user=unnamed_user,
         )
     else:
         interactions = await service.get_interactions(
@@ -419,6 +424,7 @@ async def get_news_interact(
             limit=fetch_limit,
             offset=offset,
             cursor=cursor_key,
+            unnamed_user=unnamed_user,
         )
     response = schemas.NewsInteractionsOut.model_validate(interactions)
     if cursor is not None:
@@ -451,7 +457,7 @@ async def update_comment(
             "id": comment.id,
             "content": comment.content,
             "user_id": comment.user_id,
-            "user_name": _comment_author_name(user),
+            "user_name": _comment_author_name(user, locale),
             "created_at": comment.created_at,
         }
     except LookupError:

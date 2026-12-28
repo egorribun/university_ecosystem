@@ -121,6 +121,7 @@
   "forwardedFrom": "Forwarded from {{name}}",
   "forwardTo": "Forward to…",
   "forwardNoChats": "No chats to forward to",
+  "forwardNoMatch": "No loaded chats match your search",
   "forwardCurrentChat": "Current",
   "unknownUser": "Unknown user",
   "senderYou": "You",
@@ -160,11 +161,14 @@
     "removeAttachment": "Remove attachment",
     "attachments": "Attachments",
     "sendMessage": "Send message",
-    "unread": "{{count}} unread",
+    "unread_one": "{{count}} unread",
+    "unread_few": "{{count}} unread",
+    "unread_many": "{{count}} unread",
+    "unread_other": "{{count}} unread",
     "messageSent": "Sent",
     "messageRead": "Read by recipient",
     "connectionStatus": "Connection status",
     "jumpToLatest": "Jump to latest message"
   },
-  "attachmentNotAllowed": "Can't attach. Allowed: images, MP4/MOV, PDF and text, {{count}} files of {{limit}} MB."
+  "attachmentNotAllowed": "Can't attach. Allowed: JPG, PNG, WebP, GIF, MP4, MOV, PDF and TXT: up to {{count}} files, {{limit}} MB each and {{totalLimit}} MB in total."
 }

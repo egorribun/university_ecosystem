@@ -408,7 +408,7 @@ describe("NewsDetail", () => {
     render(<NewsDetail />)
 
     expect(screen.getByTestId("news-detail-skeleton")).toBeInTheDocument()
-    expect(document.title).toBe("news:pageTitle | University Ecosystem")
+    expect(document.title).toBe("news:pageTitle | brandName")
     expect(document.head.querySelectorAll('meta[name="description"]')).toHaveLength(1)
     expect(document.head.querySelector('meta[name="description"]')).toHaveAttribute(
       "content",
@@ -426,7 +426,7 @@ describe("NewsDetail", () => {
     render(<NewsDetail />)
 
     expect(screen.getByText("news:states.loadError")).toBeInTheDocument()
-    expect(document.title).toBe("news:pageTitle | University Ecosystem")
+    expect(document.title).toBe("news:pageTitle | brandName")
     expect(document.head.querySelectorAll('meta[name="description"]')).toHaveLength(1)
     expect(document.head.querySelector('meta[name="description"]')).toHaveAttribute(
       "content",
@@ -732,7 +732,7 @@ describe("NewsDetail", () => {
 
     expect(screen.getByRole("heading", { name: "English title" })).toBeInTheDocument()
     expect(screen.getByText("body:English content")).toBeInTheDocument()
-    expect(document.title).toBe("English title | University Ecosystem")
+    expect(document.title).toBe("English title | brandName")
     expect(document.head.querySelector('meta[name="description"]')).toHaveAttribute(
       "content",
       "English content"

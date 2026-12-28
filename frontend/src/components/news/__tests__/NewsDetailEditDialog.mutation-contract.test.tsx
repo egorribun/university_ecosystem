@@ -143,7 +143,7 @@ describe("NewsDetailEditDialog mutation contracts", () => {
     expect(uploadButton).toHaveClass("w-full", "sm:w-auto")
     expect(uploadButton).not.toHaveAttribute("aria-disabled", "true")
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-    expect(fileInput).toHaveAttribute("accept", "image/*")
+    expect(fileInput).toHaveAttribute("accept", "image/jpeg,image/png,image/webp")
     expect(fileInput).toHaveAttribute("hidden")
     expect(screen.getByTestId("edit-preview")).toHaveAttribute("alt", "news:alt.editPreview")
     expect(screen.getByTestId("edit-preview")).toHaveClass("h-14", "w-28", "object-cover")
@@ -949,5 +949,28 @@ describe("NewsDetailEditDialog mutation contracts", () => {
       view.unmount()
       view.client.clear()
     }
+  })
+
+  it.each([
+    ["a GIF", "image/gif", 4, "news:form.validation.imageFormats"],
+    ["a photo above 5 MB", "image/png", 5 * 1024 * 1024 + 1, "news:form.validation.imageMaxSize"],
+  ])("says why %s is not taken and uploads nothing", async (_name, type, size, reason) => {
+    renderDialog()
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+
+    fireEvent.change(input, {
+      target: { files: [new File([new Uint8Array(size)], "photo", { type })] },
+    })
+
+    expect(screen.getByRole("alert")).toHaveTextContent(reason)
+    expect(screen.getByRole("button", { name: "common:buttons.uploadPhoto" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
+    expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
+
+    fireEvent.change(input, {
+      target: { files: [new File(["png"], "photo.png", { type: "image/png" })] },
+    })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 })

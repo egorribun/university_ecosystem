@@ -4,8 +4,7 @@
     "badge": "Interactive"
   },
   "campusMap": {
-    "ariaLabel": "Interactive isometric campus map with eight buildings of the State University of Management",
-    "groundLabel": "Campus grounds and pathways",
+    "ariaLabel": "Interactive isometric campus map with nine buildings of the State University of Management",
     "loading": "Loading map...",
     "loadError": "Failed to load the map. Please refresh the page."
   },
@@ -45,7 +44,7 @@
     "Б": {
       "name": "Swimming Pool",
       "structureId": "bldg. 3",
-      "description": "25m swimming pool with 5 lanes. Built in 2013 as part of the '500 pools' program.",
+      "description": "25 m swimming pool with 5 lanes. Built in 2013 as part of the '500 pools' program.",
       "address": "99 Ryazansky Prospekt, bldg. 3",
       "hours": { "weekday": "07:00–22:00", "saturday": "08:00–21:00", "sunday": "09:00–20:00" },
       "amenities": ["Pool", "Lockers", "Showers"]
@@ -53,7 +52,7 @@
     "СК": {
       "name": "Sports Complex",
       "structureId": "bldg. 7",
-      "description": "Stadium, football field, 333m running track. Indoor gyms for volleyball, basketball, boxing, table tennis, wrestling.",
+      "description": "Stadium, football field, 333 m running track. Indoor gyms for volleyball, basketball, boxing, table tennis, wrestling.",
       "address": "99 Ryazansky Prospekt, bldg. 7",
       "hours": { "weekday": "07:00–22:00", "saturday": "08:00–21:00", "sunday": "09:00–20:00" },
       "amenities": ["Stadium", "Gym", "Lockers", "Showers"]
@@ -182,10 +181,10 @@
     "А-405": { "name": "Supply Department" },
     "А-501": { "name": "Office 501" },
     "А-502": { "name": "Office 502" },
-    "Б-101": { "name": "Swimming Pool (25m, 5 lanes)" },
+    "Б-101": { "name": "Swimming Pool (25 m, 5 lanes)" },
     "Б-102": { "name": "Locker Room" },
     "Б-103": { "name": "Coach Office" },
-    "Б-201": { "name": "Dry Swimming Hall" },
+    "Б-201": { "name": "Dryland Training Hall" },
     "Б-202": { "name": "Fitness Room" },
     "СК-101": { "name": "Stadium / Gym" },
     "СК-102": { "name": "Weight Room" },
@@ -241,8 +240,6 @@
     "closedNow": "Closed"
   },
   "sidebar": {
-    "title": "Details",
-    "hours": "Hours",
     "amenities": "Amenities",
     "rooms": "Rooms",
     "roomCount_one": "{{count}} room",
@@ -250,10 +247,7 @@
     "roomCount_many": "{{count}} rooms",
     "roomCount_other": "{{count}} rooms",
     "floor": "Floor",
-    "capacity": "Capacity: {{count}}",
-    "type": "Type",
     "close": "Close sidebar",
-    "emptyState": "Select a building or room to see details",
     "dragToResize": "Drag to resize panel",
     "dragHandleRole": "drag handle",
     "roomFree": "Free",
@@ -299,8 +293,6 @@
     "speedUnit": "m/s"
   },
   "events": {
-    "showOnMap": "Show events",
-    "hideOnMap": "Hide events",
     "markerLabel": "Event: {{title}}",
     "viewDetails": "View details",
     "participants_one": "{{count}} participant",
@@ -325,15 +317,10 @@
     "pitch": "Tilt map"
   },
   "tooltip": {
-    "clickToExplore": "Click to explore",
     "floors_one": "{{count}} floor",
     "floors_few": "{{count}} floors",
     "floors_many": "{{count}} floors",
-    "floors_other": "{{count}} floors",
-    "rooms_one": "{{count}} room",
-    "rooms_few": "{{count}} rooms",
-    "rooms_many": "{{count}} rooms",
-    "rooms_other": "{{count}} rooms"
+    "floors_other": "{{count}} floors"
   },
   "poi": {
     "categories": {
@@ -353,21 +340,17 @@
       "library-guu": { "name": "GUU Scientific Library" },
       "atm-sber": { "name": "ATM (Sberbank)" },
       "parking-guu": { "name": "Campus Parking" },
-      "pyaterochka": { "name": "Pyaterochka (TC Mayak)" },
+      "pyaterochka": { "name": "Pyaterochka (Mayak Mall)" },
       "gorzdrav": { "name": "Gorzdrav Pharmacy" },
-      "fix-price": { "name": "Fix Price (TC Mayak)" }
+      "fix-price": { "name": "Fix Price (Mayak Mall)" }
     },
     "openInMaps": "Open in Yandex Maps"
   },
   "a11y": {
-    "mapNavInstructions": "Use Tab to move between buildings. Press Enter to view floor plan. Press Escape to return.",
     "building": "{{name}}. {{floors}}, {{rooms}}.",
     "buildingSelected": "{{name}} selected. {{floors}}, {{rooms}}.",
-    "roomSelected": "Room {{room}} selected. {{type}}.",
-    "scheduleHighlight": "Your next class is in {{room}}.",
     "mapContainer": "Interactive campus map",
     "mapRoleDescription": "Campus map",
-    "mapKeyboardHint": "Use arrow keys or click and drag to pan. Press plus or minus to zoom. Use Tab to focus building markers and Enter to open details. Press question mark for the full list of shortcuts.",
-    "miniMapLabel": "Campus overview — click to recenter"
+    "mapKeyboardHint": "Use arrow keys or click and drag to pan. Press plus or minus to zoom. Use Tab to focus building markers and Enter to open details. Press question mark for the full list of shortcuts."
   }
 }

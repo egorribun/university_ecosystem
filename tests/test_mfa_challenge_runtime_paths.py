@@ -682,7 +682,7 @@ _FINGERPRINT = "a" * 64
 _INVALID_EN = "Invalid or expired verification challenge."
 _INVALID_RU = "Недействительный или просроченный запрос проверки."
 _LOCKED_EN = "Too many incorrect verification attempts. Request a new challenge."
-_LOCKED_RU = "Превышено число попыток подтверждения. Запросите новый челлендж."
+_LOCKED_RU = "Превышено число попыток подтверждения. Запросите новую проверку."
 _CODE_REQUIRED_EN = "Confirmation code is required."
 _CODE_REQUIRED_RU = "Введите код подтверждения."
 

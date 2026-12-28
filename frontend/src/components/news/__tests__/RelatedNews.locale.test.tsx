@@ -53,7 +53,8 @@ it("updates related-news dates in the campus zone when the interface language ch
   )
 
   let link = screen.getByRole("link", { name: /Campus news/ })
-  expect(within(link).getByText(/January 15, 2026/)).toHaveTextContent("01:00 PM")
+  // The English version reads the 24-hour clock too (owner decision 174).
+  expect(within(link).getByText(/January 15, 2026/)).toHaveTextContent("January 15, 2026 at 13:00")
 
   fireEvent.click(screen.getByRole("button", { name: "Русский" }))
   link = screen.getByRole("link", { name: /Новости кампуса/ })
@@ -61,5 +62,5 @@ it("updates related-news dates in the campus zone when the interface language ch
 
   fireEvent.click(screen.getByRole("button", { name: "English" }))
   link = screen.getByRole("link", { name: /Campus news/ })
-  expect(within(link).getByText(/January 15, 2026/)).toHaveTextContent("01:00 PM")
+  expect(within(link).getByText(/January 15, 2026/)).toHaveTextContent("January 15, 2026 at 13:00")
 })

@@ -139,7 +139,7 @@ const enableAllDayQuietHours = async (page: Page, expectedEmail: string): Promis
   await page.goto("/settings?tab=3")
   await waitForOwnedProfileIdentityReady(page, expectedEmail)
   await expandPushAccordion(page)
-  const quietHours = page.getByRole("switch", { name: "Включить тихий период", exact: true })
+  const quietHours = page.getByRole("switch", { name: "Включить тихие часы", exact: true })
   await expect(quietHours).toBeVisible()
   if (!(await quietHours.isChecked())) {
     const enabled = waitForProfileUpdate(page)

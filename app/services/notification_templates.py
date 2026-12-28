@@ -12,7 +12,7 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.config import settings
-from app.core.localization import SUPPORTED_LOCALES, translate
+from app.core.localization import SUPPORTED_LOCALES, format_day_month, translate
 from app.utils.sanitization import escape_text_angles
 
 _DEFAULT_ICON = "/maskable-icon-192.png"
@@ -97,7 +97,9 @@ def _campus_timezone() -> ZoneInfo:
         return ZoneInfo("UTC")
 
 
-def _datetime_details(value: Any) -> tuple[str | None, str | None, str | None]:
+def _datetime_details(
+    value: Any, *, locale: str | None = None
+) -> tuple[str | None, str | None, str | None]:
     parsed = _parse_datetime_like(value)
     if not parsed:
         return None, None, None
@@ -107,7 +109,8 @@ def _datetime_details(value: Any) -> tuple[str | None, str | None, str | None]:
     except OverflowError:
         # Year 1 or 9999 can leave the calendar when the zone is applied.
         return None, None, None
-    return local.strftime("%d.%m"), local.strftime("%H:%M"), aware.isoformat()
+    day = format_day_month(local, locale=locale)
+    return day, local.strftime("%H:%M"), aware.isoformat()
 
 
 @dataclass(slots=True)
@@ -157,7 +160,9 @@ class ScenarioContext:
         return text or default
 
 
-def _sender_time(context: ScenarioContext, *keys: str) -> tuple[str | None, str | None]:
+def _sender_time(
+    context: ScenarioContext, *keys: str, locale: str | None = None
+) -> tuple[str | None, str | None]:
     """The date and the start time of a time written by the sender.
 
     An ISO timestamp with a time of day is shown in campus time; any other text
@@ -166,7 +171,7 @@ def _sender_time(context: ScenarioContext, *keys: str) -> tuple[str | None, str 
     text = context.get_text(*keys)
     if text is None or not _DATE_AND_HOUR_RE.search(text):
         return None, text
-    date_text, time_text, _ = _datetime_details(text)
+    date_text, time_text, _ = _datetime_details(text, locale=locale)
     return date_text, time_text or text
 
 
@@ -266,7 +271,7 @@ def _build_schedule_reminder(
     room = _format_room(room_text, locale=locale)
     manual_date = context.get_text("date", "day", "date_text")
     sender_date, manual_time = _sender_time(
-        context, "time", "start_time_text", "start_text"
+        context, "time", "start_time_text", "start_text", locale=locale
     )
     start_source = context.get(
         "starts_at",
@@ -275,7 +280,7 @@ def _build_schedule_reminder(
         "start",
         "time",
     )
-    auto_date, auto_time, start_iso = _datetime_details(start_source)
+    auto_date, auto_time, start_iso = _datetime_details(start_source, locale=locale)
     date_text = manual_date or auto_date or sender_date
     time_text = manual_time or auto_time
     url = context.get_url("url", "link", default="/schedule")
@@ -444,9 +449,11 @@ def _build_event(
         "start",
         "time",
     )
-    auto_date, auto_time, start_iso = _datetime_details(start_source)
+    auto_date, auto_time, start_iso = _datetime_details(start_source, locale=locale)
     manual_date = context.get_text("date", "day")
-    sender_date, manual_time = _sender_time(context, "time", "start_time_text")
+    sender_date, manual_time = _sender_time(
+        context, "time", "start_time_text", locale=locale
+    )
     date_text = manual_date or auto_date or sender_date
     time_text = manual_time or auto_time
     url = context.get_url("url", "link", "event_url", default="/events")

@@ -299,6 +299,24 @@ describe("AddLessonDialog edge behavior", () => {
     expect(apiMocks.post).not.toHaveBeenCalled()
   })
 
+  it("names a clash with another lesson instead of a bare failure", async () => {
+    const user = userEvent.setup()
+    apiMocks.post.mockRejectedValueOnce(
+      Object.assign(new Error("Request failed"), {
+        isAxiosError: true,
+        response: { status: 409 },
+      })
+    )
+    renderWithProvider(makeBaseProps())
+
+    fillValidLesson()
+    await user.click(screen.getByRole("button", { name: "Add lesson" }))
+
+    expect(screen.getByRole("status", { name: "Schedule feedback" })).toHaveTextContent(
+      `${scheduleEn.lesson.conflict}|error`
+    )
+  })
+
   it("surfaces the error snackbar on POST failure and clears loading so the user can retry", async () => {
     const user = userEvent.setup()
     let rejectFirst!: (reason: Error) => void

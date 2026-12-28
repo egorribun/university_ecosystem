@@ -143,8 +143,8 @@ async function flushMicrotasks(): Promise<void> {
 }
 
 const BRAND_TITLE = enNavigation.brandName
-const DASHBOARD_TITLE = "Dashboard | University Ecosystem"
-const ACTIVITY_TITLE = `${enActivity.title} | University Ecosystem`
+const DASHBOARD_TITLE = "Dashboard | GUU Ecosystem"
+const ACTIVITY_TITLE = `${enActivity.title} | GUU Ecosystem`
 
 const SPA_CASES = [
   {

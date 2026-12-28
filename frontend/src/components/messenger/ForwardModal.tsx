@@ -186,7 +186,7 @@ export function ForwardModal({
                     role="status"
                     aria-live="polite"
                   >
-                    {t("messenger:forwardNoChats")}
+                    {t("messenger:forwardNoMatch")}
                   </p>
                 ) : (
                   <div

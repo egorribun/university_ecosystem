@@ -115,6 +115,22 @@ afterEach(() => {
 })
 
 describe("EventsList closure", () => {
+  it("blames the filters only when some are set", () => {
+    const view = render(<EventsList {...baseProps} />)
+    expect(screen.getByText("events:states.none")).toBeInTheDocument()
+
+    view.rerender(<EventsList {...baseProps} hasActiveFilters />)
+    expect(screen.getByText("events:states.empty")).toBeInTheDocument()
+  })
+
+  it("does not tell staff to register for events", () => {
+    const view = render(<EventsList {...baseProps} tab="my" />)
+    expect(screen.getByText("events:states.emptyHint.my")).toBeInTheDocument()
+
+    view.rerender(<EventsList {...baseProps} tab="my" isAdmin />)
+    expect(screen.getByText("events:states.emptyHint.myStaff")).toBeInTheDocument()
+  })
+
   it("renders the full initial loading skeleton set inside the tabpanel", () => {
     render(<EventsList {...baseProps} isInitialLoading />)
 
@@ -134,7 +150,7 @@ describe("EventsList closure", () => {
 
     view.rerender(<EventsList {...baseProps} queryError={false} />)
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-    expect(screen.getByText("events:states.empty")).toBeInTheDocument()
+    expect(screen.getByText("events:states.none")).toBeInTheDocument()
   })
 
   it("keeps cached events visible when an online refetch fails", () => {

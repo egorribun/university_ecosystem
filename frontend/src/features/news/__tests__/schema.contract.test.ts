@@ -117,7 +117,7 @@ describe("news public schemas", () => {
       )
     })
 
-    it.each(["image/jpeg", "image/jpg", "image/webp"] as const)(
+    it.each(["image/jpeg", "image/png", "image/webp"] as const)(
       "accepts supported image type %s",
       (type) => {
         const result = v.safeParse(

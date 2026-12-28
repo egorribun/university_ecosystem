@@ -39,6 +39,19 @@ interface FeatureErrorBoundaryState {
   error: Error | null
 }
 
+/** The section title of each slug that the pages pass as `featureName`. */
+const SECTION_TITLE_KEYS = new Map<string, string>([
+  ["activity", "navigation:menu.activity"],
+  ["admin-audit", "navigation:menu.audit"],
+  ["admin-feature-flags", "navigation:menu.featureFlags"],
+  ["admin-notifications", "navigation:menu.notificationsAdmin"],
+  ["admin-users", "navigation:menu.users"],
+  ["map", "navigation:menu.map"],
+  ["messenger", "messenger:title"],
+  ["news-detail", "navigation:menu.news"],
+  ["schedule", "navigation:menu.schedule"],
+])
+
 /** Default fallback for feature errors */
 function FeatureErrorFallback({
   onRetry,
@@ -47,7 +60,8 @@ function FeatureErrorFallback({
   onRetry: () => void
   featureName?: string
 }) {
-  const { t } = useTranslation(["common"])
+  const { t } = useTranslation(["common", "navigation", "messenger"])
+  const sectionTitleKey = SECTION_TITLE_KEYS.get(featureName ?? "")
 
   return (
     <div
@@ -59,7 +73,9 @@ function FeatureErrorFallback({
       </div>
       <div>
         <h3 className="text-sm font-semibold text-text-primary">
-          {t("common:errors.featureUnavailable", { feature: featureName ?? "Feature" })}
+          {sectionTitleKey
+            ? t("common:errors.featureUnavailable", { feature: t(sectionTitleKey) })
+            : t("common:errors.sectionUnavailable")}
         </h3>
         <p className="text-xs text-text-secondary">{t("common:statuses.error")}</p>
       </div>

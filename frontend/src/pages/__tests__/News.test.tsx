@@ -35,7 +35,7 @@ describe("News page", () => {
     )
 
     expect(await screen.findByRole("region", { name: "News feed" })).toBeInTheDocument()
-    expect(document.title).toBe(`${enNews.pageTitle} | University Ecosystem`)
+    expect(document.title).toBe(`${enNews.pageTitle} | GUU Ecosystem`)
 
     const descriptionMeta = document.head.querySelector('meta[name="description"]')
     expect(descriptionMeta).toHaveAttribute("content", enNews.pageDescription)

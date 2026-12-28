@@ -649,9 +649,9 @@ test("a real DM read receipt clears only that chat's unread state", async ({
     const receiverChatRow = receiverPage.locator(`#messenger-contact-${activeChatId}`)
     const secondReceiverChatRow = receiverPage.locator(`#messenger-contact-${activeSecondChatId}`)
     await expect(receiverChatRow).toBeVisible()
-    await expect(receiverChatRow.getByLabel(/1 непрочитано/u)).toHaveCount(1)
+    await expect(receiverChatRow.getByLabel(/1 непрочитанное сообщение/u)).toHaveCount(1)
     await expect(secondReceiverChatRow).toBeVisible()
-    await expect(secondReceiverChatRow.getByLabel(/1 непрочитано/u)).toHaveCount(1)
+    await expect(secondReceiverChatRow.getByLabel(/1 непрочитанное сообщение/u)).toHaveCount(1)
 
     const markReadResponsePromise = receiverPage.waitForResponse((response) => {
       const request = response.request()
@@ -702,7 +702,7 @@ test("a real DM read receipt clears only that chat's unread state", async ({
       await receiverPage.getByRole("button", { name: "Назад к чатам", exact: true }).click()
     }
     await expect(secondReceiverChatRow).toBeVisible()
-    await expect(secondReceiverChatRow.getByLabel(/1 непрочитано/u)).toHaveCount(1)
+    await expect(secondReceiverChatRow.getByLabel(/1 непрочитанное сообщение/u)).toHaveCount(1)
 
     const secondMarkReadResponsePromise = receiverPage.waitForResponse((response) => {
       const request = response.request()

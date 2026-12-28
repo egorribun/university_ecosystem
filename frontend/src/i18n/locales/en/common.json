@@ -1,5 +1,4 @@
 {
-  "skipToContent": "Skip to content",
   "skipToMain": "Skip to main content",
   "dateUnknown": "Date unavailable",
   "noResults": "No results.",
@@ -37,10 +36,6 @@
       "chats": "Chats",
       "content": "News and events"
     }
-  },
-  "theme": {
-    "switchToLight": "Switch to light theme",
-    "switchToDark": "Switch to dark theme"
   },
   "dialogs": {
     "unsavedChanges": {
@@ -99,7 +94,9 @@
   "errors": {
     "sessionEnded": "Your session has ended. Please sign in again.",
     "generic": "An error occurred",
-    "featureUnavailable": "{{feature}} unavailable",
+    "featureUnavailable": "{{feature}} is temporarily unavailable",
+    "sectionUnavailable": "This section is temporarily unavailable",
+    "tooManySessions": "You've reached the limit of active sessions. Sign out on another device and try again.",
     "pdfFontTimeout": "{{label}} PDF font load timed out",
     "pdfFontLoad": "{{label}} PDF font could not be loaded"
   },

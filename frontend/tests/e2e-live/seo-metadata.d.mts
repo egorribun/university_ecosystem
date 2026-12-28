@@ -15,6 +15,7 @@ export interface SeoMetadata {
   seoMetaCounts: Record<string, number>
 }
 
+export const SITE_NAMES: Readonly<Record<"en" | "ru", string>>
 export function normalizeMetadataText(value: string): string
 export function extractSeoMetadata(markup: string | null): SeoMetadata | null
 export function matchesRequestedCatalogTitle(

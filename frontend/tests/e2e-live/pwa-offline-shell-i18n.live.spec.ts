@@ -29,13 +29,13 @@ const offlineLocaleCopy: Record<
     signIn: "Sign in",
     signUp: "Sign up",
     name: "Name",
-    title: "Sign up | University Ecosystem",
+    title: "Sign up | GUU Ecosystem",
   },
   ru: {
     signIn: "Вход",
     signUp: "Регистрация",
     name: "Имя",
-    title: "Регистрация | University Ecosystem",
+    title: "Регистрация | Экосистема ГУУ",
   },
 }
 

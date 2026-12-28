@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/Button"
 import { Dialog } from "@/components/ui/Dialog"
 import SmartImage from "@/components/media/SmartImage"
 import { newsFormSchema, type NewsFormValues } from "@/features/news/schema"
+import { IMAGE_UPLOAD_ACCEPT } from "@/constants/uploads"
 import { useLeaveGuard } from "@/hooks/useLeaveGuard"
 import { fetchNewsItem } from "@/api/news"
 import { EditConflictNotice, type ConflictField } from "@/components/feedback/EditConflictNotice"
@@ -491,7 +492,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
                       field.ref(element)
                     }}
                     type="file"
-                    accept="image/*"
+                    accept={IMAGE_UPLOAD_ACCEPT}
                     hidden
                     value=""
                     onChange={(e) => {

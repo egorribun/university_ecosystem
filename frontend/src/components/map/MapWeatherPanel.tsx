@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useId, useRef, type RefObject } from "react"
 import { AnimatePresence, m } from "framer-motion"
 import { useTranslation } from "react-i18next"
+import { formatMeasure } from "@/utils/formatDecimal"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import {
   Thermometer,
@@ -63,7 +64,7 @@ interface MapWeatherPanelProps {
 }
 
 export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: MapWeatherPanelProps) {
-  const { t } = useTranslation("map")
+  const { t, i18n } = useTranslation("map")
   // Migrated from framer-motion's `useReducedMotion()` (jsdom-
   // incompat Gotcha) to project's `useMediaQuery` DEFAULT export.
   // Behaviour preserved: hook returns boolean (was `boolean | null`).
@@ -168,7 +169,7 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
             <StatCard
               icon={Wind}
               label={t("weather.wind")}
-              value={`${data.windSpeed} ${t("weather.speedUnit")}`}
+              value={`${formatMeasure(data.windSpeed, i18n)} ${t("weather.speedUnit")}`}
             />
             <StatCard icon={Droplets} label={t("weather.humidity")} value={`${data.humidity}%`} />
             <StatCard icon={Sun} label={t("weather.uvIndex")} value={`${data.uvIndex}`} />

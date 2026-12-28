@@ -176,6 +176,7 @@ vi.mock("../components/EventsList", () => ({
         <span data-testid="list-initial-loading">{String(props.isInitialLoading)}</span>
         <span data-testid="list-fetching">{String(props.isFetching)}</span>
         <span data-testid="list-has-next">{String(props.hasNextPage)}</span>
+        <button onClick={() => (props.onResetFilters as () => void)()}>list-reset-filters</button>
         <MyPaginationControls value={props.myPagination} />
         <button onClick={() => (props.fetchNextPage as () => void)()}>fetch-next</button>
         <button onClick={() => (props.refreshEvents as () => void)()}>refresh</button>
@@ -354,6 +355,26 @@ describe("EventsFeature — URL change handlers (set + delete branches)", () => 
     expect(tabCall.search({})).toEqual({ tab: "archive" })
     expect(drCall.search({})).toEqual({ dr: "today" })
   })
+
+  it.each([
+    ["upcoming", { tab: "archive" }],
+    ["popular", { tab: "archive", sort: "popular" }],
+  ])(
+    "resets every filter in one navigation, keeping the %s order only if it narrows nothing",
+    (sort, rest) => {
+      render(<EventsFeature />)
+      act(() => fireEvent.click(screen.getByText("list-reset-filters")))
+
+      expect(navigateSpy.fn).toHaveBeenCalledOnce()
+      const call = navigateSpy.fn.mock.calls[0]![0] as {
+        search: (p: Record<string, unknown>) => unknown
+        replace?: boolean
+      }
+      const narrowed = { q: "hack", loc: "hall", cat: "lecture", dr: "today", sort, tab: "archive" }
+      expect(call.search(narrowed)).toEqual(rest)
+      expect(call.replace).toBe(true)
+    }
+  )
 
   it("removes the default active tab while preserving other search params", () => {
     render(<EventsFeature />)

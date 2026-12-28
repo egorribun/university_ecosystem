@@ -746,6 +746,7 @@ describe("Admin dead-letter queue inspection", () => {
       retryLabel: "Retry",
       deleteLabel: "Delete",
       noError: "No error recorded",
+      deliveryFailed: "Delivery failed",
       subtitle: "Retry or purge notifications that landed in the dead-letter queue.",
       topicsTitle: "User topics",
       topicsDescription: "Load a user and adjust their push notification topics.",
@@ -767,6 +768,7 @@ describe("Admin dead-letter queue inspection", () => {
       retryLabel: "Повторить",
       deleteLabel: "Удалить",
       noError: "Ошибок нет",
+      deliveryFailed: "Ошибка доставки",
       subtitle: "Повторите или удалите уведомления, попавшие в отложенную очередь.",
       topicsTitle: "Темы уведомлений",
       topicsDescription: "Загрузите пользователя и настройте темы push-уведомлений.",
@@ -793,17 +795,20 @@ describe("Admin dead-letter queue inspection", () => {
     }
 
     const expectedDates = displayedQueue.items.map((job) =>
-      new Intl.DateTimeFormat(labels.locale, { dateStyle: "medium", timeStyle: "short" }).format(
-        new Date(job.enqueued_at)
-      )
+      new Intl.DateTimeFormat(labels.locale, {
+        dateStyle: "medium",
+        timeStyle: "short",
+        hourCycle: "h23",
+      }).format(new Date(job.enqueued_at))
     )
     expect(expectedDates[0]).not.toBe(expectedDates[1])
     for (const [index, job] of displayedQueue.items.entries()) {
       const row = within(table.getByRole("row", { name: (name) => name.includes(job.record_id) }))
       expect(row.getByRole("cell", { name: labels.kinds[index]! })).toBeInTheDocument()
       expect(row.getByRole("cell", { name: expectedDates[index]! })).toBeInTheDocument()
-      const error = row.getByText(job.last_error ?? labels.noError)
-      expect(error).toHaveAttribute("title", job.last_error ?? "")
+      // The server's one English phrase is shown in the reader's language.
+      const error = row.getByText(job.last_error ? labels.deliveryFailed : labels.noError)
+      expect(error).toHaveAttribute("title", job.last_error ? labels.deliveryFailed : "")
       expect(row.getByRole("button", { name: labels.retryLabel })).toHaveAttribute(
         "title",
         labels.retryLabel
@@ -815,9 +820,10 @@ describe("Admin dead-letter queue inspection", () => {
     }
   })
 
+  // The English version reads the 24-hour clock too (owner decision 174).
   it.each([
-    { campusZone: "UTC", enqueued: /^Dec 1, 2026, 11:46\sPM$/u },
-    { campusZone: "Europe/Moscow", enqueued: /^Dec 2, 2026, 2:46\sAM$/u },
+    { campusZone: "UTC", enqueued: /^Dec 1, 2026, 23:46$/u },
+    { campusZone: "Europe/Moscow", enqueued: /^Dec 2, 2026, 02:46$/u },
   ])("shows enqueue times in the $campusZone campus zone", async ({ campusZone, enqueued }) => {
     vi.mocked(fetchDeadLetterQueue).mockResolvedValue({
       items: [{ ...queue.items[0]!, enqueued_at: "2026-12-01T23:46:00Z" }],

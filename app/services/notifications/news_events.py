@@ -14,6 +14,7 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.core.localization import (
     SUPPORTED_LOCALES,
+    format_day_month,
     localized_text,
     normalize_locale,
     resolve_locale,
@@ -263,7 +264,7 @@ async def notify_about_event(
             "speaker": getattr(event, "speaker", None),
             "event_type": localized_event_type,
             "starts_at": start_dt.isoformat(),
-            "date": start_local.strftime("%d.%m"),
+            "date": format_day_month(start_local, locale=locale_option),
             "time": start_local.strftime("%H:%M"),
             "url": url,
             "id": getattr(event, "id", None),
@@ -281,7 +282,11 @@ async def notify_about_event(
             default_title = translate(
                 "notifications.events.title", locale=locale_option
             )
-        details = [start_local.strftime("%d.%m · %H:%M")]
+        start_text = (
+            f"{format_day_month(start_local, locale=locale_option)}"
+            f" · {start_local:%H:%M}"
+        )
+        details = [start_text]
         if localized_location:
             details.append(str(localized_location))
         if getattr(event, "speaker", None):
@@ -330,7 +335,7 @@ async def notify_about_event(
         if localized_event_type:
             payload_data.setdefault("eventType", str(localized_event_type))
         payload_data.setdefault("startsAt", start_dt.isoformat())
-        payload_data.setdefault("startText", start_local.strftime("%d.%m · %H:%M"))
+        payload_data.setdefault("startText", start_text)
         payload_data.setdefault("url", resolved_url)
         payload_data.setdefault("category", "events")
         filtered_payload = {
@@ -344,7 +349,7 @@ async def notify_about_event(
             tag_value,
             filtered_payload,
             start_dt.isoformat(),
-            start_local.strftime("%d.%m · %H:%M"),
+            start_text,
             localized_title_value,
             summary,
         )
@@ -436,7 +441,6 @@ async def notify_about_comment(
             select(UserProfile.full_name).where(UserProfile.user_id == author.id)
         )
         user_name = _nonblank_display_name(profile_result.scalar_one_or_none())
-    user_name = user_name or "User"
 
     def _variant(locale_option: str) -> dict[str, Any] | None:
         news_title = localized_text(
@@ -447,7 +451,10 @@ async def notify_about_comment(
         template_payload = {
             "news_title": news_title or getattr(news, "title", None),
             "comment_body": comment.content,
-            "user_name": user_name,
+            "user_name": user_name
+            or translate(
+                "notifications.news.comment.unnamed_author", locale=locale_option
+            ),
             "news_id": news.id,
         }
         return render_notification_template(

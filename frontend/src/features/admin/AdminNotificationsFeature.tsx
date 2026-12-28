@@ -44,7 +44,8 @@ function getErrorMessage(error: unknown, fallback: string): string {
   if (isAxiosError(error)) {
     const detail = error.response?.data as { detail?: unknown } | undefined
     const message = detail && typeof detail.detail === "string" ? detail.detail : undefined
-    if (message) return message
+    // The transport's own message is English and names no cause.
+    return message || fallback
   }
   if (error instanceof Error && error.message) {
     return error.message
@@ -136,7 +137,12 @@ export function AdminNotificationsFeature() {
   const resetSelection = () => setSelected(new Set())
 
   const onActionError = (error: unknown) => {
-    setActionError(getErrorMessage(error, t("admin:notifications.errors.action")))
+    setActionError(
+      // The only 409 of the queue actions; the server says it in English.
+      isAxiosError(error) && error.response?.status === 409
+        ? t("admin:notifications.errors.staleSelection")
+        : getErrorMessage(error, t("admin:notifications.errors.action"))
+    )
   }
 
   const retryMutation = useMutation({
@@ -381,6 +387,11 @@ export function AdminNotificationsFeature() {
             <tbody className="divide-y divide-border-subtle">
               {jobs.map((job) => {
                 const isSelected = selected.has(job.id)
+                // The API reports every failure with one fixed English phrase.
+                const lastError =
+                  job.last_error === "Delivery failed"
+                    ? t("admin:notifications.table.deliveryFailed")
+                    : job.last_error
                 return (
                   <tr
                     key={job.id}
@@ -415,7 +426,7 @@ export function AdminNotificationsFeature() {
                     <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
                       {formatCampusDate(
                         job.enqueued_at,
-                        { dateStyle: "medium", timeStyle: "short" },
+                        { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" },
                         localeCode,
                         timeZone
                       )}
@@ -424,11 +435,8 @@ export function AdminNotificationsFeature() {
                       {job.attempts}
                     </td>
                     <td className="max-w-(--w-label-md) px-4 py-3 text-sm text-text-secondary">
-                      <span
-                        className="block max-w-(--w-label-sm) truncate"
-                        title={job.last_error ?? ""}
-                      >
-                        {job.last_error ?? t("admin:notifications.table.noError")}
+                      <span className="block max-w-(--w-label-sm) truncate" title={lastError ?? ""}>
+                        {lastError ?? t("admin:notifications.table.noError")}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">

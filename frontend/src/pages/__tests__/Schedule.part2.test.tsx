@@ -366,7 +366,7 @@ describe("Schedule page part 2", () => {
   it("sets the SEO document title, landmark region label, and exact week/parity announcements", () => {
     render(<MountedSchedule />)
 
-    expect(document.title).toBe(`${enSchedule.title.default} | University Ecosystem`)
+    expect(document.title).toBe(`${enSchedule.title.default} | GUU Ecosystem`)
     expect(screen.getByRole("region", { name: enSchedule.title.default })).toBeInTheDocument()
 
     const weekStatus = getPoliteWeekStatus()

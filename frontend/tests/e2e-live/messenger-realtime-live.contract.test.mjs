@@ -77,7 +77,7 @@ test("deleted message tombstones keep authorized history visible without reactio
   assert.match(tombstoneScenario, /request\.method\(\) === "POST"[\s\S]*?\/reactions/u)
   assert.match(
     tombstoneScenario,
-    /getByRole\("button", \{ name: "Отреагировать 👍", exact: true \}\)/u
+    /getByRole\("button", \{ name: "Поставить реакцию 👍", exact: true \}\)/u
   )
   assert.match(
     tombstoneScenario,

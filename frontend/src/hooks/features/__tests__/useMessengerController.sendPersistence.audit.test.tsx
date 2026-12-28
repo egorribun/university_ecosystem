@@ -300,7 +300,7 @@ describe("send mutation persistence and snapshot healing", () => {
       wrapper: controllerWrapper,
     })
     let wsHook: ReturnType<typeof mountChatSocket> | undefined
-    let delivery: Promise<boolean> | undefined
+    let delivery: Promise<boolean | string> | undefined
 
     try {
       act(() => {

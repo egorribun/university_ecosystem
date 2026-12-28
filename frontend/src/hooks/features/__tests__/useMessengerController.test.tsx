@@ -885,7 +885,7 @@ describe("useMessengerController", () => {
       )
 
       const { result, unmount } = renderHook(() => useMessengerController(), { wrapper })
-      const deliveries: Promise<boolean>[] = []
+      const deliveries: Promise<boolean | string>[] = []
       let unmounted = false
       try {
         await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
@@ -946,7 +946,7 @@ describe("useMessengerController", () => {
       mocks.chatApi.sendMessage.mockReturnValueOnce(firstSend).mockReturnValueOnce(secondSend)
 
       const { result, unmount } = renderHook(() => useMessengerController(), { wrapper })
-      const deliveries: Promise<boolean>[] = []
+      const deliveries: Promise<boolean | string>[] = []
       let unmounted = false
       try {
         await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
@@ -1924,7 +1924,7 @@ describe("concurrent HTTP send ordering", () => {
     const { result, unmount } = renderHook(() => useMessengerController(), {
       wrapper: localWrapper,
     })
-    const deliveries: Promise<boolean>[] = []
+    const deliveries: Promise<boolean | string>[] = []
     const startSend = (content: string) => {
       act(() => {
         deliveries.push(result.current.handleSendMessage(content, []))
@@ -2027,7 +2027,7 @@ describe("concurrent HTTP send ordering", () => {
     const localWrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     )
-    const deliveries: Promise<boolean>[] = []
+    const deliveries: Promise<boolean | string>[] = []
     let unmount: (() => void) | undefined
 
     try {

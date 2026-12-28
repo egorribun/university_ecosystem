@@ -98,11 +98,15 @@ const POPULATED_COPY = {
     dates: ["9 ноября 2026 г.", "10 ноября 2026 г.", "11 ноября 2026 г."],
     grades: "Столбчатая диаграмма оценок по предметам",
     gradeCard: "Статистика оценок",
-    gradeGauge: "Шкала оценок: 84.0 из 100",
-    gradeTrend: "-6,0 баллов",
+    gradeGauge: "Шкала оценок: 84,0 из 100",
+    gradeTrend: "-6,0 балла",
+    gradeLabels: ["85,0/100", "82,0/100"],
+    gradeCells: ["85,0 / 100", "82,0 / 100"],
+    current: ["72%", "84,0", "4"],
+    deltas: ["+20,0%", "-6,7%", "-20,0%"],
     comparison: "Сравнение периодов",
     labels: ["Регистрации", "Ср. оценка", "События"],
-    previous: ["было 60%", "было 90.0", "было 5"],
+    previous: ["было 60%", "было 90,0", "было 5"],
   },
   en: {
     heatmap: "Activity heatmap calendar showing daily contributions",
@@ -113,6 +117,10 @@ const POPULATED_COPY = {
     gradeCard: "Grade statistics",
     gradeGauge: "Grade gauge showing 84.0 out of 100",
     gradeTrend: "-6.0 points",
+    gradeLabels: ["85.0/100", "82.0/100"],
+    gradeCells: ["85.0 / 100", "82.0 / 100"],
+    current: ["72%", "84.0", "4"],
+    deltas: ["+20.0%", "-6.7%", "-20.0%"],
     comparison: "Period Comparison",
     labels: ["Registrations", "Avg. grade", "Events"],
     previous: ["vs 60%", "vs 90.0", "vs 5"],
@@ -256,22 +264,21 @@ async function expectPopulatedValues(
 
   const grades = page.getByRole("img", { name: copy.grades, exact: true })
   await expect(grades).toBeVisible()
-  await expect(grades.getByText("85.0/100", { exact: true })).toBeVisible()
-  await expect(grades.getByText("82.0/100", { exact: true })).toBeVisible()
+  for (const label of copy.gradeLabels) {
+    await expect(grades.getByText(label, { exact: true })).toBeVisible()
+  }
   const gradeTable = page.getByRole("table", { name: copy.grades, exact: true })
   await expect(gradeTable.locator("tbody th")).toHaveText(["Algorithms", "Databases"])
-  await expect(gradeTable.locator("tbody td")).toHaveText(["85.0 / 100", "82.0 / 100"])
+  await expect(gradeTable.locator("tbody td")).toHaveText([...copy.gradeCells])
   const gradeCard = page.getByRole("group", { name: copy.gradeCard, exact: true })
   await expect(gradeCard.getByText("84/100", { exact: true })).toBeVisible()
   await expect(gradeCard.getByRole("img", { name: copy.gradeGauge, exact: true })).toBeVisible()
   await expect(gradeCard.getByText(copy.gradeTrend, { exact: true })).toBeVisible()
 
   const comparison = page.getByRole("region", { name: copy.comparison, exact: true })
-  for (const [index, current, delta] of [
-    [0, "72%", "+20.0%"],
-    [1, "84.0", "-6.7%"],
-    [2, "4", "-20.0%"],
-  ] as const) {
+  for (const index of [0, 1, 2] as const) {
+    const current = copy.current[index]
+    const delta = copy.deltas[index]
     const card = comparison.locator(".activity-comparative-card").filter({
       has: page.getByText(copy.labels[index], { exact: true }),
     })

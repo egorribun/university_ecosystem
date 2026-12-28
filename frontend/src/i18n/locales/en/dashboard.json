@@ -7,7 +7,7 @@
     "night": "Good night",
     "special": {
       "newYear": "Happy New Year",
-      "newYearEve": "Happy upcoming New Year",
+      "newYearEve": "Happy New Year's Eve",
       "knowledgeDay": "Happy Knowledge Day"
     }
   },
@@ -59,7 +59,6 @@
   },
   "stories": {
     "heading": "Stories",
-    "subheading": "Quick highlights from your campus communications team.",
     "empty": "No stories to show yet",
     "emptyDescription": "New stories will appear here once they are published.",
     "viewer": {

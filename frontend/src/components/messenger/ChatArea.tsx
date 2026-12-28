@@ -101,7 +101,7 @@ interface ChatAreaProps {
   setSearchQuery: Dispatch<SetStateAction<string>>
   showChatMenu: boolean
   setShowChatMenu: Dispatch<SetStateAction<boolean>>
-  handleSendMessage: (text: string, files: File[]) => void | Promise<boolean>
+  handleSendMessage: (text: string, files: File[]) => void | Promise<boolean | string>
   handleViewProfile: () => void
   handleClearChat: () => void
   handleDeleteChat: () => void

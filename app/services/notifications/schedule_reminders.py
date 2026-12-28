@@ -20,7 +20,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession as SQLAlchemyAsyncSession
 
 from app.core.config import settings
-from app.core.localization import SUPPORTED_LOCALES, translate, translate_lesson_type
+from app.core.localization import (
+    SUPPORTED_LOCALES,
+    format_day_month,
+    translate,
+    translate_lesson_type,
+)
 from app.core.tenant import (
     bypass_rls_ctx,
     get_bypass_rls,
@@ -200,7 +205,6 @@ def build_schedule_reminder_message(
     )
     start_local = start_dt.astimezone(ZoneInfo(settings.campus_timezone))
     lesson_type_raw = getattr(lesson, "lesson_type", None)
-    when_line = f"{start_local.strftime('%d.%m')} · {start_local.strftime('%H:%M')}"
 
     schedule_id = getattr(lesson, "id", None)
     timestamp_part = str(int(start_dt.timestamp()))
@@ -214,6 +218,10 @@ def build_schedule_reminder_message(
         lesson_type_display = translate_lesson_type(
             lesson_type_raw, locale=locale_option
         )
+        start_text = (
+            f"{format_day_month(start_local, locale=locale_option)}"
+            f" · {start_local:%H:%M}"
+        )
         payload_input = {
             "subject": getattr(lesson, "subject", None),
             "group": getattr(getattr(lesson, "group", None), "name", None),
@@ -221,7 +229,7 @@ def build_schedule_reminder_message(
             "teacher": getattr(lesson, "teacher", None),
             "room": getattr(lesson, "room", None),
             "starts_at": start_dt.isoformat(),
-            "date": start_local.strftime("%d.%m"),
+            "date": format_day_month(start_local, locale=locale_option),
             "time": start_local.strftime("%H:%M"),
             "url": "/schedule",
             "lesson_id": getattr(lesson, "id", None),
@@ -265,7 +273,7 @@ def build_schedule_reminder_message(
             translate(
                 "notifications.schedule.reminder.start_line",
                 locale=locale_option,
-                start=when_line,
+                start=start_text,
             )
         ]
         if summary_parts:
@@ -289,7 +297,7 @@ def build_schedule_reminder_message(
             "lessonTypeRaw": lesson_type_raw,
             "teacher": getattr(lesson, "teacher", None),
             "room": getattr(lesson, "room", None),
-            "startText": when_line,
+            "startText": start_text,
             "startsAt": start_dt.isoformat(),
             "startTimestamp": int(start_dt.timestamp()),
         }

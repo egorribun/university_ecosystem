@@ -198,7 +198,8 @@ describe("Activity data-only SEO document hydration", () => {
     "replaces the server root fallback with one %s Activity metadata set after real hydration",
     async (language) => {
       const activityCatalog = language === "en" ? enActivity : ruActivity
-      const expectedTitle = `${activityCatalog.title} | University Ecosystem`
+      const siteName = language === "en" ? "GUU Ecosystem" : "Экосистема ГУУ"
+      const expectedTitle = `${activityCatalog.title} | ${siteName}`
       serverI18n = createI18nInstance(language)
       vi.stubGlobal("__ssrLangGetter__", () => language)
       vi.stubGlobal("__ssrI18nGetter__", () => serverI18n)
@@ -349,7 +350,7 @@ describe("Activity data-only SEO document hydration", () => {
     await serverRouter.load()
     const serverMarkup = renderToString(<RouterProvider router={serverRouter as never} />)
     const serverDocument = new DOMParser().parseFromString(serverMarkup, "text/html")
-    expect(serverDocument.title).toBe("Dashboard | University Ecosystem")
+    expect(serverDocument.title).toBe("Dashboard | GUU Ecosystem")
     expect(serverDocument.head.querySelectorAll("title")).toHaveLength(1)
     expectDashboardDescriptionMetadata(serverDocument.head)
 
@@ -370,7 +371,7 @@ describe("Activity data-only SEO document hydration", () => {
     await act(async () => {
       mountedRoot = hydrateRoot(document, <RouterProvider router={clientRouter as never} />)
     })
-    expect(document.title).toBe("Dashboard | University Ecosystem")
+    expect(document.title).toBe("Dashboard | GUU Ecosystem")
     expect(document.head.querySelectorAll("title")).toHaveLength(1)
     expectDashboardDescriptionMetadata(document.head)
 
@@ -386,9 +387,9 @@ describe("Activity data-only SEO document hydration", () => {
     await act(async () => {
       await clientRouter?.navigate({ to: "/dashboard" as never })
     })
-    expect(document.title).toBe("Dashboard | University Ecosystem")
+    expect(document.title).toBe("Dashboard | GUU Ecosystem")
     expect(document.head.querySelectorAll("title")).toHaveLength(1)
-    expect(metaValue('meta[property="og:title"]')).toBe("Dashboard | University Ecosystem")
+    expect(metaValue('meta[property="og:title"]')).toBe("Dashboard | GUU Ecosystem")
     expectDashboardDescriptionMetadata(document.head)
 
     await act(async () => {
@@ -396,7 +397,7 @@ describe("Activity data-only SEO document hydration", () => {
       await activityImportFinished
     })
     expect(document.querySelector('[data-testid="activity-feature"]')).toBeNull()
-    expect(document.title).toBe("Dashboard | University Ecosystem")
+    expect(document.title).toBe("Dashboard | GUU Ecosystem")
     expect(document.head.querySelectorAll("title")).toHaveLength(1)
     expectDashboardDescriptionMetadata(document.head)
 
@@ -406,17 +407,17 @@ describe("Activity data-only SEO document hydration", () => {
     await waitFor(() =>
       expect(document.querySelector('[data-testid="activity-feature"]')).toBeInTheDocument()
     )
-    expect(document.title).toBe("Activity | University Ecosystem")
+    expect(document.title).toBe("Activity | GUU Ecosystem")
     expect(document.head.querySelectorAll("title")).toHaveLength(1)
     expect(document.head.querySelectorAll('meta[name="description"]')).toHaveLength(1)
-    expect(metaValue('meta[property="og:title"]')).toBe("Activity | University Ecosystem")
+    expect(metaValue('meta[property="og:title"]')).toBe("Activity | GUU Ecosystem")
 
     await act(async () => {
       await clientRouter?.navigate({ to: "/dashboard" as never })
     })
-    expect(document.title).toBe("Dashboard | University Ecosystem")
+    expect(document.title).toBe("Dashboard | GUU Ecosystem")
     expect(document.head.querySelectorAll("title")).toHaveLength(1)
-    expect(metaValue('meta[property="og:title"]')).toBe("Dashboard | University Ecosystem")
+    expect(metaValue('meta[property="og:title"]')).toBe("Dashboard | GUU Ecosystem")
     expectDashboardDescriptionMetadata(document.head)
   })
 

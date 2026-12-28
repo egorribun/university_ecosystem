@@ -187,7 +187,7 @@ def test_build_reminder_real_template_ru_locale_and_full_payload(
         dedupe,
     ) = schedule_reminders.build_schedule_reminder_message(lesson, locale="ru")
 
-    assert title == "Скоро пара: Math"
+    assert title == "Скоро занятие: Math"
     assert body == "Начало: 23.07 · 10:00\nЛекция · ауд. 204 · Prof. Ada · Group-101"
     assert tag == "schedule-reminder:lesson-1"
     assert dedupe == "schedule-reminder:lesson-1"
@@ -199,12 +199,12 @@ def test_build_reminder_real_template_ru_locale_and_full_payload(
     assert data_payload["startsAt"] == "2026-07-23T10:00:00+00:00"
     assert data_payload["startTimestamp"] == int(start.timestamp())
     assert title_translations == {
-        "ru": "Скоро пара: Math",
+        "ru": "Скоро занятие: Math",
         "en": "Upcoming class: Math",
     }
     assert body_translations == {
         "ru": "Начало: 23.07 · 10:00\nЛекция · ауд. 204 · Prof. Ada · Group-101",
-        "en": "Starts at: 23.07 · 10:00\nLecture · room 204 · Prof. Ada · Group-101",
+        "en": "Starts at: Jul 23 · 10:00\nLecture · room 204 · Prof. Ada · Group-101",
     }
 
 
@@ -248,7 +248,7 @@ def test_build_reminder_fallback_template_none_full_room_prefix_and_minimal(
         locale="ru",
         occurrence_at=start,
     )
-    assert full[0] == "Скоро пара: Math"
+    assert full[0] == "Скоро занятие: Math"
     assert full[1] == "Начало: 23.07 · 10:00\nЛекция · ауд. 204 · Prof. Ada"
     assert full[2] == f"schedule-reminder:abc-1:{expected_ts}"
     assert full[3]["url"] == "/schedule"
@@ -266,7 +266,7 @@ def test_build_reminder_fallback_template_none_full_room_prefix_and_minimal(
         locale="ru",
         occurrence_at=start,
     )
-    assert minimal[0] == "Скоро пара"
+    assert minimal[0] == "Скоро занятие"
     assert minimal[1] == "Начало: 23.07 · 10:00\nПроверьте расписание для подробностей."
     assert minimal[2] == f"schedule-reminder:lesson:{expected_ts}"
 

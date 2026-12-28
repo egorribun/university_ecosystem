@@ -39,7 +39,7 @@ describe("Activity page", () => {
     )
 
     expect(await screen.findByRole("region", { name: "Activity content" })).toBeInTheDocument()
-    expect(document.title).toBe(`${enActivity.title} | University Ecosystem`)
+    expect(document.title).toBe(`${enActivity.title} | GUU Ecosystem`)
     expect(document.head.querySelector<HTMLMetaElement>('meta[name="description"]')?.content).toBe(
       enActivity.pageDescription
     )

@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/EmptyState"
 import { PageHeader } from "@/components/ui/PageHeader"
 import { Spinner } from "@/components/ui/Spinner"
 import { useAuth } from "@/contexts/AuthContext"
+import { useConfirmedIdentityPending } from "@/hooks/useConfirmedIdentityPending"
 import { useProfileSessionGuard } from "@/hooks/useProfileSessionGuard"
 import { useSessionProfileRefresh } from "@/pages/settings/hooks/useSessionProfileRefresh"
 import { EMAIL_CONFIRM_PATH } from "@/routes/guards"
@@ -20,6 +21,8 @@ const CONFIRM_URL = "/users/me/email/confirm"
 const linkClassName =
   "inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-solid px-4 py-2 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:ring-2 focus-visible:ring-brand"
 const buttonClassName = cn(linkClassName, "cursor-pointer")
+const secondaryLinkClassName =
+  "inline-flex min-h-11 items-center justify-center rounded-lg px-4 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand"
 
 type ConfirmState =
   | { status: "confirming" }
@@ -34,14 +37,19 @@ const readToken = (hash: string, searchStr: string): string =>
 
 // Memory only: keeps the token for the trip through sign-in, out of every URL.
 let heldToken = ""
+const holdToken = (token: string) => {
+  heldToken = token
+}
 
 export default function EmailConfirm() {
-  const { t } = useTranslation(["settings", "common"])
+  const { t } = useTranslation(["settings", "common", "auth"])
   const navigate = useNavigate()
   const captureOperation = useProfileSessionGuard()
   const refreshUser = useSessionProfileRefresh()
-  const { user, loading } = useAuth()
+  const { user, loading, endExpiredSession } = useAuth()
   const signedOut = !loading && !user
+  // A server-rendered or restored user is not yet the account that may confirm.
+  const identityPending = useConfirmedIdentityPending()
   const searchStr = useRouterState({ select: (state) => state.location.searchStr })
   const hash = useRouterState({ select: (state) => state.location.hash })
   // The token is captured and removed from the address bar below, so it does
@@ -64,6 +72,8 @@ export default function EmailConfirm() {
   const confirm = useCallback(async () => {
     const isCurrent = captureOperation()
     if (!isCurrent()) return
+    // Held until it is really sent.
+    holdToken("")
     setState({ status: "confirming" })
     try {
       const { data } = await api.post<User>(CONFIRM_URL, { token })
@@ -73,8 +83,11 @@ export default function EmailConfirm() {
       // address is already confirmed, so a failed refresh changes nothing here.
       await refreshUser(isCurrent).catch(() => {})
     } catch (error) {
-      if (!isCurrent() || submittedRef.current !== token) return
       const apiError = extractApiError(error)
+      // A 401 is answered before the token is looked at: keep it for the trip
+      // through sign-in that follows.
+      if (apiError.status === 401 && submittedRef.current === token) holdToken(token)
+      if (!isCurrent() || submittedRef.current !== token) return
       setState(
         apiError.status === 400
           ? { status: "rejected", message: apiError.message }
@@ -100,16 +113,28 @@ export default function EmailConfirm() {
   }, [navigate, signedOut])
 
   useEffect(() => {
-    if (loading || !user || submittedRef.current === token) return
+    if (identityPending || submittedRef.current === token) return
     submittedRef.current = token
-    heldToken = ""
-    if (token) void confirm()
-  }, [confirm, loading, token, user])
+    // Sent after the effects have settled: Strict Mode runs them twice at mount,
+    // and a send started by the first run would have its answer dropped.
+    if (token) queueMicrotask(() => void confirm())
+  }, [confirm, identityPending, token])
 
-  const settingsLink = (
-    <Link to="/settings" search={{ tab: "security" }} className={linkClassName}>
+  const securityLink = (className: string) => (
+    <Link to="/settings" search={{ tab: "security" }} className={className}>
       {t("settings:emailConfirm.toSecurity")}
     </Link>
+  )
+  const settingsLink = securityLink(linkClassName)
+  // The server has signed every device out: ending the session here too leads to
+  // the sign-in page, which the still remembered user would otherwise be sent from.
+  const signInActions = (
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      <button type="button" className={buttonClassName} onClick={() => endExpiredSession()}>
+        {t("auth:actions.signIn")}
+      </button>
+      {securityLink(secondaryLinkClassName)}
+    </div>
   )
 
   return (
@@ -132,7 +157,7 @@ export default function EmailConfirm() {
                   ? t("settings:emailConfirm.success.body", { email: state.email })
                   : undefined
               }
-              action={settingsLink}
+              action={signInActions}
             />
           </div>
         ) : null}

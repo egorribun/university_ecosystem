@@ -388,7 +388,7 @@ async def upload_avatar(
 ) -> schemas.UserOut:
     locale = resolve_locale(request=request, user=user)
     await scan_for_malware(file, locale=locale, size_bytes=file.size)
-    user_dto = await service.upload_avatar(user, file)
+    user_dto = await service.upload_avatar(user, file, locale=locale)
     return await _own_profile_out(db, user, user_dto)
 
 
@@ -432,7 +432,7 @@ async def create_user(
     except ValueError as exc:
         locale = resolve_locale(request=request, user=user)
         logger.debug("Admin create_user validation failed: %s", exc)
-        raise_http_error(400, "errors.common.bad_request", locale)
+        raise_http_error(400, "errors.users.create_failed", locale)
     # Best-effort SpiceDB group sync after the create commit.
     await sync_group_participant(user_dto.id, None, data.group_id)
     return schemas.UserOut.model_validate(user_dto)

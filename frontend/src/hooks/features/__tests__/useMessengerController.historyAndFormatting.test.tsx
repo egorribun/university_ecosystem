@@ -752,7 +752,7 @@ describe("useMessengerController — active chat matching and message formatting
     const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
 
     await waitFor(() => expect(result.current.messages).toHaveLength(1))
-    expect(result.current.messages[0]?.senderName).toBe("Me")
+    expect(result.current.messages[0]?.senderName).toBe("You")
     expect(result.current.messages[0]?.senderAvatar).toBe("")
   })
 })

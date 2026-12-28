@@ -338,9 +338,9 @@ def test_build_schedule_reminder_formats_resolved_occurrence_in_campus_timezone(
         _lesson(), occurrence_at=occurrence
     )
 
-    assert result[3]["startText"] == "05.01 · 03:00"
+    assert result[3]["startText"] == "Jan 5 · 03:00"
     assert result[3]["startsAt"] == "2026-01-05T00:00:00+00:00"
-    assert "05.01 · 03:00" in result[1]
+    assert "Jan 5 · 03:00" in result[1]
 
 
 @pytest.mark.asyncio
@@ -406,7 +406,7 @@ async def test_generate_reminders_resolves_reference_week_rows_to_due_campus_occ
     assert created == 1
     assert create.await_count == 1
     assert create.await_args.kwargs["user_ids"] == [user_id]
-    assert create.await_args.kwargs["payload_data"]["startText"] == ("05.01 · 03:00")
+    assert create.await_args.kwargs["payload_data"]["startText"] == ("Jan 5 · 03:00")
     assert create.await_args.kwargs["payload_data"]["startsAt"] == (
         "2026-01-05T03:00:00+03:00"
     )
@@ -539,6 +539,7 @@ async def test_reference_week_reminder_persists_once_for_real_campus_occurrence(
 
 _START = dt.datetime(2026, 7, 23, 7, 0, tzinfo=dt.UTC)
 _WHEN = "23.07 · 10:00"
+_WHEN_EN = "Jul 23 · 10:00"
 
 
 def _algebra(**overrides):
@@ -597,12 +598,14 @@ def test_reminder_from_the_registered_template_in_both_languages(templates):
         reminders.build_schedule_reminder_message(_algebra(), locale="en")
     )
 
-    english = f"Starts at: {_WHEN}\nLecture · room 101 · Ann · G-1"
+    english = f"Starts at: {_WHEN_EN}\nLecture · room 101 · Ann · G-1"
     russian = f"Начало: {_WHEN}\nЛекция · ауд. 101 · Ann · G-1"
     assert (title, body) == ("Upcoming class: Algebra", english)
     assert tag == dedupe == "schedule-reminder:lesson-1"
-    assert data == _default_data(lessonType="Lecture", room="room 101", group="G-1")
-    assert titles == {"ru": "Скоро пара: Algebra", "en": "Upcoming class: Algebra"}
+    assert data == _default_data(
+        lessonType="Lecture", room="room 101", group="G-1", startText=_WHEN_EN
+    )
+    assert titles == {"ru": "Скоро занятие: Algebra", "en": "Upcoming class: Algebra"}
     assert bodies == {"ru": russian, "en": english}
     assert templates.calls[0] == (
         "schedule.reminder",
@@ -613,7 +616,7 @@ def test_reminder_from_the_registered_template_in_both_languages(templates):
             "teacher": "Ann",
             "room": "101",
             "starts_at": "2026-07-23T07:00:00+00:00",
-            "date": "23.07",
+            "date": "Jul 23",
             "time": "10:00",
             "url": "/schedule",
             "lesson_id": "lesson-1",
@@ -630,11 +633,11 @@ def test_reminder_without_a_template_is_worded_from_the_lesson(templates):
         reminders.build_schedule_reminder_message(_algebra(), locale="ru")
     )
 
-    assert title == "Скоро пара: Algebra"
+    assert title == "Скоро занятие: Algebra"
     assert body == f"Начало: {_WHEN}\nЛекция · ауд. 101 · Ann"
     assert tag == dedupe == "schedule-reminder:lesson-1:1784790000"
     assert data == _default_data()
-    assert bodies["en"] == f"Starts at: {_WHEN}\nLecture · room 101 · Ann"
+    assert bodies["en"] == f"Starts at: {_WHEN_EN}\nLecture · room 101 · Ann"
 
 
 def test_reminder_of_a_lesson_without_details(templates):
@@ -654,12 +657,12 @@ def test_reminder_of_a_lesson_without_details(templates):
     )
 
     assert title == "Upcoming class"
-    assert body == f"Starts at: {_WHEN}\nCheck the schedule for details."
+    assert body == f"Starts at: {_WHEN_EN}\nCheck the schedule for details."
     assert tag == "schedule-reminder:lesson:1784790000"
     assert data == {
         "url": "/schedule",
         "category": "schedule",
-        "startText": _WHEN,
+        "startText": _WHEN_EN,
         "startsAt": "2026-07-23T07:00:00+00:00",
         "startTimestamp": 1784790000,
     }
@@ -674,7 +677,7 @@ def test_a_room_that_already_carries_its_label_is_not_labelled_again(templates, 
         1
     ]
 
-    assert body == f"Starts at: {_WHEN}\nLecture · {room} · Ann"
+    assert body == f"Starts at: {_WHEN_EN}\nLecture · {room} · Ann"
 
 
 @pytest.mark.parametrize(

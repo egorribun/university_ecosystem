@@ -12,6 +12,7 @@ import { useNavigate, useParams } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import type { TFunction } from "i18next"
+import { isAxiosError } from "axios"
 import { extractApiError } from "@/utils/error"
 import { presets } from "@/utils/date"
 import { formatCampusDate, getCampusDateKey, getCampusRelativeDay } from "@/utils/campusTimezone"
@@ -208,9 +209,24 @@ const hasSameSendPayload = (left: SendPayloadIdentity, right: SendPayloadIdentit
     return file === right.files[index]
   })
 
-// The user-facing reason an action on a chat failed: the limit, else the action's own copy.
+// The server's own words for a refusal, where they are written for a person: the
+// sentence of a 4xx, already in the reader's language. Field lists, proxy pages,
+// server faults and refusals named by a machine code are not; a 401 ends the
+// session, which says so itself.
+const serverRefusalReason = (error: unknown): string | null => {
+  if (!isAxiosError(error)) return null
+  const status = error.response?.status ?? 0
+  const data = error.response?.data as { detail?: unknown; code?: unknown } | undefined
+  if (status < 400 || status >= 500 || status === 401 || data?.code !== undefined) return null
+  return typeof data?.detail === "string" ? data.detail : null
+}
+
+// The user-facing reason an action on a chat failed: the limit, else what the
+// server said, else the action's own copy.
 const describeChatActionFailure = (error: unknown, t: TFunction, fallback: string): string =>
-  extractApiError(error).status === 429 ? t("auth:messages.rateLimited") : fallback
+  extractApiError(error).status === 429
+    ? t("auth:messages.rateLimited")
+    : serverRefusalReason(error) || fallback
 
 // The newest read time per member. The list never carries persisted receipts and
 // live frames only add the readers seen since the page opened, so the chat's own
@@ -254,6 +270,12 @@ export const useMessengerController = () => {
   const [showSearchInChat, setShowSearchInChat] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
   const [showChatMenu, setShowChatMenu] = useState(false)
+  // The last refused action that no dialog reports: clear, delete, edit, react.
+  const [actionFailure, setActionFailure] = useState<{
+    accountId: string | null
+    chatId: string
+    error: unknown
+  } | null>(null)
   // Inline-edit state: which message is being edited + its draft. The draft
   // belongs to the account and chat it was typed in and is shown only there.
   const [editDraft, setEditDraft] = useState<{
@@ -739,7 +761,7 @@ export const useMessengerController = () => {
         id: m.id,
         senderId: String(m.sender_id),
         senderName: isMe
-          ? (user?.full_name ?? "Me")
+          ? user?.full_name || t("messenger:senderYou")
           : m.sender?.full_name || participant?.full_name || t("messenger:unknownUser"),
         senderAvatar: isMe
           ? user?.avatar_url || ""
@@ -1006,10 +1028,13 @@ export const useMessengerController = () => {
         kind: "clear",
         refreshChats: () => fetchLoadedChats(queryClient),
       })
+      setActionFailure(null)
       return variables[OPERATION_RECEIPT]
     },
-    onError: (_error, _chatId, token) => {
-      finishMessengerOperation(queryClient, token, false)
+    onError: (error, { chatId }, token) => {
+      if (finishMessengerOperation(queryClient, token, false)) {
+        setActionFailure({ accountId, chatId, error })
+      }
     },
     onSuccess: (_data, _chatId, token) => {
       if (finishMessengerOperation(queryClient, token, true)) setShowChatMenu(false)
@@ -1027,11 +1052,14 @@ export const useMessengerController = () => {
       variables[OPERATION_RECEIPT] = beginMessengerOperation(queryClient, accountId, chatId, {
         kind: "deleteChat",
       })
+      setActionFailure(null)
       if (selectedChatId === chatId) navigate({ to: "/messenger" })
       return variables[OPERATION_RECEIPT]
     },
-    onError: (_error, _chatId, token) => {
-      finishMessengerOperation(queryClient, token, false)
+    onError: (error, { chatId }, token) => {
+      if (finishMessengerOperation(queryClient, token, false)) {
+        setActionFailure({ accountId, chatId, error })
+      }
     },
     onSuccess: (_data, _chatId, token) => {
       if (finishMessengerOperation(queryClient, token, true)) setShowChatMenu(false)
@@ -1057,10 +1085,13 @@ export const useMessengerController = () => {
         messageId,
         content,
       })
+      setActionFailure(null)
       return variables[OPERATION_RECEIPT]
     },
-    onError: (_error, _variables, token) => {
-      finishMessengerOperation(queryClient, token, false)
+    onError: (error, { chatId }, token) => {
+      if (finishMessengerOperation(queryClient, token, false)) {
+        setActionFailure({ accountId, chatId, error })
+      }
     },
     onSuccess: (_data, _variables, token) => {
       finishMessengerOperation(queryClient, token, true)
@@ -1079,10 +1110,13 @@ export const useMessengerController = () => {
         kind: "deleteMessage",
         messageId,
       })
+      setActionFailure(null)
       return variables[OPERATION_RECEIPT]
     },
-    onError: (_error, _variables, token) => {
-      finishMessengerOperation(queryClient, token, false)
+    onError: (error, { chatId }, token) => {
+      if (finishMessengerOperation(queryClient, token, false)) {
+        setActionFailure({ accountId, chatId, error })
+      }
     },
     onSuccess: (_data, _variables, token) => {
       finishMessengerOperation(queryClient, token, true)
@@ -1112,10 +1146,13 @@ export const useMessengerController = () => {
         emoji,
         reacted: !currentlyReacted,
       })
+      setActionFailure(null)
       return variables[OPERATION_RECEIPT]
     },
-    onError: (_error, _variables, token) => {
-      finishMessengerOperation(queryClient, token, false)
+    onError: (error, { chatId }, token) => {
+      if (finishMessengerOperation(queryClient, token, false)) {
+        setActionFailure({ accountId, chatId, error })
+      }
     },
     onSuccess: (_data, _variables, token) => {
       finishMessengerOperation(queryClient, token, true)
@@ -1258,7 +1295,7 @@ export const useMessengerController = () => {
     if (reconnected && selectedChatId) void refetchMessages()
   }, [selectedChatId, isConnected, refetchMessages])
 
-  const handleSendMessage = (text: string, files: File[]): Promise<boolean> => {
+  const handleSendMessage = (text: string, files: File[]): Promise<boolean | string> => {
     if (!selectedChatId) return Promise.resolve(false)
 
     const replyToMessageId = replyingTo ? replyingTo.id : null
@@ -1326,7 +1363,7 @@ export const useMessengerController = () => {
       }),
     }
 
-    const delivered = new Promise<boolean>((resolve) => {
+    const delivered = new Promise<boolean | string>((resolve) => {
       startTransition(async () => {
         addOptimisticMessage(optimisticMsg)
         try {
@@ -1352,11 +1389,12 @@ export const useMessengerController = () => {
             }
           }
           resolve(true)
-        } catch {
+        } catch (error) {
           // React Query's onError owns cleanup. Consuming the rejection keeps the
           // transition action from surfacing an already-handled send failure; the
-          // false outcome tells the composer to keep its draft.
-          resolve(false)
+          // false outcome, or the reason in words, tells the composer to keep its
+          // draft.
+          resolve(describeChatActionFailure(error, t, "") || false)
         }
       })
     })
@@ -1732,6 +1770,12 @@ export const useMessengerController = () => {
       : null,
     handleClearChat,
     handleDeleteChat,
+    actionError:
+      actionFailure?.accountId === accountId &&
+      (selectedChatId === null || selectedChatId === actionFailure.chatId)
+        ? describeChatActionFailure(actionFailure.error, t, t("messenger:error.actionFailed"))
+        : null,
+    dismissActionError: () => setActionFailure(null),
 
     // Message edit + soft-delete
     editingMessageId,

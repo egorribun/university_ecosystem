@@ -231,7 +231,8 @@ describe("NewsFormDialog", () => {
   })
 
   it("shows image validation errors and resets fields after reopening", async () => {
-    const user = userEvent.setup()
+    // The picker only offers the accepted formats, but "All files" gets past it.
+    const user = userEvent.setup({ applyAccept: false })
     const { rerender } = renderWithProviders(<NewsFormDialog {...defaultProps} />)
     const imageInput = document.querySelector('input[type="file"]') as HTMLInputElement
     await user.upload(imageInput, new File(["gif"], "cover.gif", { type: "image/gif" }))
@@ -256,7 +257,8 @@ describe("NewsFormDialog", () => {
   })
 
   it("asks the browser to focus the cover input when the cover is the only invalid field on submit", async () => {
-    const user = userEvent.setup()
+    // The picker only offers the accepted formats, but "All files" gets past it.
+    const user = userEvent.setup({ applyAccept: false })
     renderWithProviders(<NewsFormDialog {...defaultProps} />)
     await user.type(screen.getByLabelText(/^Title(?! \()/i), "Campus news")
     await user.type(screen.getByLabelText(/^News text(?! \()/i), "Body text")
@@ -273,7 +275,8 @@ describe("NewsFormDialog", () => {
   })
 
   it("outlines each invalid text field and the photo button in the error tone, and only while invalid", async () => {
-    const user = userEvent.setup()
+    // The picker only offers the accepted formats, but "All files" gets past it.
+    const user = userEvent.setup({ applyAccept: false })
     renderWithProviders(<NewsFormDialog {...defaultProps} />)
     const fields = {
       title: document.querySelector<HTMLInputElement>("#news-title")!,
@@ -300,9 +303,7 @@ describe("NewsFormDialog", () => {
     // The optional English fields are outlined only when they exceed their limits.
     fireEvent.change(fields.titleEn, { target: { value: "x".repeat(513) } })
     fireEvent.change(fields.contentEn, { target: { value: "x".repeat(50_001) } })
-    expect(
-      await screen.findByText("Title (EN) must be less than 512 characters")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Title (EN) must be at most 512 characters")).toBeInTheDocument()
     expect(fields.titleEn).toHaveClass("border-error-text/50")
     expect(fields.contentEn).toHaveClass("border-error-text/50")
 
@@ -391,10 +392,8 @@ describe("NewsFormDialog", () => {
     fireEvent.change(screen.getByLabelText(/News text \(English\)/i), {
       target: { value: "x".repeat(50_001) },
     })
-    expect(
-      await screen.findByText("Title (EN) must be less than 512 characters")
-    ).toBeInTheDocument()
-    expect(screen.getByText("Content (EN) must be less than 50000 characters")).toBeInTheDocument()
+    expect(await screen.findByText("Title (EN) must be at most 512 characters")).toBeInTheDocument()
+    expect(screen.getByText("Content (EN) must be at most 50,000 characters")).toBeInTheDocument()
   })
 })
 

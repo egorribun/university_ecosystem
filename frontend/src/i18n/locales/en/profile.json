@@ -10,7 +10,7 @@
     "edit": "Edit"
   },
   "labels": {
-    "course": "Course",
+    "course": "Year of study",
     "recordBook": "Record book",
     "institute": "Institute",
     "educationLevel": "Education level",
@@ -48,7 +48,7 @@
     "recordBookNumber": "Record book number",
     "status": "Status",
     "institute": "Institute",
-    "course": "Course",
+    "course": "Year of study",
     "educationLevel": "Education level",
     "track": "Specialization",
     "program": "Education program",

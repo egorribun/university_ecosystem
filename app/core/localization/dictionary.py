@@ -205,11 +205,11 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Check the schedule for the latest information.",
     },
     "notifications.schedule.change.title_with_subject": {
-        "ru": "Изменение пары: {subject}",
+        "ru": "Изменение занятия: {subject}",
         "en": "Class change: {subject}",
     },
     "notifications.schedule.change.title": {
-        "ru": "Изменение пары",
+        "ru": "Изменение занятия",
         "en": "Class change",
     },
     "notifications.system.release.title": {
@@ -221,11 +221,11 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Reload the page to get the latest improvements.",
     },
     "notifications.schedule.change.updated": {
-        "ru": "Пара перенесена или изменена",
+        "ru": "Занятие перенесено или изменено",
         "en": "The class was rescheduled or changed",
     },
     "notifications.schedule.change.cancelled": {
-        "ru": "Пара отменена",
+        "ru": "Занятие отменено",
         "en": "The class was cancelled",
     },
     "notifications.schedule.reminder.start_line": {
@@ -237,11 +237,11 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Check the schedule for details.",
     },
     "notifications.schedule.reminder.title_with_subject": {
-        "ru": "Скоро пара: {subject}",
+        "ru": "Скоро занятие: {subject}",
         "en": "Upcoming class: {subject}",
     },
     "notifications.schedule.reminder.title": {
-        "ru": "Скоро пара",
+        "ru": "Скоро занятие",
         "en": "Upcoming class",
     },
     "notifications.news.no_summary": {
@@ -249,16 +249,33 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Open the article to learn more.",
     },
     "notifications.news.title_with_headline": {
-        "ru": "Новая новость: {headline}",
+        "ru": "Новость: {headline}",
         "en": "New article: {headline}",
     },
     "notifications.news.title": {
-        "ru": "Новая новость",
+        "ru": "Новая публикация",
         "en": "New article",
     },
     "notifications.news.comment.from_author": {
         "ru": "Комментарий от {author}",
         "en": "Comment from {author}",
+    },
+    # Completes "from_author" for an account without a name: Russian needs the genitive.
+    "notifications.news.comment.unnamed_author": {
+        "ru": "пользователя",
+        "en": "User",
+    },
+    "news.comment.unnamed_user": {
+        "ru": "Пользователь",
+        "en": "User",
+    },
+    "notifications.chat.unnamed_sender": {
+        "ru": "Пользователь",
+        "en": "User",
+    },
+    "notifications.chat.unnamed_group": {
+        "ru": "Групповой чат",
+        "en": "Group",
     },
     "notifications.news.comment.title_with_news": {
         "ru": "Комментарий к новости: {news}",
@@ -335,7 +352,7 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Try again in {duration}.",
     },
     "errors.auth.mfa_challenge_locked": {
-        "ru": "Превышено число попыток подтверждения. Запросите новый челлендж.",
+        "ru": "Превышено число попыток подтверждения. Запросите новую проверку.",
         "en": "Too many incorrect verification attempts. Request a new challenge.",
     },
     "errors.auth.mfa_totp_missing": {
@@ -660,6 +677,14 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Слишком много событий для этого запроса; используйте постраничный список.",
         "en": "Too many events for the legacy endpoint; use the paginated endpoint.",
     },
+    "errors.events.invalid_cursor": {
+        "ru": "Некорректный курсор списка мероприятий",
+        "en": "Invalid events cursor",
+    },
+    "errors.events.invalid_my_query": {
+        "ru": "Некорректный запрос списка «Мои мероприятия»",
+        "en": "Invalid My-events query",
+    },
     "errors.events.file_not_found": {
         "ru": "Файл не найден",
         "en": "File not found",
@@ -689,7 +714,7 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Administrator privileges are required",
     },
     "errors.push.not_configured": {
-        "ru": "Web push не настроен",
+        "ru": "Push-уведомления не настроены",
         "en": "Web push is not configured",
     },
     "errors.push.subscription_exists": {
@@ -742,8 +767,8 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "This account cannot be set as the lesson's teacher",
     },
     "errors.schedule.conflict": {
-        "ru": "Запись расписания конфликтует с существующим событием",
-        "en": "Schedule entry conflicts with an existing event",
+        "ru": "Запись расписания конфликтует с существующим занятием",
+        "en": "Schedule entry conflicts with an existing lesson",
     },
     "errors.schedule.group_not_found": {
         "ru": "Группа не найдена",
@@ -917,8 +942,8 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "schedule.weekday.saturday": {"ru": "Суббота", "en": "Saturday"},
     "schedule.weekday.sunday": {"ru": "Воскресенье", "en": "Sunday"},
     "validation.dnd.times_required": {
-        "ru": 'Укажите время начала и окончания режима "Не беспокоить"',
-        "en": 'Provide both start and end times for "Do Not Disturb" mode',
+        "ru": "Укажите время начала и окончания тихих часов",
+        "en": "Provide both start and end times for quiet hours",
     },
     "validation.timezone.invalid": {
         "ru": "Укажите корректный идентификатор часового пояса",
@@ -954,7 +979,7 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     },
     "validation.stories.cover_not_uploaded": {
         "ru": "Загрузите обложку истории через форму загрузки",
-        "en": "Upload the story cover through the cover upload",
+        "en": "Upload the story cover through the cover upload form",
     },
     "validation.stories.required_field": {
         "ru": "Заголовок, текст и статус истории не могут быть пустыми",

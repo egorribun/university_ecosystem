@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from .core import normalize_locale
 from .dictionary import TRANSLATIONS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from datetime import date
 
 _LESSON_TYPE_TRANSLATIONS: Mapping[str, str] = {
     "lecture": "schedule.lesson.type.lecture",
@@ -38,6 +40,31 @@ _LESSON_TYPE_ALIASES: Mapping[str, str] = {
     "проектнаядеятельность": "project",
     "projectwork": "project",
 }
+
+
+# strftime("%b") follows the process locale, so the English names are written out.
+_ENGLISH_MONTHS = (
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+)
+
+
+def format_day_month(value: date, *, locale: str | None = None) -> str:
+    """A day of the year as a reader of the locale writes it: "05.03" or "Mar 5"."""
+
+    if normalize_locale(locale) == "en":
+        return f"{_ENGLISH_MONTHS[value.month - 1]} {value.day}"
+    return value.strftime("%d.%m")
 
 
 def translate(

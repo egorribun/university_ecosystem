@@ -451,7 +451,7 @@ describe("NewsDetail edge cases", () => {
       expect(
         await screen.findByRole("heading", { name: "Quantum Research Breakthrough" })
       ).toBeInTheDocument()
-      expect(document.title).toBe("Quantum Research Breakthrough | University Ecosystem")
+      expect(document.title).toBe("Quantum Research Breakthrough | GUU Ecosystem")
       expect(
         screen.getByText("Research publication details from the university laboratory.")
       ).toBeInTheDocument()
@@ -491,11 +491,12 @@ describe("NewsDetail edge cases", () => {
     const view = renderNewsDetail(client, { timeZone: "UTC" })
     try {
       const commentsSection = screen.getByRole("region", { name: "Comments" })
-      expect(within(commentsSection).getByText(/10:00 AM/u)).toBeInTheDocument()
+      // The English version reads the 24-hour clock too (owner decision 174).
+      expect(within(commentsSection).getByText(/at 10:00$/u)).toBeInTheDocument()
 
       view.rerenderWith("Europe/Moscow")
-      expect(within(commentsSection).getByText(/1:00 PM/u)).toBeInTheDocument()
-      expect(within(commentsSection).queryByText(/10:00 AM/u)).not.toBeInTheDocument()
+      expect(within(commentsSection).getByText(/at 13:00$/u)).toBeInTheDocument()
+      expect(within(commentsSection).queryByText(/at 10:00$/u)).not.toBeInTheDocument()
     } finally {
       view.unmount()
       client.clear()
@@ -998,7 +999,7 @@ describe("NewsDetail edge cases", () => {
     const view = renderNewsDetail(client)
     try {
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("")
-      expect(document.title).toBe("| University Ecosystem")
+      expect(document.title).toBe("| GUU Ecosystem")
       expect(screen.getByText(enNews.alt.heroFallback)).toBeInTheDocument()
     } finally {
       view.unmount()
