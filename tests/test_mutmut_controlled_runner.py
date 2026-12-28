@@ -31,6 +31,7 @@ from scripts.mutmut_controlled_runner import (
 
 FAST = ["tests/test_a.py::test_fast"]
 SLOW = ["tests/test_b.py::test_slow"]
+_MEASURED_SOURCE = Path(__file__).resolve().parents[1] / "app"
 
 
 class _Inner:
@@ -1168,7 +1169,23 @@ def _exc_from_module(
     return exc
 
 
+@pytest.fixture
+def owned_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Work in an empty repository of its own and return its root.
+
+    The synthetic frames below name files that do not exist. Under the real
+    ``app`` directory coverage would measure them and could not write a report.
+    """
+
+    root = tmp_path / "repo"
+    for name in ("app", "tests"):
+        (root / name).mkdir(parents=True)
+    monkeypatch.chdir(root)
+    return root.resolve()
+
+
 def _attach_frame(exc: BaseException, filename: str, func_name: str) -> BaseException:
+    assert not Path(filename).is_relative_to(_MEASURED_SOURCE), filename
     code = compile(
         f"def {func_name}():\n    raise exc\n",
         filename,
@@ -1232,12 +1249,11 @@ def _make_call_failure_verdict(
     return verdict
 
 
-def _make_infra_cases() -> list[tuple[str, BaseException]]:
+def _make_infra_cases(root: Path) -> list[tuple[str, BaseException]]:
     import errno
     import sqlite3
     import subprocess
 
-    root = Path.cwd().resolve()
     owned_app = str(root / "app" / "services" / "sample.py")
     owned_test = str(root / "tests" / "test_sample.py")
 
@@ -1405,8 +1421,10 @@ def _make_infra_cases() -> list[tuple[str, BaseException]]:
     ]
 
 
-def test_infrastructure_call_failures_are_never_kills_or_evidence() -> None:
-    for label, exc in _make_infra_cases():
+def test_infrastructure_call_failures_are_never_kills_or_evidence(
+    owned_tree: Path,
+) -> None:
+    for label, exc in _make_infra_cases(owned_tree):
         verdict = _make_call_failure_verdict(exc)
         assert verdict.infra_failure is True, label
         assert verdict.exit_code(1) == UNJUDGED_EXIT_CODE, label
@@ -1414,9 +1432,10 @@ def test_infrastructure_call_failures_are_never_kills_or_evidence() -> None:
         assert verdict.fixture_errors == [], label
 
 
-def test_infrastructure_setup_is_not_recorded_and_teardown_invalidates_call() -> None:
-    root = Path.cwd().resolve()
-    owned_test = str(root / "tests" / "test_sample.py")
+def test_infrastructure_setup_is_not_recorded_and_teardown_invalidates_call(
+    owned_tree: Path,
+) -> None:
+    owned_test = str(owned_tree / "tests" / "test_sample.py")
     docker_err = _attach_frame(
         _exc_from_module("docker.errors", "APIError"), owned_test, "fixture"
     )
@@ -1449,10 +1468,10 @@ def test_infrastructure_setup_is_not_recorded_and_teardown_invalidates_call() ->
     assert verdict.exit_code(1) == UNJUDGED_EXIT_CODE
 
 
-def test_message_text_never_triggers_infra_and_signatures_preserve_type_and_place() -> (
-    None
-):
-    root = Path.cwd().resolve()
+def test_message_text_never_triggers_infra_and_signatures_preserve_type_and_place(
+    owned_tree: Path,
+) -> None:
+    root = owned_tree
     owned_app = str(root / "app" / "services" / "sample.py")
     owned_test = str(root / "tests" / "test_sample.py")
     third_party = str(
@@ -2110,9 +2129,9 @@ def test_a_boxed_run_without_confirm_kills_repeats_a_fixture_error_as_before(
 
 
 def test_controlled_runner_helper_edge_branches(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owned_tree: Path
 ) -> None:
-    root = Path.cwd().resolve()
+    root = owned_tree
     owned_test = str(root / "tests" / "test_edge.py")
 
     # _spec_matches_nodeid for parametrized/sub-nodeids.
