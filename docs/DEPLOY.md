@@ -12,7 +12,7 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - Чтобы передать идентификатор релиза в Sentry, задайте `VITE_APP_RELEASE`. Значение подставляется на этапе сборки.
 - Для включения клиентского мониторинга ошибок задайте `VITE_SENTRY_DSN` и, при необходимости, `VITE_ENVIRONMENT`. В дев-сборке SDK автоматически не активируется.
 - Логгер на фронтенде (`src/app/logger.ts`) автоматически отправляет `logError`/`logWarning` в Sentry и дублирует вывод в консоль. Необработанные `Promise`/`axios` ошибки перехватываются глобальными хендлерами (`initGlobalErrorHandlers()` вызывается в `src/main.tsx`).
-- Для отдельной диагностики Web Vitals можно при сборке задать `VITE_ENABLE_WEB_VITALS=true` и, при необходимости, `VITE_WEB_VITALS_ENDPOINT`; без эндпоинта метрики пишутся в консоль. Canonical MVP release image задаёт endpoint `/api/v1/cwv`, но отключает сбор через `VITE_ENABLE_WEB_VITALS=false` и `VITE_CWV_TRUSTED_RUM=false`.
+- Для отдельной диагностики Web Vitals можно при сборке задать `VITE_ENABLE_WEB_VITALS=true` и, при необходимости, `VITE_WEB_VITALS_ENDPOINT`; без эндпоинта метрики пишутся в консоль. Canonical MVP release image отключает сбор через `VITE_ENABLE_WEB_VITALS=false`.
 - Field Core Web Vitals (field CWV) находятся вне MVP: приёмка
   не использует внешнее staging/production или измерения на реальных устройствах,
   а canonical release frontend не включает сбор field CWV. Для MVP применяются
@@ -1026,6 +1026,15 @@ production уже были перешифрованы.
 `wsHub.config.ticketTTLSeconds`: до обновления удалите их из своих Helm values.
 Gateway отдаёт обычный HTTP; TLS и HTTP/3 — задача ingress или Caddy перед ним.
 Срок жизни WebSocket-тикета задаёт только backend.
+
+### Обновление: из схемы SpiceDB убраны неиспользуемые определения
+
+В `schema.zed` больше нет `folder`, `document` и `resource`, `tenant#auditor` и
+`campus#faculty`. Запишите новую схему своим обычным инструментом. SpiceDB
+отклоняет запись (`INVALID_ARGUMENT`), пока существует хотя бы одна связь такого
+типа; появиться она могла только вручную. Сначала удалите такие связи, а перед этим
+выгрузите их, если они могут понадобиться. Команды и откат описаны в
+[ADR-008](adr/ADR-008-spicedb-rebac.md#2026-12-27-unused-definitions-and-relations-are-removed).
 
 ### Обновление с релиза, где была интеграция Spotify
 

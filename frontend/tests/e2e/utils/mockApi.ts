@@ -67,7 +67,6 @@ const DEV_BASE_API_ROOTS = new Set([
   "campus",
   "chats",
   "csp-report",
-  "cwv",
   "events",
   "grades",
   "groups",

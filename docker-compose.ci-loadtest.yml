@@ -58,8 +58,8 @@ services:
       # ~1x/s. Separate from rate_limit_default/sensitive; raise it too.
       RATE_LIMIT_WEBSOCKET: 100000/minute
       # Concurrent-session headroom for the WS load test. Each /login/json mints
-      # a session and the backend caps them per user (session_service.py:170 ->
-      # max_sessions_per_user, default 5 in non-test envs). ROUND-8 observed
+      # a session and the backend caps them per user (max_sessions_per_user,
+      # default 5). ROUND-8 observed
       # 10 VUs x 5 = 50 logins then 403 "too_many_sessions" because the test
       # re-logged-in every iteration (it cached JSON body .access_token, which
       # the login no longer returns it; auth is the HttpOnly access_token_v2 cookie). The test

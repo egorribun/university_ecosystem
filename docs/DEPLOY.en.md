@@ -12,7 +12,7 @@ _[Russian version](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - Set `VITE_APP_RELEASE` to forward the release identifier to Sentry. Values are embedded at build time.
 - To enable client-side error monitoring, set `VITE_SENTRY_DSN` and, if needed, `VITE_ENVIRONMENT`. The SDK does not activate automatically in dev builds.
 - The frontend logger (`src/app/logger.ts`) automatically sends `logError`/`logWarning` to Sentry and mirrors the output in the console. Unhandled `Promise`/`axios` errors are captured by global handlers (`initGlobalErrorHandlers()` is invoked in `src/main.tsx`).
-- For separate Web Vitals diagnostics, set `VITE_ENABLE_WEB_VITALS=true` at build time and optionally provide `VITE_WEB_VITALS_ENDPOINT`; metrics go to the console when no endpoint is set. The canonical MVP release image sets the `/api/v1/cwv` endpoint but disables collection with `VITE_ENABLE_WEB_VITALS=false` and `VITE_CWV_TRUSTED_RUM=false`.
+- For separate Web Vitals diagnostics, set `VITE_ENABLE_WEB_VITALS=true` at build time and optionally provide `VITE_WEB_VITALS_ENDPOINT`; metrics go to the console when no endpoint is set. The canonical MVP release image disables collection with `VITE_ENABLE_WEB_VITALS=false`.
 - Field Core Web Vitals (field CWV) are outside the MVP: acceptance does not use
   external staging/production or measurements from physical devices, and the
   canonical release frontend does not enable field collection. MVP performance
@@ -1017,6 +1017,15 @@ The chart schema now rejects `gateway.config.h3Enabled` and
 `wsHub.config.ticketTTLSeconds`: remove them from your own Helm values before the
 upgrade. The gateway serves plain HTTP; TLS and HTTP/3 are the job of the ingress
 or Caddy in front of it. The backend alone sets the lifetime of a WebSocket ticket.
+
+### Upgrading: the SpiceDB schema lost unused definitions
+
+`schema.zed` no longer defines `folder`, `document` and `resource`,
+`tenant#auditor` or `campus#faculty`. Write the new schema with your usual tool.
+SpiceDB refuses the write (`INVALID_ARGUMENT`) while a relationship of one of them
+exists; only a relationship added by hand can. Delete those first, and export them
+before that if you may want them back. The commands and the rollback are in
+[ADR-008](adr/ADR-008-spicedb-rebac.md#2026-12-27-unused-definitions-and-relations-are-removed).
 
 ### Upgrading from a release with the Spotify integration
 
