@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 
 from tests.conftest import call_injected
@@ -34,10 +35,14 @@ def _subscription(**overrides):
     return SimpleNamespace(**values)
 
 
-async def _bind(subscription, *, user_id, requested_topics=None, user_agent=""):
+async def _bind(
+    subscription, *, user_id, requested_topics=None, user_agent="", replaced=()
+):
     from app.routers import notifications
 
     db = AsyncMock()
+    # The delete of the devices over the limit answers with the removed ids.
+    db.scalars.return_value.all = MagicMock(return_value=list(replaced))
     now = datetime(2026, 9, 25, 12, 0, tzinfo=UTC)
     with (
         patch.object(
@@ -112,6 +117,32 @@ async def test_binding_does_not_report_a_transfer_without_a_new_owner(owner):
 
 
 @pytest.mark.asyncio
+async def test_binding_replaces_the_callers_devices_used_longest_ago():
+    caller = uuid.uuid4()
+    subscription = _subscription(user_id=caller)
+
+    db, _resolver, logger, _now = await _bind(
+        subscription, user_id=caller, replaced=(uuid.uuid4(), uuid.uuid4())
+    )
+
+    query = db.scalars.await_args.args[0].compile(dialect=postgresql.dialect())
+    sql = " ".join(str(query).split())
+    # The caller's devices other than the one registering, past the nine used last.
+    assert sql.startswith("DELETE FROM push_subscriptions WHERE ")
+    assert (
+        "WHERE push_subscriptions.user_id = %(user_id_1)s::UUID "
+        "AND push_subscriptions.id != %(id_1)s::UUID "
+        "ORDER BY coalesce(push_subscriptions.last_seen_at, "
+        "push_subscriptions.created_at) DESC, push_subscriptions.id DESC "
+        "LIMIT ALL OFFSET %(param_1)s"
+    ) in sql
+    assert query.params == {"user_id_1": caller, "id_1": subscription.id, "param_1": 9}
+    logger.info.assert_called_once_with(
+        "push.subscribe.devices_replaced", extra={"user_id": caller, "replaced": 2}
+    )
+
+
+@pytest.mark.asyncio
 async def test_final_integrity_recovery_binds_the_endpoint_to_the_caller(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -133,6 +164,7 @@ async def test_final_integrity_recovery_binds_the_endpoint_to_the_caller(
     request.headers.get.return_value = None
     db = AsyncMock()
     db.add = MagicMock()
+    db.scalars.return_value.all = MagicMock(return_value=[])
     db.execute.side_effect = [_result() for _ in range(3)] + [
         _result(scalar_one_or_none=existing)
     ]
