@@ -354,7 +354,9 @@ describe("useMapEvents — building resolution", () => {
     const ev = result.current.events[0]!
     expect(ev.id).toBe("translated-en")
     expect(ev.buildingId).toBe("ГУК")
-    expect(ev.geoCoords).toEqual(campusData.getBuildingById("ГУК", "en")!.geoCoords)
+    expect(ev.geoCoords).toEqual(
+      campusData.getCampusBuildings("en").find((b) => b.letter === "ГУК")!.geoCoords
+    )
     expect(ev.location).toBe("Main Building 305")
   })
 
@@ -405,7 +407,9 @@ describe("useMapEvents — building resolution", () => {
     expect(result.current.events).toHaveLength(1)
     const ev = result.current.events[0]!
     expect(ev.buildingId).toBe("ГУК")
-    expect(ev.geoCoords).toEqual(campusData.getBuildingById("ГУК", "en")!.geoCoords)
+    expect(ev.geoCoords).toEqual(
+      campusData.getCampusBuildings("en").find((b) => b.letter === "ГУК")!.geoCoords
+    )
     expect(ev.location).toBe("ГУК-305")
   })
 

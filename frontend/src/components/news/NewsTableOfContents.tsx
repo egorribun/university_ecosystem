@@ -2,8 +2,13 @@ import { useEffect, useRef, useState } from "react"
 import { List as TocIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
-import type { TocEntry } from "@/hooks/useArticleHeadings"
 import useMediaQuery from "@/hooks/useMediaQuery"
+
+export interface TocEntry {
+  id: string
+  text: string
+  level: number
+}
 
 interface NewsTableOfContentsProps {
   headings: TocEntry[]

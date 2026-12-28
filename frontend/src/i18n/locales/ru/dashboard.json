@@ -91,12 +91,6 @@
   "academicWeek": "{{week}} нед.",
   "parityEven": "чётная",
   "parityOdd": "нечётная",
-  "timeline": {
-    "lessonCount_one": "{{count}} занятие",
-    "lessonCount_few": "{{count}} занятия",
-    "lessonCount_many": "{{count}} занятий",
-    "lessonCount_other": "{{count}} занятия"
-  },
   "viewAll": "Посмотреть все",
   "scope": {
     "today": "Сегодня",

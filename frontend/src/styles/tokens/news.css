@@ -4,15 +4,9 @@
      Scoped under .news-theme — mirrors dashboard.css structure.
      ═══════════════════════════════════════════════════════ */
   .news-theme {
-    /* ── Typography ─────────────────────────────────────── */
-    --fs-news-hero: clamp(1.875rem, 3.2vw, 2.75rem);
-    --fs-news-subtitle: clamp(0.9375rem, 1vw, 1.125rem);
-    --fs-news-card-title: clamp(1.05rem, 1.8vw, 1.25rem);
-
     /* Category badge colors moved to semantics.css :root */
 
     /* ── Editorial typography ────────────────── */
-    --fs-news-dropcap: 3.5em;
     --news-body-max-width: 65ch;
     --news-paragraph-spacing: 1.75em;
     --news-pullquote-border: 3px solid var(--color-brand);
@@ -286,34 +280,6 @@
   container-name: news-card;
 }
 
-@container news-card (max-width: 280px) {
-  .news-card-title {
-    font-size: 0.875rem;
-  }
-  .news-card-preview {
-    display: none;
-  }
-  .news-card-footer {
-    gap: 0.5rem;
-  }
-}
-
-/* Intermediate — preview visible but clamped */
-@container news-card (min-width: 281px) and (max-width: 399px) {
-  .news-card-title {
-    font-size: 1rem;
-  }
-  .news-card-preview {
-    -webkit-line-clamp: 2;
-  }
-}
-
-@container news-card (min-width: 400px) {
-  .news-card-title {
-    font-size: 1.25rem;
-  }
-}
-
 /* ═══════════════════════════════════════════════════════
    HEART CELEBRATE — like pulse
    ═══════════════════════════════════════════════════════ */
@@ -387,10 +353,6 @@
     color: black;
   }
 
-  .news-theme.news-theme .news-article-body .news-dropcap::first-letter {
-    color: black;
-  }
-
   .news-theme.news-theme .news-pullquote {
     border-left-color: var(--text-primary, #333);
     color: var(--text-primary, #333);
@@ -423,13 +385,6 @@
    ═══════════════════════════════════════════════════════ */
 
 @media (prefers-reduced-motion: reduce) {
-  .news-article-body .news-dropcap::first-letter {
-    float: none;
-    font-size: inherit;
-    line-height: inherit;
-    padding-right: 0;
-  }
-
   .news-reading-progress {
     display: none;
   }

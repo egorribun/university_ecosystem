@@ -1,10 +1,4 @@
-import {
-  queryOptions,
-  useQuery,
-  type QueryClient,
-  type UseQueryOptions,
-  type UseQueryResult,
-} from "@tanstack/react-query"
+import { queryOptions } from "@tanstack/react-query"
 
 import { fetchDeadLetterQueue } from "@/api/notifications"
 
@@ -85,30 +79,3 @@ export const adminDeadLetterQueueQueryOptions = (params?: AdminDeadLetterQueuePa
     gcTime: QUERY_GC_TIME_MS,
     meta: { persist: false },
   })
-
-type UseAdminDeadLetterQueueOptions = Omit<
-  UseQueryOptions<
-    AdminDeadLetterQueueData,
-    Error,
-    AdminDeadLetterQueueData,
-    AdminDeadLetterQueueQueryKey
-  >,
-  "queryKey" | "queryFn"
->
-
-/**
- * Component-side hook for the dead-letter queue. Thin wrapper around
- * `useQuery(adminDeadLetterQueueQueryOptions())`.
- */
-export const useAdminDeadLetterQueueQuery = (
-  options?: UseAdminDeadLetterQueueOptions
-): UseQueryResult<AdminDeadLetterQueueData, Error> =>
-  useQuery({ ...adminDeadLetterQueueQueryOptions(), ...options })
-
-/**
- * Invalidate the dead-letter queue cache after a mutation (retry / purge).
- * Mirrors `invalidateSessions` pattern.
- */
-export const invalidateAdminDeadLetterQueue = async (queryClient: QueryClient) => {
-  await queryClient.invalidateQueries({ queryKey: adminDeadLetterQueueQueryKey })
-}

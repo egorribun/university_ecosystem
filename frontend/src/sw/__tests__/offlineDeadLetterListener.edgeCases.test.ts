@@ -51,7 +51,7 @@ function createDirectContainer() {
 
 const VALID_NOTICE = {
   type: OFFLINE_DEAD_LETTER_MESSAGE_TYPE,
-  store: "pending-mutations",
+  store: "pending-reports",
   reason: "retries-exhausted:network",
 }
 
@@ -64,7 +64,7 @@ describe("offlineDeadLetterListener edge cases", () => {
     vi.restoreAllMocks()
   })
 
-  it.each(["prefix-pending-mutations", "evil/pending-reports", "xpending-navigations"])(
+  it.each(["prefix-pending-reports", "evil/pending-reports", "xpending-navigations"])(
     "rejects store name %s that does not start with the pending- prefix",
     (prefixedStore) => {
       const { container, sendDirect } = createDirectContainer()
@@ -87,7 +87,7 @@ describe("offlineDeadLetterListener edge cases", () => {
 
     const callablePayload = Object.assign(() => undefined, {
       type: OFFLINE_DEAD_LETTER_MESSAGE_TYPE,
-      store: "pending-mutations",
+      store: "pending-reports",
       reason: "network",
     })
 

@@ -11,10 +11,6 @@
   "prev": "Previous",
   "today": "Today",
   "next": "Next",
-  "sync": {
-    "offline": "Offline ({{count}} queued)",
-    "online": "All synced"
-  },
   "time": {
     "minuteShort": "min"
   },
@@ -39,18 +35,6 @@
       "campus": "Campus",
       "chats": "Chats",
       "content": "News and events"
-    }
-  },
-  "ai": {
-    "summaryBadge": "AI summary",
-    "showLess": "Show less",
-    "readMore": "Read more"
-  },
-  "notifications": {
-    "relevance": {
-      "high": "High relevance",
-      "medium": "Medium relevance",
-      "low": "Low relevance"
     }
   },
   "dialogs": {
@@ -146,17 +130,12 @@
     "unlike": "Unlike",
     "addBookmark": "Bookmark",
     "removeBookmark": "Remove bookmark",
-    "loadingProfile": "Loading profile",
-    "loadingSchedule": "Loading schedule",
     "loadingUserMenu": "Loading user menu",
     "loadingGreeting": "Loading greeting",
     "loadingTime": "Loading time",
     "loadingWeather": "Loading weather",
     "loadingDate": "Loading date",
-    "loadingStory": "Loading story",
-    "loadingAvatar": "Loading avatar",
-    "loadingName": "Loading name",
-    "loadingSubject": "Loading subject"
+    "loadingStory": "Loading story"
   },
   "cta": {
     "learnMore": "Learn more"

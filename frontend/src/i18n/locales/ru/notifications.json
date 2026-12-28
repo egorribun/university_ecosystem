@@ -5,9 +5,6 @@
   "toast": {
     "open": "Открыть"
   },
-  "reminders": {
-    "startsSoon": "Через {{minutes}} мин."
-  },
   "topics": {
     "newsPublished": "Опубликованные новости",
     "scheduleChanged": "Изменения расписания",
@@ -40,9 +37,5 @@
     "topicDisabled": "Тема «{{label}}» отключена",
     "updateFailed": "Не удалось обновить настройки уведомлений",
     "detectFailed": "Не удалось определить подписку на push"
-  },
-  "sync": {
-    "title": "Синхронизация",
-    "body": "Ваши действия успешно сохранены"
   }
 }

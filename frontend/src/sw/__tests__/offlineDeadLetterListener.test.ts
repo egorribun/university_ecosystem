@@ -20,7 +20,7 @@ function createContainer() {
 
 const valid = {
   type: OFFLINE_DEAD_LETTER_MESSAGE_TYPE,
-  store: "pending-mutations",
+  store: "pending-reports",
   reason: "retries-exhausted:network",
 }
 

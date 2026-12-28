@@ -234,11 +234,6 @@ export const dynamicTranslationRegistry = {
     "schedule:parity.even",
     "schedule:parity.all",
   ],
-  "config.label": [
-    "common:notifications.relevance.high",
-    "common:notifications.relevance.medium",
-    "common:notifications.relevance.low",
-  ],
   "data.translationKey": [
     "dashboard:weather.conditions.clear",
     "dashboard:weather.conditions.mostlyClear",

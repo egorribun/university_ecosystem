@@ -248,9 +248,6 @@ async function persistSubscriptionWithBackoff(
   }
 }
 
-// Re-exported for compatibility if needed, but preferable to use storage directly
-export const PUSH_CONSENT_STORAGE_KEY = "push-notification-consent"
-
 export function hasPushConsent(): boolean {
   return pushConsentStorage.get() === "granted"
 }
@@ -632,62 +629,6 @@ async function runEnsurePushSubscription(
   }
 
   return sub
-}
-
-type UnsubscribePushOptions = {
-  registration?: ServiceWorkerRegistration
-  preserveConsent?: boolean
-  preserveTopics?: boolean
-}
-
-function clearPushLocals(
-  options?: Pick<UnsubscribePushOptions, "preserveConsent" | "preserveTopics">
-) {
-  if (!options?.preserveConsent) {
-    pushConsentStorage.remove()
-  }
-  pushSubStorage.remove()
-  pushOwnerStorage.remove()
-  if (!options?.preserveTopics) {
-    pushTopicsStorage.remove()
-  }
-}
-
-export async function unsubscribePush(options?: UnsubscribePushOptions) {
-  if (!("serviceWorker" in navigator)) {
-    clearPushLocals(options)
-    return false
-  }
-
-  const registration = await resolveServiceWorkerRegistration(options?.registration)
-
-  if (!registration) {
-    clearPushLocals(options)
-    return false
-  }
-
-  const subscription = await registration.pushManager.getSubscription()
-  if (!subscription) {
-    clearPushLocals(options)
-    return true
-  }
-
-  const endpoint = subscription.endpoint
-  let deleted = false
-  if (endpoint) {
-    try {
-      await deleteSubscription(endpoint)
-      deleted = true
-    } catch (error) {
-      logWarning("Failed to delete push subscription on server", error)
-    }
-  }
-
-  const ok = await subscription.unsubscribe()
-
-  clearPushLocals(options)
-
-  return ok && (deleted || !endpoint)
 }
 
 export function isPushSupported(): boolean {

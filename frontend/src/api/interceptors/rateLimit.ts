@@ -16,8 +16,6 @@ export const parsePositiveInteger = (value: unknown, fallback: number): number =
   }
   return fallback
 }
-
-export const RATE_LIMIT_DEFAULT_DELAY_MS = 2000
 export const RATE_LIMIT_MAX_RETRY = 2
 const RATE_LIMIT_WINDOW_MS = 60_000
 

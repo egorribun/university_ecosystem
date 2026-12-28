@@ -2,8 +2,7 @@ import { useLayoutEffect, type ReactNode } from "react"
 import { render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createMediaQueryList } from "@/tests/helpers/matchMedia"
-import { NewsTableOfContents } from "@/components/news/NewsTableOfContents"
-import type { TocEntry } from "@/hooks/useArticleHeadings"
+import { NewsTableOfContents, type TocEntry } from "@/components/news/NewsTableOfContents"
 
 const HEADINGS: TocEntry[] = [
   { id: "background", text: "Background", level: 2 },

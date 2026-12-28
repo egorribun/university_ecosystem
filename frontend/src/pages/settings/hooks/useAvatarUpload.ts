@@ -73,7 +73,7 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
         await api.post("/users/me/avatar", formData, {
           headers: { "Content-Type": "multipart/form-data" },
         })
-        if (!isCurrent()) return
+        // The refresh refuses an operation that is no longer current.
         let refreshedUser
         try {
           refreshedUser = await refreshUser(isCurrent)
@@ -123,7 +123,6 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
     setBusy(true)
     try {
       await api.delete("/users/me/avatar")
-      if (!isCurrent()) return
       let refreshedUser
       try {
         refreshedUser = await refreshUser(isCurrent)

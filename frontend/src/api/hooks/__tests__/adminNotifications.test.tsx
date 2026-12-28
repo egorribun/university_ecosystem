@@ -5,10 +5,9 @@
  *   - adminDeadLetterQueueQueryKey: static cache key
  *   - adminDeadLetterQueueQueryOptions(): staleTime, gcTime, queryFn shape,
  *     signal forwarding to fetchDeadLetterQueue
- *   - useAdminDeadLetterQueueQuery(): success, loading, error, enabled states
- *   - invalidateAdminDeadLetterQueue(): invalidation helper
+ *   - useQuery over adminDeadLetterQueueQueryOptions(): success, loading, error states
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { renderHook, waitFor } from "@testing-library/react"
 import type { PropsWithChildren } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -23,8 +22,6 @@ import {
   ADMIN_DEAD_LETTER_PAGE_SIZE,
   adminDeadLetterQueueQueryKey,
   adminDeadLetterQueueQueryOptions,
-  invalidateAdminDeadLetterQueue,
-  useAdminDeadLetterQueueQuery,
 } from "@/api/hooks/adminNotifications"
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -98,8 +95,8 @@ describe("adminDeadLetterQueueQueryOptions", () => {
   })
 })
 
-// ── useAdminDeadLetterQueueQuery ────────────────────────────────────────────
-describe("useAdminDeadLetterQueueQuery", () => {
+// ── adminDeadLetterQueueQueryOptions through useQuery ─────────────────────
+describe("adminDeadLetterQueueQueryOptions in useQuery", () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
@@ -109,7 +106,7 @@ describe("useAdminDeadLetterQueueQuery", () => {
   it("fetches dead-letter queue data and returns on success", async () => {
     fetchMock.mockResolvedValueOnce(DEAD_LETTER_STUB)
 
-    const { result } = renderHook(() => useAdminDeadLetterQueueQuery(), {
+    const { result } = renderHook(() => useQuery(adminDeadLetterQueueQueryOptions()), {
       wrapper: makeWrapper(queryClient),
     })
 
@@ -123,7 +120,7 @@ describe("useAdminDeadLetterQueueQuery", () => {
   it("forwards signal to fetchDeadLetterQueue", async () => {
     fetchMock.mockResolvedValueOnce(DEAD_LETTER_STUB)
 
-    const { result } = renderHook(() => useAdminDeadLetterQueueQuery(), {
+    const { result } = renderHook(() => useQuery(adminDeadLetterQueueQueryOptions()), {
       wrapper: makeWrapper(queryClient),
     })
 
@@ -136,7 +133,7 @@ describe("useAdminDeadLetterQueueQuery", () => {
   it("enters error state when fetchDeadLetterQueue fails", async () => {
     fetchMock.mockRejectedValueOnce(new Error("500 Internal Server Error"))
 
-    const { result } = renderHook(() => useAdminDeadLetterQueueQuery(), {
+    const { result } = renderHook(() => useQuery(adminDeadLetterQueueQueryOptions()), {
       wrapper: makeWrapper(queryClient),
     })
 
@@ -146,32 +143,14 @@ describe("useAdminDeadLetterQueueQuery", () => {
   })
 
   it("respects the enabled option", async () => {
-    const { result } = renderHook(() => useAdminDeadLetterQueueQuery({ enabled: false }), {
-      wrapper: makeWrapper(queryClient),
-    })
+    const { result } = renderHook(
+      () => useQuery({ ...adminDeadLetterQueueQueryOptions(), enabled: false }),
+      {
+        wrapper: makeWrapper(queryClient),
+      }
+    )
 
     expect(result.current.fetchStatus).toBe("idle")
     expect(fetchMock).not.toHaveBeenCalled()
-  })
-})
-
-// ── invalidateAdminDeadLetterQueue ──────────────────────────────────────────
-describe("invalidateAdminDeadLetterQueue", () => {
-  it("invalidates the dead-letter queue cache slot", async () => {
-    const client = new QueryClient()
-    const spy = vi.spyOn(client, "invalidateQueries")
-
-    await invalidateAdminDeadLetterQueue(client)
-
-    expect(spy).toHaveBeenCalledWith({
-      queryKey: adminDeadLetterQueueQueryKey,
-    })
-  })
-
-  it("returns the underlying invalidateQueries promise (awaitable)", async () => {
-    const client = new QueryClient()
-    const result = invalidateAdminDeadLetterQueue(client)
-    expect(result).toBeInstanceOf(Promise)
-    await expect(result).resolves.toBeUndefined()
   })
 })

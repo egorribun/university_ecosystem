@@ -971,7 +971,7 @@ test("isolates the recurrent unmeasured API/core timeout graph in dedicated firs
     ["src/api/mfa.ts", 37],
     ["src/api/news.ts", 65],
     ["src/api/notifications.ts", 110],
-    ["src/api/offlineMutationQueue.ts", 24],
+    ["src/api/offlineSession.ts", 24],
     ["src/api/schemas/wsMessage.ts", 151],
     ["src/api/stories.ts", 16],
     ["src/App.tsx", 9],
@@ -1069,29 +1069,20 @@ test("isolates every source from the observed UI and auth timeout shards", async
   const uiHotspots = [
     "src/components/ui/Button.tsx",
     "src/components/ui/Card.tsx",
-    "src/components/ui/CardActionArea.tsx",
     "src/components/ui/Checkbox.tsx",
     "src/components/ui/ConfirmDialog.tsx",
-    "src/components/ui/ContentCard.tsx",
-    "src/components/ui/ContentSummary.tsx",
     "src/components/ui/Dialog.tsx",
     "src/components/ui/EmptyState.tsx",
     "src/components/ui/GlobalHapticsListener.tsx",
     "src/components/ui/Input.tsx",
     "src/components/ui/LiveRegionProvider.tsx",
-    "src/components/ui/MediaSlot.tsx",
     "src/components/ui/NewsCardSkeleton.tsx",
-    "src/components/ui/NotificationRelevanceScore.tsx",
-    "src/components/ui/ProfileCardSkeleton.tsx",
     "src/components/ui/ProgressBar.tsx",
     "src/components/ui/RadioGroup.tsx",
     "src/components/ui/data-table/DataTable.tsx",
     "src/components/ui/data-table/DataTableColumnHeader.tsx",
     "src/components/ui/data-table/DataTablePagination.tsx",
     "src/components/ui/data-table/dataTableFeatures.ts",
-    "src/components/ui/motion/FadeIn.tsx",
-    "src/components/ui/motion/ScaleIn.tsx",
-    "src/components/ui/motion/StaggerChildren.tsx",
     // Run 34634679511 shard 41/64: these files formed the unweighted UI
     // graph that reached the 120-minute producer limit. They must remain in
     // the first-attempt cost-aware prefix as the planner evolves.
@@ -1100,7 +1091,6 @@ test("isolates every source from the observed UI and auth timeout shards", async
     "src/components/ui/Badge.tsx",
     "src/components/ui/SEO.tsx",
     "src/components/ui/SafeHtml.tsx",
-    "src/components/ui/ScheduleCardSkeleton.tsx",
     "src/components/ui/Select.tsx",
     "src/components/ui/Skeleton.tsx",
     "src/components/ui/SkeletonMorph.tsx",
@@ -1281,8 +1271,8 @@ test("rebalances the observed shard-33 timeout graph without changing coverage d
         end: { line: index * 2, column: 4 },
       },
     }))
-  // These are the eleven sources assigned to shard 33 in run
-  // 35160102569 (505 mutants, 71 static). The static-heavy sources are
+  // These are the sources assigned to shard 33 in run 35160102569 (505
+  // mutants, 71 static) that still exist. The static-heavy sources are
   // intentionally checked as independent units; the remaining sources still
   // use the weighted first-attempt lane.
   const timeoutGraph = [
@@ -1292,7 +1282,6 @@ test("rebalances the observed shard-33 timeout graph without changing coverage d
     ["src/api/notifications.ts", 67],
     ["src/app/hydration.ts", 40],
     ["src/components/ui/Button.tsx", 45],
-    ["src/components/ui/NotificationRelevanceScore.tsx", 25],
     ["src/components/ui/RadioGroup.tsx", 44],
     ["src/components/ui/data-table/DataTable.tsx", 29],
     ["src/components/ui/data-table/dataTableFeatures.ts", 8],
@@ -1332,7 +1321,6 @@ test("rebalances the observed shard-33 timeout graph without changing coverage d
     "src/api/hooks/adminUsers.ts",
     "src/api/notifications.ts",
     "src/components/ui/Button.tsx",
-    "src/components/ui/NotificationRelevanceScore.tsx",
   ])
   const staticShardIndexes = plan.flatMap((shard, index) =>
     shard.files.some((pattern) => staticSources.has(pattern.split(":", 1)[0])) ? [index] : []
@@ -2202,7 +2190,7 @@ function nightlyStaticInventory(staticBlocks = NIGHTLY_STATIC_BLOCKS) {
     ["src/api/hooks/users.ts", 8],
     ["src/api/weather.ts", 174],
     ["src/api/mfa.ts", 40],
-    ["src/api/offlineMutationQueue.ts", 38],
+    ["src/api/offlineSession.ts", 38],
     ...Array.from({ length: 66 }, (_, index) => [
       `src/regular/file-${String(index).padStart(2, "0")}.ts`,
       800,

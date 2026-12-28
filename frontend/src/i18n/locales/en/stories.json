@@ -11,7 +11,6 @@
     "ctaUrl": "Action link",
     "publishedAt": "Publish date",
     "expiresAt": "Expiration date",
-    "submit": "Publish story",
     "success": "Story created successfully.",
     "previewAlt": "Story cover preview",
     "previewTitleFallback": "Title",
@@ -36,23 +35,6 @@
       "updateTimer": "Update timer",
       "unpublish": "Unpublish",
       "clearCover": "Remove file"
-    },
-    "timeLeft": {
-      "label": "Expires in {{time}}",
-      "unknown": "Expiration time unknown",
-      "expired": "Publication expired",
-      "days_one": "{{count}} day",
-      "days_few": "{{count}} days",
-      "days_many": "{{count}} days",
-      "days_other": "{{count}} days",
-      "hours_one": "{{count}} hour",
-      "hours_few": "{{count}} hours",
-      "hours_many": "{{count}} hours",
-      "hours_other": "{{count}} hours",
-      "minutes_one": "{{count}} minute",
-      "minutes_few": "{{count}} minutes",
-      "minutes_many": "{{count}} minutes",
-      "minutes_other": "{{count}} minutes"
     }
   },
   "errors": {

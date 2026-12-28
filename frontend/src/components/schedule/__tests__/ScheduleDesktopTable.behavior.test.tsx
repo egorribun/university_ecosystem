@@ -58,15 +58,25 @@ const ADMIN_USER: TableProps["user"] = { ...testUser, role: "admin" }
 
 type TableProps = ComponentProps<typeof ScheduleDesktopTable>
 
+const observeSpy = vi.fn()
+const disconnectSpy = vi.fn()
+let lastResizeObserver: ControlledResizeObserver | null = null
+
+function recordResizeObserver(observer: ControlledResizeObserver): void {
+  lastResizeObserver = observer
+}
+
 class ControlledResizeObserver implements ResizeObserver {
   private readonly callback: ResizeObserverCallback
   private readonly observed = new Set<Element>()
 
   constructor(callback: ResizeObserverCallback) {
     this.callback = callback
+    recordResizeObserver(this)
   }
 
   observe(target: Element): void {
+    observeSpy(target)
     this.observed.add(target)
     this.notify()
   }
@@ -76,6 +86,7 @@ class ControlledResizeObserver implements ResizeObserver {
   }
 
   disconnect(): void {
+    disconnectSpy()
     this.observed.clear()
   }
 
@@ -102,23 +113,36 @@ function baseProps(overrides: Partial<TableProps> = {}): TableProps {
     onDeleteLesson: vi.fn(),
     getLessonTypeColor: () => "var(--lt-lecture-badge)",
     getLessonTypeLabel: (value) => value ?? "Lecture",
-    notesMap: new Map<string, boolean>(),
     ...overrides,
   }
 }
 
+/** The card of a lesson: its open button is laid over it. */
+function lessonCard(subject: RegExp): HTMLElement {
+  return screen.getByRole("button", { name: subject }).parentElement!
+}
+
 function ContextProbe() {
-  const { addDay, activeDialog } = useSchedulePage()
-  return <output aria-label="Dialog state">{`${addDay ?? ""}:${activeDialog ?? ""}`}</output>
+  const { addDay, activeDialog, selectedLesson } = useSchedulePage()
+  return (
+    <>
+      <output aria-label="Dialog state">{`${addDay ?? ""}:${activeDialog ?? ""}`}</output>
+      <output aria-label="Selected lesson">{selectedLesson?.id ?? ""}</output>
+    </>
+  )
 }
 
 describe("ScheduleDesktopTable behavior", () => {
   beforeEach(() => {
+    observeSpy.mockReset()
+    disconnectSpy.mockReset()
+    lastResizeObserver = null
     vi.stubGlobal("ResizeObserver", ControlledResizeObserver)
     useScheduleUIStore.setState({ hiddenWeekdays: [], compactMode: false })
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
@@ -252,7 +276,7 @@ describe("ScheduleDesktopTable behavior", () => {
     expect(screen.getByRole("button", { name: /Databases/ })).not.toHaveAttribute("aria-current")
   })
 
-  it("keeps empty grid cells out of tab order with sequential aria-colindex values", () => {
+  it("keeps grid cells out of tab order with sequential aria-colindex values", () => {
     render(
       <SchedulePageProvider>
         <ScheduleDesktopTable {...baseProps()} />
@@ -263,6 +287,8 @@ describe("ScheduleDesktopTable behavior", () => {
     const rows = within(grid).getAllByRole("row")
 
     const row0Cells = within(rows[1]!).getAllByRole("gridcell")
+    expect(row0Cells[0]).toHaveAttribute("tabindex", "-1")
+    expect(row0Cells[0]).toHaveAttribute("aria-colindex", "2")
     expect(row0Cells[1]).toHaveTextContent("No lessons")
     expect(row0Cells[1]).toHaveAttribute("tabindex", "-1")
     expect(row0Cells[1]).toHaveAttribute("aria-colindex", "3")
@@ -271,6 +297,40 @@ describe("ScheduleDesktopTable behavior", () => {
     expect(row1Cells[2]).toHaveAttribute("aria-label", "No lesson")
     expect(row1Cells[2]).toHaveAttribute("tabindex", "-1")
     expect(row1Cells[2]).toHaveAttribute("aria-colindex", "4")
+  })
+
+  it("lets the cards appear row by row, left to right", () => {
+    render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps()} />
+      </SchedulePageProvider>
+    )
+
+    const order = (name: RegExp) => lessonCard(name).style.getPropertyValue("--sched-stagger-i")
+    expect(order(/Linear Algebra/)).toBe("0")
+    expect(order(/Databases/)).toBe("2")
+    expect(order(/Programming/)).toBe("6")
+  })
+
+  it("shows the scroll hint only while the days do not fit", () => {
+    let content = 800
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(() => content)
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(800)
+    const tableView = () => (
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps()} />
+      </SchedulePageProvider>
+    )
+    const { container } = render(tableView())
+    const frame = container.querySelector(".schedule-grid-container")!
+    expect(frame).not.toHaveAttribute("data-overflows")
+
+    // Another set of days is measured again.
+    content = 900
+    act(() => {
+      useScheduleUIStore.setState({ hiddenWeekdays: [5] })
+    })
+    expect(frame).toHaveAttribute("data-overflows")
   })
 
   it("shows break pills only between same-day lessons with a positive gap", () => {
@@ -310,5 +370,338 @@ describe("ScheduleDesktopTable behavior", () => {
       </SchedulePageProvider>
     )
     expect(screen.queryByText(/^Break —/)).not.toBeInTheDocument()
+  })
+
+  it("falls back to backend weekday names when weekdayLabels is shorter", () => {
+    render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps({ weekdayLabels: ["Mon", "Tue"], user: ADMIN_USER })} />
+      </SchedulePageProvider>
+    )
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    expect(within(grid).getByRole("columnheader", { name: /Mon/ })).toBeInTheDocument()
+    expect(within(grid).getByRole("columnheader", { name: /Tue/ })).toBeInTheDocument()
+    expect(within(grid).getByRole("columnheader", { name: /wednesday/ })).toBeInTheDocument()
+    expect(within(grid).getByRole("columnheader", { name: /thursday/ })).toBeInTheDocument()
+    expect(within(grid).getByRole("columnheader", { name: /friday/ })).toBeInTheDocument()
+    expect(within(grid).getByRole("columnheader", { name: /saturday/ })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add lesson for Tue" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add lesson for wednesday" })).toBeInTheDocument()
+
+    act(() => {
+      useScheduleUIStore.setState({ hiddenWeekdays: [0] })
+    })
+
+    expect(within(grid).getByRole("columnheader", { name: /Tue/ })).toBeInTheDocument()
+    expect(within(grid).getByRole("columnheader", { name: /wednesday/ })).toBeInTheDocument()
+  })
+
+  it("disconnects ResizeObserver on unmount and when visible day count changes", () => {
+    const { unmount } = render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps()} />
+      </SchedulePageProvider>
+    )
+
+    expect(observeSpy).toHaveBeenCalledTimes(1)
+    expect(disconnectSpy).not.toHaveBeenCalled()
+
+    act(() => {
+      useScheduleUIStore.setState({ hiddenWeekdays: [5] })
+    })
+
+    expect(disconnectSpy).toHaveBeenCalledTimes(1)
+    expect(observeSpy).toHaveBeenCalledTimes(2)
+
+    unmount()
+    expect(disconnectSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it("sets data-overflows strictly when scrollWidth exceeds clientWidth", () => {
+    let content = 800
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(() => content)
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(800)
+
+    const { container } = render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps()} />
+      </SchedulePageProvider>
+    )
+    const frame = container.querySelector(".schedule-grid-container")!
+    expect(frame).not.toHaveAttribute("data-overflows")
+
+    content = 799
+    lastResizeObserver?.notify()
+    expect(frame).not.toHaveAttribute("data-overflows")
+
+    content = 801
+    lastResizeObserver?.notify()
+    expect(frame).toHaveAttribute("data-overflows")
+
+    content = 800
+    lastResizeObserver?.notify()
+    expect(frame).not.toHaveAttribute("data-overflows")
+  })
+
+  it("updates grid geometry, ARIA indices, stagger values, and today column after hiding days", () => {
+    const { rerender } = render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps({ hasToday: true, todayIdx: 2 })} />
+      </SchedulePageProvider>
+    )
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    expect(grid.style.gridTemplateColumns).toBe(
+      "var(--sched-grid-header-w) repeat(6, minmax(var(--sched-grid-col-min), 1fr))"
+    )
+    expect(grid.style.minWidth).toBe(
+      "calc(var(--sched-grid-header-w) + 6 * var(--sched-grid-col-min))"
+    )
+
+    const initialRows = within(grid).getAllByRole("row")
+    expect(initialRows[0]).toHaveAttribute("aria-rowindex", "1")
+    expect(initialRows[1]).toHaveAttribute("aria-rowindex", "2")
+    expect(initialRows[2]).toHaveAttribute("aria-rowindex", "3")
+
+    const initialHeaders = within(grid).getAllByRole("columnheader")
+    expect(initialHeaders[0]).toHaveAttribute("aria-colindex", "1")
+    for (let i = 1; i < initialHeaders.length; i += 1) {
+      expect(initialHeaders[i]).toHaveAttribute("aria-colindex", String(i + 1))
+      expect(initialHeaders[i]!.style.getPropertyValue("--sched-col-i")).toBe(String(i - 1))
+    }
+
+    const rowHeaders = within(grid).getAllByRole("rowheader")
+    expect(rowHeaders[0]).toHaveAttribute("aria-colindex", "1")
+    expect(rowHeaders[1]).toHaveAttribute("aria-colindex", "1")
+
+    act(() => {
+      useScheduleUIStore.setState({ hiddenWeekdays: [4] })
+    })
+
+    expect(grid).toHaveAttribute("aria-colcount", "6")
+    expect(grid.style.gridTemplateColumns).toBe(
+      "var(--sched-grid-header-w) repeat(5, minmax(var(--sched-grid-col-min), 1fr))"
+    )
+    expect(grid.style.minWidth).toBe(
+      "calc(var(--sched-grid-header-w) + 5 * var(--sched-grid-col-min))"
+    )
+    expect(lessonCard(/Programming/).style.getPropertyValue("--sched-stagger-i")).toBe("5")
+
+    act(() => {
+      useScheduleUIStore.setState({ hiddenWeekdays: [0] })
+    })
+    rerender(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps({ hasToday: true, todayIdx: 2 })} />
+      </SchedulePageProvider>
+    )
+
+    const headersAfterHide = within(grid).getAllByRole("columnheader")
+    expect(headersAfterHide[2]).toHaveAttribute("aria-current", "date")
+    expect(headersAfterHide[2]).toHaveAttribute("aria-colindex", "3")
+    expect(headersAfterHide[2]!.style.getPropertyValue("--sched-col-i")).toBe("1")
+    expect(grid.querySelector("#sched-cell-0-1")).toHaveClass("sched-today-col")
+    expect(grid.querySelector("#sched-cell-0-2")).not.toHaveClass("sched-today-col")
+  })
+
+  it("sets --sched-progress only on the currentLesson card", () => {
+    render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable
+          {...baseProps({ currentLesson: LESSON_MON_1, currentProgress: 65 })}
+        />
+      </SchedulePageProvider>
+    )
+
+    expect(lessonCard(/Linear Algebra/)).toHaveStyle({ "--sched-progress": "65" })
+    expect(lessonCard(/Programming/)).toHaveStyle({ "--sched-progress": "0" })
+    expect(lessonCard(/Databases/)).toHaveStyle({ "--sched-progress": "0" })
+  })
+
+  it("renders OfflineFallback and retries on click only when offline with empty rawSchedule", async () => {
+    const refresh = vi.fn()
+    await renderWithRouter({
+      authProvider: false,
+      ui: () => (
+        <SchedulePageProvider>
+          <ScheduleDesktopTable
+            {...baseProps({ isOnline: false, schedule: [], rawSchedule: [], refresh })}
+          />
+        </SchedulePageProvider>
+      ),
+    })
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    expect(grid).toHaveAttribute("aria-rowcount", "1")
+    const emptyRow = within(grid).getAllByRole("row")[1]!
+    expect(emptyRow).toHaveAttribute("aria-rowindex", "2")
+    const emptyCell = within(emptyRow).getByRole("gridcell")
+    expect(emptyCell).toHaveAttribute("aria-colindex", "1")
+    expect(emptyCell.style.gridColumn).toBe("1 / -1")
+
+    expect(screen.queryByRole("heading", { name: "No lessons scheduled" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(refresh).toHaveBeenCalledOnce()
+  })
+
+  it("renders EmptyState without Retry when online with empty rawSchedule", () => {
+    render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps({ isOnline: true, schedule: [], rawSchedule: [] })} />
+      </SchedulePageProvider>
+    )
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    expect(grid).toHaveAttribute("aria-rowcount", "1")
+    expect(screen.getByRole("heading", { name: "No lessons scheduled" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument()
+  })
+
+  it("applies sched-today-col to both empty and lesson cells only for today", () => {
+    const { rerender } = render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps({ hasToday: true, todayIdx: 1 })} />
+      </SchedulePageProvider>
+    )
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    expect(grid.querySelector("#sched-cell-0-1")).toHaveClass("sched-today-col")
+    expect(grid.querySelector("#sched-cell-1-1")).toHaveClass("sched-today-col")
+    expect(grid.querySelector("#sched-cell-0-0")).not.toHaveClass("sched-today-col")
+    expect(grid.querySelector("#sched-cell-1-0")).not.toHaveClass("sched-today-col")
+    expect(grid.querySelector("#sched-cell-0-2")).not.toHaveClass("sched-today-col")
+
+    rerender(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps({ hasToday: true, todayIdx: 0 })} />
+      </SchedulePageProvider>
+    )
+
+    expect(grid.querySelector("#sched-cell-0-0")).toHaveClass("sched-today-col")
+    expect(grid.querySelector("#sched-cell-1-0")).toHaveClass("sched-today-col")
+    expect(grid.querySelector("#sched-cell-0-1")).not.toHaveClass("sched-today-col")
+    expect(grid.querySelector("#sched-cell-1-1")).not.toHaveClass("sched-today-col")
+
+    rerender(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps({ hasToday: false, todayIdx: 1 })} />
+      </SchedulePageProvider>
+    )
+
+    expect(grid.querySelectorAll(".sched-today-col")).toHaveLength(0)
+  })
+
+  it("allows teachers to add lessons and delete only lessons they created", () => {
+    const onDeleteLesson = vi.fn()
+    const owned = { ...LESSON_MON_1, creator_id: "teacher-1" }
+    const other = { ...LESSON_MON_2, creator_id: "teacher-2" }
+    const unowned = { ...LESSON_WED_1, creator_id: null }
+    const teacher: TableProps["user"] = { ...testUser, id: "teacher-1", role: "teacher" }
+    const student: TableProps["user"] = { ...testUser, id: "student-1", role: "student" }
+
+    const { rerender } = render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable
+          {...baseProps({
+            schedule: [owned, other, unowned],
+            rawSchedule: [owned, other, unowned],
+            user: teacher,
+            onDeleteLesson,
+          })}
+        />
+        <ContextProbe />
+      </SchedulePageProvider>
+    )
+
+    expect(screen.getAllByRole("button", { name: /^Add lesson for / })).toHaveLength(6)
+    const ownedCard = lessonCard(/Linear Algebra/)
+    const otherCard = lessonCard(/Programming/)
+    const unownedCard = lessonCard(/Databases/)
+
+    const deleteOwned = within(ownedCard).getByRole("button", { name: "Delete lesson" })
+    expect(within(otherCard).queryByRole("button", { name: "Delete lesson" })).toBeNull()
+    expect(within(unownedCard).queryByRole("button", { name: "Delete lesson" })).toBeNull()
+
+    fireEvent.click(deleteOwned)
+    expect(onDeleteLesson).toHaveBeenCalledExactlyOnceWith("l1")
+    expect(screen.getByLabelText("Dialog state")).toHaveTextContent(":")
+
+    rerender(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable
+          {...baseProps({
+            schedule: [owned, other, unowned],
+            rawSchedule: [owned, other, unowned],
+            user: student,
+            onDeleteLesson,
+          })}
+        />
+        <ContextProbe />
+      </SchedulePageProvider>
+    )
+
+    expect(screen.queryByRole("button", { name: /^Add lesson for / })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Delete lesson" })).not.toBeInTheDocument()
+  })
+
+  it("opens the details dialog with the clicked lesson", () => {
+    render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps()} />
+        <ContextProbe />
+      </SchedulePageProvider>
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /Databases/ }))
+    expect(screen.getByLabelText("Dialog state")).toHaveTextContent(":details")
+    expect(screen.getByLabelText("Selected lesson")).toHaveTextContent("l3")
+
+    fireEvent.click(screen.getByRole("button", { name: /Linear Algebra/ }))
+    expect(screen.getByLabelText("Selected lesson")).toHaveTextContent("l1")
+  })
+
+  it("shows a break pill for a 1-minute gap and omits it on the first row", () => {
+    const first = { ...LESSON_MON_1, end_time: "10:00" }
+    const oneMinuteLater = { ...LESSON_MON_2, start_time: "10:01" }
+    const { container } = render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable
+          {...baseProps({
+            schedule: [first, oneMinuteLater],
+            rawSchedule: [first, oneMinuteLater],
+          })}
+        />
+      </SchedulePageProvider>
+    )
+
+    expect(container.querySelector("#sched-cell-0-0 .sched-break-pill")).toBeNull()
+    expect(container.querySelector("#sched-cell-1-0 .sched-break-pill")).toHaveTextContent(
+      "Break — 1 min"
+    )
+    expect(screen.getAllByText(/^Break —/)).toHaveLength(1)
+  })
+
+  it("measures each break from the lesson just before it", () => {
+    const first = { ...LESSON_MON_1, end_time: "10:00" }
+    const second = { ...LESSON_MON_2, start_time: "10:10", end_time: "11:00" }
+    const third = { ...LESSON_MON_2, id: "l4", start_time: "11:30", end_time: "12:30" }
+    const { container } = render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable
+          {...baseProps({
+            schedule: [first, second, third],
+            rawSchedule: [first, second, third],
+          })}
+        />
+      </SchedulePageProvider>
+    )
+
+    expect(container.querySelector("#sched-cell-1-0 .sched-break-pill")).toHaveTextContent(
+      "Break — 10 min"
+    )
+    expect(container.querySelector("#sched-cell-2-0 .sched-break-pill")).toHaveTextContent(
+      "Break — 30 min"
+    )
   })
 })

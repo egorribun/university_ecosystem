@@ -4,7 +4,6 @@ import type {
   MfaTotpEnrollmentOut,
   MfaVerifyIn,
   PendingMfaResponse,
-  RequestStepUpApiV1AuthMfaStepUpPostResponse,
   TotpEnrollmentConfirmIn,
   TotpEnrollmentStartIn,
   TotpEnrollmentStartOut,
@@ -23,8 +22,6 @@ export type TotpEnrollmentStartPayload = TotpEnrollmentStartIn
 export type TotpEnrollmentConfirmPayload = TotpEnrollmentConfirmIn
 
 export type MfaVerifyPayload = MfaVerifyIn
-
-export type StepUpResponse = RequestStepUpApiV1AuthMfaStepUpPostResponse
 
 export type MfaFactorStatus = MfaFactorStatusOut
 

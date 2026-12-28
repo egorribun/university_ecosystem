@@ -184,16 +184,6 @@ export const signSnapshot = async (
   return cryptoWorker.hmacSha256({ json, key })
 }
 
-/**
- * Signing key is kept ONLY in memory (React state + ref).
- * sessionStorage is NOT used: XSS can read it trivially with one line.
- * On page reload the key is re-fetched from /auth/session/signing-key (auth'd endpoint).
- * Security: key exposure requires full JS execution context control, not just storage read.
- */
-export function readStoredSessionSigningKey(): string | null {
-  return null
-}
-
 /** Maximum consecutive failures before entering backoff (resets on success). */
 const MAX_SIGNING_KEY_RETRIES = 3
 /**

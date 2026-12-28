@@ -200,10 +200,6 @@ vi.mock("@/hooks/useScheduleURLSync", async () => {
   return { useScheduleURLSync: vi.fn(actual.useScheduleURLSync) }
 })
 
-vi.mock("@/hooks/useLessonNotes", () => ({
-  useLessonNotesMap: () => new Map<string, boolean>(),
-}))
-
 vi.mock("@/hooks/useScheduleKeyboardNav", () => ({
   useScheduleKeyboardNav: (options: unknown) => {
     keyboardState.options = options

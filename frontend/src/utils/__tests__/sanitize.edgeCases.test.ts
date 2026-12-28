@@ -5,12 +5,10 @@ import { describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   ensureWasmSanitizerInitialized: vi.fn(async () => false),
   strip_html: vi.fn((source: string) => `[wasm-stripped]${source}`),
-  sanitize_rich_text: vi.fn((source: string) => `[wasm-rich]${source}`),
 }))
 
 vi.mock("wasm-sanitizer", () => ({
   default: vi.fn(async () => undefined),
-  sanitize_rich_text: mocks.sanitize_rich_text,
   strip_html: mocks.strip_html,
 }))
 

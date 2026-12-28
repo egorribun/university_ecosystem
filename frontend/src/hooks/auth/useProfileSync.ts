@@ -129,13 +129,6 @@ export const shouldBeginAutoFetch = ({
 }: AutoFetchState): boolean =>
   userState === null && hasCache === false && initializing === false && attempted === false
 
-/** Return whether an already-attempted, settled fetch should be skipped. */
-export const shouldSkipAutoFetch = ({
-  attempted,
-  initializing,
-}: Pick<AutoFetchState, "attempted" | "initializing">): boolean =>
-  attempted === true && initializing === false
-
 /** Combine the initial bootstrap and explicit auth-operation loading flags. */
 export const resolveAuthLoading = (initializing: boolean, authOperation: boolean): boolean =>
   initializing || authOperation
@@ -1059,20 +1052,17 @@ export const resolveInitialUserState = (options: InitialUserStateOptions): UserS
 }
 
 type InitializingStateOptions = {
-  lhci: boolean
   isServer: boolean
   ssrAuthHint?: SsrAuthHint
   userState: UserState
 }
 
-type InitializingStateWithoutLhciOptions = Omit<InitializingStateOptions, "lhci">
-
 /** Resolve the initial loading flag alongside `resolveInitialUserState`. */
-const resolveInitialInitializingStateWithoutLhci = ({
+export const resolveInitialInitializingStateWithoutLhci = ({
   isServer,
   ssrAuthHint,
   userState,
-}: InitializingStateWithoutLhciOptions): boolean => {
+}: InitializingStateOptions): boolean => {
   if (isServer) return resolveSsrInitialInitializing(ssrAuthHint)
   // A synthetic Lighthouse identity is intentionally not an authoritative
   // profile snapshot. If the compile-time LHCI guard is removed or the runtime
@@ -1081,11 +1071,6 @@ const resolveInitialInitializingStateWithoutLhci = ({
   if (userState?.id?.startsWith(LHCI_USER_ID_PREFIX)) return true
   if (userState !== null) return false
   return true
-}
-
-export const resolveInitialInitializingState = (options: InitializingStateOptions): boolean => {
-  if (options.lhci) return false
-  return resolveInitialInitializingStateWithoutLhci(options)
 }
 
 export const useProfileSync = (

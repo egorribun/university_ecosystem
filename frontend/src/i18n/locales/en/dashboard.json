@@ -91,12 +91,6 @@
   "academicWeek": "Week {{week}}",
   "parityEven": "even",
   "parityOdd": "odd",
-  "timeline": {
-    "lessonCount_one": "{{count}} lesson",
-    "lessonCount_few": "{{count}} lessons",
-    "lessonCount_many": "{{count}} lessons",
-    "lessonCount_other": "{{count}} lessons"
-  },
   "viewAll": "See all",
   "scope": {
     "today": "Today",

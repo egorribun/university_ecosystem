@@ -15,10 +15,12 @@ import { getBrowserSessionGeneration, rotateBrowserSession } from "@/stores/sess
 import {
   initOfflineQueue,
   processOfflineQueues,
-  readPendingMutations,
-  storePendingMutation,
+  readPendingReports,
+  addRecord,
+  STORES,
 } from "../offline"
 import { installReplayCredentialResponder } from "../replayCredentialResponder"
+import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 describe("offline CSRF recovery protocol", () => {
   afterEach(() => {
@@ -56,15 +58,17 @@ describe("offline CSRF recovery protocol", () => {
         },
       ]),
     })
-    await storePendingMutation({
-      url: "/api/v1/profile",
-      method: "PATCH",
-      payload: { displayName: "queued" },
-      mutationId: "queued-operation",
-      idempotencyKey: "queued-key",
-      timestamp: Date.now(),
-      sessionNonce,
-    })
+    await addRecord(
+      STORES.REPORT,
+      reportRecord({
+        url: "/api/v1/profile",
+        method: "PATCH",
+        payload: { displayName: "queued" },
+        idempotencyKey: "queued-key",
+        timestamp: Date.now(),
+        sessionNonce,
+      })
+    )
     const tokens: Array<string | null> = []
     vi.stubGlobal(
       "fetch",
@@ -82,6 +86,6 @@ describe("offline CSRF recovery protocol", () => {
     await processOfflineQueues()
 
     expect(tokens).toEqual(["csrf-before", "csrf-after"])
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
   })
 })

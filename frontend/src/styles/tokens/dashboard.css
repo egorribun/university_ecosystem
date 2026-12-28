@@ -28,8 +28,6 @@
     --dash-card-bg: var(--bg-surface);
     --dash-border: var(--border-subtle);
     --dash-border-hover: var(--border-strong);
-    --dash-btn-bg: var(--bg-page);
-    --dash-btn-border: var(--border-subtle);
   }
 
   .dark .dashboard-theme {
@@ -43,8 +41,6 @@
     --dash-card-bg: var(--bg-surface);
     --dash-border: var(--border-subtle);
     --dash-border-hover: var(--border-strong);
-    --dash-btn-bg: var(--bg-surface-raised);
-    --dash-btn-border: var(--border-strong);
   }
 
   /* ═══════════════════════════════════════════════════════

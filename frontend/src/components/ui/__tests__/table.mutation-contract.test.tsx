@@ -1,22 +1,12 @@
 import { render } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
-import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "../table"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../table"
 
 describe("table primitive style contracts", () => {
   it("preserves the semantic elements and baseline layout classes", () => {
     const { container } = render(
       <Table>
-        <TableCaption>Caption</TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead>Heading</TableHead>
@@ -27,11 +17,6 @@ describe("table primitive style contracts", () => {
             <TableCell>Cell</TableCell>
           </TableRow>
         </TableBody>
-        <TableFooter>
-          <TableRow>
-            <TableCell>Footer</TableCell>
-          </TableRow>
-        </TableFooter>
       </Table>
     )
 
@@ -39,12 +24,6 @@ describe("table primitive style contracts", () => {
     expect(container.querySelector("table")).toHaveClass("w-full", "caption-bottom", "text-sm")
     expect(container.querySelector("thead")).toHaveClass("[&_tr]:border-b")
     expect(container.querySelector("tbody")).toHaveClass("[&_tr:last-child]:border-0")
-    expect(container.querySelector("tfoot")).toHaveClass(
-      "border-t",
-      "bg-surface/50",
-      "font-medium",
-      "[&>tr]:last:border-b-0"
-    )
     expect(container.querySelector("tbody tr")).toHaveClass(
       "border-b",
       "transition-colors",
@@ -65,6 +44,5 @@ describe("table primitive style contracts", () => {
       "align-middle",
       "[&:has([role=checkbox])]:pr-0"
     )
-    expect(container.querySelector("caption")).toHaveClass("mt-4", "text-sm", "text-text-tertiary")
   })
 })

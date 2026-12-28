@@ -4,7 +4,6 @@ import { useState, memo } from "react"
 import { useDebounced } from "../../hooks/useDebounced"
 import { NewsCardList } from "../dashboard/NewsCardList"
 import { Card } from "../ui/Card"
-import { ContentCard } from "../ui/ContentCard"
 
 // Mock router / translation hooks required by dashboard components
 vi.mock("@tanstack/react-router", () => ({
@@ -110,7 +109,6 @@ describe("Milestone 2 Component Re-render & Debounce Challenge Suite", () => {
       // React.memo components have $$typeof Symbol(react.memo)
       expect((NewsCardList as any).$$typeof?.toString()).toContain("react.memo")
       expect((Card as any).$$typeof?.toString()).toContain("react.memo")
-      expect((ContentCard as any).$$typeof?.toString()).toContain("react.memo")
     })
 
     it("prevents re-rendering of memoized child when parent state changes but child props are identical", () => {

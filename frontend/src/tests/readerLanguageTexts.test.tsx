@@ -150,13 +150,10 @@ describe("texts in the reader's language", () => {
     [5, "5 занятий"],
     [21, "21 занятие"],
   ])("counts %s classes with the schedule's word", (count, expected) => {
-    expect(i18n.t("dashboard:timeline.lessonCount", { count })).toBe(expected)
+    expect(i18n.t("admin:teacherLinks.lessons", { count })).toBe(expected)
   })
 
-  it.each([
-    ["schedule:dayComplete", "Все занятия завершены"],
-    ["schedule:reminder.title", "Скоро занятие"],
-  ])("calls a class one name in %s", (key, expected) => {
-    expect(i18n.t(key, { room: "101" })).toContain(expected)
+  it("calls a class by one name when the day is over", () => {
+    expect(i18n.t("schedule:dayComplete")).toContain("Все занятия завершены")
   })
 })

@@ -33,14 +33,10 @@ vi.mock("@/utils/roomStatus", () => ({
 }))
 
 import {
-  getDragMoveDeps,
   getInitialSheetReadyState,
   getMobileSheetSafeAreaPadding,
-  getOverlayEffectDeps,
   getScrollKey,
   getSheetResetHeight,
-  getSnapPointMemoDeps,
-  getSnapToNearestDeps,
   applySheetResetHeight,
   shouldApplySheetResetHeight,
   MapSidebar,
@@ -150,14 +146,8 @@ describe("MapSidebar mutation contracts", () => {
     }
   })
 
-  it("keeps the SSR, dependency, and sheet transition contracts explicit", () => {
-    const setOverlayState = vi.fn()
-
+  it("keeps the SSR and sheet transition contracts explicit", () => {
     expect(getMobileSheetSafeAreaPadding()).toBe("env(safe-area-inset-bottom, 0px)")
-    expect(getSnapPointMemoDeps()).toEqual([])
-    expect(getOverlayEffectDeps(true, true, setOverlayState)).toEqual([true, true, setOverlayState])
-    expect(getSnapToNearestDeps(160, 400, 680)).toEqual([160, 400, 680])
-    expect(getDragMoveDeps()).toEqual([])
     expect(getInitialSheetReadyState()).toBe(false)
     expect(getSheetResetHeight(true, 400)).toBe(400)
     expect(getSheetResetHeight(false, 400)).toBeUndefined()

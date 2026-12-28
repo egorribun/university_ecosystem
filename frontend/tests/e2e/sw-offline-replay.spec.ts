@@ -3,6 +3,7 @@ import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test, type CDPSession, type Page } from "@playwright/test"
 import { build } from "vite"
+import { NOTIFICATION_INTERACTIONS_DB_VERSION } from "../../src/constants/notificationInteractionsDb"
 import { REPLAY_LEASE_POLL_MS } from "../../src/sw/replayPolicy"
 
 const frontendRoot = fileURLToPath(new URL("../..", import.meta.url))
@@ -178,14 +179,14 @@ async function trigger(page: Page) {
 
 async function withDatabase<T>(page: Page, operation: "enqueue" | "records" | "lease" | "expire") {
   return page.evaluate(
-    ({ name, action }) =>
+    ({ name, version, action }) =>
       new Promise<T>((resolveOperation, reject) => {
-        const open = indexedDB.open(name, 5)
+        const open = indexedDB.open(name, version)
         open.onerror = () => reject(open.error)
         open.onsuccess = () => {
           const db = open.result
           const storeName =
-            action === "enqueue" || action === "records" ? "pending-mutations" : "replay-lease"
+            action === "enqueue" || action === "records" ? "pending-reports" : "replay-lease"
           const tx = db.transaction(
             storeName,
             action === "records" || action === "lease" ? "readonly" : "readwrite"
@@ -194,14 +195,13 @@ async function withDatabase<T>(page: Page, operation: "enqueue" | "records" | "l
           let result: unknown
           if (action === "enqueue") {
             store.add({
-              url: "/api/v1/profile",
+              url: "/profile",
+              reportUrl: "/api/v1/profile",
               method: "PATCH",
               payload: { displayName: "queued" },
-              mutationId: "browser-mutation",
               idempotencyKey: "browser-operation",
               timestamp: Date.now(),
               retryCount: 0,
-              category: "profile",
               sessionNonce: localStorage.getItem("offline-replay.session"),
             })
           } else if (action === "records") {
@@ -232,7 +232,7 @@ async function withDatabase<T>(page: Page, operation: "enqueue" | "records" | "l
           }
         }
       }),
-    { name: databaseName, action: operation }
+    { name: databaseName, version: NOTIFICATION_INTERACTIONS_DB_VERSION, action: operation }
   )
 }
 

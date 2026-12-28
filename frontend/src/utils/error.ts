@@ -80,12 +80,3 @@ export const extractApiError = (
     message: typeof error === "string" ? error : fallbackMessage,
   }
 }
-
-/**
- * Creates a generic fallback function for queries/mutations.
- */
-export const createFallback = <T>(fallbackValue: T) => {
-  return (_error: unknown): T => {
-    return fallbackValue
-  }
-}

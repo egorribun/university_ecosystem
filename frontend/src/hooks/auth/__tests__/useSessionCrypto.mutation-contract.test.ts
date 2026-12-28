@@ -8,7 +8,6 @@ import {
   clearLegacySessionSigningKey,
   hashSessionIdentifier,
   isSessionCryptoBrowserRuntime,
-  readStoredSessionSigningKey,
   signSnapshot,
   useSessionCrypto,
 } from "@/hooks/auth/useSessionCrypto"
@@ -160,10 +159,6 @@ describe("useSessionCrypto mutation contracts", () => {
     await import("@/hooks/auth/useSessionCrypto?module-init-contract")
 
     expect(removeItem).toHaveBeenCalledWith("ecosystem.profile.cache.sessionKey")
-  })
-
-  it("never recovers a signing key from Web Storage", () => {
-    expect(readStoredSessionSigningKey()).toBeNull()
   })
 
   it("passes the complete fixed PBKDF2 namespace contract to the worker", async () => {

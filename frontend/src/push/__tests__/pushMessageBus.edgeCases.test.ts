@@ -251,11 +251,15 @@ describe("push message bus edge cases", () => {
     const unsubscribe = bus.subscribeToPushMessages(subscriber)
 
     container.dispatchEvent(new MessageEvent("message", { data: { type: "UNRELATED_EVENT" } }))
-    const callablePayload = Object.assign(() => undefined, { type: "SYNC_COMPLETE" })
+    const callablePayload = Object.assign(() => undefined, {
+      type: "PUSH_NOTIFICATION",
+      recipientUserId: TEST_USER_A_ID,
+    })
     container.dispatchEvent(new MessageEvent("message", { data: callablePayload }))
     expect(subscriber).not.toHaveBeenCalled()
 
-    container.dispatchEvent(new MessageEvent("message", { data: { type: "SYNC_COMPLETE", id: 1 } }))
+    const addressed = { type: "PUSH_NOTIFICATION", recipientUserId: TEST_USER_A_ID }
+    container.dispatchEvent(new MessageEvent("message", { data: addressed }))
     expect(subscriber).toHaveBeenCalledTimes(1)
     unsubscribe()
   })

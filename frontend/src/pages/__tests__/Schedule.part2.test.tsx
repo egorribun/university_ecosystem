@@ -248,10 +248,6 @@ vi.mock("@/hooks/useScheduleURLSync", () => ({
   useScheduleURLSync: vi.fn(),
 }))
 
-vi.mock("@/hooks/useLessonNotes", () => ({
-  useLessonNotesMap: () => new Map<string, boolean>(),
-}))
-
 vi.mock("@/hooks/useScrollToElement", () => ({
   useScrollToElement: vi.fn(),
 }))

@@ -88,7 +88,6 @@ const baseProps: Props = {
   getLessonTypeLabel: (v?: string | null) => v ?? "Lesson",
   currentLesson: null,
   currentProgress: 0,
-  notesMap: new Map<string, boolean>(),
 }
 
 function ContextProbe() {

@@ -122,14 +122,3 @@ export const CAMPUS_POIS: readonly CampusPOI[] = [
     i18nKey: "fix-price",
   },
 ] as const
-
-/**
- * POI category → icon color CSS variable mapping.
- */
-export const POI_CATEGORY_COLORS: Record<POICategory, string> = {
-  transport: "var(--map-poi-transport)",
-  food: "var(--map-poi-food)",
-  shop: "var(--map-poi-shop)",
-  service: "var(--map-poi-service)",
-  campus: "var(--map-poi-campus)",
-}

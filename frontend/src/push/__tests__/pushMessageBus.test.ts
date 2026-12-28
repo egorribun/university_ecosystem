@@ -103,7 +103,7 @@ describe("push message bus", () => {
     worker.emit({ type: "OTHER" })
     worker.emit({ type: "PUSH_NOTIFICATION", id: 0 })
     for (let index = 1; index <= 20; index += 1) {
-      worker.emit({ type: index % 2 ? "SYNC_COMPLETE" : "PUSH_NOTIFICATION", id: index })
+      worker.emit({ type: "PUSH_NOTIFICATION", id: index })
     }
 
     const subscriber = vi.fn()
@@ -111,7 +111,9 @@ describe("push message bus", () => {
     expect(subscriber).toHaveBeenCalledTimes(20)
     expect(subscriber.mock.calls[0]?.[1]).toBe(TEST_USER_A_ID)
     expect(subscriber.mock.calls[0]?.[0]).toEqual(
-      expect.objectContaining({ data: { type: "SYNC_COMPLETE", id: 1 } })
+      expect.objectContaining({
+        data: { type: "PUSH_NOTIFICATION", id: 1, recipientUserId: TEST_USER_A_ID },
+      })
     )
     expect(subscriber.mock.calls.at(-1)?.[1]).toBe(TEST_USER_A_ID)
     expect(subscriber.mock.calls.at(-1)?.[0]).toEqual(
@@ -349,8 +351,8 @@ describe("push message bus", () => {
     const worker = createServiceWorker()
     vi.stubGlobal("navigator", { serviceWorker: worker })
     bus.ensurePushMessageBridge()
-    worker.emit({ type: "SYNC_COMPLETE", id: "before-transition-1" })
-    worker.emit({ type: "SYNC_COMPLETE", id: "before-transition-2" })
+    worker.emit({ type: "PUSH_NOTIFICATION", id: "before-transition-1" })
+    worker.emit({ type: "PUSH_NOTIFICATION", id: "before-transition-2" })
 
     const delivered: string[] = []
     const unsubscribe = bus.subscribeToPushMessages((event) => {
@@ -369,8 +371,8 @@ describe("push message bus", () => {
     const worker = createServiceWorker()
     vi.stubGlobal("navigator", { serviceWorker: worker })
     bus.ensurePushMessageBridge()
-    worker.emit({ type: "SYNC_COMPLETE", id: "before-round-trip-1" })
-    worker.emit({ type: "SYNC_COMPLETE", id: "before-round-trip-2" })
+    worker.emit({ type: "PUSH_NOTIFICATION", id: "before-round-trip-1" })
+    worker.emit({ type: "PUSH_NOTIFICATION", id: "before-round-trip-2" })
 
     const delivered: string[] = []
     const unsubscribe = bus.subscribeToPushMessages((event) => {

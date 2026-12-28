@@ -1,13 +1,9 @@
 {
-  "pageTitle": "My Profile",
   "aria": {
     "page": "Profile",
     "copyEmail": "Copy email",
     "copyTelegram": "Copy Telegram handle",
     "avatarFallback": "User avatar"
-  },
-  "menu": {
-    "copy": "Copy"
   },
   "buttons": {
     "viewQR": "Show QR",

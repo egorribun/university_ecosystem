@@ -48,7 +48,7 @@ function expectSingleReplayMessageHandlers(container: {
       listener({
         data: {
           type: OFFLINE_DEAD_LETTER_MESSAGE_TYPE,
-          store: "pending-mutations",
+          store: "pending-reports",
           reason: "status-403",
         },
         source: controller,
@@ -57,7 +57,7 @@ function expectSingleReplayMessageHandlers(container: {
     }
     expect(reply).toHaveBeenCalledExactlyOnceWith(null)
     expect(report).toHaveBeenCalledExactlyOnceWith({
-      store: "pending-mutations",
+      store: "pending-reports",
       reason: "status-403",
     })
   } finally {

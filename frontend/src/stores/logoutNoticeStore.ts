@@ -6,8 +6,6 @@ type LogoutNotice = "server-unconfirmed" | "session-ended"
 
 type LogoutNoticeState = {
   notice: LogoutNotice | null
-  /** Sign-out removed offline changes that had not reached the server. */
-  offlineChangesDiscarded: boolean
   /**
    * The account was signed out by choice, in this tab or another one, so a
    * protected page leaves for the plain login page: the next sign-in must not
@@ -21,8 +19,6 @@ type LogoutNoticeState = {
   markUnconfirmed: () => void
   markSessionEnded: () => void
   clear: () => void
-  markOfflineChangesDiscarded: () => void
-  clearOfflineChangesDiscarded: () => void
   markSignedOut: () => void
   setPending: (pending: boolean) => void
   markFailed: () => void
@@ -37,7 +33,6 @@ type LogoutNoticeState = {
  */
 export const useLogoutNoticeStore = create<LogoutNoticeState>((set) => ({
   notice: null,
-  offlineChangesDiscarded: false,
   signedOut: false,
   pending: false,
   failed: false,
@@ -46,8 +41,6 @@ export const useLogoutNoticeStore = create<LogoutNoticeState>((set) => ({
   // A confirmed sign-in or sign-out ends the uncertainty, a previous sign-out
   // and the account menu's report of one that did not finish.
   clear: () => set({ notice: null, signedOut: false, failed: false }),
-  markOfflineChangesDiscarded: () => set({ offlineChangesDiscarded: true }),
-  clearOfflineChangesDiscarded: () => set({ offlineChangesDiscarded: false }),
   markSignedOut: () => set({ signedOut: true }),
   setPending: (pending) => set({ pending }),
   markFailed: () => set({ failed: true }),
@@ -62,15 +55,7 @@ export const clearLogoutNotice = () => useLogoutNoticeStore.getState().clear()
 
 /** A new sign-in starts without anything the previous sign-out left behind. */
 export const clearLogoutStateForSignIn = () =>
-  useLogoutNoticeStore.setState({
-    notice: null,
-    signedOut: false,
-    failed: false,
-    offlineChangesDiscarded: false,
-  })
-
-export const markOfflineChangesDiscarded = () =>
-  useLogoutNoticeStore.getState().markOfflineChangesDiscarded()
+  useLogoutNoticeStore.setState({ notice: null, signedOut: false, failed: false })
 
 export const markSignedOut = () => useLogoutNoticeStore.getState().markSignedOut()
 

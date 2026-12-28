@@ -15,7 +15,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   activityGet: vi.fn(),
   allEvents: vi.fn(),
-  myEvents: vi.fn(),
   getEvent: vi.fn(),
   createEvent: vi.fn(),
   uploadEvent: vi.fn(),
@@ -26,14 +25,12 @@ const mocks = vi.hoisted(() => ({
   updateNews: vi.fn(),
   uploadNews: vi.fn(),
   subscribe: vi.fn(),
-  storePendingMutation: vi.fn(),
 }))
 
 vi.mock("@/api/client", () => ({ default: { get: mocks.activityGet } }))
 
 vi.mock("@/api/generated/sdk.gen", () => ({
   allEventsApiV1EventsGet: (...args: unknown[]) => mocks.allEvents(...args),
-  myEventsApiV1EventsMyGet: (...args: unknown[]) => mocks.myEvents(...args),
   getEventApiV1EventsEventIdGet: (...args: unknown[]) => mocks.getEvent(...args),
 }))
 
@@ -60,17 +57,13 @@ vi.mock("@/api/generated", () => ({
   purgeNotificationDeadLetters: vi.fn(),
   retryNotificationDeadLetters: vi.fn(),
   subscribeApiV1PushSubscribePost: (...args: unknown[]) => mocks.subscribe(...args),
-  sendTestApiV1PushTestPost: vi.fn(),
 }))
 
-vi.mock("@/sw/offline", () => ({ storePendingMutation: mocks.storePendingMutation }))
-
 import { activitySummaryOptions, ActivitySummaryUnavailableError } from "@/api/hooks/activity"
-import { eventsListQueryKey, useEventsListQuery, useMyEventsQuery } from "@/api/hooks/events"
+import { eventsListQueryKey, useEventsListQuery } from "@/api/hooks/events"
 import { uploadEventImage } from "@/api/events"
 import { fetchNewsItem, parseNewsList } from "@/api/news"
 import { saveSubscription } from "@/api/notifications"
-import { enqueueOfflineMutation } from "@/api/offlineMutationQueue"
 
 const makeClient = () =>
   new QueryClient({
@@ -116,7 +109,6 @@ beforeEach(() => {
   useAuthStore.setState({ user: { id: "feed-test-user" } as UserState, loading: false })
   vi.clearAllMocks()
   vi.unstubAllGlobals()
-  mocks.storePendingMutation.mockResolvedValue(undefined)
   window.localStorage.clear()
 })
 
@@ -224,43 +216,6 @@ describe("events query defensive contracts", () => {
     expect(result.current.pagination).toBeNull()
   })
 
-  it("rejects status 199 in the my-events validateStatus contract", async () => {
-    mocks.myEvents.mockResolvedValueOnce({ status: 200, data: [makeEvent("my-event")] })
-    const client = makeClient()
-    const { result } = renderHook(() => useMyEventsQuery({ language: "ru", userId: "u-1" }), {
-      wrapper: wrapperFor(client),
-    })
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.data).toEqual([makeEvent("my-event")])
-    expect(mocks.myEvents).toHaveBeenCalledOnce()
-    const config = mocks.myEvents.mock.calls.at(-1)?.[0] as {
-      validateStatus: (status: number) => boolean
-    }
-    expect(config.validateStatus(199)).toBe(false)
-    expect(config.validateStatus(200)).toBe(true)
-    expect(config.validateStatus(299)).toBe(true)
-    expect(config.validateStatus(300)).toBe(false)
-    expect(config.validateStatus(304)).toBe(true)
-    expect(config.validateStatus(400)).toBe(false)
-  })
-
-  it("recomputes the my-events placeholder when the user id changes", () => {
-    const first = [makeEvent("first")]
-    const second = [makeEvent("second")]
-    window.localStorage.setItem("events:my:ru:u-first", JSON.stringify(first))
-    window.localStorage.setItem("events:my:ru:u-second", JSON.stringify(second))
-    const client = makeClient()
-    const { result, rerender } = renderHook(
-      ({ userId }: { userId: string }) =>
-        useMyEventsQuery({ language: "ru", userId }, { enabled: false }),
-      { initialProps: { userId: "u-first" }, wrapper: wrapperFor(client) }
-    )
-
-    expect(result.current.data).toEqual(first)
-    rerender({ userId: "u-second" })
-    expect(result.current.data).toEqual(second)
-  })
-
   it("recomputes the events placeholder when the language changes", () => {
     const first = [makeEvent("ru-event")]
     const second = [makeEvent("en-event")]
@@ -340,47 +295,5 @@ describe("push subscription SSR contract", () => {
       },
       throwOnError: true,
     })
-  })
-})
-
-describe("offline mutation service-worker contracts", () => {
-  it("does not read service-worker readiness when no controller exists", async () => {
-    const register = vi.fn()
-    const serviceWorker = {
-      controller: null,
-      get ready(): Promise<unknown> {
-        throw new Error("ready must not be read without a controller")
-      },
-    }
-    vi.stubGlobal("navigator", { serviceWorker })
-
-    await expect(
-      enqueueOfflineMutation({ url: "/api/v1/events/1", method: "PATCH", payload: {} })
-    ).resolves.toBeUndefined()
-    expect(register).not.toHaveBeenCalled()
-  })
-
-  it("does not access a missing sync property before posting a fallback message", async () => {
-    const postMessage = vi.fn()
-    const getSync = vi.fn(() => {
-      throw new Error("sync must not be read when unsupported")
-    })
-    const ready = new Proxy(
-      {},
-      {
-        has: (_target, property) => property !== "sync",
-        get: (target, property, receiver) => {
-          if (property === "sync") return getSync()
-          return Reflect.get(target, property, receiver)
-        },
-      }
-    )
-    vi.stubGlobal("navigator", {
-      serviceWorker: { controller: { postMessage }, ready: Promise.resolve(ready) },
-    })
-
-    await enqueueOfflineMutation({ url: "/api/v1/news/1", method: "PATCH", payload: {} })
-    expect(getSync).not.toHaveBeenCalled()
-    expect(postMessage).toHaveBeenCalledOnce()
   })
 })

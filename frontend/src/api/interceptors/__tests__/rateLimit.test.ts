@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { InternalAxiosRequestConfig } from "axios"
 
 import {
-  RATE_LIMIT_DEFAULT_DELAY_MS,
   RATE_LIMIT_MAX_RETRY,
   isRateLimited,
   releaseClientQueueSlot,
@@ -20,8 +19,7 @@ const makeConfig = (method = "get", signal?: AbortSignal): Cfg =>
   ({ method, signal, headers: {} }) as Cfg
 
 describe("rateLimit interceptor — constants", () => {
-  it("exposes the documented default delay + max retry", () => {
-    expect(RATE_LIMIT_DEFAULT_DELAY_MS).toBe(2000)
+  it("exposes the documented max retry", () => {
     expect(RATE_LIMIT_MAX_RETRY).toBe(2)
   })
 })
