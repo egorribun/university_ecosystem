@@ -88,8 +88,50 @@ const formatMessageTime = (dateString: string, timeZone: string | null) => {
 // sender, or a new calendar day starts a fresh group.
 const GROUP_GAP_MS = 5 * 60 * 1000
 
-const mergeMessageVersions = (live: ApiMessage, fetched: ApiMessage): ApiMessage => {
-  const merged = { ...fetched, ...live }
+const compareMessages = (left: ApiMessage, right: ApiMessage): number =>
+  compareMessageOrder(left, right) ?? left.id.localeCompare(right.id)
+
+const pickNewerTimestamp = (
+  liveValue: string | null | undefined,
+  fetchedValue: string | null | undefined
+): string | null | undefined => {
+  if (!liveValue) return fetchedValue
+  if (!fetchedValue) return liveValue
+  const liveTime = Date.parse(liveValue)
+  const fetchedTime = Date.parse(fetchedValue)
+  if (!Number.isFinite(liveTime)) return Number.isFinite(fetchedTime) ? fetchedValue : liveValue
+  if (!Number.isFinite(fetchedTime)) return liveValue
+  return fetchedTime > liveTime ? fetchedValue : liveValue
+}
+
+const mergeReplyTo = (
+  liveReply: ApiMessage["reply_to"],
+  fetchedReply: ApiMessage["reply_to"],
+  preserveLiveReply: boolean
+): ApiMessage["reply_to"] => {
+  if (fetchedReply === undefined) return liveReply
+  if (liveReply?.deleted_at) return liveReply
+  if (fetchedReply?.deleted_at) return fetchedReply
+  if (preserveLiveReply) return liveReply
+  return fetchedReply
+}
+
+const mergeMessageVersions = (
+  live: ApiMessage,
+  fetched: ApiMessage,
+  preserveLiveReply: boolean
+): ApiMessage => {
+  const readAt = pickNewerTimestamp(live.read_at, fetched.read_at)
+  const sender = live.sender ?? fetched.sender
+  const replyTo = mergeReplyTo(live.reply_to, fetched.reply_to, preserveLiveReply)
+  const merged: ApiMessage = {
+    ...fetched,
+    ...live,
+    read_status: live.read_status || fetched.read_status,
+    ...(readAt !== undefined ? { read_at: readAt } : {}),
+    ...(sender !== undefined ? { sender } : {}),
+    ...(replyTo !== undefined ? { reply_to: replyTo } : {}),
+  }
   const deletedAt = live.deleted_at ?? fetched.deleted_at
   if (deletedAt) {
     // Deletion is terminal, even if a stale REST/cache snapshot still contains
@@ -118,11 +160,9 @@ const mergeOlderMessagePage = (
   // contain a newer edit/delete/read or WebSocket update than the REST page.
   current?.items.forEach((message) => {
     const fetched = byId.get(message.id)
-    byId.set(message.id, fetched ? mergeMessageVersions(message, fetched) : message)
+    byId.set(message.id, fetched ? mergeMessageVersions(message, fetched, false) : message)
   })
-  const items = [...byId.values()].sort(
-    (left, right) => compareMessageOrder(left, right) ?? left.id.localeCompare(right.id)
-  )
+  const items = [...byId.values()].sort(compareMessages)
   return {
     items,
     has_more: olderPage.has_more,
@@ -147,7 +187,13 @@ const mergeHydratedMessagePage = (
     const server = byId.get(message.id)
     const before = atRequestStart?.items.find((item) => item.id === message.id)
     if (cleared && !server && before === message) return
-    let merged = server ? mergeMessageVersions(message, server) : message
+    let merged = server
+      ? mergeMessageVersions(
+          message,
+          server,
+          Boolean(before && before.reply_to !== message.reply_to)
+        )
+      : message
     if (server && authoritativeEdits.has(message.id) && !message.deleted_at) {
       merged = { ...merged, content: server.content, edited_at: server.edited_at }
     }
@@ -160,9 +206,7 @@ const mergeHydratedMessagePage = (
         : merged
     )
   })
-  const items = [...byId.values()].sort(
-    (left, right) => compareMessageOrder(left, right) ?? left.id.localeCompare(right.id)
-  )
+  const items = [...byId.values()].sort(compareMessages)
   const fetchedIds = new Set(fetched.items.map((message) => message.id))
   const preservesOlderFrontier =
     !cleared && current !== undefined && current.items.length > 0 && !fetchedIds.has(items[0]!.id)
