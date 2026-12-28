@@ -25,7 +25,6 @@
  * utility (covered by ``utils/authUtils.test.ts``).
  */
 import { useCallback, useEffect, useMemo, useState, type BaseSyntheticEvent } from "react"
-import { useNavigate, useRouterState } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { isAxiosError } from "axios"
 import { useForm } from "react-hook-form"
@@ -36,7 +35,6 @@ import type { PendingMfaState } from "@/types/Auth"
 import { resendEmailMfaChallenge } from "@/api/mfa"
 import { useLocalStorage } from "@/hooks/useLocalStorage"
 import { suggestEmailDomain } from "@/utils/authUtils"
-import { resolveRedirectPath } from "@/utils/redirect"
 import { loginSchema, type LoginValues } from "@/features/auth/schemas"
 import { describeRateLimit, describeSessionLimit } from "@/features/auth/serverErrors"
 import { describeMfaError } from "./describeMfaError"
@@ -154,8 +152,13 @@ export function useLoginForm() {
         login(data.email, data.password, !!data.trustDevice)
       )
 
-      // Nothing was accepted: keep the remembered address as it is.
-      if (outcome === null) return
+      // Nothing was accepted, for instance because another tab took the session
+      // over: say so instead of unlocking the form without a word, and keep the
+      // remembered address as it is.
+      if (outcome === null) {
+        setError("root", { type: "server", message: t("auth:login.sessionChanged") })
+        return
+      }
 
       setSavedEmail(data.rememberEmail ? data.email : "")
     } catch (error) {
@@ -248,11 +251,9 @@ export function useLoginForm() {
 export function useMfaFlow() {
   // Every key names its namespace explicitly ("auth:…").
   const { t } = useTranslation()
-  const navigate = useNavigate()
-  const search = useRouterState({ select: (s) => s.location.search })
+  // No navigate() here: the user is not published yet when the code is accepted,
+  // and leaving /login now drops the return address before the page reads it.
   const { pendingMfa, submitMfaChallenge } = useAuth()
-
-  const redirectPath = resolveRedirectPath((search as { redirect?: unknown }).redirect)
 
   const [mfaBusy, setMfaBusy] = useState(false)
   const [mfaError, setMfaError] = useState<string | null>(null)
@@ -297,13 +298,11 @@ export function useMfaFlow() {
       setMfaErrorSource(null)
 
       try {
-        const accepted = await submitMfaChallenge({
+        await submitMfaChallenge({
           method: "totp",
           code,
           challengeToken: otpChallenge.challenge_token,
         })
-        if (accepted !== true) return
-        navigate({ href: redirectPath, replace: true })
       } catch (error) {
         if (error instanceof ChallengeLockedError) {
           setMfaError(error.message)
@@ -316,7 +315,7 @@ export function useMfaFlow() {
         setMfaBusy(false)
       }
     },
-    [loginChallenge, otpChallenge, navigate, submitMfaChallenge, t, redirectPath]
+    [loginChallenge, otpChallenge, submitMfaChallenge, t]
   )
 
   const handleEmailOtpVerify = useCallback(
@@ -332,13 +331,11 @@ export function useMfaFlow() {
       setMfaErrorSource(null)
 
       try {
-        const accepted = await submitMfaChallenge({
+        await submitMfaChallenge({
           method: "email_otp",
           code,
           challengeToken: emailChallenge.challenge_token,
         })
-        if (accepted !== true) return
-        navigate({ href: redirectPath, replace: true })
       } catch (error) {
         setMfaError(describeMfaError(error, t, t("auth:mfa.errors.generic")))
         setMfaErrorSource(error instanceof ChallengeLockedError ? "general" : "email_otp")
@@ -346,7 +343,7 @@ export function useMfaFlow() {
         setMfaBusy(false)
       }
     },
-    [emailChallenge, loginChallenge, navigate, redirectPath, submitMfaChallenge, t]
+    [emailChallenge, loginChallenge, submitMfaChallenge, t]
   )
 
   const handleResendEmailOtp = useCallback(async () => {
@@ -386,13 +383,11 @@ export function useMfaFlow() {
       setMfaErrorSource(null)
 
       try {
-        const accepted = await submitMfaChallenge({
+        await submitMfaChallenge({
           method: "recovery_code",
           code,
           challengeToken,
         })
-        if (accepted !== true) return
-        navigate({ href: redirectPath, replace: true })
       } catch (error) {
         // Every recovery failure, a locked challenge included, is a banner error.
         setMfaError(describeMfaError(error, t, t("auth:mfa.errors.generic")))
@@ -401,7 +396,7 @@ export function useMfaFlow() {
         setMfaBusy(false)
       }
     },
-    [emailChallenge, loginChallenge, navigate, submitMfaChallenge, t, redirectPath]
+    [emailChallenge, loginChallenge, submitMfaChallenge, t]
   )
 
   return {

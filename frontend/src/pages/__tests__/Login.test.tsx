@@ -536,6 +536,36 @@ describe("Login page", () => {
     await waitFor(() => expect(screen.getByText("Welcome!")).toBeInTheDocument())
   }, 15000)
 
+  it("after a second factor returns to the requested page", async () => {
+    const user = userEvent.setup()
+    await renderLogin({
+      initialPath: "/login?redirect=/events",
+      extraRoutes: [
+        { path: "/dashboard", Component: () => <div>Welcome!</div> },
+        { path: "/events", Component: () => <div>Events page</div> },
+      ],
+    })
+    await user.type(
+      screen.getByLabelText(matchText(tAuth("fields.email")), {
+        selector: 'input[type="email"]',
+      }),
+      "mfa@example.com"
+    )
+    await user.type(
+      screen.getByLabelText(matchText(tAuth("fields.password")), {
+        selector: 'input[type="password"]',
+      }),
+      "Password123"
+    )
+    await user.click(screen.getByRole("button", { name: tAuth("actions.signIn") }))
+    await screen.findByText(tAuth("mfa.verifyTitle"))
+    const otpInputs = await screen.findAllByRole("textbox", { name: /digit/i })
+    await user.click(otpInputs[0]!)
+    await user.keyboard("123456")
+    await waitFor(() => expect(screen.getByText(/Events page|Welcome!/)).toBeInTheDocument())
+    expect(screen.getByText("Events page")).toBeInTheDocument()
+  }, 15000)
+
   it("meets basic accessibility requirements", async () => {
     const { container } = await renderLogin()
     // Wait for AuthProvider and Login component to settle (initial check/loading)
