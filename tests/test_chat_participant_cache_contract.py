@@ -76,6 +76,7 @@ async def test_removed_member_is_not_in_next_cached_chat_broadcast(
         return 1
 
     uow.chats.remove_participant = AsyncMock(side_effect=remove_member)
+    uow.chats.any_account_not_erased = AsyncMock(return_value=True)
     uow.chats.add = MagicMock()
     uow.commit = AsyncMock()
     uow.rollback = AsyncMock()

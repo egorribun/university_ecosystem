@@ -91,6 +91,13 @@ from app.schemas.chat import (
     ReplyPreview,
 )
 from app.services import presence_service
+from app.services.chat.group_deletion import (
+    MESSAGE_PAGE_SIZE,
+    delete_locked_chat,
+    message_pages,
+    page_attachment_urls,
+    stage_attachment_cleanup_events,
+)
 
 logger = get_logger(__name__)
 
@@ -1136,67 +1143,12 @@ class ChatMaintenanceService:
         self.repository = uow.chats
         self.attachment_service = attachment_service
 
-    _MESSAGE_PAGE_SIZE = 512
-    _ATTACHMENT_EVENT_URL_BATCH_SIZE = 128
+    _MESSAGE_PAGE_SIZE = MESSAGE_PAGE_SIZE
 
-    async def _message_pages(
+    def _message_pages(
         self, chat_id: uuid.UUID, user_id: uuid.UUID
     ) -> AsyncIterator[list[MessageDTO]]:
-        """Yield bounded, locked message pages using their self-contained cursor.
-
-        The cursor embeds the final message's timestamp and ID, so deleting that
-        page does not invalidate the next keyset query. Message rows are locked
-        before their attachments are loaded to serialize FK inserts with cleanup.
-        """
-        cursor: str | None = None
-        while True:
-            messages, has_more, next_cursor = await self.repository.get_messages(
-                chat_id,
-                cursor,
-                self._MESSAGE_PAGE_SIZE,
-                user_id=user_id,
-                for_update=True,
-            )
-            if not messages:
-                if has_more:
-                    raise RuntimeError("chat maintenance page returned no cursor rows")
-                return
-
-            yield messages
-            if not has_more:
-                return
-            if next_cursor is None:
-                raise RuntimeError("chat maintenance page omitted its next cursor")
-            cursor = next_cursor
-
-    def _stage_attachment_cleanup_events(
-        self, chat_id: uuid.UUID, urls: list[str]
-    ) -> None:
-        if not urls:
-            return
-
-        from app.core.events import AttachmentCleanupRequested as _ACR
-        from app.models.domain_events import StoredEvent as _StoredEvent
-
-        for start in range(0, len(urls), self._ATTACHMENT_EVENT_URL_BATCH_SIZE):
-            url_batch = urls[start : start + self._ATTACHMENT_EVENT_URL_BATCH_SIZE]
-            self.repository.add(
-                _StoredEvent(
-                    event_type=_ACR.EVENT_TYPE,
-                    aggregate_type="Chat",
-                    aggregate_id=str(chat_id),
-                    payload={"chat_id": str(chat_id), "attachment_urls": url_batch},
-                )
-            )
-
-    @staticmethod
-    def _page_attachment_urls(messages: list[MessageDTO]) -> list[str]:
-        return [
-            attachment.url
-            for message in messages
-            for attachment in message.attachments
-            if attachment.url
-        ]
+        return message_pages(self.repository, chat_id, user_id)
 
     async def mark_read(self, chat_id: uuid.UUID, user: User, locale: str) -> None:
         """Mark all messages in a chat as read by the user."""
@@ -1529,6 +1481,9 @@ class ChatMaintenanceService:
         (leave); anyone else → 403 remove_forbidden. After commit, invalidate the
         same caches as add (security invariant). A permitted no-op retries the
         fast cache cleanup without creating additional outbox events.
+
+        When the last member leaves, the group goes with its messages and files
+        in this same transaction; erased accounts do not keep a group alive.
         """
         from app.core.events import ChatParticipantCacheInvalidation
         from app.core.events import ChatParticipantRemoved as _ChatParticipantRemoved
@@ -1544,8 +1499,26 @@ class ChatMaintenanceService:
 
             participant_ids = sorted(set(snapshot.participant_ids) | {target_user_id})
             cache_version = current_cache_key_version()
-            affected = await self.repository.remove_participant(chat_id, target_user_id)
-            if affected and snapshot.created_by == target_user_id:
+            others = [p for p in snapshot.participant_ids if p != target_user_id]
+            # The roster is locked: whoever leaves or adds at the same moment
+            # waits, then sees what this transaction did.
+            last_member = target_user_id in snapshot.participant_ids and not (
+                others and await self.repository.any_account_not_erased(others)
+            )
+            if last_member:
+                await delete_locked_chat(
+                    self.repository,
+                    chat_id,
+                    reader_id=target_user_id,
+                    member_ids=snapshot.participant_ids,
+                    flush=self.uow.flush,
+                )
+                affected = 1
+            else:
+                affected = await self.repository.remove_participant(
+                    chat_id, target_user_id
+                )
+            if affected and not last_member and snapshot.created_by == target_user_id:
                 # The owner left: hand the group to the member who joined first
                 # (ties go to the oldest account), so someone can still remove
                 # members. The roster is still locked from the snapshot above.
@@ -1714,7 +1687,7 @@ class ChatMaintenanceService:
             message_count = 0
             attachment_count = 0
             async for messages in self._message_pages(chat_id, rls_user_id):
-                attachment_urls = self._page_attachment_urls(messages)
+                attachment_urls = page_attachment_urls(messages)
                 attachment_count += len(attachment_urls)
                 message_ids = [message.id for message in messages]
                 message_count += await self.repository.delete_messages(
@@ -1723,7 +1696,9 @@ class ChatMaintenanceService:
                     user_id=rls_user_id,
                 )
                 await self.repository.delete_message_notifications(chat_id, message_ids)
-                self._stage_attachment_cleanup_events(chat_id, attachment_urls)
+                stage_attachment_cleanup_events(
+                    self.repository, chat_id, attachment_urls
+                )
                 # Flush each bounded page to keep pending ORM state bounded while
                 # retaining one transaction for deletes and durable cleanup events.
                 await self.uow.flush()
@@ -1779,38 +1754,16 @@ class ChatMaintenanceService:
             # solely as the transaction-local RLS identity after membership locks.
             rls_user_id = user.id if user.id in p_id_set else p_ids[0]
 
-            # RED-04 (audit 2026-03-14): Record ChatDeleted outbox events BEFORE
-            # the DELETE commits so ws-hub cache invalidation is durable.
-            # StoredEvent rows land in the SAME transaction as the chat deletion —
-            # either both succeed or neither does.  OutboxWorker delivers them with
-            # at-least-once semantics, closing the 60s BOLA window that existed
-            # when invalidation was a best-effort post-commit network call.
-            from app.core.events import ChatDeleted as ChatDeletedEvent
-            from app.models.domain_events import StoredEvent as _StoredEvent
-
-            for _pid in p_ids:
-                self.repository.add(
-                    _StoredEvent(
-                        event_type=ChatDeletedEvent.EVENT_TYPE,
-                        aggregate_type="Chat",
-                        aggregate_id=str(chat_id),
-                        payload={"chat_id": str(chat_id), "participant_id": str(_pid)},
-                    )
-                )
-
-            message_count = 0
-            attachment_count = 0
-            async for messages in self._message_pages(chat_id, rls_user_id):
-                attachment_urls = self._page_attachment_urls(messages)
-                message_count += len(messages)
-                attachment_count += len(attachment_urls)
-                await self.repository.delete_message_notifications(
-                    chat_id, [message.id for message in messages]
-                )
-                self._stage_attachment_cleanup_events(chat_id, attachment_urls)
-                await self.uow.flush()
-
-            await self.repository.delete_chat(chat_id)
+            # RED-04 (audit 2026-03-14): the ChatDeleted outbox events are part
+            # of this transaction, so ws-hub eviction survives a failed fast
+            # path below (the 60 s BOLA window of a best-effort network call).
+            message_count, attachment_count = await delete_locked_chat(
+                self.repository,
+                chat_id,
+                reader_id=rls_user_id,
+                member_ids=p_ids,
+                flush=self.uow.flush,
+            )
             # Commit directly; the injected UOW borrows the request session and
             # this handler owns rollback for failures and cancellation.
             await self.uow.commit()
