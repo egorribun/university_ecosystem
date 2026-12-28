@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import signal
 from collections.abc import AsyncIterator
@@ -27,6 +28,7 @@ from app.services.notifications.quiet_hours import is_user_in_quiet_hours
 from app.services.user.profile_service import UserProfileService
 from tests.fixtures import owned_baseline_postgres as owned
 from tests.fixtures.auth import auth_fixtures
+from tests.helpers.owned_migrations import upgrade_to_head
 
 user_factory = auth_fixtures.user_factory
 initialize_database_for_tests = owned.initialize_database_for_tests
@@ -54,6 +56,8 @@ async def dnd_engine(request: pytest.FixtureRequest) -> AsyncIterator[AsyncEngin
     )
     server = request.getfixturevalue("owned_baseline_server")
     with owned.committed_baseline(server) as baseline:
+        # The model has columns that revisions after the baseline add.
+        await asyncio.to_thread(upgrade_to_head, baseline)
         engine = create_async_engine(
             baseline.url.set(drivername="postgresql+asyncpg", query={}),
             poolclass=sa.pool.NullPool,

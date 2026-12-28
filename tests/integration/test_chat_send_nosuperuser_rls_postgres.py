@@ -36,6 +36,7 @@ from tests.fixtures.rls_runtime_role import (
     RUNTIME_ROLE_FLAGS_QUERY,
     runtime_role_statements,
 )
+from tests.helpers.owned_migrations import upgrade_to_head
 
 initialize_database_for_tests = owned.initialize_database_for_tests
 prepare_database = owned.prepare_database
@@ -129,6 +130,8 @@ def _seed(connection: sa.Connection) -> None:
 def rls_database(request: pytest.FixtureRequest) -> Iterator[SimpleNamespace]:
     server = request.getfixturevalue("owned_baseline_server")
     with owned.committed_baseline(server) as baseline:
+        # The model has columns that revisions after the baseline add.
+        upgrade_to_head(baseline)
         credential = uuid.uuid4().hex + uuid.uuid4().hex
         admin = sa.create_engine(
             baseline.url,
