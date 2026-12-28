@@ -278,14 +278,14 @@ describe("escapeTextAngles", () => {
 
 /** Characters the scanning tokens read while `read` goes through `source`. */
 const tokenWork = (source: string, read: (body: string) => unknown = escapeTextAngles): number => {
-  const test = RegExp.prototype.test
+  const nativeTest = RegExp.prototype.test
   let characters = 0
   const spy = vi.spyOn(RegExp.prototype, "test").mockImplementation(function (
     this: RegExp,
     text: string
   ) {
     const from = this.lastIndex
-    const found = test.call(this, text)
+    const found = nativeTest.call(this, text)
     if (found && (this.sticky || this.global)) characters += this.lastIndex - from
     return found
   })

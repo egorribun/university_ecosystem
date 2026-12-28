@@ -103,7 +103,7 @@ identity approved on 2026-11-12. All six appended rows expire 2027-01-10. The la
 includes the authorized helper and row13 one-to-one rebinds; ZAP appends only
 its exact image identity and preserves all 510 records unchanged; the Calico identity appends the 512th record and preserves the prior 511. These are inventory counts only and do
 not establish passing scanner results or required checks.
-All 78 required context/app pairs (78 is the count from the live GitHub ruleset; the repository holds no script deriving it), blocking CodeQL, hooks and quality floors
+All 74 required context/app pairs (74 is the count from the live GitHub ruleset; the repository holds no script deriving it), blocking CodeQL, hooks and quality floors
 remain in force.
 
 ---

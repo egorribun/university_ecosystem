@@ -3781,3 +3781,79 @@ async def test_restore_without_objects_creates_only_the_isolated_database(
     assert not any(
         event[0] == "put" and event[1] == "synthetic-restore" for event in store.events
     )
+
+
+@pytest.mark.parametrize("reference", ["in-snapshot", "unknown"])
+@pytest.mark.asyncio
+async def test_restore_of_a_snapshot_older_than_the_cover_drop_covers_cover_url(
+    monkeypatch: pytest.MonkeyPatch, reference: str
+) -> None:
+    """A snapshot taken before revision 202612260001 still holds cover_url.
+
+    Its restore must treat the column like the other storage references: rebase
+    it into the isolated target, or refuse a value the snapshot does not hold.
+    """
+    store = FakeS3()
+    manifest_key, _database_bytes, _object_bytes, source_key = _seed_paired_backup(
+        store
+    )
+    source_url = (
+        f"{SOURCE_PUBLIC_BASE_URL}/{source_key}"
+        if reference == "in-snapshot"
+        else f"{SOURCE_PUBLIC_BASE_URL}/covers/not-in-manifest.png"
+    )
+    cover = ("user_profiles", "cover_url")
+    reference_database = FakeStorageReferenceDatabase(
+        source_base_url=SOURCE_PUBLIC_BASE_URL
+    )
+    reference_database.reference_columns.add(cover)
+    reference_database.storage_reference_types[cover] = "character varying"
+    reference_database.storage_reference_max_lengths[cover] = 2048
+    reference_database.references[cover] = [source_url]
+
+    @asynccontextmanager
+    async def fake_client(_settings: backup_db.S3Settings) -> AsyncIterator[FakeS3]:
+        yield store
+
+    monkeypatch.setattr(backup_db, "s3_client", fake_client)
+    monkeypatch.setattr(backup_db, "restore_archive", lambda *_args: None)
+
+    async def restore() -> None:
+        await backup_db.restore_paired_snapshot_from_s3(
+            manifest_key,
+            "restore_acceptance",
+            "postgresql://synthetic@localhost/admin",
+            _s3_settings("synthetic-backups"),
+            _s3_settings("synthetic-restore", public_base_url=TARGET_PUBLIC_BASE_URL),
+            "synthetic-restore",
+            RESTORE_PREFIX,
+            target_public_base_url=TARGET_PUBLIC_BASE_URL,
+            database_connect=lambda *_args, **_kwargs: FakeDatabaseConnection(),
+            database_reference_connect=lambda _dsn: reference_database,
+        )
+
+    if reference == "in-snapshot":
+        await restore()
+        assert reference_database.committed is True
+        assert reference_database.references[cover] == [
+            f"{TARGET_PUBLIC_BASE_URL}/{RESTORE_PREFIX}/{source_key}"
+        ]
+        return
+
+    with pytest.raises(
+        backup_db.BackupArtifactError,
+        match="unresolved application storage reference",
+    ):
+        await restore()
+    assert reference_database.rolled_back is True
+    assert reference_database.references[cover] == [source_url]
+
+
+def test_restore_of_a_current_database_does_not_ask_for_the_dropped_cover_url() -> None:
+    database = _empty_restore_reference_connect("unused")
+
+    lengths = backup_db._validate_restored_storage_schema(
+        database, ("synthetic_revision",)
+    )
+
+    assert ("user_profiles", "cover_url") not in lengths

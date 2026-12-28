@@ -21,7 +21,12 @@ import {
 } from "@/utils/sanitizeArticleHtml"
 import { lexArticle } from "@/utils/articleLexer"
 import { escapeTextAngles } from "@/utils/htmlTags"
-import { getRawHtmlTag, matchRawHtmlTags } from "@/utils/rawHtmlTags"
+import {
+  getRawHtmlTag,
+  matchRawHtmlTags,
+  MAX_ARTICLE_NESTING,
+  RAW_VOID_TAGS,
+} from "@/utils/rawHtmlTags"
 import { ensureWasmSanitizerInitialized } from "@/utils/wasmSanitizer"
 import { NewsTableOfContents } from "./NewsTableOfContents"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -43,11 +48,11 @@ interface ArticleHeading {
 
 const ARTICLE_CLASS = "news-article-body text-body leading-relaxed text-(--text-secondary)"
 interface RenderedRawNodes {
-  source: string
+  request: string
   nodes: ReactNode[]
 }
 
-/** What the sanitizer has returned for one article body, by raw source. */
+/** What the sanitizer has returned for one article body, by depth and raw source. */
 const SanitizedSources = createContext(new Map<string, RenderedRawNodes>())
 
 /** Raw elements whose contents the sanitizer drops with the element, so their text is never shown. */
@@ -175,32 +180,34 @@ function collectArticleHeadings(tokens: readonly Token[]): ArticleHeading[] {
 }
 
 /**
- * Sanitizes one raw HTML source into React nodes. Null until the sanitizer can run
- * for this exact source; the SSR and hydration render never has nodes.
+ * Sanitizes one raw HTML source into React nodes, `depth` elements down. Null until
+ * the sanitizer can run for this exact source; the SSR and hydration render never
+ * has nodes.
  *
  * A source is sanitized once for the article. When an enclosing tag gets its
  * element, React mounts everything inside it again, and without the shared
  * results each level of nesting would sanitize all levels below it once more.
  */
-function useSanitizedRawNodes(source: string): RenderedRawNodes | null {
+function useSanitizedRawNodes(source: string, depth = 0): RenderedRawNodes | null {
+  const request = `${depth} ${source}`
   const sanitized = useContext(SanitizedSources)
   // Only effects add entries, so the server and the hydration render find none.
-  const [rendered, setRendered] = useState(() => sanitized.get(source))
+  const [rendered, setRendered] = useState(() => sanitized.get(request))
 
   useEffect(() => {
     let active = true
     const render = (): boolean => {
       if (!active) return false
-      let result = sanitized.get(source)
+      let result = sanitized.get(request)
       if (!result) {
         try {
           const fragment = sanitizeArticleFragment(source)
           if (!fragment) return false
-          result = { source, nodes: articleFragmentToReactNodes(fragment) }
+          result = { request, nodes: articleFragmentToReactNodes(fragment, depth) }
         } catch {
           return false
         }
-        sanitized.set(source, result)
+        sanitized.set(request, result)
       }
       setRendered(result)
       return true
@@ -215,13 +222,13 @@ function useSanitizedRawNodes(source: string): RenderedRawNodes | null {
     return () => {
       active = false
     }
-  }, [source, sanitized])
+  }, [request, source, depth, sanitized])
 
-  return rendered?.source === source ? rendered : null
+  return rendered?.request === request ? rendered : null
 }
 
-function SanitizedRawHtml({ source }: { source: string }) {
-  const rendered = useSanitizedRawNodes(source)
+function SanitizedRawHtml({ source, depth }: { source: string; depth?: number }) {
+  const rendered = useSanitizedRawNodes(source, depth)
   // Until the sanitizer runs, raw HTML shows as its stripped text, never as tag source.
   // parse5 only, so the server render and the first client render match.
   return <>{rendered ? rendered.nodes : articleHtmlToText(source)}</>
@@ -248,10 +255,21 @@ function SanitizedRawElement({
   return <>{children}</>
 }
 
-/** Renders `tokens` from `from` up to `to`; `closes` pairs the raw tags of all of them. */
+/**
+ * The limit of an article for every element that can hold others: past it, what
+ * the element would enclose stands in its place.
+ */
+const within = (depth: number, element: ReactNode, contents: ReactNode[]): ReactNode[] =>
+  depth < MAX_ARTICLE_NESTING ? [element] : contents
+
+/**
+ * Renders `tokens` from `from` up to `to`, `depth` elements down; `closes` pairs
+ * the raw tags of all of them.
+ */
 function renderInlineTokens(
   tokens: readonly Token[],
   path: string,
+  depth = 0,
   closes = matchRawHtmlTags(tokens),
   from = 0,
   to = tokens.length
@@ -266,16 +284,20 @@ function renderInlineTokens(
       const html = token as Tokens.HTML | Tokens.Tag
       const tag = getRawHtmlTag(html.raw)
       const closeIndex = closes.get(index)
+      if (tag && closeIndex !== undefined && DROPPED_RAW_CONTENT_TAGS.has(tag.name)) {
+        index = closeIndex
+        continue
+      }
+      // Past the limit only a void element still shows: any other could hold more.
+      if (depth >= MAX_ARTICLE_NESTING && !(tag && RAW_VOID_TAGS.has(tag.name))) continue
       if (tag && closeIndex !== undefined) {
         // The enclosed Markdown renders as React nodes; it is never sent to the sanitizer as HTML.
-        if (!DROPPED_RAW_CONTENT_TAGS.has(tag.name)) {
-          const children = renderInlineTokens(tokens, key, closes, index + 1, closeIndex)
-          parts.push(
-            <SanitizedRawElement key={`${key}-${html.raw}`} openSource={html.raw} name={tag.name}>
-              {children}
-            </SanitizedRawElement>
-          )
-        }
+        const children = renderInlineTokens(tokens, key, depth + 1, closes, index + 1, closeIndex)
+        parts.push(
+          <SanitizedRawElement key={`${key}-${html.raw}`} openSource={html.raw} name={tag.name}>
+            {children}
+          </SanitizedRawElement>
+        )
         index = closeIndex
         continue
       }
@@ -295,16 +317,13 @@ function renderInlineTokens(
         parts.push(decodeArticleText((token as Tokens.Escape).text))
         break
       case "strong":
-        parts.push(
-          <strong key={key}>{renderInlineTokens((token as Tokens.Strong).tokens, key)}</strong>
-        )
-        break
       case "em":
-        parts.push(<em key={key}>{renderInlineTokens((token as Tokens.Em).tokens, key)}</em>)
+      case "del": {
+        const emphasis = token as Tokens.Strong | Tokens.Em | Tokens.Del
+        const children = renderInlineTokens(emphasis.tokens, key, depth + 1)
+        parts.push(...within(depth, createElement(emphasis.type, { key }, children), children))
         break
-      case "del":
-        parts.push(<del key={key}>{renderInlineTokens((token as Tokens.Del).tokens, key)}</del>)
-        break
+      }
       case "codespan":
         parts.push(<code key={key}>{(token as Tokens.Codespan).text}</code>)
         break
@@ -314,20 +333,19 @@ function renderInlineTokens(
       case "link": {
         const link = token as Tokens.Link
         const href = sanitizeArticleUrl("href", link.href)
-        const children = renderInlineTokens(link.tokens, key)
-        parts.push(
-          href ? (
-            <a
-              key={key}
-              href={href}
-              title={link.title ? decodeArticleAttribute(link.title) : undefined}
-            >
-              {children}
-            </a>
-          ) : (
-            <span key={key}>{children}</span>
-          )
+        const children = renderInlineTokens(link.tokens, key, depth + 1)
+        const element = href ? (
+          <a
+            key={key}
+            href={href}
+            title={link.title ? decodeArticleAttribute(link.title) : undefined}
+          >
+            {children}
+          </a>
+        ) : (
+          <span key={key}>{children}</span>
         )
+        parts.push(...within(depth, element, children))
         break
       }
       case "image": {
@@ -364,7 +382,8 @@ interface TaskCheckboxLabels {
 function renderBlockTokens(
   tokens: readonly Token[],
   path: string,
-  taskLabels: TaskCheckboxLabels
+  taskLabels: TaskCheckboxLabels,
+  depth = 0
 ): ReactNode[] {
   const parts: ReactNode[] = []
 
@@ -380,21 +399,24 @@ function renderBlockTokens(
         const tag = `h${heading.depth}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
         const headingId = slugifyArticleText(getInlineText(heading.tokens))
         parts.push(
-          createElement(tag, { key, id: headingId }, ...renderInlineTokens(heading.tokens, key))
+          createElement(
+            tag,
+            { key, id: headingId },
+            ...renderInlineTokens(heading.tokens, key, depth)
+          )
         )
         break
       }
       case "paragraph":
-        parts.push(<p key={key}>{renderInlineTokens((token as Tokens.Paragraph).tokens, key)}</p>)
+        parts.push(
+          <p key={key}>{renderInlineTokens((token as Tokens.Paragraph).tokens, key, depth)}</p>
+        )
         break
       case "blockquote":
         {
           const quote = token as Tokens.Blockquote
-          parts.push(
-            <blockquote key={key}>
-              {renderBlockTokens(quote.tokens, `${key}-quote`, taskLabels)}
-            </blockquote>
-          )
+          const children = renderBlockTokens(quote.tokens, `${key}-quote`, taskLabels, depth + 1)
+          parts.push(...within(depth, <blockquote key={key}>{children}</blockquote>, children))
         }
         break
       case "code": {
@@ -415,11 +437,18 @@ function renderBlockTokens(
         break
       case "list": {
         const list = token as Tokens.List
+        const contents = list.items.map((item, itemIndex) =>
+          item.tokens.flatMap((itemToken, tokenIndex) =>
+            renderBlockTokens(
+              [itemToken],
+              `${key}-item-${itemIndex}-${tokenIndex}`,
+              taskLabels,
+              depth + 1
+            )
+          )
+        )
         const items = list.items.map((item, itemIndex) => {
           const itemPath = `${key}-item-${itemIndex}`
-          const itemContent = item.tokens.flatMap((itemToken, tokenIndex) =>
-            renderBlockTokens([itemToken], `${itemPath}-${tokenIndex}`, taskLabels)
-          )
           return (
             <li key={itemPath}>
               {item.task ? (
@@ -431,19 +460,18 @@ function renderBlockTokens(
                   aria-label={item.checked ? taskLabels.completed : taskLabels.incomplete}
                 />
               ) : null}
-              {itemContent}
+              {contents[itemIndex]}
             </li>
           )
         })
-        if (list.ordered) {
-          parts.push(
-            <ol key={key} start={list.start as number}>
-              {items}
-            </ol>
-          )
-        } else {
-          parts.push(<ul key={key}>{items}</ul>)
-        }
+        const element = list.ordered ? (
+          <ol key={key} start={list.start as number}>
+            {items}
+          </ol>
+        ) : (
+          <ul key={key}>{items}</ul>
+        )
+        parts.push(...within(depth, element, contents.flat()))
         break
       }
       case "table":
@@ -455,7 +483,7 @@ function renderBlockTokens(
                 <tr>
                   {table.header.map((cell, cellIndex) => (
                     <th key={`${key}-head-${cellIndex}`} align={cell.align ?? undefined}>
-                      {renderInlineTokens(cell.tokens, `${key}-head-${cellIndex}`)}
+                      {renderInlineTokens(cell.tokens, `${key}-head-${cellIndex}`, depth)}
                     </th>
                   ))}
                 </tr>
@@ -470,7 +498,8 @@ function renderBlockTokens(
                       >
                         {renderInlineTokens(
                           cell.tokens,
-                          `${key}-row-${rowIndex}-cell-${cellIndex}`
+                          `${key}-row-${rowIndex}-cell-${cellIndex}`,
+                          depth
                         )}
                       </td>
                     ))}
@@ -487,12 +516,12 @@ function renderBlockTokens(
           // The sanitizer would drop an element with its content: escape each
           // "<" of the block that is text, as in "<p>Write to <name@host></p>".
           const source = escapeTextAngles(html.text)
-          parts.push(<SanitizedRawHtml key={`${key}-${html.raw}`} source={source} />)
+          parts.push(<SanitizedRawHtml key={`${key}-${html.raw}`} source={source} depth={depth} />)
         }
         break
       case "text": {
         const textToken = token as Tokens.Text
-        parts.push(<p key={key}>{renderInlineTokens(textToken.tokens as Token[], key)}</p>)
+        parts.push(<p key={key}>{renderInlineTokens(textToken.tokens as Token[], key, depth)}</p>)
         break
       }
     }

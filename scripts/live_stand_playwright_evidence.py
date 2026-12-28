@@ -4180,7 +4180,7 @@ def _live_playwright_reconnect_diagnostics(
 # Stage A: static literal declarations only; generated declarations are unsupported.
 _HTTP_OPERATION_CASE_LINES = {
     "activity-dashboard.live.spec.ts": (22,),
-    "activity-summary.live.spec.ts": (136,),
+    "activity-summary.live.spec.ts": (143,),
     "admin-audit-rbac.live.spec.ts": (3,),
     "admin-feature-flags-rbac.live.spec.ts": (3,),
     "admin-notifications-rbac.live.spec.ts": (28,),

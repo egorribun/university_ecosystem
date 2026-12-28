@@ -195,6 +195,7 @@ def test_a_failing_strength_estimator_rejects_the_password(
     assert caught.value.__cause__ is None
     assert caught.value.__suppress_context__
     assert [event["log_level"] for event in events] == ["error"]
+    assert events[0]["event"] == "zxcvbn could not score the input: %s"
     assert events[0]["positional_args"] == ("ValueError",)
     assert STRONG not in repr(events)
 

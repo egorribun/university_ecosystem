@@ -123,7 +123,7 @@
     "snackbar": {
       "revoked": "Сессия завершена",
       "failed": "Не удалось завершить сессию",
-      "revokedAll": "Завершено других сессий: {{count}}",
+      "revokedAll": "Завершено: {{sessions}}",
       "revokeAllFailed": "Не удалось завершить другие сессии"
     }
   },
@@ -160,7 +160,7 @@
       "updateButton": "Обновить пароль",
       "updating": "Обновление…",
       "failed": "Не удалось обновить пароль",
-      "updated": "Пароль обновлён. Завершено других сессий: {{count}}.",
+      "updated": "Пароль обновлён. Завершено: {{sessions}}.",
       "errors": {
         "currentRequired": "Введите текущий пароль",
         "newRequired": "Введите новый пароль",
@@ -255,5 +255,11 @@
       "body": "Email пока не изменён. Проверьте соединение и повторите."
     },
     "toSecurity": "Настройки безопасности"
+  },
+  "counts": {
+    "otherSessions_one": "{{count}} другая сессия",
+    "otherSessions_few": "{{count}} другие сессии",
+    "otherSessions_many": "{{count}} других сессий",
+    "otherSessions_other": "{{count}} других сессий"
   }
 }

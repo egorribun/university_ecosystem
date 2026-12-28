@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import re
+import tracemalloc
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -55,10 +59,20 @@ def _event(image_url: str | None) -> Event:
     )
 
 
-def _visible_session(execute: AsyncMock) -> MagicMock:
+class _NoValues:
+    """A search of the references that finds nothing."""
+
+    def __aiter__(self) -> _NoValues:
+        return self
+
+    async def __anext__(self) -> str:
+        raise StopAsyncIteration
+
+
+def _visible_session(search: AsyncMock) -> MagicMock:
     """A SQLite-like session double in which one event is visible."""
     session = MagicMock()
-    session.execute = execute
+    session.stream_scalars = search
     session.get_bind.return_value.dialect.name = "sqlite"
     session.scalar = AsyncMock(return_value=uuid.uuid4())
     return session
@@ -122,7 +136,7 @@ async def test_hidden_events_still_count_as_references(db_session) -> None:
 @pytest.mark.asyncio
 async def test_nothing_is_queried_without_an_old_canonical_candidate() -> None:
     db = MagicMock()
-    db.execute = AsyncMock()
+    db.stream_scalars = AsyncMock()
     backend = _Backend(
         [StoredObject(_key(), NOW - timedelta(hours=2)), StoredObject("x/y.jpg", OLD)]
     )
@@ -132,7 +146,7 @@ async def test_nothing_is_queried_without_an_old_canonical_candidate() -> None:
     )
 
     assert deleted == 0
-    db.execute.assert_not_awaited()
+    db.stream_scalars.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -180,7 +194,7 @@ async def test_owned_session_binds_the_tenant_or_bypass_for_the_scan(
             side_effect=lambda *_a, **_k: seen.append(
                 (get_current_tenant(), get_bypass_rls())
             )
-            or MagicMock(scalars=MagicMock(return_value=[]))
+            or _NoValues()
         )
     )
     backend = _Backend([StoredObject(_key(), OLD)])
@@ -207,9 +221,7 @@ async def test_existing_tenant_context_is_left_untouched(
     tenant = uuid.uuid4()
     token = set_current_tenant(tenant)
     try:
-        session = _visible_session(
-            AsyncMock(return_value=MagicMock(scalars=MagicMock(return_value=[])))
-        )
+        session = _visible_session(AsyncMock(return_value=_NoValues()))
         with patch.object(event_image_cleanup, "async_session") as factory:
             factory.return_value.__aenter__.return_value = session
             await cleanup_orphan_event_images(
@@ -274,9 +286,7 @@ async def test_nothing_is_deleted_while_no_event_is_visible(db_session) -> None:
 async def test_nothing_is_deleted_without_proof_of_complete_visibility(
     dialect: str, row_security: bool | None, reason: str
 ) -> None:
-    session = _visible_session(
-        AsyncMock(return_value=MagicMock(scalars=MagicMock(return_value=[])))
-    )
+    session = _visible_session(AsyncMock(return_value=_NoValues()))
     session.get_bind.return_value.dialect.name = dialect
     session.scalar = AsyncMock(return_value=row_security)
 
@@ -285,14 +295,12 @@ async def test_nothing_is_deleted_without_proof_of_complete_visibility(
     assert deleted == []
     assert [e["reason"] for e in events] == [reason]
     # One read of what is visible, to stay quiet while every upload is in use.
-    session.execute.assert_awaited_once()
+    session.stream_scalars.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_an_unfiltered_postgresql_session_still_reclaims() -> None:
-    session = _visible_session(
-        AsyncMock(return_value=MagicMock(scalars=MagicMock(return_value=[])))
-    )
+    session = _visible_session(AsyncMock(return_value=_NoValues()))
     session.get_bind.return_value.dialect.name = "postgresql"
     session.scalar = AsyncMock(side_effect=[False, uuid.uuid4()])
     key = _key()
@@ -369,7 +377,7 @@ SEARCHED = frozenset(
     user_education_paths.education_level user_education_paths.institute
     user_education_paths.program user_education_paths.track
     user_profiles.about user_profiles.achievements user_profiles.avatar_url
-    user_profiles.cover_url user_profiles.department user_profiles.full_name
+    user_profiles.department user_profiles.full_name
     user_profiles.position user_profiles.status user_profiles.telegram
     user_push_topics.topics
     users.demo_seed_key users.email users.hashed_password users.pending_email
@@ -552,8 +560,207 @@ def test_a_new_column_is_searched_before_anyone_names_it() -> None:
     }
 
 
-def test_postgresql_tables_without_a_model_are_searched_too() -> None:
-    retained = _names(event_image_cleanup._reference_tables("postgresql")) - SEARCHED
-
-    assert {"vector_chunks.content", "vector_chunks.payload"} <= retained
+def test_postgresql_tables_without_a_model_are_searched_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED
+    assert _names(event_image_cleanup._reference_tables("postgresql")) == SEARCHED
+
+    def _with_retained_table(
+        metadata: sa.MetaData, *, dialect_name: str
+    ) -> sa.MetaData:
+        assert dialect_name == "postgresql"
+        combined = sa.MetaData()
+        for table in metadata.tables.values():
+            table.to_metadata(combined)
+        sa.Table(
+            "retired_notes",
+            combined,
+            sa.Column("id", sa.Integer, primary_key=True),
+            sa.Column("body", sa.Text),
+            sa.Column("meta", sa.JSON),
+        )
+        return combined
+
+    monkeypatch.setattr(
+        event_image_cleanup, "build_migration_metadata", _with_retained_table
+    )
+    event_image_cleanup._reference_tables.cache_clear()
+    try:
+        retained = (
+            _names(event_image_cleanup._reference_tables("postgresql")) - SEARCHED
+        )
+        assert retained == {"retired_notes.body", "retired_notes.meta"}
+        assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED
+    finally:
+        event_image_cleanup._reference_tables.cache_clear()
+
+
+def _regexp_matches(text: str, pattern: str, flags: str) -> str:
+    """PostgreSQL's function as far as a scalar can: all matches only with "g".
+
+    What it returns, like an array, is of no use until ``unnest`` has opened it.
+    """
+    found = re.findall(pattern, text)
+    return " ".join(found if flags == "g" else found[:1])[::-1]
+
+
+def _unnest(array: str) -> str:
+    return array[::-1]
+
+
+class _SqliteAsPostgresql:
+    """Runs the PostgreSQL form of the search and records what it loads."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self._db = db
+        self.loaded: list[str] = []
+
+    def get_bind(self) -> SimpleNamespace:
+        return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+    async def stream_scalars(self, statement: sa.Executable) -> AsyncIterator[str]:
+        found = await self._db.stream_scalars(statement)
+
+        async def recorded() -> AsyncIterator[str]:
+            async for value in found:
+                self.loaded.append(value)
+                yield value
+
+        return recorded()
+
+
+@pytest.mark.asyncio
+async def test_the_postgresql_search_loads_names_only_and_each_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tables = event_image_cleanup._reference_tables("sqlite")
+    monkeypatch.setattr(event_image_cleanup, "_reference_tables", lambda _: tables)
+    keys = [_key(), _key("png"), _key("webp"), _key()]
+    first, second, repeated, orphan = keys
+    deleted_before = _key()
+    names = [key.removeprefix(EVENT_IMAGE_PREFIX) for key in keys]
+    engine = create_async_engine("sqlite+aiosqlite://", poolclass=sa.pool.StaticPool)
+    try:
+        await create_sqlite_schema(engine)
+        async with AsyncSession(engine) as db:
+            raw = await (await db.connection()).get_raw_connection()
+            await raw.driver_connection.create_function(
+                "regexp_matches", 3, _regexp_matches
+            )
+            await raw.driver_connection.create_function("unnest", 1, _unnest)
+            db.add_all(
+                News(title="News", content=content)
+                for content in (
+                    f"![a](/{first}) ![b](/{second.upper()})",
+                    f"/static/{repeated}",
+                    f"/static/{repeated}",
+                    f"/static/{deleted_before}",
+                    '{"event_id": "a stored event, no upload"}',
+                )
+            )
+            await db.flush()
+            session = _SqliteAsPostgresql(db)
+
+            unused = await find_unreferenced_event_images(
+                session,
+                _Backend([StoredObject(key, OLD) for key in keys]),
+                cutoff=NOW,
+                limit=10,
+            )
+    finally:
+        await engine.dispose()
+
+    assert [stored.key for stored in unused] == [orphan]
+    # The ends of the names, not the texts around them; also one whose upload is
+    # gone already.
+    ends = [name.rsplit("_", 1)[1] for name in names]
+    assert sorted(value for value in session.loaded if value) == sorted(
+        [
+            f"{ends[0]} {ends[1]}",
+            ends[2],
+            deleted_before.rsplit("_", 1)[1],
+        ]
+    )
+
+
+# Ways to write an address that still shows the picture.
+SPELLINGS = {
+    "as-written": lambda key: key,
+    "markdown-escapes": lambda key: key.replace("_", "\\_").replace(".", "\\."),
+    "percent-encoded": lambda key: (
+        key.replace("_", "%5F").replace("-", "%2D").replace(".", "%2E")
+    ),
+    "percent-encoded-twice": lambda key: key.replace("_", "%255f"),
+    "spaces-for-underscores": lambda key: key.replace("_", " "),
+    "character-references": lambda key: (
+        key.replace("_", "&#95;").replace(".", "&period;")
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("spelling", SPELLINGS)
+async def test_an_image_stays_however_its_address_is_written(
+    spelling: str, db_session: AsyncSession
+) -> None:
+    held, orphan = _key(), _key()
+    content = f"![picture](/static/{SPELLINGS[spelling](held)})"
+    db_session.add(News(title="News", content=content))
+    await db_session.commit()
+    backend = _Backend([StoredObject(held, OLD), StoredObject(orphan, OLD)])
+
+    unused = await find_unreferenced_event_images(
+        db_session, backend, cutoff=NOW, limit=10
+    )
+
+    assert [stored.key for stored in unused] == [orphan]
+    assert await is_referenced(db_session, held)
+    assert await is_referenced(db_session, held.upper())
+    assert not await is_referenced(db_session, orphan)
+
+
+@pytest.mark.asyncio
+async def test_the_search_holds_a_batch_however_many_names_the_database_keeps() -> None:
+    async def peak(rows: int) -> int:
+        engine = create_async_engine(
+            "sqlite+aiosqlite://", poolclass=sa.pool.StaticPool
+        )
+        try:
+            await create_sqlite_schema(engine)
+            async with AsyncSession(engine) as db:
+                await db.execute(
+                    sa.insert(News),
+                    [
+                        {"title": "News", "content": f"/static/{_key()}"}
+                        for _ in range(rows)
+                    ],
+                )
+                backend = _Backend([StoredObject(_key(), OLD)])
+                tracemalloc.start()
+                try:
+                    await find_unreferenced_event_images(
+                        db, backend, cutoff=NOW, limit=1
+                    )
+                    return tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+        finally:
+            await engine.dispose()
+
+    # Twenty times the names, and nothing like twenty times the memory.
+    few = await peak(1_000)
+    assert await peak(20_000) - few < 1_000_000
+
+
+@pytest.mark.asyncio
+async def test_the_search_reads_each_table_once() -> None:
+    session = _visible_session(AsyncMock(return_value=_NoValues()))
+
+    await find_unreferenced_event_images(
+        session, _Backend([StoredObject(_key(), OLD)]), cutoff=NOW, limit=1
+    )
+
+    statement = str(session.stream_scalars.await_args.args[0])
+    tables = event_image_cleanup._reference_tables("sqlite")
+    assert statement.count("UNION ALL") == len(tables) - 1

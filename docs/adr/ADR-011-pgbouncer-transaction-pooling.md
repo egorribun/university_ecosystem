@@ -3,6 +3,8 @@
 ## Status
 Accepted (2026-03-18)
 
+Status note (2026-12-27): `k8s/backend/` holds no PgBouncer deployment or service (only `secret-store.yaml` and `serviceaccount.yaml` remain). PgBouncer is configured only in `docker-compose.prod.yml` and `infrastructure/pgbouncer/start.sh`.
+
 ## Context
 
 The Python backend uses SQLAlchemy 2.0 asyncio with `asyncpg`. Without connection pooling at the infrastructure level, each uvicorn worker maintains its own connection pool to PostgreSQL. Under load:
