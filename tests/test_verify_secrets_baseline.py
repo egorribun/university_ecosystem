@@ -78,6 +78,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_ERRORFIELD_PINS") or {}),
         **(globals().get("_TEMPOOVERLAY_PINS") or {}),
         **(globals().get("_NOTIFWORKER_PINS") or {}),
+        **(globals().get("_KEYCHECK_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -76404,7 +76405,9 @@ def _errorfield_current_view(records: list[dict[str, Any]]) -> list[dict[str, An
 
 def test_errorfield_rebind_restores_exact_predecessors() -> None:
     for path, (previous, current) in _ERRORFIELD_PINS.items():
-        live = (_CLEANUP1212_ROOT / path).read_bytes()
+        live = _keycheck_source_if_current(
+            path, (_CLEANUP1212_ROOT / path).read_bytes()
+        )
         assert hashlib.sha256(live).digest() == current
         restored = _errorfield_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -76420,7 +76423,9 @@ def test_errorfield_rebind_restores_exact_predecessors() -> None:
 
 
 def test_errorfield_rebind_changes_one_identity_and_adds_none() -> None:
-    live = (_CLEANUP1212_ROOT / _ERRORFIELD_POLICY).read_bytes()
+    live = _keycheck_source_if_current(
+        _ERRORFIELD_POLICY, (_CLEANUP1212_ROOT / _ERRORFIELD_POLICY).read_bytes()
+    )
     records = json.loads(live)["records"]
     previous = json.loads(_errorfield_source_predecessor(_ERRORFIELD_POLICY, live))[
         "records"
@@ -77209,6 +77214,8 @@ _NOTIFWORKER_REVERSALS = {
 
 
 def _notifworker_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Secret check layer restores its exact predecessor first.
+    actual = _keycheck_source_if_current(path, actual)
     # Older layers name the renamed proof script by its previous path.
     bound = _cleanup1212_live_path(path)
     pins = _NOTIFWORKER_PINS.get(bound)
@@ -77229,6 +77236,8 @@ def _notifworker_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _notifworker_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Secret check layer restores its exact predecessor first.
+    actual = _keycheck_source_if_current(path, actual)
     bound = _cleanup1212_live_path(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -77316,3 +77325,208 @@ def test_notifworker_adds_no_identity() -> None:
     assert len(records) == 524
     baseline = json.loads((_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 238
+
+
+# The deploy workflow gains a run that only checks the cluster Secrets, so that a
+# missing key is found before the upgrade from 1.0 deletes anything, and verifies
+# the image of the reminder worker (2026-12-28). The workflow is a companion of
+# three reviewed Semgrep rows: its digest and record 476 are rebound one to one
+# and no identity is added. This newest restore-only layer gives every older
+# layer the exact previous bytes.
+_KEYCHECK_DEPLOY = ".github/workflows/deploy.yml"
+_KEYCHECK_POLICY = "quality/security-false-positive-dispositions.json"
+_KEYCHECK_LEDGER = "quality/semgrep-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_KEYCHECK_PINS = {
+    _KEYCHECK_DEPLOY: (
+        bytes.fromhex(
+            "08 f5 38 a3 52 3f 76 0c f3 eb af 88 5f d0 34 fc"
+            " d7 fc 63 02 b2 b6 ad ce d4 02 ce 74 2c 41 68 49"
+        ),
+        bytes.fromhex(
+            "bd fc d3 dd 51 ae 4b c4 08 52 2d 42 ec f1 42 54"
+            " da b3 b9 de ef de 52 75 dc 98 13 b5 b4 f2 79 dc"
+        ),
+    ),
+    _KEYCHECK_POLICY: (
+        bytes.fromhex(
+            "fa d4 78 82 2c 49 53 43 d5 24 48 61 2b 42 df 06"
+            " 6e fd 92 2c 10 24 38 c1 e1 99 c3 42 30 82 d3 14"
+        ),
+        bytes.fromhex(
+            "17 53 16 0a 8b 42 f3 a0 5a 72 7f 4f 05 9b ff 06"
+            " 24 35 72 fb 13 36 1d f2 48 ed 35 ca e9 d1 e1 f8"
+        ),
+    ),
+    _KEYCHECK_LEDGER: (
+        bytes.fromhex(
+            "6e 57 30 ac ce ae 73 24 ef 44 82 66 b7 a8 40 50"
+            " 72 da 0f 0c 4a 5d a8 bd 16 9e 28 86 95 67 55 15"
+        ),
+        bytes.fromhex(
+            "08 34 07 49 18 2a 90 74 1a 45 c2 aa 54 db 25 9a"
+            " 4f 77 42 bf 5f 98 66 f9 94 39 07 bc 47 10 35 4b"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_KEYCHECK_HUNKS = {
+    _KEYCHECK_DEPLOY: bytes.fromhex(
+        "78 da 8b 8e 36 31 d2 51 30 d5 51 88 8e 8d 05 12 c6 26 96 3a 0a 86 46 66 30 be"
+        " 89 b9 39 90 0f e3 19 9a 9b 1a e8 28 98 83 b9 b1 00 87 1e 0d 68"
+    ),
+    _KEYCHECK_POLICY: bytes.fromhex(
+        "78 da b5 54 4d 73 9b 30 10 fd 2b 3b 3e 25 33 80 8d 70 70 3e 4e bd f5 d8 69 7a"
+        " 4b 32 99 b5 58 83 6a 90 54 69 71 c2 bf ef 82 9b 38 c1 97 ce 74 aa 0b b0 bb 7a"
+        " fb f6 3d 89 87 87 bc cc af 6f 12 c8 13 78 58 c0 b4 1e 17 74 30 15 59 4d 8f 8b"
+        " 5b f9 fa d6 6f 5b a3 e1 fe eb 97 54 5d 95 10 5d 1f 34 a5 c6 32 d5 c1 f0 00 da"
+        " 75 1e ad 71 16 bc b1 80 0c bf 7a 6c 25 b1 8c d4 d5 81 7c 5a 99 e8 5d 34 2c 25"
+        " 31 fb 19 9d bd 55 ea 0a 76 2e 40 56 1b 6e fa ed f2 c5 85 fd ae 75 2f 71 59 91"
+        " 6f dd 90 0d 5d 9b 40 45 ba c5 40 15 6c 07 b8 3f 62 c1 07 ac 8b 78 f9 09 24 ea"
+        " 60 3c c7 e5 41 ba 57 c8 f4 dc ed f0 39 76 6e 4f cf 1e b9 c9 fc 00 17 7e e0 c6"
+        " d9 ac 45 5b 67 91 74 3f 0e 90 61 5f 19 ce 2a 89 51 70 7d 4c 63 bf f5 c1 69 8a"
+        " 31 ed 23 a5 8c e3 ac 55 4a f6 90 62 a8 e3 df 57 5e 66 f0 a3 21 a0 57 d4 0c 22"
+        " 09 05 6c a1 43 d6 0d 45 60 c9 08 81 40 96 25 26 ca 1d 85 95 61 59 b2 68 2b 30"
+        " 11 fc 51 fb 93 d8 1d 31 ca 70 98 80 75 0c 5a d4 91 fd e6 08 4b 41 5e ee de 1b"
+        " b9 ce b0 b0 c9 e0 3b 6d 5d 2f 78 ce 12 b0 9b 1e 62 96 5a a9 32 cd 55 aa 36 20"
+        " 49 0a 13 a1 f7 a0 02 f4 32 9a 68 39 69 7c c8 b3 1c 70 c7 7f ca 8e 2e c1 9b 6d"
+        " 20 ce b4 a8 c5 a9 31 b9 33 d4 56 a0 29 b0 d9 19 8d a3 55 50 0b 3b 78 11 9f a6"
+        " 8a c8 58 1b 5b c3 db 39 9b d2 77 82 82 72 38 12 90 3d 54 bb 30 24 27 0e a3 9f"
+        " 93 26 f4 ea 4d 18 40 8e 85 b0 d6 cd e8 c4 7f 99 50 32 55 af 4f dc d9 b9 3d 6c"
+        " 51 ef c1 70 84 8d 82 46 dc 02 ac 49 e4 16 9d ff 81 fc e3 22 59 3c 3d c9 f5 93"
+        " 9b 78 53 24 50 9e 6e e2 b8 f2 cd 2a 59 24 f0 31 52 5e cf 22 9b e2 ac a4 9c 47"
+        " f2 ab f7 36 6a b5 4a e0 fa 73 9b f5 87 ac fc 0e 56 73 12 9b 33 bc 7c 16 29 ce"
+        " 4a 8a f5 9c e7 d9 28 eb 39 4f b5 2e 4e 4c 72 a1 51 cc 98 14 73 8c f2 66 0e ba"
+        " 9a 47 94 da 08 e6 d3 6f 4e 4f 77 eb"
+    ),
+    _KEYCHECK_LEDGER: bytes.fromhex(
+        "78 da bd cd 3b 0e c4 20 0c 00 d1 ab 20 ea 14 8e 7f 78 73 15 a0 00 83 b5 fd de"
+        " 5f da 54 39 42 a6 9a ee d5 8a c8 47 3a 8f 54 73 7a 6a f9 f7 1d 28 da f2 75 3f"
+        " 58 08 d9 20 41 8a a2 e0 41 7b 8e 30 93 58 40 1c be 4a b8 12 e0 c4 a9 63 f9 5e"
+        " 0c e8 bb 30 3a 9f 6a fc 69 39 f7 7e 03 28 f8 96 64 f0 86 d4 ff 0b 59 50 7a"
+    ),
+}
+
+
+def _keycheck_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _KEYCHECK_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_KEYCHECK_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _keycheck_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _KEYCHECK_PINS
+        and hashlib.sha256(actual).digest() == _KEYCHECK_PINS[path][1]
+    ):
+        return _keycheck_source_predecessor(path, actual)
+    return actual
+
+
+def _keycheck_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_KEYCHECK_PINS))
+def test_keycheck_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _KEYCHECK_PINS[path]
+    live = _keycheck_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _keycheck_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _keycheck_source_predecessor(path, restored) == restored
+    assert _keycheck_source_if_current(path, live) == restored
+    assert _keycheck_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _keycheck_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _notifworker_source_if_current(path, live) == _notifworker_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_KEYCHECK_PINS))
+def test_keycheck_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _keycheck_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _keycheck_source_predecessor(path, changed)
+    previous, _current = _KEYCHECK_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _KEYCHECK_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _keycheck_source_predecessor(path, changed)
+
+
+def test_keycheck_leaves_other_sources_alone() -> None:
+    assert _keycheck_source_predecessor("unrelated", b"same") == b"same"
+    assert _keycheck_source_if_current("unrelated", b"same") == b"same"
+
+
+def _keycheck_documents(path: str) -> tuple[Any, Any]:
+    live = _keycheck_live_bytes(path)
+    return (
+        json.loads(_keycheck_source_predecessor(path, live)),
+        json.loads(live),
+    )
+
+
+def test_keycheck_rebinds_one_companion_record() -> None:
+    previous, live = (
+        document["records"] for document in _keycheck_documents(_KEYCHECK_POLICY)
+    )
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, live, strict=True))
+        if before != after
+    ]
+    assert changed == [476]
+    old, new = previous[476], live[476]
+    digests = _KEYCHECK_PINS[_KEYCHECK_DEPLOY]
+    for row, digest in zip((old, new), digests, strict=True):
+        assert row["identity"]["path"] == _KEYCHECK_LEDGER
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(digest.hex())
+    assert {key for key in old if old[key] != new[key]} == {"evidence", "identity"}
+    assert new["evidence"].startswith(old["evidence"])
+
+
+def test_keycheck_ledger_changes_only_the_workflow_digest() -> None:
+    previous, live = (
+        document["dispositions"] for document in _keycheck_documents(_KEYCHECK_LEDGER)
+    )
+    rebound = 0
+    for before, after in zip(previous, live, strict=True):
+        assert {key for key in before if before[key] != after[key]} <= {"companions"}
+        for old, new in zip(before["companions"], after["companions"], strict=True):
+            if old != new:
+                assert old["path"] == new["path"] == _KEYCHECK_DEPLOY
+                assert [old["sha256"], new["sha256"]] == [
+                    digest.hex() for digest in _KEYCHECK_PINS[_KEYCHECK_DEPLOY]
+                ]
+                rebound += 1
+    assert rebound == 3
+
+
+def test_keycheck_only_adds_to_the_workflow() -> None:
+    live = _keycheck_live_bytes(_KEYCHECK_DEPLOY)
+    before = _keycheck_source_predecessor(_KEYCHECK_DEPLOY, live).split(b"\n")
+    # Every earlier line is still there, in the same order.
+    remaining = iter(live.split(b"\n"))
+    assert all(line in remaining for line in before)

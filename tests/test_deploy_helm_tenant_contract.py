@@ -396,11 +396,22 @@ def test_the_workflow_passes_the_variable_through_env_only() -> None:
     for step in [*callers, _step("Validate deployment contract")]:
         assert step["env"]["MVP_TENANT_ID"] == "${{ vars.MVP_TENANT_ID }}"
         assert step["env"]["DEPLOY_ENVIRONMENT"] == "${{ inputs.environment }}"
+    # The check run renders the same release in a job of its own.
+    check_job = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"][
+        "check-secrets"
+    ]["steps"]
+    (renderer,) = [
+        step
+        for step in check_job
+        if "bash .github/scripts/deploy-helm.sh" in str(step.get("run", ""))
+    ]
+    assert renderer["env"]["MVP_TENANT_ID"] == "${{ vars.MVP_TENANT_ID }}"
+    assert renderer["env"]["DEPLOY_ENVIRONMENT"] == "${{ inputs.environment }}"
     # It is an identifier, not a secret, and no shell line interpolates it.
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert text.count("vars.MVP_TENANT_ID") == 5
+    assert text.count("vars.MVP_TENANT_ID") == 6
     assert "secrets.MVP_TENANT_ID" not in text
-    for step in steps:
+    for step in [*steps, *check_job]:
         assert "MVP_TENANT_ID }}" not in str(step.get("run", "")), step.get("name")
 
 

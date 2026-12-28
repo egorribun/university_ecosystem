@@ -285,7 +285,7 @@ leaves an existing active row alone, and fails if the row is inactive or the slu
 belongs to another tenant (the API never creates or reactivates tenants). Pick the
 UUID once and keep it; `MVP_TENANT_SLUG` is 1-64 lowercase letters, digits or
 hyphens. The Helm chart takes the same UUID in `backend.config.mvpTenantId`, which
-it renders as `MVP_TENANT_ID` for the backend and the outbox worker: empty means
+it renders as `MVP_TENANT_ID` for the backend and both workers: empty means
 unset, as in Compose, and any other value must be a canonical UUID. The chart does
 not create the tenant row: it must exist and be active before the deployment, or
 nobody can register or log in.
@@ -683,8 +683,52 @@ the upgrade. The API is unavailable from step 2 until the new pods are ready.
      (`helm history "$RELEASE" --namespace "$NAMESPACE"`) and the database
      revision (`SELECT version_num FROM alembic_version;` in the application
      database: `202612140001` on 1.0.1, `202612130001` on 1.0.0).
-2. With `deploy.yml`, start the run now, with `rotate-mfa-keys` off (the rotation
-   needs a running `outbox-worker`), and go on only when the `deploy` job waits for
+   - Give 1.1 what it reads and 1.0 did not. The chart now runs the reminder
+     worker (`notifications-worker`). It logs in to the database as `ue_worker`, a
+     `LOGIN NOSUPERUSER NOBYPASSRLS` member of `ue_rls_bypass`;
+     `infrastructure/postgres-roles/bootstrap-app-roles.sql` of 1.0 already
+     creates this login. In the application database,
+     `SELECT pg_has_role('ue_worker', 'ue_rls_bypass', 'MEMBER');` must return
+     `t`. If it does not, run that script of 1.0 again, not the one of 1.1: the
+     1.1 script also narrows the rights of `ue_app`, and 1.0 is still serving.
+     Then put the URL of the login into the connection Secret as
+     `notifications-database-url` (with External Secrets: the Vault path
+     `university/connections`): the value of `database-url` with `ue_worker` and
+     its password as the login. Without the login or the key the new pod does not
+     start, and the upgrade fails after the migration.
+
+     The other logins and keys are those of 1.0:
+
+     - in the connection Secret, `database-url` (login `ue_app`),
+       `migration-database-url` (login `ue_migrator`), `redis-backend-url`,
+       `redis-gateway-url`, `rate-limit-storage-uri`, `redis-revocation-url`,
+       `nats-url`, `nats-auth-token`, and when switched on `keda-postgresql-url`
+       (KEDA PostgreSQL scaler) and `backup-database-url` (`backup.enabled`);
+     - in the application Secret, `jwt-secret`, `jwt-rsa-private-key`, `jwt-rsa-public-key`, `internal-hmac-secret`, `ws-hub-internal-secret`, `csrf-hmac-secret`, `token-hmac-secret`, `idempotency-hmac-secret`, `audit-log-secret`, `elasticsearch-password`, `spicedb-preshared-key`, `minio-access-key`, `minio-secret-key`, `temporal-api-key`, `mfa-totp-encryption-keys`, `mfa-email-otp-hmac-keys`, `mfa-email-otp-active-hmac-key-id`, `mfa-email-delivery-keks`, `mfa-email-delivery-active-kek-id`, `mfa-trusted-device-hmac-keys`, `mfa-trusted-device-active-hmac-key-id`, and on staging `cwv-manual-tester-user-ids`.
+     - `redis-password`, `nats-server.conf`, and `ca.crt`, `tls.crt`, `tls.key`
+       in each of the two internal gRPC Secrets.
+
+     The network policy of the chart admits only PostgreSQL pods of the cluster. If
+     the database runs outside the cluster, add a NetworkPolicy of your own that
+     admits egress from the pods
+     `app.kubernetes.io/component=notifications-worker` to it, as yours does for
+     the backend.
+
+     Then check, before anything is deleted, that no key is missing. With
+     `deploy.yml`, start a run with `check-secrets-only` on and approve it: it
+     reads the Secrets, deploys nothing and must succeed. For an upgrade by hand,
+     with the values of your `helm upgrade` (the command prints names, never a
+     value):
+
+     ```bash
+     helm template "$RELEASE" charts/university-ecosystem --namespace "$NAMESPACE" \
+       --values <your values file> --set deploymentContract.enabled=true \
+       --show-only templates/deployment-contract.yaml \
+       | python3 -I .github/scripts/check_secret_keys.py "$NAMESPACE"
+     ```
+2. With `deploy.yml`, start the run that deploys now, with `rotate-mfa-keys` off
+   (the rotation needs a running `outbox-worker`) and `check-secrets-only` off,
+   and go on only when the `deploy` job waits for
    the approval of its environment: earlier, the API would be down during the
    tests and the image checks. Then delete the two Deployments; the upgrade
    creates them again:
@@ -751,7 +795,14 @@ sign-in links of push subscriptions, and on 1.0.0 also the chat join times. The
 removed tables and columns come back empty. Restore the backup of step 3 of the
 upgrade only if the downgrade fails: everything written after it is lost.
 
-1. Delete the two Deployments with the command of step 2 of the upgrade.
+1. Delete the Deployments that use the database. 1.1 has a third one, the
+   reminder worker:
+
+   ```bash
+   kubectl delete deployment --namespace "$NAMESPACE" \
+     --selector "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component in (backend,outbox-worker,notifications-worker)" \
+     --cascade=foreground --wait=true --timeout=5m
+   ```
 2. Write the hooks of the upgrade to a file:
    `helm get hooks "$RELEASE" --namespace "$NAMESPACE" --revision <revision> > downgrade.yaml`.
    Take the newest revision that an upgrade made, not a `Rollback to` revision,
@@ -1116,7 +1167,7 @@ reminders, and calendar exports; the default is `UTC`. Production uses
 `Europe/Moscow`: `docker-compose.prod.yml` sets it for the backend and both
 workers, and `.github/scripts/deploy-helm.sh` sets
 `backend.config.campusTimezone` for production Helm releases, which renders it
-for the backend and outbox worker. Development, CI and staging keep `UTC`. For
+for the backend and both workers. Development, CI and staging keep `UTC`. For
 other local Compose stacks set it in `.env.docker`; in Helm use
 `backend.config.campusTimezone`, because staging and production reject
 `backend.env`. The server calculates lesson dates in the campus timezone, and

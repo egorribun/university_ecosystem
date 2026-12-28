@@ -277,7 +277,7 @@ security скрывает всех пользователей (ADR-053). `docker
 (API никогда не создаёт и не реактивирует tenant). Выберите UUID один раз и
 сохраните его; `MVP_TENANT_SLUG` — от 1 до 64 строчных букв, цифр или дефисов.
 Helm chart принимает тот же UUID в `backend.config.mvpTenantId` и передаёт его как
-`MVP_TENANT_ID` backend и outbox worker: пустое значение означает «не задано», как
+`MVP_TENANT_ID` backend и обоим worker: пустое значение означает «не задано», как
 в Compose, любое другое должно быть UUID в каноническом виде. Chart не создаёт
 строку tenant: она должна существовать и быть активной до деплоя, иначе никто не
 сможет зарегистрироваться или войти.
@@ -682,8 +682,50 @@ Workflow проверяет эти права до мутаций и прину�
      (`helm history "$RELEASE" --namespace "$NAMESPACE"`) и ревизию базы
      (`SELECT version_num FROM alembic_version;` в базе приложения: на 1.0.1 это
      `202612140001`, на 1.0.0 — `202612130001`).
-2. С `deploy.yml` теперь запустите workflow с выключенным `rotate-mfa-keys`
-   (ротации нужен работающий `outbox-worker`) и продолжайте, только когда job
+   - Дайте 1.1 то, что она читает, а 1.0 не читала. Чарт теперь запускает worker
+     напоминаний (`notifications-worker`). Он входит в базу как `ue_worker` — это
+     `LOGIN NOSUPERUSER NOBYPASSRLS`, член `ue_rls_bypass`; этот логин создаёт уже
+     `infrastructure/postgres-roles/bootstrap-app-roles.sql` из 1.0. В базе
+     приложения `SELECT pg_has_role('ue_worker', 'ue_rls_bypass', 'MEMBER');`
+     должен вернуть `t`. Если это не так, выполните ещё раз этот скрипт из 1.0, а
+     не из 1.1: скрипт 1.1 ещё и урезает права `ue_app`, а 1.0 пока работает.
+     Затем положите URL этого логина в Secret подключений под ключом
+     `notifications-database-url` (с External Secrets — путь Vault
+     `university/connections`): это значение `database-url`, где логином стоят
+     `ue_worker` и его пароль. Без логина или ключа новый под не стартует, и
+     обновление падает уже после миграции.
+
+     Остальные логины и ключи те же, что в 1.0:
+
+     - в Secret подключений — `database-url` (логин `ue_app`),
+       `migration-database-url` (логин `ue_migrator`), `redis-backend-url`,
+       `redis-gateway-url`, `rate-limit-storage-uri`, `redis-revocation-url`,
+       `nats-url`, `nats-auth-token`, а если включены — `keda-postgresql-url`
+       (PostgreSQL-scaler KEDA) и `backup-database-url` (`backup.enabled`);
+     - в Secret приложения — `jwt-secret`, `jwt-rsa-private-key`, `jwt-rsa-public-key`, `internal-hmac-secret`, `ws-hub-internal-secret`, `csrf-hmac-secret`, `token-hmac-secret`, `idempotency-hmac-secret`, `audit-log-secret`, `elasticsearch-password`, `spicedb-preshared-key`, `minio-access-key`, `minio-secret-key`, `temporal-api-key`, `mfa-totp-encryption-keys`, `mfa-email-otp-hmac-keys`, `mfa-email-otp-active-hmac-key-id`, `mfa-email-delivery-keks`, `mfa-email-delivery-active-kek-id`, `mfa-trusted-device-hmac-keys`, `mfa-trusted-device-active-hmac-key-id`, а на staging ещё `cwv-manual-tester-user-ids`.
+     - `redis-password`, `nats-server.conf`, а также `ca.crt`, `tls.crt`,
+       `tls.key` в каждом из двух Secret внутреннего gRPC.
+
+     Сетевая политика чарта пускает только к подам PostgreSQL внутри кластера.
+     Если база находится вне кластера, добавьте свою NetworkPolicy, разрешающую
+     egress к ней из подов `app.kubernetes.io/component=notifications-worker`, как
+     это сделано у вас для backend.
+
+     Затем до любого удаления проверьте, что ни один ключ не пропущен. С
+     `deploy.yml` запустите workflow с включённым `check-secrets-only` и
+     подтвердите его: запуск читает Secret, ничего не развёртывает и должен
+     завершиться успешно. При обновлении вручную — с values вашего `helm upgrade`
+     (команда печатает имена, но не значения):
+
+     ```bash
+     helm template "$RELEASE" charts/university-ecosystem --namespace "$NAMESPACE" \
+       --values <ваш файл values> --set deploymentContract.enabled=true \
+       --show-only templates/deployment-contract.yaml \
+       | python3 -I .github/scripts/check_secret_keys.py "$NAMESPACE"
+     ```
+2. С `deploy.yml` теперь запустите развёртывающий workflow с выключенными
+   `rotate-mfa-keys` (ротации нужен работающий `outbox-worker`) и
+   `check-secrets-only` и продолжайте, только когда job
    `deploy` ждёт подтверждения своего environment: раньше API простаивал бы всё
    время тестов и проверки образов. Затем удалите два Deployment; обновление
    создаст их заново:
@@ -750,7 +792,14 @@ Workflow проверяет эти права до мутаций и прину�
 возвращаются пустыми. Резервную копию из шага 3 обновления восстанавливайте,
 только если downgrade не прошёл: всё записанное после неё будет потеряно.
 
-1. Удалите два Deployment командой из шага 2 обновления.
+1. Удалите Deployment, которые работают с базой. В 1.1 есть третий — worker
+   напоминаний:
+
+   ```bash
+   kubectl delete deployment --namespace "$NAMESPACE" \
+     --selector "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component in (backend,outbox-worker,notifications-worker)" \
+     --cascade=foreground --wait=true --timeout=5m
+   ```
 2. Запишите хуки обновления в файл:
    `helm get hooks "$RELEASE" --namespace "$NAMESPACE" --revision <ревизия> > downgrade.yaml`.
    Берите самую новую ревизию, созданную обновлением, а не ревизию `Rollback to`:
@@ -1122,7 +1171,7 @@ server {
 В production используется `Europe/Moscow`: `docker-compose.prod.yml` задаёт его
 для backend и обоих worker, а `.github/scripts/deploy-helm.sh` задаёт
 `backend.config.campusTimezone` для production-релизов Helm, и chart передаёт
-его backend и outbox worker. Development, CI и staging сохраняют `UTC`.
+его backend и обоим worker. Development, CI и staging сохраняют `UTC`.
 Для других локальных Compose-стеков задайте его в `.env.docker`, в Helm —
 в `backend.config.campusTimezone`, поскольку staging и production отклоняют
 `backend.env`. Сервер рассчитывает даты занятий по часовому поясу кампуса,
