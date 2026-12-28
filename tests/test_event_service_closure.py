@@ -287,12 +287,9 @@ async def test_delete_event_keeps_committed_deletion_when_image_storage_fails(
 
     uow.commit.side_effect = commit
 
-    with (
-        patch("app.services.search_indexer.remove_document", new=AsyncMock()),
-        patch(
-            "app.services.event_service.delete_unreferenced_owned_event_image",
-            side_effect=fail_image_delete,
-        ),
+    with patch(
+        "app.services.event_service.delete_unreferenced_owned_event_image",
+        side_effect=fail_image_delete,
     ):
         deleted = await service.delete_event(event.id)
 
@@ -578,7 +575,7 @@ async def test_retitling_an_event_does_not_recheck_its_stored_times(
 
 
 @pytest.mark.asyncio
-async def test_deleted_event_leaves_the_search_index_and_reports_leftovers(
+async def test_deleted_event_loses_its_row_and_reports_leftovers(
     event_service_closure,
 ):
     service, _, repo = event_service_closure
@@ -587,7 +584,6 @@ async def test_deleted_event_leaves_the_search_index_and_reports_leftovers(
     repo.get_event_file_urls.return_value = ["/static/event_files/agenda.pdf"]
 
     with (
-        patch("app.services.search_indexer.remove_document", new=AsyncMock()) as remove,
         patch(
             f"{_SERVICE}.delete_unreferenced_owned_event_image",
             side_effect=OSError("disk"),
@@ -597,7 +593,7 @@ async def test_deleted_event_leaves_the_search_index_and_reports_leftovers(
     ):
         assert await service.delete_event(event.id) is True
 
-    remove.assert_awaited_once_with("events", event.id)
+    repo.delete.assert_awaited_once_with(event.id)
     assert [
         (e["event"], e["log_level"], e["exception_type"], e["object_ref"])
         for e in events

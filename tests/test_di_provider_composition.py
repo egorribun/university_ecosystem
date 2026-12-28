@@ -17,7 +17,7 @@ def test_container_registers_domain_and_read_replica_providers_then_overrides() 
 
     make.assert_called_once()
     providers = make.call_args.args
-    assert [type(provider).__name__ for provider in providers[:9]] == [
+    assert [type(provider).__name__ for provider in providers[:8]] == [
         "InfrastructureProvider",
         "AuthProvider",
         "SpiceDBProvider",
@@ -25,12 +25,11 @@ def test_container_registers_domain_and_read_replica_providers_then_overrides() 
         "ContentProvider",
         "ChatProvider",
         "CQRSProvider",
-        "SearchProvider",
         "ReadReplicaProvider",
     ]
-    assert [provider.component for provider in providers[:8]] == [""] * 8
+    assert [provider.component for provider in providers[:7]] == [""] * 7
     # The read replica re-registers user, content, chat and read-only CQRS queries.
-    read_side = providers[9:13]
+    read_side = providers[8:12]
     assert [provider.component for provider in read_side] == [READ_COMPONENT] * 4
     assert [_provided(provider) for provider in read_side[:3]] == [
         _provided(providers[index]) for index in (3, 4, 5)
@@ -42,7 +41,7 @@ def test_container_registers_domain_and_read_replica_providers_then_overrides() 
         "<class 'app.cqrs.queries.GetStatsHandler'>",
     ]
     # Last registration wins in dishka, so test overrides must come last.
-    assert len(providers) == 14
+    assert len(providers) == 13
     assert providers[-1] is override
 
 

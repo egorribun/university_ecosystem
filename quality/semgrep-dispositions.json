@@ -222,7 +222,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "08f538a3523f760cf3ebaf885fd034fcd7fc6302b2b6adced402ce742c416849"
+          "sha256": "f0d56d8e02d8507fb004db5ed4e9098da3501715059f61b6965410d6649763eb"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -250,7 +250,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "08f538a3523f760cf3ebaf885fd034fcd7fc6302b2b6adced402ce742c416849"
+          "sha256": "f0d56d8e02d8507fb004db5ed4e9098da3501715059f61b6965410d6649763eb"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -278,7 +278,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "08f538a3523f760cf3ebaf885fd034fcd7fc6302b2b6adced402ce742c416849"
+          "sha256": "f0d56d8e02d8507fb004db5ed4e9098da3501715059f61b6965410d6649763eb"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -322,7 +322,7 @@
         },
         {
           "path": "tests/test_logging_pii_redaction_contract.py",
-          "sha256": "89e516abdb81c31ac3e8348caaf5c1b1721edd9968340c101708c622dd1b4720"
+          "sha256": "c2c45417d34d488c2930831999e70a243b51c29f7cf12c8e59a40cc906a7563c"
         },
         {
           "path": "tests/test_otel_logging_bridge.py",

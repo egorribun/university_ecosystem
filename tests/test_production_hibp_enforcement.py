@@ -41,7 +41,6 @@ class _Uow:
 def _production_settings_without_hibp_flag() -> Settings:
     values = _valid_production_settings()
     values["environment"] = "production"
-    values["elasticsearch_password"] = secrets.token_urlsafe(32)
     values["_env_file"] = None
     assert "password_hibp_check_enabled" not in values
     return Settings(**values)

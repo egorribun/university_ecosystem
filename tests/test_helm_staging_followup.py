@@ -27,16 +27,10 @@ def release_resources() -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
         **_values(CHART / "values.yaml")["connections"],
         **values["connections"],
     }
-    elasticsearch_url = "https://aud168-169.elasticsearch.staging.internal"
-    values["backend"]["config"]["elasticsearchURL"] = elasticsearch_url
     return (
         release_name,
         values,
-        _render_staging(
-            "--set-string",
-            f"backend.config.elasticsearchURL={elasticsearch_url}",
-            release_name=release_name,
-        ),
+        _render_staging(release_name=release_name),
     )
 
 
@@ -114,10 +108,6 @@ def test_migration_settings_use_release_environment_and_required_secrets(
         environment["EVENT_FILE_SCANNER_ENABLED"]["value"]
         == str(values["backend"]["config"]["eventFileScannerEnabled"]).lower()
     )
-    assert (
-        environment["ELASTICSEARCH_URL"]["value"]
-        == values["backend"]["config"]["elasticsearchURL"]
-    )
     # Staging and production settings reject an empty proxy allow-list, so the
     # migration process must carry the same edge CIDRs as the serving backend.
     backend_environment = {
@@ -140,7 +130,6 @@ def test_migration_settings_use_release_environment_and_required_secrets(
     application_key_references = (
         ("SECRET_KEY", "jwt-secret"),
         ("AUDIT_LOG_SECRET", "audit-log-secret"),
-        ("ELASTICSEARCH_PASSWORD", "elasticsearch-password"),
         ("IDEMPOTENCY_HMAC_SECRET", "idempotency-hmac-secret"),
         ("INTERNAL_AUTH_TOKEN", "ws-hub-internal-secret"),
         ("INTERNAL_HMAC_SECRET", "internal-hmac-secret"),

@@ -1,10 +1,10 @@
-# Infrastructure access and search override.
+# Infrastructure access override.
 # Run after the base file:
 #   docker compose -f docker-compose.yml -f docker-compose.infra.yml up -d
 #
 # Existing base services keep their image, command, security, healthcheck, and
-# volume definitions. This override only replaces host port publication and
-# adds Elasticsearch, preventing version downgrades or duplicate bindings.
+# volume definitions. This override only replaces host port publication,
+# preventing version downgrades or duplicate bindings.
 
 services:
   postgres:
@@ -28,43 +28,3 @@ services:
     ports: !override
       - "127.0.0.1:4222:4222" # Client connections
       - "127.0.0.1:8222:8222" # Monitoring
-
-  # The outbox worker indexes news and events; Elasticsearch listens on the
-  # internal network only.
-  outbox-worker:
-    networks:
-      - internal
-
-  elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.23@sha256:4d0724bb8d78d7a2330693623e26ca4d621079d062ecc8a30b3e1fc180ec14c1
-    environment:
-      - discovery.type=single-node
-      - xpack.security.enabled=true
-      - xpack.security.transport.ssl.enabled=false
-      - "ELASTIC_PASSWORD=${ELASTIC_PASSWORD:?ELASTIC_PASSWORD is required - set in .env file}"
-      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
-    ports:
-      - "127.0.0.1:9200:9200"
-    volumes:
-      - elasticsearch-data:/usr/share/elasticsearch/data
-    networks:
-      - internal
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsSL -u elastic:${ELASTIC_PASSWORD:?ELASTIC_PASSWORD is required - set in .env file} http://localhost:9200/_cluster/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-    deploy:
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: 2G
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: "3"
-    restart: unless-stopped
-
-volumes:
-  elasticsearch-data:

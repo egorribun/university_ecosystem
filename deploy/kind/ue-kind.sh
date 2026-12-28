@@ -248,9 +248,6 @@ generate_secret_files() {
              temporal-api-key; do
     rand_hex 32 > "${dir}/application/${key}"
   done
-  # The chart mounts this key as ELASTICSEARCH_PASSWORD_FILE and the application
-  # refuses an empty file, even though Elasticsearch is not deployed here.
-  rand_hex 16 > "${dir}/application/elasticsearch-password"
   printf '%s' "kind-totp-1:$(rand_fernet)" > "${dir}/application/mfa-totp-encryption-keys"
   printf '%s' "kind-otp-1:$(rand_b64url)" > "${dir}/application/mfa-email-otp-hmac-keys"
   printf '%s' "kind-otp-1" > "${dir}/application/mfa-email-otp-active-hmac-key-id"

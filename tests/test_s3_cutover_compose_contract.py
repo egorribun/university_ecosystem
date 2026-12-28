@@ -59,7 +59,6 @@ _PRODUCTION_SECRET_SOURCE_VARIABLES = (
     "MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE",
     "VAPID_PRIVATE_KEY_SOURCE_FILE",
     "AUDIT_LOG_SECRET_SOURCE_FILE",
-    "ELASTICSEARCH_PASSWORD_SOURCE_FILE",
     "INTERNAL_AUTH_TOKEN_SOURCE_FILE",
     "INTERNAL_HMAC_SECRET_SOURCE_FILE",
     "RATE_LIMIT_STORAGE_URI_SOURCE_FILE",
@@ -102,7 +101,6 @@ def _production_secret_source_overrides(tmp_path: Path) -> dict[str, str]:
     overrides["MVP_TENANT_ID"] = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     overrides["MVP_TENANT_NAME"] = "Synthetic campus"
     overrides["MVP_TENANT_SLUG"] = "synthetic-campus"
-    overrides["ELASTICSEARCH_URL"] = "https://search.synthetic.invalid:9243"
     overrides["SPICEDB_ENDPOINT"] = "grpcs://spicedb.synthetic.invalid:443"
     overrides["EVENT_FILE_SCANNER_HOST"] = "clamd.synthetic.invalid"
     return overrides

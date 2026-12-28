@@ -11,7 +11,6 @@ from app.core.di.chat import ChatProvider
 from app.core.di.content import ContentProvider
 from app.core.di.cqrs import CQRSProvider
 from app.core.di.infrastructure import InfrastructureProvider
-from app.core.di.search import SearchProvider
 from app.core.di.spicedb import SpiceDBProvider
 from app.core.di.users import UserProvider
 from app.core.health import check_spicedb_health
@@ -22,49 +21,6 @@ from app.core.logging import (
     is_logger_enabled,
 )
 from app.core.middleware.content_size import ContentSizeLimitMiddleware
-
-
-# 1. app/core/di/search.py
-@pytest.mark.asyncio
-async def test_search_provider_with_password():
-    provider = SearchProvider()
-    from app.core.config import settings
-
-    with (
-        patch("app.core.config.settings", spec=settings) as mock_settings,
-        patch("app.services.search.SearchService.close", AsyncMock()) as mock_close,
-    ):
-        mock_settings.elasticsearch_url = "http://localhost:9200"
-        mock_settings.elasticsearch_user = "elastic"
-        mock_settings.elasticsearch_password = "password"  # pragma: allowlist secret
-
-        gen = provider.search_service()
-        svc = await gen.__anext__()
-        assert svc is not None
-
-        with pytest.raises(StopAsyncIteration):
-            await gen.__anext__()
-        mock_close.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_search_provider_no_password():
-    provider = SearchProvider()
-    from app.core.config import settings
-
-    with (
-        patch("app.core.config.settings", spec=settings) as mock_settings,
-        patch("app.services.search.SearchService.close", AsyncMock()),
-    ):
-        mock_settings.elasticsearch_url = "http://localhost:9200"
-        mock_settings.elasticsearch_user = "elastic"
-        mock_settings.elasticsearch_password = ""
-
-        gen = provider.search_service()
-        svc = await gen.__anext__()
-        assert svc is not None
-        with pytest.raises(StopAsyncIteration):
-            await gen.__anext__()
 
 
 # 2. app/core/di/cqrs.py

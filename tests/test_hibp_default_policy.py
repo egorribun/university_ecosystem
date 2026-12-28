@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import secrets
-
 import pytest
 
 from app.core.config import Settings
@@ -66,7 +64,6 @@ def test_fail_open_default_stays_closed(environment: str) -> None:
 def test_construction_enables_hibp_by_default_in_production() -> None:
     values = _valid_production_settings()
     values["environment"] = "production"
-    values["elasticsearch_password"] = secrets.token_urlsafe(32)
     values["_env_file"] = None
 
     settings = Settings(**values)

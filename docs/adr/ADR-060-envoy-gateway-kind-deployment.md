@@ -4,7 +4,8 @@
 
 Proposed (draft, 2026-12-16). Nothing in it is adopted, and nothing authorizes a
 Kubernetes deployment: [ADR-054](ADR-054-mvp-docker-compose-deployment-target.md)
-still makes Docker Compose the target of v1.0.0 and v1.0.x.
+still makes Docker Compose the target of v1.0.0 and v1.0.x. The Elasticsearch
+rows below are history since [ADR-066](ADR-066-search-in-postgresql.md).
 
 ## Date
 
