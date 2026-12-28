@@ -646,7 +646,6 @@ def _staging_args() -> list[str]:
         "redis.metrics.passwordFileInitImage.digest": digest,
         "nats.image.digest": digest,
         "nats.container.image.digest": digest,
-        "backend.config.elasticsearchURL": "https://elasticsearch.staging.internal",
         "backend.config.flagdHost": "flagd.staging.internal",
         "backend.config.storageS3EndpointURL": "https://minio.staging.internal:443",
         "backend.config.mfaTotpActiveEncryptionKeyId": "totp-active-staging-contract",
@@ -678,7 +677,6 @@ def _staging_args() -> list[str]:
     for key in (
         "networkPolicy.gatewayJWKS.egressCIDRs",
         "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs",
-        "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs",
     ):
         args.extend(("--set-json", f"{key}={json.dumps(['192.0.2.0/24'])}"))
     args.extend(
@@ -696,7 +694,6 @@ _DEV_OVERRIDES = [
         ("--set", "backend.config.internalHMACSecret=ci-placeholder"),
         ("--set", "backend.config.wsHubInternalSecret=ci-placeholder"),
         ("--set", "backend.config.csrfHMACSecret=ci-placeholder"),
-        ("--set", "backend.config.elasticsearchPassword=ci-placeholder"),
         ("--set", "backend.config.spicedbPresharedKey=ci-placeholder"),
         ("--set", "backend.config.auditLogSecret=ci-placeholder"),
         ("--set", "backend.config.tokenHMACSecret=ci-placeholder"),

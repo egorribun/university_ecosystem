@@ -178,7 +178,7 @@
 {{- if ne (len $mfaSecretKeys) (len (uniq $mfaSecretKeys)) -}}
   {{- fail "MFA Secret key names must be pairwise unique" -}}
 {{- end -}}
-{{- $fixedApplicationSecretKeys := list "jwt-secret" "jwt-rsa-private-key" "jwt-rsa-public-key" "internal-hmac-secret" "ws-hub-internal-secret" "csrf-hmac-secret" "elasticsearch-password" "spicedb-preshared-key" "audit-log-secret" "token-hmac-secret" "idempotency-hmac-secret" "minio-access-key" "minio-secret-key" "temporal-api-key" -}}
+{{- $fixedApplicationSecretKeys := list "jwt-secret" "jwt-rsa-private-key" "jwt-rsa-public-key" "internal-hmac-secret" "ws-hub-internal-secret" "csrf-hmac-secret" "spicedb-preshared-key" "audit-log-secret" "token-hmac-secret" "idempotency-hmac-secret" "minio-access-key" "minio-secret-key" "temporal-api-key" -}}
 {{- range $mfaSecretKey := $mfaSecretKeys -}}
   {{- if has $mfaSecretKey $fixedApplicationSecretKeys -}}
     {{- fail "MFA Secret key names must not collide with fixed application Secret keys" -}}
@@ -188,7 +188,7 @@
   {{- if or .Values.backend.config.mfaTotpEncryptionKeys .Values.backend.config.mfaEmailOtpHMACKeys .Values.backend.config.mfaEmailOtpActiveHMACKeyId .Values.backend.config.mfaEmailDeliveryKEKs .Values.backend.config.mfaEmailDeliveryActiveKEKId .Values.backend.config.mfaTrustedDeviceHMACKeys .Values.backend.config.mfaTrustedDeviceActiveHMACKeyId -}}
     {{- fail "MFA key material must not be stored in Helm values when applicationSecrets.existingSecret is configured; inline secret material must not be stored in Helm values" -}}
   {{- end -}}
-  {{- if or .Values.gateway.config.jwtSecret .Values.backend.config.jwtPrivateKeyPEM .Values.backend.config.internalHMACSecret .Values.backend.config.wsHubInternalSecret .Values.backend.config.csrfHMACSecret .Values.backend.config.elasticsearchPassword .Values.backend.config.spicedbPresharedKey .Values.backend.config.auditLogSecret .Values.backend.config.tokenHMACSecret .Values.backend.config.idempotencyHMACSecret .Values.fileProcessor.config.rsaPublicKeyPEM .Values.fileProcessor.config.minioAccessKey .Values.fileProcessor.config.minioSecretKey .Values.fileProcessor.config.temporalAPIKey -}}
+  {{- if or .Values.gateway.config.jwtSecret .Values.backend.config.jwtPrivateKeyPEM .Values.backend.config.internalHMACSecret .Values.backend.config.wsHubInternalSecret .Values.backend.config.csrfHMACSecret .Values.backend.config.spicedbPresharedKey .Values.backend.config.auditLogSecret .Values.backend.config.tokenHMACSecret .Values.backend.config.idempotencyHMACSecret .Values.fileProcessor.config.rsaPublicKeyPEM .Values.fileProcessor.config.minioAccessKey .Values.fileProcessor.config.minioSecretKey .Values.fileProcessor.config.temporalAPIKey -}}
     {{- fail "Application secret material must not be stored in Helm values when applicationSecrets.existingSecret is configured" -}}
   {{- end -}}
 {{- end -}}
@@ -482,9 +482,6 @@
     {{- if or (not $dependency.networkPolicy.enabled) $dependency.networkPolicy.allowExternal $dependency.networkPolicy.allowExternalEgress -}}
       {{- fail (printf "%s.networkPolicy must be enabled with allowExternal=false and allowExternalEgress=false in staging/production" $name) -}}
     {{- end -}}
-  {{- end -}}
-  {{- if and .Values.backend.config.elasticsearchURL (not (hasPrefix "https://" .Values.backend.config.elasticsearchURL)) -}}
-    {{- fail "backend.config.elasticsearchURL must use https:// in staging/production" -}}
   {{- end -}}
   {{- if not .Values.gateway.config.grpcUseTLS -}}
     {{- fail "gateway.config.grpcUseTLS=true is required in staging/production" -}}

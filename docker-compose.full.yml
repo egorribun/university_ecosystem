@@ -52,9 +52,6 @@ services:
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       AUTO_CREATE_SCHEMA: "false"
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
-      ELASTICSEARCH_URL: "http://elasticsearch:9200"
-      ELASTICSEARCH_USER: "elastic"
-      ELASTICSEARCH_PASSWORD: "${ELASTIC_PASSWORD:?ELASTIC_PASSWORD is required - set in .env file}"
       SPICEDB_ENDPOINT: "spicedb:50051"
       SPICEDB_INSECURE: "true"
       FLAGD_HOST: "flagd"
@@ -1071,31 +1068,6 @@ services:
           memory: 512M
     restart: unless-stopped
 
-  elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.23@sha256:4d0724bb8d78d7a2330693623e26ca4d621079d062ecc8a30b3e1fc180ec14c1
-    environment:
-      - discovery.type=single-node
-      - xpack.security.enabled=true
-      - xpack.security.transport.ssl.enabled=false  # single-node, internal network only
-      - "ELASTIC_PASSWORD=${ELASTIC_PASSWORD:?ELASTIC_PASSWORD is required - set in .env file}"
-      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
-    # Port not published: ES is internal-only. Access via SSH tunnel if needed.
-    volumes:
-      - elasticsearch-data:/usr/share/elasticsearch/data
-    networks:
-      - internal
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsSL -u elastic:${ELASTIC_PASSWORD:?ELASTIC_PASSWORD is required - run start-docker.ps1} http://localhost:9200/_cluster/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-    deploy:
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: 2G
-    restart: unless-stopped
-
   spicedb-migrate:
     image: authzed/spicedb:v1.56.2@sha256:aa96009a0477f8a759149823407d47ad16d1a74390bae3102b3b0b7143502764
     command:
@@ -1753,7 +1725,6 @@ volumes:
   caddy-data:
   # Public root certificate of Caddy's internal CA, read-only for Temporal.
   temporal-jwks-ca:
-  elasticsearch-data:
   tempo-data:
   loki-data:
   alloy-data:

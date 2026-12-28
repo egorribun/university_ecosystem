@@ -86,7 +86,6 @@ backend:
     storageS3BaseURL: /api/v1/img
     minioSecure: true
     eventFileScannerEnabled: true
-    elasticsearchURL: https://REQUIRED_ELASTICSEARCH_HOST
     flagdHost: REQUIRED_FLAGD_HOST
 
 frontend:

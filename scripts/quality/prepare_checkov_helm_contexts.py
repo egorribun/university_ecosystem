@@ -72,7 +72,6 @@ STAGING_OVERRIDES: dict[str, Any] = {
     "fileProcessor.image.digest": "",
     "outboxWorker.image.repository": "",
     "outboxWorker.image.digest": "",
-    "backend.config.elasticsearchURL": "https://elasticsearch.staging.internal",
     "backend.config.flagdHost": "flagd.staging.internal",
     "backend.config.mfaTotpActiveEncryptionKeyId": "totp-active-staging-contract",
     "backend.config.storageS3EndpointURL": "https://minio.staging.internal:443",
@@ -96,7 +95,6 @@ STAGING_OVERRIDES: dict[str, Any] = {
     "cwv.allowedOrigins[0]": "https://university.staging.example.org",
     "networkPolicy.gatewayJWKS.egressCIDRs[0]": "192.0.2.0/24",
     "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs[0]": "192.0.2.0/24",
-    "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs[0]": "192.0.2.0/24",
     "cwv.deploymentRunID": 0,
     "cwv.deploymentRunAttempt": 0,
 }

@@ -38,7 +38,6 @@
   {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "networkPolicy.gatewayJWKS.egressCIDRs" "cidrs" .Values.networkPolicy.gatewayJWKS.egressCIDRs) -}}
 {{- end -}}
 {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs" "cidrs" .Values.networkPolicy.fileProcessorHTTPSEgress.egressCIDRs) -}}
-{{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs" "cidrs" .Values.networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs) -}}
 {{- if and .Values.fileProcessor.enabled (not $fileProcessorUsesBackendJWKS) (eq (len .Values.networkPolicy.fileProcessorHTTPSEgress.egressCIDRs) 0) -}}
   {{- fail "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs must contain owner-verified CIDRs for an external HTTPS fileProcessor.config.jwksURL" -}}
 {{- end -}}
@@ -58,24 +57,6 @@
 {{- end -}}
 {{- if and .Values.fileProcessor.enabled (eq $minioClass "external") (eq (len .Values.networkPolicy.fileProcessorHTTPSEgress.egressCIDRs) 0) -}}
   {{- fail "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs must contain owner-verified CIDRs when fileProcessor.config.minioEndpoint is external (uploads would be blocked)" -}}
-{{- end -}}
-{{- /* outbox-worker runs event-driven Elasticsearch indexing; an external
-       Elasticsearch endpoint needs owner-declared TCP 443 CIDRs. */ -}}
-{{- $elasticsearchClass := include "university-ecosystem.endpointClass" (dict "endpoint" .Values.backend.config.elasticsearchURL "namespace" .Release.Namespace) -}}
-{{- $elasticsearchPort := include "university-ecosystem.endpointPort" .Values.backend.config.elasticsearchURL -}}
-{{- if and .Values.outboxWorker.enabled (eq $elasticsearchClass "external") (ne $elasticsearchPort "") (ne $elasticsearchPort "443") -}}
-  {{- fail (printf "backend.config.elasticsearchURL %q is external and must use TCP 443 for outbox-worker" .Values.backend.config.elasticsearchURL) -}}
-{{- end -}}
-{{- if and .Values.outboxWorker.enabled (eq $elasticsearchClass "external") (eq (len .Values.networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs) 0) -}}
-  {{- fail "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs must contain owner-verified CIDRs when backend.config.elasticsearchURL is external (outbox-worker search indexing would be blocked)" -}}
-{{- end -}}
-{{- if and .Values.outboxWorker.enabled (eq $elasticsearchClass "in-cluster") -}}
-  {{- if or (eq (len .Values.networkPolicy.elasticsearch.namespaceSelector) 0) (eq (len .Values.networkPolicy.elasticsearch.podSelector) 0) -}}
-    {{- fail (printf "backend.config.elasticsearchURL %q names an in-cluster service; set networkPolicy.elasticsearch.namespaceSelector and podSelector to its pods, or use an external HTTPS endpoint" .Values.backend.config.elasticsearchURL) -}}
-  {{- end -}}
-  {{- if eq $elasticsearchPort "" -}}
-    {{- fail (printf "backend.config.elasticsearchURL %q is in-cluster and must name an explicit port for its NetworkPolicy peer" .Values.backend.config.elasticsearchURL) -}}
-  {{- end -}}
 {{- end -}}
 
 ---
@@ -667,23 +648,6 @@ spec:
         - protocol: TCP
           port: {{ .Values.backend.config.flagdPort | int }}
     {{- end }}
-    {{- if and (eq $elasticsearchClass "in-cluster") (gt (len .Values.networkPolicy.elasticsearch.namespaceSelector) 0) (gt (len .Values.networkPolicy.elasticsearch.podSelector) 0) (ne $elasticsearchPort "") }}
-    # In-cluster Elasticsearch: owner-declared pods on its explicit URL port.
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              {{- range $k, $v := .Values.networkPolicy.elasticsearch.namespaceSelector }}
-              {{ $k }}: {{ $v | quote }}
-              {{- end }}
-          podSelector:
-            matchLabels:
-              {{- range $k, $v := .Values.networkPolicy.elasticsearch.podSelector }}
-              {{ $k }}: {{ $v | quote }}
-              {{- end }}
-      ports:
-        - protocol: TCP
-          port: {{ $elasticsearchPort | int }}
-    {{- end }}
     # External HTTPS: HIBP, S3 object storage.
     {{- include "university-ecosystem.httpsEgressRules" . | nindent 4 }}
     # DNS.
@@ -957,42 +921,12 @@ spec:
       ports:
         - protocol: TCP
           port: 4317
-    # In-cluster Elasticsearch: only the owner-declared pods, on the port
-    # named by backend.config.elasticsearchURL. The Elasticsearch pods themselves
-    # need an ingress rule that admits this workload in their own policy.
-    {{- if eq $elasticsearchClass "in-cluster" }}
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              {{- range $k, $v := .Values.networkPolicy.elasticsearch.namespaceSelector }}
-              {{ $k }}: {{ $v | quote }}
-              {{- end }}
-          podSelector:
-            matchLabels:
-              {{- range $k, $v := .Values.networkPolicy.elasticsearch.podSelector }}
-              {{ $k }}: {{ $v | quote }}
-              {{- end }}
-      ports:
-        - protocol: TCP
-          port: {{ $elasticsearchPort | int }}
-    {{- end }}
     # Web Push: outbox-worker delivers
     # notification pushes to browser push services (FCM, Mozilla autopush, Apple,
     # WNS), which have no fixed address set. It gets the same public TCP/443 rule
     # as backend: any public address except the private, shared and link-local
     # ranges. Outbound requests still pass the application SSRF guard.
     {{- include "university-ecosystem.httpsEgressRules" . | nindent 4 }}
-    # Owner-declared external HTTPS endpoints, such as an external
-    # Elasticsearch used by search indexing. NATS, PostgreSQL, SpiceDB and OTLP
-    # peers are selected by pod labels above.
-    {{- range $cidr := .Values.networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs }}
-    - to:
-        - ipBlock:
-            cidr: {{ $cidr | quote }}
-      ports:
-        - protocol: TCP
-          port: 443
-    {{- end }}
     - to:
         - namespaceSelector:
             matchLabels:

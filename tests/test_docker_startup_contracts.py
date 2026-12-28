@@ -413,7 +413,6 @@ def test_launcher_syncs_all_required_compose_variables_from_docker_env() -> None
         "POSTGRES_PASSWORD",
         "MINIO_ROOT_USER",
         "MINIO_ROOT_PASSWORD",
-        "ELASTIC_PASSWORD",
         "NATS_USER",
         "NATS_PASSWORD",
         "SPICEDB_PRESHARED_KEY",
@@ -661,7 +660,6 @@ def test_docker_env_example_matches_full_stack_contract() -> None:
         "JWT_PRIVATE_KEY_PATH",
         "MINIO_ROOT_USER",
         "MINIO_ROOT_PASSWORD",
-        "ELASTIC_PASSWORD",
         "NATS_USER",
         "NATS_PASSWORD",
         "SPICEDB_PRESHARED_KEY",
@@ -831,7 +829,6 @@ def test_start_script_waits_for_the_full_stack_without_auto_removing_containers(
         "redis",
         "redis-exporter",
         "backend",
-        "elasticsearch",
         "gateway",
         "minio",
         "temporal",
@@ -990,7 +987,6 @@ def test_launcher_exposes_an_explicit_bounded_core_mode() -> None:
         assert f'"{service}"' in core_block, service
 
     excluded_services = {
-        "elasticsearch",
         "redis-exporter",
         "temporal",
         "temporal-admin-tools",
@@ -1025,7 +1021,6 @@ def test_core_mode_filters_optional_health_probes_and_prometheus_validation() ->
     excluded_end = script.index("# -- Helpers", excluded_start)
     excluded_block = script[excluded_start:excluded_end]
     for service in (
-        "elasticsearch",
         "redisexporter",
         "temporal",
         "grafana",
@@ -1901,7 +1896,6 @@ def test_compose_has_no_hardcoded_or_optional_secret_fallbacks() -> None:
         "REDIS_PASSWORD",
         "NATS_PASSWORD",
         "MINIO_ROOT_PASSWORD",
-        "ELASTIC_PASSWORD",
         "SECRET_KEY",
         "SPICEDB_PRESHARED_KEY",
         "WS_HUB_INTERNAL_SECRET",
@@ -2224,7 +2218,6 @@ BACKEND_APPLICATION_SECRET_KEYS = {
     "internal-hmac-secret",
     "ws-hub-internal-secret",
     "csrf-hmac-secret",
-    "elasticsearch-password",
     "spicedb-preshared-key",
     "audit-log-secret",
     "token-hmac-secret",
@@ -2248,7 +2241,6 @@ MIGRATION_CONNECTION_SECRET_KEYS = {
 MIGRATION_APPLICATION_SECRET_KEYS = {
     "jwt-secret",
     "audit-log-secret",
-    "elasticsearch-password",
     "ws-hub-internal-secret",
     "internal-hmac-secret",
     "spicedb-preshared-key",
@@ -2269,7 +2261,6 @@ OUTBOX_APPLICATION_SECRET_KEYS = {
     "internal-hmac-secret",
     "ws-hub-internal-secret",
     "csrf-hmac-secret",
-    "elasticsearch-password",
     "spicedb-preshared-key",
     "audit-log-secret",
     "token-hmac-secret",
@@ -2384,8 +2375,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
         "backend.config.wsHubInternalSecret=ci-placeholder",
         "--set",
         "backend.config.csrfHMACSecret=ci-placeholder",
-        "--set",
-        "backend.config.elasticsearchPassword=ci-placeholder",
         "--set",
         "backend.config.spicedbPresharedKey=ci-placeholder",
         "--set",
@@ -2503,7 +2492,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
         {
             "SECRET_KEY": "jwt-secret",
             "AUDIT_LOG_SECRET": "audit-log-secret",
-            "ELASTICSEARCH_PASSWORD": "elasticsearch-password",
             "IDEMPOTENCY_HMAC_SECRET": "idempotency-hmac-secret",
             "INTERNAL_AUTH_TOKEN": "ws-hub-internal-secret",
             "INTERNAL_HMAC_SECRET": "internal-hmac-secret",
@@ -2586,7 +2574,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
             "WS_HUB_INTERNAL_SECRET": "ws-hub-internal-secret",
             "INTERNAL_AUTH_TOKEN": "ws-hub-internal-secret",
             "CSRF_HMAC_SECRET": "csrf-hmac-secret",
-            "ELASTICSEARCH_PASSWORD": "elasticsearch-password",
             "SPICEDB_PRESHARED_KEY": "spicedb-preshared-key",
             "AUDIT_LOG_SECRET": "audit-log-secret",
             "TOKEN_HMAC_SECRET": "token-hmac-secret",
@@ -2602,7 +2589,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
     )
     assert backend_env["MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID"]["value"] == "test-key"
     assert backend_env["MINIO_SECURE"]["value"] == "false"
-    assert backend_env["ELASTICSEARCH_URL"]["value"] == ""
     backend_volumes = backend["spec"]["template"]["spec"]["volumes"]
     assert any(
         volume.get("secret", {}).get("secretName") == "contract-secrets"
@@ -2720,7 +2706,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
             "INTERNAL_HMAC_SECRET": "internal-hmac-secret",
             "WS_HUB_INTERNAL_SECRET": "ws-hub-internal-secret",
             "CSRF_HMAC_SECRET": "csrf-hmac-secret",
-            "ELASTICSEARCH_PASSWORD": "elasticsearch-password",
             "SPICEDB_PRESHARED_KEY": "spicedb-preshared-key",
             "AUDIT_LOG_SECRET": "audit-log-secret",
             "TOKEN_HMAC_SECRET": "token-hmac-secret",
@@ -3391,10 +3376,6 @@ def test_infra_override_preserves_base_images_and_replaces_host_ports() -> None:
     assert "caddy" not in services
     assert set(services["nats"]) == {"ports"}
     assert "ports: !override" in source
-    assert (
-        services["elasticsearch"]["image"]
-        == (_compose("docker-compose.full.yml")["services"]["elasticsearch"]["image"])
-    )
 
 
 def test_nightly_compose_layers_base_before_its_overrides() -> None:

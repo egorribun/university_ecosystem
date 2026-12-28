@@ -189,7 +189,6 @@ backend:
     wsHubInternalSecret: "$(random_hex)"
     csrfHMACSecret: "$(random_hex)"
     # Every secret here is random and lives only as long as this proof.
-    elasticsearchPassword: "$(random_hex)"
     spicedbPresharedKey: "$(random_hex)"
     auditLogSecret: "$(random_hex)"
     tokenHMACSecret: "$(random_hex)"

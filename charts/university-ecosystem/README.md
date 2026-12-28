@@ -19,7 +19,7 @@ Security policies apply. Before rendering or installing the application:
 3. Reconcile the existing Secrets below and validate names and key presence
    without printing values.
 4. Make PostgreSQL 17 or newer (a database migration refuses an older server),
-   S3 object storage, Temporal, OTLP, Elasticsearch, SpiceDB, and flagd
+   S3 object storage, Temporal, OTLP, SpiceDB, and flagd
    reachable over their production TLS contracts and permit the exact egress in
    NetworkPolicy.
 5. Replace the required ingress hosts, verify DNS, and wait for the referenced
@@ -184,7 +184,7 @@ contract.
 
 - `jwt-secret`, `jwt-rsa-private-key`, `jwt-rsa-public-key`; <!-- pragma: allowlist secret -->
 - `internal-hmac-secret`, `ws-hub-internal-secret`, `csrf-hmac-secret`; <!-- pragma: allowlist secret -->
-- `spicedb-preshared-key`, `elasticsearch-password`;
+- `spicedb-preshared-key`;
 - `audit-log-secret`, `idempotency-hmac-secret`; <!-- pragma: allowlist secret -->
 - `mfa-email-otp-hmac-keys`, `mfa-email-otp-active-hmac-key-id`;
 - `mfa-email-delivery-keks`, `mfa-email-delivery-active-kek-id`;
@@ -265,10 +265,8 @@ backup-restore gates pass.
 When `fileProcessor.config.minioEndpoint` names an endpoint outside the release
 namespace, the chart requires owner-verified TCP/443 CIDRs in
 `networkPolicy.fileProcessorHTTPSEgress.egressCIDRs` and refuses to render
-without them. The in-cluster MinIO service must use port 9000. The
-same rule applies to `networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs` when
-`backend.config.elasticsearchURL` is external. CIDR prefixes must be /8 to /32
-for IPv4 and /16 to /128 for IPv6.
+without them. The in-cluster MinIO service must use port 9000. CIDR prefixes
+must be /8 to /32 for IPv4 and /16 to /128 for IPv6.
 
 JWT consumers share one explicit contract. The backend signs RS256 tokens with
 the audience from `gateway.config.jwtAudience` and the canonical issuer from

@@ -391,8 +391,6 @@ def test_deploy_helm_uses_dense_egress_cidr_indices() -> None:
     script = _read(".github/scripts/deploy-helm.sh")
     assert "minio_out_idx=0" in script
     assert "egressCIDRs[$minio_out_idx]=$cidr" in script
-    assert "es_out_idx=0" in script
-    assert "egressCIDRs[$es_out_idx]=$cidr" in script
 
 
 def test_dc_ps1_reaches_exit_2_without_write_error_termination(

@@ -24,7 +24,7 @@
 #   - postgres, redis (cache and a separate session-revocation instance), nats:
 #     GitHub Actions `services:`
 #
-# ws-hub, file-processor, Temporal, MinIO and Elasticsearch are not started:
+# ws-hub, file-processor, Temporal and MinIO are not started:
 # the 8 audited SSR routes are read-only renders.
 #
 # ## RS256 keypair

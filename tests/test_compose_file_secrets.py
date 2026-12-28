@@ -37,7 +37,6 @@ _SECRET_NAMES = (
     "mfa_totp_encryption_keys",
     "vapid_private_key",
     "audit_log_secret",
-    "elasticsearch_password",
     "internal_auth_token",
     "internal_hmac_secret",
     "spicedb_preshared_key",
@@ -67,7 +66,6 @@ _PRODUCTION_SERVICE_SECRETS = {
         "mfa_totp_encryption_keys",
         "vapid_private_key",
         "audit_log_secret",
-        "elasticsearch_password",
         "internal_auth_token",
         "internal_hmac_secret",
         "spicedb_preshared_key",
@@ -90,7 +88,6 @@ _PRODUCTION_SERVICE_SECRETS = {
         "rate_limit_storage_uri",
         "vapid_private_key",
         "audit_log_secret",
-        "elasticsearch_password",
         "internal_auth_token",
         "internal_hmac_secret",
         "spicedb_preshared_key",
@@ -108,7 +105,6 @@ _PRODUCTION_SERVICE_SECRETS = {
         "storage_s3_access_key_id",
         "storage_s3_secret_access_key",
         "audit_log_secret",
-        "elasticsearch_password",
         "internal_auth_token",
         "internal_hmac_secret",
         "spicedb_preshared_key",
@@ -127,7 +123,6 @@ _PRODUCTION_SERVICE_SECRETS = {
         "revocation_redis_url",
         "mfa_totp_encryption_keys",
         "audit_log_secret",
-        "elasticsearch_password",
         "internal_auth_token",
         "internal_hmac_secret",
         "spicedb_preshared_key",
@@ -168,7 +163,6 @@ _SERVICE_FILE_ENVIRONMENT = {
         "MFA_TOTP_ENCRYPTION_KEYS_FILE": "/run/secrets/mfa_totp_encryption_keys",
         "VAPID_PRIVATE_KEY_FILE": "/run/secrets/vapid_private_key",
         "AUDIT_LOG_SECRET_FILE": "/run/secrets/audit_log_secret",
-        "ELASTICSEARCH_PASSWORD_FILE": "/run/secrets/elasticsearch_password",
         "INTERNAL_AUTH_TOKEN_FILE": "/run/secrets/internal_auth_token",
         "INTERNAL_HMAC_SECRET_FILE": "/run/secrets/internal_hmac_secret",
         "SPICEDB_PRESHARED_KEY_FILE": "/run/secrets/spicedb_preshared_key",
@@ -191,7 +185,6 @@ _SERVICE_FILE_ENVIRONMENT = {
         "RATE_LIMIT_STORAGE_URI_FILE": "/run/secrets/rate_limit_storage_uri",
         "VAPID_PRIVATE_KEY_FILE": "/run/secrets/vapid_private_key",
         "AUDIT_LOG_SECRET_FILE": "/run/secrets/audit_log_secret",
-        "ELASTICSEARCH_PASSWORD_FILE": "/run/secrets/elasticsearch_password",
         "INTERNAL_AUTH_TOKEN_FILE": "/run/secrets/internal_auth_token",
         "INTERNAL_HMAC_SECRET_FILE": "/run/secrets/internal_hmac_secret",
         "SPICEDB_PRESHARED_KEY_FILE": "/run/secrets/spicedb_preshared_key",
@@ -205,7 +198,6 @@ _SERVICE_FILE_ENVIRONMENT = {
         "NATS_AUTH_TOKEN_FILE": "/run/secrets/nats_auth_token",
         "CACHE_REDIS_URL_FILE": "/run/secrets/cache_redis_url",
         "AUDIT_LOG_SECRET_FILE": "/run/secrets/audit_log_secret",
-        "ELASTICSEARCH_PASSWORD_FILE": "/run/secrets/elasticsearch_password",
         "INTERNAL_AUTH_TOKEN_FILE": "/run/secrets/internal_auth_token",
         "INTERNAL_HMAC_SECRET_FILE": "/run/secrets/internal_hmac_secret",
         "SPICEDB_PRESHARED_KEY_FILE": "/run/secrets/spicedb_preshared_key",
@@ -228,7 +220,6 @@ _SERVICE_FILE_ENVIRONMENT = {
         "REVOCATION_REDIS_URL_FILE": "/run/secrets/revocation_redis_url",
         "MFA_TOTP_ENCRYPTION_KEYS_FILE": "/run/secrets/mfa_totp_encryption_keys",
         "AUDIT_LOG_SECRET_FILE": "/run/secrets/audit_log_secret",
-        "ELASTICSEARCH_PASSWORD_FILE": "/run/secrets/elasticsearch_password",
         "INTERNAL_AUTH_TOKEN_FILE": "/run/secrets/internal_auth_token",
         "INTERNAL_HMAC_SECRET_FILE": "/run/secrets/internal_hmac_secret",
         "SPICEDB_PRESHARED_KEY_FILE": "/run/secrets/spicedb_preshared_key",
@@ -247,7 +238,6 @@ _SECRET_PLAINTEXT_ENVIRONMENT = (
     "MFA_TOTP_ENCRYPTION_KEYS",
     "VAPID_PRIVATE_KEY",
     "AUDIT_LOG_SECRET",
-    "ELASTICSEARCH_PASSWORD",
     "INTERNAL_AUTH_TOKEN",
     "INTERNAL_HMAC_SECRET",
     "SPICEDB_PRESHARED_KEY",
@@ -307,7 +297,6 @@ def test_production_profile_renders_only_file_backed_secret_sources(
             environment = service["environment"]
             assert environment["ENVIRONMENT"] == "production"
             assert str(environment["MINIO_SECURE"]).lower() == "true"
-            assert environment["ELASTICSEARCH_URL"] == overrides["ELASTICSEARCH_URL"]
             assert environment["SPICEDB_ENDPOINT"] == overrides["SPICEDB_ENDPOINT"]
             assert str(environment["EVENT_FILE_SCANNER_ENABLED"]).lower() == "true"
             assert (
@@ -366,7 +355,6 @@ def test_production_profile_renders_only_file_backed_secret_sources(
         "SMTP_HOST",
         "SMTP_USER",
         "MAIL_FROM",
-        "ELASTICSEARCH_URL",
         "SPICEDB_ENDPOINT",
         "EVENT_FILE_SCANNER_HOST",
         "TRUSTED_PROXIES",
