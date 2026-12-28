@@ -281,7 +281,6 @@ export const dynamicTranslationRegistry = {
     "events:keyboard.next",
     "events:keyboard.prev",
     "events:keyboard.open",
-    "events:keyboard.register",
     "events:keyboard.deselect",
     "events:keyboard.toggleHelp",
   ],

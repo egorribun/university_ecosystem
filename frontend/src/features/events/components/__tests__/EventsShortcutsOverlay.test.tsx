@@ -8,7 +8,7 @@
  * 4. Clicking the backdrop closes the overlay.
  * 5. Input elements do NOT trigger the overlay toggle (guard logic).
  */
-import { render, screen, fireEvent } from "@testing-library/react"
+import { render, screen, fireEvent, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { EventsShortcutsOverlay } from "../EventsShortcutsOverlay"
 
@@ -118,10 +118,12 @@ describe("EventsShortcutsOverlay", () => {
   it("renders all shortcut keys when open", () => {
     renderOverlay()
     pressKey("?")
-    // All 6 key labels from the shortcuts array
-    const expectedKeys = ["J", "K", "Enter", "R", "Esc", "?"]
+    const dialog = screen.getByRole("dialog")
+    const expectedKeys = ["J", "K", "Enter", "Esc", "?"]
     for (const key of expectedKeys) {
-      expect(screen.getAllByText(key).length).toBeGreaterThan(0)
+      expect(within(dialog).getAllByText(key, { selector: "kbd" }).length).toBeGreaterThan(0)
     }
+    expect(within(dialog).queryByText(/^R$/)).not.toBeInTheDocument()
+    expect(within(dialog).queryByText("R", { selector: "kbd" })).not.toBeInTheDocument()
   })
 })
