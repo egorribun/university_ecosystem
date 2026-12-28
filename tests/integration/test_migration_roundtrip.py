@@ -365,6 +365,42 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
                 is None
             )
 
+        # Revision 202612270003 erases the login history and keeps the table: an
+        # instance of an earlier release still writes a row after a sign-in, with
+        # every column it maps.
+        command.downgrade(config, "202612270001")
+        history_shape = _table_shape(inspection_engine, "login_history")
+        earlier_sign_in = sa.text(
+            "INSERT INTO login_history (id, user_id, ip_address, user_agent, "
+            "country, city, latitude, longitude, status, created_at, is_suspicious) "
+            "VALUES (:id, :user_id, '192.0.2.1', 'fixture', 'LV', 'Riga', 56.946, "
+            "24.105, 'success', now(), false)"
+        ).bindparams(
+            sa.bindparam("id", type_=sa.Uuid()),
+            sa.bindparam("user_id", type_=sa.Uuid()),
+        )
+        history_rows = sa.text("SELECT count(*) FROM login_history")
+        history_comment = sa.text(
+            "SELECT obj_description('public.login_history'::regclass, 'pg_class')"
+        )
+        with inspection_engine.begin() as connection:
+            connection.execute(earlier_sign_in, {"id": uuid4(), "user_id": user_id})
+        command.upgrade(config, "head")
+        assert _table_shape(inspection_engine, "login_history") == history_shape
+        with inspection_engine.begin() as connection:
+            assert connection.execute(history_rows).scalar_one() == 0
+            assert "erased" in connection.execute(history_comment).scalar_one()
+            # The earlier instance goes on writing during the rolling update.
+            connection.execute(earlier_sign_in, {"id": uuid4(), "user_id": user_id})
+        # The downgrade takes back the comment only; it deletes no row.
+        command.downgrade(config, "202612270001")
+        with inspection_engine.connect() as connection:
+            assert connection.execute(history_comment).scalar_one() is None
+            assert connection.execute(history_rows).scalar_one() == 1
+        command.upgrade(config, "head")
+        with inspection_engine.connect() as connection:
+            assert connection.execute(history_rows).scalar_one() == 0
+
         # The current head must match the current models without suppressing differences.
         command.check(config)
         with inspection_engine.connect() as connection:

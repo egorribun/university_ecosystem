@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
-# ===========================================================================
-# uuid_v7.py
-# ===========================================================================
+import pytest
+
+from app.utils import uuid_v7
 from app.utils.uuid_v7 import extract_timestamp_from_uuid_v7, generate_uuid7
 
 
@@ -54,17 +55,24 @@ class TestGenerateUuidV7:
         ids = {generate_uuid7() for _ in range(100)}
         assert len(ids) == 100  # all unique
 
-    def test_temporal_ordering(self):
-        """UUIDs generated later should have greater integer values (monotone)."""
-        import time
+    def test_temporal_ordering(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A later millisecond gives a greater UUID, whatever the random bits."""
+        clock = iter((1_750_000_000.25, 1_750_000_000.5))
+        # The largest random bits first and the smallest second, so that only
+        # the time can order the two.
+        randomness = iter((b"\xff" * 10, bytes(10)))
+        monkeypatch.setattr(uuid_v7, "time", SimpleNamespace(time=lambda: next(clock)))
+        monkeypatch.setattr(
+            uuid_v7, "os", SimpleNamespace(urandom=lambda _size: next(randomness))
+        )
 
         uid1 = generate_uuid7()
-        time.sleep(0.002)  # 2ms gap
         uid2 = generate_uuid7()
-        # Compare the timestamp portion (top 48 bits)
-        ts1 = uid1.int >> 80
-        ts2 = uid2.int >> 80
-        assert ts2 >= ts1  # ms-level monotone
+
+        # The top 48 bits are the timestamp in milliseconds.
+        assert uid1.int >> 80 == 1_750_000_000_250
+        assert uid2.int >> 80 == 1_750_000_000_500
+        assert uid2 > uid1
 
 
 class TestExtractTimestampFromUuidV7:
