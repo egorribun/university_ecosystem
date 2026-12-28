@@ -711,7 +711,7 @@ async def test_scheduler_ticks_commit_one_campus_reminder_and_outbox(
         )
 
     assert len(notifications) == 1
-    assert "Jan 5 · 03:00" in notifications[0].body
+    assert "05.01 · 03:00" in notifications[0].body
     assert len(outbox_events) == 1
     assert outbox_events[0].payload["notification_ids"] == [str(notifications[0].id)]
     assert outbox_events[0].metadata_["tenant_id"] == str(tenant.id)

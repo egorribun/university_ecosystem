@@ -16,6 +16,8 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
+from itertools import batched
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
@@ -91,6 +93,11 @@ _REFERENCE = re.compile(_REFERENCE_PATTERN, re.ASCII)
 _MAX_OBJECTS_PER_RUN = 5000
 # How many values of the search the worker holds at a time.
 _LOAD_BATCH = 1000
+# Uploads searched for once more, together, right before they are deleted.
+_DELETE_BATCH = 200
+# The task that runs the job is cancelled after 30 seconds: no batch is started
+# later than this, and what is left waits for the next run.
+_NEW_BATCHES_WITHIN_S = 15.0
 _METRICS = get_periodic_task_metrics("event_image_cleanup")
 
 
@@ -298,6 +305,7 @@ async def cleanup_orphan_event_images(
             if bypass_token is not None:
                 bypass_rls_ctx.reset(bypass_token)
 
+    started = monotonic()
     storage = backend or _get_storage_backend()
     if now is None:
         now = datetime.now(UTC)
@@ -330,9 +338,18 @@ async def cleanup_orphan_event_images(
         return 0
 
     deleted = 0
-    for stored in unmentioned:
-        await storage.delete_file(stored.key)
-        deleted += 1
-    if deleted:
-        logger.info("event_image_orphans_removed", count=deleted)
+    for number, batch in enumerate(batched(unmentioned, _DELETE_BATCH, strict=False)):
+        if monotonic() - started > _NEW_BATCHES_WITHIN_S:
+            logger.warning(
+                "event_image_cleanup_out_of_time",
+                remaining=len(unmentioned) - number * _DELETE_BATCH,
+            )
+            break
+        # The search and the deletions before this batch took a while.
+        still_unmentioned = await _without_references(db, list(batch))
+        for stored in still_unmentioned:
+            await storage.delete_file(stored.key)
+        if still_unmentioned:
+            deleted += len(still_unmentioned)
+            logger.info("event_image_orphans_removed", count=len(still_unmentioned))
     return deleted

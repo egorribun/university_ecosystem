@@ -74,6 +74,7 @@ def _visible_session(search: AsyncMock) -> MagicMock:
     session = MagicMock()
     session.stream_scalars = search
     session.get_bind.return_value.dialect.name = "sqlite"
+    # The one visible event.
     session.scalar = AsyncMock(return_value=uuid.uuid4())
     return session
 
@@ -114,6 +115,94 @@ async def test_only_old_unreferenced_event_images_are_deleted(db_session) -> Non
     assert deleted == 1
     assert backend.deleted == [orphan]
     assert backend.listed == [(EVENT_IMAGE_PREFIX, 5000)]
+
+
+@pytest.mark.asyncio
+async def test_an_image_attached_while_the_job_deletes_is_kept(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_DELETE_BATCH", 1)
+    first, attached_meanwhile = _key(), _key()
+    db_session.add(_event(None))
+    await db_session.commit()
+
+    class _Attaching(_Backend):
+        async def delete_file(self, file_url: str) -> None:
+            await super().delete_file(file_url)
+            db_session.add(_event(f"/api/v1/img/{attached_meanwhile}"))
+            await db_session.commit()
+
+    backend = _Attaching(
+        [StoredObject(first, OLD), StoredObject(attached_meanwhile, OLD)]
+    )
+
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 1
+    assert backend.deleted == [first]
+
+
+@pytest.mark.asyncio
+async def test_uploads_are_searched_again_in_batches(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_DELETE_BATCH", 2)
+    searched: list[int] = []
+    search = event_image_cleanup._without_references
+
+    async def counting(db: AsyncSession, candidates: list[StoredObject]):
+        searched.append(len(candidates))
+        return await search(db, candidates)
+
+    monkeypatch.setattr(event_image_cleanup, "_without_references", counting)
+    db_session.add(_event(None))
+    await db_session.commit()
+    backend = _Backend([StoredObject(_key(), OLD) for _ in range(5)])
+
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 5
+    # All candidates once, then every batch right before it is deleted.
+    assert searched == [5, 2, 2, 1]
+
+
+@pytest.mark.asyncio
+async def test_no_batch_is_started_once_the_time_of_the_task_runs_short(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_DELETE_BATCH", 2)
+    clock = [100.0]
+    monkeypatch.setattr(event_image_cleanup, "monotonic", lambda: clock[0])
+
+    class _Slow(_Backend):
+        async def delete_file(self, file_url: str) -> None:
+            await super().delete_file(file_url)
+            clock[0] += 7.5
+
+    db_session.add(_event(None))
+    await db_session.commit()
+    keys = [_key() for _ in range(7)]
+    backend = _Slow([StoredObject(key, OLD) for key in keys])
+
+    with captured_log_events(event_image_cleanup) as events:
+        deleted = await cleanup_orphan_event_images(
+            db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+        )
+
+    # The first batch ends at 15 s exactly, so the second still starts.
+    assert deleted == 4
+    assert backend.deleted == keys[:4]
+    assert [
+        (e["event"], e["log_level"], e.get("count", e.get("remaining"))) for e in events
+    ] == [
+        ("event_image_orphans_removed", "info", 2),
+        ("event_image_orphans_removed", "info", 2),
+        ("event_image_cleanup_out_of_time", "warning", 3),
+    ]
 
 
 @pytest.mark.asyncio
@@ -208,7 +297,8 @@ async def test_owned_session_binds_the_tenant_or_bypass_for_the_scan(
 
     assert deleted == 1
     expected = (str(tenant), False) if tenant is not None else ("", True)
-    assert seen == [expected]
+    # The first search and the one before the batch is deleted.
+    assert seen == [expected, expected]
     assert (get_current_tenant(), get_bypass_rls()) == ("", False)
 
 
@@ -302,7 +392,7 @@ async def test_nothing_is_deleted_without_proof_of_complete_visibility(
 async def test_an_unfiltered_postgresql_session_still_reclaims() -> None:
     session = _visible_session(AsyncMock(return_value=_NoValues()))
     session.get_bind.return_value.dialect.name = "postgresql"
-    session.scalar = AsyncMock(side_effect=[False, uuid.uuid4()])
+    session.scalar = AsyncMock(side_effect=[False, uuid.uuid4(), None])
     key = _key()
     backend = _Backend([StoredObject(key, OLD)])
 

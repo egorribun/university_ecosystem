@@ -62,7 +62,7 @@ describe("ProfileDetails", () => {
 
     expect(screen.getByText("Email").tagName).toBe("DT")
     expect(screen.getByText("Telegram").tagName).toBe("DT")
-    expect(screen.getByText("Course").tagName).toBe("DT")
+    expect(screen.getByText("Year of study").tagName).toBe("DT")
     expect(screen.getByText("Record book").tagName).toBe("DT")
     expect(screen.getByText("Institute").tagName).toBe("DT")
     expect(screen.getByText("Education level").tagName).toBe("DT")

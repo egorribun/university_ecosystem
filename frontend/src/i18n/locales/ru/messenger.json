@@ -19,7 +19,7 @@
   "typingMultiple_other": "{{count}} человека печатают...",
   "isTyping": "Печатает",
   "seen": "Просмотрено · {{time}}",
-  "seenByGroup": "Просмотрели {{count}} из {{total}}",
+  "seenByGroup": "Просмотрено {{count}} из {{total}}",
   "edited": "(изменено)",
   "editMessage": "Изменить сообщение",
   "deleteMessage": "Удалить сообщение",

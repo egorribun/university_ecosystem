@@ -149,7 +149,7 @@ test("live Web Push acceptance is selected and stays inside native opt-in and su
   assert.match(hook, /ensurePushSubscription\(/u)
   assert.match(pushClient, /reg\.pushManager\.subscribe\(/u)
   assert.match(pushClient, /getVapidPublicKey\(\)/u)
-  assert.match(pushClient, /deleteSubscription\(endpoint\)/u)
+  assert.match(hook, /deleteSubscription\(endpoint\)/u)
   assert.match(appEntry, /syncPushForConfirmedIdentity\(\{ registration \}\)/u)
 
   assert.match(apiRouter, /@router\.post\(["']\/subscribe["']/u)

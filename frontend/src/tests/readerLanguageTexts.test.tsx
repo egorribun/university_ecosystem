@@ -39,6 +39,17 @@ describe("texts in the reader's language", () => {
   })
 
   it.each([
+    [-0, 1, "0,0"],
+    [-0.001, 1, "0,0"],
+    [-0.04, 1, "0,0"],
+    [-0.4, 0, "0"],
+    [-0.06, 1, "-0,1"],
+    [-10.04, 1, "-10,0"],
+  ])("writes %s with %s decimals, and a zero without a minus", (value, digits, expected) => {
+    expect(formatDecimal(value, digits, i18n)).toBe(expected)
+  })
+
+  it.each([
     [1, "points" as const, "+1,0 балла"],
     [5, "points" as const, "+5,0 балла"],
     [0, "points" as const, "0,0 балла"],
@@ -120,7 +131,7 @@ describe("texts in the reader's language", () => {
     ["events:card.statuses.live", "Идёт сейчас", "Live"],
     ["system:offlineFallback.title", "офлайн", "offline"],
     ["profile:placeholders.about", "Расскажите о себе", "Tell us about yourself"],
-    ["messenger:seenByGroup", "Просмотрели", "Seen by"],
+    ["messenger:seenByGroup", "Просмотрено", "Seen by"],
     ["messenger:error.actionFailed", "Не удалось выполнить действие", "Couldn't do that"],
     ["common:search.offline", "поиск по новостям, событиям и чатам не выполнялся", ""],
     ["settings:dnd.snackbar.enabled", "Тихие часы включены", "Quiet hours are on"],
@@ -144,7 +155,16 @@ describe("texts in the reader's language", () => {
     )
   })
 
-  it("calls a class one name in the finished-day message", () => {
+  it.each([
+    [1, "1 занятие"],
+    [2, "2 занятия"],
+    [5, "5 занятий"],
+    [21, "21 занятие"],
+  ])("counts %s classes with the schedule's word", (count, expected) => {
+    expect(i18n.t("admin:teacherLinks.lessons", { count })).toBe(expected)
+  })
+
+  it("calls a class by one name when the day is over", () => {
     expect(i18n.t("schedule:dayComplete")).toContain("Все занятия завершены")
   })
 })

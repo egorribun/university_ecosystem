@@ -785,7 +785,6 @@ describe("search dialog: the typed text belongs to its account", () => {
     await search(input, "zzzz")
 
     act(() => signIn({ id: "" }))
-    await pause()
 
     expect(input).toHaveValue("zzzz")
   })

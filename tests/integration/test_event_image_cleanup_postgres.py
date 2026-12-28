@@ -127,16 +127,18 @@ async def test_the_job_loads_each_name_once_however_many_rows_hold_it(
                     add, {"payload": payload, "metadata": metadata, "count": count}
                 )
         uploads = _Uploads([in_metadata, in_payload, orphan])
-        loaded: list[Any] = []
+        loaded: list[list[Any]] = []
         async with _session(rls_schema.admin) as session:
             search = session.stream_scalars
 
             async def counted(*args: Any, **kwargs: Any) -> Any:
                 found = await search(*args, **kwargs)
+                values: list[Any] = []
+                loaded.append(values)
 
                 async def recorded() -> AsyncIterator[str]:
                     async for value in found:
-                        loaded.append(value)
+                        values.append(value)
                         yield value
 
                 return recorded()
@@ -145,9 +147,11 @@ async def test_the_job_loads_each_name_once_however_many_rows_hold_it(
             assert await cleanup_orphan_event_images(db=session, backend=uploads) == 1
 
         assert uploads.deleted == [orphan]
-        assert sorted(loaded) == sorted(
+        once = sorted(
             name.rsplit("_", 1)[1] for name in (in_metadata, in_payload, gone)
         )
+        # The first search, and the one before the batch is deleted.
+        assert [sorted(values) for values in loaded] == [once, once]
     finally:
         with admin.begin() as connection:
             connection.exec_driver_sql(
