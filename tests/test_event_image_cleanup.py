@@ -466,7 +466,8 @@ SEARCHED = frozenset(
     user_profiles.department user_profiles.full_name
     user_profiles.position user_profiles.status user_profiles.telegram
     user_push_topics.topics
-    users.demo_seed_key users.email users.hashed_password users.pending_email
+    users.demo_seed_key users.email users.hashed_password
+    users.notification_language users.pending_email
     """.split()
 )
 
