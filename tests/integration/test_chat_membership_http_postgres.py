@@ -55,6 +55,7 @@ from app.core.middleware.tenant import TenantContextMiddleware
 from app.core.protocols import AsyncDatabaseSession
 from app.core.tenant import bypass_rls_ctx, get_current_tenant, tenant_id_ctx
 from app.deps.cache import MemoryCache
+from app.repositories.chat_repository import ChatRepository
 from app.repositories.unit_of_work import UnitOfWork, uow_from_session
 from app.repositories.user_repository import UserRepository
 from app.services.auth.redis_session import RedisSessionService
@@ -1050,8 +1051,16 @@ async def test_erasing_the_last_account_of_a_group_deletes_it(owned_chat: _Owned
     with_erased = _new_group(state, "owner", "add2")
     shared = _new_group(state, "owner", "member")
     left_behind = _new_group(state, "other", "add2")
+    # A deactivated account is still a member, and a direct chat never goes.
+    with state.admin.begin() as connection:
+        connection.execute(
+            sa.text("UPDATE users SET is_active = false WHERE id = :id"),
+            {"id": state.actors["add1"].user_id},
+        )
+    paused = _new_group(state, "owner", "add1")
+    _set_roster(state, state.dm, "owner", "add2")
     urls = {}
-    for chat_id in (alone, with_erased, shared, left_behind):
+    for chat_id in (alone, with_erased, shared, left_behind, paused, state.dm):
         urls[chat_id] = f"{_OBJECTS}/chat/{chat_id.hex}/history.txt"
         _seed_history(state, chat_id, urls[chat_id])
 
@@ -1069,7 +1078,8 @@ async def test_erasing_the_last_account_of_a_group_deletes_it(owned_chat: _Owned
     for chat_id in (alone, with_erased, left_behind):
         assert _left_of(state, chat_id) == (0, 0, 0, 0)
         assert _cleanup_urls(state, chat_id) == [urls[chat_id]]
-    assert _left_of(state, shared) == (1, 2, 1, 1)
+    for chat_id in (shared, paused, state.dm):
+        assert _left_of(state, chat_id) == (1, 2, 1, 1)
     assert [
         payload["participant_id"]
         for payload in _events(state, alone, ChatDeleted.EVENT_TYPE)
@@ -1113,3 +1123,41 @@ async def test_nightly_cleanup_removes_the_groups_that_have_no_member_left(
         assert _events(state, chat_id, ChatDeleted.EVENT_TYPE) == []
     assert _left_of(state, state.group) == (1, 3, 1, 1)
     assert _left_of(state, state.dm) == (1, 0, 0, 0)
+
+
+@pytest.mark.asyncio
+async def test_nightly_cleanup_looks_again_before_it_deletes(owned_chat: _OwnedChat):
+    state = owned_chat
+    _erase_earlier(state, "add2")
+    reopened = _new_group(state, "add2")
+    _seed_history(state, reopened, f"{_OBJECTS}/chat/{reopened.hex}/history.txt")
+    # The list is read without a lock and every chat then waits for its turn, so
+    # it can be out of date. Here the account is reopened in between.
+    read_list = ChatRepository.abandoned_group_chat_ids
+    lists: list[list[UUID]] = []
+
+    async def reopen_after_listing(repository: ChatRepository) -> list[UUID]:
+        lists.append(await read_list(repository))
+        with state.admin.begin() as connection:
+            connection.execute(
+                sa.text("UPDATE users SET is_active = true WHERE id = :id"),
+                {"id": state.actors["add2"].user_id},
+            )
+        return lists[-1]
+
+    async with _request_role_sessions(state) as sessions:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("app.services.chat.group_deletion.async_session", sessions)
+            patch.setattr(settings, "mvp_tenant_id", state.tenant)
+            patch.setattr(
+                ChatRepository, "abandoned_group_chat_ids", reopen_after_listing
+            )
+            tenant_token = tenant_id_ctx.set("")
+            try:
+                assert await delete_abandoned_group_chats() == 0
+            finally:
+                tenant_id_ctx.reset(tenant_token)
+
+    assert lists == [[reopened]]
+    assert _left_of(state, reopened) == (1, 1, 1, 1)
+    assert _cleanup_urls(state, reopened) == []
