@@ -53,6 +53,16 @@ def _validate_time_order(start_time: datetime, end_time: datetime) -> None:
         raise ValueError("lesson duration must be shorter than 24 hours")
 
 
+def _reject_utc_offset(value: datetime | None) -> None:
+    """A lesson time is a campus wall clock: naive, or the same clock labelled UTC.
+
+    Storage converts an offset to UTC, and the timetable and the reminders would
+    read the shifted clock as the campus time.
+    """
+    if value is not None and value.utcoffset():
+        raise ValueError("lesson times must have no UTC offset, or UTC")
+
+
 def _check_weekday_str(value: str) -> str:
     if value not in _VALID_WEEKDAYS:
         raise ValueError(f"weekday must be one of {sorted(_VALID_WEEKDAYS)}")
@@ -116,6 +126,12 @@ class ScheduleCreate(ScheduleBase):
     ) -> str | None:
         return _check_text_length(value, field_name=info.field_name or "subject")
 
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def _validate_wall_clock(cls, value: datetime) -> datetime:
+        _reject_utc_offset(value)
+        return value
+
     @model_validator(mode="after")
     def _validate_schedule_times(self) -> ScheduleCreate:
         _validate_time_order(self.start_time, self.end_time)
@@ -158,6 +174,12 @@ class ScheduleUpdate(BaseModel):
         cls, value: str | None, info: ValidationInfo
     ) -> str | None:
         return _check_text_length(value, field_name=info.field_name or "subject")
+
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def _validate_wall_clock(cls, value: datetime | None) -> datetime | None:
+        _reject_utc_offset(value)
+        return value
 
     @model_validator(mode="before")
     @classmethod

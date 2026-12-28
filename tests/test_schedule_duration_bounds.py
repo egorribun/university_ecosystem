@@ -227,3 +227,52 @@ async def test_update_schedule_allows_single_sided_overnight_end_time(
     assert isinstance(updated.end_time, datetime)
     assert _ensure_utc(updated.start_time) == datetime(1970, 1, 5, 23, 0, tzinfo=UTC)
     assert updated.end_time == datetime(1970, 1, 6, 0, 30, tzinfo=UTC)
+
+
+_MINUS_FIVE = timezone(timedelta(hours=-5))
+
+
+@pytest.mark.parametrize("zone", [_PLUS_THREE, _MINUS_FIVE])
+def test_schedule_create_rejects_a_utc_offset(zone: timezone) -> None:
+    """A lesson time is a campus wall clock; an offset would move it by itself."""
+    with pytest.raises(ValidationError) as exc:
+        schemas.ScheduleCreate(
+            group_id=uuid.uuid4(),
+            subject="Algebra",
+            weekday="monday",
+            start_time=datetime(1970, 1, 5, 9, 0, tzinfo=zone),
+            end_time=datetime(1970, 1, 5, 10, 30, tzinfo=zone),
+        )
+
+    assert [error["loc"] for error in exc.value.errors()] == [
+        ("start_time",),
+        ("end_time",),
+    ]
+
+
+@pytest.mark.parametrize("field", ["start_time", "end_time"])
+@pytest.mark.parametrize("zone", [_PLUS_THREE, _MINUS_FIVE])
+def test_schedule_update_rejects_a_utc_offset(field: str, zone: timezone) -> None:
+    with pytest.raises(ValidationError) as exc:
+        schemas.ScheduleUpdate(**{field: datetime(1970, 1, 5, 9, 0, tzinfo=zone)})
+
+    assert [error["loc"] for error in exc.value.errors()] == [(field,)]
+
+
+@pytest.mark.parametrize("suffix", ["", "Z", "+00:00"])
+def test_schedule_inputs_keep_accepting_wall_clock_and_utc_times(suffix: str) -> None:
+    times = {
+        "start_time": f"1970-01-05T09:00:00{suffix}",
+        "end_time": f"1970-01-05T10:30:00{suffix}",
+    }
+
+    created = schemas.ScheduleCreate(
+        group_id=uuid.uuid4(), subject="Algebra", weekday="monday", **times
+    )
+    updated = schemas.ScheduleUpdate(**times)
+
+    for item in (created, updated):
+        assert item.start_time is not None
+        assert item.end_time is not None
+        assert item.start_time.replace(tzinfo=None) == datetime(1970, 1, 5, 9, 0)
+        assert item.end_time.replace(tzinfo=None) == datetime(1970, 1, 5, 10, 30)
