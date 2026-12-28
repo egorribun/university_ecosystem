@@ -15,7 +15,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy import event as sa_event
@@ -26,12 +26,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import app.models as models
 from app.core.events import register_event_listeners
+from app.core.tenant import set_current_tenant, tenant_id_ctx
 from app.models.domain_events import StoredEvent
 from app.repositories.news_repository import NewsRepository
 from app.repositories.text_search import MARK_CLOSE, MARK_OPEN
 from app.repositories.unit_of_work import uow_from_session
 from app.services.news_service import NewsService
-from tests.helpers.fulltext_sqlite import fulltext_stand_ins
+from tests.helpers.fulltext_sqlite import (
+    fulltext_stand_ins,
+    request_tenant,
+    stored_words,
+)
 
 
 @pytest.fixture
@@ -420,7 +425,7 @@ async def test_news_reads_stop_at_twenty_rows_by_default(news_repo_db, db_sessio
 
 @pytest.fixture
 async def searching(db_session: AsyncSession):
-    async with fulltext_stand_ins(db_session):
+    async with fulltext_stand_ins(db_session), request_tenant(db_session):
         yield
 
 
@@ -428,11 +433,10 @@ def _searchable(number: int, *, hours: int = 0, **fields: Any) -> models.News:
     """A news item with its words; on PostgreSQL a trigger writes them."""
     fields.setdefault("title", f"News {number}")
     fields.setdefault("content", "Body")
-    words = " ".join(
-        fields.get(name) or ""
-        for name in ("title", "title_en", "content", "content_en")
+    words = stored_words(
+        *(fields.get(name) for name in ("title", "title_en", "content", "content_en"))
     )
-    return _item(number, hours=hours, search_vector=words, **fields)
+    return _item(number, hours=hours, **words, **fields)
 
 
 async def _found(
@@ -547,7 +551,9 @@ async def test_a_news_hit_is_shown_in_the_readers_language(
 
     assert (hit.title, hit.summary) == expected
     assert hit.id == _uid(1)
-    assert hit.score == 1.0
+    # One word of the title: the stand-ins count it, ts_rank weighs it as "A".
+    on_postgresql = db_session.bind.dialect.name == "postgresql"
+    assert hit.score == pytest.approx(0.6079271 if on_postgresql else 1.0)
 
 
 @pytest.mark.parametrize(
@@ -574,6 +580,26 @@ async def test_a_news_summary_marks_the_found_words_and_stays_short(
     (hit,) = await news_repo_db.search("rust", english=False, limit=1)
 
     assert hit.summary == summary
+
+
+async def test_news_search_names_the_tenant_of_the_request():
+    db = AsyncMock()
+    db.execute.return_value = MagicMock(all=MagicMock(return_value=[]))
+
+    async def condition() -> str:
+        assert await NewsRepository(db).search("rust", english=False, limit=1) == []
+        return str(db.execute.await_args.args[0])
+
+    token = set_current_tenant(_uid(7))
+    try:
+        assert "news.tenant_id = :" in await condition()
+    finally:
+        tenant_id_ctx.reset(token)
+    token = set_current_tenant(None)
+    try:
+        assert "tenant_id" not in await condition()
+    finally:
+        tenant_id_ctx.reset(token)
 
 
 async def test_interactions_page_comments_oldest_first_and_stay_on_one_item(
