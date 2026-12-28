@@ -226,6 +226,8 @@ def test_prefixes_in_the_allowed_range_render(cidr: str) -> None:
     _rendered(
         "--set-json",
         f'networkPolicy.fileProcessorHTTPSEgress.egressCIDRs=["{cidr}"]',
+        "--set-json",
+        f'networkPolicy.httpsEgress.privateCIDRs=["{cidr}"]',
     )
 
 
@@ -240,13 +242,20 @@ def test_prefixes_in_the_allowed_range_render(cidr: str) -> None:
         ("::/0", "must not be a /0 range"),
     ],
 )
+@pytest.mark.parametrize(
+    "value_path",
+    [
+        "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs",
+        "networkPolicy.httpsEgress.privateCIDRs",
+    ],
+)
 def test_broad_prefixes_are_rejected_without_relying_on_the_schema(
-    cidr: str, message: str
+    cidr: str, message: str, value_path: str
 ) -> None:
     _assert_fails(
         _render(
             "--set-json",
-            f'networkPolicy.fileProcessorHTTPSEgress.egressCIDRs=["{cidr}"]',
+            f'{value_path}=["{cidr}"]',
             skip_schema=True,
         ),
         message,
