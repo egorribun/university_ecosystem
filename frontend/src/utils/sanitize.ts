@@ -1,5 +1,6 @@
 import type { TrustedHTML, TrustedTypePolicyFactory } from "trusted-types/lib"
 import { logWarning } from "@/app/logger"
+import { escapeTextAngles } from "@/utils/htmlTags"
 import { htmlToPlainText } from "@/utils/htmlText"
 import { ensureWasmSanitizerInitialized } from "@/utils/wasmSanitizer"
 
@@ -67,7 +68,7 @@ export const sanitizeNewsHtml = async (
 }
 
 export const sanitizeNewsText = async (dirty: string | null | undefined): Promise<string> => {
-  const source = dirty ?? ""
+  const source = escapeTextAngles(dirty ?? "")
   if (typeof window !== "undefined" && !(await ensureWasmSanitizerInitialized())) {
     return htmlToPlainText(source)
   }

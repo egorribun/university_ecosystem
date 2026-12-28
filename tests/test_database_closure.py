@@ -105,7 +105,7 @@ def test_build_engine_kwargs_contracts_sqlite_and_postgres_defaults():
         "pool_pre_ping": True,
         "echo": False,
         "hide_parameters": True,
-        "poolclass": database_module.NullPool,
+        "poolclass": database_module._CountingNullPool,
         "connect_args": {"timeout": 30.0},
     }
 
@@ -123,6 +123,7 @@ def test_build_engine_kwargs_contracts_sqlite_and_postgres_defaults():
         "pool_pre_ping": True,
         "echo": False,
         "hide_parameters": True,
+        "poolclass": database_module._CountingQueuePool,
         "pool_size": 8,
         "max_overflow": 4,
         "pool_timeout": 30.0,
@@ -264,7 +265,7 @@ def test_cursor_start_and_pool_callbacks_skip_debug_logging(monkeypatch):
     database_module._on_checkin(None, None)
 
 
-def test_pool_monitoring_registers_optional_checkout_failed(monkeypatch):
+def test_pool_monitoring_registers_standard_events_and_logs_metrics(monkeypatch):
     events: list[str] = []
     pool = SimpleNamespace(
         dispatch=SimpleNamespace(checkout_failed=object()),
@@ -272,15 +273,18 @@ def test_pool_monitoring_registers_optional_checkout_failed(monkeypatch):
         overflow=lambda: 1,
     )
     engine = SimpleNamespace(sync_engine=SimpleNamespace(pool=pool))
-
+    logger = MagicMock()
+    monkeypatch.setattr(database_module, "logger", logger)
     monkeypatch.setattr(
         database_module.event,
         "listen",
         lambda _target, name, _callback: events.append(name),
     )
     database_module._setup_pool_health_monitoring(engine)
-
-    assert events == ["checkout", "checkin", "invalidate", "checkout_failed"]
+    assert events == ["checkout", "checkin", "invalidate"]
+    logger.info.assert_called_once_with(
+        "Pool health monitoring enabled (size=%s, overflow=%s)", 4, 1
+    )
 
 
 def test_pool_monitoring_uses_na_for_pools_without_size_or_overflow(monkeypatch):
@@ -332,7 +336,7 @@ def test_create_session_factory_configures_primary_and_read_replica(monkeypatch)
         "pool_pre_ping": True,
         "echo": False,
         "hide_parameters": True,
-        "poolclass": database_module.NullPool,
+        "poolclass": database_module._CountingNullPool,
         "connect_args": {"timeout": 30.0},
     }
     setup_pool.assert_has_calls([call(primary), call(replica)])

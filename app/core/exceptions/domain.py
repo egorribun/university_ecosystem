@@ -30,6 +30,13 @@ class EntityAlreadyExists(DomainException):
         )
 
 
+class EditConflict(DomainException):
+    """Raised when an edit names an older version than the record now has."""
+
+    def __init__(self) -> None:
+        super().__init__("The record changed after the edited version was read.")
+
+
 class PermissionDenied(DomainException):
     """Raised when a user does not have permission to perform an action."""
 

@@ -27,6 +27,21 @@ defined in [`app/core/versioning.py`](../app/core/versioning.py).
 - Infrastructure endpoints must keep stable paths unless every in-repository
   and deployed consumer is migrated together.
 
+## Marked for removal (2026-12-28)
+
+These operations are still served and behave as before. The OpenAPI document
+marks them `deprecated` because the next change removes them, and the
+compatibility check lets an operation disappear only after the released document
+marks it:
+
+- `GET /admin/audit` and `GET /admin/feature-flags`, the copies without the
+  `/api/v1` prefix. The `/api/v1/admin/*` routes stay.
+- `GET /api/v1/events/{event_id}/files`. An event's files still come with the
+  event itself.
+- `GET /api/v1/notifications/admin/dead-letter`,
+  `POST /api/v1/notifications/admin/dead-letter/retry` and
+  `POST /api/v1/notifications/admin/dead-letter/purge`.
+
 ## One-time v1 security exception: directory search (2026-10-17)
 
 The owner approved a narrow restriction in the existing v1 API:
@@ -181,20 +196,19 @@ The owner decided to remove operations of the existing v1 API that the site neve
 calls, together with the code only they used. A removed operation is no longer
 served and no replacement is offered. Its old address is answered like any other
 request without an operation of its own: HTTP 404 or 405, or, for
-`/schedule/ics`, which now falls under `/schedule/{id}`, an authentication or
+`/api/v1/schedule/ics`, which now falls under `/api/v1/schedule/{id}`, an authentication or
 validation error. Removed:
 
 - `GET /api/v1/admin/audit/time-travel` (also without the `/api/v1` prefix).
-- `GET /api/v1/schedule/ics` (also without the `/api/v1` prefix). It is no
+- `GET /api/v1/schedule/ics`. It is no
   longer an anonymous read at the gateway.
-- `GET /api/v1/users/audit/export` (also without the `/api/v1` prefix).
-- `POST` and `DELETE /api/v1/users/me/cover` (also without the `/api/v1`
-  prefix). The user responses no longer carry `cover_url` and
+- `GET /api/v1/users/audit/export`.
+- `POST` and `DELETE /api/v1/users/me/cover`. The user responses no longer carry `cover_url` and
   `cover_url_optimized`: revision `202612260001` drops the column. Registration
   and account creation no longer accept `cover_url`.
-- `POST /api/v1/push/broadcast` (also without the `/api/v1` prefix).
-  Release announcements stay at `POST /push/admin/releases`.
-- `POST /api/v1/push/admin/disable-user` (also without the `/api/v1` prefix).
+- `POST /api/v1/push/broadcast`. Release announcements stay at
+  `POST /api/v1/push/admin/releases`.
+- `POST /api/v1/push/admin/disable-user`.
   The admin topic operations stay.
 
 This exception is limited to the operations listed here and does not authorize

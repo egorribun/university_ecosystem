@@ -21,6 +21,8 @@ from app.core.ratelimit.utils import extract_user_id_for_ratelimit, resolve_clie
 from app.core.static import is_private_static_path
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 logger = get_logger("app.security.ratelimit")
@@ -46,8 +48,12 @@ class RateLimitMiddleware:
         headers_enabled: bool = True,
         storage_backend: str = "redis",
         endpoint_limits: tuple[EndpointRateLimit, ...] | None = None,
+        uncounted: Callable[[Request], bool] | None = None,
     ) -> None:
+        """``uncounted`` picks requests that are held to their bucket's limit
+        without spending a slot of it."""
         self._app = app
+        self._uncounted = uncounted
         backend = (storage_backend or "redis").strip().lower()
         self._storage_backend = backend
         self._redis_url = (redis_url or "").strip() if backend == "redis" else ""
@@ -92,6 +98,8 @@ class RateLimitMiddleware:
         identifier = (
             f"{base_identifier}:{path_pattern}" if path_pattern else base_identifier
         )
+        counted = self._uncounted is None or not self._uncounted(request)
+        check_limit = self._check_limit if counted else self._peek_limit
 
         if self._storage_backend == "redis":
             cb = get_circuit_breaker()
@@ -107,7 +115,7 @@ class RateLimitMiddleware:
                     f"{self._namespace}:fallback"
                 )
                 info = await fallback_strategy.check(
-                    identifier, fallback_limit, path_window
+                    identifier, fallback_limit, path_window, record=counted
                 )
                 if not info.allowed:
                     logger.error(
@@ -119,7 +127,7 @@ class RateLimitMiddleware:
                 try:
                     # Compatibility shim: call an internal method that tests might monkeypatch.
                     # In regular operation, this just proxies to the strategy.
-                    info = await self._check_limit(identifier, path_limit, path_window)
+                    info = await check_limit(identifier, path_limit, path_window)
                 except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — falls back to stricter in-memory limiter
                     cb.record_failure(admission)
                     logger.warning(
@@ -132,7 +140,7 @@ class RateLimitMiddleware:
                         f"{self._namespace}:fallback"
                     )
                     info = await fallback_strategy.check(
-                        identifier, fallback_limit, path_window
+                        identifier, fallback_limit, path_window, record=counted
                     )
                     if not info.allowed:
                         logger.error(
@@ -146,7 +154,7 @@ class RateLimitMiddleware:
                     cb.abandon_request(admission)
         else:
             try:
-                info = await self._check_limit(identifier, path_limit, path_window)
+                info = await check_limit(identifier, path_limit, path_window)
             except (
                 Exception
             ):  # RZ-22-01-JUSTIFIED: fail-closed auth — double-failure path returns 503
@@ -261,6 +269,11 @@ class RateLimitMiddleware:
     ) -> RateLimitInfo:
         """Internal method to allow monkeypatching in tests."""
         return await self._strategy.check(identifier, limit, window)
+
+    async def _peek_limit(
+        self, identifier: str, limit: int, window: int
+    ) -> RateLimitInfo:
+        return await self._strategy.check(identifier, limit, window, record=False)
 
     @staticmethod
     def _is_static_like_path(path: str) -> bool:

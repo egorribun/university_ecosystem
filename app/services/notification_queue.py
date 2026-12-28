@@ -12,6 +12,7 @@ from sqlalchemy.orm import aliased
 
 from app.core import metrics
 from app.core.database import async_session
+from app.core.database_error_privacy import safe_error_text
 from app.core.logging import get_logger
 from app.models import NotificationQueueJob
 
@@ -223,7 +224,7 @@ async def report_enqueue_failure(
         notification_type,
         record_id,
         source,
-        error,
+        safe_error_text(error),
     )
     metrics.record_notification_failed(
         notification_type=notification_type, reason="enqueue_failure"

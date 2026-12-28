@@ -14,6 +14,11 @@ class RateLimitStrategy(Protocol):
     from the middleware and business logic.
     """
 
-    async def check(self, key: str, limit: int, window_seconds: int) -> RateLimitInfo:
-        """Check if the request is allowed according to the algorithm."""
+    async def check(
+        self, key: str, limit: int, window_seconds: int, *, record: bool = True
+    ) -> RateLimitInfo:
+        """Check if the request is allowed according to the algorithm.
+
+        ``record=False`` answers without spending a slot of the budget.
+        """
         ...

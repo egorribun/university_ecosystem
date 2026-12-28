@@ -349,12 +349,11 @@ Start from a clean, verified exact-SHA checkout and a database snapshot. The
 chart requires `global.environment` (`development`, `staging`, or `production`)
 and deliberately has no default; set it explicitly in every values file or
 render command. Static contract renders should name `development`; release
-values must name their actual environment. Build dependencies from `Chart.lock`,
-then supply the remaining required values from an ephemeral values file or CI
-environment; do not put secrets on the command line.
+values must name their actual environment. The dependency archives are committed
+under `charts/`; supply the remaining required values from an ephemeral values
+file or CI environment; do not put secrets on the command line.
 
 ```powershell
-helm dependency build charts/university-ecosystem
 helm lint charts/university-ecosystem --strict `
   --values charts/university-ecosystem/values-staging.yaml `
   --values .staging-resolved-nonsecret-values.yaml
@@ -391,9 +390,13 @@ helm rollback university <revision> --namespace university-ecosystem `
   --wait=legacy --timeout 15m
 ```
 
-Helm rollback cannot undo a database migration. For an incompatible schema,
-drain traffic, restore the verified database snapshot, and only then roll back
-the application. Do not use uninstall or PVC deletion as a rollback mechanism.
+Helm rollback cannot undo a database migration. For an incompatible schema, drain
+traffic, downgrade the database with the new image, and only then roll back the
+application. Restoring the database snapshot is the last resort: everything
+written after it is lost. Do not use uninstall or PVC deletion as a rollback
+mechanism. A release that still runs 1.0 needs
+[its own procedure](../../docs/DEPLOY.en.md#upgrading-a-running-helm-release-from-10),
+both to upgrade and to go back.
 
 ## Frontend SSR over SPIFFE mTLS
 

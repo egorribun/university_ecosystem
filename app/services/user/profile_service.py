@@ -17,7 +17,7 @@ from app.core.exceptions.domain import (
     EntityNotFound,
     PermissionDenied,
 )
-from app.core.localization import resolve_locale, translate
+from app.core.localization import SUPPORTED_LOCALES, resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import UserLike, extract_user_id
 from app.models.enums import UNASSIGNABLE_ROLES, UserRole
@@ -296,12 +296,22 @@ class UserProfileService:
         async with self.uow:
             if reset_requested:
                 target_locale = resolve_locale(request=request, user=updated_user)
-                title = translate("notifications.mfa.reset.title", locale=target_locale)
-                body = translate("notifications.mfa.reset.body", locale=target_locale)
+                # Both languages are stored: the request above is the
+                # administrator's and says nothing about what the owner reads.
+                titles = {
+                    code: translate("notifications.mfa.reset.title", locale=code)
+                    for code in sorted(SUPPORTED_LOCALES)
+                }
+                bodies = {
+                    code: translate("notifications.mfa.reset.body", locale=code)
+                    for code in sorted(SUPPORTED_LOCALES)
+                }
                 await self.notifications.send_security_notification(
                     user_ids=[updated_user.id],
-                    title=title,
-                    body=body,
+                    title=titles[target_locale],
+                    body=bodies[target_locale],
+                    title_translations=titles,
+                    body_translations=bodies,
                 )
             if email_revocations:
                 await mfa.publish_mfa_session_revocations(email_revocations)

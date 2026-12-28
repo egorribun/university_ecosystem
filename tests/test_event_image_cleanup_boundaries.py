@@ -68,15 +68,18 @@ async def test_cleanup_preserves_existing_bypass_rls_and_forwards_retention(
     backend = _RecordingBackend([StoredObject(orphan, three_hours_old)])
     observed: list[tuple[str, bool]] = []
 
-    result = MagicMock()
-    result.scalars.return_value = []
+    found = MagicMock()
+    found.__aiter__.return_value = []
 
-    async def _execute(*_args: object, **_kwargs: object) -> MagicMock:
+    async def _search(*_args: object, **_kwargs: object) -> MagicMock:
         observed.append((get_current_tenant(), get_bypass_rls()))
-        return result
+        return found
 
     session = AsyncMock()
-    session.execute = AsyncMock(side_effect=_execute)
+    session.stream_scalars = AsyncMock(side_effect=_search)
+    session.get_bind = MagicMock()
+    session.get_bind.return_value.dialect.name = "sqlite"
+    session.scalar = AsyncMock(return_value=uuid.uuid4())
     monkeypatch.setattr(settings, "mvp_tenant_id", uuid.uuid4())
     monkeypatch.setattr(settings, "event_image_orphan_retention_hours", 24)
     monkeypatch.setattr(

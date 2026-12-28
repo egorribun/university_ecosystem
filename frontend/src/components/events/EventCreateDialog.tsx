@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef, type FormEvent } from "react"
+import { useCallback, useState, useEffect, useRef, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/Button"
 import { Dialog, DialogActions, DialogContent, DialogTitle } from "@/components/settings"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
-import { EventFormActions, EventFormFields, type EventFormField } from "./EventFormFields"
+import { useLeaveGuard } from "@/hooks/useLeaveGuard"
+import { EventFormFields, type EventFormField } from "./EventFormFields"
 import { normalizeLocalizedValue, validateEventForm } from "./eventFormValidation"
 
 type EventDraft = {
@@ -26,6 +27,15 @@ type EventDraft = {
 export type EventCreateSubmitOptions = {
   imageFile: File | null
   createdEventId: string | null
+  signal?: AbortSignal
+  onUploadPhaseChange?: (uploading: boolean) => void
+}
+
+export class EventUploadCancelledError extends Error {
+  constructor() {
+    super("Event image upload cancelled")
+    this.name = "EventUploadCancelledError"
+  }
 }
 
 export class EventImageAttachError extends Error {
@@ -96,11 +106,33 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   const [createdEventId, setCreatedEventId] = useState<string | null>(null)
   const [imageUploadFailed, setImageUploadFailed] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
+  const [isUploadingImage, setIsUploadingImage] = useState(false)
   const [creationFailed, setCreationFailed] = useState(false)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
   const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
   const submitGenerationRef = useRef(0)
+  const uploadAbortRef = useRef<AbortController | null>(null)
   const createButtonRef = useRef<HTMLButtonElement>(null)
+
+  const cancelUpload = useCallback(() => {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
+  }, [])
+
+  const hasUnsavedChanges =
+    Object.values(draft).some(Boolean) ||
+    Boolean(selectedImage) ||
+    Boolean(createdEventId) ||
+    imageUploadFailed
+
+  const { proceed: proceedLeave, cancel: cancelLeave } = useLeaveGuard({
+    active: open && hasUnsavedChanges,
+    // While saving, a leave is dropped without a word: the form stays for the answer.
+    onBlock: () => {
+      if (isCreating) cancelLeave()
+      else setDiscardConfirmationOpen(true)
+    },
+  })
 
   useEffect(() => {
     if (creationFailed || imageUploadFailed) createButtonRef.current?.focus()
@@ -141,18 +173,23 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   useEffect(
     () =>
       createUploadGenerationCleanup(submitGenerationRef, () => {
+        cancelUpload()
+        setIsUploadingImage(false)
         setIsCreating(false)
+        setDiscardConfirmationOpen(false)
       }),
-    [open]
+    [open, cancelUpload]
   )
 
   const handleClose = () => {
     invalidateUploadGeneration(submitGenerationRef)
+    cancelUpload()
     setDraft(INITIAL_DRAFT)
     setSelectedImage(null)
     setCreatedEventId(null)
     setImageUploadFailed(false)
     setCreationFailed(false)
+    setIsUploadingImage(false)
     setIsCreating(false)
     onClose()
   }
@@ -164,23 +201,23 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
       setDialogTrapVersion((current) => current + 1)
       return
     }
-    if (
-      Object.values(draft).some(Boolean) ||
-      selectedImage ||
-      createdEventId ||
-      imageUploadFailed
-    ) {
+    if (hasUnsavedChanges) {
       setDiscardConfirmationOpen(true)
       return
     }
     handleClose()
   }
 
-  const keepEditing = () => setDiscardConfirmationOpen(false)
+  const keepEditing = () => {
+    cancelLeave()
+    setDiscardConfirmationOpen(false)
+  }
 
   const discardAndClose = () => {
     setDiscardConfirmationOpen(false)
+    cancelUpload()
     handleClose()
+    proceedLeave()
   }
 
   const formInput = {
@@ -213,23 +250,44 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
       starts_at: startsAt,
       ends_at: endsAt,
     }
+    let controller: AbortController | null = null
     try {
-      if (selectedImage || createdEventId) {
-        await onCreated(payload, { imageFile: selectedImage, createdEventId })
+      if (selectedImage) {
+        controller = new AbortController()
+        uploadAbortRef.current = controller
+        await onCreated(payload, {
+          imageFile: selectedImage,
+          createdEventId,
+          signal: controller.signal,
+          onUploadPhaseChange: (uploading) => {
+            if (submitGeneration === submitGenerationRef.current) setIsUploadingImage(uploading)
+          },
+        })
+      } else if (createdEventId) {
+        await onCreated(payload, { imageFile: null, createdEventId })
       } else {
         await onCreated(payload)
       }
       if (submitGeneration !== submitGenerationRef.current) return
+      if (controller && uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null
+      }
       handleClose()
     } catch (error) {
       if (submitGeneration !== submitGenerationRef.current) return
-      if (error instanceof EventImageAttachError) {
+      if (error instanceof EventUploadCancelledError) {
+        setIsUploadingImage(false)
+      } else if (error instanceof EventImageAttachError) {
         setCreatedEventId(error.eventId)
         setImageUploadFailed(true)
       } else {
         setCreationFailed(true)
       }
       setIsCreating(false)
+    } finally {
+      if (controller && uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null
+      }
     }
   }
 
@@ -288,7 +346,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
               description={t("events:dialogs.create.description")}
               image={{
                 previewUrl: preview,
-                uploading: false,
+                uploading: isUploadingImage,
                 failed: imageUploadFailed,
                 disabled: isCreating,
                 onSelect: handleImageSelect,
@@ -301,23 +359,46 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                       {t("common:errors.generic")}
                     </p>
                   )}
-                  {isCreating && (
-                    <p role="status" className="sr-only">
-                      {t("common:statuses.saving")}
-                    </p>
-                  )}
                 </>
               }
             />
           </DialogContent>
           <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
-            <EventFormActions
-              onCancel={requestClose}
-              submitLabel={t("common:buttons.create")}
-              canSubmit={validation.valid}
-              busy={isCreating}
-              submitRef={createButtonRef}
-            />
+            {isCreating && (
+              <p role="status" className="text-sm text-text-secondary sm:mr-auto">
+                {t("common:statuses.saving")}
+              </p>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={requestClose}
+              disabled={isCreating}
+              className="w-full sm:w-auto"
+            >
+              {t("common:buttons.cancel")}
+            </Button>
+            {isUploadingImage && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={cancelUpload}
+                className="w-full sm:w-auto"
+              >
+                {t("common:buttons.cancelUpload")}
+              </Button>
+            )}
+            {/* A busy submit stays focusable (aria-disabled), so focus is not lost mid-save. */}
+            <Button
+              ref={createButtonRef}
+              type="submit"
+              variant="solid"
+              disabled={!validation.valid}
+              loading={isCreating}
+              className="w-full sm:w-auto min-w-(--min-w-btn)"
+            >
+              {t("common:buttons.create")}
+            </Button>
           </DialogActions>
         </form>
       )}

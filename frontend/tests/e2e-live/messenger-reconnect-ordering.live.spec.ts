@@ -10,6 +10,7 @@ import {
   test,
 } from "./fixtures"
 import { createRoomAdmissionObserver } from "./messenger-room-admission"
+import { observeNewChat, reportNewChatFailure } from "./messenger-new-chat-diagnostic"
 
 const LIVE_BASE_URL = process.env.LIVE_BASE_URL
 if (!LIVE_BASE_URL) {
@@ -180,13 +181,21 @@ async function registerSyntheticUser(page: Page, account: SyntheticAccount): Pro
 async function createDirectChat(
   page: Page,
   receiverName: string,
+  testInfo: { project: { name: string }; retry: number },
   onCreated: (chatId: string) => void
 ): Promise<{ id: string; chatType: string; createdBy: string | null; participantIds: string[] }> {
+  const observation = observeNewChat(page)
   await page.goto("/messenger")
   await page.getByRole("button", { name: "Новый чат", exact: true }).click()
+  observation.dialogOpened()
   await page.getByRole("textbox", { name: "Поиск пользователей" }).fill(receiverName)
   const receiverOption = page.getByRole("option").filter({ hasText: receiverName })
-  await expect(receiverOption).toHaveCount(1)
+  try {
+    await expect(receiverOption).toHaveCount(1)
+  } catch (error) {
+    await reportNewChatFailure(page, observation, receiverName, testInfo)
+    throw error
+  }
 
   const chatResponsePromise = page.waitForResponse((response) => {
     const request = response.request()
@@ -407,7 +416,7 @@ test("two synthetic users receive ordered, exactly-once messages sent during a r
     expect(receiver.id).toBeTruthy()
     expect(new Set([sender.id, receiver.id]).size).toBe(2)
 
-    const createdChat = await createDirectChat(page, receiver.fullName, (createdId) => {
+    const createdChat = await createDirectChat(page, receiver.fullName, testInfo, (createdId) => {
       chatId = createdId
     })
     const activeChatId = createdChat.id

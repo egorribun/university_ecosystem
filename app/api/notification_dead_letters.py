@@ -74,6 +74,7 @@ def _to_public_job(job: object) -> NotificationDeadLetterJobOut:
     operation_id="listNotificationDeadLetters",
     summary="List notification queue dead letters",
     responses=_ADMIN_ERROR_RESPONSES,
+    deprecated=True,
 )
 @inject
 async def list_notification_dead_letters(
@@ -102,6 +103,7 @@ def _stale_selection() -> HTTPException:
     operation_id="retryNotificationDeadLetters",
     summary="Retry notification queue dead letters",
     responses=_MUTATION_ERROR_RESPONSES,
+    deprecated=True,
 )
 @inject
 async def retry_notification_dead_letters(
@@ -132,6 +134,7 @@ async def retry_notification_dead_letters(
     operation_id="purgeNotificationDeadLetters",
     summary="Purge notification queue dead letters",
     responses=_MUTATION_ERROR_RESPONSES,
+    deprecated=True,
 )
 @inject
 async def purge_notification_dead_letters(

@@ -81,7 +81,10 @@
       "notesRuLabel": "Release notes (Russian, optional)",
       "notesEnLabel": "Release notes (English, optional)",
       "submit": "Announce release",
-      "sent": "Version {{version}} announced to {{count}} users.",
+      "sent_one": "Version {{version}} announced to {{count}} user.",
+      "sent_few": "Version {{version}} announced to {{count}} users.",
+      "sent_many": "Version {{version}} announced to {{count}} users.",
+      "sent_other": "Version {{version}} announced to {{count}} users.",
       "alreadyAnnounced": "Version {{version}} was already announced; nobody new needed the notification.",
       "caughtUp": "Version {{version}} was already announced; {{count}} users who missed it were notified.",
       "error": "Failed to announce the release.",
@@ -161,7 +164,10 @@
       "unknown": "Unknown"
     },
     "pagination": {
-      "total": "Total: {{count}} logs",
+      "total_one": "Total: {{count}} log",
+      "total_few": "Total: {{count}} logs",
+      "total_many": "Total: {{count}} logs",
+      "total_other": "Total: {{count}} logs",
       "previous": "Previous",
       "next": "Next",
       "page": "Page {{current}}"

@@ -131,6 +131,27 @@ async def test_rejections_carry_a_reason_and_the_field_code(
     )
 
 
+async def test_a_password_with_a_line_break_is_kept_as_typed(async_client) -> None:
+    email = "line-break@example.com"
+    typed = f"Aa1!{uuid4().hex}12345\n"
+
+    created = await async_client.post(
+        "/auth/register", json=_payload(email, password=typed)
+    )
+
+    assert created.status_code == 200
+    assert created.json() == {"status": "ok"}
+    accepted = await async_client.post(
+        "/auth/login/json", json={"email": email, "password": typed}
+    )
+    respelled = await async_client.post(
+        "/auth/login/json",
+        json={"email": email, "password": typed.replace("\n", " ")},
+    )
+    assert accepted.status_code == 200
+    assert respelled.status_code == 401
+
+
 @pytest.mark.parametrize("role", ["superuser", "anonymous"])
 async def test_internal_roles_are_rejected_for_occupied_and_available_email(
     async_client, db_session, role

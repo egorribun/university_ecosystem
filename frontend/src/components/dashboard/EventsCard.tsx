@@ -8,6 +8,8 @@ import { Sparkles } from "lucide-react"
 import { Badge } from "@/components/ui/Badge"
 import { Button } from "@/components/ui/Button"
 import { Card } from "@/components/ui/Card"
+import { NoConnection } from "@/components/feedback/OfflineFallback"
+import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import { Skeleton } from "@/components/ui/Skeleton"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { cn } from "@/utils/cn"
@@ -100,9 +102,14 @@ const EventsCardContent = memo(function EventsCardContent({
     () => dashboardEventsQuery.data ?? [],
     [dashboardEventsQuery.data]
   )
-  const loadingEvents = dashboardEventsQuery.isPending && events.length === 0
+  const isOnline = useOnlineStatus()
+  const offline =
+    !isOnline &&
+    events.length === 0 &&
+    (dashboardEventsQuery.isPending || dashboardEventsQuery.isError)
+  const loadingEvents = !offline && dashboardEventsQuery.isPending && events.length === 0
   // A failed fetch must not read as "no events today" (same contract as ScheduleCard).
-  const eventsQueryFailed = dashboardEventsQuery.isError
+  const eventsQueryFailed = !offline && dashboardEventsQuery.isError
 
   const prefetchEventsList = () => {
     void prefetchDashboardEvents(queryClient)
@@ -215,13 +222,15 @@ const EventsCardContent = memo(function EventsCardContent({
           </div>
         )}
 
+        {offline && <NoConnection onRetry={() => void dashboardEventsQuery.refetch()} />}
+
         {eventsQueryFailed && (
           <p role="alert" className="text-sm text-(--error-text)">
             {t("common:statuses.error")}
           </p>
         )}
 
-        {!loadingEvents && !eventsQueryFailed && scopedEvents.length === 0 && (
+        {!offline && !loadingEvents && !eventsQueryFailed && scopedEvents.length === 0 && (
           <p className="text-sm text-(--text-secondary)">{t("dashboard:events.empty")}</p>
         )}
 

@@ -98,6 +98,8 @@ describe("EventDetailEditDialog date resolution and save guard", () => {
     // Move away and restore the displayed wall value so validation and save rely on originalTimes.
     fireEvent.change(startInput, { target: { value: "2026-11-01T02:00" } })
     fireEvent.change(startInput, { target: { value: "2026-11-01T01:30" } })
+    // A later end makes the save write both instants.
+    fireEvent.change(screen.getByLabelText("End"), { target: { value: "2026-11-01T04:00" } })
 
     const saveButton = screen.getByRole("button", { name: "Save" })
     expect(saveButton).toBeEnabled()
@@ -110,8 +112,9 @@ describe("EventDetailEditDialog date resolution and save guard", () => {
       "/events/evt-1",
       expect.objectContaining({
         starts_at: "2026-11-01T05:30:00.000Z",
-        ends_at: "2026-11-01T08:00:00.000Z",
-      })
+        ends_at: "2026-11-01T09:00:00.000Z",
+      }),
+      { headers: {}, params: { lang: "en" } }
     )
   })
 

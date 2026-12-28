@@ -531,13 +531,8 @@ async def upload_event_file(
         await db.rollback()
         await delete_static_file(str(url))
         raise
-    try:
-        await db.refresh(ef)
-    except (
-        Exception
-    ):  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — cleanup file then re-raise
-        await delete_static_file(str(url))
-        raise
+    # The row is committed now: its file stays, whatever happens next.
+    await db.refresh(ef)
     return ef
 
 
@@ -615,7 +610,9 @@ async def _require_event_file_view(
         raise_forbidden(locale)
 
 
-@router.get("/{event_id}/files", response_model=list[schemas.EventFileOut])
+@router.get(
+    "/{event_id}/files", response_model=list[schemas.EventFileOut], deprecated=True
+)
 @inject
 async def get_event_files(
     event_id: uuid.UUID | int,
@@ -727,11 +724,16 @@ async def upload_event_image(
     )
 
     await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    if await request.is_disconnected():
+        raise HTTPException(
+            status_code=499,
+            detail="Client disconnected",
+        )
 
     # The key stays under 'tmp/' even after the event references it, so no
     # bucket lifecycle rule can reap this prefix. The daily event image cleanup
     # (app/services/event_image_cleanup.py) deletes only objects that are old
-    # and referenced by no event.
+    # and named nowhere in the database.
     url = await save_upload(
         file, "tmp/event_images", f"event_{event_id}", locale=locale
     )
@@ -748,6 +750,7 @@ async def update_event(
     events: FromDishka[EventService],
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
+    if_match: Annotated[str | None, Header()] = None,
 ) -> schemas.EventOut:
     ev_id = _validate_id_type(event_id, request)
     locale = resolve_locale(request=request, user=user)
@@ -785,7 +788,7 @@ async def update_event(
         )
     old_image_url = q.image_url
     try:
-        event_dto = await events.update_event(ev_id, data)
+        event_dto = await events.update_event(ev_id, data, if_match=if_match)
     except ValueError as exc:
         logger.debug("Event update validation failed: %s", exc)
         raise_http_error(

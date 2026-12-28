@@ -704,7 +704,9 @@ describe("SearchDialog user behavior", () => {
         resolve = settle
       })
     )
-    const { container } = await renderSearch()
+    await renderSearch()
+    // The dialog is portalled to <body>.
+    const container = document.body
     const input = openSearch()
     expect(container.querySelector(".animate-spin")).not.toBeInTheDocument()
     fireEvent.change(input, { target: { value: "unknown" } })

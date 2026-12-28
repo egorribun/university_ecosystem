@@ -74,7 +74,11 @@ describe("EventFormDialog image upload empty URL handling", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(enEvents.detail.upload.errors.failed)
     expect(apiMocks.createEvent).toHaveBeenCalledOnce()
-    expect(apiMocks.uploadEventImage).toHaveBeenCalledWith(coverFile, "uuid-empty-url")
+    expect(apiMocks.uploadEventImage).toHaveBeenCalledWith(
+      coverFile,
+      "uuid-empty-url",
+      expect.any(AbortSignal)
+    )
     expect(apiMocks.apiPatch).not.toHaveBeenCalled()
     expect(onSuccess).toHaveBeenCalledOnce()
     expect(onClose).not.toHaveBeenCalled()

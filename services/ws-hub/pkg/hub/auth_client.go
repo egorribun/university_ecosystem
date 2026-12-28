@@ -2,10 +2,13 @@ package hub
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -133,13 +136,23 @@ var authHTTPDoFunc = func(client *http.Client, req *http.Request) (*http.Respons
 }
 
 // defaultAuthBackendRetryDelays paces the extra attempts at a backend lookup that
-// failed for a reason other than a denial (timeout, connection error, HTTP 5xx).
-// One slow answer under load must not leave a member who is allowed out of a room.
+// failed for a reason other than a denial (timeout, connection error, or any
+// status but 200, 403 and 404). One slow answer under load must not leave a
+// member who is allowed out of a room.
 var defaultAuthBackendRetryDelays = []time.Duration{100 * time.Millisecond, 300 * time.Millisecond}
+
+// jitteredAuthRetryDelay keeps the back-off step but picks a random moment in its
+// upper half, so lookups that failed together do not come back together.
+func jitteredAuthRetryDelay(delay time.Duration) time.Duration {
+	var random [8]byte
+	rand.Read(random[:]) // documented never to return an error
+	fraction := float64(binary.BigEndian.Uint64(random[:])>>11) / float64(uint64(1)<<53)
+	return delay - time.Duration(float64(delay/2)*fraction)
+}
 
 // waitForAuthRetry waits out a retry delay and stops early with the context's error.
 func waitForAuthRetry(ctx context.Context, delay time.Duration) error {
-	timer := time.NewTimer(delay)
+	timer := time.NewTimer(jitteredAuthRetryDelay(delay))
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
@@ -422,10 +435,10 @@ func isValidUUID(s string) bool {
 //
 // wrapped by circuit breaker in CanJoinRoom.
 //
-// returns a non-nil error only for conditions that
-// indicate backend _unavailability_ (network/DNS errors, HTTP 5xx).  HTTP 4xx
-// responses mean the backend is healthy but denied the request — those are NOT
-// errors from the circuit-breaker's perspective and must return (false, nil).
+// Only 200, 403 and 404 answer the question, so only they return a nil error and
+// may be cached. Every other outcome (network or DNS error, a limiter's 429, a
+// refused internal token, a 5xx) is a lookup that failed: it is retried, counts
+// toward the circuit breaker and is never cached as "not a participant".
 func (c *InternalAPIAuthClient) doRequest(ctx context.Context, userID, roomID string) (bool, error) {
 	// wrap the caller's context with a per-call 1.5s deadline.
 	// The client-level Transport timeout (3s) bounds total TCP dial + TLS + response,
@@ -469,16 +482,17 @@ func (c *InternalAPIAuthClient) doRequest(ctx context.Context, userID, roomID st
 		_ = err
 	}
 
-	switch {
-	case resp.StatusCode == http.StatusOK:
+	switch resp.StatusCode {
+	case http.StatusOK:
 		return true, nil
-	case resp.StatusCode >= 500:
-		// HTTP 5xx: backend is reachable but struggling — count toward breaker.
-		return false, fmt.Errorf("auth backend returned HTTP %d", resp.StatusCode)
-	default:
-		// HTTP 4xx (403 Forbidden, 404, etc.): healthy denial — do not trip breaker.
+	case http.StatusForbidden, http.StatusNotFound:
+		// A healthy denial: do not trip the breaker.
 		return false, nil
+	case http.StatusUnauthorized:
+		AuthFailuresTotal.WithLabelValues("backend_token_rejected").Inc()
+		slog.ErrorContext(ctx, "Auth backend rejected the internal token; no room join can succeed until INTERNAL_AUTH_TOKEN matches on both services")
 	}
+	return false, fmt.Errorf("auth backend returned HTTP %d", resp.StatusCode)
 }
 
 // doRequestWithBreakerResult distinguishes backend failures from healthy denials.
@@ -487,10 +501,9 @@ func (c *InternalAPIAuthClient) doRequestWithBreakerResult(
 	userID, roomID string,
 ) (bool, error) {
 	result, err := c.cb.Execute(func() (bool, error) {
-		// propagate reqErr so that network errors and HTTP 5xx trip
-		// the breaker, while healthy 4xx responses (backend up, access denied)
-		// are returned as success to gobreaker — they measure authorization, not
-		// availability.
+		// propagate reqErr so that failed lookups trip the breaker, while
+		// denials (403, 404) are returned as success to gobreaker — they measure
+		// authorization, not availability.
 		allowed, reqErr := c.doRequest(ctx, userID, roomID)
 		if reqErr != nil {
 			return false, reqErr

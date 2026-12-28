@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query"
+import type { PropsWithChildren } from "react"
 import { describe, expect, it, vi } from "vitest"
 import type { Event } from "@/types/Event"
 
@@ -7,15 +8,18 @@ const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }))
 vi.mock("@/api/client", () => ({ default: { get: mockGet } }))
 
 import {
+  createDashboardEventsQueryKey,
   createDashboardEventsQueryOptions,
-  dashboardEventsQueryKey,
   prefetchDashboardEvents,
   projectDashboardEventsSnapshot,
+  useDashboardEvents,
 } from "../useDashboardEvents"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react"
 import { etagCache } from "@/api/interceptors/etagCache"
-import { useDashboardEvents } from "../useDashboardEvents"
+
+const ruDashboardEventsKey = createDashboardEventsQueryKey("ru")
+const enDashboardEventsKey = createDashboardEventsQueryKey("en")
 
 const event = (
   id: string,
@@ -43,7 +47,7 @@ const dashboardEvent = (id: string, starts_at: string, location?: string | null)
 
 const context = (client: QueryClient, signal?: AbortSignal) => ({
   client,
-  queryKey: dashboardEventsQueryKey,
+  queryKey: ruDashboardEventsKey,
   signal: signal ?? new AbortController().signal,
   meta: undefined,
 })
@@ -69,8 +73,8 @@ describe("useDashboardEvents closure", () => {
     expect(mockGet).toHaveBeenCalledWith(
       "/events",
       expect.objectContaining({
-        params: { is_active: true, limit: 50 },
-        etagCacheKey: "dashboard:events",
+        params: { is_active: true, limit: 50, lang: "ru" },
+        etagCacheKey: "dashboard:events:ru",
       })
     )
     const request = mockGet.mock.calls[0]?.[1] as { validateStatus: (status: number) => boolean }
@@ -106,14 +110,14 @@ describe("useDashboardEvents closure", () => {
     const client = new QueryClient()
     const options = createDashboardEventsQueryOptions(client)
     const previous = { items: [event("cached", "2026-01-01")] }
-    client.setQueryData(dashboardEventsQueryKey, previous)
+    client.setQueryData(ruDashboardEventsKey, previous)
 
     mockGet.mockResolvedValueOnce({ status: 304, data: undefined })
     await expect(options.queryFn(context(client))).resolves.toEqual({
       items: [dashboardEvent("cached", "2026-01-01")],
     })
 
-    client.removeQueries({ queryKey: dashboardEventsQueryKey })
+    client.removeQueries({ queryKey: ruDashboardEventsKey })
     mockGet.mockResolvedValueOnce({ status: 304, data: undefined })
     await expect(options.queryFn(context(client))).rejects.toThrow("304 Not Modified")
   })
@@ -210,7 +214,7 @@ describe("useDashboardEvents closure", () => {
       data: { items: [event("prefetched", "2026-03-01")] },
     })
     await expect(prefetchDashboardEvents(client)).resolves.toBeUndefined()
-    expect(client.getQueryData(dashboardEventsQueryKey)).toEqual({
+    expect(client.getQueryData(ruDashboardEventsKey)).toEqual({
       items: [dashboardEvent("prefetched", "2026-03-01")],
     })
   })
@@ -219,13 +223,13 @@ describe("useDashboardEvents closure", () => {
     const client = new QueryClient()
     const options = createDashboardEventsQueryOptions(client)
     const fallback = { items: [event("fallback", "2026-01-01")] }
-    client.setQueryData(dashboardEventsQueryKey, fallback)
+    client.setQueryData(ruDashboardEventsKey, fallback)
     mockGet.mockRejectedValueOnce(new Error("temporary"))
     await expect(options.queryFn(context(client))).resolves.toEqual({
       items: [dashboardEvent("fallback", "2026-01-01")],
     })
 
-    client.removeQueries({ queryKey: dashboardEventsQueryKey })
+    client.removeQueries({ queryKey: ruDashboardEventsKey })
     const aborted = new Error("aborted")
     const controller = new AbortController()
     controller.abort()
@@ -241,7 +245,7 @@ describe("useDashboardEvents closure", () => {
     const client = new QueryClient()
     const options = createDashboardEventsQueryOptions(client)
     const snapshot = { items: [event("one")] }
-    expect(options.queryKey).toBe(dashboardEventsQueryKey)
+    expect(options.queryKey).toBe(ruDashboardEventsKey)
     expect(options.select(snapshot)).toEqual(snapshot.items)
     expect(options.placeholderData(snapshot)).toBe(snapshot)
     expect(options.placeholderData(undefined)).toBeUndefined()
@@ -327,17 +331,17 @@ describe("useDashboardEvents edge contracts", () => {
   it("evicts the stored etag entry when 304 arrives without cached events", async () => {
     const client = new QueryClient()
     const options = createDashboardEventsQueryOptions(client)
-    etagCache.set("dashboard:events", '"stale-dashboard-etag"')
+    etagCache.set("dashboard:events:ru", '"stale-dashboard-etag"')
     mockGet.mockResolvedValueOnce({ status: 304, data: undefined })
 
     await expect(options.queryFn(context(client))).rejects.toThrow("304 Not Modified")
-    expect(etagCache.get("dashboard:events")).toBeUndefined()
+    expect(etagCache.get("dashboard:events:ru")).toBeUndefined()
   })
 
   it("rethrows aborted requests even when a cached snapshot exists", async () => {
     const client = new QueryClient()
     const options = createDashboardEventsQueryOptions(client)
-    client.setQueryData(dashboardEventsQueryKey, { items: [event("cached", "2026-01-01")] })
+    client.setQueryData(ruDashboardEventsKey, { items: [event("cached", "2026-01-01")] })
 
     const aborted = new Error("aborted with cache")
     const controller = new AbortController()
@@ -351,11 +355,11 @@ describe("useDashboardEvents edge contracts", () => {
     mockGet.mockClear()
     const clientA = new QueryClient()
     const clientB = new QueryClient()
-    clientA.setQueryData(dashboardEventsQueryKey, {
+    clientA.setQueryData(enDashboardEventsKey, {
       items: [dashboardEvent("event-a", "2026-01-01T00:00:00.000Z")],
     })
     clientB.setQueryData(
-      dashboardEventsQueryKey,
+      enDashboardEventsKey,
       { items: [dashboardEvent("event-b", "2026-02-01T00:00:00.000Z")] },
       { updatedAt: 0 }
     )
@@ -378,5 +382,50 @@ describe("useDashboardEvents edge contracts", () => {
 
     await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.getByLabelText("events-ids")).toHaveTextContent("event-b"))
+  })
+
+  it("respects explicit language override and SSR language getter", async () => {
+    mockGet.mockClear()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+
+    mockGet.mockResolvedValueOnce({ status: 200, data: { items: [event("en-explicit")] } })
+    const explicit = renderHook(() => useDashboardEvents("en"), { wrapper })
+    await waitFor(() => expect(explicit.result.current.data?.[0]?.id).toBe("en-explicit"))
+    expect(mockGet).toHaveBeenCalledWith(
+      "/events",
+      expect.objectContaining({
+        params: { is_active: true, limit: 50, lang: "en" },
+        etagCacheKey: "dashboard:events:en",
+      })
+    )
+    explicit.unmount()
+
+    const previousGetter = globalThis.__ssrLangGetter__
+    globalThis.__ssrLangGetter__ = () => "ru"
+    try {
+      mockGet.mockResolvedValueOnce({ status: 200, data: { items: [event("ru-ssr")] } })
+      const ssr = renderHook(() => useDashboardEvents(), { wrapper })
+      await waitFor(() => expect(ssr.result.current.data?.[0]?.id).toBe("ru-ssr"))
+      expect(mockGet).toHaveBeenLastCalledWith(
+        "/events",
+        expect.objectContaining({
+          params: { is_active: true, limit: 50, lang: "ru" },
+          etagCacheKey: "dashboard:events:ru",
+        })
+      )
+      ssr.unmount()
+    } finally {
+      globalThis.__ssrLangGetter__ = previousGetter
+    }
+
+    const prefetchClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    mockGet.mockResolvedValueOnce({ status: 200, data: { items: [event("en-prefetched")] } })
+    await prefetchDashboardEvents(prefetchClient, "en")
+    expect(prefetchClient.getQueryData(enDashboardEventsKey)).toEqual({
+      items: [dashboardEvent("en-prefetched", "2026-01-15T10:00:00.000Z")],
+    })
   })
 })

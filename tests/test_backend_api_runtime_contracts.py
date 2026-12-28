@@ -4,6 +4,7 @@ import base64
 import json
 import uuid
 from datetime import UTC, datetime
+from hashlib import sha256
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
@@ -75,6 +76,7 @@ async def test_subscribe_existing_subscription_update():
     mock_res = MagicMock()
     mock_res.scalar_one_or_none.return_value = existing_sub
     db.execute.return_value = mock_res
+    db.scalars.return_value.all = MagicMock(return_value=[])
 
     with (
         patch("app.routers.notifications.enforce_rate_limit", AsyncMock()),
@@ -181,6 +183,7 @@ async def test_subscribe_db_integrity_error_recovered_on_final_attempt():
     mock_res = MagicMock()
     mock_res.scalar_one_or_none.return_value = existing_sub
     db.execute.return_value = mock_res
+    db.scalars.return_value.all = MagicMock(return_value=[])
 
     with (
         patch("app.routers.notifications.enforce_rate_limit", AsyncMock()),
@@ -267,13 +270,19 @@ async def test_get_push_topics_no_record():
 
     mock_res = MagicMock()
     mock_res.scalar_one_or_none.return_value = None
-    db.execute.return_value = mock_res
+    devices = MagicMock()
+    devices.scalars.return_value = []
+    db.execute.side_effect = [mock_res, devices]
 
     res = await call_injected(
-        push_router.get_push_topics, user=user, provides={"AsyncDatabaseSession": db}
+        push_router.get_push_topics,
+        response=Response(),
+        user=user,
+        provides={"AsyncDatabaseSession": db},
     )
     assert res.has_preferences is False
     assert res.topics == []
+    assert res.device_fingerprints == []
 
 
 @pytest.mark.asyncio
@@ -285,13 +294,22 @@ async def test_get_push_topics_with_record():
     record = UserPushTopic(user_id=user.id, topics=["system"])
     mock_res = MagicMock()
     mock_res.scalar_one_or_none.return_value = record
-    db.execute.return_value = mock_res
+    endpoint = "https://push.example.com/device"
+    devices = MagicMock()
+    devices.scalars.return_value = [endpoint]
+    db.execute.side_effect = [mock_res, devices]
+    response = Response()
 
     res = await call_injected(
-        push_router.get_push_topics, user=user, provides={"AsyncDatabaseSession": db}
+        push_router.get_push_topics,
+        response=response,
+        user=user,
+        provides={"AsyncDatabaseSession": db},
     )
     assert res.has_preferences is True
     assert "system.release" in res.topics
+    assert res.device_fingerprints == [sha256(endpoint.encode()).hexdigest()[:12]]
+    assert response.headers["cache-control"] == "private, no-store"
 
 
 @pytest.mark.asyncio

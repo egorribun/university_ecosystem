@@ -4,6 +4,8 @@
 
 Accepted and fully operational (updated 2026-08-17)
 
+Status note (2026-12-27): the suite now contains 26 `TestIntegration_*` tests (`ws-hub`: 11, `file-processor`: 8, `gateway`: 7).
+
 ## Context
 
 Unit tests and wire-format contracts do not reproduce broker delivery,

@@ -775,6 +775,76 @@ describe("useBookmarks", () => {
     })
   })
 
+  it("files nothing under a placeholder identity and adopts once the account is confirmed", async () => {
+    await withTrackedBroadcastChannels(async () => {
+      vi.resetModules()
+      const { useAuthStore: freshAuthStore } = await import("@/stores/useAuthStore")
+      // Loaded as in the application: its subscriber also wipes on account changes.
+      await import("@/app/queryClient")
+      freshAuthStore.setState({ user: null, loading: true })
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(["legacy-a"]))
+      const tab = await import("../useBookmarks")
+      const { result, unmount } = renderHook(() => tab.useBookmarks())
+      try {
+        for (const id of ["ssr-stub", "-1"]) {
+          act(() => freshAuthStore.setState({ user: { id } as User, loading: false }))
+          expect(localStorage.getItem(`news:bookmarks:${id}`)).toBeNull()
+          expect(localStorage.getItem(STORAGE_KEY)).toContain("legacy-a")
+        }
+        act(() => result.current.toggleBookmark("during-bootstrap"))
+
+        act(() => freshAuthStore.setState({ user: { id: "account-a" } as User, loading: false }))
+        expect([...result.current.bookmarks].sort()).toEqual(["during-bootstrap", "legacy-a"])
+        expect(localStorage.getItem("news:bookmarks:account-a")).toContain("during-bootstrap")
+        expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+      } finally {
+        unmount()
+        freshAuthStore.setState({
+          user: null,
+          loading: true,
+          pendingMfa: null,
+          authOperation: false,
+        })
+      }
+    })
+  })
+
+  it("takes the account's scope when the browser session is accepted after the user", async () => {
+    await withTrackedBroadcastChannels(async () => {
+      vi.resetModules()
+      const { useAuthStore: freshAuthStore } = await import("@/stores/useAuthStore")
+      const { acceptBrowserSessionGeneration } = await import("@/stores/sessionEpoch")
+      localStorage.setItem(
+        "news:bookmarks:account-a",
+        JSON.stringify({ version: 2, items: { own: { bookmarked: true, clock: 1, actor: "a" } } })
+      )
+      const tab = await import("../useBookmarks")
+      const { result, unmount } = renderHook(() => tab.useBookmarks())
+      try {
+        // The sign-in wrote the shared session marker; this tab has not bound it yet.
+        localStorage.setItem(
+          "ecosystem.session.generation.v1",
+          JSON.stringify({ nonce: "generation-a", hash: null })
+        )
+        act(() => freshAuthStore.setState({ user: { id: "account-a" } as User, loading: false }))
+        expect(result.current.bookmarkCount).toBe(0)
+
+        await act(async () => acceptBrowserSessionGeneration())
+        expect([...result.current.bookmarks]).toEqual(["own"])
+      } finally {
+        unmount()
+        localStorage.clear()
+        acceptBrowserSessionGeneration()
+        freshAuthStore.setState({
+          user: null,
+          loading: true,
+          pendingMfa: null,
+          authOperation: false,
+        })
+      }
+    })
+  })
+
   it("keeps the legacy bookmarks for a later sign-in when the scoped write fails", async () => {
     await withTrackedBroadcastChannels(async () => {
       vi.resetModules()

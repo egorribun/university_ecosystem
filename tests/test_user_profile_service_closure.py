@@ -267,6 +267,14 @@ async def test_admin_update_user_resets_mfa_and_notifies_target(profile_service)
         user_ids=[user_id],
         title="notifications.mfa.reset.title",
         body="notifications.mfa.reset.body",
+        title_translations={
+            "en": "notifications.mfa.reset.title",
+            "ru": "notifications.mfa.reset.title",
+        },
+        body_translations={
+            "en": "notifications.mfa.reset.body",
+            "ru": "notifications.mfa.reset.body",
+        },
     )
 
 

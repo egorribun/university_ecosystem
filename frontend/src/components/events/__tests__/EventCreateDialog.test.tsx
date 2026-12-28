@@ -510,7 +510,12 @@ describe("EventCreateDialog", () => {
           title: "With Image",
           location: "Hall C",
         }),
-        { imageFile: replacement, createdEventId: null }
+        {
+          imageFile: replacement,
+          createdEventId: null,
+          signal: expect.any(AbortSignal),
+          onUploadPhaseChange: expect.any(Function),
+        }
       )
       const submittedDraft = onCreated.mock.calls[0]?.[0] as Record<string, unknown>
       expect(submittedDraft).not.toHaveProperty("image_url")
@@ -611,7 +616,12 @@ describe("EventCreateDialog", () => {
       expect(onCreated).toHaveBeenNthCalledWith(
         2,
         expect.objectContaining({ title: "Event with cover" }),
-        { imageFile: secondFile, createdEventId: "event-uuid-7" }
+        {
+          imageFile: secondFile,
+          createdEventId: "event-uuid-7",
+          signal: expect.any(AbortSignal),
+          onUploadPhaseChange: expect.any(Function),
+        }
       )
     } finally {
       urlCtor.createObjectURL = prevCreate
@@ -760,6 +770,7 @@ describe("EventCreateDialog", () => {
     await user.click(createButton)
     expect(onCreated).toHaveBeenCalledOnce()
     expect(fieldByLabel("events:form.title")).toBeDisabled()
+    expect(screen.getByRole("button", { name: "common:buttons.cancel" })).toBeDisabled()
     await user.keyboard("{Escape}")
     expect(screen.getByRole("dialog")).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()

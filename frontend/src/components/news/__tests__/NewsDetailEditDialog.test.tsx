@@ -1,7 +1,15 @@
+import type { ComponentProps } from "react"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, it, expect, vi } from "vitest"
+
+const apiMocks = vi.hoisted(() => ({
+  fetchNewsItem: vi.fn(),
+  updateNews: vi.fn(() => Promise.resolve({ data: {} })),
+  uploadNewsImage: vi.fn(() => Promise.resolve("")),
+  logError: vi.fn(),
+}))
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -13,12 +21,14 @@ vi.mock("react-i18next", () => ({
   }),
 }))
 vi.mock("@/api/news", () => ({
-  updateNews: vi.fn(() => Promise.resolve({ data: {} })),
-  uploadNewsImage: vi.fn(() => Promise.resolve("")),
+  fetchNewsItem: apiMocks.fetchNewsItem,
+  updateNews: apiMocks.updateNews,
+  uploadNewsImage: apiMocks.uploadNewsImage,
 }))
+vi.mock("@/app/logger", () => ({ logError: apiMocks.logError }))
 
-import { updateNews } from "@/api/news"
 import { NewsDetailEditDialog } from "@/components/news/NewsDetailEditDialog"
+import { editConflictError } from "@/tests/helpers/editConflictError"
 
 const initialData = {
   title: "Запуск новой кампусной экосистемы",
@@ -38,13 +48,14 @@ const baseProps = {
   onError: vi.fn(),
 }
 
-function renderDialog(props = baseProps) {
+function renderDialog(props: Partial<ComponentProps<typeof NewsDetailEditDialog>> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
-      <NewsDetailEditDialog {...props} />
+      <NewsDetailEditDialog {...baseProps} {...props} />
     </QueryClientProvider>
   )
+  return { ...view, client }
 }
 
 describe("NewsDetailEditDialog", () => {
@@ -87,7 +98,7 @@ describe("NewsDetailEditDialog - a text the server could not process", () => {
   it("says why the save failed", async () => {
     const user = userEvent.setup()
     const onError = vi.fn()
-    vi.mocked(updateNews).mockRejectedValueOnce(
+    apiMocks.updateNews.mockRejectedValueOnce(
       Object.assign(new Error("rejected"), {
         isAxiosError: true,
         response: { status: 400, data: { code: "text_processing_failed" } },
@@ -100,5 +111,203 @@ describe("NewsDetailEditDialog - a text the server could not process", () => {
     await waitFor(() =>
       expect(onError).toHaveBeenCalledWith("news:notifications.textProcessingFailed")
     )
+  })
+})
+
+describe("NewsDetailEditDialog - somebody else saved first", () => {
+  const theirs = {
+    id: "news-1",
+    title: "Their title",
+    content: "Their text",
+    title_en: "Their title in English",
+    content_en: initialData.content_en,
+    image_url: initialData.image_url,
+    version: "v2",
+  }
+  const save = () => screen.getByRole("button", { name: "common:buttons.save" })
+
+  async function refuseSave(onSuccess = vi.fn(), onError = vi.fn()) {
+    const user = userEvent.setup()
+    apiMocks.updateNews.mockReset().mockResolvedValue({ data: {} })
+    apiMocks.updateNews.mockRejectedValueOnce(editConflictError())
+    apiMocks.fetchNewsItem.mockReset()
+    apiMocks.fetchNewsItem.mockResolvedValue({ status: 200, data: theirs })
+    renderDialog({
+      ...baseProps,
+      initialData: { ...initialData, version: "v1" },
+      onSuccess,
+      onError,
+    })
+    const title = screen.getByDisplayValue(initialData.title)
+    await user.clear(title)
+    await user.type(title, "My title")
+    await user.click(save())
+    await screen.findByRole("alert")
+    return { user, title, onSuccess, onError }
+  }
+
+  it("keeps what was typed and waits for a choice", async () => {
+    const { title, onError, onSuccess } = await refuseSave()
+
+    expect(apiMocks.updateNews).toHaveBeenCalledExactlyOnceWith(
+      "news-1",
+      expect.objectContaining({ title: "My title" }),
+      "v1"
+    )
+    expect(screen.getByRole("alert")).toHaveTextContent("editConflict.title")
+    expect(title).toHaveValue("My title")
+    expect(save()).toBeDisabled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("saves the typed field over the new version after showing it", async () => {
+    const { user, onSuccess } = await refuseSave()
+
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+    expect(apiMocks.fetchNewsItem).toHaveBeenCalledExactlyOnceWith("news-1", { language: "ru" })
+    expect(await screen.findByText("Their text")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "editConflict.saveAnyway" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(apiMocks.updateNews).toHaveBeenLastCalledWith(
+      "news-1",
+      {
+        title: "My title",
+        content: "Their text",
+        title_en: "Their title in English",
+        content_en: initialData.content_en,
+        image_url: initialData.image_url,
+      },
+      "v2"
+    )
+  })
+
+  it("takes the new version into the form when asked to", async () => {
+    const { user, title } = await refuseSave()
+
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+    await user.click(await screen.findByRole("button", { name: "editConflict.useLatest" }))
+
+    expect(screen.getByRole("status")).toHaveTextContent("editConflict.replaced")
+    expect(title).toHaveValue("Their title")
+    expect(screen.getByDisplayValue("Their text")).toBeInTheDocument()
+    await user.click(save())
+    await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledTimes(2))
+    expect(apiMocks.updateNews).toHaveBeenLastCalledWith(
+      "news-1",
+      expect.objectContaining({ title: "Their title" }),
+      "v2"
+    )
+  })
+
+  it("does not take a cached answer for the Russian source", async () => {
+    const { user, title } = await refuseSave()
+    apiMocks.fetchNewsItem.mockResolvedValue({ status: 304 })
+
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+
+    expect(await screen.findByText("editConflict.loadFailed")).toBeInTheDocument()
+    expect(title).toHaveValue("My title")
+    expect(save()).toBeDisabled()
+  })
+
+  it("disables save anyway when blank and clears the conflict on another save failure", async () => {
+    const { user, title, onError } = await refuseSave()
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+    await screen.findByText("Their text")
+
+    await user.clear(title)
+    expect(screen.getByRole("button", { name: "editConflict.saveAnyway" })).toBeDisabled()
+    await user.type(title, "My title")
+    expect(screen.getByRole("button", { name: "editConflict.saveAnyway" })).toBeEnabled()
+
+    apiMocks.updateNews.mockRejectedValueOnce(new Error("server error"))
+    await user.click(screen.getByRole("button", { name: "editConflict.saveAnyway" }))
+
+    await waitFor(() => expect(onError).toHaveBeenCalledWith("news:notifications.savedError"))
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(save()).toBeEnabled()
+    await user.click(save())
+    await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledTimes(3))
+    expect(apiMocks.updateNews).toHaveBeenLastCalledWith(
+      "news-1",
+      expect.objectContaining({ title: "My title" }),
+      "v2"
+    )
+  })
+
+  it("keeps a pristine conflict when initialData refreshes in the background", async () => {
+    const user = userEvent.setup()
+    apiMocks.updateNews.mockReset().mockRejectedValueOnce(editConflictError())
+    const view = renderDialog({
+      initialData: { ...initialData, version: "v1" },
+    })
+    await user.click(save())
+    await screen.findByRole("button", { name: "editConflict.show" })
+
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <NewsDetailEditDialog
+          {...baseProps}
+          initialData={{ ...initialData, title: "Refreshed title", version: "v2" }}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(screen.getByDisplayValue(initialData.title)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "editConflict.show" })).toBeInTheDocument()
+    expect(save()).toBeDisabled()
+  })
+
+  it("ignores a late edit conflict from a save discarded before reopening", async () => {
+    const user = userEvent.setup()
+    let rejectStaleSave: (error: unknown) => void = () => undefined
+    apiMocks.updateNews.mockReset().mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectStaleSave = reject
+        })
+    )
+    const onClose = vi.fn()
+    const view = renderDialog({
+      onClose,
+      initialData: { ...initialData, version: "v1" },
+    })
+
+    const title = screen.getByDisplayValue(initialData.title)
+    await user.clear(title)
+    await user.type(title, "My first draft")
+    await user.click(save())
+    await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
+
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <NewsDetailEditDialog
+          {...baseProps}
+          open={false}
+          onClose={onClose}
+          initialData={{ ...initialData, version: "v1" }}
+        />
+      </QueryClientProvider>
+    )
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <NewsDetailEditDialog
+          {...baseProps}
+          open
+          onClose={onClose}
+          initialData={{ ...initialData, title: "Fresh title", version: "v2" }}
+        />
+      </QueryClientProvider>
+    )
+
+    rejectStaleSave(editConflictError())
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Fresh title")).toBeInTheDocument()
+    })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(save()).toBeEnabled()
   })
 })

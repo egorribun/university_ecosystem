@@ -18,9 +18,15 @@ export const createEvent = async (payload: CreateEventPayload) => {
   return data
 }
 
-export const uploadEventImage = async (file: File, eventId?: string | number) => {
+/** Upload an event cover image, optionally cancellable via an AbortSignal. */
+export const uploadEventImage = async (
+  file: File,
+  eventId?: string | number,
+  signal?: AbortSignal
+) => {
   const { data } = await uploadEventImageApiV1EventsUploadImagePost({
     body: { file, event_id: eventId ?? 0 },
+    ...(signal ? { signal } : {}),
     throwOnError: true,
   })
   const parsed = ensureValidResponse(uploadResponseSchema, data, "POST /api/v1/events/upload_image")

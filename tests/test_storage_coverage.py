@@ -511,6 +511,27 @@ class TestS3StorageMissingBranches:
         mock_client.delete_object.assert_not_called()
 
     @pytest.mark.asyncio
+    async def test_delete_file_without_credentials(self):
+        """Any botocore failure leaves the object for a later run."""
+        from botocore.exceptions import NoCredentialsError
+
+        from app.services.storage import S3Storage
+
+        mock_client = AsyncMock()
+        mock_client.delete_object = AsyncMock(side_effect=NoCredentialsError())
+        s3 = S3Storage(
+            bucket="test", client=mock_client, endpoint_url="http://minio:9000"
+        )
+
+        with patch("app.services.storage.logger") as logger:
+            await s3.delete_file("http://minio:9000/test/file.txt")
+
+        mock_client.delete_object.assert_awaited_once_with(
+            Bucket="test", Key="file.txt"
+        )
+        logger.warning.assert_called_once_with("s3_delete_failed")
+
+    @pytest.mark.asyncio
     async def test_delete_file_connection_error(self):
         """Lines 304-306: ConnectionError in delete_file is caught and logged."""
         from app.services.storage import S3Storage

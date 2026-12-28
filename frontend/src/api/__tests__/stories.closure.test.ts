@@ -3,42 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const generated = vi.hoisted(() => ({
   createStoryApiV1StoriesPost: vi.fn(),
   deleteStoryApiV1StoriesStoryIdDelete: vi.fn(),
-  listStoriesApiV1StoriesGet: vi.fn(),
   updateStoryApiV1StoriesStoryIdPatch: vi.fn(),
   uploadStoryCoverApiV1StoriesUploadCoverPost: vi.fn(),
 }))
 
 vi.mock("@/api/generated", () => generated)
 
-import { createStory, deleteStory, fetchStories, updateStory, uploadStoryCover } from "../stories"
+import { createStory, deleteStory, updateStory, uploadStoryCover } from "../stories"
 
 beforeEach(() => {
   vi.clearAllMocks()
 })
 
 describe("stories API wrappers", () => {
-  it("fetches stories with the dashboard cache key", async () => {
-    generated.listStoriesApiV1StoriesGet.mockResolvedValue({ data: [] })
-
-    await fetchStories()
-
-    expect(generated.listStoriesApiV1StoriesGet).toHaveBeenCalledWith({
-      etagCacheKey: "dashboard:stories",
-      throwOnError: true,
-      validateStatus: expect.any(Function),
-    })
-    const options = generated.listStoriesApiV1StoriesGet.mock.calls[0]?.[0] as {
-      validateStatus: (status: number) => boolean
-    }
-    expect(options.validateStatus(199)).toBe(false)
-    expect(options.validateStatus(200)).toBe(true)
-    expect(options.validateStatus(299)).toBe(true)
-    expect(options.validateStatus(304)).toBe(true)
-    expect(options.validateStatus(300)).toBe(false)
-    expect(options.validateStatus(422)).toBe(false)
-    expect(options.validateStatus(500)).toBe(false)
-  })
-
   it("passes create and update payloads to the generated client", async () => {
     const createPayload = { title: "Campus update" }
     const updatePayload = { title: "Updated campus update" }

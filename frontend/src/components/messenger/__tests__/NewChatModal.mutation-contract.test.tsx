@@ -624,7 +624,9 @@ describe("NewChatModal motion/layout mutation contract", () => {
       />
     )
     const creating = screen.getByRole("button", { name: "messenger:creatingGroup" })
-    expect(creating).toBeDisabled()
+    expect(creating).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(creating)
+    expect(onCreateGroup).toHaveBeenCalledOnce()
   })
 
   it("uses the two-character query boundary and keeps focus-trap options explicit", async () => {
@@ -651,7 +653,13 @@ describe("NewChatModal motion/layout mutation contract", () => {
       expect(latestQueryClient?.getQueryData(["users", "search", "ab"])).toEqual([])
     )
     expect(latestQueryClient?.getQueryData(["", "ab"])).toBeUndefined()
-    expect(state.focusTrap).toHaveBeenLastCalledWith(
+    // ConfirmDialog mounts its own focus trap right after the modal's trap.
+    const lastModalTrapCall = state.focusTrap.mock.calls
+      .filter(
+        ([options]) => typeof options === "object" && options !== null && "initialFocus" in options
+      )
+      .at(-1)
+    expect(lastModalTrapCall?.[0]).toEqual(
       expect.objectContaining({ active: true, initialFocus: false, returnFocus: true })
     )
   })

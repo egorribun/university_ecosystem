@@ -67,6 +67,45 @@ describe("ScheduleCard error and cached empty states", () => {
     expect(screen.getByText("No classes scheduled today")).toBeInTheDocument()
   })
 
+  it("keeps an empty day that was loaded when the browser is offline", () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    scheduleQueryState.current = { data: [], isLoading: false, isFetching: false, isError: false }
+
+    renderScheduleCard()
+
+    expect(screen.getByText("No classes scheduled today")).toBeInTheDocument()
+    expect(screen.queryByText("No connection")).not.toBeInTheDocument()
+    onLine.mockRestore()
+  })
+
+  it("keeps lessons that were loaded when offline and a refetch has failed", () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    scheduleQueryState.current = {
+      data: [
+        {
+          id: "lesson-1",
+          subject: "Algorithms",
+          teacher: "Dr. Ada",
+          room: "A-101",
+          lesson_type: "lecture",
+          weekday: "friday",
+          start_time: "13:00",
+          end_time: "14:30",
+          parity: "both",
+        },
+      ],
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+    }
+
+    renderScheduleCard()
+
+    expect(screen.getByText("Algorithms")).toBeInTheDocument()
+    expect(screen.queryByText("No connection")).not.toBeInTheDocument()
+    onLine.mockRestore()
+  })
+
   it("hides the empty-day notice when the initial schedule request fails without cached data", () => {
     scheduleQueryState.current = {
       data: undefined,

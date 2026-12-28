@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode, type Ref } from "react"
+import { useId, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { ImagePlus } from "lucide-react"
 
@@ -258,48 +258,5 @@ export function EventFormFields({
         </fieldset>
       </div>
     </div>
-  )
-}
-
-type EventFormActionsProps = {
-  onCancel: () => void
-  submitLabel: string
-  canSubmit: boolean
-  busy: boolean
-  submitRef?: Ref<HTMLButtonElement>
-}
-
-/** Footer shared by the event dialogs: a quiet cancel and the primary submit. */
-export function EventFormActions({
-  onCancel,
-  submitLabel,
-  canSubmit,
-  busy,
-  submitRef,
-}: EventFormActionsProps) {
-  const { t } = useTranslation(TRANSLATION_NAMESPACES)
-  return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        onClick={onCancel}
-        disabled={busy}
-        className="w-full sm:w-auto"
-      >
-        {t("common:buttons.cancel")}
-      </Button>
-      {/* A busy submit stays focusable (aria-disabled), so focus is not lost mid-save. */}
-      <Button
-        ref={submitRef}
-        type="submit"
-        variant="solid"
-        disabled={!canSubmit}
-        loading={busy}
-        className="w-full sm:w-auto min-w-(--min-w-btn)"
-      >
-        {submitLabel}
-      </Button>
-    </>
   )
 }

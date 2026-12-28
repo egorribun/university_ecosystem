@@ -55,6 +55,39 @@ normal sign-out removes the subscription, so nothing is sent afterwards.
 - `mark_as_read()` batch operations
 - `get_by_dedupe_key()` for duplicate detection
 
+### Web Push and the end of a sign-in
+Delivery needs only the stored subscription, so ending a session for security
+deletes the subscription with it, in the same transaction.
+`push_subscriptions.session_id` names the session that registered the browser.
+It is not a foreign key: a session that merely expires changes nothing.
+
+| Event | Subscriptions deleted |
+| --- | --- |
+| Password change, "end other sessions", confirmed email change, an MFA factor turned on or off | all of the account except that of the browser which asked |
+| Password reset (also from the command line), email change or MFA reset by an administrator | all of the account |
+| One session ended from the list or by the fingerprint check | the one of that session |
+
+A subscription that names no session (stored before the column existed) is
+deleted in each of these cases, because it may be on any browser. Signing out
+works as before ([ADR-041](ADR-041-canonical-push-topic-preferences.md)), an
+account lock ends no session, and deleting an account deletes its
+subscriptions. A registration checks under the account lock that its session is
+still active, so a revoked session cannot store a row afterwards. The web client
+registers the browser again after every sign-in that still finds its
+subscription and shows push as on only while the server has accepted it.
+
+### Device limit and delivery queue
+An account keeps push on at most ten devices. Registering one more deletes, in
+the same transaction and under the account lock, the device that has not
+registered or received anything for the longest time. The replaced device
+learns it from `GET /push/topics`, which lists a digest of every registered
+endpoint of the account (never from a stored copy), and then shows push as
+off. Switching it on there makes a new browser subscription, so a device that
+was dropped because its push service no longer knows the endpoint recovers too.
+
+Push events have their own outbox loop. A batch waits for the slowest provider,
+so it must never hold back the other events, sign-in code mail among them.
+
 ## Consequences
 **Positive:**
 - Decoupled delivery from creation

@@ -307,7 +307,7 @@ export function reportLiveLoginFailure(
 // Stage A: finite declaration coverage; template-expanded cases are not attributed.
 const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> = {
   "activity-dashboard.live.spec.ts": [22],
-  "activity-summary.live.spec.ts": [136],
+  "activity-summary.live.spec.ts": [143],
   "admin-audit-rbac.live.spec.ts": [3],
   "admin-feature-flags-rbac.live.spec.ts": [3],
   "admin-notifications-rbac.live.spec.ts": [28],
@@ -335,7 +335,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "messenger-map-memory.live.spec.ts": [37, 65],
   "messenger-membership-revocation.live.spec.ts": [340],
   "messenger-realtime.live.spec.ts": [260, 426, 890, 1131, 1368, 1712, 2093],
-  "messenger-reconnect-ordering.live.spec.ts": [352],
+  "messenger-reconnect-ordering.live.spec.ts": [361],
   "messenger-reconnect.live.spec.ts": [261],
   "messenger-unread-read.live.spec.ts": [322],
   "navbar-layout-stability.live.spec.ts": [267, 407, 471, 512, 586],

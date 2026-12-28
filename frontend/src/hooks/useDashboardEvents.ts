@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import { useTranslation } from "react-i18next"
 import {
   useQuery,
   useQueryClient,
@@ -6,8 +7,10 @@ import {
   type QueryFunction,
 } from "@tanstack/react-query"
 
-import api from "@/api/client"
+import api, { type ApiRequestConfig } from "@/api/client"
 import { etagCache } from "@/api/interceptors/etagCache"
+import { resolveLang, type ResolvedLang } from "@/ssrTheme"
+import { resolveLoaderLang } from "@/utils/loaderLang"
 import type { Event } from "@/types/Event"
 import type { PaginatedResponse } from "@/types/Pagination"
 
@@ -16,11 +19,22 @@ export type DashboardEvent = Pick<Event, "id" | "title" | "starts_at" | "locatio
   Partial<Pick<Event, "ends_at">>
 export type DashboardEventsSnapshot = { items: DashboardEvent[] }
 
-const DASHBOARD_EVENTS_ETAG_KEY = "dashboard:events"
-
 export const dashboardEventsQueryKey = ["dashboard", "events"] as const
 
-type DashboardEventsQueryKey = typeof dashboardEventsQueryKey
+const DASHBOARD_EVENTS_QUERY_KEYS: Record<
+  ResolvedLang,
+  readonly ["dashboard", "events", ResolvedLang]
+> = {
+  ru: ["dashboard", "events", "ru"],
+  en: ["dashboard", "events", "en"],
+}
+
+export type DashboardEventsQueryKey = (typeof DASHBOARD_EVENTS_QUERY_KEYS)[ResolvedLang]
+
+export const createDashboardEventsQueryKey = (language: ResolvedLang): DashboardEventsQueryKey =>
+  DASHBOARD_EVENTS_QUERY_KEYS[language]
+
+const createDashboardEventsEtagKey = (language: ResolvedLang) => `dashboard:events:${language}`
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -79,25 +93,29 @@ const sortEventsByStart = (items: Event[]): Event[] => {
     .slice(0, 30)
 }
 
-const getSafePrevious = (queryClient: QueryClient) =>
-  projectDashboardEventsSnapshot(queryClient.getQueryData(dashboardEventsQueryKey))
+const getSafePrevious = (queryClient: QueryClient, queryKey: DashboardEventsQueryKey) =>
+  projectDashboardEventsSnapshot(queryClient.getQueryData(queryKey))
 
 const createEventsQueryFn = (
-  queryClient: QueryClient
+  queryClient: QueryClient,
+  language: ResolvedLang
 ): QueryFunction<DashboardEventsSnapshot, DashboardEventsQueryKey> => {
+  const queryKey = createDashboardEventsQueryKey(language)
+  const etagKey = createDashboardEventsEtagKey(language)
   return async ({ signal }) => {
     try {
-      const response = await api.get<PaginatedResponse<Event>>("/events", {
-        params: { is_active: true, limit: 50 },
+      const config: ApiRequestConfig = {
+        params: { is_active: true, limit: 50, lang: language },
         signal,
         validateStatus: (status: number) => status === 304 || (status >= 200 && status < 300),
-        etagCacheKey: DASHBOARD_EVENTS_ETAG_KEY,
-      } as Parameters<typeof api.get>[1])
+        etagCacheKey: etagKey,
+      }
+      const response = await api.get<PaginatedResponse<Event>>("/events", config)
 
       if (response.status === 304) {
-        const previous = getSafePrevious(queryClient)
+        const previous = getSafePrevious(queryClient, queryKey)
         if (previous) return previous
-        etagCache.delete(DASHBOARD_EVENTS_ETAG_KEY)
+        etagCache.delete(etagKey)
         throw new Error("Received 304 Not Modified without cached dashboard events")
       }
 
@@ -105,18 +123,22 @@ const createEventsQueryFn = (
       return { items }
     } catch (error) {
       if (signal.aborted) throw error
-      const fallback = getSafePrevious(queryClient)
+      const fallback = getSafePrevious(queryClient, queryKey)
       if (fallback) return fallback
       throw error
     }
   }
 }
 
-export const createDashboardEventsQueryOptions = (queryClient: QueryClient) => {
-  const queryFn = createEventsQueryFn(queryClient)
+export const createDashboardEventsQueryOptions = (
+  queryClient: QueryClient,
+  language: ResolvedLang = resolveLoaderLang()
+) => {
+  const queryKey = createDashboardEventsQueryKey(language)
+  const queryFn = createEventsQueryFn(queryClient, language)
 
   return {
-    queryKey: dashboardEventsQueryKey,
+    queryKey,
     queryFn,
     select: (snapshot: DashboardEventsSnapshot) => snapshot.items,
     placeholderData: (previous: DashboardEventsSnapshot | undefined) => previous,
@@ -125,10 +147,18 @@ export const createDashboardEventsQueryOptions = (queryClient: QueryClient) => {
   } as const
 }
 
-export const useDashboardEvents = () => {
+export const useDashboardEvents = (language?: ResolvedLang) => {
   const queryClient = useQueryClient()
+  const { i18n: activeI18n } = useTranslation()
+  const resolvedLanguage =
+    language ??
+    globalThis.__ssrLangGetter__?.() ??
+    (activeI18n?.language ? resolveLang(activeI18n.language) : resolveLoaderLang())
 
-  const queryOptions = useMemo(() => createDashboardEventsQueryOptions(queryClient), [queryClient])
+  const queryOptions = useMemo(
+    () => createDashboardEventsQueryOptions(queryClient, resolvedLanguage),
+    [queryClient, resolvedLanguage]
+  )
 
   return useQuery(queryOptions)
 }
@@ -137,5 +167,5 @@ export const useDashboardEvents = () => {
 export const invalidateDashboardEvents = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({ queryKey: dashboardEventsQueryKey })
 
-export const prefetchDashboardEvents = (queryClient: QueryClient) =>
-  queryClient.prefetchQuery(createDashboardEventsQueryOptions(queryClient))
+export const prefetchDashboardEvents = (queryClient: QueryClient, language?: ResolvedLang) =>
+  queryClient.prefetchQuery(createDashboardEventsQueryOptions(queryClient, language))

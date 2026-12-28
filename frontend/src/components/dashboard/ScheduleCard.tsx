@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/Button"
 import { Card } from "@/components/ui/Card"
 import { ProgressBar } from "@/components/ui/ProgressBar"
 import { Skeleton } from "@/components/ui/Skeleton"
+import { NoConnection } from "@/components/feedback/OfflineFallback"
+import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import { cn } from "@/utils/cn"
 import { useDashboardSchedule, type DashboardLesson } from "@/hooks/useDashboardSchedule"
 import { useScheduleConfig } from "@/hooks/useScheduleConfig"
@@ -115,10 +117,20 @@ export const ScheduleCard = memo(function ScheduleCard({
     () => dashboardScheduleQuery.data ?? [],
     [dashboardScheduleQuery.data]
   )
-  const loadingSched = shouldLoadSchedule
-    ? dashboardScheduleQuery.isLoading && schedule.length === 0
-    : false
-  const scheduleQueryFailed = shouldLoadSchedule && dashboardScheduleQuery.isError
+  const isOnline = useOnlineStatus()
+  const offline =
+    !isOnline &&
+    shouldLoadSchedule &&
+    schedule.length === 0 &&
+    (dashboardScheduleQuery.isPlaceholderData || dashboardScheduleQuery.data === undefined)
+  const loadingSched =
+    shouldLoadSchedule && !offline
+      ? Boolean(
+          (dashboardScheduleQuery.isLoading || dashboardScheduleQuery.isPlaceholderData) &&
+          schedule.length === 0
+        )
+      : false
+  const scheduleQueryFailed = shouldLoadSchedule && !offline && dashboardScheduleQuery.isError
 
   // Use the schedule page's campus calendar and clock for parity, day and
   // time, so "today" here is the day the schedule grid marks. The browser's
@@ -248,6 +260,8 @@ export const ScheduleCard = memo(function ScheduleCard({
           </div>
         )}
 
+        {offline && <NoConnection onRetry={() => void dashboardScheduleQuery.refetch()} />}
+
         {scheduleQueryFailed && (
           <p role="alert" className="text-sm text-(--error-text)">
             {t("common:statuses.error")}
@@ -261,6 +275,7 @@ export const ScheduleCard = memo(function ScheduleCard({
         )}
 
         {shouldLoadSchedule &&
+          !offline &&
           !loadingSched &&
           todayLessons.length === 0 &&
           (!scheduleQueryFailed || dashboardScheduleQuery.data !== undefined) && (

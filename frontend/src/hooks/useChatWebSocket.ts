@@ -81,6 +81,10 @@ const CLIENT_HEARTBEAT_CLOSE_CODE = 4000
 const CLIENT_HEARTBEAT_CLOSE_REASON = "heartbeat_timeout"
 const REPLAY_UNAVAILABLE_CLOSE_CODE = 4002
 const REPLAY_UNAVAILABLE_CLOSE_REASON = "replay_unavailable"
+// ws-hub accepts the upgrade and then closes a connection over the per-user
+// limit with this code and reason; it uses the code for a revoked session too.
+const CONNECTION_LIMIT_CLOSE_CODE = 1008
+const CONNECTION_LIMIT_CLOSE_REASON = "max connections per user reached"
 // Legacy replay checkpoints may arrive once per stored event. The chat history
 // endpoint is rate limited to five requests per minute and the query retries
 // twice, so coalesce per room and allow at most one checkpoint refresh per minute.
@@ -363,6 +367,8 @@ interface ReplayRestRecoveryState {
  */
 class WebSocketStore {
   private isConnected = false
+  // The server turned this tab away: the user has too many connections.
+  private tooManyTabs = false
   private listeners: Set<() => void> = new Set()
 
   subscribe = (listener: () => void) => {
@@ -372,9 +378,16 @@ class WebSocketStore {
 
   getSnapshot = () => this.isConnected
 
+  getTooManyTabs = () => this.tooManyTabs
+
   setConnected(status: boolean) {
     if (this.isConnected === status) return
     this.isConnected = status
+    this.emitChange()
+  }
+
+  setTooManyTabs(refused: boolean) {
+    this.tooManyTabs = refused
     this.emitChange()
   }
 
@@ -431,6 +444,7 @@ export function useChatWebSocket({
   // Without this arg, React 19 throws "Missing getServerSnapshot, which is
   // required for server-rendered content" at module evaluation time.
   const isConnected = useSyncExternalStore(wsStore.subscribe, wsStore.getSnapshot, () => false)
+  const tooManyTabs = useSyncExternalStore(wsStore.subscribe, wsStore.getTooManyTabs, () => false)
 
   const sessionIdentity = useSyncExternalStore(
     subscribeSessionIdentity,
@@ -518,6 +532,8 @@ export function useChatWebSocket({
       state.pending = false
       state.refreshing = true
       state.nextAllowedAt = Date.now() + REPLAY_REST_RESYNC_MIN_INTERVAL_MS
+      const earlier = queryClient.getQueryState(["messages", chatId])
+      const sharesEarlierRequest = earlier?.fetchStatus === "fetching" && earlier.data === undefined
       void Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["messages", chatId],
@@ -525,6 +541,13 @@ export function useChatWebSocket({
         }),
         queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" }),
       ])
+        .then(() => {
+          if (!sharesEarlierRequest || rooms.get(chatId) !== state) return
+          return queryClient.invalidateQueries({
+            queryKey: ["messages", chatId],
+            refetchType: "active",
+          })
+        })
         .catch(() => undefined)
         .finally(() => {
           if (rooms.get(chatId) !== state) return
@@ -734,11 +757,20 @@ export function useChatWebSocket({
     setTypingUsers(empty)
   })
 
+  // Records the latest word on the limit. What follows a refusal gets the whole
+  // retry budget again, however many attempts were turned away.
+  const noteRefusal = useConstant(() => (refused: boolean) => {
+    if (!refused && wsStore.getTooManyTabs()) reconnectAttemptRef.current = 0
+    wsStore.setTooManyTabs(refused)
+  })
+
   const scheduleReconnect = useConstant(() => (closeCode: number) => {
     // Normal completion and authentication failures remain terminal. Heartbeat
     // timeouts and unavailable replay use retryable client-owned close codes.
     if (closeCode === 1000 || closeCode === 4001 || closeCode === 4003) return
-    if (reconnectAttemptRef.current >= MAX_RECONNECT_ATTEMPTS) {
+    // A tab that was turned away keeps trying at the capped delay, so that it
+    // connects by itself once other tabs are closed.
+    if (reconnectAttemptRef.current >= MAX_RECONNECT_ATTEMPTS && !wsStore.getTooManyTabs()) {
       logError("[ws] Max reconnect attempts reached; giving up. Manual reconnect required.", {
         attempts: reconnectAttemptRef.current,
         lastCode: closeCode,
@@ -764,6 +796,9 @@ export function useChatWebSocket({
         if (wsRef.current !== ws) return
         socketOpenedAtRef.current = null
         wsRef.current = null
+        noteRefusal(
+          closeCode === CONNECTION_LIMIT_CLOSE_CODE && closeReason === CONNECTION_LIMIT_CLOSE_REASON
+        )
         wsStore.setConnected(false)
         cleanup()
 
@@ -842,6 +877,8 @@ export function useChatWebSocket({
         if (!ownsSession() || ticketRequestRef.current !== ticketController) return
         const axiosErr = e as { response?: { status: number } }
         const status = axiosErr?.response?.status
+        // Whatever stopped this attempt, it was not the connection limit.
+        noteRefusal(false)
         if (status === 401 || status === 403) {
           // Session expired or revoked — do not attempt to connect.
           logError("[WebSocket] Session invalid (status %s); aborting connection.", status)
@@ -1011,17 +1048,37 @@ export function useChatWebSocket({
           startHeartbeat(true)
         }
 
+        // Core NATS edit/delete notifications are best-effort and have no
+        // replay cursor. Reconcile the active conversation and sidebar after
+        // a same-account reconnect so missed frames cannot leave stale text.
+        const catchUp = () => {
+          const activeRoom = activeRoomRef.current
+          if (activeRoom) {
+            queryClient.invalidateQueries({
+              queryKey: ["messages", activeRoom],
+              refetchType: "active",
+            })
+          }
+          queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" })
+        }
+
         ws.onopen = () => {
           if (!ownsTransport()) return
           const isReconnect = lastConnectedAccountEpochRef.current === accountEpoch
           lastConnectedAccountEpochRef.current = accountEpoch
-          wsStore.setConnected(true)
+          // ws-hub refuses only after the upgrade, so a tab it turned away counts
+          // as connected again when a ping is answered, not when a socket opens.
+          const wasTurnedAway = wsStore.getTooManyTabs()
+          if (!wasTurnedAway) wsStore.setConnected(true)
           socketOpenedAtRef.current = { socket: ws, openedAt: Date.now() }
 
           heartbeatPaused = document.visibilityState === "hidden"
           document.addEventListener("visibilitychange", handleVisibilityChange)
           heartbeatCleanupRef.current = disposeHeartbeat
-          startHeartbeat(false)
+          startHeartbeat(wasTurnedAway)
+          // A hidden tab keeps no heartbeat, but one that was turned away needs
+          // an answer to know that it is in again.
+          if (wasTurnedAway && heartbeatPaused) sendHeartbeat()
 
           // Rejoin the active room on (re)connect. ws-hub room
           // membership is per-connection: a reconnect is a fresh Client with
@@ -1035,19 +1092,7 @@ export function useChatWebSocket({
             }
           }
 
-          // Core NATS edit/delete notifications are best-effort and have no
-          // replay cursor. Reconcile the active conversation and sidebar after
-          // a same-account reconnect so missed frames cannot leave stale text.
-          if (isReconnect) {
-            const activeRoom = activeRoomRef.current
-            if (activeRoom) {
-              queryClient.invalidateQueries({
-                queryKey: ["messages", activeRoom],
-                refetchType: "active",
-              })
-            }
-            queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" })
-          }
+          if (isReconnect && !wasTurnedAway) catchUp()
 
           // ws-hub also owns WebSocket control ping frames, which browsers answer
           // automatically. The application heartbeat uses a distinct typed JSON
@@ -1115,6 +1160,11 @@ export function useChatWebSocket({
                 clearTimeout(heartbeatAckTimeout)
                 heartbeatAckTimeout = undefined
                 pendingHeartbeatNonce = null
+                if (wsStore.getTooManyTabs()) {
+                  noteRefusal(false)
+                  wsStore.setConnected(true)
+                  catchUp()
+                }
                 const openState = socketOpenedAtRef.current
                 const replayStillRejected = hasReplayRejection()
                 if (
@@ -1554,7 +1604,7 @@ export function useChatWebSocket({
           // A late close from a superseded transport must not tear down the
           // connection state or timers belonging to the newer socket.
           if (!ownsTransport()) return
-          finishOwnedTransport(ws, event.code, false)
+          finishOwnedTransport(ws, event.code, false, event.reason)
         }
 
         ws.onerror = (error) => {
@@ -1570,6 +1620,7 @@ export function useChatWebSocket({
     currentUserId,
     finishOwnedTransport,
     hasReplayRejection,
+    noteRefusal,
     replayRestRecoveryRef,
     queryClient,
     resyncAdmittedRoom,
@@ -1587,6 +1638,7 @@ export function useChatWebSocket({
     wsRef.current = null
     ws?.close(1000)
     wsStore.setConnected(false)
+    wsStore.setTooManyTabs(false)
   })
 
   useEffect(() => {
@@ -1719,6 +1771,7 @@ export function useChatWebSocket({
 
   return {
     isConnected,
+    tooManyTabs,
     admittedRoom,
     sendTyping,
     sendJoin,
