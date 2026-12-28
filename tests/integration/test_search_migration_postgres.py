@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
+import importlib.util
 import warnings
 from collections.abc import Iterator
+from types import ModuleType
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 
 from alembic import command
 from tests.integration import test_chat_joined_at_migration_postgres as joined
+from tests.integration import test_infrastructure as infrastructure
 from tests.integration import test_migration_roundtrip as roundtrip
+
+if TYPE_CHECKING:
+    from testcontainers.community.postgres import PostgresContainer
 
 # Same opt-in as the other owned-PostgreSQL proofs: it needs the local Docker daemon.
 pytestmark = roundtrip.pytestmark
@@ -23,6 +32,8 @@ initialize_database_for_tests = joined.initialize_database_for_tests
 prepare_database = joined.prepare_database
 clean_database = joined.clean_database
 server = joined.server
+# The pinned PostgreSQL 15 image.
+older_server = infrastructure.postgres
 
 _FOUND_NEWS = (
     "SELECT count(*) FROM news "
@@ -199,3 +210,54 @@ def test_a_failed_fill_keeps_the_event_search_and_a_second_run_completes(
 
     assert scratch.revision() == HEAD
     assert scratch.scalar(_FOUND_NEWS, typed="лекция") == 1
+
+
+def _revision() -> ModuleType:
+    path = joined.ROOT / "alembic" / "versions"
+    path /= f"{HEAD}_search_news_and_events_in_postgresql.py"
+    spec = importlib.util.spec_from_file_location("search_revision", path)
+    assert spec is not None and spec.loader is not None
+    revision = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(revision)
+    return revision
+
+
+def test_an_older_server_is_refused_before_anything_changes(
+    older_server: PostgresContainer,
+) -> None:
+    """Only the last step needs PostgreSQL 17, after others have committed."""
+    url = sa.engine.make_url(older_server.get_connection_url())
+    engine = sa.create_engine(
+        url.set(drivername="postgresql+psycopg"), poolclass=sa.pool.NullPool
+    )
+    # What the revision changes, as far as the steps before the last one need it.
+    with engine.begin() as connection:
+        for statement in (
+            "CREATE ROLE ue_rls_bypass",
+            "CREATE TABLE news (id uuid PRIMARY KEY, title text, title_en text, "
+            "content text, content_en text)",
+            "CREATE TABLE events (id uuid PRIMARY KEY, title text, "
+            "search_vector tsvector GENERATED ALWAYS AS "
+            "(to_tsvector('simple'::regconfig, coalesce(title, ''))) STORED)",
+            "CREATE INDEX ix_events_search_vector ON events USING gin (search_vector)",
+        ):
+            connection.execute(sa.text(statement))
+
+    with engine.connect() as connection:
+        context = MigrationContext.configure(connection)
+        with (
+            pytest.raises(sa.exc.DBAPIError, match="needs PostgreSQL 17 or newer"),
+            context.begin_transaction(),
+            Operations.context(context),
+        ):
+            _revision().upgrade()
+
+    with engine.connect() as connection:
+        columns = sa.inspect(connection).get_columns("news")
+        assert "search_vector" not in {column["name"] for column in columns}
+        for present in (
+            "to_regprocedure('public.ue_news_search_vector()') IS NOT NULL",
+            "to_regclass('public.ix_events_search_vector') IS NULL",
+        ):
+            assert connection.execute(sa.text(f"SELECT {present}")).scalar() is False
+    engine.dispose()

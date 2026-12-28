@@ -20,8 +20,10 @@ not leakproof), and the query also matches parts of titles and places. So no
 index is added for ``news``, and the one on ``events`` is dropped.
 
 News is under forced row-level security and the fill spans every tenant, so a
-migration role that the policy filters is refused before anything changes. Lock
-waits are limited to 10 seconds; a second run is safe.
+migration role that the policy filters is refused before anything changes. Only
+the last step needs PostgreSQL 17 (``SET EXPRESSION``), after other steps have
+committed, so an older server is refused at the start too. Lock waits are
+limited to 10 seconds; a second run is safe.
 
 Downgrade restores the earlier event expression and its index and drops the news
 column with its trigger. Nothing typed by a person is lost.
@@ -89,6 +91,17 @@ _CREATE_NEWS_TRIGGER = (
     "ON public.news FOR EACH ROW EXECUTE FUNCTION public.ue_news_search_vector()"
 )
 
+# Said at the start: only the last step would fail, after others have committed.
+_REQUIRE_POSTGRESQL_17 = """DO $$
+BEGIN
+  IF pg_catalog.current_setting('server_version_num')::integer < 170000 THEN
+    RAISE EXCEPTION USING MESSAGE =
+      'news and event search needs PostgreSQL 17 or newer, this server runs '
+      || pg_catalog.current_setting('server_version')
+      || '; upgrade the server, then run the migration again';
+  END IF;
+END $$"""
+
 # The fill reads and writes the rows of every tenant.
 _REQUIRE_UNFILTERED_ROLE = """DO $$
 BEGIN
@@ -135,6 +148,7 @@ def _set_event_words(expression: str) -> None:
 def upgrade() -> None:
     _set_timeouts()
     # First of all: the fill commits what was done before it.
+    op.execute(_REQUIRE_POSTGRESQL_17)
     op.execute(_REQUIRE_UNFILTERED_ROLE)
     op.execute(
         "ALTER TABLE public.news ADD COLUMN IF NOT EXISTS search_vector tsvector"

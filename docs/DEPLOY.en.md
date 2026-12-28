@@ -587,10 +587,12 @@ reconciliation proof, and an explicit rollout applies the new values.
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column;
   stop the upgraded application first.
 - For databases already at `202612270001`, apply `202612270020` before starting
-  the upgraded application. News and events are then searched in PostgreSQL. The
-  migration role must not be filtered by row-level security (`ue_migrator` is a
-  superuser and is not); any such role is refused before anything changes. The
-  revision adds `news.search_vector` with the trigger `ue_search_vector`, fills
+  the upgraded application. News and events are then searched in PostgreSQL.
+  **PostgreSQL 17 or newer is required**: the last step uses
+  `ALTER COLUMN ... SET EXPRESSION`, and an older server is refused before
+  anything changes (the Compose files already run PostgreSQL 17). The migration
+  role must not be filtered by row-level security (`ue_migrator` is a superuser
+  and is not); any such role is refused before anything changes too. The revision adds `news.search_vector` with the trigger `ue_search_vector`, fills
   it in committed batches of 500 rows and drops the unused index
   `ix_events_search_vector`. Its last step changes the generated
   `events.search_vector`, which rewrites `events` under an exclusive lock. It
