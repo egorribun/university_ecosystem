@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { formatRelativeTime } from "@/utils/date"
 import { useTranslation } from "react-i18next"
 import { isAxiosError } from "axios"
@@ -487,6 +488,7 @@ function StoriesAdminSession({
   sessionSnapshot: string
 }) {
   const { t } = useTranslation(["stories", "common", "news"])
+  const queryClient = useQueryClient()
   const { localeCode } = useLocaleFormatters()
   const timeZone = useCampusDisplayTimezone()
   const isAdmin = user?.role === "admin"
@@ -545,6 +547,11 @@ function StoriesAdminSession({
     void fetchStories()
   }, [fetchStories, isAdmin])
 
+  const refreshAfterChange = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["dashboard", "stories"] })
+    void fetchStories()
+  }, [fetchStories, queryClient])
+
   const handleFormChange = (field: keyof StoryFormState) => (value: string) => {
     setFormState((prev) => ({ ...prev, [field]: value }))
   }
@@ -592,7 +599,7 @@ function StoriesAdminSession({
       )
       resetForm()
       setFormSuccess(t("stories:form.success"))
-      void telemetryContext.run(fetchStories)
+      void telemetryContext.run(refreshAfterChange)
     } catch (error: unknown) {
       setFormError(getErrorMessage(error, t("stories:errors.createFailed")))
     } finally {
@@ -803,7 +810,7 @@ function StoriesAdminSession({
                     nowTick={nowTick}
                     localeCode={localeCode}
                     timeZone={timeZone}
-                    onRefresh={() => void fetchStories()}
+                    onRefresh={refreshAfterChange}
                   />
                 ))}
               </div>

@@ -1,8 +1,9 @@
 type _MockedModuleType1 = typeof import("@/api/generated")
 type _MockedModuleType2 = typeof import("@/api/stories")
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { StrictMode } from "react"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { hydrateRoot, type Root } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import userEvent from "@testing-library/user-event"
@@ -148,6 +149,14 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+function renderStoriesAdmin(ui: React.ReactNode = <StoriesAdmin />) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  )
+  return render(ui, { wrapper })
+}
+
 describe("StoriesAdmin", () => {
   beforeEach(() => {
     mocks.user = { id: "admin-1", role: "admin" }
@@ -169,7 +178,7 @@ describe("StoriesAdmin", () => {
     async (name) => {
       mocks.getStories.mockResolvedValue({ data: [story] })
       const user = userEvent.setup()
-      render(<StoriesAdmin />)
+      renderStoriesAdmin()
       await screen.findByText(story.title)
 
       const picker = screen.getByRole("button", { name })
@@ -193,7 +202,7 @@ describe("StoriesAdmin", () => {
   it("blocks non-administrators before fetching private stories", () => {
     mocks.user = { id: "student-1", role: "student" as const }
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
 
     expect(screen.getByText("stories:notAuthorized")).toBeInTheDocument()
     expect(mocks.getStories).not.toHaveBeenCalled()
@@ -202,7 +211,7 @@ describe("StoriesAdmin", () => {
   it("loads stories and performs unpublish and confirmed delete actions", async () => {
     mocks.getStories.mockResolvedValue({ data: [story] })
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
 
     expect(await screen.findByText(story.title)).toBeInTheDocument()
     expect(mocks.getStories).toHaveBeenCalledWith("/stories", {
@@ -241,7 +250,7 @@ describe("StoriesAdmin", () => {
       serverStories = []
     })
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.unpublish" }))
 
@@ -256,7 +265,7 @@ describe("StoriesAdmin", () => {
       const newer = deferred<{ data: (typeof story)[] }>()
       mocks.getStories.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
 
-      render(<StoriesAdmin />)
+      renderStoriesAdmin()
       expect(mocks.getStories).toHaveBeenCalledTimes(1)
       fireEvent.click(screen.getByRole("button", { name: "common:buttons.refresh" }))
       expect(mocks.getStories).toHaveBeenCalledTimes(2)
@@ -278,7 +287,7 @@ describe("StoriesAdmin", () => {
     const newer = deferred<{ data: (typeof story)[] }>()
     mocks.getStories.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.refresh" }))
     await act(async () => older.resolve({ data: [] }))
     expect(screen.getByLabelText("loading")).toBeInTheDocument()
@@ -291,7 +300,7 @@ describe("StoriesAdmin", () => {
     const pending = deferred<{ data: (typeof story)[] }>()
     mocks.getStories.mockReturnValueOnce(pending.promise)
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     const refreshIcon = () =>
       screen
         .getByRole("button", { name: "common:buttons.refresh" })
@@ -307,7 +316,7 @@ describe("StoriesAdmin", () => {
     const older = deferred<{ data: (typeof story)[] }>()
     const newer = deferred<{ data: (typeof story)[] }>()
     mocks.getStories.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
-    const view = render(<StoriesAdmin />)
+    const view = renderStoriesAdmin()
     mocks.t = (key: string) => key
     view.rerender(<StoriesAdmin />)
     expect(mocks.getStories).toHaveBeenCalledTimes(2)
@@ -320,7 +329,7 @@ describe("StoriesAdmin", () => {
     const older = deferred<{ data: (typeof story)[] }>()
     const newer = deferred<{ data: (typeof story)[] }>()
     mocks.getStories.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
 
     await act(async () => {
       invalidateSessionEpoch()
@@ -338,7 +347,7 @@ describe("StoriesAdmin", () => {
     const nextLoad = deferred<{ data: (typeof story)[] }>()
     mocks.getStories.mockResolvedValueOnce({ data: [story] }).mockReturnValueOnce(nextLoad.promise)
     mocks.updateStory.mockReturnValueOnce(pendingSave.promise)
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.unpublish" }))
     expect(mocks.updateStory).toHaveBeenCalledTimes(1)
@@ -356,7 +365,7 @@ describe("StoriesAdmin", () => {
 
   it("loads and refreshes normally under StrictMode", async () => {
     mocks.getStories.mockResolvedValue({ data: [story] })
-    render(
+    renderStoriesAdmin(
       <StrictMode>
         <StoriesAdmin />
       </StrictMode>
@@ -372,7 +381,7 @@ describe("StoriesAdmin", () => {
     const older = deferred<{ data: (typeof story)[] }>()
     const newer = deferred<{ data: (typeof story)[] }>()
     mocks.getStories.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
-    const view = render(<StoriesAdmin />)
+    const view = renderStoriesAdmin()
     mocks.user = null
     view.rerender(<StoriesAdmin />)
     expect(screen.getByText("stories:notAuthorized")).toBeInTheDocument()
@@ -393,7 +402,7 @@ describe("StoriesAdmin", () => {
       .mockResolvedValueOnce({ data: [story] })
       .mockReturnValueOnce(older.promise)
       .mockReturnValueOnce(newer.promise)
-    const view = render(<StoriesAdmin />)
+    const view = renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.refresh" }))
 
@@ -417,7 +426,7 @@ describe("StoriesAdmin", () => {
     mocks.getStories
       .mockResolvedValueOnce({ data: [story] })
       .mockReturnValueOnce(oldRefresh.promise)
-    const view = render(<StoriesAdmin />)
+    const view = renderStoriesAdmin()
     try {
       expect(await screen.findByText(story.title)).toBeInTheDocument()
       fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
@@ -460,7 +469,7 @@ describe("StoriesAdmin", () => {
     try {
       expect(JSON.parse(getSessionIdentitySnapshot())[2]).toBe(false)
       mocks.getStories.mockResolvedValueOnce({ data: [story] })
-      unmount = render(<StoriesAdmin />).unmount
+      unmount = renderStoriesAdmin().unmount
       expect(await screen.findByText(story.title)).toBeInTheDocument()
       expect(mocks.getStories).toHaveBeenCalledTimes(1)
     } finally {
@@ -472,14 +481,20 @@ describe("StoriesAdmin", () => {
 
   it("hydrates the admin page before switching to the browser session snapshot", async () => {
     mocks.getStories.mockResolvedValue({ data: [story] })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const tree = (
+      <QueryClientProvider client={queryClient}>
+        <StoriesAdmin />
+      </QueryClientProvider>
+    )
     const container = document.createElement("div")
     document.body.appendChild(container)
-    container.innerHTML = renderToString(<StoriesAdmin />)
+    container.innerHTML = renderToString(tree)
     const recoverableError = vi.fn()
     let root: Root | undefined
     try {
       await act(async () => {
-        root = hydrateRoot(container, <StoriesAdmin />, { onRecoverableError: recoverableError })
+        root = hydrateRoot(container, tree, { onRecoverableError: recoverableError })
         await Promise.resolve()
       })
       expect(await screen.findByText(story.title)).toBeInTheDocument()
@@ -495,9 +510,9 @@ describe("StoriesAdmin", () => {
     const newer = deferred<{ data: (typeof story)[] }>()
     const nextStory = { ...story, id: "story-2", title: "Remounted administrator story" }
     mocks.getStories.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
-    const view = render(<StoriesAdmin />)
+    const view = renderStoriesAdmin()
     view.unmount()
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     await act(async () => newer.resolve({ data: [nextStory] }))
     await act(async () => older.resolve({ data: [story] }))
     expect(screen.getByText(nextStory.title)).toBeInTheDocument()
@@ -521,7 +536,7 @@ describe("StoriesAdmin", () => {
     }
     mocks.getStories.mockResolvedValueOnce({ data: [firstStory, secondStory] })
     const timersBefore = vi.getTimerCount()
-    const view = render(<StoriesAdmin />)
+    const view = renderStoriesAdmin()
     let unmounted = false
 
     try {
@@ -563,7 +578,7 @@ describe("StoriesAdmin", () => {
   })
 
   it("uses the wide admin page width shared with the other admin pages", async () => {
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
 
     const page = screen.getByRole("heading", { level: 1, name: "stories:pageTitle" }).parentElement
@@ -572,7 +587,7 @@ describe("StoriesAdmin", () => {
   })
 
   it("lets every single-line story field fill its grid column", async () => {
-    const { container } = render(<StoriesAdmin />)
+    const { container } = renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
 
     const singleLine = Array.from(container.querySelectorAll("label")).filter((label) =>
@@ -583,7 +598,7 @@ describe("StoriesAdmin", () => {
   })
 
   it("validates required fields before creating a story", async () => {
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
 
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
@@ -593,7 +608,7 @@ describe("StoriesAdmin", () => {
   })
 
   it("submits a valid new story and refreshes the list", async () => {
-    const { container } = render(<StoriesAdmin />)
+    const { container } = renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
     // The success is announced from a polite region mounted before it: a live
     // region inserted already holding its text can be skipped.
@@ -636,7 +651,7 @@ describe("StoriesAdmin", () => {
   })
 
   it("trims required text and omits whitespace-only optional fields", async () => {
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
 
     fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
@@ -678,7 +693,7 @@ describe("StoriesAdmin", () => {
   it("shows the API error when loading stories fails", async () => {
     mocks.getStories.mockRejectedValueOnce(new Error("story service unavailable"))
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
 
     expect(await screen.findByRole("alert")).toHaveTextContent("story service unavailable")
     // Nothing is known about the list after a failed load.
@@ -688,14 +703,14 @@ describe("StoriesAdmin", () => {
   it("normalizes a non-array list response to the empty state", async () => {
     mocks.getStories.mockResolvedValueOnce({ data: { items: [] } })
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
 
     expect(await screen.findByText("stories:list.empty")).toBeInTheDocument()
     expect(screen.getByText("stories:list.title")).toBeInTheDocument()
   })
 
   it("validates invalid and non-increasing form dates before submitting", async () => {
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
 
     fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
@@ -729,7 +744,7 @@ describe("StoriesAdmin", () => {
     const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
     mocks.uploadStoryCover.mockResolvedValue({ url: "https://cdn.example/story.png" })
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
 
     fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
@@ -785,7 +800,7 @@ describe("StoriesAdmin", () => {
       response: { data: { detail: "cover rejected" } },
     })
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
     fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
       target: { value: "New story" },
@@ -823,7 +838,7 @@ describe("StoriesAdmin", () => {
       mocks.uploadStoryCover.mockImplementation(actualStories.uploadStoryCover)
       const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:cover-failure")
       const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
-      const { unmount } = render(<StoriesAdmin />)
+      const { unmount } = renderStoriesAdmin()
 
       try {
         if (action === "create") {
@@ -868,7 +883,7 @@ describe("StoriesAdmin", () => {
     mocks.uploadStoryCover.mockReturnValueOnce(pendingUpload.promise)
     mocks.updateStory.mockReturnValueOnce(pendingSave.promise)
 
-    const { unmount } = render(<StoriesAdmin />)
+    const { unmount } = renderStoriesAdmin()
     await screen.findByText(story.title)
     const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
     const coverInput = screen.getByLabelText("stories:list.actions.pickCover")
@@ -931,7 +946,7 @@ describe("StoriesAdmin", () => {
       mocks.uploadStoryCover.mockReturnValueOnce(pendingUpload.promise)
       if (failedStage === "save") mocks.updateStory.mockReturnValueOnce(pendingSave.promise)
 
-      const { unmount } = render(<StoriesAdmin />)
+      const { unmount } = renderStoriesAdmin()
       await screen.findByText(story.title)
       const updateCover = screen.getByRole("button", {
         name: "stories:list.actions.updateCover",
@@ -993,7 +1008,7 @@ describe("StoriesAdmin", () => {
     })
     mocks.uploadStoryCover.mockResolvedValue({ url: "https://cdn.example/new.png" })
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
 
     const itemInputs = screen.getAllByLabelText("stories:list.actions.pickCover")
@@ -1032,7 +1047,7 @@ describe("StoriesAdmin", () => {
 
   it("covers item date errors, successful timer updates, refresh, and action failures", async () => {
     mocks.getStories.mockResolvedValue({ data: [story] })
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
 
     mocks.getStories.mockClear()
@@ -1074,7 +1089,7 @@ describe("StoriesAdmin", () => {
     const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:failure-cover")
     const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
     mocks.getStories.mockResolvedValue({ data: [story] })
-    const { unmount } = render(<StoriesAdmin />)
+    const { unmount } = renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
 
     mocks.updateStory.mockRejectedValueOnce({})
@@ -1103,7 +1118,7 @@ describe("StoriesAdmin", () => {
     const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
     mocks.uploadStoryCover.mockResolvedValueOnce({})
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
     const coverInput = screen.getByLabelText("common:buttons.uploadPhoto")
     const firstFile = new File(["first"], "first.png", { type: "image/png" })
@@ -1140,7 +1155,7 @@ describe("StoriesAdmin", () => {
     mocks.getStories.mockResolvedValue({ data: [story] })
     mocks.uploadStoryCover.mockResolvedValueOnce({})
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
     const coverInput = screen.getAllByLabelText("stories:list.actions.pickCover").at(-1)!
     fireEvent.change(coverInput, { target: { files: [] } })
@@ -1170,7 +1185,7 @@ describe("StoriesAdmin", () => {
       response: { data: "raw cover rejection" },
     })
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
     fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
       target: { value: "Raw error story" },
@@ -1193,7 +1208,7 @@ describe("StoriesAdmin", () => {
   ])("falls back for Axios errors with %s", async (_case, data) => {
     mocks.getStories.mockRejectedValueOnce({ isAxiosError: true, response: { data } })
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
 
     expect(await screen.findByRole("alert")).toHaveTextContent("stories:errors.loadFailed")
   })
@@ -1203,7 +1218,7 @@ describe("StoriesAdmin", () => {
     mocks.getStories.mockResolvedValueOnce({ data: [story] })
     mocks.uploadStoryCover.mockResolvedValueOnce({ url: "https://cdn.example/new.png" })
 
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
     fireEvent.change(screen.getAllByLabelText("stories:list.actions.pickCover").at(-1)!, {
       target: { files: [new File(["image"], "empty-url.png", { type: "image/png" })] },
@@ -1225,7 +1240,7 @@ describe("StoriesAdmin", () => {
     mocks.getStories.mockResolvedValueOnce({ data: [story] })
     mocks.uploadStoryCover.mockReturnValueOnce(pendingUpload.promise)
 
-    const { unmount } = render(<StoriesAdmin />)
+    const { unmount } = renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
     fireEvent.change(screen.getAllByLabelText("stories:list.actions.pickCover").at(-1)!, {
       target: { files: [new File(["image"], "pending.png", { type: "image/png" })] },
@@ -1250,7 +1265,7 @@ describe("StoriesAdmin", () => {
     const pendingCreate = deferred<{ id: string }>()
     mocks.createStory.mockReturnValueOnce(pendingCreate.promise)
 
-    const { unmount } = render(<StoriesAdmin />)
+    const { unmount } = renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
     fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
       target: { value: "Pending story" },
@@ -1282,7 +1297,7 @@ describe("StoriesAdmin", () => {
     mocks.getStories.mockResolvedValueOnce({ data: [{ ...story, cover_url: existingCoverUrl }] })
     let unmount: (() => void) | undefined
     try {
-      const view = render(<StoriesAdmin />)
+      const view = renderStoriesAdmin()
       unmount = view.unmount
       expect(await screen.findByText(story.title)).toBeInTheDocument()
       const coverInput = screen.getAllByLabelText("stories:list.actions.pickCover").at(-1)!
@@ -1311,7 +1326,7 @@ describe("StoriesAdmin", () => {
   })
 
   it("rejects non-image cover files in the create form", async () => {
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
     const createCoverInput = screen.getByLabelText("common:buttons.uploadPhoto")
     fireEvent.change(createCoverInput, {
@@ -1323,7 +1338,7 @@ describe("StoriesAdmin", () => {
 
   it("says that a cover above 5 MB is too large and uploads nothing", async () => {
     mocks.getStories.mockResolvedValue({ data: [story] })
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
     const huge = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "huge.png", {
       type: "image/png",
@@ -1339,7 +1354,7 @@ describe("StoriesAdmin", () => {
 
   it("restricts both cover inputs to raster images and resets invalid selections", async () => {
     mocks.getStories.mockResolvedValue({ data: [story] })
-    render(<StoriesAdmin />)
+    renderStoriesAdmin()
     expect(await screen.findByText(story.title)).toBeInTheDocument()
 
     const expectedAccept = "image/jpeg,image/png,image/webp"
@@ -1364,5 +1379,197 @@ describe("StoriesAdmin", () => {
     ).toBe(true)
     expect(itemCoverInput.value).toBe("")
     expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+  })
+})
+
+describe("dashboard stories cache invalidation", () => {
+  const activeClients: QueryClient[] = []
+
+  function renderWithQueryClient() {
+    const client = new QueryClient()
+    activeClients.push(client)
+    client.setQueryData(["dashboard", "stories"], [story])
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+    const view = render(
+      <QueryClientProvider client={client}>
+        <StoriesAdmin />
+      </QueryClientProvider>
+    )
+    return { ...view, client, invalidateSpy }
+  }
+
+  beforeEach(() => {
+    mocks.user = { id: "admin-1", role: "admin" }
+    mocks.getStories.mockReset()
+    mocks.createStory.mockReset()
+    mocks.deleteStory.mockReset()
+    mocks.updateStory.mockReset()
+    mocks.uploadStoryCover.mockReset()
+    mocks.generatedUploadStoryCover.mockReset()
+    mocks.t = (key: string) => key
+    mocks.getStories.mockResolvedValue({ data: [] })
+    mocks.createStory.mockResolvedValue({ id: "created-story" })
+    mocks.deleteStory.mockResolvedValue(undefined)
+    mocks.updateStory.mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    for (const client of activeClients.splice(0)) {
+      client.clear()
+    }
+  })
+
+  it("invalidates dashboard stories after publishing a new story", async () => {
+    const { client, invalidateSpy } = renderWithQueryClient()
+    await screen.findByText("stories:list.empty")
+
+    fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+      target: { value: "New story" },
+    })
+    fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+      target: { value: "New story text" },
+    })
+    fireEvent.change(screen.getByLabelText("stories:form.publishedAt"), {
+      target: { value: "2026-08-01T10:00" },
+    })
+    fireEvent.change(screen.getByLabelText("stories:form.expiresAt"), {
+      target: { value: "2026-08-02T10:00" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
+
+    await waitFor(() => expect(mocks.createStory).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({
+        queryKey: ["dashboard", "stories"],
+      })
+    )
+    expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(true)
+  })
+
+  it("invalidates dashboard stories after updating a story timer", async () => {
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    const { client, invalidateSpy } = renderWithQueryClient()
+    await screen.findByText(story.title)
+
+    fireEvent.change(screen.getAllByLabelText("stories:form.publishedAt").at(-1)!, {
+      target: { value: "2026-08-01T10:00" },
+    })
+    fireEvent.change(screen.getAllByLabelText("stories:form.expiresAt").at(-1)!, {
+      target: { value: "2026-08-02T12:00" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateTimer" }))
+
+    await waitFor(() => expect(mocks.updateStory).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({
+        queryKey: ["dashboard", "stories"],
+      })
+    )
+    expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(true)
+  })
+
+  it("invalidates dashboard stories after updating a story cover", async () => {
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:dashboard-cover")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    mocks.uploadStoryCover.mockResolvedValueOnce({ url: "https://cdn.example/new.png" })
+
+    const { client, invalidateSpy, unmount } = renderWithQueryClient()
+    try {
+      await screen.findByText(story.title)
+
+      fireEvent.change(screen.getByLabelText("stories:list.actions.pickCover"), {
+        target: { files: [new File(["image"], "cover.png", { type: "image/png" })] },
+      })
+      fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateCover" }))
+
+      await waitFor(() =>
+        expect(mocks.updateStory).toHaveBeenCalledWith(story.id, {
+          cover_url: "https://cdn.example/new.png",
+        })
+      )
+      await waitFor(() =>
+        expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({
+          queryKey: ["dashboard", "stories"],
+        })
+      )
+      expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(true)
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("invalidates dashboard stories after unpublishing a story", async () => {
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    const { client, invalidateSpy } = renderWithQueryClient()
+    await screen.findByText(story.title)
+
+    fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.unpublish" }))
+
+    await waitFor(() =>
+      expect(mocks.updateStory).toHaveBeenCalledWith(story.id, { is_active: false })
+    )
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({
+        queryKey: ["dashboard", "stories"],
+      })
+    )
+    expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(true)
+  })
+
+  it("invalidates dashboard stories after deleting a story", async () => {
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    const { client, invalidateSpy } = renderWithQueryClient()
+    await screen.findByText(story.title)
+
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.delete" }))
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole("button", { name: "common:buttons.delete" }).at(-1)!)
+
+    await waitFor(() => expect(mocks.deleteStory).toHaveBeenCalledWith(story.id))
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({
+        queryKey: ["dashboard", "stories"],
+      })
+    )
+    expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(true)
+  })
+
+  it("does not invalidate dashboard stories when create or delete fails", async () => {
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    mocks.createStory.mockRejectedValueOnce(new Error("create failed"))
+    mocks.deleteStory.mockRejectedValueOnce(new Error("delete failed"))
+    const { client, invalidateSpy } = renderWithQueryClient()
+    await screen.findByText(story.title)
+
+    const createForm = screen
+      .getByRole("heading", { name: "stories:form.title" })
+      .closest("section")!
+    const createFormQueries = within(createForm)
+
+    fireEvent.change(createFormQueries.getByLabelText("stories:form.titleRu"), {
+      target: { value: "New story" },
+    })
+    fireEvent.change(createFormQueries.getByLabelText("stories:form.shortTextRu"), {
+      target: { value: "New story text" },
+    })
+    fireEvent.change(createFormQueries.getByLabelText("stories:form.publishedAt"), {
+      target: { value: "2026-08-01T10:00" },
+    })
+    fireEvent.change(createFormQueries.getByLabelText("stories:form.expiresAt"), {
+      target: { value: "2026-08-02T10:00" },
+    })
+    fireEvent.click(createFormQueries.getByRole("button", { name: "common:buttons.submit" }))
+    expect(await screen.findByText("create failed")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.delete" }))
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole("button", { name: "common:buttons.delete" }).at(-1)!)
+    expect(await screen.findByText("delete failed")).toBeInTheDocument()
+
+    expect(invalidateSpy).not.toHaveBeenCalled()
+    expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(false)
   })
 })

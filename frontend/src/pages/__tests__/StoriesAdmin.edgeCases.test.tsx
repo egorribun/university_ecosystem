@@ -1,5 +1,6 @@
 // Behavioral mutation tests for StoriesAdmin.tsx.
-import { Activity, StrictMode, Suspense, type ReactNode } from "react"
+import { Activity, StrictMode, Suspense, useState, type ReactNode } from "react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { domAnimation, LazyMotion } from "framer-motion"
 import type { i18n as I18nInstance } from "i18next"
@@ -86,14 +87,19 @@ function Providers({
   timeZone?: string
   children: ReactNode
 }) {
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  )
   return (
-    <I18nextProvider i18n={i18n}>
-      <LazyMotion features={domAnimation}>
-        <CampusTimezoneProvider timeZone={timeZone}>
-          <Suspense fallback={<div>Loading translations</div>}>{children}</Suspense>
-        </CampusTimezoneProvider>
-      </LazyMotion>
-    </I18nextProvider>
+    <QueryClientProvider client={queryClient}>
+      <I18nextProvider i18n={i18n}>
+        <LazyMotion features={domAnimation}>
+          <CampusTimezoneProvider timeZone={timeZone}>
+            <Suspense fallback={<div>Loading translations</div>}>{children}</Suspense>
+          </CampusTimezoneProvider>
+        </LazyMotion>
+      </I18nextProvider>
+    </QueryClientProvider>
   )
 }
 

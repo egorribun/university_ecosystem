@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ChangeEventHandler, ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -138,14 +139,17 @@ const storyAt = (publishedAt: string, expiresAt: string): StoryItem => ({
 })
 
 function renderPage(campusZone: string | null) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
-    campusZone === null ? (
-      <StoriesAdmin />
-    ) : (
-      <CampusTimezoneProvider timeZone={campusZone}>
+    <QueryClientProvider client={queryClient}>
+      {campusZone === null ? (
         <StoriesAdmin />
-      </CampusTimezoneProvider>
-    )
+      ) : (
+        <CampusTimezoneProvider timeZone={campusZone}>
+          <StoriesAdmin />
+        </CampusTimezoneProvider>
+      )}
+    </QueryClientProvider>
   )
 }
 
