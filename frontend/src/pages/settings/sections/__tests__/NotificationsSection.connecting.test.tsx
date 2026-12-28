@@ -349,6 +349,8 @@ describe.each(["ru", "en"] as const)("push opt-in connecting states (%s)", (lang
   })
 
   it("registers the service worker again after a failed first install, then connects", async () => {
+    // The opt-in registers a worker itself only in a production build.
+    vi.stubEnv("PROD", true)
     // No worker is registered yet and `ready` stays pending, as after a failed install.
     const install: { fail?: () => void } = {}
     const failedWorker = {
