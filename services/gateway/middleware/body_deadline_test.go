@@ -199,9 +199,10 @@ type keptConnection struct {
 	answers *bufio.Reader
 }
 
-func newKeptConnection(t *testing.T, register func(*gin.Engine)) *keptConnection {
+func newKeptConnection(t *testing.T, register func(*gin.Engine), front ...gin.HandlerFunc) *keptConnection {
 	t.Helper()
 	router := gin.New()
+	router.Use(front...)
 	router.Use(BodyReadDeadline(DefaultBodyReadPolicy, slog.New(slog.DiscardHandler)))
 	register(router)
 
@@ -248,12 +249,17 @@ func TestBodyReadDeadlineLeavesARequestWithoutABodyAndItsConnectionAlone(t *test
 		method   string
 		request  string
 		wantBody string
+		front    []gin.HandlerFunc
 	}{
 		{name: "read", method: http.MethodGet, request: "GET /slow HTTP/1.1\r\nHost: gateway\r\n\r\n", wantBody: "firstlast"},
 		{name: "head", method: http.MethodHead, request: "HEAD /slow HTTP/1.1\r\nHost: gateway\r\n\r\n"},
 		{name: "delete", method: http.MethodDelete, request: "DELETE /slow HTTP/1.1\r\nHost: gateway\r\n\r\n", wantBody: "firstlast"},
 		{name: "preflight", method: http.MethodOptions, request: "OPTIONS /slow HTTP/1.1\r\nHost: gateway\r\n\r\n", wantBody: "firstlast"},
 		{name: "declared empty body", method: http.MethodPost, request: "POST /slow HTTP/1.1\r\nHost: gateway\r\nContent-Length: 0\r\n\r\n", wantBody: "firstlast"},
+		// A middleware in front may wrap the body, as the Sentry one does.
+		{name: "wrapped empty body", method: http.MethodGet, request: "GET /slow HTTP/1.1\r\nHost: gateway\r\n\r\n", wantBody: "firstlast", front: []gin.HandlerFunc{func(c *gin.Context) {
+			c.Request.Body = io.NopCloser(c.Request.Body)
+		}}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -270,7 +276,7 @@ func TestBodyReadDeadlineLeavesARequestWithoutABodyAndItsConnectionAlone(t *test
 							_, _ = c.Writer.WriteString("last")
 						}
 					})
-				})
+				}, tc.front...)
 
 				for _, attempt := range []string{"first request", "next request on the same connection"} {
 					status, body := connection.send(t, tc.method, tc.request)

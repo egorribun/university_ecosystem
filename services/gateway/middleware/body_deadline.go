@@ -60,10 +60,11 @@ func (p BodyReadPolicy) Timeout(contentLength int64) time.Duration {
 // and net/http is then already reading the connection, to notice a client that
 // leaves. A deadline ends that read, which cancels the context of the whole
 // connection: the answer under way is cut, and every later request on the same
-// connection fails.
+// connection fails. The declared length tells whether there is a body; the body
+// itself does not, because an earlier middleware may have wrapped it.
 func BodyReadDeadline(policy BodyReadPolicy, logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if c.Request.Body == nil || c.Request.Body == http.NoBody {
+		if c.Request.ContentLength == 0 {
 			c.Next()
 			return
 		}
