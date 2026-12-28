@@ -187,7 +187,12 @@ describe("ActivityExportButton", () => {
     renderButton()
     await user.click(screen.getByRole("button", { name: "activity:export.title" }))
     await user.click(screen.getByText("activity:export.pdf"))
-    expect(exportMock.pdf).toHaveBeenCalledWith(expect.any(HTMLDivElement), "activity:title")
+    expect(exportMock.pdf).toHaveBeenCalledWith(
+      expect.any(HTMLDivElement),
+      "activity:title",
+      undefined,
+      { language: "en", timeZone: null }
+    )
     await waitFor(() => expect(status()).toHaveTextContent("activity:export.success"))
     expectFeedback("activity:export.success")
     expect(logErrorMock).not.toHaveBeenCalled()

@@ -241,10 +241,8 @@ describe("EditLessonDialog edge behaviors", () => {
     await user.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(patchSpy).toHaveBeenCalledTimes(3)
-    expect(patchSpy).toHaveBeenLastCalledWith(
-      "/schedule/lesson-1",
-      expect.objectContaining({ parity: "both" })
-    )
+    // Back on the value the form opened with, so there is nothing to write.
+    expect(JSON.stringify(patchSpy.mock.lastCall?.[1])).toBe("{}")
 
     unmount()
 
@@ -461,14 +459,19 @@ describe("EditLessonDialog edge behaviors", () => {
       </I18nextProvider>
     )
 
+    await user.click(screen.getByRole("combobox", { name: "Lesson type" }))
+    await user.click(screen.getByRole("option", { name: "Practice" }))
     await user.click(screen.getByRole("button", { name: "Save" }))
     expect(patchSpy).toHaveBeenCalledWith(
       "/schedule/lesson-1",
-      expect.objectContaining({ lesson_type: "BACKEND_LECTURE" })
+      expect.objectContaining({ lesson_type: "BACKEND_PRACTICE" })
     )
     expect(await screen.findByText("Schedule conflict")).toBeInTheDocument()
 
     fireEvent.keyDown(document, { key: "Escape" })
+    const confirmation = screen.getByRole("alertdialog", { name: "Discard your changes?" })
+    expect(confirmation).toBeInTheDocument()
+    await user.click(within(confirmation).getByRole("button", { name: "Discard changes" }))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 })

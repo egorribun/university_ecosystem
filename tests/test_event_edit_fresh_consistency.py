@@ -145,7 +145,11 @@ class _Route:
             return await call_injected(
                 events.upload_event_image,
                 SimpleNamespace(size=4),
-                request=None,
+                request=SimpleNamespace(
+                    is_disconnected=AsyncMock(return_value=False),
+                    headers={},
+                    query_params={},
+                ),
                 user=user,
                 event_id=self.event.id,
                 checker=checker,

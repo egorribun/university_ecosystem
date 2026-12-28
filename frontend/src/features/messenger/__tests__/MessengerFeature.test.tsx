@@ -53,6 +53,8 @@ vi.mock("@/components/messenger", async () => {
     ChatArea: (props: {
       onOpenGroupInfo?: () => void
       onRetryMessages?: () => void
+      singleChatStatus?: "loading" | "error" | "unavailable" | null
+      onRetrySingleChat?: () => void
       hasMoreMessages?: boolean
       isLoadingOlderMessages?: boolean
       olderMessagesError?: boolean
@@ -60,12 +62,14 @@ vi.mock("@/components/messenger", async () => {
     }) => (
       <div
         data-testid="mock-chat-area"
+        data-single-chat-status={props.singleChatStatus ?? ""}
         data-has-more={String(!!props.hasMoreMessages)}
         data-loading-older={String(!!props.isLoadingOlderMessages)}
         data-older-error={String(!!props.olderMessagesError)}
       >
         <button data-testid="mock-open-group-info" onClick={props.onOpenGroupInfo} />
         <button data-testid="mock-retry-messages" onClick={props.onRetryMessages} />
+        <button data-testid="mock-retry-single-chat" onClick={props.onRetrySingleChat} />
         <button data-testid="mock-load-older" onClick={props.onLoadOlderMessages} />
       </div>
     ),
@@ -160,6 +164,8 @@ const makeController = (overrides: Record<string, unknown> = {}) => ({
   messagesLoading: false,
   chatsError: false,
   refetchChats: vi.fn(),
+  singleChatStatus: null,
+  refetchSingleChat: vi.fn(),
   messagesError: false,
   refetchMessages: vi.fn(),
   hasMoreMessages: false,
@@ -375,6 +381,22 @@ describe("MessengerFeature", () => {
     render(<MessengerFeature />)
     expect(screen.getByTestId("mock-sidebar")).toBeTruthy()
     expect(screen.getByTestId("mock-chat-area")).toBeTruthy()
+  })
+
+  it("forwards single-chat status and retry callback to the chat area", () => {
+    const refetchSingleChat = vi.fn()
+    mockController.mockReturnValue(
+      makeController({
+        selectedChatId: "chat-500",
+        singleChatStatus: "error",
+        refetchSingleChat,
+      })
+    )
+
+    render(<MessengerFeature />)
+    expect(screen.getByTestId("mock-chat-area")).toHaveAttribute("data-single-chat-status", "error")
+    fireEvent.click(screen.getByTestId("mock-retry-single-chat"))
+    expect(refetchSingleChat).toHaveBeenCalledTimes(1)
   })
 
   it("threads cursor-history state and action into the active chat", () => {

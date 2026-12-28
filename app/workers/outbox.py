@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse, urlunparse
 
 from app.core.database_error_privacy import (
+    database_error_fields,
     database_error_texts,
     hide_database_values,
     safe_error_text,
@@ -275,8 +276,13 @@ class OutboxWorker:
                 OSError,
                 ConnectionError,
                 TimeoutError,
-                asyncpg.ConnectionDoesNotExistError,
+                # A server that refuses for now: lost connection, no free slot,
+                # starting up, shutting down or recovering from a crash.
+                asyncpg.PostgresConnectionError,
+                asyncpg.InsufficientResourcesError,
                 asyncpg.CannotConnectNowError,
+                asyncpg.AdminShutdownError,
+                asyncpg.CrashShutdownError,
             ) as e:  # RZ-22-01: narrowed — DB/network reconnect
                 logger.warning(
                     "OutboxWorker listen connection lost (%s), retrying: %s",
@@ -323,11 +329,10 @@ class OutboxWorker:
                 retry_first = (
                     self.batch_size == 1 and self._prefer_membership_retry_next
                 )
+                # A preferred retry ties with ordinary rows here and goes first
+                # through retry_age_order; otherwise ordinary rows rank ahead.
                 sort_priority = case(
-                    (
-                        membership_retry,
-                        0 if retry_first else 1,
-                    ),
+                    (membership_retry, 1),
                     else_=1 if retry_first else 0,
                 )
             else:
@@ -635,6 +640,7 @@ class OutboxWorker:
                 "Failed to process outbox event",
                 extra={
                     "error_type": type(dispatch_exc).__name__,
+                    **database_error_fields(dispatch_exc),
                     "event_type": row.event_type,
                     "error_count": row.error_count,
                 },

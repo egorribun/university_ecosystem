@@ -8,8 +8,8 @@ const mocks = vi.hoisted(() => ({
   user: { id: "user-1" },
   post: vi.fn(),
   invalidateQueries: vi.fn(),
-  t: (key: string, options?: { count?: number }) =>
-    options?.count === undefined ? key : `${key}:${options.count}`,
+  t: (key: string, options?: { count?: number; sessions?: string }) =>
+    [key, options?.count, options?.sessions].filter((part) => part !== undefined).join(":"),
 }))
 
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: mocks.user, loading: false }) }))
@@ -232,7 +232,7 @@ describe("usePasswordChange", () => {
     })
     expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: sessionsQueryKey })
     expect(setSnackbar).toHaveBeenCalledWith({
-      text: "settings:security.password.updated:2",
+      text: "settings:security.password.updated:2:settings:counts.otherSessions:2",
       severity: "success",
     })
     expect(result.current.currentPasswordValue).toBe("")
@@ -264,7 +264,7 @@ describe("usePasswordChange", () => {
     })
 
     expect(setSnackbar).toHaveBeenCalledWith({
-      text: "settings:security.password.updated:0",
+      text: "settings:security.password.updated:0:settings:counts.otherSessions:0",
       severity: "success",
     })
   })
@@ -294,7 +294,7 @@ describe("usePasswordChange", () => {
     })
     expect(mocks.post).toHaveBeenCalledTimes(2)
     expect(setSnackbar).toHaveBeenCalledWith({
-      text: "settings:security.password.updated:1",
+      text: "settings:security.password.updated:1:settings:counts.otherSessions:1",
       severity: "success",
     })
   })

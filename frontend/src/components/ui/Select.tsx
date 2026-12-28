@@ -284,6 +284,7 @@ const Select = ({
             role="listbox"
             id={listboxId}
             aria-label={ariaLabel}
+            aria-labelledby={ariaLabelledBy}
             tabIndex={-1}
             initial={reducedMotionInitial(prefersReducedMotion, {
               opacity: 0,

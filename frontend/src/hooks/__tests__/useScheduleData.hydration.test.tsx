@@ -84,6 +84,10 @@ it.each(["cold", "cached"] as const)(
     const loader = scheduleRoute.options.loader
     if (typeof loader !== "function") throw new Error("missing schedule loader")
     await loader({ context: serverRouter.options.context } as never)
+    expect(apiGet).not.toHaveBeenCalled()
+    // Whatever the request's own cache holds stays on the server.
+    await serverClient.fetchQuery(scheduleGroupsQueryOptions())
+    await serverClient.fetchQuery(pageScheduleQueryOptions("group-1"))
     expect(serverClient.getQueryData(scheduleGroupsQueryOptions().queryKey)).toEqual(groups)
     expect(serverClient.getQueryData(pageScheduleQueryOptions("group-1").queryKey)).toEqual(lessons)
     const dehydrate = serverRouter.options.dehydrate

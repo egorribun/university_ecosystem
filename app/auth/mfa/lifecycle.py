@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from sqlalchemy import delete, func, inspect, select, update
+from sqlalchemy import delete, func, inspect, or_, select, update
 from sqlalchemy.exc import NoInspectionAvailable
 from sqlalchemy.orm import InstanceState
 from sqlalchemy.orm.base import NEVER_SET
@@ -20,12 +20,14 @@ from app.models import (
     MfaChallenge,
     MfaTotpEnrollment,
     PasswordResetToken,
+    PushSubscription,
     RecoveryCode,
     TrustedDevice,
     User,
 )
 
 if TYPE_CHECKING:
+    from fastapi import Request
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -108,19 +110,89 @@ async def invalidate_email_change_tokens(db: AsyncSession, *, user_id: UUID) -> 
     )
 
 
+def current_sign_in_id(request: Request) -> UUID | None:
+    """Id of the session that authenticated ``request``, if there is one."""
+    session_id = getattr(getattr(request.state, "active_session", None), "id", None)
+    return session_id if isinstance(session_id, UUID) else None
+
+
+async def _lock_account(db: AsyncSession, user_id: UUID) -> None:
+    """Lock the User row before its push subscriptions, as registration does.
+
+    Without autoflush, so that a pending change to a session row cannot take
+    that row's lock ahead of this one.
+    """
+    await db.execute(
+        select(User.id)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(autoflush=False)
+    )
+
+
+async def retire_push_subscriptions(
+    db: AsyncSession,
+    *,
+    user_id: UUID,
+    keep_session_id: UUID | None = None,
+) -> None:
+    """Stop Web Push to the devices of sign-ins that a security change ends.
+
+    Delivery needs nothing but the stored row, so the row goes with the session,
+    in the same transaction.  Only what ``keep_session_id`` registered stays.  A
+    row that names no sign-in goes too: it could be on any device.
+    """
+    await _lock_account(db, user_id)
+    statement = delete(PushSubscription).where(PushSubscription.user_id == user_id)
+    if keep_session_id is not None:
+        statement = statement.where(
+            PushSubscription.session_id.is_distinct_from(keep_session_id)
+        )
+    await db.execute(statement)
+
+
+async def retire_sign_in_push_subscriptions(
+    db: AsyncSession, *, user_id: UUID, session_id: UUID
+) -> None:
+    """Stop Web Push to the device of one ended sign-in.
+
+    A row that names no sign-in could be that device, so it goes too.
+    """
+    await _lock_account(db, user_id)
+    await db.execute(
+        delete(PushSubscription)
+        .where(PushSubscription.user_id == user_id)
+        .where(
+            or_(
+                PushSubscription.session_id == session_id,
+                PushSubscription.session_id.is_(None),
+            )
+        )
+    )
+
+
 async def collect_mfa_session_revocations(
     db: AsyncSession,
     *,
     user_id: UUID,
     current_session_id: UUID | None = None,
+    device_session_id: UUID | None = None,
 ) -> list[MfaSessionRevocation]:
     """Revoke state issued before a security-epoch change, without external I/O.
 
     Every caller advances the account's ``mfa_epoch`` (an email, password or
     factor change, or an MFA reset) while holding the User row lock, so this is
-    the shared point that also invalidates outstanding password-reset links.
-    The returned session revocations must be published before the caller commits.
+    the shared point that also invalidates outstanding password-reset links and
+    stops Web Push to the signed-out devices.  ``device_session_id`` names the
+    browser that asked for a change which ends its own session too: it keeps its
+    push.  The returned session revocations must be published before the caller
+    commits.
     """
+    await retire_push_subscriptions(
+        db,
+        user_id=user_id,
+        keep_session_id=current_session_id or device_session_id,
+    )
     await invalidate_password_reset_tokens(db, user_id=user_id)
     await invalidate_email_change_tokens(db, user_id=user_id)
     stmt = (
@@ -342,7 +414,7 @@ async def refresh_user_mfa_preferences(
 
 
 async def disable_email_mfa(
-    db: AsyncSession, *, user: User
+    db: AsyncSession, *, user: User, device_session_id: UUID | None = None
 ) -> list[MfaSessionRevocation]:
     """Disable verified-email MFA and revoke state derived from the old epoch."""
     locked_user = (
@@ -355,6 +427,7 @@ async def disable_email_mfa(
     pending = await collect_mfa_session_revocations(
         db,
         user_id=user.id,
+        device_session_id=device_session_id,
     )
     user.email_mfa_enabled_at = None
     user.mfa_default_method = locked_user.mfa_default_method

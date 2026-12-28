@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { estimateReadingTime } from "@/utils/readingTime"
 
 describe("estimateReadingTime", () => {
@@ -58,5 +58,33 @@ describe("estimateReadingTime", () => {
     // 165 "left<br/>right" pairs are 330 words (1.5 → 2 minutes) once tags are stripped.
     const text = Array.from({ length: 165 }, () => "left<br/>right").join(" ")
     expect(estimateReadingTime(text)).toBe(2)
+  })
+
+  it("counts words surrounded by unknown angle text", () => {
+    expect(estimateReadingTime(`a <y ${"word ".repeat(660)} > b`)).toBe(3)
+  })
+
+  it("counts words after a multiline unclosed formatting tag", () => {
+    expect(estimateReadingTime(`x <b\n${"word ".repeat(440)} > y`)).toBe(2)
+  })
+
+  it("still strips real single-line and multiline HTML tags before counting", () => {
+    expect(estimateReadingTime(`<p>${"word ".repeat(220)}</p>`)).toBe(1)
+    expect(estimateReadingTime(`<a\nhref="https://e.edu">${"word ".repeat(220)}</a>`)).toBe(1)
+  })
+})
+
+describe("estimateReadingTime on a long body", () => {
+  it('does not search for a tag end after the last ">"', () => {
+    // From every "<" with no ">" after it the search runs to the end of the text.
+    const replace = vi.spyOn(String.prototype, "replace")
+    const minutes = estimateReadingTime("<p>two words</p>" + "<div ".repeat(1000))
+    const searched = replace.mock.contexts.filter((_text, call) =>
+      String(replace.mock.calls[call]?.[0]).includes("[^>]")
+    )
+    replace.mockRestore()
+
+    expect(minutes).toBe(5)
+    expect(searched.map(String)).toEqual(["<p>two words</p>"])
   })
 })

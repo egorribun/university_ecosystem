@@ -188,19 +188,30 @@ export default function Dashboard() {
 
   // SkeletonMorph — shared query instances for loading state
   // React Query deduplicates, so no extra network requests
+  const shouldLoadSchedule = Boolean(user && user.role === "student" && user.group_id)
   const scheduleQuery = useDashboardSchedule(
     (user?.role as "student" | "teacher" | "admin" | null) ?? null,
     user?.group_id ?? null
   )
   const newsQuery = useDashboardNews(language)
   const eventsQuery = useDashboardEvents()
-  const scheduleLoaded = !scheduleQuery.isLoading
+  const scheduleData = scheduleQuery.data ?? []
+  const scheduleLoaded = !(
+    scheduleQuery.isLoading ||
+    (shouldLoadSchedule && scheduleQuery.isPlaceholderData && scheduleData.length === 0)
+  )
   const newsLoaded = !newsQuery.isPending
   const eventsLoaded = !eventsQuery.isPending
 
   const dashboardStoriesQuery = useDashboardStories()
   const stories = dashboardStoriesQuery.data ?? []
-  const loadingStories = dashboardStoriesQuery.isLoading && stories.length === 0
+  const loadingStories = Boolean(
+    (dashboardStoriesQuery.isLoading || dashboardStoriesQuery.isPlaceholderData) &&
+    stories.length === 0
+  )
+  const handleRetryStories = () => {
+    void dashboardStoriesQuery.refetch()
+  }
 
   if (authLoading) {
     return (
@@ -238,6 +249,8 @@ export default function Dashboard() {
                 <DashboardStories
                   stories={stories}
                   loading={loadingStories}
+                  isError={dashboardStoriesQuery.isError}
+                  onRetry={handleRetryStories}
                   maxVisibleStories={9}
                   // Beside the greeting: whole circles only, none cut at the edge.
                   fitWholeStories
@@ -262,7 +275,12 @@ export default function Dashboard() {
               renders its compact status card without dead space below it. */}
           {!isStoriesInHero && !E2E_MODE && (
             <div className={loadingStories || stories.length > 0 ? "mb-2 min-h-[120px]" : "mb-2"}>
-              <DashboardStories stories={stories} loading={loadingStories} />
+              <DashboardStories
+                stories={stories}
+                loading={loadingStories}
+                isError={dashboardStoriesQuery.isError}
+                onRetry={handleRetryStories}
+              />
             </div>
           )}
           {/* below-hero stories suppressed under E2E flag */}

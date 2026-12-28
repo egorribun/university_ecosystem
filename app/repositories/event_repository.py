@@ -115,6 +115,14 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_for_edit(self, event_id: uuid.UUID | str | int) -> Event | None:
+        """Lock the row and re-read it: an edit is compared with what is stored.
+
+        The update route has already read the event for its permission check, so
+        the locked read has to replace that copy.
+        """
+        return await self.get_for_registration(event_id)
+
     async def count_upcoming(self) -> int:
         """Count upcoming events."""
         now = datetime.now(UTC)

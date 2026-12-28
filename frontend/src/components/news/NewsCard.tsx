@@ -20,6 +20,8 @@ type NewsEditData = {
   title_en: string
   content_en: string
   image_url: string
+  /** The edit version the values were read at. */
+  version?: string | null
 }
 
 type NewsEditSession = {
@@ -39,6 +41,7 @@ export type NewsCardProps = {
   likes_count?: number
   comments_count?: number
   is_liked?: boolean
+  version?: string | null
   onChange?: () => void
   /** First card in grid — forwards LCP priority to SmartImage */
   priority?: boolean
@@ -55,6 +58,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
   likes_count: initialLikes = 0,
   comments_count: initialComments = 0,
   is_liked: initialIsLiked = false,
+  version,
   onChange,
   priority,
 }) => {
@@ -77,8 +81,9 @@ const NewsCardComponent: FC<NewsCardProps> = ({
       title_en: title_en ?? "",
       content_en: content_en ?? "",
       image_url: image_url || "",
+      version,
     }),
-    [title, content, title_en, content_en, image_url]
+    [title, content, title_en, content_en, image_url, version]
   )
 
   useEffect(() => {
@@ -189,6 +194,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
           title_en: response.data.title_en ?? "",
           content_en: response.data.content_en ?? "",
           image_url: response.data.image_url ?? "",
+          version: response.data.version,
         },
       })
     } catch {
@@ -262,6 +268,7 @@ const areNewsCardPropsEqual = (prev: NewsCardProps, next: NewsCardProps) =>
   prev.content_en === next.content_en &&
   prev.created_at === next.created_at &&
   prev.image_url === next.image_url &&
+  prev.version === next.version &&
   prev.onChange === next.onChange &&
   prev.priority === next.priority
 

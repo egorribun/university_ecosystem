@@ -9,8 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const state = vi.hoisted(() => ({
   user: null as null | { role: string; group_id: string },
-  apiGet: vi.fn(() => new Promise(() => undefined)),
-  fetchStories: vi.fn(() => new Promise(() => undefined)),
+  apiGet: vi.fn((_url?: string) => new Promise(() => undefined)),
 }))
 
 vi.mock("react-i18next", async (importOriginal) => {
@@ -67,7 +66,6 @@ vi.mock("framer-motion", async () => {
   }
 })
 vi.mock("@/api/client", () => ({ default: { get: state.apiGet } }))
-vi.mock("@/api/stories", () => ({ fetchStories: state.fetchStories }))
 vi.mock("@/components/ui/SEO", () => ({ SEO: () => null }))
 vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main>,
@@ -117,9 +115,13 @@ import { queryClient as browserQueryClient, setQueryCacheIdentity } from "@/app/
 import Dashboard from "@/pages/Dashboard"
 import { EventsCard } from "@/components/dashboard/EventsCard"
 import {
+  createDashboardEventsQueryKey,
   createDashboardEventsQueryOptions,
-  dashboardEventsQueryKey,
 } from "@/hooks/useDashboardEvents"
+
+const dashboardEventsQueryKey = createDashboardEventsQueryKey("ru")
+
+const eventsCallCount = () => state.apiGet.mock.calls.filter(([url]) => url === "/events").length
 
 function visibleState(html: string) {
   const documentCopy = new DOMParser().parseFromString(html, "text/html")
@@ -148,7 +150,6 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-05T10:30:00.000Z"))
   state.user = { role: "student", group_id: "group-1" }
   state.apiGet.mockClear()
-  state.fetchStories.mockClear()
   window.sessionStorage.clear()
   window.sessionStorage.setItem("dash-cascade-done", "1")
   setQueryCacheIdentity(null)
@@ -253,7 +254,10 @@ describe("Dashboard events during persisted-query hydration", () => {
       expect(clientVisibleState.storyCount).toBe(serverVisibleState.storyCount)
       expect(state.apiGet).not.toHaveBeenCalled()
 
-      state.apiGet.mockClear().mockResolvedValue({ status: 200, data: { items: [] } })
+      state.apiGet.mockClear().mockImplementation((url) => {
+        if (url === "/events") return Promise.resolve({ status: 200, data: { items: [] } })
+        return new Promise(() => undefined)
+      })
       await act(async () => {
         finishRestore(undefined)
         await Promise.resolve()
@@ -266,7 +270,7 @@ describe("Dashboard events during persisted-query hydration", () => {
         })
       })
       const afterEmptyState = visibleState(container.innerHTML)
-      expect(state.apiGet).toHaveBeenCalledOnce()
+      expect(eventsCallCount()).toBe(1)
       expect(afterEmptyState.eventsBusy).toBe("false")
       expect(afterEmptyState.eventsCard).toBe(true)
       expect(afterEmptyState.eventsEmpty).toBe(true)
@@ -325,7 +329,10 @@ describe("Dashboard events during persisted-query hydration", () => {
     }
     const container = document.createElement("div")
     const root = createRoot(container)
-    state.apiGet.mockReset().mockRejectedValue(new Error("controlled dashboard events failure"))
+    state.apiGet.mockReset().mockImplementation((url) => {
+      if (url === "/events") return Promise.reject(new Error("controlled dashboard events failure"))
+      return new Promise(() => undefined)
+    })
 
     try {
       await act(async () => {
@@ -353,13 +360,13 @@ describe("Dashboard events during persisted-query hydration", () => {
         await Promise.resolve()
         await Promise.resolve()
       })
-      await vi.waitFor(() => expect(state.apiGet).toHaveBeenCalled())
+      await vi.waitFor(() => expect(eventsCallCount()).toBeGreaterThan(0))
       await act(async () => {
         await vi.advanceTimersByTimeAsync(10_000)
       })
 
       const visible = visibleState(container.innerHTML)
-      expect(state.apiGet).toHaveBeenCalledTimes(2)
+      expect(eventsCallCount()).toBe(2)
       expect(browserQueryClient.getQueryState(dashboardEventsQueryKey)).toMatchObject({
         status: "error",
         fetchStatus: "idle",
@@ -374,11 +381,11 @@ describe("Dashboard events during persisted-query hydration", () => {
         "common:statuses.error"
       )
 
-      const requestCountAtSettle = state.apiGet.mock.calls.length
+      const requestCountAtSettle = eventsCallCount()
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5_000)
       })
-      expect(state.apiGet).toHaveBeenCalledTimes(requestCountAtSettle)
+      expect(eventsCallCount()).toBe(requestCountAtSettle)
       expect(browserQueryClient.getQueryState(dashboardEventsQueryKey)).toMatchObject({
         status: "error",
         fetchStatus: "idle",

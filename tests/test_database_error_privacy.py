@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import logging.config
+import pathlib
 import socket
 import sqlite3
 import ssl
@@ -17,12 +18,13 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import NoReturn
-from unittest.mock import AsyncMock, MagicMock
+from typing import Any, NoReturn
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import asyncpg
 import psycopg
 import pytest
+from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -33,17 +35,22 @@ from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.trace import SpanContext, SpanKind, Status, StatusCode
 from sentry_sdk._types import AnnotatedValue
 from sentry_sdk.scope import global_event_processors
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from uvicorn.config import LOGGING_CONFIG
 
 import app.core.otel_span_privacy as span_privacy
+from app.core import database
 from app.core import database_error_privacy as privacy
 from app.core import logging as app_logging
 from app.core.event_dlq import DeadLetterQueue as EventDeadLetterQueue
 from app.core.nats_broker import NatsTaskBroker
+from app.core.otel_logging import RedactingLoggingHandler
 from app.core.otel_span_privacy import ScrubbingSpanExporter
 from app.models.domain_events import StoredEvent
+from app.services import notification_queue
+from app.workers import outbox
 from app.workers.dead_letter_queue import DeadLetterQueue
 from app.workers.outbox import OutboxWorker
 
@@ -638,6 +645,283 @@ def test_sentry_event_names_the_fields_of_a_captured_database_error(
     hidden = privacy.hide_database_values_in_event({"level": "error"}, hint)
 
     assert hidden.get("extra", {}).get("database_error") == described
+
+
+def test_a_line_written_while_an_error_is_handled_names_it(
+    server_logging: io.StringIO,
+) -> None:
+    app_logging.configure_logging()
+
+    try:
+        raise _violation()
+    except IntegrityError as error:
+        logging.getLogger("uvicorn.error").warning("save failed: %s", str(error))
+
+    line = json.loads(server_logging.getvalue())
+    assert line["database_error"] == _FIELDS
+    assert _VALUE not in server_logging.getvalue()
+
+
+@pytest.mark.parametrize("error", [None, ValueError("plain")])
+def test_a_line_without_a_database_error_gets_no_field(
+    error: Exception | None,
+) -> None:
+    try:
+        if error is not None:
+            raise error
+        event = privacy.add_database_error(None, "info", {})
+    except ValueError:
+        event = privacy.add_database_error(None, "info", {})
+
+    assert event == {}
+
+
+def test_the_exported_log_record_carries_the_field() -> None:
+    def attributes(**extra: str) -> dict[str, Any]:
+        record = logging.getLogger("privacy").makeRecord(
+            "privacy", logging.ERROR, __file__, 1, "failed", (), None, extra=extra
+        )
+        return RedactingLoggingHandler._get_attributes(record)
+
+    try:
+        raise _violation()
+    except IntegrityError:
+        assert attributes()["database_error"] == _FIELDS
+        assert attributes(database_error="own")["database_error"] == "own"
+        kept = privacy.add_database_error(None, "", {"database_error": "own"})
+        assert kept == {"database_error": "own"}
+    assert "database_error" not in attributes()
+
+
+def test_a_failed_connect_names_its_error_on_the_connect_span(
+    tmp_path: pathlib.Path,
+) -> None:
+    exported = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(ScrubbingSpanExporter(exported)))
+    engine = create_engine(f"sqlite:///{tmp_path / 'missing' / 'database.db'}")
+    instrumentor = SQLAlchemyInstrumentor()
+    instrumentor.instrument(tracer_provider=provider)
+    try:
+        with provider.get_tracer(__name__).start_as_current_span("request"):
+            with pytest.raises(OperationalError), engine.connect():
+                pass
+    finally:
+        instrumentor.uninstrument()
+        engine.dispose()
+
+    spans = {span.name: span for span in exported.get_finished_spans()}
+    described = "OperationalError: connection or server failure"
+    assert spans["connect"].status.description == described
+    assert "db.error" not in (spans["request"].attributes or {})
+
+
+@pytest.mark.parametrize(
+    ("name", "system", "written"),
+    [
+        ("connect", "sqlite", True),
+        ("connect", "redis", False),
+        ("connect", None, False),
+        ("request", "postgresql", False),
+    ],
+)
+def test_without_a_statement_only_a_relational_connect_span_is_named(
+    name: str, system: str | None, written: bool
+) -> None:
+    provider = TracerProvider()
+    context = SimpleNamespace(
+        sqlalchemy_exception=None,
+        original_exception=_violation(),
+        execution_context=None,
+    )
+
+    with provider.get_tracer(__name__).start_as_current_span(name) as span:
+        if system is not None:
+            span.set_attribute("db.system", system)
+        span_privacy._name_database_error(context)
+
+    assert (span.attributes or {}).get("db.error") == (_FIELDS if written else None)
+
+
+def test_a_failed_statement_names_its_error_on_the_span() -> None:
+    exported = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(ScrubbingSpanExporter(exported)))
+    # A second exporter must not listen twice.
+    ScrubbingSpanExporter(exported)
+    engine = create_engine("sqlite://")
+    instrumentor = SQLAlchemyInstrumentor()
+    instrumentor.instrument(engine=engine, tracer_provider=provider)
+    try:
+        with pytest.raises(OperationalError), engine.connect() as connection:
+            connection.execute(text(f"SELECT {_VALUE}"))
+    finally:
+        instrumentor.uninstrument()
+        engine.dispose()
+
+    (failed,) = [
+        span
+        for span in exported.get_finished_spans()
+        if span.status.status_code is StatusCode.ERROR
+    ]
+    described = "OperationalError: connection or server failure"
+    assert failed.status.description == described
+    assert failed.attributes is not None
+    assert failed.attributes["db.error"] == described
+
+
+@pytest.mark.parametrize(
+    ("execution_context", "written"),
+    [(SimpleNamespace(), False), ("statement", True)],
+)
+def test_only_the_span_of_a_statement_is_named(
+    execution_context: object, written: bool
+) -> None:
+    provider = TracerProvider()
+    tracer = provider.get_tracer(__name__)
+    statement = tracer.start_span("SELECT")
+    if execution_context == "statement":
+        execution_context = SimpleNamespace(_otel_span=statement)
+    context = SimpleNamespace(
+        sqlalchemy_exception=None,
+        original_exception=_violation(),
+        execution_context=execution_context,
+    )
+
+    with tracer.start_as_current_span("request") as request:
+        span_privacy._name_database_error(context)
+
+    assert "db.error" not in (request.attributes or {})
+    assert (statement.attributes or {}).get("db.error") == (
+        _FIELDS if written else None
+    )
+
+
+def test_another_error_of_a_statement_is_not_written_on_its_span() -> None:
+    statement = TracerProvider().get_tracer(__name__).start_span("SELECT")
+    context = SimpleNamespace(
+        sqlalchemy_exception=None,
+        original_exception=ValueError("plain"),
+        execution_context=SimpleNamespace(_otel_span=statement),
+    )
+
+    span_privacy._name_database_error(context)
+
+    assert "db.error" not in (statement.attributes or {})
+
+
+def test_an_engine_without_instrumentation_names_no_span() -> None:
+    exported = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(ScrubbingSpanExporter(exported)))
+    engine = create_engine("sqlite://")
+
+    with provider.get_tracer(__name__).start_as_current_span("request"):
+        with pytest.raises(OperationalError), engine.connect() as connection:
+            connection.execute(text(f"SELECT {_VALUE}"))
+    engine.dispose()
+
+    (request,) = exported.get_finished_spans()
+    assert "db.error" not in (request.attributes or {})
+
+
+@pytest.mark.parametrize(
+    ("system", "description"),
+    [("postgresql", _FIELDS), ("redis", "timed out")],
+)
+def test_the_field_is_the_description_of_a_database_span_only(
+    system: str, description: str
+) -> None:
+    exported = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(ScrubbingSpanExporter(exported)))
+
+    with provider.get_tracer(__name__).start_as_current_span("call") as span:
+        span.set_attribute("db.system", system)
+        span.set_attribute("db.error", _FIELDS)
+        span.set_status(Status(StatusCode.ERROR, "timed out"))
+
+    (finished,) = exported.get_finished_spans()
+    assert finished.status.description == description
+
+
+def test_pool_failures_name_the_database_error() -> None:
+    error = _violation()
+    pool = MagicMock()
+    with patch.object(database.pool_health_logger, "warning") as warning:
+        database._on_invalidate(None, None, error)
+    with patch.object(database.pool_health_logger, "error") as failure:
+        database._on_checkout_failed(error, pool)
+
+    assert warning.call_args.kwargs["database_error"] == _FIELDS
+    assert failure.call_args.kwargs["database_error"] == _FIELDS
+
+
+@pytest.mark.parametrize(
+    ("error", "extra"),
+    [(_violation(), _FIELDS), (RuntimeError("plain"), None), (None, None)],
+)
+async def test_the_outbox_failure_line_names_the_database_error(
+    error: Exception | None, extra: str | None
+) -> None:
+    row = SimpleNamespace(
+        event_type="fail_event", error_count=1, id=uuid.uuid4(), last_error=None
+    )
+    with patch.object(outbox.logger, "error") as log:
+        await OutboxWorker()._persist_event_outcome(
+            AsyncMock(),
+            row,
+            outcome_kind="failed",
+            elapsed=0.0,
+            dispatch_exc=error,
+            last_error="text",
+        )
+
+    assert log.call_args.kwargs["extra"].get("database_error") == extra
+
+
+async def test_queue_and_broker_lines_show_the_described_error() -> None:
+    with patch.object(notification_queue.logger, "error") as log:
+        await notification_queue.report_enqueue_failure(
+            notification_type="event", record_id=1, error=_violation(), source="test"
+        )
+
+    assert log.call_args.args[-1] == _FIELDS
+
+
+class _Unreadable(Exception):
+    @property
+    def sqlstate(self) -> str:
+        raise KeyError(_VALUE)
+
+
+_Unreadable.__module__ = "psycopg.errors"
+
+
+def test_an_error_whose_attributes_raise_keeps_its_line_and_itself(
+    server_logging: io.StringIO, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_logging.configure_logging()
+    original = _Unreadable(_VALUE)
+
+    with pytest.raises(_Unreadable) as raised:
+        try:
+            raise original
+        except _Unreadable:
+            logging.getLogger("uvicorn.error").warning("save failed")
+            context = SimpleNamespace(
+                sqlalchemy_exception=None,
+                original_exception=original,
+                execution_context=None,
+            )
+            span_privacy._name_database_error(context)
+            raise
+
+    assert raised.value is original
+    line = json.loads(server_logging.getvalue())
+    assert line["message"] == "save failed"
+    assert line["database_error"] == "_Unreadable: fields unreadable"
+    assert privacy.safe_error_text(original) == "_Unreadable: fields unreadable"
 
 
 def test_sentry_event_copy_handles_every_kind_of_value() -> None:

@@ -414,6 +414,7 @@ describe("useMessengerController — branch top-up", () => {
         expect(mocks.navigate).toHaveBeenCalledWith({
           to: "/messenger/$chatId",
           params: { chatId: "new-chat-id" },
+          ignoreBlocker: true,
         })
       })
       expect(mocks.chatApi.createChat).toHaveBeenCalledWith("peer-id")
@@ -436,6 +437,7 @@ describe("useMessengerController — branch top-up", () => {
         expect(mocks.navigate).toHaveBeenCalledWith({
           to: "/messenger/$chatId",
           params: { chatId: "new-group-id" },
+          ignoreBlocker: true,
         })
       })
       await waitFor(() => expect(result.current.isNewChatModalOpen).toBe(false))
@@ -455,6 +457,25 @@ describe("useMessengerController — branch top-up", () => {
       await waitFor(() => {
         expect(mocks.chatApi.renameChat).toHaveBeenCalledWith("group-1", "New Name")
       })
+    })
+
+    it.each([
+      ["accepted", 1],
+      ["refused", 0],
+    ])("handleRenameGroup reports a rename the server %s", async (outcome, calls) => {
+      seedGroup()
+      if (outcome === "refused")
+        mocks.chatApi.renameChat.mockRejectedValueOnce(new Error("rename failed"))
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+      await waitFor(() => expect(result.current.selectedChatId).toBe("group-1"))
+      const onRenamed = vi.fn()
+
+      act(() => result.current.handleRenameGroup("New Name", onRenamed))
+
+      await waitFor(() => expect(result.current.isRenamingGroup).toBe(false))
+      await waitFor(() => expect(mocks.chatApi.renameChat).toHaveBeenCalledOnce())
+      await waitFor(() => expect(result.current.groupActionError === null).toBe(calls === 1))
+      expect(onRenamed).toHaveBeenCalledTimes(calls)
     })
 
     it("handleRenameGroup is a no-op on a blank name", async () => {
@@ -538,7 +559,7 @@ describe("useMessengerController — branch top-up", () => {
       })
       // removeParticipant onSuccess: self-removal closes the panel + navigates.
       await waitFor(() => {
-        expect(mocks.navigate).toHaveBeenCalledWith({ to: "/messenger" })
+        expect(mocks.navigate).toHaveBeenCalledWith({ to: "/messenger", ignoreBlocker: true })
       })
       await waitFor(() => expect(result.current.showGroupInfo).toBe(false))
     })

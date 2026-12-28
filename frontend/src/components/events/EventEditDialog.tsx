@@ -1,10 +1,16 @@
-import { useId, type FormEvent } from "react"
+import { useCallback, useId, useRef, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 
+import { Button } from "@/components/ui/Button"
+import { EditConflictNotice, type ConflictField } from "@/components/feedback/EditConflictNotice"
 import { Dialog, DialogActions, DialogContent, DialogTitle } from "@/components/settings"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
+import { blocksSaving, type EditConflictState } from "@/hooks/useEditConflict"
+import { changedFields } from "@/utils/changedFields"
 import { formatEventDateInput } from "@/utils/eventDateTime"
-import { EventFormActions, EventFormFields, type EventFormField } from "./EventFormFields"
+import { draftAsShown, type EventFormDraft } from "@/utils/eventDraft"
+import { EventFormFields, type EventFormField } from "./EventFormFields"
 import {
   normalizeLocalizedValue,
   validateEventForm,
@@ -13,12 +19,22 @@ import {
 
 import type { EventEditDraft } from "@/types/Event"
 
+/** A refused save and what the person may do about it. */
+export type EventEditConflict = {
+  state: EditConflictState<EventFormDraft>
+  onShow: () => void
+  onUseLatest: (latest: EventFormDraft) => void
+  onSaveAnyway: (latest: EventFormDraft, signal: AbortSignal) => void
+}
+
 type EventEditDialogProps = {
   open: boolean
   onClose: () => void
   draft: EventEditDraft
+  /** What the form opened with: closing asks first once something differs. */
+  openedDraft: EventEditDraft
   setDraft: (draft: EventEditDraft) => void
-  onSave: () => void
+  onSave: (signal: AbortSignal) => void
   loading: boolean
   imageLoading: boolean
   /** The saved instants: untouched dates keep their exact value. */
@@ -26,6 +42,7 @@ type EventEditDialogProps = {
   newImage: File | null
   setNewImage: (file: File | null) => void
   previewUrl: string | null
+  conflict?: EventEditConflict
 }
 
 const TRANSLATION_NAMESPACES = ["events", "common"] as const
@@ -41,19 +58,28 @@ export function EventEditDialog({
   open,
   onClose,
   draft,
+  openedDraft,
   setDraft,
   onSave,
   loading,
   imageLoading,
   originalTimes,
+  newImage,
   setNewImage,
   previewUrl,
+  conflict,
 }: EventEditDialogProps) {
   const { t, i18n } = useTranslation(TRANSLATION_NAMESPACES)
   const campusTimezone = useCampusTimezone()
   const titleId = useId()
   const descriptionId = useId()
-  const language = i18n.language === "en" ? "en" : "ru"
+  const uploadAbortRef = useRef<AbortController | null>(null)
+  const language = i18n.language.startsWith("en") ? "en" : "ru"
+
+  const cancelUpload = useCallback(() => {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
+  }, [])
 
   const localizedKey = (field: LocalizedField): keyof EventEditDraft =>
     language === "en" ? `${field}_en` : field
@@ -80,66 +106,160 @@ export function EventEditDialog({
     { timeZone: campusTimezone, originals: originalTimes }
   )
   const busy = loading || imageLoading
-  const canSave = validation.valid && !busy
+  const savingOnly = loading && !imageLoading
+  const blocked = conflict !== undefined && blocksSaving(conflict.state)
+  const canSave = validation.valid && !busy && !blocked
+
+  const asShown = (values: EventEditDraft) => draftAsShown(values, campusTimezone)
+  const { requestClose, confirmation } = useDiscardConfirmation({
+    open,
+    dirty:
+      newImage !== null ||
+      Object.keys(changedFields(asShown(draft), asShown(openedDraft))).length > 0,
+    locked: savingOnly,
+    onClose: () => {
+      cancelUpload()
+      onClose()
+    },
+  })
+
+  // The fields of the new version that this form shows, in its language.
+  const describeLatest = (latest: EventFormDraft): ConflictField[] => {
+    const next = asShown(latest)
+    const opened = asShown(openedDraft)
+    const field = (key: keyof EventEditDraft, label: string): ConflictField => {
+      const value = String(next[key] ?? "")
+      return {
+        label,
+        value: key === "starts_at" || key === "ends_at" ? value.replace("T", " ") : value,
+        changed: value !== String(opened[key] ?? ""),
+        image: key === "image_url",
+      }
+    }
+    const english = language === "en"
+    return [
+      field(localizedKey("title"), english ? t("events:form.title_en") : t("events:form.title")),
+      field(localizedKey("event_type"), english ? t("events:form.type_en") : t("events:form.type")),
+      field(
+        localizedKey("description"),
+        english ? t("events:form.description_en") : t("events:form.description")
+      ),
+      field("starts_at", t("events:form.start")),
+      field("ends_at", t("events:form.end")),
+      field(
+        localizedKey("location"),
+        english ? t("events:form.location_en") : t("events:form.location")
+      ),
+      field("speaker", t("events:form.speaker")),
+      field("image_url", t("events:form.image")),
+    ]
+  }
+
+  // Each save gets its own signal, so "Cancel upload" stops the running one.
+  const startUpload = () => {
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
+    return controller.signal
+  }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (canSave) onSave()
+    if (canSave) onSave(startUpload())
   }
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      maxWidth="lg"
-      fullWidth
-      ariaLabelledBy={titleId}
-      ariaDescribedBy={descriptionId}
-    >
-      <form noValidate onSubmit={handleSubmit}>
-        <DialogTitle id={titleId}>{t("events:dialogs.edit.title")}</DialogTitle>
-        <DialogContent className="pt-4">
-          <EventFormFields
-            language={language}
-            values={{
-              title: localizedValue("title"),
-              event_type: localizedValue("event_type"),
-              description: localizedValue("description"),
-              starts_at: formatEventDateInput(draft.starts_at, campusTimezone),
-              ends_at: formatEventDateInput(draft.ends_at, campusTimezone),
-              location: localizedValue("location"),
-              speaker: draft.speaker ?? "",
-            }}
-            onFieldChange={updateField}
-            errors={validation.errors}
-            disabled={busy}
-            descriptionId={descriptionId}
-            description={t("events:dialogs.edit.description")}
-            image={{
-              previewUrl: previewUrl || draft.image_url || null,
-              uploading: imageLoading,
-              failed: false,
-              disabled: busy,
-              onSelect: setNewImage,
-            }}
-            notice={
-              busy ? (
-                <p role="status" className="sr-only">
-                  {t("common:statuses.saving")}
-                </p>
-              ) : null
-            }
-          />
-        </DialogContent>
-        <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
-          <EventFormActions
-            onCancel={onClose}
-            submitLabel={t("common:buttons.save")}
-            canSubmit={validation.valid}
-            busy={busy}
-          />
-        </DialogActions>
-      </form>
-    </Dialog>
+    <>
+      {confirmation}
+      <Dialog
+        open={open}
+        onClose={requestClose}
+        keepTrapOnEscape
+        maxWidth="lg"
+        fullWidth
+        ariaLabelledBy={titleId}
+        ariaDescribedBy={descriptionId}
+      >
+        <form noValidate onSubmit={handleSubmit}>
+          <DialogTitle id={titleId}>{t("events:dialogs.edit.title")}</DialogTitle>
+          <DialogContent className="pt-4">
+            <EventFormFields
+              language={language}
+              values={{
+                title: localizedValue("title"),
+                event_type: localizedValue("event_type"),
+                description: localizedValue("description"),
+                starts_at: formatEventDateInput(draft.starts_at, campusTimezone),
+                ends_at: formatEventDateInput(draft.ends_at, campusTimezone),
+                location: localizedValue("location"),
+                speaker: draft.speaker ?? "",
+              }}
+              onFieldChange={updateField}
+              errors={validation.errors}
+              disabled={busy}
+              descriptionId={descriptionId}
+              description={t("events:dialogs.edit.description")}
+              image={{
+                previewUrl: previewUrl || draft.image_url || null,
+                uploading: imageLoading,
+                failed: false,
+                disabled: busy,
+                onSelect: setNewImage,
+              }}
+              notice={
+                <>
+                  {conflict !== undefined && conflict.state.status !== "none" ? (
+                    <EditConflictNotice
+                      conflict={conflict.state}
+                      describe={describeLatest}
+                      busy={busy}
+                      saveDisabled={!validation.valid}
+                      onShow={conflict.onShow}
+                      onUseLatest={conflict.onUseLatest}
+                      onSaveAnyway={(latest) => conflict.onSaveAnyway(latest, startUpload())}
+                    />
+                  ) : null}
+                  {busy ? (
+                    <p role="status" className="sr-only">
+                      {t("common:statuses.saving")}
+                    </p>
+                  ) : null}
+                </>
+              }
+            />
+          </DialogContent>
+          <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={requestClose}
+              disabled={savingOnly}
+              className="w-full sm:w-auto"
+            >
+              {t("common:buttons.cancel")}
+            </Button>
+            {imageLoading && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={cancelUpload}
+                className="w-full sm:w-auto"
+              >
+                {t("common:buttons.cancelUpload")}
+              </Button>
+            )}
+            {/* A busy submit stays focusable (aria-disabled), so focus is not lost mid-save. */}
+            <Button
+              type="submit"
+              variant="solid"
+              disabled={!validation.valid || blocked}
+              loading={busy}
+              className="w-full sm:w-auto min-w-(--min-w-btn)"
+            >
+              {t("common:buttons.save")}
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
+    </>
   )
 }

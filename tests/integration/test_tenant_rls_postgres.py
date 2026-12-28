@@ -368,6 +368,7 @@ async def test_news_service_producer_is_stamped_and_rls_scoped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The mapped News producer is owned by its transaction tenant."""
+    from unittest.mock import MagicMock
 
     from app.core.db.listeners import register_tenant_listeners
     from app.core.tenant import bypass_rls_ctx, tenant_id_ctx
@@ -375,6 +376,7 @@ async def test_news_service_producer_is_stamped_and_rls_scoped(
     from app.repositories.unit_of_work import uow_from_session
     from app.schemas import schemas
     from app.services.news_service import NewsService
+    from app.services.vector_service import VectorService
 
     def suppress_outbox_event(_self: News, _event: object) -> None:
         return None
@@ -392,7 +394,9 @@ async def test_news_service_producer_is_stamped_and_rls_scoped(
     news_id: uuid.UUID | None = None
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
-            service = NewsService(uow_from_session(session))
+            service = NewsService(
+                uow_from_session(session), vector_service=MagicMock(spec=VectorService)
+            )
             record = await service.create_news(
                 schemas.NewsCreate(title="Service ownership", content="trigger proof")
             )
@@ -2169,13 +2173,16 @@ async def test_notification_cleanup_preserves_claims_under_active_rls(
 async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
     rls_schema: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A tenant-filtered absence cannot authorize deletion of shared artwork."""
     from unittest.mock import AsyncMock
 
     from app.core.db.listeners import register_tenant_listeners
-    from app.services import content_media
-    from app.services.storage import S3Storage
+    from app.management import reclaim_event_images
+    from app.services import content_media, event_image_cleanup
+    from app.services.event_image_cleanup import cleanup_orphan_event_images
+    from app.services.storage import S3Storage, StoredObject
 
     owner_id, reference_id = uuid.uuid4(), uuid.uuid4()
     key = f"tmp/event_images/event_{owner_id}_{'a' * 32}.png"
@@ -2185,6 +2192,15 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
         bucket="media", base_url="https://cdn.example.test/media", client=client
     )
     monkeypatch.setattr(content_media, "_get_storage_backend", lambda: storage)
+    reaped: list[str] = []
+
+    class _Stored:
+        async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+            return [StoredObject(key, dt.datetime.now(dt.UTC) - dt.timedelta(days=2))]
+
+        async def delete_file(self, file_url: str) -> None:
+            reaped.append(file_url)
+
     admin = _engine(rls_schema.admin)
     register_tenant_listeners()
     engine = create_async_engine(
@@ -2199,8 +2215,14 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
         hide_parameters=True,
         connect_args={"timeout": 5},
     )
+    # The daily job reads every table, as the runtime roles may in production.
+    reader = f'pg_read_all_data FROM "{rls_schema.ordinary.username}"'
     try:
         with admin.begin() as connection:
+            connection.exec_driver_sql(
+                f'GRANT pg_read_all_data TO "{rls_schema.ordinary.username}" '
+                "WITH INHERIT TRUE"
+            )
             # Model the committed owner replacement and a supported legacy alias.
             for event_id, tenant, image in (
                 (owner_id, _TENANT_A, None),
@@ -2258,6 +2280,12 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
                     )
                     assert removed is False
                     client.delete_object.assert_not_awaited()
+                    # The daily job must not read the hidden row as "unused".
+                    assert (
+                        await cleanup_orphan_event_images(db=session, backend=_Stored())
+                        == 0
+                    )
+                    assert reaped == []
             finally:
                 bypass_rls_ctx.reset(bypass_token)
                 tenant_id_ctx.reset(tenant_token)
@@ -2272,6 +2300,8 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
                 url, event_id=owner_id, db_session=session
             )
             client.delete_object.assert_not_awaited()
+            assert await cleanup_orphan_event_images(db=session, backend=_Stored()) == 0
+            assert reaped == []
         with admin.begin() as connection:
             connection.execute(
                 sa.text("DELETE FROM events WHERE id = :id"), {"id": reference_id}
@@ -2293,10 +2323,123 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
                 url, event_id=owner_id, db_session=session
             )
         client.delete_object.assert_awaited_once_with(Bucket="media", Key=key)
+        async with async_sessionmaker(admin_engine)() as session:
+            assert await cleanup_orphan_event_images(db=session, backend=_Stored()) == 1
+        assert reaped == [key]
+
+        # The operator command: two tenants, one hidden reference, one orphan.
+        used = f"tmp/event_images/event_{reference_id}_{'b' * 32}.png"
+        orphan = f"tmp/event_images/event_{owner_id}_{'c' * 32}.png"
+        in_news = f"tmp/event_images/event_{reference_id}_{'d' * 32}.png"
+        stored = {used, in_news, orphan}
+
+        class _Uploads:
+            async def list_objects(
+                self, prefix: str, *, limit: int
+            ) -> list[StoredObject]:
+                old = dt.datetime.now(dt.UTC) - dt.timedelta(days=2)
+                return [StoredObject(name, old, 1) for name in sorted(stored)]
+
+            async def delete_file(self, file_url: str) -> None:
+                stored.remove(file_url)
+
+            async def exists(self, file_url: str) -> bool:
+                return file_url in stored
+
+        # A text or JSON column that only a migration knows must not be missed.
+        with admin.connect() as connection:
+            in_database = set(
+                connection.scalars(
+                    sa.text(
+                        "SELECT c.relname || '.' || a.attname FROM pg_attribute a "
+                        "JOIN pg_class c ON c.oid = a.attrelid "
+                        "JOIN pg_type t ON t.oid = a.atttypid "
+                        "WHERE c.relnamespace = 'public'::regnamespace "
+                        "AND c.relkind IN ('r', 'p') AND NOT c.relispartition "
+                        "AND a.attnum > 0 AND NOT a.attisdropped "
+                        "AND (t.typname IN ('text', 'json', 'jsonb', '_text', "
+                        "'_varchar') OR (t.typname IN ('varchar', 'bpchar') "
+                        "AND (a.atttypmod < 0 OR a.atttypmod - 4 >= 79)))"
+                    )
+                )
+            )
+        searched = {
+            f"{table.name}.{column.name}"
+            for table, columns in event_image_cleanup._reference_tables("postgresql")
+            for column in columns
+        }
+        assert in_database - searched - event_image_cleanup._NOT_SEARCHED == set()
+
+        with admin.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "INSERT INTO events "
+                    "(id, title, starts_at, ends_at, tenant_id, image_url) "
+                    "VALUES (:id, 'second tenant artwork', now(), "
+                    "now() + interval '1 hour', :tenant, :image)"
+                ),
+                {"id": reference_id, "tenant": _TENANT_B, "image": used},
+            )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO news (id, title, content, tenant_id) "
+                    "VALUES (:id, 'second tenant story', :content, :tenant)"
+                ),
+                {
+                    "id": reference_id,
+                    "content": f'<img src="/static/{in_news}">',
+                    "tenant": _TENANT_B,
+                },
+            )
+        parse = reclaim_event_images._build_parser().parse_args
+        async with async_sessionmaker(admin_engine)() as session:
+            assert (
+                await reclaim_event_images.run(
+                    parse([]), session, _Uploads(), now=dt.datetime.now(dt.UTC)
+                )
+                == 0
+            )
+        code = capsys.readouterr().out.split("--delete --confirm ")[1].split()[0]
+        arguments = parse(["--delete", "--confirm", code])
+        for tenant in (_TENANT_A, _TENANT_B, None):
+            tenant_token = tenant_id_ctx.set(str(tenant) if tenant else "")
+            try:
+                async with async_sessionmaker(engine)() as session:
+                    assert (
+                        await reclaim_event_images.run(
+                            arguments,
+                            session,
+                            _Uploads(),
+                            now=dt.datetime.now(dt.UTC),
+                        )
+                        == 2
+                    )
+            finally:
+                tenant_id_ctx.reset(tenant_token)
+            assert stored == {used, in_news, orphan}
+        async with async_sessionmaker(admin_engine)() as session:
+            assert (
+                await reclaim_event_images.run(
+                    arguments, session, _Uploads(), now=dt.datetime.now(dt.UTC)
+                )
+                == 0
+            )
+            actions = (
+                await session.scalars(
+                    sa.text(
+                        "SELECT action FROM data_access_logs "
+                        "WHERE resource_type = 'event_image_storage' "
+                        "ORDER BY created_at, id"
+                    )
+                )
+            ).all()
+        assert stored == {used, in_news}
+        assert list(actions) == ["reclaim_started", "reclaim_finished"]
     finally:
         await engine.dispose()
         await admin_engine.dispose()
         with admin.begin() as connection:
+            connection.exec_driver_sql(f"REVOKE {reader}")
             connection.execute(
                 sa.text("DELETE FROM events WHERE id IN (:a, :b)"),
                 {"a": owner_id, "b": reference_id},

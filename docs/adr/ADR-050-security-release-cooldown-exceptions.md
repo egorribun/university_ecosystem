@@ -1,6 +1,7 @@
 # ADR-050: Exact security-release cooldown exceptions
 
-- Status: accepted for the two 2026-10-31 updates and the exact Undici 8.12.4 exception below; amended 2026-11-06. Implementation validation pending.
+- Status: accepted for the two 2026-10-31 updates and the exact Undici 8.12.4 exception below; amended 2026-11-06. All three one-time updates are implemented and past their seven-day maturity windows.
+- Status note (2026-12-27): Renovate and `uni-cli` were removed on 2026-12-26; Dependabot and `frontend/.npmrc` retain the routine cooldown policy.
 - Date: 2026-10-31.
 - Decision owner: repository owner.
 - Scope: egorribun/university_ecosystem, branch egorribun; no merge or deployment authorization.

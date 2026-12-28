@@ -56,7 +56,9 @@ class MemorySlidingWindowStrategy:
     def __init__(self, namespace: str = "default") -> None:
         self.namespace = namespace
 
-    async def check(self, key: str, limit: int, window_seconds: int) -> RateLimitInfo:
+    async def check(
+        self, key: str, limit: int, window_seconds: int, *, record: bool = True
+    ) -> RateLimitInfo:
         key = compose_identifier(self.namespace, key)
         if limit <= 0 or window_seconds <= 0:
             return RateLimitInfo(True, max(limit, 0), 0)
@@ -82,7 +84,12 @@ class MemorySlidingWindowStrategy:
                 retry_after = math.ceil(window[0] + window_seconds - now)
                 return RateLimitInfo(False, 0, max(0, retry_after))
 
-            window.append(now)
+            if record:
+                window.append(now)
+            elif not window:
+                # Looking must not leave an empty window behind: the cleanup
+                # task only removes windows it has emptied itself.
+                del _memory_windows[key]
             remaining = limit - len(window)
 
         return RateLimitInfo(True, max(0, remaining), 0)

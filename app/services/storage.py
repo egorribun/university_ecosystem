@@ -13,13 +13,13 @@ import weakref
 from bisect import bisect_right
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from urllib.parse import urlparse, urlsplit
 
-from botocore.exceptions import ClientError, HTTPClientError
+from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotoConnectionError
 
 from app.core.logging import get_logger
@@ -67,6 +67,7 @@ class StoredObject:
 
     key: str
     last_modified: datetime
+    size: int = field(default=0, compare=False)
 
 
 class UnsafeQuarantineInventoryKey(RuntimeError):
@@ -378,11 +379,12 @@ class StaticFSStorage(StorageBackend):
                         break
                     if not entry.is_file(follow_symlinks=False):
                         continue
-                    modified = entry.stat(follow_symlinks=False).st_mtime
+                    status = entry.stat(follow_symlinks=False)
                     found.append(
                         StoredObject(
                             f"{prefix}{entry.name}",
-                            datetime.fromtimestamp(modified, UTC),
+                            datetime.fromtimestamp(status.st_mtime, UTC),
+                            status.st_size,
                         )
                     )
             return found
@@ -946,7 +948,7 @@ class S3Storage(StorageBackend):
                 modified = item["LastModified"]
                 if modified.tzinfo is None:
                     modified = modified.replace(tzinfo=UTC)
-                found.append(StoredObject(key, modified))
+                found.append(StoredObject(key, modified, item.get("Size", 0)))
                 if len(found) >= limit:
                     break
             token = response.get("NextContinuationToken")
@@ -1030,8 +1032,7 @@ class S3Storage(StorageBackend):
         try:
             await self._delete_object_key(key)
         except (
-            BotoConnectionError,
-            HTTPClientError,
+            BotoCoreError,
             ClientError,
             ConnectionError,
             TimeoutError,

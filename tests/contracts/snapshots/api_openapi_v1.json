@@ -1612,6 +1612,17 @@
               }
             ],
             "title": "Title En"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -2974,6 +2985,17 @@
               }
             ],
             "title": "Title En"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -10197,6 +10219,22 @@
               ],
               "title": "Event Id"
             }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
           }
         ],
         "requestBody": {
@@ -11130,6 +11168,22 @@
               "format": "uuid",
               "title": "Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
             }
           }
         ],
@@ -13798,6 +13852,7 @@
     },
     "/api/v1/users/me/delete": {
       "post": {
+        "deprecated": true,
         "description": "Delete Current User Account",
         "operationId": "delete_current_user_account_api_v1_users_me_delete_post",
         "requestBody": {
@@ -13939,6 +13994,7 @@
     },
     "/api/v1/users/me/export": {
       "post": {
+        "deprecated": true,
         "description": "Export Current User Data",
         "operationId": "export_current_user_data_api_v1_users_me_export_post",
         "responses": {

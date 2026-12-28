@@ -1367,7 +1367,7 @@ async def test_disable_email_factor_advances_epoch_and_clears_preferences(
     assert user_id in lock_statement.compile().params.values()
     assert lock_statement._for_update_arg is not None
     assert lock_statement._for_update_arg.nowait is False
-    collect.assert_awaited_once_with(db, user_id=user_id)
+    collect.assert_awaited_once_with(db, user_id=user_id, device_session_id=None)
     db.flush.assert_awaited_once()
     delete_statements = [
         call.args[0]

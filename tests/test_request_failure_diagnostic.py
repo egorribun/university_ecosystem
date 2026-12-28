@@ -12,6 +12,11 @@ import asyncpg
 import pytest
 import structlog
 from fastapi.exceptions import ResponseValidationError
+from opentelemetry.sdk._logs import LoggerProvider
+from opentelemetry.sdk._logs.export import (
+    InMemoryLogRecordExporter,
+    SimpleLogRecordProcessor,
+)
 from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 from redis.exceptions import RedisError
@@ -21,6 +26,7 @@ from sqlalchemy.dialects.postgresql.asyncpg import AsyncAdapt_asyncpg_dbapi
 import app.core.logging as logging_mod
 from app.core.logging import REQUEST_FAILURE_DIAGNOSTIC_FIELDS
 from app.core.middleware.request_id import RequestIDMiddleware, request_id_ctx
+from app.core.otel_logging import RedactingLoggingHandler
 from app.core.request_failure_diagnostic import log_request_failure
 from scripts import owned_nats_failure_diagnostic
 from scripts.owned_nats_coordinator import (
@@ -566,3 +572,37 @@ def test_record_written_while_handling_the_error_has_no_traceback_or_stack(
     assert record.exc_info is None
     assert record.stack_info is None
     assert "private-boom" not in str(record.msg)
+
+
+def test_exported_diagnostic_of_a_database_failure_names_no_database_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    exporter = InMemoryLogRecordExporter()
+    provider = LoggerProvider(shutdown_on_exit=False)
+    provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
+    with pytest.warns(DeprecationWarning, match="LoggingHandler"):
+        handler = RedactingLoggingHandler(logger_provider=provider)
+    monkeypatch.setattr(logging_mod, "_configured", False)
+    logging_mod.configure_logging(json_output=True)
+    monkeypatch.setattr(logging.getLogger(), "handlers", [handler])
+    monkeypatch.setattr(logging.getLogger(), "level", logging.INFO)
+    logger = logging.getLogger("app.core.request_failure_diagnostic")
+    monkeypatch.setattr(logger, "level", logging.NOTSET)
+    failure = exc.IntegrityError(None, None, Exception())
+    try:
+        try:
+            raise failure
+        except exc.IntegrityError:
+            log_request_failure(failure, str(uuid4()))
+            # The control: the next ordinary line of the same handler names it.
+            logger.error("after the diagnostic")
+        diagnostic, ordinary = (
+            item.log_record for item in exporter.get_finished_logs()
+        )
+    finally:
+        handler.close()
+        provider.shutdown()
+
+    assert diagnostic.body["message"] == "request_failure_diagnostic"
+    assert "database_error" not in diagnostic.attributes
+    assert ordinary.attributes["database_error"]

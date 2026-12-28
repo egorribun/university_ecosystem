@@ -10,6 +10,7 @@ from app.api.deps.etag import generate_cache_key
 from app.deps.cache import CacheEntry, MemoryCache
 from app.schemas import schemas
 from app.services import cache_warmup, stats_cache
+from app.utils.edit_version import edit_version
 from tests.helpers.log_events import captured_log_events
 
 
@@ -153,6 +154,7 @@ async def test_warm_news():
         mock_news.is_published = True
         mock_news.tags = []
         mock_news.image_url_optimized = None
+        mock_news.version = edit_version(mock_news, schemas.NewsUpdate.model_fields)
         mock_service.list_news = AsyncMock(
             return_value=schemas.PaginatedNews(
                 items=[mock_news], has_more=False, next_cursor=None
@@ -182,6 +184,8 @@ async def test_warm_news():
         for c in mock_cache.set.await_args_list:
             assert c.args[1]["has_more"] is False
             assert c.args[1]["next_cursor"] is None
+            # A warmed entry names the version an editor saves against.
+            assert c.args[1]["items"][0]["version"] == mock_news.version
 
 
 # --------------------------------------------------------------------------- #

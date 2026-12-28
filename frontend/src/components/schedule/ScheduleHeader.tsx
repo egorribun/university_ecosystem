@@ -259,6 +259,7 @@ export function ScheduleHeader({
       {(user?.role === "teacher" || user?.role === "admin") && (
         <FadeSection delay="var(--motion-duration-base)" className="mt-6 max-w-[24rem]">
           <label
+            id="schedule-group-selector-label"
             className="mb-2 block text-sm font-medium"
             htmlFor="schedule-group-selector-trigger"
           >
@@ -266,6 +267,7 @@ export function ScheduleHeader({
           </label>
           <Select
             id="schedule-group-selector"
+            aria-labelledby="schedule-group-selector-label"
             value={selectedGroup ?? ""}
             onValueChange={(val) => setSelectedGroup(val || null)}
             options={groups.map((g) => ({ value: g.id, label: g.name }))}

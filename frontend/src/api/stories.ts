@@ -2,7 +2,6 @@ import "@/api/client"
 import {
   createStoryApiV1StoriesPost,
   deleteStoryApiV1StoriesStoryIdDelete,
-  listStoriesApiV1StoriesGet,
   updateStoryApiV1StoriesStoryIdPatch,
   uploadStoryCoverApiV1StoriesUploadCoverPost,
 } from "@/api/generated"
@@ -17,17 +16,6 @@ export class StoryCoverUploadError extends Error {
   constructor() {
     super("Upload failed")
   }
-}
-
-/** Fetch active campus stories, propagating non-2xx/304 responses as errors. */
-export function fetchStories(signal?: AbortSignal) {
-  const options = {
-    ...(signal ? { signal } : {}),
-    etagCacheKey: "dashboard:stories",
-    throwOnError: true as const,
-    validateStatus: (status: number) => (status >= 200 && status < 300) || status === 304,
-  }
-  return listStoriesApiV1StoriesGet(options)
 }
 
 export function createStory(payload: StoryCreatePayload) {

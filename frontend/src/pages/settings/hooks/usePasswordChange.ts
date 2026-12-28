@@ -146,6 +146,7 @@ export function usePasswordChange({
           setSnackbar({
             text: t("settings:security.password.updated", {
               count: data.revoked_sessions ?? 0,
+              sessions: t("settings:counts.otherSessions", { count: data.revoked_sessions ?? 0 }),
             }),
             severity: "success",
           })

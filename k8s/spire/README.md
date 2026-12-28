@@ -20,7 +20,7 @@ k8s/spire/register-workloads.sh \
   --parent-id "$VERIFIED_ATTESTED_AGENT_ID" > registration-plan.json
 ```
 
-The selected backend/gateway and any selected ws-hub/internal-JWKS file-processor
+The selected backend/gateway and any selected frontend (ssr-proxy)/ws-hub/internal-JWKS file-processor
 must have explicit enabled transport configuration in this **offline render**.
 This is not permission to change a deployed release or to enable release values.
 The planner emits the render hash and command argument arrays. Selectors come

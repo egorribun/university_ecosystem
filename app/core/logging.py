@@ -717,6 +717,7 @@ def configure_logging(
         # Named processor instead of lambda with side-effect
         _add_service_context,
         _format_safe_exc_info,
+        database_error_privacy.add_database_error,
     ]
 
     processors: list[Any]

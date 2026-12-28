@@ -53,7 +53,7 @@ helm upgrade --install university charts/university-ecosystem \
   --namespace university-ecosystem \
   --values charts/university-ecosystem/values-staging.yaml \
   --values .staging-resolved-nonsecret-values.yaml \
-  --atomic --wait --timeout 20m --history-max 10
+  --rollback-on-failure --wait=legacy --wait-for-jobs --timeout 15m --history-max 10
 ```
 
 **Approved dependency identities:** on 2026-10-23 the owner approved exactly the
