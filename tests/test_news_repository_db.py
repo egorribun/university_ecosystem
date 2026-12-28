@@ -586,18 +586,20 @@ async def test_news_search_names_the_tenant_of_the_request():
     db = AsyncMock()
     db.execute.return_value = MagicMock(all=MagicMock(return_value=[]))
 
-    async def condition() -> str:
+    async def statement() -> Any:
         assert await NewsRepository(db).search("rust", english=False, limit=1) == []
-        return str(db.execute.await_args.args[0])
+        return db.execute.await_args.args[0]
 
     token = set_current_tenant(_uid(7))
     try:
-        assert "news.tenant_id = :" in await condition()
+        named = await statement()
+        assert "news.tenant_id = :" in str(named)
+        assert _uid(7) in named.compile().params.values()
     finally:
         tenant_id_ctx.reset(token)
     token = set_current_tenant(None)
     try:
-        assert "tenant_id" not in await condition()
+        assert "tenant_id" not in str(await statement())
     finally:
         tenant_id_ctx.reset(token)
 
