@@ -58,10 +58,6 @@ paired with structured building metadata in `frontend/src/data/campusBuildings.t
 - `buildings.*`, `rooms.*`, `categories.*`, `poi.*`, `sidebar.*`, `controls.*`,
   and `a11y.*` localize building details, room names, points of interest, and
   keyboard/screen-reader hints.
-- The older `map.fallback.*` keys in `system.json` (`title`, `description.*`,
-  `instructions`, `offlineNotice`, `listLabel`, `retry`, `tags.*`) are legacy
-  and currently unreferenced in `frontend/src/`; `system.json` does not define
-  a `map.fallback.points.*` subtree.
 
 Update both `en` and `ru` copies of `map.json` whenever campus map labels or
 fallback copy change so loading, error, and accessibility states stay consistent
