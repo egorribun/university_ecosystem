@@ -136,7 +136,8 @@ private, shared and link-local ranges excepted. `outbox-worker` sends Web Push t
 browser push services, which have no fixed address set, so without this rule Web
 Push fails on Kubernetes (addendum 2026-11-13b). Outbound requests still pass the
 application SSRF guard, and the owner-declared `outboxWorkerHTTPSEgress` CIDRs keep
-their meaning for other external endpoints. `gateway`, `ws-hub`, `frontend` and
+their meaning for other external endpoints (removed with Elasticsearch by
+[ADR-066](ADR-066-search-in-postgresql.md)). `gateway`, `ws-hub`, `frontend` and
 `file-processor` stay without public TCP/443.
 
 The kind proof row `aud189-public-outbox` expects an allowed connection, while the

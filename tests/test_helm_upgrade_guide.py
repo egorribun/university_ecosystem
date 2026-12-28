@@ -300,7 +300,11 @@ def test_the_named_values_are_the_ones_the_new_chart_refuses(document: str) -> N
     schema = json.loads(_text(_CHART / "values.schema.json"))["properties"]
     for block, removed in (
         (schema["cwv"], ("deployedAt", "exportOIDC")),
-        (schema["backend"]["properties"]["config"], ("spotifyTokenSecret",)),
+        (
+            schema["backend"]["properties"]["config"],
+            ("spotifyTokenSecret", "elasticsearchURL", "elasticsearchPassword"),
+        ),
+        (schema["networkPolicy"], ("elasticsearch", "outboxWorkerHTTPSEgress")),
     ):
         assert block["additionalProperties"] is False
         assert not set(removed) & set(block["properties"])
@@ -311,6 +315,10 @@ def test_the_named_values_are_the_ones_the_new_chart_refuses(document: str) -> N
         "cwv.deployedAt",
         "cwv.exportOIDC",
         "backend.config.spotifyTokenSecret",
+        "backend.config.elasticsearchURL",
+        "backend.config.elasticsearchPassword",
+        "networkPolicy.elasticsearch",
+        "networkPolicy.outboxWorkerHTTPSEgress",
         "internalHttpMTLS.frontendSpiffeID",
     ):
         assert f"`{name}`" in upgrade, name
