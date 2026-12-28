@@ -4,17 +4,15 @@ import { AxiosError, AxiosHeaders } from "axios"
 
 import { resolveAuthErrorMessage, useLoginForm, useMfaFlow } from "./useLoginFlow"
 import { ChallengeLockedError } from "@/types/Auth"
-import type { PendingMfaState } from "@/types/Auth"
+import type { LoginOutcome, PendingMfaState } from "@/types/Auth"
 import { MfaChallengeView } from "@/components/auth/MfaChallengeView"
-import { useAuthStore } from "@/stores/useAuthStore"
-import type { User } from "@/types/User"
 
 // ---------------------------------------------------------------------------
 // Module mocks — auth API + router. No real network.
 // ---------------------------------------------------------------------------
 
 const mocks = vi.hoisted(() => ({
-  login: vi.fn((..._a: unknown[]) => Promise.resolve(null as PendingMfaState | null)),
+  login: vi.fn((..._a: unknown[]) => Promise.resolve(null as LoginOutcome)),
   submitMfaChallenge: vi.fn((..._a: unknown[]) => Promise.resolve(true)),
   resendEmailMfaChallenge: vi.fn(),
   pendingMfa: null as PendingMfaState | null,
@@ -60,11 +58,7 @@ vi.mock("react-i18next", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
-  useAuthStore.setState({ user: null, loading: false, pendingMfa: null, authOperation: false })
-  mocks.login.mockReset().mockImplementation(async () => {
-    useAuthStore.setState({ user: { id: "u-1" } as User })
-    return null
-  })
+  mocks.login.mockReset().mockResolvedValue("signed-in")
   // A case may queue both actions but exercise only one. Clear unused once
   // responses as well as call history before installing the next defaults.
   mocks.submitMfaChallenge.mockReset().mockResolvedValue(true)
@@ -277,7 +271,8 @@ describe("useMfaFlow post-login redirect", () => {
 // ---------------------------------------------------------------------------
 
 describe("useLoginForm.onSubmit", () => {
-  it("redirects to resolved path on a successful login (line 134)", async () => {
+  // The page redirects once the user is published (Login.test.tsx covers it).
+  it("leaves the redirect after a password sign-in to the page", async () => {
     mocks.routerSearch = { redirect: "/events?tab=archive#list" }
     const { result } = renderHook(() => useLoginForm())
     act(() => {
@@ -288,10 +283,10 @@ describe("useLoginForm.onSubmit", () => {
       await result.current.onSubmit()
     })
     expect(mocks.login).toHaveBeenCalledWith("a@b.dev", "Password123!", false)
-    expect(mocks.navigate).toHaveBeenCalledWith({ href: "/events?tab=archive#list", replace: true })
+    expect(mocks.navigate).not.toHaveBeenCalled()
   })
 
-  it("does not navigate or persist email when login aborts with null and no authenticated user", async () => {
+  it("does not navigate or persist email when login signed nobody in", async () => {
     mocks.login.mockResolvedValueOnce(null)
     mocks.routerSearch = { redirect: "/events" }
     const { result } = renderHook(() => useLoginForm())

@@ -7,7 +7,7 @@ import { AxiosError, AxiosHeaders } from "axios"
 
 import { extractSigningKey, useAuthApi } from "./useAuthApi"
 import type { User } from "@/types/User"
-import { ChallengeLockedError, type PendingMfaState } from "@/types/Auth"
+import { ChallengeLockedError, type LoginOutcome, type PendingMfaState } from "@/types/Auth"
 import type { PendingMfaResponse } from "@/types/Mfa"
 import {
   acceptBrowserSessionGeneration,
@@ -298,7 +298,7 @@ describe("login", () => {
       data: { status: "mfa_required", user_id: "u-1", methods: [] },
     })
     const { result } = renderApi(w)
-    let out: { reason?: string } | null = null
+    let out: unknown = null
     await act(async () => {
       out = await result.current.login("a@b.dev", "pw")
     })
@@ -318,7 +318,7 @@ describe("login", () => {
     await act(async () => {
       out = await result.current.login("a@b.dev", "pw")
     })
-    expect(out).toBeNull()
+    expect(out).toBe("signed-in")
     expect(w.updateSessionSigningKey).toHaveBeenCalledWith("sk-1")
     expect(mocks.incrementSessionEpoch).toHaveBeenCalled()
     expect(w.setUser).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1" }))
@@ -667,7 +667,7 @@ describe("login", () => {
       out = await result.current.login("a@b.dev", "pw")
     })
 
-    expect(out).toBeNull()
+    expect(out).toBe("signed-in")
     expect(w.updateSessionSigningKey).toHaveBeenCalledWith("sk-reject")
     expect(mocks.incrementSessionEpoch).toHaveBeenCalled()
     expect(w.setUser).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1" }))
@@ -2633,7 +2633,7 @@ describe("useAuthApi — residual defensive branches", () => {
       out = await result.current.login("a@b.dev", "pw")
     })
 
-    expect(out).toBeNull()
+    expect(out).toBe("signed-in")
     await waitFor(() =>
       expect(mocks.logWarning).toHaveBeenCalledWith(
         "Push sync after authentication failed",
@@ -2767,7 +2767,7 @@ describe("same-tab sign-in after a failed session-key rotation", () => {
     const { result, rerender } = renderApi(w)
     let challenge: PendingMfaState | null = null
     await act(async () => {
-      challenge = await result.current.login("mfa@example.com", "password")
+      challenge = (await result.current.login("mfa@example.com", "password")) as PendingMfaState
     })
     expect(challenge).toMatchObject({ reason: "login" })
     expect(hasFailedBrowserSessionRotation()).toBe(true)
@@ -2840,7 +2840,7 @@ describe("same-tab sign-in after a failed session-key rotation", () => {
     const { result, rerender } = renderApi(w)
     let challenge: PendingMfaState | null = null
     await act(async () => {
-      challenge = await result.current.login("mfa@example.com", "password")
+      challenge = (await result.current.login("mfa@example.com", "password")) as PendingMfaState
     })
     w.pendingMfa = challenge
     rerender()
@@ -2871,7 +2871,7 @@ describe("same-tab sign-in after a failed session-key rotation", () => {
       return signedIn("next-account")
     })
     const { result } = renderApi(w)
-    let outcome: PendingMfaState | null | undefined
+    let outcome: LoginOutcome | undefined
 
     await act(async () => {
       outcome = await result.current.login("next@example.com", "password")
@@ -2944,7 +2944,7 @@ describe("login MFA browser-session boundary", () => {
     const { result, rerender } = renderApi(w)
     let challenge: PendingMfaState | null = null
     await act(async () => {
-      challenge = await result.current.login("a@b.dev", "pw")
+      challenge = (await result.current.login("a@b.dev", "pw")) as PendingMfaState
     })
     expect(challenge).toMatchObject({ reason: "login" })
     if (challenge === null) throw new Error("Expected a login MFA challenge")
@@ -3046,7 +3046,10 @@ describe("authenticated MFA step-up", () => {
     const challengeHolder: { current: PendingMfaState | null } = { current: null }
 
     await act(async () => {
-      challengeHolder.current = await result.current.login("new@example.com", "password")
+      challengeHolder.current = (await result.current.login(
+        "new@example.com",
+        "password"
+      )) as PendingMfaState
     })
 
     const loginChallenge = challengeHolder.current
@@ -3324,7 +3327,7 @@ describe("overlapping auth operations", () => {
     const { result } = renderApi(w)
     let firstRefresh!: Promise<void>
     let secondRefresh!: Promise<void>
-    let pendingLogin!: Promise<PendingMfaState | null>
+    let pendingLogin!: Promise<LoginOutcome>
 
     act(() => {
       firstRefresh = result.current.refresh()
@@ -3402,8 +3405,8 @@ describe("overlapping auth operations", () => {
 
     const w = makeWires()
     const { result } = renderApi(w)
-    let firstLogin!: Promise<PendingMfaState | null>
-    let secondLogin!: Promise<PendingMfaState | null>
+    let firstLogin!: Promise<LoginOutcome>
+    let secondLogin!: Promise<LoginOutcome>
     let pendingRefresh!: Promise<void>
 
     act(() => {

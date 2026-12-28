@@ -21,6 +21,7 @@ import {
   type UserState,
   type SetUserArg,
   type LogoutOptions,
+  type LoginOutcome,
   ChallengeLockedError,
 } from "@/types/Auth"
 import { isAlreadySignedOutResponse } from "@/api/signedOutResponse"
@@ -212,11 +213,7 @@ export const useAuthApi = (
   )
 
   const login = useCallback(
-    async (
-      email: string,
-      password: string,
-      trustDevice = false
-    ): Promise<PendingMfaState | null> => {
+    async (email: string, password: string, trustDevice = false): Promise<LoginOutcome> => {
       if (authOperation) return null
       // A tab without an account may still be bound to the marker that a
       // confirmed logout removed, here or in another tab; reloading would bind
@@ -227,7 +224,7 @@ export const useAuthApi = (
       const ownsSession = transition.isCurrent
       const opId = ++authOpIdRef.current
       setAuthOperation(true)
-      let result: PendingMfaState | null = null
+      let result: LoginOutcome
       try {
         const params = new URLSearchParams()
         params.append("username", email)
@@ -275,6 +272,7 @@ export const useAuthApi = (
           syncPushAfterSignIn(String(data.user.id))
 
           void prefetchDashboardData(data.user)
+          result = "signed-in"
         }
       } catch (error) {
         if (!ownsSession()) return null
