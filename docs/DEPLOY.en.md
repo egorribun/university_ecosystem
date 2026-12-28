@@ -638,10 +638,11 @@ reconciliation proof, and an explicit rollout applies the new values.
   and drops the news column; stop the upgraded application first.
 - Revision `202612270030` adds the table `audit_chain_heads` and the index
   `ix_stored_events_chain_order` on `stored_events`. The index is built
-  concurrently, so writes go on; if the build is stopped (after 15 minutes),
-  run the migrations again. For a database already at `202612270020`, apply the
-  revision before starting the upgraded application. Downgrade drops both, and
-  with the table the head marks: save them first
+  concurrently, so writes go on; if the build is stopped (after 15 minutes, or
+  because another transaction stays open for more than 10 seconds), run the
+  migrations again: a second run finishes it. For a database already at
+  `202612270020`, apply the revision before starting the upgraded application.
+  Downgrade drops both, and with the table the head marks: save them first
   ([audit chain runbook](runbooks/audit-chain.md#upgrade-and-rollback)).
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
