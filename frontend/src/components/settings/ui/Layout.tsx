@@ -34,42 +34,31 @@ export function SectionCard({
 
 export function SectionTitle({
   children,
-  className,
-  component = "h2",
-  variant,
+  variant: _variant,
   ...props
 }: {
   children: React.ReactNode
-  className?: string
-  component?: React.ElementType
-  variant?: string
-} & React.HTMLAttributes<HTMLElement>) {
-  const Component = component
-  const sizeClasses =
-    variant === "subtitle2" ? "text-sm" : variant === "h6" ? "text-lg" : "text-base"
+  variant?: "subtitle1"
+} & Omit<React.HTMLAttributes<HTMLElement>, "className">) {
   return (
-    <Component
-      className={cn("font-semibold tracking-tight text-text-primary", sizeClasses, className)}
-      {...props}
-    >
+    <h2 className="font-semibold tracking-tight text-text-primary text-base" {...props}>
       {children}
-    </Component>
+    </h2>
   )
 }
 
 export function SectionSubtitle({
   children,
   className,
-  variant,
+  variant: _variant,
   ...props
 }: {
   children: React.ReactNode
   className?: string
-  variant?: string
+  variant?: "body2"
 } & React.HTMLAttributes<HTMLParagraphElement>) {
-  const sizeClasses = variant === "caption" ? "text-xs" : "text-sm"
   return (
-    <p className={cn("text-text-secondary", sizeClasses, "leading-relaxed", className)} {...props}>
+    <p className={cn("text-text-secondary text-sm leading-relaxed", className)} {...props}>
       {children}
     </p>
   )
@@ -77,22 +66,19 @@ export function SectionSubtitle({
 
 export function SessionItem({
   children,
-  className,
   revoked = false,
   ...props
 }: {
   children: React.ReactNode
-  className?: string
   revoked?: boolean
-} & React.HTMLAttributes<HTMLDivElement>) {
+} & Omit<React.HTMLAttributes<HTMLDivElement>, "className">) {
   return (
     <div
       className={cn(
         "data-revoked group relative flex items-stretch justify-between gap-4 rounded-lg px-4 py-3",
         "border border-border-subtle bg-surface text-text-primary",
         "transition-colors duration-fast hover:bg-surface-hover",
-        "max-sm:flex-col max-sm:items-start",
-        className
+        "max-sm:flex-col max-sm:items-start"
       )}
       style={revoked ? { transform: "translateY(0)" } : undefined}
       data-revoked={revoked}
@@ -107,30 +93,21 @@ export function AccordionSection({
   title,
   subtitle,
   children,
-  defaultExpanded = false,
   disableExpansion = false,
-  className,
 }: {
   title: string
   subtitle?: string
   children: React.ReactNode
-  defaultExpanded?: boolean
   disableExpansion?: boolean
-  className?: string
 }) {
-  const [expanded, setExpanded] = useState(defaultExpanded)
+  const [expanded, setExpanded] = useState(false)
   const unavailable = disableExpansion && !expanded
   const contentId = useId()
   const subtitleId = useId()
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   return (
-    <div
-      className={cn(
-        "overflow-hidden rounded-lg border border-border-subtle bg-surface transition-colors duration-fast",
-        className
-      )}
-    >
+    <div className="overflow-hidden rounded-lg border border-border-subtle bg-surface transition-colors duration-fast">
       {/* The heading holds the button (the disclosure pattern): a heading inside
           a button is invalid and loses its role. The button holds only the
           title, so its accessible name is exactly its visible text; the
@@ -193,23 +170,8 @@ export function AccordionSection({
   )
 }
 
-export function Divider({
-  className,
-  flexItem,
-}: {
-  className?: string
-  flexItem?: boolean
-  component?: React.ElementType
-}) {
-  return (
-    <hr
-      className={cn(
-        "h-px w-full border-0 bg-border-subtle",
-        flexItem ? "self-stretch" : "",
-        className
-      )}
-    />
-  )
+export function Divider() {
+  return <hr className="h-px w-full border-0 bg-border-subtle" />
 }
 
 type StripMetrics = { scrollLeft: number; clientWidth: number }
@@ -257,8 +219,6 @@ export function Tabs({
 }: {
   value: number
   onChange: (e: unknown, value: number) => void
-  variant?: string
-  scrollButtons?: string
   children: React.ReactNode
   className?: string
   panelId?: string

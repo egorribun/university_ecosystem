@@ -112,11 +112,7 @@ describe("LiveRegionProvider survivor contracts", () => {
 describe("SkeletonMorph survivor contracts", () => {
   it("keeps loaded and loading geometry, semantics, and children distinct", () => {
     const { container, rerender } = render(
-      <SkeletonMorph
-        loaded={false}
-        className="custom-morph"
-        skeleton={<span>Loading placeholder</span>}
-      >
+      <SkeletonMorph loaded={false} skeleton={<span>Loading placeholder</span>}>
         <span>Loaded content</span>
       </SkeletonMorph>
     )
@@ -124,7 +120,7 @@ describe("SkeletonMorph survivor contracts", () => {
     const root = container.firstElementChild as HTMLElement
     const skeleton = root.querySelector(".skeleton-morph-skeleton") as HTMLElement
     const content = root.querySelector(".skeleton-morph-content") as HTMLElement
-    expect(root).toHaveClass("skeleton-morph-container", "relative", "custom-morph")
+    expect(root).toHaveClass("skeleton-morph-container", "relative")
     expect(skeleton).toHaveAttribute("data-loaded", "false")
     expect(skeleton).toHaveAttribute("aria-hidden", "false")
     expect(skeleton).not.toHaveClass("absolute", "inset-0", "overflow-hidden")
@@ -186,19 +182,17 @@ describe("Input survivor contracts", () => {
     )
     expect(input).toHaveAttribute("aria-invalid", "false")
 
-    rerender(
-      <Input aria-label="Error input" error fullWidth={false} size="lg" className="custom-input" />
-    )
+    rerender(<Input aria-label="Error input" error fullWidth={false} className="custom-input" />)
     expect(screen.getByRole("textbox", { name: "Error input" })).toHaveClass(
       "custom-input",
       "border-error-text",
       "focus:border-error-text",
       "focus:ring-error-text/[calc(var(--opacity-subtle)*100%)]",
       "w-auto",
-      "px-5",
-      "py-4",
-      "text-lg",
-      "min-h-14"
+      "px-4",
+      "py-3",
+      "text-base",
+      "min-h-12"
     )
     expect(screen.getByRole("textbox", { name: "Error input" })).toHaveAttribute(
       "aria-invalid",
@@ -266,7 +260,7 @@ describe("Switch survivor contracts", () => {
 })
 
 describe("Card survivor contracts", () => {
-  it("keeps default and explicit Card hover states distinct", () => {
+  it("keeps default and explicit Card padding states distinct", () => {
     const { container, rerender } = render(<Card>Card body</Card>)
     const card = container.firstElementChild as HTMLElement
     expect(card).toHaveClass(
@@ -282,22 +276,9 @@ describe("Card survivor contracts", () => {
       "p-4"
     )
     expect(card).not.toHaveClass("shadow-surface")
-    expect(card).not.toHaveClass("hover:border-border-strong")
-    expect(card).not.toHaveClass("focus-ring-premium")
 
-    rerender(
-      <Card hoverable padding="none">
-        Card body
-      </Card>
-    )
-    expect(container.firstElementChild).toHaveClass(
-      "p-0",
-      "hover:border-border-strong",
-      "focus-ring-premium"
-    )
-    expect((container.firstElementChild as HTMLElement).className).not.toMatch(
-      /translate-y|scale-hover|shadow-premium/
-    )
+    rerender(<Card padding="none">Card body</Card>)
+    expect(container.firstElementChild).toHaveClass("p-0")
     expect(Card.displayName).toBe("Card")
   })
 })

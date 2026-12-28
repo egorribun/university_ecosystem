@@ -92,7 +92,7 @@ async function connect(options: UseChatWebSocketOptions = {}) {
   )
   const hook = renderHook((props: UseChatWebSocketOptions) => useChatWebSocket(props), {
     wrapper,
-    initialProps: { currentUserId: "user-a", roomAdmission: true, ...options },
+    initialProps: { currentUserId: "user-a", ...options },
   })
   await waitFor(() => expect(Socket.instances).toHaveLength(1))
   const socket = Socket.instances[0]!
@@ -124,14 +124,7 @@ describe("room admission hook", () => {
     expect(session.cancel).not.toHaveBeenCalled()
   })
 
-  it("keeps opt-out and legacy server paths immediate without inferring admission", async () => {
-    const legacy = await connect({ roomAdmission: false })
-    act(() => legacy.result.current.sendJoin(ROOM))
-    expect(joins(legacy.socket)).toEqual([{ type: "join", room: ROOM }])
-    expect(legacy.result.current.isConnected).toBe(true)
-    expect(legacy.result.current.admittedRoom).toBeNull()
-    legacy.unmount()
-    Socket.instances = []
+  it("keeps legacy server paths immediate without inferring admission", async () => {
     const oldHub = await connect()
     act(() => oldHub.result.current.sendJoin(ROOM))
     expect(joins(oldHub.socket)[0]?.payload?.admission_nonce).toMatch(/^[a-f0-9]{32}$/)
@@ -180,7 +173,7 @@ describe("room admission hook", () => {
     act(() => {
       session.socket.close()
       session.result.current.sendJoin(ROOM)
-      session.result.current.reconnect()
+      window.dispatchEvent(new Event("online"))
     })
     await waitFor(() => expect(Socket.instances).toHaveLength(2))
     const replacement = Socket.instances[1]!
@@ -208,7 +201,7 @@ describe("room admission hook", () => {
     expect(session.result.current.admittedRoom).toBeNull()
     act(() => {
       session.socket.close()
-      session.result.current.reconnect()
+      window.dispatchEvent(new Event("online"))
     })
     await waitFor(() => expect(Socket.instances).toHaveLength(2))
     const replacement = Socket.instances[1]!
@@ -311,16 +304,16 @@ describe("room admission hook", () => {
   })
 })
 
-it("retires admission as soon as the caller disables admission or changes account", async () => {
+it("retires admission as soon as the caller disables the socket or changes account", async () => {
   const session = await connect()
   act(() => session.result.current.sendJoin(ROOM))
   act(() => session.socket.receive(ack(joins(session.socket)[0]!)))
   expect(session.result.current.admittedRoom).toBe(ROOM)
-  session.rerender({ currentUserId: "user-a", roomAdmission: false })
+  session.rerender({ currentUserId: "user-a", enabled: false })
   expect(session.result.current.admittedRoom).toBeNull()
-  session.rerender({ currentUserId: "user-a", roomAdmission: true })
+  session.rerender({ currentUserId: "user-a", enabled: true })
   expect(session.result.current.admittedRoom).toBeNull()
-  session.rerender({ currentUserId: "user-b", roomAdmission: true })
+  session.rerender({ currentUserId: "user-b", enabled: true })
   expect(session.result.current.admittedRoom).toBeNull()
 })
 
@@ -393,7 +386,7 @@ it("keeps a plain join when the session rotates while its nonce is generated", a
 it("does not send a join if the owned socket closes during nonce generation", async () => {
   const session = await connect()
   vi.spyOn(globalThis.crypto, "getRandomValues").mockImplementationOnce((array) => {
-    session.result.current.disconnect()
+    window.dispatchEvent(new Event("offline"))
     return array
   })
   act(() => session.result.current.sendJoin(ROOM))
@@ -414,7 +407,7 @@ it("rejects a stale ACK from another socket even when that socket reused the non
   const staleMessage = session.socket.onmessage!
   act(() => {
     session.socket.close()
-    session.result.current.reconnect()
+    window.dispatchEvent(new Event("online"))
   })
   await waitFor(() => expect(Socket.instances).toHaveLength(2))
   const replacement = Socket.instances[1]!

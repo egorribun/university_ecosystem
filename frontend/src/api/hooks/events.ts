@@ -254,10 +254,8 @@ export type UseEventsListQueryResult = UseInfiniteQueryResult<
   Error
 > & {
   events: Event[]
-  pagination: PaginatedResponse<Event> | null
   /** Events matching the server-side filters; the server counts them on the first page. */
   total: number | null
-  queryKey: EventsListQueryKey
 }
 
 export const useEventsListQuery = (
@@ -360,21 +358,14 @@ export const useEventsListQuery = (
   })
 
   const events = useMemo(() => mergeEventPages(query.data?.pages), [query.data])
-  const pagination = lastEventPage(query.data)
   const total = query.data?.pages[0]?.total ?? null
 
   return {
     ...query,
     events,
-    pagination,
     total,
-    queryKey,
   }
 }
-
-export const lastEventPage = (
-  data: InfiniteData<PaginatedResponse<Event>, string | null> | undefined
-): PaginatedResponse<Event> | null => data?.pages?.[data.pages.length - 1] ?? null
 
 export const prefetchEventsListQuery = (queryClient: QueryClient, filters: EventsListFilters) => {
   const blocked = () =>

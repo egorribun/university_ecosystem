@@ -47,11 +47,11 @@ describe("extractApiError", () => {
       expect(result.message).toBe("Service Unavailable")
     })
 
-    it("uses the custom fallbackMessage when data and message are absent", () => {
+    it("uses the default fallback message when data and message are absent", () => {
       const err = buildAxiosError(0, {})
       ;(err as unknown as { message: string }).message = ""
-      const result = extractApiError(err, "Custom fallback")
-      expect(result.message).toBe("Custom fallback")
+      const result = extractApiError(err)
+      expect(result.message).toBe("An unexpected error occurred")
     })
 
     it("extracts traceId from data.trace_id", () => {
@@ -129,10 +129,10 @@ describe("extractApiError", () => {
       expect(result.message).toBe("Something went wrong")
     })
 
-    it("uses fallbackMessage when error.message is empty", () => {
+    it("uses the default fallback message when error.message is empty", () => {
       const err = new Error("")
-      const result = extractApiError(err, "Fallback msg")
-      expect(result.message).toBe("Fallback msg")
+      const result = extractApiError(err)
+      expect(result.message).toBe("An unexpected error occurred")
     })
   })
 
@@ -185,11 +185,6 @@ describe("extractApiError", () => {
     it("returns fallbackMessage for a number", () => {
       const result = extractApiError(42)
       expect(result.message).toBe("An unexpected error occurred")
-    })
-
-    it("uses custom fallbackMessage for unknown types", () => {
-      const result = extractApiError({}, "Custom fallback")
-      expect(result.message).toBe("Custom fallback")
     })
   })
 

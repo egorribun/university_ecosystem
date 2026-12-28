@@ -346,7 +346,6 @@ describe("Schedule page part 2", () => {
     harness.reset(createInitialFixtureState())
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -358,7 +357,6 @@ describe("Schedule page part 2", () => {
     vi.restoreAllMocks()
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,

@@ -36,7 +36,6 @@ describe("scheduleUIStore", () => {
     const state = useScheduleUIStore.getState()
 
     expect(state.weekOffset).toBe(0)
-    expect(state.viewMode).toBe("week")
     expect(state.hiddenWeekdays).toEqual([])
     expect(state.showPastLessons).toBe(true)
     expect(state.compactMode).toBe(false)
@@ -78,20 +77,6 @@ describe("scheduleUIStore", () => {
       useScheduleUIStore.getState().toggleWeekday(0)
     })
     expect(useScheduleUIStore.getState().hiddenWeekdays).not.toContain(0)
-  })
-
-  it("should change view mode", async () => {
-    const { useScheduleUIStore } = await import("../scheduleUIStore")
-
-    act(() => {
-      useScheduleUIStore.getState().setViewMode("day")
-    })
-    expect(useScheduleUIStore.getState().viewMode).toBe("day")
-
-    act(() => {
-      useScheduleUIStore.getState().setViewMode("list")
-    })
-    expect(useScheduleUIStore.getState().viewMode).toBe("list")
   })
 
   it("should toggle display preferences", async () => {
@@ -182,12 +167,13 @@ describe("store selector hooks and remaining actions", () => {
     vi.resetModules()
   })
 
-  it("scheduleUI: setWeekOffset, setHiddenWeekdays, resetPreferences", async () => {
+  it("scheduleUI: setWeekOffset, toggleWeekday, resetPreferences", async () => {
     const { useScheduleUIStore } = await import("../scheduleUIStore")
 
     act(() => {
       useScheduleUIStore.getState().setWeekOffset(5)
-      useScheduleUIStore.getState().setHiddenWeekdays([1, 2])
+      useScheduleUIStore.getState().toggleWeekday(1)
+      useScheduleUIStore.getState().toggleWeekday(2)
     })
     expect(useScheduleUIStore.getState().weekOffset).toBe(5)
     expect(useScheduleUIStore.getState().hiddenWeekdays).toEqual([1, 2])

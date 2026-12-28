@@ -238,19 +238,6 @@ export const getNewsNextPageParam = (
   return lastPage.next_cursor ?? null
 }
 
-/**
- * Resolve the latest cached page without exposing an undefined array access
- * to callers.  The wider element type is intentional: persisted or manually
- * seeded query data can contain a nullish tail even though API responses are
- * validated before normal use.
- */
-export const getLatestNewsPage = (
-  pages: readonly (PaginatedResponse<NewsItem> | null | undefined)[] | undefined
-): PaginatedResponse<NewsItem> | null => {
-  if (!pages || pages.length === 0) return null
-  return pages[pages.length - 1] ?? null
-}
-
 const createNewsListQueryFn =
   (
     queryClient: QueryClient,
@@ -353,7 +340,6 @@ export type UseNewsListQueryResult = UseInfiniteQueryResult<
   Error
 > & {
   news: NewsItem[]
-  pagination: PaginatedResponse<NewsItem> | null
   queryKey: NewsListQueryKey
 }
 
@@ -364,8 +350,7 @@ export type UseNewsListQueryResult = UseInfiniteQueryResult<
  * project's cursor pagination + ETag + offline placeholder logic so
  * callers don't need to remember any of the wiring. Also flattens
  * ``query.data.pages`` into a deduplicated ``news`` array (last write
- * wins per ``id``) and exposes the latest page payload as ``pagination``
- * for cursor + total + has_more without indexing into ``pages``.
+ * wins per ``id``).
  *
  * @param filters - ``language`` is the i18n locale used for both the
  *   ETag cache key and the offline placeholder localStorage key.
@@ -376,8 +361,6 @@ export type UseNewsListQueryResult = UseInfiniteQueryResult<
  * @returns The full ``useInfiniteQuery`` result extended with:
  *   - ``news``: flattened, deduplicated array of ``NewsItem`` across
  *     all loaded pages (memoised on ``query.data``).
- *   - ``pagination``: the last loaded page's ``PaginatedResponse``,
- *     or ``null`` while still loading.
  *   - ``queryKey``: the canonical key for use with
  *     ``queryClient.invalidateQueries()`` etc.
  *
@@ -510,11 +493,6 @@ export const useNewsListQuery = (
     if (liveNews.length > 0 || !query.isError) return liveNews
     return persistedPage?.items ?? []
   }, [anonymous, persistedPage, query.data, query.isError, isCurrentSession])
-  let pagination: PaginatedResponse<NewsItem> | null = null
-  const queryData = query.data
-  if (queryData) {
-    pagination = getLatestNewsPage(queryData.pages)
-  }
 
   useEffect(() => {
     if (
@@ -540,7 +518,6 @@ export const useNewsListQuery = (
   return {
     ...query,
     news,
-    pagination,
     queryKey,
   }
 }

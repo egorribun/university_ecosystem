@@ -72,7 +72,6 @@ function renderDialog(
   const props: Parameters<typeof NewsFormDialog>[0] = {
     open: true,
     onClose: vi.fn(),
-    onSuccess: vi.fn(),
     ...overrides,
   }
 
@@ -310,7 +309,6 @@ describe("NewsFormDialog edge behaviors", () => {
     resolveSecondAttempt?.(makeCreatedNewsResponse())
 
     await waitFor(() => {
-      expect(props.onSuccess).toHaveBeenCalledTimes(1)
       expect(props.onClose).toHaveBeenCalledTimes(1)
     })
     expect(apiMocks.createNews).toHaveBeenLastCalledWith({
@@ -439,7 +437,7 @@ describe("NewsFormDialog edge behaviors", () => {
     )
     await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
 
-    await waitFor(() => expect(props.onSuccess).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1))
     expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
     expect(apiMocks.createNews).toHaveBeenCalledWith({
       title: "Published title",

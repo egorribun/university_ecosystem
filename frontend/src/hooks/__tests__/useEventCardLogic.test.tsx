@@ -7,11 +7,6 @@ vi.mock("@/contexts/AuthContext", () => ({
   useAuth: vi.fn(() => ({ user: { id: 1, role: "admin" } })),
 }))
 
-const mockNavigate = vi.fn()
-vi.mock("@tanstack/react-router", () => ({
-  useNavigate: vi.fn(() => mockNavigate),
-}))
-
 vi.mock("react-i18next", () => ({
   useTranslation: vi.fn(() => ({ t: (s: string) => s })),
 }))
@@ -74,22 +69,6 @@ describe("useEventCardLogic", () => {
     )
 
     expect(result.current.timeStatus.status).toBe("soon")
-  })
-
-  it("navigates to details when card is clicked", () => {
-    const { result } = renderHook(() => useEventCardLogic(eventProps))
-    const mockEvent = {
-      target: { closest: () => null },
-    } as unknown as React.MouseEvent
-
-    act(() => {
-      result.current.onCardClick(mockEvent)
-    })
-
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/events/$id",
-      params: { id: "event-1" },
-    })
   })
 
   it("opens edit dialog and updates state", () => {

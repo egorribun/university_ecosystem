@@ -84,12 +84,12 @@ beforeEach(() => {
 
 describe("dashboard NewsCard closure paths", () => {
   it("prefetches on pointer and all supported keyboard activation keys", () => {
-    render(<NewsCard locale="en-US" className="custom" data-fade="in" />)
+    render(<NewsCard locale="en-US" />)
 
     const viewAll = screen.getByRole("link", { name: "dashboard:aria.viewAllNews" })
     const card = screen.getByTestId("dashboard-news-card")
     expect(useTranslationMock).toHaveBeenCalledWith(["dashboard", "common"])
-    expect(card).toHaveClass("refetch-shimmer", "p-6", "md:p-7", "custom")
+    expect(card).toHaveClass("refetch-shimmer", "p-6", "md:p-7")
     expect(card.className).not.toMatch(/glass|dash-panel|dash-border-shimmer|\bgroup\b/)
     // The decorative category wash is gone; the card is a flat surface.
     expect(card.querySelector("[style*='gradient']")).toBeNull()
@@ -108,20 +108,18 @@ describe("dashboard NewsCard closure paths", () => {
     expect(prefetchDashboardNewsMock).toHaveBeenLastCalledWith(queryClient, "en")
   })
 
-  it("forwards populated/refetching query state and presentation props", () => {
+  it("forwards populated/refetching query state", () => {
     dashboardNewsMock.mockReturnValue({
       data: [{ id: "news-1" }],
       isLoading: false,
       isFetching: true,
     })
 
-    render(<NewsCard locale="ru-RU" style={{ opacity: 0.8 }} data-pop="true" />)
+    render(<NewsCard locale="ru-RU" />)
 
     const card = screen.getByTestId("dashboard-news-card")
     expect(card).toHaveAttribute("aria-busy", "false")
     expect(card).toHaveAttribute("data-refetching", "true")
-    expect(card).toHaveAttribute("data-pop", "true")
-    expect(card).toHaveStyle({ opacity: "0.8" })
     expect(screen.getByTestId("dashboard-news-list")).toHaveAttribute("data-count", "1")
     expect(screen.getByTestId("dashboard-news-list")).toHaveTextContent("ru-RU")
     expect(screen.getByRole("heading")).toHaveAttribute(

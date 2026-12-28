@@ -51,14 +51,11 @@ describe("schedule selection after visible dimensions change", () => {
         onOpen: vi.fn(),
         enabled: true,
       }
-    const { result, rerender } = renderHook<ReturnType<typeof useScheduleKeyboardNav>, Options>(
-      (opts) => useScheduleKeyboardNav(opts),
-      {
-        initialProps: original,
-      }
-    )
+    const { rerender } = renderHook((opts: Options) => useScheduleKeyboardNav(opts), {
+      initialProps: original,
+    })
     last()
-    expect(result.current.activeCell).toEqual({ row: 2, col: 2 })
+    expect(original.onSelect).toHaveBeenLastCalledWith(2, 2)
     expect(previous).toHaveFocus()
     original.onSelect.mockClear()
     if (scenario.settingsOpen) rerender({ ...original, enabled: false })
@@ -75,10 +72,10 @@ describe("schedule selection after visible dimensions change", () => {
       colCount: scenario.colCount,
       todayColIdx: 0,
       onSelect: vi.fn(),
-      onOpen: (r: number, c: number) => {
+      onOpen: vi.fn((r: number, c: number) => {
         const lesson = rows[r]?.[c]
         if (lesson) opened.push(lesson)
-      },
+      }),
       enabled: !scenario.settingsOpen,
     }
     rerender(current)
@@ -88,13 +85,11 @@ describe("schedule selection after visible dimensions change", () => {
       expect(current.onSelect).not.toHaveBeenCalled()
       rerender({ ...current, enabled: true })
     }
-    expect(result.current.activeCell).toEqual({ row: 2, col: 2 })
     expect(destination).not.toHaveFocus()
     expect(current.onSelect).not.toHaveBeenCalled()
     expect(opened).toEqual([])
     expect(press("Enter").defaultPrevented).toBe(true)
     expect(opened).toEqual([`Lesson ${row},${col}`])
-    expect(result.current.activeCell).toEqual({ row, col })
     expect(destination).toHaveFocus()
     expect(current.onSelect).toHaveBeenCalledExactlyOnceWith(row, col)
     expect(original.onSelect).not.toHaveBeenCalled()
@@ -103,7 +98,7 @@ describe("schedule selection after visible dimensions change", () => {
   it("opens valid selection without repeated selection focus or scroll", () => {
     const destination = cell(1, 1),
       opts = { rowCount: 3, colCount: 3, todayColIdx: 0, onSelect: vi.fn(), onOpen: vi.fn() },
-      { result, rerender } = renderHook((o: Options) => useScheduleKeyboardNav(o), {
+      { rerender } = renderHook((o: Options) => useScheduleKeyboardNav(o), {
         initialProps: opts,
       })
     press("ArrowRight")
@@ -118,7 +113,6 @@ describe("schedule selection after visible dimensions change", () => {
       expect(opts.onSelect).not.toHaveBeenCalled()
       expect(focus).not.toHaveBeenCalled()
       expect(scroll).not.toHaveBeenCalled()
-      expect(result.current.activeCell).toEqual({ row: 1, col: 1 })
       expect(destination).toHaveFocus()
     } finally {
       focus.mockRestore()
@@ -127,12 +121,11 @@ describe("schedule selection after visible dimensions change", () => {
   })
   it("opens origin without creating selection", () => {
     const origin = cell(0, 0),
-      opts = { rowCount: 1, colCount: 1, todayColIdx: 0, onSelect: vi.fn(), onOpen: vi.fn() },
-      { result } = renderHook(() => useScheduleKeyboardNav(opts))
+      opts = { rowCount: 1, colCount: 1, todayColIdx: 0, onSelect: vi.fn(), onOpen: vi.fn() }
+    renderHook(() => useScheduleKeyboardNav(opts))
     expect(press("Enter").defaultPrevented).toBe(true)
     expect(opts.onOpen).toHaveBeenCalledExactlyOnceWith(0, 0)
     expect(opts.onSelect).not.toHaveBeenCalled()
-    expect(result.current.activeCell).toBeNull()
     expect(origin).not.toHaveFocus()
   })
   it.each([
@@ -140,39 +133,39 @@ describe("schedule selection after visible dimensions change", () => {
     { rowCount: 3, colCount: 0 },
   ])("leaves retained selection for empty grid %j", (dimensions) => {
     const opts = { rowCount: 3, colCount: 3, todayColIdx: 0, onSelect: vi.fn(), onOpen: vi.fn() },
-      { result, rerender } = renderHook((o: Options) => useScheduleKeyboardNav(o), {
+      { rerender } = renderHook((o: Options) => useScheduleKeyboardNav(o), {
         initialProps: opts,
       })
     last()
     opts.onSelect.mockClear()
     rerender({ ...opts, ...dimensions })
     expect(press("Enter").defaultPrevented).toBe(false)
-    expect(result.current.activeCell).toEqual({ row: 2, col: 2 })
     expect(opts.onSelect).not.toHaveBeenCalled()
     expect(opts.onOpen).not.toHaveBeenCalled()
+    rerender(opts)
+    expect(press("Enter").defaultPrevented).toBe(true)
+    expect(opts.onOpen).toHaveBeenCalledExactlyOnceWith(2, 2)
   })
   it("keeps arrow movement relative before clamping", () => {
     const destination = cell(1, 1),
       opts = { rowCount: 3, colCount: 3, todayColIdx: 0, onSelect: vi.fn() },
-      { result, rerender } = renderHook((o: Options) => useScheduleKeyboardNav(o), {
+      { rerender } = renderHook((o: Options) => useScheduleKeyboardNav(o), {
         initialProps: opts,
       })
     last()
     opts.onSelect.mockClear()
     rerender({ ...opts, rowCount: 2, colCount: 2 })
     expect(press("ArrowLeft").defaultPrevented).toBe(true)
-    expect(result.current.activeCell).toEqual({ row: 1, col: 1 })
     expect(opts.onSelect).toHaveBeenCalledExactlyOnceWith(1, 1)
     expect(destination).toHaveFocus()
   })
   it("repairs without callbacks or DOM destination", () => {
     const opts = { rowCount: 3, colCount: 3, todayColIdx: 0 },
-      { result, rerender } = renderHook((o: Options) => useScheduleKeyboardNav(o), {
+      { rerender } = renderHook((o: Options) => useScheduleKeyboardNav(o), {
         initialProps: opts,
       })
     last()
     rerender({ ...opts, rowCount: 1, colCount: 1 })
     expect(press("Enter").defaultPrevented).toBe(true)
-    expect(result.current.activeCell).toEqual({ row: 0, col: 0 })
   })
 })

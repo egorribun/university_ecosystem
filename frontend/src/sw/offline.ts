@@ -80,19 +80,6 @@ async function getDatabase() {
 }
 
 /**
- * Compute a SHA-256 fingerprint of a pending request for
- * deduplication.  Idempotent methods (PUT, DELETE, HEAD) with the same URL+body
- * should only appear once in the queue.  POST requests use a random idempotency
- * key generated at enqueue time instead.
- */
-async function digestKey(input: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input))
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("")
-}
-
-/**
  * Initialize IndexedDB for offline interaction queue.
  */
 export async function initOfflineQueue() {
@@ -120,35 +107,13 @@ export async function storePendingReport(record: {
   reportUrl: string
   timestamp: number
   payload?: unknown
-  method?: string
   sessionNonce?: string | null
 }) {
-  const method = (record.method ?? "POST").toUpperCase()
   const sessionNonce = record.sessionNonce ?? null
-  const idempotentMethods = ["GET", "PUT", "DELETE", "HEAD"]
-
-  if (idempotentMethods.includes(method)) {
-    // deduplicate idempotent requests by a framed
-    // method+URL+body+session tuple so different methods, field boundaries and
-    // browser sessions cannot collide. A user going offline then back online while
-    // the same resource is pending should not enqueue duplicate requests that create
-    // duplicate side-effects.
-    const dedupeKey = await digestKey(
-      JSON.stringify([method, record.reportUrl, record.payload ?? null, sessionNonce])
-    )
-    return withOpenDatabase(async (db) => {
-      const existing = await db.getAllFromIndex(STORES.REPORT, "dedupeKey", dedupeKey)
-      if (existing.length > 0) {
-        return // already queued — skip
-      }
-      return db.add(STORES.REPORT, { ...record, method, dedupeKey, sessionNonce })
-    })
-  }
-
-  // POST (and other non-idempotent): always enqueue; attach a random idempotency
-  // key so the server can deduplicate retries on its side (via Idempotency-Key header).
+  // Always enqueue as POST with a random idempotency key so the server can
+  // deduplicate retries on its side (via Idempotency-Key header).
   const idempotencyKey = crypto.randomUUID()
-  return addRecord(STORES.REPORT, { ...record, method, idempotencyKey, sessionNonce })
+  return addRecord(STORES.REPORT, { ...record, method: "POST", idempotencyKey, sessionNonce })
 }
 
 export async function readPendingReports() {

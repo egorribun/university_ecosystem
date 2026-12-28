@@ -185,7 +185,7 @@ export function MapSidebar({
   /* ── Body scroll lock for mobile sheet ── */
   useEffect(() => {
     if (!isMobile || !isOpen) return
-    setOverlayState("map-sidebar", { scrollLocked: true, blurred: false })
+    setOverlayState("map-sidebar", { scrollLocked: true })
     return () => setOverlayState("map-sidebar", null)
   }, [isMobile, isOpen, setOverlayState])
 

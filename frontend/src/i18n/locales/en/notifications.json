@@ -1,10 +1,4 @@
 {
-  "defaultTitle": "University Ecosystem",
-  "defaultBody": "You have a new notification.",
-  "new": "New",
-  "toast": {
-    "open": "Open"
-  },
   "topics": {
     "newsPublished": "Published news",
     "scheduleChanged": "Schedule changes",
@@ -19,7 +13,6 @@
     "unsupported": "unsupported"
   },
   "messages": {
-    "noTopics": "No topics selected",
     "browserUnsupported": "Your browser doesn't support push notifications",
     "notificationsUnsupported": "Notifications aren't supported in this browser",
     "workerNotReady": "The browser's service worker didn't start. Refresh the page and turn notifications on again",

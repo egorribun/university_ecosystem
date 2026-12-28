@@ -178,11 +178,6 @@ vi.mock("@/push/subscribe", () => ({
     mockSetPersistedTopics(topics, opts),
 }))
 
-const mockIsSafariIOS = vi.fn<() => boolean>(() => false)
-vi.mock("@/utils/browser", () => ({
-  isSafariIOS: () => mockIsSafariIOS(),
-}))
-
 const defaultT = (key: string, opts?: Record<string, unknown>) =>
   opts && "label" in opts ? `${key}:${String(opts.label)}` : key
 
@@ -289,7 +284,6 @@ describe("usePushPreferences behavioral contracts", () => {
     mockEnsurePushSubscription.mockResolvedValue(null)
     mockGetPersistedTopics.mockReturnValue(undefined)
     mockGetOwnedPushSubscription.mockResolvedValue(null)
-    mockIsSafariIOS.mockReturnValue(false)
     mockFetchPushTopics.mockReturnValue(never())
     mockUpdatePushTopics.mockResolvedValue(undefined)
     mockDeleteSubscription.mockResolvedValue(undefined)
@@ -464,32 +458,6 @@ describe("usePushPreferences behavioral contracts", () => {
     client.clear()
   })
 
-  it("joins selected topic labels with a comma and space and omits empty labels", async () => {
-    const client = createQueryClient()
-    mockFetchPushTopics.mockResolvedValue(
-      serverTopics(true, ["news.published", "events.published"])
-    )
-
-    const { result, rerender } = renderHook(() => usePushPreferences(), {
-      wrapper: createWrapper(client),
-    })
-
-    await waitFor(() => expect(result.current.topicsReady).toBe(true))
-    expect(result.current.selectedTopicsDescription).toBe(
-      "notifications:topics.newsPublished, notifications:topics.eventsPublished"
-    )
-
-    activeTranslation = {
-      ...defaultTranslation,
-      t: (key: string) => (key === "notifications:topics.newsPublished" ? "" : "Events"),
-    }
-    rerender()
-
-    expect(result.current.selectedTopicsDescription).toBe("Events")
-    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
-    client.clear()
-  })
-
   it("shows optimistic enabled state while enableNotifications is pending", async () => {
     const client = createQueryClient()
     installNotification("granted")
@@ -565,7 +533,7 @@ describe("usePushPreferences behavioral contracts", () => {
     client.clear()
   })
 
-  it("clears a prior pushSubscription when re-enabling yields no subscription", async () => {
+  it("clears a prior subscription when re-enabling yields no subscription", async () => {
     const client = createQueryClient()
     const existing = createMockSubscription("https://push.example.invalid/existing")
     installNotification("granted")
@@ -576,13 +544,12 @@ describe("usePushPreferences behavioral contracts", () => {
     const { result } = renderHook(() => usePushPreferences(), {
       wrapper: createWrapper(client),
     })
-    await waitFor(() => expect(result.current.pushSubscription).toBe(existing))
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
 
     await act(async () => {
       await result.current.enableNotifications()
     })
 
-    expect(result.current.pushSubscription).toBeNull()
     expect(result.current.notificationsEnabled).toBe(false)
     client.clear()
   })
@@ -606,7 +573,7 @@ describe("usePushPreferences behavioral contracts", () => {
       await result.current.enableNotifications()
     })
 
-    expect(result.current.pushSubscription).toBe(created)
+    expect(result.current.notificationsEnabled).toBe(true)
     expect(result.current.notificationPermission).toBe("denied")
     client.clear()
   })
@@ -635,9 +602,8 @@ describe("usePushPreferences behavioral contracts", () => {
 
     await waitFor(() => {
       expect(result.current.pushInitializing).toBe(false)
-      expect(result.current.pushSubscription).toBeNull()
+      expect(result.current.notificationsEnabled).toBe(false)
     })
-    expect(result.current.notificationsEnabled).toBe(false)
     client.clear()
   })
 
@@ -679,14 +645,13 @@ describe("usePushPreferences behavioral contracts", () => {
     const { result } = renderHook(() => usePushPreferences(), {
       wrapper: createWrapper(client),
     })
-    await waitFor(() => expect(result.current.pushSubscription).toBe(sub))
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
 
     mockIsPushSupported.mockReturnValue(false)
     await act(async () => {
       await result.current.disableNotifications()
     })
 
-    expect(result.current.pushSubscription).toBeNull()
     expect(result.current.notificationsEnabled).toBe(false)
     client.clear()
   })
@@ -712,12 +677,11 @@ describe("usePushPreferences behavioral contracts", () => {
       setConfirmedUser("user-8")
     })
 
-    await waitFor(() => expect(result.current.pushSubscription).toBe(nextSub))
-    expect(result.current.notificationsEnabled).toBe(true)
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
     client.clear()
   })
 
-  it("clears a prior pushSubscription when the service worker reports no active subscription on disable", async () => {
+  it("clears a prior subscription when the service worker reports no active subscription on disable", async () => {
     const client = createQueryClient()
     const sub = createMockSubscription("https://push.example.invalid/stale-local")
     mockGetOwnedPushSubscription.mockResolvedValue(sub)
@@ -726,13 +690,12 @@ describe("usePushPreferences behavioral contracts", () => {
     const { result } = renderHook(() => usePushPreferences(), {
       wrapper: createWrapper(client),
     })
-    await waitFor(() => expect(result.current.pushSubscription).toBe(sub))
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
 
     await act(async () => {
       await result.current.disableNotifications()
     })
 
-    expect(result.current.pushSubscription).toBeNull()
     expect(result.current.notificationsEnabled).toBe(false)
     client.clear()
   })
@@ -971,7 +934,7 @@ describe("usePushPreferences behavioral contracts", () => {
       wrapper: createWrapper(client),
     })
 
-    await waitFor(() => expect(result.current.pushSubscription).toBe(user7Sub))
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     mockIsPushSupported.mockReturnValue(false)
@@ -983,7 +946,6 @@ describe("usePushPreferences behavioral contracts", () => {
     })
 
     await waitFor(() => expect(result.current.pushSupported).toBe(false))
-    expect(result.current.pushSubscription).toBeNull()
     expect(result.current.notificationsEnabled).toBe(false)
     expect(mockGetOwnedPushSubscription).not.toHaveBeenCalled()
     client.clear()
@@ -1031,14 +993,13 @@ describe("usePushPreferences behavioral contracts", () => {
     })
 
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
-    expect(result.current.pushSubscription).toBeNull()
+    expect(result.current.notificationsEnabled).toBe(false)
 
     await act(async () => {
       pendingUser7.resolve(createMockSubscription("https://push.example.invalid/stale-user-7"))
       await pendingUser7.promise
     })
 
-    expect(result.current.pushSubscription).toBeNull()
     expect(result.current.notificationsEnabled).toBe(false)
     client.clear()
   })

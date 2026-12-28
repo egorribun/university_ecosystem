@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useMemo, useRef } from "react"
+import { useCallback, useEffect, useEffectEvent, useState, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { AnimatePresence, m } from "framer-motion"
 import "@/styles/tokens/schedule.css"
@@ -42,6 +42,7 @@ import {
 } from "@/components/schedule/scheduleUtils"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { getCampusClockParts, getCampusToday } from "@/utils/campusTimezone"
+import { calendarWeekStart, offsetWeekStart, weekOffsetOfDate } from "@/utils/scheduleUtils"
 import { useAuth } from "@/contexts/AuthContext"
 import { useAuthBootstrapPending } from "@/contexts/AuthBootstrapContext"
 import { getConfirmedUserId } from "@/stores/authIdentity"
@@ -55,6 +56,10 @@ import {
   reducedMotionTransition,
 } from "@/utils/reducedMotion"
 
+function toWeekdayIndex(date: Date): number {
+  return (date.getDay() + 6) % 7
+}
+
 function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const { t } = useTranslation(["schedule", "common"])
   const isOnline = useOnlineStatus()
@@ -62,7 +67,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const isMobile = useMediaQuery(`(max-width: ${breakpoints.desktop})`)
   const weekOffset = useWeekOffset()
   const { showPastLessons } = useScheduleDisplayPreferences()
-  const { resetPreferences } = useScheduleUIActions()
+  const { resetPreferences, setWeekOffset } = useScheduleUIActions()
   const hiddenWeekdays = useHiddenWeekdays()
 
   const scheduleData = useScheduleData()
@@ -92,6 +97,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     lessonDaysForMonth,
     lessonTypeLabels,
     todayLessons,
+    showDateParity,
   } = scheduleData
 
   // Once available, keep the view mounted during later loads so day controls
@@ -103,6 +109,22 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   // The mini-calendar navigates months on its own; its lesson dots follow the month it shows.
   // Before user selection it derives from nowTick so SSR epoch placeholders transition cleanly.
   const [selectedMiniCalendarMonth, setSelectedMiniCalendarMonth] = useState<Date | null>(null)
+  // The hidden days are kept with the pick to tell whether they changed since.
+  const [picked, setPicked] = useState<{ date: Date; hiddenWeekdays: number[] } | null>(null)
+  const [scrollDayRequest, setScrollDayRequest] = useState<{
+    dayIdx: number
+    seq: number
+  } | null>(null)
+  // The picked day's column stands out only while its week is on screen.
+  const selectedDayIdx =
+    picked &&
+    calendarWeekStart(picked.date) ===
+      offsetWeekStart(getCampusToday(nowTick, timeZone), weekOffset)
+      ? toWeekdayIndex(picked.date)
+      : undefined
+  // A picked day the person has hidden is shown for now; the saved choice stays,
+  // and a later change of the hidden days wins.
+  const revealedDayIdx = picked?.hiddenWeekdays === hiddenWeekdays ? selectedDayIdx : undefined
   const miniCalendarMonth = useMemo(
     () => selectedMiniCalendarMonth ?? getCampusToday(nowTick, timeZone),
     [selectedMiniCalendarMonth, nowTick, timeZone]
@@ -110,6 +132,16 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const miniCalendarLessonDays = useMemo(
     () => lessonDaysForMonth(miniCalendarMonth),
     [lessonDaysForMonth, miniCalendarMonth]
+  )
+  const handleMiniCalendarDayClick = useCallback(
+    (date: Date) => {
+      setPicked({ date, hiddenWeekdays })
+      setWeekOffset(weekOffsetOfDate(date, getCampusToday(nowTick, timeZone)))
+      showDateParity(date)
+      const dayIdx = toWeekdayIndex(date)
+      setScrollDayRequest((prev) => ({ dayIdx, seq: (prev?.seq ?? 0) + 1 }))
+    },
+    [nowTick, timeZone, setWeekOffset, showDateParity, hiddenWeekdays]
   )
 
   /* ── Day complete flag for confetti ── */
@@ -188,8 +220,11 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   }, [schedule, showPastLessons, hasToday, todayIdx, weekdayBackend, minutesNow])
 
   const visibleWeekdayBackend = useMemo(
-    () => weekdayBackend.filter((_, index) => !hiddenWeekdays.includes(index)),
-    [weekdayBackend, hiddenWeekdays]
+    () =>
+      weekdayBackend.filter(
+        (_, index) => index === revealedDayIdx || !hiddenWeekdays.includes(index)
+      ),
+    [weekdayBackend, hiddenWeekdays, revealedDayIdx]
   )
 
   const googleCalendarSelection = useMemo(
@@ -319,6 +354,21 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     [googleCalendarSelection, getLessonTypeLabel, t]
   )
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
+
+  const scrollToDayColumn = useEffectEvent((dayIdx: number) => {
+    const el = document.getElementById(`sched-day-col-${dayIdx}`)
+    if (!el) return
+    el.scrollIntoView({
+      behavior: prefersReduced ? "instant" : "smooth",
+      block: "nearest",
+      inline: "nearest",
+    })
+  })
+
+  useEffect(() => {
+    if (!scrollDayRequest) return
+    scrollToDayColumn(scrollDayRequest.dayIdx)
+  }, [scrollDayRequest])
 
   const confirmDeleteLesson = useCallback(async () => {
     const id = pendingDeleteId!
@@ -457,6 +507,8 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                         <ScheduleDesktopTable
                           {...sharedViewProps}
                           getLessonTypeLabel={getLessonTypeLabel}
+                          selectedDayIdx={selectedDayIdx}
+                          revealedDayIdx={revealedDayIdx}
                         />
                       )}
                     </m.div>
@@ -476,7 +528,9 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                   lessonDays={miniCalendarLessonDays}
                   month={miniCalendarMonth}
                   nowTick={nowTick}
+                  selectedDate={picked?.date}
                   onMonthChange={setSelectedMiniCalendarMonth}
+                  onDayClick={handleMiniCalendarDayClick}
                   isLoading={isLoading}
                 />
               </FadeSection>

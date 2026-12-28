@@ -11,19 +11,15 @@ import {
 import { QueryClientContext } from "@tanstack/react-query"
 import { isAxiosError } from "axios"
 import api from "@/api/client"
-import type { EventAttendanceOut } from "@/api/generated/types.gen"
 import type { Event } from "@/types/Event"
 import type { User } from "@/types/User"
 import { useTranslation } from "react-i18next"
 import { requestPushEducation } from "@/app/pwaEvents"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
-import { eventQrKey, eventRegistrationKey } from "@/utils/accountLocalData"
+import { eventRegistrationKey } from "@/utils/accountLocalData"
 import { invalidateDashboardEvents } from "@/hooks/useDashboardEvents"
 
 const regKey = eventRegistrationKey
-const qrKey = eventQrKey
-
-export type EventQrStorageMode = "persistent" | "memory"
 
 interface UseEventRegistrationOptions {
   eventId: string
@@ -34,8 +30,6 @@ interface UseEventRegistrationOptions {
    */
   initialRegistered?: boolean
   initialParticipantCount?: number
-  initialQrToken?: string
-  qrStorage?: EventQrStorageMode
   onNotify?: (message: string) => void
 }
 
@@ -60,8 +54,6 @@ export function useEventRegistration({
   user,
   initialRegistered,
   initialParticipantCount = 0,
-  initialQrToken,
-  qrStorage = "persistent",
   onNotify,
 }: UseEventRegistrationOptions) {
   const { t } = useTranslation(["events"])
@@ -75,7 +67,6 @@ export function useEventRegistration({
   }
   const [isRegistered, setIsRegistered] = useState(initialRegistered ?? false)
   const [participantCount, setParticipantCount] = useState(initialParticipantCount)
-  const [qrToken, setQrToken] = useState<string | undefined>(initialQrToken)
   const [stateScope, setStateScope] = useState<RegistrationScope>(() => ({
     eventId,
     userId,
@@ -84,7 +75,6 @@ export function useEventRegistration({
   const activeScopeRef = useRef<RegistrationScope | null>(stateScope)
   const restoringScopeRef = useRef<RegistrationScope | null>(null)
   const inFlightScopeRef = useRef<RegistrationScope | null>(null)
-  const persistedQrKeyRef = useRef<string | null>(null)
   const [pendingOperations, setPendingOperations] = useState<ReadonlySet<PendingOperation>>(
     () => new Set()
   )
@@ -92,18 +82,10 @@ export function useEventRegistration({
 
   useIsomorphicLayoutEffect(() => {
     activeScopeRef.current = stateScope
-    if (userId == null && persistedQrKeyRef.current !== null) {
-      try {
-        localStorage.removeItem(persistedQrKeyRef.current)
-      } catch {
-        // ignore
-      }
-      persistedQrKeyRef.current = null
-    }
     return () => {
       activeScopeRef.current = null
     }
-  }, [stateScope, userId])
+  }, [stateScope])
 
   const beginPendingOperation = (operationScope: RegistrationScope) => {
     const operation: PendingOperation = { scope: operationScope }
@@ -141,7 +123,6 @@ export function useEventRegistration({
     setStateScope({ eventId, userId, initialRegistered })
     setIsRegistered(initialRegistered ?? false)
     setParticipantCount(initialParticipantCount)
-    setQrToken(initialQrToken)
   }
 
   // The server's answer replaces whatever was restored locally while waiting for it.
@@ -174,6 +155,7 @@ export function useEventRegistration({
   useEffect(() => {
     if (!userId) return
     if (!isRegistered && restoringScopeRef.current === stateScope) return
+    if (isRegistered) restoringScopeRef.current = null
     try {
       if (isRegistered) {
         localStorage.setItem(regKey(eventId, userId), "1")
@@ -185,57 +167,6 @@ export function useEventRegistration({
     }
   }, [isRegistered, eventId, userId, stateScope])
 
-  // A My-page token is authoritative but stays in memory. Remove only the
-  // visited event's legacy value for the current user; other scopes are untouched.
-  useEffect(() => {
-    if (qrStorage !== "memory") return
-    if (userId == null) {
-      setQrToken(undefined)
-      return
-    }
-    setQrToken(initialRegistered ? initialQrToken : undefined)
-    try {
-      localStorage.removeItem(qrKey(eventId, userId))
-    } catch {
-      // Storage can be unavailable; never fall back to it in memory mode.
-    }
-  }, [qrStorage, initialRegistered, initialQrToken, eventId, userId])
-
-  // Sync QR token with registered state and localStorage outside My.
-  useEffect(() => {
-    if (qrStorage === "memory") return
-    if (!isRegistered) {
-      // Recovery schedules a registered render. Keep its caches intact until
-      // that render commits, without carrying the recovery into another scope.
-      if (restoringScopeRef.current === stateScope) return
-      setQrToken(undefined)
-      try {
-        localStorage.removeItem(qrKey(eventId, userId))
-      } catch {
-        // ignore
-      }
-      return
-    }
-
-    restoringScopeRef.current = null
-    if (initialQrToken) {
-      setQrToken(initialQrToken)
-      try {
-        localStorage.setItem(qrKey(eventId, userId), initialQrToken)
-      } catch {
-        // ignore
-      }
-    } else {
-      // Try to recover from localStorage
-      try {
-        const stored = localStorage.getItem(qrKey(eventId, userId))
-        if (stored) setQrToken(stored)
-      } catch {
-        // ignore
-      }
-    }
-  }, [isRegistered, initialQrToken, eventId, userId, stateScope, qrStorage])
-
   const sync = useCallback(async (): Promise<"registered" | "unregistered" | null> => {
     const operationScope = stateScope
     try {
@@ -246,29 +177,6 @@ export function useEventRegistration({
 
       if (typeof event?.participant_count === "number") {
         setParticipantCount(event.participant_count)
-      }
-
-      if (nextRegistered) {
-        const code = event.my_qr_token
-        if (code) {
-          setQrToken(code)
-          if (qrStorage !== "memory") {
-            try {
-              localStorage.setItem(qrKey(eventId, userId), code)
-            } catch {
-              // ignore
-            }
-          }
-        } else if (qrStorage === "memory") {
-          setQrToken(undefined)
-        }
-      } else {
-        setQrToken(undefined)
-        try {
-          localStorage.removeItem(qrKey(eventId, userId))
-        } catch {
-          // ignore
-        }
       }
 
       // A different mounted card can change the shared cache while this hook's
@@ -286,7 +194,7 @@ export function useEventRegistration({
     } catch {
       return null
     }
-  }, [eventId, stateScope, userId, qrStorage])
+  }, [eventId, stateScope, userId])
 
   const register = async (e?: React.MouseEvent) => {
     if (e) e.stopPropagation()
@@ -301,26 +209,15 @@ export function useEventRegistration({
         setOptimisticCount({ scope: operationScope, value: participantCount + 1 })
 
         try {
-          const res = await api.post<EventAttendanceOut>("/events/attendance", {
+          await api.post("/events/attendance", {
             event_id: eventId,
           })
           if (!isCurrentScope(activeScopeRef, operationScope)) return
-          const code = res.data.qr_token ?? undefined
           setIsRegistered(true)
-          setQrToken(code)
           setParticipantCount((c) => c + 1)
           onNotify?.(t("events:card.messages.registerSuccess"))
           refreshEventLists()
           if (userId != null) requestPushEducation(String(userId))
-          if (code && qrStorage !== "memory") {
-            const storageKey = qrKey(eventId, userId)
-            try {
-              localStorage.setItem(storageKey, code)
-              persistedQrKeyRef.current = storageKey
-            } catch {
-              // ignore
-            }
-          }
         } catch (error) {
           // Optimistic state auto-reverts when transition completes
           if (!isCurrentScope(activeScopeRef, operationScope)) return
@@ -372,17 +269,9 @@ export function useEventRegistration({
           await api.delete("/events/attendance", { data: { event_id: eventId } })
           if (!isCurrentScope(activeScopeRef, operationScope)) return
           setIsRegistered(false)
-          setQrToken(undefined)
           setParticipantCount((c) => Math.max(0, c - 1))
           onNotify?.(t("events:card.messages.unregisterSuccess"))
           refreshEventLists()
-          try {
-            const storageKey = qrKey(eventId, userId)
-            localStorage.removeItem(storageKey)
-            if (persistedQrKeyRef.current === storageKey) persistedQrKeyRef.current = null
-          } catch {
-            // ignore
-          }
         } catch (error) {
           // Optimistic state auto-reverts when transition completes
           if (!isCurrentScope(activeScopeRef, operationScope)) return
@@ -422,7 +311,6 @@ export function useEventRegistration({
       optimisticRegistered.scope === stateScope ? optimisticRegistered.value : isRegistered,
     participantCount:
       optimisticCount.scope === stateScope ? optimisticCount.value : participantCount,
-    qrToken: qrStorage === "memory" && userId == null ? undefined : qrToken,
     isLoading: Array.from(pendingOperations).some((operation) => operation.scope === stateScope),
     register,
     unregister,

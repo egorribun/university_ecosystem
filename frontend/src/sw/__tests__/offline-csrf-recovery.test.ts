@@ -138,7 +138,6 @@ describe("offline replay after a marked CSRF rejection", () => {
     await storePendingReport({
       url: "/notifications",
       reportUrl: "/api/v1/profile",
-      method: "POST",
       payload: { action: "open" },
       timestamp: Date.now(),
       sessionNonce: SESSION,

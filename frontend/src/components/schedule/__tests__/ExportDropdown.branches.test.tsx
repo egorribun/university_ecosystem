@@ -97,9 +97,8 @@ describe("ExportDropdown — branches", () => {
     expect(shouldHandleExportMenuKey("Tab")).toBe(false)
     expect(shouldListenForExportMenu(true)).toBe(true)
     expect(shouldListenForExportMenu(false)).toBe(false)
-    expect(shouldShowExportSpinner(undefined, null)).toBe(false)
-    expect(shouldShowExportSpinner(false, "png")).toBe(true)
-    expect(shouldShowExportSpinner(true, null)).toBe(true)
+    expect(shouldShowExportSpinner(null)).toBe(false)
+    expect(shouldShowExportSpinner("png")).toBe(true)
     expect(getExportChevronClass(false)).toBe(
       "shrink-0 opacity-50 transition-transform duration-200 motion-reduce:transition-none "
     )
@@ -369,13 +368,6 @@ describe("ExportDropdown — branches", () => {
     // `disabled: !gridRef?.current` true-branch.
     expect(screen.getByRole("menuitem", { name: "schedule:export.png" })).toBeDisabled()
     expect(exportMocks.png).not.toHaveBeenCalled()
-  })
-
-  it("renders the busy spinner when isExporting is true", () => {
-    render(<ExportDropdown isExporting />)
-    // The spinner replaces the Download icon; the trigger still shows the label.
-    expect(trigger()).toBeInTheDocument()
-    expect(trigger().querySelector(".animate-spin")).toBeInTheDocument()
   })
 
   it("closes the menu on Escape (keydown effect Escape branch)", async () => {
@@ -742,13 +734,14 @@ describe("ExportDropdown — branches", () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(() => true),
     }))
+    let resolveExport!: (result: ExportResult) => void
+    exportMocks.pdf.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveExport = resolve))
+    )
     try {
-      render(<ExportDropdown isExporting gridRef={gridRefWithEl()} />)
+      render(<ExportDropdown gridRef={gridRefWithEl()} />)
       expect(matchMediaSpy).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)")
       const button = trigger()
-      const triggerSpinner = button.querySelector(".animate-spin")
-      expect(triggerSpinner).toHaveClass("motion-reduce:animate-none")
-      expect(triggerSpinner).toHaveAttribute("aria-hidden", "true")
       const icons = button.querySelectorAll("svg")
       expect(icons[icons.length - 1]).toHaveClass("motion-reduce:transition-none")
 
@@ -757,6 +750,13 @@ describe("ExportDropdown — branches", () => {
       expect(transition.duration).toBe(0)
       expect(initial).toMatchObject({ y: 0, scale: 1 })
       expect(exit).toMatchObject({ y: 0, scale: 1 })
+      await user.click(screen.getByRole("menuitem", { name: "schedule:export.pdf" }))
+      await waitFor(() => expect(button.querySelector(".animate-spin")).toBeInTheDocument())
+      const triggerSpinner = button.querySelector(".animate-spin")
+      expect(triggerSpinner).toHaveClass("motion-reduce:animate-none")
+      expect(triggerSpinner).toHaveAttribute("aria-hidden", "true")
+      resolveExport({ success: true })
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
     } finally {
       matchMediaSpy.mockRestore()
     }

@@ -23,7 +23,6 @@ import {
   FlipCountdown,
   createFlipResetCleanup,
   getSecondsUntilTarget,
-  invokeCountdownCompletion,
   isCountdownUrgent,
   padTwo,
   shouldCompleteCountdown,
@@ -56,10 +55,6 @@ describe("FlipCountdown", () => {
     expect(shouldTickCountdown("hidden")).toBe(false)
     expect(shouldCompleteCountdown(0)).toBe(true)
     expect(shouldCompleteCountdown(1)).toBe(false)
-    const completion = vi.fn()
-    invokeCountdownCompletion(completion)
-    invokeCountdownCompletion(undefined)
-    expect(completion).toHaveBeenCalledTimes(1)
     expect(shouldRenderFlipFlaps(true)).toBe(true)
     expect(shouldRenderFlipFlaps(false)).toBe(false)
     expect(isCountdownUrgent(0)).toBe(false)
@@ -158,27 +153,31 @@ describe("FlipCountdown", () => {
     expect(reset).toHaveBeenCalledTimes(1)
   })
 
-  it("fires onComplete when the countdown reaches zero", () => {
-    const onComplete = vi.fn()
+  it("clears its interval when the countdown reaches zero", () => {
+    const clearIntervalSpy = vi.spyOn(globalThis, "clearInterval")
     // 1s left so a single tick hits zero deterministically.
     vi.setSystemTime(new Date(2026, 5, 16, 9, 59, 59))
-    render(<FlipCountdown targetMinutes={600} onComplete={onComplete} />)
-    expect(onComplete).not.toHaveBeenCalled()
-    act(() => {
-      vi.advanceTimersByTime(1000)
-    })
-    expect(onComplete).toHaveBeenCalledTimes(1)
-    // Additional ticks at 0s must not re-fire onComplete.
-    act(() => {
-      vi.advanceTimersByTime(3000)
-    })
-    expect(onComplete).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole("timer")).toHaveAttribute(
-      "aria-label",
-      "schedule:countdown.ariaLabel:0:0"
-    )
-    // 0s is no longer urgent (isUrgent requires secondsLeft > 0)
-    expect(screen.getByRole("timer")).not.toHaveAttribute("data-urgent")
+    try {
+      render(<FlipCountdown targetMinutes={600} />)
+      expect(clearIntervalSpy).not.toHaveBeenCalled()
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(clearIntervalSpy).toHaveBeenCalledTimes(1)
+      // Additional ticks at 0s must not re-clear or change the displayed zero.
+      act(() => {
+        vi.advanceTimersByTime(3000)
+      })
+      expect(clearIntervalSpy).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole("timer")).toHaveAttribute(
+        "aria-label",
+        "schedule:countdown.ariaLabel:0:0"
+      )
+      // 0s is no longer urgent (isUrgent requires secondsLeft > 0)
+      expect(screen.getByRole("timer")).not.toHaveAttribute("data-urgent")
+    } finally {
+      clearIntervalSpy.mockRestore()
+    }
   })
 
   it("pauses ticking while the tab is hidden", () => {
@@ -265,35 +264,18 @@ describe("FlipCountdown", () => {
     expect(displayedDigits()).toBe("0104")
   })
 
-  it("uses the latest completion callback and tolerates an omitted callback", () => {
-    const first = vi.fn()
-    const latest = vi.fn()
-    vi.setSystemTime(new Date(2026, 5, 16, 9, 59, 59))
-    const { rerender } = render(<FlipCountdown targetMinutes={600} onComplete={first} />)
-    rerender(<FlipCountdown targetMinutes={600} onComplete={latest} />)
-    act(() => vi.advanceTimersByTime(1000))
-    expect(first).not.toHaveBeenCalled()
-    expect(latest).toHaveBeenCalledTimes(1)
-
-    expect(() => {
-      vi.setSystemTime(new Date(2026, 5, 16, 9, 59, 59))
-      render(<FlipCountdown targetMinutes={600} />)
-      act(() => vi.advanceTimersByTime(1000))
-    }).not.toThrow()
-  })
-
   it("clears its interval when unmounted", () => {
-    const onComplete = vi.fn()
+    const clearIntervalSpy = vi.spyOn(globalThis, "clearInterval")
     vi.setSystemTime(new Date(2026, 5, 16, 9, 59, 59))
-    const { unmount } = render(<FlipCountdown targetMinutes={600} onComplete={onComplete} />)
-    unmount()
-    act(() => vi.advanceTimersByTime(2000))
-    expect(onComplete).not.toHaveBeenCalled()
-  })
-
-  it("applies a custom className to the timer container", () => {
-    render(<FlipCountdown targetMinutes={600} className="my-custom-countdown" />)
-    expect(screen.getByRole("timer")).toHaveClass("my-custom-countdown")
+    try {
+      const { unmount } = render(<FlipCountdown targetMinutes={600} />)
+      unmount()
+      expect(clearIntervalSpy).toHaveBeenCalledTimes(1)
+      act(() => vi.advanceTimersByTime(2000))
+      expect(clearIntervalSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      clearIntervalSpy.mockRestore()
+    }
   })
 
   it("renders a deterministic placeholder during SSR regardless of system time", () => {
@@ -308,12 +290,11 @@ describe("FlipCountdown", () => {
   })
 
   it("returns early without scheduling an interval when mounted after the target time", () => {
-    const onComplete = vi.fn()
     const setIntervalSpy = vi.spyOn(globalThis, "setInterval")
 
     try {
       // System time is 09:59:55 (599m 55s); target 500m (08:20) has already passed.
-      render(<FlipCountdown targetMinutes={500} onComplete={onComplete} />)
+      render(<FlipCountdown targetMinutes={500} />)
 
       expect(setIntervalSpy).not.toHaveBeenCalled()
       expect(screen.getByRole("timer")).toHaveAttribute(
@@ -323,7 +304,7 @@ describe("FlipCountdown", () => {
       expect(screen.getByRole("timer")).not.toHaveAttribute("data-urgent")
 
       act(() => vi.advanceTimersByTime(3000))
-      expect(onComplete).not.toHaveBeenCalled()
+      expect(setIntervalSpy).not.toHaveBeenCalled()
     } finally {
       setIntervalSpy.mockRestore()
     }

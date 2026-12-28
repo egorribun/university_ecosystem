@@ -4506,3 +4506,23 @@ the same approval. The newest layer in
 the bound files and of both ledgers. The inventory remains 238 baseline
 identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
 record adds no identity and is not scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-28
+
+### Unused developer scripts and test services removed
+
+The owner removed developer scripts and examples nobody ran, the `redis`,
+`toxiproxy` and `tests` services of `docker-compose.test.yml` (the `postgres`
+service stays) and the drag-and-drop packages the site no longer imported. The
+`tests` service held the connection string of the test database, so the
+detect-secrets hook dropped that `Basic Auth Credentials` fixture from the
+baseline: 238 to 237 identities. No identity was added.
+`tests/test_quality_workflow_contract.py` is a companion of a reviewed Semgrep row
+and lost the checks of the removed files, so its digest and the identity of its
+policy record (505) are rebound one to one under the 2026-12-22 approval for
+v1.1; reason, category, approval date and expiry are unchanged. The newest layer
+in `tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
+the bound files and of both ledgers, and puts the retired identity back for older
+layers. The inventory is 237 baseline identities, 524 dispositions, 27 Gitleaks
+fingerprints and 15 Semgrep rows. This record adds no identity and is not scanner,
+hosted-check or release evidence.

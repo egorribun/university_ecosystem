@@ -75,7 +75,7 @@ def test_production_pooler_has_a_memory_ceiling() -> None:
 
 def test_docker_context_excludes_quality_caches_and_reports() -> None:
     required_patterns = {"**/.cache/", "**/artifacts/", "**/.root-*/"}
-    for name in (".dockerignore", "Dockerfile.test.dockerignore"):
+    for name in (".dockerignore",):
         patterns = {
             line.strip()
             for line in (ROOT / name).read_text(encoding="utf-8").splitlines()

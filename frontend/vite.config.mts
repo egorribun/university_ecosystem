@@ -392,10 +392,6 @@ export default defineConfig(({ mode }) => {
         // watched by build-orchestrated.mjs. Emitted modules and their rendered
         // lengths are unchanged; only minified identifier names may shift.
         experimental: { lazyBarrel: true },
-        onwarn(warning, warn) {
-          if (warning.code === "EVAL" && warning.id?.includes("@protobufjs/inquire")) return
-          warn(warning)
-        },
         output: {
           // An icon that several lazy chunks draw becomes a chunk of its own,
           // named after the icon. Its own prefix keeps an icon such as
@@ -488,7 +484,6 @@ export default defineConfig(({ mode }) => {
             if (id.includes("node_modules/maplibre-gl")) return "vendor-map"
             // Leave PDF libraries to Rolldown's dynamic-import chunking; a
             // manual vendor group makes them reachable from the entry graph.
-            if (id.includes("node_modules/protobufjs")) return "vendor-protobuf"
           },
         },
       },

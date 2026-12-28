@@ -266,4 +266,47 @@ describe("purging the offline RxDB data", () => {
     deleteDatabase.mockRestore()
     expect(await databaseNames(STORAGE_PREFIX)).toEqual([`${STORAGE_PREFIX}0--messages`])
   })
+
+  it("deletes all known legacy databases without RxDB when IndexedDB cannot list them", async () => {
+    const knownLegacyDatabases = [
+      `${STORAGE_PREFIX}0--_rxdb_internal`,
+      `${STORAGE_PREFIX}0--messages`,
+      `${STORAGE_PREFIX}0--notes`,
+      `${STORAGE_PREFIX}0--schedule`,
+    ]
+    const unrelatedDatabase = "rxdb-dexie-another_database--0--messages"
+    const originalDatabases = Object.getOwnPropertyDescriptor(indexedDB, "databases")
+
+    for (const name of knownLegacyDatabases) {
+      await createRawDatabase(name, { id: "legacy", content: PRIVATE_TEXT })
+    }
+    await createRawDatabase(unrelatedDatabase, { id: "other", content: "unrelated" })
+    expect(await databaseNames(STORAGE_PREFIX)).toEqual(knownLegacyDatabases)
+    expect(await databaseNames("rxdb-dexie-another_database")).toEqual([unrelatedDatabase])
+
+    try {
+      vi.resetModules()
+      const untouched = await import("../purge")
+      Object.defineProperty(indexedDB, "databases", { value: undefined, configurable: true })
+      try {
+        await untouched.purgeOfflineDatabase()
+      } finally {
+        if (originalDatabases) {
+          Object.defineProperty(indexedDB, "databases", originalDatabases)
+        } else {
+          Reflect.deleteProperty(indexedDB, "databases")
+        }
+      }
+
+      expect(await databaseNames(STORAGE_PREFIX)).toEqual([])
+      expect(await rawStoredText()).not.toContain(PRIVATE_TEXT)
+      expect(await databaseNames("rxdb-dexie-another_database")).toEqual([unrelatedDatabase])
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase(unrelatedDatabase)
+        request.onsuccess = () => resolve()
+        request.onerror = () => reject(request.error)
+      })
+    }
+  })
 })

@@ -129,7 +129,6 @@ describe("useActivityData cached summary contracts", () => {
   it("refreshes summaries and derived charts when a cached empty summary gains activity", async () => {
     await withCachedSummary(emptySummary(), async (result, client) => {
       expect(result.current).toMatchObject({
-        loading: false,
         hasInitiallyLoaded: true,
         hasAnyData: false,
         isPartial: false,

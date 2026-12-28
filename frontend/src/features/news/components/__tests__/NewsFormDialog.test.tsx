@@ -55,7 +55,6 @@ describe("NewsFormDialog", () => {
   const defaultProps = {
     open: true,
     onClose: vi.fn(),
-    onSuccess: vi.fn(),
   }
 
   beforeEach(() => {
@@ -72,8 +71,7 @@ describe("NewsFormDialog", () => {
 
   it("opens the image picker by keyboard and pointer without publishing", async () => {
     const onClose = vi.fn()
-    const onSuccess = vi.fn()
-    renderWithProviders(<NewsFormDialog open onClose={onClose} onSuccess={onSuccess} />)
+    renderWithProviders(<NewsFormDialog open onClose={onClose} />)
 
     fireEvent.change(screen.getByLabelText(/^Title(?! \()/i), {
       target: { value: "Keyboard image" },
@@ -94,7 +92,6 @@ describe("NewsFormDialog", () => {
     expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
     expect(telemetryMocks.capture).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
-    expect(onSuccess).not.toHaveBeenCalled()
   })
 
   it("renders correctly when open", () => {
@@ -104,7 +101,7 @@ describe("NewsFormDialog", () => {
     expect(screen.getByLabelText(/^News text(?! \()/i)).toBeInTheDocument()
   })
 
-  it("submits the form successfully without image_url when imageless and calls onSuccess and onClose", async () => {
+  it("submits the form successfully without image_url when imageless and calls onClose", async () => {
     const user = userEvent.setup()
     const createPayloads: Array<Record<string, unknown>> = []
 
@@ -141,14 +138,13 @@ describe("NewsFormDialog", () => {
     await user.click(submitBtn)
 
     await waitFor(() => {
-      expect(defaultProps.onSuccess).toHaveBeenCalledTimes(1)
+      expect(defaultProps.onClose).toHaveBeenCalledTimes(1)
     })
     expect(createPayloads).toHaveLength(1)
     expect(createPayloads[0]).not.toHaveProperty("image_url")
     expect(invalidateQueries).toHaveBeenCalledTimes(1)
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["news", "list"] })
-    expect(telemetryMocks.run).toHaveBeenCalledTimes(3)
-    expect(defaultProps.onClose).toHaveBeenCalledTimes(1)
+    expect(telemetryMocks.run).toHaveBeenCalledTimes(2)
   })
 
   it("displays server error upon submission failure", async () => {
@@ -176,7 +172,6 @@ describe("NewsFormDialog", () => {
 
     // Ensure dialog remains open
     expect(defaultProps.onClose).not.toHaveBeenCalled()
-    expect(defaultProps.onSuccess).not.toHaveBeenCalled()
   })
 
   it("previews an image and submits optional English fields with the uploaded URL", async () => {
@@ -223,7 +218,7 @@ describe("NewsFormDialog", () => {
     await waitFor(() => expect(submitBtn).toBeEnabled())
     await user.click(submitBtn)
 
-    await waitFor(() => expect(defaultProps.onSuccess).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(defaultProps.onClose).toHaveBeenCalledTimes(1))
     expect(apiMocks.uploadNewsImage).toHaveBeenCalledWith(image, expect.any(AbortSignal))
     expect(createPayloads).toHaveLength(1)
     expect(createPayloads[0]).toMatchObject({
@@ -375,7 +370,7 @@ describe("NewsFormDialog", () => {
     expect(defaultProps.onClose).not.toHaveBeenCalled()
   })
 
-  it("allows cancelling and supports a dialog without an onSuccess callback", async () => {
+  it("allows cancelling", async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
     renderWithProviders(<NewsFormDialog open={true} onClose={onClose} />)
@@ -407,9 +402,7 @@ describe("NewsFormDialog validation locale regression", () => {
   it("renders required field validation in the active Russian language provider", async () => {
     window.__UE_SELECTED_LANG__ = "ru"
     localStorage.setItem("ue:language", "ru")
-    renderWithProviders(
-      <NewsFormDialog open onClose={() => undefined} onSuccess={() => undefined} />
-    )
+    renderWithProviders(<NewsFormDialog open onClose={() => undefined} />)
     fireEvent.submit(document.querySelector("form")!)
     const title = document.querySelector<HTMLInputElement>("#news-title")!
     const content = document.querySelector<HTMLTextAreaElement>("#news-content")!
@@ -433,7 +426,7 @@ describe("NewsFormDialog validation locale regression", () => {
       )
     )
     await i18n.loadNamespaces("news")
-    renderWithProviders(<NewsFormDialog open onClose={vi.fn()} onSuccess={vi.fn()} />)
+    renderWithProviders(<NewsFormDialog open onClose={vi.fn()} />)
     const publish = { name: i18n.t("news:actions.publish") }
 
     fireEvent.change(document.querySelector("#news-title")!, { target: { value: "A title" } })

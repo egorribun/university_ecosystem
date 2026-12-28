@@ -35,27 +35,15 @@ describe("scheduleUIStore", () => {
     expect(store.getState().hiddenWeekdays).toEqual([0, 4])
   })
 
-  it("replaces the hidden weekdays with a copy of the given list", async () => {
-    const store = await loadStore()
-    const days = [1, 3]
-
-    store.getState().setHiddenWeekdays(days)
-    days.push(5)
-
-    expect(store.getState().hiddenWeekdays).toEqual([1, 3])
-  })
-
   it("persists only the display preferences under the schedule key", async () => {
     const store = await loadStore()
 
-    store.getState().setViewMode("list")
     store.getState().toggleWeekday(3)
     store.getState().togglePastLessons()
     store.getState().toggleCompactMode()
     store.getState().setWeekOffset(5)
 
     expect(storedState()).toEqual({
-      viewMode: "list",
       hiddenWeekdays: [3],
       showPastLessons: false,
       compactMode: true,
@@ -67,7 +55,6 @@ describe("scheduleUIStore", () => {
       STORAGE_KEY,
       JSON.stringify({
         state: {
-          viewMode: "day",
           hiddenWeekdays: [5, 6],
           showPastLessons: false,
           compactMode: true,
@@ -79,7 +66,6 @@ describe("scheduleUIStore", () => {
     const store = await loadStore()
 
     expect(store.getState()).toMatchObject({
-      viewMode: "day",
       hiddenWeekdays: [5, 6],
       showPastLessons: false,
       compactMode: true,
@@ -89,7 +75,6 @@ describe("scheduleUIStore", () => {
 
   it("puts every preference back to its default on reset, including the week", async () => {
     const store = await loadStore()
-    store.getState().setViewMode("list")
     store.getState().toggleWeekday(1)
     store.getState().togglePastLessons()
     store.getState().toggleCompactMode()
@@ -99,13 +84,11 @@ describe("scheduleUIStore", () => {
 
     expect(store.getState()).toMatchObject({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
     })
     expect(storedState()).toEqual({
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -143,9 +126,7 @@ describe("scheduleUIStore in Redux DevTools", () => {
     actions.nextWeek()
     actions.previousWeek()
     actions.goToCurrentWeek()
-    actions.setViewMode("list")
     actions.toggleWeekday(2)
-    actions.setHiddenWeekdays([4])
     actions.togglePastLessons()
     actions.toggleCompactMode()
     actions.resetPreferences()
@@ -155,9 +136,7 @@ describe("scheduleUIStore in Redux DevTools", () => {
       { type: "nextWeek" },
       { type: "previousWeek" },
       { type: "goToCurrentWeek" },
-      { type: "setViewMode" },
       { type: "toggleWeekday" },
-      { type: "setHiddenWeekdays" },
       { type: "togglePastLessons" },
       { type: "toggleCompactMode" },
       { type: "resetPreferences" },

@@ -65,10 +65,7 @@
     "viewer": {
       "openLink": "Open link",
       "hints": {
-        "auto": "Stories advance automatically.",
-        "keyboard": "Use the left and right arrow keys to move between stories.",
-        "swipe": "Swipe left or right to switch stories.",
-        "tap": "Tap the right side to skip ahead and the left side to go back."
+        "auto": "Stories advance automatically."
       },
       "aria": {
         "dialog": "Story {{index}} of {{total}}: {{title}}",

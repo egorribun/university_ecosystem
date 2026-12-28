@@ -132,7 +132,6 @@ describe(": worker lifecycle keeps queued records on hold", () => {
           worker.listeners,
           SERVICE_WORKER_MESSAGE_TYPES.PROCESS_NOTIFICATION_CLICK_QUEUE
         ),
-        sendSync(worker.listeners, "navigation-sync"),
         sendSync(worker.listeners, "sync-offline-mutations"),
       ])
 

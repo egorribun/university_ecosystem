@@ -5,7 +5,7 @@ import { cn } from "@/utils/cn"
 type InputVariantProps = {
   error?: boolean | null
   fullWidth?: boolean | null
-  size?: "sm" | "md" | "lg" | null
+  size?: "sm" | "md" | null
 }
 
 type InputVariantFn = (props?: InputVariantProps) => string
@@ -37,7 +37,6 @@ function inputVariants(props?: InputVariantProps): string {
           size: {
             sm: "px-3 py-2 text-sm min-h-11",
             md: "px-4 py-3 text-base min-h-12",
-            lg: "px-5 py-4 text-lg min-h-14",
           },
         },
         defaultVariants: {
@@ -53,7 +52,7 @@ function inputVariants(props?: InputVariantProps): string {
 
 export type InputProps = Omit<ComponentPropsWithoutRef<"input">, "size"> &
   InputVariantProps & {
-    size?: "sm" | "md" | "lg"
+    size?: "sm" | "md"
   }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(

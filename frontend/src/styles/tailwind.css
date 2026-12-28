@@ -16,7 +16,6 @@
   --color-surface: var(--bg-surface);
   --color-surface-hover: var(--bg-surface-hover);
   --color-surface-raised: var(--bg-surface-raised);
-  --color-panel: var(--bg-panel);
   --color-surface-mix: var(--bg-surface-mix);
   --color-input-mix: var(--bg-input-mix);
 
@@ -25,8 +24,6 @@
   --color-text-secondary: var(--text-secondary);
   --color-text-tertiary: var(--text-tertiary);
   --color-inverse-text: var(--text-inverse);
-  --color-text-muted-subtle: var(--text-muted-subtle);
-  --color-primary-text: var(--primary-text);
 
   /* Borders */
   --color-border-subtle: var(--border-subtle);
@@ -51,20 +48,12 @@
   --color-warning-text: var(--warning-text);
   --color-error-bg: var(--error-bg);
   --color-error-text: var(--error-text);
-  --color-error-rgb: var(--error-text-rgb);
-
-  /* Brand RGB for manual RGBA usage */
-  --brand-rgb: var(--primary-main-rgb);
-  --brand-hover-rgb: var(--primary-hover-rgb);
 
   /* Radius — sourced from theme.css :root */
   /* Mapped to 16/3xl in sync-tokens if needed, or custom */
   --radius-fluid-lg: var(--fluid-radius-lg);
 
   /* Component Dimensions */
-  --story-card-w: var(--w-story-card);
-  --story-card-w-md: var(--w-story-card-md);
-  --mobile-menu-w: var(--w-mobile-menu);
   --news-card-h-mobile: var(--h-news-card-mobile);
   --news-card-h-desktop: var(--h-news-card-desktop);
   --news-hero-h: var(--h-news-hero);
@@ -89,23 +78,10 @@
 
   /* Spacing Scale (Legacy/Semantic) */
   --spacing-xs: var(--space-2);
-  --spacing-sm: var(--space-3);
   --spacing-md: var(--space-4);
-  --spacing-lg: var(--space-6);
-  --spacing-xl: var(--space-8);
-  --spacing-2xl: var(--space-12);
-  --spacing-3xl: var(--space-16);
   --spacing-fluid-x: var(--fluid-px);
   --spacing-fluid-y: var(--fluid-py);
   --spacing-fluid-gap: var(--fluid-gap);
-  --spacing-fluid-card-p: var(--fluid-card-p);
-
-  /* Touch Targets */
-  --size-touch: var(--size-touch-target);
-
-  /* Navbar Action Buttons — fluid */
-  --size-nav-action: var(--nav-action-size);
-  --spacing-nav-action-gap: var(--nav-action-gap);
 
   /* Typography Scale (Fluid) */
   --text-xs: var(--fs-xs);
@@ -114,13 +90,6 @@
   --text-lg: var(--fs-lg);
   --text-xl: var(--fs-xl);
   --text-2xl: var(--fs-2xl);
-  --text-3xl: var(--fs-h3);
-  --text-4xl: var(--fs-h2);
-  --text-5xl: var(--fs-h1);
-
-  /* Letter Spacing */
-  --tracking-widest-xl: var(--tracking-widest-xl);
-  --tracking-hero: var(--tracking-hero);
 
   /* Font Family — one variable family (Onest, self-hosted via
      @fontsource-variable/onest in routes/__root.tsx) for UI, display and Tailwind's
@@ -137,74 +106,39 @@
 
   /* Micro-Label Typography (mirrors theme.css tokens) */
   --text-label-xs: var(--fs-label-xs);
-  --text-label-md: var(--fs-label-md);
   --text-micro: var(--fs-micro);
   --text-badge: var(--fs-badge);
-  --text-badge-sm: var(--fs-badge-sm);
   --text-input: var(--fs-input);
-  --text-fluid-title-sm: var(--fs-fluid-title-sm);
-  --text-fluid-map-title: var(--fs-fluid-map-title);
   --text-body-sm: var(--fs-body-sm);
-  --text-date-day: var(--fs-date-day);
-  --text-page-title: var(--fs-page-title);
-  --text-card-stat: var(--fs-card-stat);
   --text-detail-title: var(--fs-detail-title);
-  --text-icon-lg: var(--fs-icon-lg);
 
   /* Shadows */
   --shadow-xs: var(--raw-shadow-xs);
   --shadow-sm: var(--raw-shadow-sm);
   --shadow-md: var(--raw-shadow-md);
-  --shadow-premium: var(--raw-shadow-premium);
-  --shadow-premium-lift: var(--raw-shadow-premium-lift);
-  --shadow-up: var(--raw-shadow-up);
   --shadow-surface: var(--raw-shadow-surface);
   --shadow-focus: var(--raw-shadow-focus);
-  --shadow-inner-premium: var(--raw-shadow-inner-premium);
 
   /* Shadows are automatically discovered if they follow --shadow-* pattern */
 
   /* Z-Index — sourced from theme.css :root (14-item scale) */
 
   --navbar-height: var(--navbar-h-base);
-  --navbar-height-scrolled: var(--navbar-h-scrolled);
 
   /* Morphing Navbar — */
   --navbar-pill-max-w: var(--navbar-pill-max-w);
   --navbar-pill-h: var(--navbar-pill-h);
   --navbar-pill-radius: var(--navbar-pill-radius);
   --navbar-pill-mt: var(--navbar-pill-mt);
-  --color-pill-bg: var(--pill-bg);
-  --color-pill-border: var(--pill-border);
-  --color-pill-glow: var(--pill-glow);
-  --color-nav-active: var(--nav-active-color);
-  --color-nav-active-glow: var(--nav-active-glow);
-  --color-drawer-bg: var(--drawer-bg);
   --color-drawer-overlay: var(--drawer-overlay);
-  --color-bottom-pill-bg: var(--bottom-pill-bg);
-  --color-bottom-pill-border: var(--bottom-pill-border);
-  --color-bottom-nav-bg: var(--bottom-nav-bg);
-  --color-notif-badge: var(--notif-badge);
 
   /* Animations — */
-  --animate-nav-bar-enter: nav-bar-enter 0.4s var(--ease-premium) both;
-  --animate-nav-dot-enter: nav-dot-enter 0.3s var(--ease-premium) both;
   /* The story viewer sets the duration, start offset and play state inline. */
   --animate-story-progress: story-progress linear both;
-
-  /* Gradients */
-  --bg-linear-brand: var(--gradient-brand);
-  --bg-linear-news-hero: var(--grad-news-hero);
 
   /* Opacity Scale */
 
   /* Duration and opacity utilities use their matching Tailwind namespaces. */
-
-  /* Screens / Breakpoints */
-  --breakpoint-mobile: 48rem;
-  --breakpoint-tablet: 64rem;
-  --breakpoint-desktop: 80rem;
-  --breakpoint-wide: 84.375rem;
 
   /* Flat surfaces: no blur. Clearing both namespaces leaves every named
      `backdrop-blur-*` / `blur-*` utility without a value, so Tailwind emits
@@ -212,42 +146,18 @@
   --blur-*: initial;
   --backdrop-blur-*: initial;
 
-  /* Scale */
-  --scale-active: 0.98;
-  --scale-hover-subtle: 1.01;
-  --scale-hover-standard: 1.015;
-  --scale-hover-lift: 1.015;
-
   /* Messenger Utilities */
   --color-msg-online: var(--msg-online-color);
-
-  /* Glow & Positioning */
-  --glow-inset-neg: -10%;
-  --glow-inset-subtle-neg: -5%;
 
   /* Semantic Color Mixtures */
   --color-session-revoked: var(--text-session-revoked);
   --color-session-meta: var(--text-session-meta);
   --color-field-label: var(--text-field-label);
   --color-cover-scrim: var(--cover-scrim);
-  --color-event-media-tint-from: var(--event-media-tint-from);
-  --color-event-media-tint-to: var(--event-media-tint-to);
-  --color-event-media-border: var(--event-media-border);
-  --color-event-media-pulse: var(--event-media-pulse);
 
   /* Animations & Keyframes */
   --animate-fade-in: fade-in var(--motion-duration-base, 0.3s) cubic-bezier(0.42, 0, 0.58, 1) both;
-  --animate-card-hover: card-hover var(--motion-duration-medium, 0.42s)
-    cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  --animate-aura-pulse: aura-pulse var(--motion-duration-aura, 14s) ease-in-out infinite;
-  --animate-chip-highlight: chip-highlight 12s ease-in-out infinite;
-  --animate-online-pulse: online-pulse var(--motion-duration-pulse, 1.8s) ease-in-out infinite;
-  --animate-msg-online-pulse: msg-online-pulse var(--motion-duration-pulse-slow, 2s) ease-in-out
-    infinite;
   --animate-msg-typing: msg-typing var(--motion-duration-typing, 1.4s) ease-in-out infinite;
-  --animate-dash-colon-blink: dash-colon-blink var(--motion-duration-pulse-slow, 2s)
-    var(--ease-premium) infinite;
-  --animate-pulse-shadow: pulse-shadow var(--motion-duration-pulse-slow, 2s) ease-in-out infinite;
 
   /* Easing */
   --ease-back-out: var(--ease-back-out);
@@ -260,48 +170,14 @@
 
 /* Map runtime motion tokens to Tailwind's named duration utility namespace. */
 @theme inline {
-  --transition-duration-instant: var(--motion-duration-instant);
   --transition-duration-rapid: var(--motion-duration-rapid);
   --transition-duration-fast: var(--motion-duration-fast);
   --transition-duration-base: var(--motion-duration-base);
-  --transition-duration-default: var(--motion-duration-default);
-  --transition-duration-medium: var(--motion-duration-medium);
   --transition-duration-slow: var(--motion-duration-slow);
   --transition-duration-slower: var(--motion-duration-slower);
-  --transition-duration-lazy: var(--motion-duration-lazy);
-  --transition-duration-hero: var(--motion-duration-hero);
-  --transition-duration-typing: var(--motion-duration-typing);
-  --transition-duration-shimmer: var(--motion-duration-shimmer);
-  --transition-duration-pulse: var(--motion-duration-pulse);
-  --transition-duration-pulse-slow: var(--motion-duration-pulse-slow);
-  --transition-duration-aura: var(--motion-duration-aura);
 }
 
 /* Keep the raw opacity tokens as the source of truth for named utilities. */
-@utility opacity-micro {
-  opacity: var(--opacity-micro);
-}
-
-@utility opacity-whisper {
-  opacity: var(--opacity-whisper);
-}
-
-@utility opacity-faint {
-  opacity: var(--opacity-faint);
-}
-
-@utility opacity-subtle {
-  opacity: var(--opacity-subtle);
-}
-
-@utility opacity-low {
-  opacity: var(--opacity-low);
-}
-
-@utility opacity-dim {
-  opacity: var(--opacity-dim);
-}
-
 @utility opacity-soft {
   opacity: var(--opacity-soft);
 }
@@ -324,17 +200,6 @@
 
 /* ── Animation Keyframes ── */
 
-@keyframes dash-colon-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: var(--opacity-dim);
-  }
-}
-
 @keyframes fade-in {
   /* Removed translateY(0.25rem → 0) that fired 22 times
      per /dashboard initial render (Phase 0 CLSCulprits insight). The 4px
@@ -348,75 +213,6 @@
 
   100% {
     opacity: 1;
-  }
-}
-
-@keyframes card-hover {
-  0% {
-    transform: translateY(0) scale(1);
-    box-shadow: var(--shadow-sm);
-  }
-
-  100% {
-    transform: translateY(-0.125rem) scale(1.03);
-    box-shadow: var(--shadow-md);
-  }
-}
-
-@keyframes aura-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, white calc(var(--opacity-dim) * 100%), transparent);
-  }
-
-  50% {
-    box-shadow: 0 0 0 var(--space-35, 0.875rem)
-      color-mix(in srgb, white calc(var(--opacity-faint) * 100%), transparent);
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, white calc(var(--opacity-faint) * 100%), transparent);
-  }
-}
-
-@keyframes chip-highlight {
-  0% {
-    border-color: color-mix(in srgb, white calc(var(--opacity-dim) * 100%), transparent);
-  }
-
-  50% {
-    border-color: color-mix(in srgb, white calc(var(--opacity-soft) * 100%), transparent);
-  }
-
-  100% {
-    border-color: color-mix(in srgb, white calc(var(--opacity-dim) * 100%), transparent);
-  }
-}
-
-@keyframes online-pulse {
-  0% {
-    transform: scale(1);
-    opacity: var(--opacity-medium);
-  }
-
-  70% {
-    transform: scale(1.8);
-    opacity: 0;
-  }
-
-  100% {
-    transform: scale(1.8);
-    opacity: 0;
-  }
-}
-
-@keyframes msg-online-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 var(--msg-online-pulse);
-  }
-
-  50% {
-    box-shadow: 0 0 0 var(--space-1, 0.25rem) transparent;
   }
 }
 
@@ -434,43 +230,6 @@
   }
 }
 
-@keyframes pulse-shadow {
-  0%,
-  100% {
-    box-shadow: 0 var(--space-1, 0.25rem) 1rem calc(-1 * var(--space-1, 0.25rem))
-      color-mix(in srgb, var(--primary-main) 40%, transparent 60%);
-  }
-
-  50% {
-    box-shadow: 0 var(--space-15, 0.375rem) 1.5rem calc(-1 * var(--space-1, 0.25rem))
-      color-mix(in srgb, var(--primary-main) 55%, transparent 45%);
-  }
-}
-
-@keyframes nav-bar-enter {
-  0% {
-    transform: scaleX(0);
-    opacity: 0;
-  }
-
-  100% {
-    transform: scaleX(1);
-    opacity: 1;
-  }
-}
-
-@keyframes nav-dot-enter {
-  0% {
-    transform: translateX(-50%) scale(0);
-    opacity: 0;
-  }
-
-  100% {
-    transform: translateX(-50%) scale(1);
-    opacity: 1;
-  }
-}
-
 /* Story viewer segment fill: transform only, so it runs on the compositor. */
 @keyframes story-progress {
   from {
@@ -483,8 +242,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-nav-bar-enter,
-  .animate-nav-dot-enter,
   .animate-story-progress {
     animation: none !important;
   }
@@ -654,14 +411,6 @@
   }
 }
 
-@utility container-fluid {
-  margin-left: auto;
-  margin-right: auto;
-  width: 100%;
-  max-width: var(--container-max, 106.25rem);
-  padding-inline: clamp(1rem, 5vw, 4rem);
-}
-
 @utility bg-footer {
   /* Flat, always-dark footer: solid brand-hover in light, page graphite in
      dark, so white footer copy keeps AA contrast without a gradient
@@ -671,18 +420,6 @@
   .dark & {
     background-color: var(--color-graphite-950);
   }
-}
-
-/* Bottom nav pill indicator — flat tinted fill. */
-@utility bottom-nav-pill {
-  background: var(--bottom-pill-bg);
-  border: 1px solid var(--bottom-pill-border);
-}
-
-/* Legacy alias: the SF Pro stack is gone; resolves to the UI family. */
-@utility sf-pro {
-  font-family: var(--font-ui);
-  letter-spacing: var(--tracking-body);
 }
 
 @utility scale-hover {
@@ -747,48 +484,6 @@
   @media (prefers-reduced-motion: reduce) {
     transition: none;
     &:hover {
-      transform: none;
-    }
-  }
-}
-
-/* Footer top accent stripe. Thin gradient bar sitting
-   immediately above the border-top to soften visual abruptness between
-   page content + footer. Gradient defined in `tokens/semantics.css` as
-   `--footer-accent-line` (white-tinted in light, the subtle border in dark). */
-@utility footer-accent-stripe {
-  position: absolute;
-  inset-inline: 0;
-  top: 0;
-  height: 1px;
-  background: var(--footer-accent-line);
-  pointer-events: none;
-}
-
-/* Footer column stagger via Tailwind v4 `@starting-style`.
-   Triggered on element mount (no IntersectionObserver needed unlike the
-   shared `.stagger-item` utility which requires `data-visible="true"`).
-   Use inline `style={{ "--stagger-i": N }}` to set per-column index.
-   Animation auto-respects `prefers-reduced-motion`. */
-@utility footer-stagger-item {
-  --stagger-i: 0;
-  opacity: 1;
-  transform: translateY(0);
-  transition:
-    opacity var(--motion-duration-medium, 500ms) var(--ease-premium),
-    transform var(--motion-duration-medium, 500ms) var(--ease-premium);
-  transition-delay: calc(var(--stagger-i) * 80ms);
-
-  @starting-style {
-    opacity: 0;
-    transform: translateY(0.5rem);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-    transform: none;
-    @starting-style {
-      opacity: 1;
       transform: none;
     }
   }
@@ -996,10 +691,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
   }
 }
 
-@utility surface-raised {
-  @apply bg-(--bg-surface-raised) shadow-sm border border-border-subtle;
-}
-
 @layer utilities {
   /* Dashboard cards — flat solid surface with a 1px border */
   .dash-panel-schedule,
@@ -1019,26 +710,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
     border-color: var(--dash-border-hover);
   }
 
-  .animate-premium-in {
-    /* Removed initial transform translateY(1.25rem) +
-       matching keyframe values. The 20px translate was a major CLS
-       contributor on any page using `.animate-premium-in`. Opacity
-       only preserves the "gentle reveal" aesthetic without layout
-       shift. */
-    opacity: 0;
-    animation: fade-in-up 0.8s var(--ease-premium) forwards;
-  }
-
-  @keyframes fade-in-up {
-    from {
-      opacity: 0;
-    }
-
-    to {
-      opacity: 1;
-    }
-  }
-
   /* Kinetic & Organic Animations */
   @keyframes skeleton-shimmer {
     0% {
@@ -1049,40 +720,10 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
       transform: translateX(100%);
     }
   }
-
-  /* Fluid Padding Utility */
-  .fluid-px {
-    padding-left: var(--space-4);
-    padding-right: var(--space-4);
-
-    @media (min-width: 40rem) {
-      padding-left: var(--space-8);
-      padding-right: var(--space-8);
-    }
-
-    @media (min-width: 56.25rem) {
-      padding-left: var(--space-12);
-      padding-right: var(--space-12);
-    }
-
-    @media (min-width: 64rem) {
-      padding-left: var(--space-16);
-      padding-right: var(--space-16);
-    }
-
-    @media (min-width: 84.375rem) {
-      padding-left: var(--space-20);
-      padding-right: var(--space-20);
-    }
-  }
 }
 
 @utility z-negative {
   z-index: var(--z-negative);
-}
-
-@utility z-hide {
-  z-index: var(--z-hide);
 }
 
 @utility z-base {
@@ -1101,24 +742,12 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
   z-index: var(--z-deep);
 }
 
-@utility z-dialog {
-  z-index: var(--z-dialog);
-}
-
 @utility z-modal {
   z-index: var(--z-modal);
 }
 
-@utility z-floating {
-  z-index: var(--z-floating);
-}
-
 @utility z-toast {
   z-index: var(--z-toast);
-}
-
-@utility z-tooltip {
-  z-index: var(--z-tooltip);
 }
 
 @utility z-navbar {
@@ -1154,28 +783,8 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
   font-size: var(--fs-fluid-h3);
 }
 
-@utility h-news-hero {
-  height: var(--news-hero-h);
-}
-
-@utility h-news-hero-md {
-  height: var(--news-hero-h-md);
-}
-
-@utility card-news {
-  @apply relative flex flex-col transition-shadow duration-300 ease-out w-full transform-gpu h-(--news-card-h-mobile) md:h-(--news-card-h-desktop);
-}
-
 @utility focus-ring-premium {
   @apply focus-visible:outline-none focus-visible:shadow-focus;
-}
-
-@utility chip-time {
-  @apply font-medium border-brand/[calc(var(--opacity-dim)*100%)] bg-brand-subtle-bg text-brand-subtle-text dark:border-brand/[calc(var(--opacity-soft)*100%)];
-}
-
-@utility badge-brand {
-  @apply inline-flex items-center gap-2 rounded-full border border-brand/[calc(var(--opacity-dim)*100%)] px-4 py-2 text-xs font-semibold text-brand transition-colors hover:bg-brand/[calc(var(--opacity-subtle)*100%)];
 }
 
 @utility transition-premium {
@@ -1244,27 +853,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
     border-color: var(--border-subtle);
     background-color: color-mix(in srgb, var(--bg-surface-hover) 50%, var(--bg-surface));
     box-shadow: none;
-  }
-}
-
-@utility container-fluid-responsive {
-  @apply max-w-full mx-auto w-full relative z-base;
-  max-width: 100%;
-
-  @media (min-width: 640px) {
-    max-width: 98%;
-  }
-
-  @media (min-width: 900px) {
-    max-width: 96%;
-  }
-
-  @media (min-width: 1024px) {
-    max-width: 95%;
-  }
-
-  @media (min-width: 1350px) {
-    max-width: var(--layout-max-ultrawide);
   }
 }
 

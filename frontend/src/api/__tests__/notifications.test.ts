@@ -82,11 +82,11 @@ describe("fetchNotificationsList", () => {
       },
     } as never)
 
-    const result = await fetchNotificationsList({ cursor: null, limit: 20 })
+    const result = await fetchNotificationsList({ cursor: null })
     expect(result.unread_count).toBe(1)
     expect(result.items[0]?.title).toBe("Hi")
     expect(gen.listNotificationsApiV1NotificationsGet).toHaveBeenCalledWith({
-      query: { cursor: undefined, limit: 20 },
+      query: { cursor: undefined },
       throwOnError: true,
     })
   })
@@ -101,14 +101,14 @@ describe("fetchNotificationsList", () => {
     })
   })
 
-  it("normalizes an omitted cursor while preserving an explicit limit", async () => {
+  it("normalizes an omitted cursor", async () => {
     vi.mocked(gen.listNotificationsApiV1NotificationsGet).mockResolvedValue({
       data: { items: [], unread_count: 0, has_more: false, next_cursor: null },
     } as never)
 
-    await fetchNotificationsList({ limit: 5 })
+    await fetchNotificationsList({})
     expect(gen.listNotificationsApiV1NotificationsGet).toHaveBeenCalledWith({
-      query: { cursor: undefined, limit: 5 },
+      query: { cursor: undefined },
       throwOnError: true,
     })
   })

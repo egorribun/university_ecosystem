@@ -38,7 +38,6 @@ export const queueSanitizers = {
 }
 
 export const queueSyncTags = {
-  navigation: "navigation-sync",
   offlineMutations: "sync-offline-mutations",
 }
 
@@ -148,10 +147,7 @@ self.addEventListener("message", (event) => {
 // Background Sync Listener
 self.addEventListener("sync", (event) => {
   const syncEvent = event as ExtendableEvent & { tag: string }
-  if (
-    syncEvent.tag === queueSyncTags.navigation ||
-    syncEvent.tag === queueSyncTags.offlineMutations
-  ) {
+  if (syncEvent.tag === queueSyncTags.offlineMutations) {
     syncEvent.waitUntil(processOfflineQueues())
   }
 })

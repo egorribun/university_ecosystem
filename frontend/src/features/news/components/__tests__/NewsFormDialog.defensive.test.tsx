@@ -22,7 +22,7 @@ const renderDialog = () => {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <NewsFormDialog open onClose={vi.fn()} onSuccess={vi.fn()} />
+      <NewsFormDialog open onClose={vi.fn()} />
     </QueryClientProvider>
   )
 }
@@ -95,7 +95,7 @@ describe("NewsFormDialog defensive errors", () => {
     )
   })
 
-  it("submits successfully without an optional onSuccess callback", async () => {
+  it("submits successfully and closes", async () => {
     createNewsMock.mockResolvedValueOnce({} as never)
     const onClose = vi.fn()
     const user = userEvent.setup()

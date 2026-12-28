@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { OfflineIndicator } from "@/components/feedback/OfflineIndicator"
-import { ensurePushMessageBridge } from "@/push/pushMessageBus"
+import { createRefCountedSubscription } from "@/utils/lazyExternalStore"
 
 // Keep optional global surfaces outside the first interaction window. A zero
 // delay timer still runs while React/Lighthouse is hydrating the route and
-// pulls three independent chunks into the same main-thread window as the
+// pulls two independent chunks into the same main-thread window as the
 // first meaningful paint. Four seconds is long enough for the shell and
 // primary route to settle, while still making the conveniences available
 // quickly for a normal user. An explicit interaction promotes them sooner.
@@ -58,7 +58,6 @@ const SearchDialog = lazy(async () => {
   const module = await import("@/components/search/SearchDialog")
   return { default: module.SearchDialog }
 })
-const LivePushToasts = lazy(() => import("@/components/feedback/LivePushToasts"))
 const InstallPrompt = lazy(() => import("@/components/pwa/InstallPrompt"))
 
 type DeferredOverlayStore = {
@@ -70,22 +69,15 @@ type DeferredOverlayStore = {
 
 export function createDeferredOverlayStore(): DeferredOverlayStore {
   let ready = false
-  let cleanup: (() => void) | null = null
   let pendingSearchOpen = false
   let openRequestListener: (() => void) | null = null
-  const listeners = new Set<() => void>()
 
-  const notify = () => {
-    for (const listener of listeners) listener()
-  }
-
-  const start = () => {
-    ensurePushMessageBridge()
+  const subscription = createRefCountedSubscription(() => {
     let active = true
     const lifecycle = createDeferredMountLifecycle(() => {
       if (ready) return
       ready = true
-      notify()
+      subscription.notify()
     })
     let timer: number | null = window.setTimeout(() => {
       timer = null
@@ -140,7 +132,7 @@ export function createDeferredOverlayStore(): DeferredOverlayStore {
     }
     document.addEventListener("keydown", captureSearchIntent)
 
-    cleanup = () => {
+    return () => {
       active = false
       document.removeEventListener("keydown", captureSearchIntent)
       pendingSearchOpen = false
@@ -156,22 +148,12 @@ export function createDeferredOverlayStore(): DeferredOverlayStore {
       )
       timer = null
       idleHandle = null
-      cleanup = null
       ready = false
     }
-  }
-
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener)
-    if (cleanup === null) start()
-    return () => {
-      listeners.delete(listener)
-      if (listeners.size === 0) cleanup?.()
-    }
-  }
+  })
 
   return {
-    subscribe,
+    subscribe: subscription.subscribe,
     getSnapshot: () => ready,
     getServerSnapshot: () => false,
     subscribeOpenRequest: (listener) => {
@@ -224,7 +206,6 @@ export function DeferredGlobalOverlays() {
       {ready ? (
         <Suspense fallback={null}>
           <SearchDialog subscribeOpenRequest={store.subscribeOpenRequest} />
-          <LivePushToasts />
           <InstallPrompt />
           <DeferredOverlayReadinessSignal />
         </Suspense>

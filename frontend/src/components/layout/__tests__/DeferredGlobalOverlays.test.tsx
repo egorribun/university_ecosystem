@@ -17,7 +17,6 @@ import {
 
 const deferredOverlayEffects = {
   search: false,
-  livePush: false,
   install: false,
 }
 
@@ -29,16 +28,6 @@ function MockSearchDialog() {
     }
   }, [])
   return <div data-testid="deferred-search" />
-}
-
-function MockLivePushToasts() {
-  useEffect(() => {
-    deferredOverlayEffects.livePush = true
-    return () => {
-      deferredOverlayEffects.livePush = false
-    }
-  }, [])
-  return <div data-testid="deferred-live-push" />
 }
 
 function MockInstallPrompt() {
@@ -57,14 +46,8 @@ function MockOfflineIndicator() {
   return mounted ? <div data-testid="deferred-offline" /> : null
 }
 
-const pushBridge = vi.hoisted(() => ({ ensure: vi.fn() }))
-vi.mock("@/push/pushMessageBus", () => ({ ensurePushMessageBridge: pushBridge.ensure }))
-
 vi.mock("@/components/search/SearchDialog", () => ({
   SearchDialog: MockSearchDialog,
-}))
-vi.mock("@/components/feedback/LivePushToasts", () => ({
-  default: MockLivePushToasts,
 }))
 vi.mock("@/components/feedback/OfflineIndicator", () => ({
   OfflineIndicator: MockOfflineIndicator,
@@ -164,15 +147,10 @@ describe("DeferredGlobalOverlays", () => {
   it("signals after deferred overlay effects commit while SSR stays silent", async () => {
     vi.useFakeTimers()
     deferredOverlayEffects.search = false
-    deferredOverlayEffects.livePush = false
     deferredOverlayEffects.install = false
     const readinessAtDispatch: boolean[][] = []
     const onReady = () => {
-      readinessAtDispatch.push([
-        deferredOverlayEffects.search,
-        deferredOverlayEffects.livePush,
-        deferredOverlayEffects.install,
-      ])
+      readinessAtDispatch.push([deferredOverlayEffects.search, deferredOverlayEffects.install])
     }
     window.addEventListener(DEFERRED_GLOBAL_OVERLAYS_READY_EVENT, onReady)
     const overlays = (
@@ -196,16 +174,15 @@ describe("DeferredGlobalOverlays", () => {
         await Promise.resolve()
       })
       expect(screen.getByTestId("deferred-search")).toBeInTheDocument()
-      expect(screen.getByTestId("deferred-live-push")).toBeInTheDocument()
       expect(screen.getByTestId("deferred-offline")).toBeInTheDocument()
       expect(screen.getByTestId("deferred-install")).toBeInTheDocument()
-      expect(readinessAtDispatch).toEqual([[true, true, true]])
+      expect(readinessAtDispatch).toEqual([[true, true]])
 
       rendered.rerender(overlays)
       await act(async () => {
         await Promise.resolve()
       })
-      expect(readinessAtDispatch).toEqual([[true, true, true]])
+      expect(readinessAtDispatch).toEqual([[true, true]])
     } finally {
       rendered?.unmount()
       window.removeEventListener(DEFERRED_GLOBAL_OVERLAYS_READY_EVENT, onReady)
@@ -223,7 +200,6 @@ describe("DeferredGlobalOverlays", () => {
     })
 
     expect(screen.getByTestId("deferred-search")).toBeInTheDocument()
-    expect(screen.getByTestId("deferred-live-push")).toBeInTheDocument()
     expect(screen.getByTestId("deferred-install")).toBeInTheDocument()
     expect(clearTimeout).toHaveBeenCalled()
     clearTimeout.mockRestore()
@@ -288,7 +264,7 @@ describe("DeferredGlobalOverlays", () => {
 
     // Offline/online transitions are browser events and can fire in the same
     // task as the first authenticated navigation. The indicator must be
-    // subscribed before the optional search, push, and install surfaces are
+    // subscribed before the optional search and install surfaces are
     // ready so an early `offline` event cannot be lost.
     expect(screen.getByTestId("deferred-offline")).toBeInTheDocument()
     expect(screen.queryByTestId("deferred-search")).not.toBeInTheDocument()
@@ -493,17 +469,6 @@ describe("DeferredGlobalOverlays", () => {
 
     unsubscribe()
     expect(() => unsubscribe()).not.toThrow()
-  })
-
-  it("starts the push message bridge when the first overlay subscriber arrives", () => {
-    pushBridge.ensure.mockClear()
-    const store = createDeferredOverlayStore()
-    expect(pushBridge.ensure).not.toHaveBeenCalled()
-
-    const unsubscribe = store.subscribe(vi.fn())
-
-    expect(pushBridge.ensure).toHaveBeenCalledOnce()
-    unsubscribe()
   })
 
   it("forgets a promotion once the last subscriber leaves", () => {

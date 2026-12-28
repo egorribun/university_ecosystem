@@ -1,5 +1,6 @@
-import { useSyncExternalStore, type ReactNode } from "react"
+import { type ReactNode } from "react"
 import { createPortal } from "react-dom"
+import { useIsClient } from "@/hooks/useIsClient"
 
 interface BodyPortalProps {
   children: ReactNode
@@ -9,19 +10,6 @@ interface BodyPortalProps {
    * so an overlay that uses them takes that class along to <body>.
    */
   className?: string
-}
-
-// There is no store to watch: the snapshot only tells the server render and
-// hydration (false) apart from every other client render (true).
-function unsubscribeFromNothing() {}
-function subscribeToNothing() {
-  return unsubscribeFromNothing
-}
-function getClientSnapshot() {
-  return true
-}
-function getServerSnapshot() {
-  return false
 }
 
 /**
@@ -38,7 +26,7 @@ function getServerSnapshot() {
  * its container.
  */
 export function BodyPortal({ children, className }: BodyPortalProps) {
-  const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
+  const isClient = useIsClient()
   if (!isClient) return null
   return createPortal(
     className === undefined ? children : <div className={className}>{children}</div>,

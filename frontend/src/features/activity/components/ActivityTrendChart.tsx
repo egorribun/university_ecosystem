@@ -13,7 +13,6 @@ type TextAnchor = "start" | "middle" | "end"
 type ActivityTrendChartProps = {
   data: TrendPoint[]
   colorVar?: string
-  height?: number
   ariaLabel: string
   formatDate?: (date: string) => string
   /**
@@ -28,6 +27,7 @@ const GRID_LINES = 4
 // Width the chart is laid out for before it is measured (SSR, first render);
 // `height` is the chart height at this width.
 const BASE_WIDTH = 400
+const CHART_HEIGHT = 180
 const LABEL_FONT_SIZE = 11
 // Below this width the middle date label would run into the edge labels.
 const MIDDLE_LABEL_MIN_WIDTH = 360
@@ -35,7 +35,6 @@ const MIDDLE_LABEL_MIN_WIDTH = 360
 export function ActivityTrendChart({
   data,
   colorVar = "var(--activity-present-accent)",
-  height = 180,
   ariaLabel,
   formatDate,
   valueDomain,
@@ -46,7 +45,7 @@ export function ActivityTrendChart({
   // The viewBox follows the rendered width (and keeps the aspect ratio), so
   // one user unit is one CSS pixel and the labels keep their size.
   const [svgRef, chartWidth] = useChartWidth(BASE_WIDTH)
-  const chartHeight = Math.round((height * chartWidth) / BASE_WIDTH)
+  const chartHeight = Math.round((CHART_HEIGHT * chartWidth) / BASE_WIDTH)
 
   const geometry = useMemo(() => {
     if (data.length < 2) return null

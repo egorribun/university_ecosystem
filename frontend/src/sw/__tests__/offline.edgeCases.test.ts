@@ -169,18 +169,6 @@ describe("Service Worker offline queue edge cases", () => {
       } finally {
         upgraded.close()
       }
-
-      const report = {
-        url: `${ORIGIN}/news`,
-        reportUrl: `${ORIGIN}/api/v1/report`,
-        timestamp: NOW,
-        method: "PUT",
-        payload: { id: 7 },
-        sessionNonce: SESSION,
-      }
-      await storePendingReport(report)
-      await storePendingReport(report)
-      expect(await readPendingReports()).toHaveLength(1)
     })
 
     it("closes the database connection as soon as an offline queue operation settles", async () => {
@@ -216,51 +204,7 @@ describe("Service Worker offline queue edge cases", () => {
     })
   })
 
-  describe("report deduplication, payload sanitization, and idempotency keys", () => {
-    it("deduplicates identical DELETE reports", async () => {
-      const report = {
-        url: `${ORIGIN}/news`,
-        reportUrl: `${ORIGIN}/api/v1/news/1`,
-        timestamp: NOW,
-        method: "DELETE",
-        payload: { id: 1 },
-        sessionNonce: SESSION,
-      }
-
-      await storePendingReport(report)
-      await storePendingReport(report)
-
-      const pending = await readPendingReports()
-      expect(pending).toHaveLength(1)
-      expect(pending[0]).toMatchObject({
-        method: "DELETE",
-        dedupeKey: expect.stringMatching(/^[a-f0-9]{64}$/),
-      })
-    })
-
-    it("keeps idempotent reports with different payloads distinct", async () => {
-      await storePendingReport({
-        url: `${ORIGIN}/news`,
-        reportUrl: `${ORIGIN}/api/v1/news/1`,
-        timestamp: NOW,
-        method: "PUT",
-        payload: { step: 1 },
-        sessionNonce: SESSION,
-      })
-      await storePendingReport({
-        url: `${ORIGIN}/news`,
-        reportUrl: `${ORIGIN}/api/v1/news/1`,
-        timestamp: NOW,
-        method: "PUT",
-        payload: { step: 2 },
-        sessionNonce: SESSION,
-      })
-
-      const pending = await readPendingReports()
-      expect(pending).toHaveLength(2)
-      expect(new Set(pending.map((item) => item.dedupeKey)).size).toBe(2)
-    })
-
+  describe("payload sanitization and idempotency keys", () => {
     it("strips own __proto__, constructor, and prototype keys while keeping empty-string keys", () => {
       const adversarial = JSON.parse(
         '{"__proto__":{"admin":true},"constructor":"blocked","prototype":"blocked","":"keep-empty","ok":1}'

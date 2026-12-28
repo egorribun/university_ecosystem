@@ -33,6 +33,10 @@ type ScheduleDesktopTableProps = Pick<
   getLessonTypeColor: (type?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
   onDeleteLesson: (id: string) => void
+  /** Selected weekday index (0 = Monday, 6 = Sunday) */
+  selectedDayIdx?: number
+  /** A hidden weekday that is shown for now, without changing the saved choice */
+  revealedDayIdx?: number
 }
 
 export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
@@ -51,6 +55,8 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
   onDeleteLesson,
   currentLesson,
   currentProgress,
+  selectedDayIdx,
+  revealedDayIdx,
 }: ScheduleDesktopTableProps) {
   const { t } = useTranslation(["schedule"])
   const { openDialog, setAddDay } = useSchedulePage()
@@ -61,8 +67,8 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
   const visibleDays = useMemo(() => {
     return weekdayBackend
       .map((day, idx) => ({ day, idx, label: weekdayLabels[idx] ?? day }))
-      .filter((_, i) => !hiddenWeekdays.includes(i))
-  }, [weekdayBackend, weekdayLabels, hiddenWeekdays])
+      .filter((_, i) => i === revealedDayIdx || !hiddenWeekdays.includes(i))
+  }, [weekdayBackend, weekdayLabels, hiddenWeekdays, revealedDayIdx])
 
   /* ── Build grid data strictly from visible weekdays ───── */
   const visibleWeekdayBackend = useMemo(() => visibleDays.map(({ day }) => day), [visibleDays])
@@ -135,9 +141,11 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
               return (
                 <div
                   key={day}
+                  id={`sched-day-col-${idx}`}
                   role="columnheader"
                   aria-colindex={colI + 2}
                   aria-current={isTodayCol ? "date" : undefined}
+                  aria-selected={selectedDayIdx === idx ? "true" : undefined}
                   className={cn(
                     "sched-column-item sched-sticky-header sched-day-snap flex items-center justify-center gap-2 border-b px-3 py-3 text-sm font-semibold",
                     isTodayCol && "sched-today-header"

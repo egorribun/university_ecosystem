@@ -67,65 +67,13 @@ describe("Service Worker - Offline Storage & Sync", () => {
     })
   })
 
-  describe("Pending Reports & Deduplication", () => {
-    it("deduplicates idempotent requests (GET/PUT/DELETE) with same body & URL", async () => {
-      const report = {
-        url: "http://localhost/news",
-        reportUrl: "http://localhost/api/news",
-        timestamp: 1000,
-        payload: { id: 1 },
-        method: "PUT",
-      }
-
-      await storePendingReport(report)
-      await storePendingReport(report) // duplicate attempt
-
-      const pending = await readPendingReports()
-      expect(pending).toHaveLength(1) // Should deduplicate
-    })
-
-    it("deduplicates bodyless idempotent requests using a null payload", async () => {
-      const report = {
-        url: "http://localhost/news",
-        reportUrl: "http://localhost/api/news",
-        timestamp: 1000,
-        method: "GET",
-      }
-
-      await storePendingReport(report)
-      await storePendingReport(report)
-
-      const pending = await readPendingReports()
-      expect(pending).toHaveLength(1)
-      expect(pending[0]).toMatchObject({
-        method: "GET",
-        dedupeKey: expect.stringMatching(/^[a-f0-9]{64}$/),
-      })
-    })
-
-    it("keeps different idempotent methods distinct for the same URL and payload", async () => {
-      const baseReport = {
-        url: "http://localhost/news",
-        reportUrl: "http://localhost/api/news/1",
-        timestamp: 1000,
-        payload: { read: true },
-      }
-
-      await storePendingReport({ ...baseReport, method: "put" })
-      await storePendingReport({ ...baseReport, method: "DELETE" })
-
-      const pending = await readPendingReports()
-      expect(pending.map((record) => record.method)).toEqual(["PUT", "DELETE"])
-      expect(new Set(pending.map((record) => record.dedupeKey)).size).toBe(2)
-    })
-
-    it("does not deduplicate non-idempotent requests (POST)", async () => {
+  describe("Pending Reports & Schema", () => {
+    it("always enqueues duplicate reports with an idempotency key", async () => {
       const report = {
         url: "http://localhost/news",
         reportUrl: "http://localhost/api/news",
         timestamp: 1000,
         payload: { text: "hello" },
-        method: "POST",
       }
 
       await storePendingReport(report)
@@ -136,7 +84,7 @@ describe("Service Worker - Offline Storage & Sync", () => {
       expect(pending[0].idempotencyKey).toBe("mocked-uuid-1234")
     })
 
-    it("defaults a report without an explicit method to POST", async () => {
+    it("always enqueues reports as POST with an idempotency key", async () => {
       await storePendingReport({
         url: "http://localhost/news",
         reportUrl: "http://localhost/api/news",
@@ -222,7 +170,6 @@ describe("Service Worker - Offline Storage & Sync", () => {
         reportUrl: "http://localhost/api/report",
         timestamp: 1000,
         payload: { event: "click" },
-        method: "POST",
       }
 
       await storePendingReport(report)
@@ -236,7 +183,7 @@ describe("Service Worker - Offline Storage & Sync", () => {
 
       const remaining = await readPendingReports()
       expect(remaining).toHaveLength(1)
-      expect(remaining[0]).toMatchObject(report)
+      expect(remaining[0]).toMatchObject({ ...report, method: "POST" })
     })
 
     it("does not delete pending reports if fetch fails", async () => {
@@ -245,7 +192,6 @@ describe("Service Worker - Offline Storage & Sync", () => {
         reportUrl: "http://localhost/api/report",
         timestamp: 1000,
         payload: { event: "click" },
-        method: "POST",
       }
 
       await storePendingReport(report)
@@ -259,11 +205,11 @@ describe("Service Worker - Offline Storage & Sync", () => {
       expect(fetchMock).not.toHaveBeenCalled()
       const remaining = await readPendingReports()
       expect(remaining).toHaveLength(1)
-      expect(remaining[0]).toMatchObject(report)
+      expect(remaining[0]).toMatchObject({ ...report, method: "POST" })
     })
 
     it.each(["GET", "HEAD"])("retains unbound %s reports without sending", async (method) => {
-      await storePendingReport({
+      await addRecord(STORES.REPORT, {
         url: "http://localhost/page",
         reportUrl: "http://localhost/api/report",
         timestamp: 1000,
@@ -287,7 +233,6 @@ describe("Service Worker - Offline Storage & Sync", () => {
         reportUrl: "http://localhost/api/report-with-headers",
         timestamp: 1000,
         payload: { event: "click" },
-        method: "POST",
       })
       const [stored] = await readPendingReports()
       const fetchMock = vi.fn().mockResolvedValue({ ok: true })
@@ -316,7 +261,6 @@ describe("Service Worker - Offline Storage & Sync", () => {
         url: "http://localhost/a",
         reportUrl: "http://localhost/api/a",
         timestamp: 2,
-        method: "PUT",
         payload: { a: 1 },
         sessionNonce: "session-A",
       })
@@ -355,7 +299,6 @@ describe("Service Worker - Offline Storage & Sync", () => {
           url: `http://localhost/r${timestamp}`,
           reportUrl: `http://localhost/api/r${timestamp}`,
           timestamp,
-          method: "PUT",
           payload: { timestamp },
           sessionNonce,
         })
@@ -419,25 +362,6 @@ describe("Service Worker - Offline Storage & Sync", () => {
       expect(await readPendingReports()).toEqual([
         expect.objectContaining({ sessionNonce: null }),
         expect.objectContaining({ sessionNonce: null }),
-      ])
-    })
-
-    it("keeps identical idempotent reports from different sessions distinct", async () => {
-      const report = {
-        url: "http://localhost/news",
-        reportUrl: "http://localhost/api/news/1",
-        timestamp: 1000,
-        payload: { read: true },
-        method: "PUT",
-      }
-
-      await storePendingReport({ ...report, sessionNonce: "session-A" })
-      await storePendingReport({ ...report, sessionNonce: "session-B" })
-      await storePendingReport({ ...report, sessionNonce: "session-A" })
-
-      expect((await readPendingReports()).map((record) => record.sessionNonce)).toEqual([
-        "session-A",
-        "session-B",
       ])
     })
   })

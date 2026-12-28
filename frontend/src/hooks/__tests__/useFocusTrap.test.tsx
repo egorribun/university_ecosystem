@@ -19,7 +19,6 @@ describe("useFocusTrap", () => {
       const containerRef = useFocusTrap<HTMLDivElement>({
         active: open,
         initialFocus: () => closeRef.current ?? document.body,
-        fallbackFocus: () => closeRef.current ?? document.body,
         onDeactivate: () => setOpen(false),
       })
 
@@ -174,44 +173,40 @@ describe("useFocusTrap", () => {
     }
   })
 
-  it("keeps the focus trap stable across renders with inline fallbackFocus and supports non-function fallbackFocus", async () => {
+  it("keeps the focus trap stable across renders with inline initialFocus", async () => {
     const onPause = vi.fn()
     const onDeactivate = vi.fn()
 
     const UnstablePropHost = ({ count }: { count: number }) => {
       const containerRef = useFocusTrap<HTMLDivElement>({
         active: true,
-        fallbackFocus: "#explicit-fallback",
+        initialFocus: "#explicit-focus",
         onDeactivate,
         onPause,
       })
-      const inlineFallbackRef = useFocusTrap<HTMLDivElement>({
+      const inlineInitialRef = useFocusTrap<HTMLDivElement>({
         active: true,
-        fallbackFocus: () => "#inline-fallback",
+        initialFocus: () => "#inline-focus",
         onDeactivate,
       })
       const emptyContainerRef = useFocusTrap<HTMLDivElement>({
         active: true,
-        fallbackFocus: "#external-fallback",
       })
       return (
         <div>
           <span data-testid="count">{count}</span>
           <div ref={containerRef}>
-            <button id="explicit-fallback" type="button">
+            <button id="explicit-focus" type="button">
               Explicit
             </button>
           </div>
-          <div ref={inlineFallbackRef}>
-            <button id="inline-fallback" type="button">
+          <div ref={inlineInitialRef}>
+            <button id="inline-focus" type="button">
               Inline
             </button>
           </div>
           <div ref={emptyContainerRef}>
             <span>No tabbables</span>
-          </div>
-          <div id="external-fallback" tabIndex={-1}>
-            External fallback
           </div>
         </div>
       )
@@ -227,7 +222,6 @@ describe("useFocusTrap", () => {
     const HiddenTrap = () => {
       const containerRef = useFocusTrap<HTMLDivElement>({
         active: true,
-        fallbackFocus: () => "#nonexistent-fallback",
       })
       return <div ref={containerRef} style={{ display: "none" }} />
     }

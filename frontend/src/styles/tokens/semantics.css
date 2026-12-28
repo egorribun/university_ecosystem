@@ -22,8 +22,6 @@
     --nav-action-icon: clamp(1.125rem, 4.5vw, 1.375rem);
 
     /* Animation & Transitions */
-    --transition-premium: 500ms var(--ease-premium);
-    --transition-fast: 200ms var(--ease-premium);
     --scale-hover: 1.02;
     --scale-hover-subtle: 1.01;
 
@@ -44,10 +42,6 @@
        white in both themes, so the fade is dark in both (like --text-on-footer);
        the former light-theme fade to --bg-page left that copy near 1.1:1. */
     --cover-scrim: color-mix(in srgb, var(--color-graphite-950) 92%, transparent);
-    --event-media-tint-from: color-mix(in srgb, var(--primary-main) 20%, var(--bg-surface) 80%);
-    --event-media-tint-to: color-mix(in srgb, var(--primary-main) 10%, var(--bg-surface) 90%);
-    --event-media-border: color-mix(in srgb, var(--primary-main) 12%, transparent 88%);
-    --event-media-pulse: color-mix(in srgb, var(--primary-main) 15%, var(--bg-surface) 85%);
   }
 
   /*
@@ -133,10 +127,6 @@
     --error-text: var(--color-red-700);
     --error-text-rgb: 185, 28, 28;
 
-    /* Brand fill. Consumed as a background-image, so the flat brand colour is
-       expressed as a single-colour image (no decorative gradient). */
-    --gradient-brand: linear-gradient(var(--primary-main), var(--primary-main));
-
     /* Shadows */
     --raw-shadow-xs: 0 1px 2px
       color-mix(in srgb, black calc(var(--opacity-faint) * 100%), transparent);
@@ -147,20 +137,9 @@
       0 4px 12px color-mix(in srgb, black calc(var(--opacity-subtle) * 100%), transparent),
       0 2px 4px color-mix(in srgb, black calc(var(--opacity-faint) * 100%), transparent);
     --raw-shadow-surface: var(--raw-shadow-sm);
-    --raw-shadow-premium:
-      0 20px 50px color-mix(in srgb, black calc(var(--opacity-subtle) * 100%), transparent),
-      0 8px 16px color-mix(in srgb, black calc(var(--opacity-faint) * 100%), transparent);
-    --raw-shadow-premium-lift: 0 20px 40px -12px
-      color-mix(in srgb, var(--primary-main) calc(var(--opacity-dim) * 100%), transparent);
-    --raw-shadow-up: 0 -4px 12px
-      color-mix(in srgb, black calc(var(--opacity-faint) * 100%), transparent);
-    --raw-shadow-inner-premium: inset 0 1px 0
-      color-mix(in srgb, white calc(var(--opacity-subtle) * 100%), transparent);
     --raw-shadow-focus: 0 0 0 2px var(--bg-page), 0 0 0 4px var(--primary-main);
 
     /* Semantic Glows */
-    --shadow-glow-primary: 0 0 12px
-      color-mix(in srgb, var(--primary-main) calc(var(--opacity-dim) * 100%), transparent);
     --shadow-glow-error: 0 0 12px
       color-mix(in srgb, var(--error-text) calc(var(--opacity-dim) * 100%), transparent);
     --shadow-glow-warning: 0 0 12px
@@ -171,12 +150,6 @@
     /* Semantic Transparency */
     --text-muted-subtle: color-mix(in srgb, var(--text-secondary) 60%, transparent);
     --primary-subtle-bg: color-mix(in srgb, var(--primary-main) 10%, transparent);
-
-    --grad-news-hero: linear-gradient(
-      180deg,
-      transparent 30%,
-      color-mix(in srgb, var(--color-stone-900) calc(var(--opacity-strong) * 100%), transparent) 95%
-    );
 
     /* Morphing Navbar Pill. Flat solid surface + subtle border in
        both themes; the former sheen overlay is gone. */
@@ -209,10 +182,6 @@
     --bottom-pill-bg: var(--primary-subtle);
     --bottom-pill-border: color-mix(in srgb, var(--primary-main) 20%, transparent);
     --bottom-nav-bg: var(--bg-surface);
-
-    /* Notification Badge. red-600 holds white count text at 4.5:1
-       and the dot at 3:1 on every surface, in both themes. */
-    --notif-badge: var(--color-red-600);
 
     /* Top accent stripe — a flat 1px line at the top edge of the footer:
        light blue on the brand footer in light, the subtle border in dark. */

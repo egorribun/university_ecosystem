@@ -205,7 +205,6 @@ const makeController = (overrides: Record<string, unknown> = {}) => ({
   handleRemoveMember: vi.fn(),
   isRenamingGroup: false,
   isAddingMember: false,
-  isRemovingMember: false,
   ...overrides,
 })
 

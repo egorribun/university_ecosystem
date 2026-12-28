@@ -9,14 +9,9 @@ import { create } from "zustand"
 import { devtools, persist } from "zustand/middleware"
 import { useShallow } from "zustand/react/shallow"
 
-import type { ScheduleViewMode } from "./types"
-
 interface ScheduleUIState {
   /** Current week offset from today (0 = current week) */
   weekOffset: number
-
-  /** Active view mode */
-  viewMode: ScheduleViewMode
 
   /** Hidden weekday indices (0 = Monday, 6 = Sunday) */
   hiddenWeekdays: number[]
@@ -39,14 +34,8 @@ interface ScheduleUIState {
   /** Reset to current week */
   goToCurrentWeek: () => void
 
-  /** Set view mode */
-  setViewMode: (mode: ScheduleViewMode) => void
-
   /** Toggle weekday visibility */
   toggleWeekday: (day: number) => void
-
-  /** Set hidden weekdays */
-  setHiddenWeekdays: (days: number[]) => void
 
   /** Toggle past lessons visibility */
   togglePastLessons: () => void
@@ -60,7 +49,6 @@ interface ScheduleUIState {
 
 const DEFAULT_STATE = {
   weekOffset: 0,
-  viewMode: "week" as ScheduleViewMode,
   hiddenWeekdays: [] as number[],
   showPastLessons: true,
   compactMode: false,
@@ -81,8 +69,6 @@ export const useScheduleUIStore = create<ScheduleUIState>()(
 
         goToCurrentWeek: () => set({ weekOffset: 0 }, false, "goToCurrentWeek"),
 
-        setViewMode: (mode) => set({ viewMode: mode }, false, "setViewMode"),
-
         toggleWeekday: (day) =>
           set(
             (state) => ({
@@ -93,8 +79,6 @@ export const useScheduleUIStore = create<ScheduleUIState>()(
             false,
             "toggleWeekday"
           ),
-
-        setHiddenWeekdays: (days) => set({ hiddenWeekdays: [...days] }, false, "setHiddenWeekdays"),
 
         togglePastLessons: () =>
           set((state) => ({ showPastLessons: !state.showPastLessons }), false, "togglePastLessons"),
@@ -107,7 +91,6 @@ export const useScheduleUIStore = create<ScheduleUIState>()(
       {
         name: "schedule-ui-preferences",
         partialize: (state) => ({
-          viewMode: state.viewMode,
           hiddenWeekdays: state.hiddenWeekdays,
           showPastLessons: state.showPastLessons,
           compactMode: state.compactMode,
@@ -137,9 +120,7 @@ const actionsSelector = (state: ScheduleUIState) => ({
   nextWeek: state.nextWeek,
   previousWeek: state.previousWeek,
   goToCurrentWeek: state.goToCurrentWeek,
-  setViewMode: state.setViewMode,
   toggleWeekday: state.toggleWeekday,
-  setHiddenWeekdays: state.setHiddenWeekdays,
   togglePastLessons: state.togglePastLessons,
   toggleCompactMode: state.toggleCompactMode,
   resetPreferences: state.resetPreferences,

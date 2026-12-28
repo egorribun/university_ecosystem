@@ -129,12 +129,8 @@ vi.mock("@/features/news/components/NewsList", () => ({
 }))
 
 vi.mock("@/features/news/components/NewsFormDialog", () => ({
-  NewsFormDialog: (props: { open: boolean; onClose: () => void; onSuccess?: () => void }) => (
-    <div
-      data-testid="news-form"
-      data-open={String(props.open)}
-      data-parent-refresh={String(Boolean(props.onSuccess))}
-    >
+  NewsFormDialog: (props: { open: boolean; onClose: () => void }) => (
+    <div data-testid="news-form" data-open={String(props.open)}>
       <button data-testid="news-form-close" onClick={props.onClose} />
     </div>
   ),
@@ -233,7 +229,6 @@ describe("NewsFeature closure", () => {
     expect(screen.getByTestId("news-form")).toHaveAttribute("data-open", "true")
     fireEvent.click(screen.getByTestId("news-form-close"))
     fireEvent.click(screen.getByTestId("news-list-add"))
-    expect(screen.getByTestId("news-form")).toHaveAttribute("data-parent-refresh", "false")
     expect(mockResetEtagCache).toHaveBeenCalledTimes(1)
     expect(screen.getByTestId("news-shortcuts")).toBeInTheDocument()
   })

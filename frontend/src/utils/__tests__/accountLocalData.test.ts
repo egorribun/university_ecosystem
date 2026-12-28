@@ -197,15 +197,27 @@ describe("clearAccountLocalStorage", () => {
   })
 })
 
-describe("the track stored by the removed Spotify integration", () => {
+describe("what removed features stored: the Spotify track and the live push pop-up buffers", () => {
   const retiredKeys = [
     "spotify:now-playing:last",
     "spotify:now-playing:last:account:A",
     "spotify:now-playing:last:account:B",
+    "livePushToastBuffer",
+    "livePushToastBuffer:A",
+    "livePushToastBuffer:B",
   ]
   const store = () => {
     for (const key of retiredKeys) localStorage.setItem(key, "{}")
   }
+
+  it("goes at sign-out, when no account stays", () => {
+    store()
+    localStorage.setItem("theme", "dark")
+
+    clearAccountLocalStorage(null)
+
+    expect(remainingKeys()).toEqual(["theme"])
+  })
 
   it("goes in a wipe even for the account that stays", () => {
     store()

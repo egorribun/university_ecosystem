@@ -9,15 +9,12 @@ vi.mock("../StoryList", () => ({
     stories,
     loading,
     onOpenStory,
-    onPrefetch,
   }: {
     stories: StoryItem[]
     loading: boolean
     onOpenStory: (story: StoryItem, index: number) => void
-    onPrefetch?: () => void
   }) => (
     <section aria-label="Available stories" aria-busy={loading}>
-      <button onClick={onPrefetch}>Prefetch stories</button>
       {stories.map((story, index) => (
         <button key={story.id} onClick={() => onOpenStory(story, index)}>
           Open {story.title}
@@ -134,34 +131,23 @@ describe("DashboardStories collection and input boundaries", () => {
   })
 
   it.each([0, -4])("keeps the first story selectable for nonpositive limit %s", (limit) => {
-    const onStoryOpen = vi.fn()
-    render(
-      <DashboardStories stories={stories} maxVisibleStories={limit} onStoryOpen={onStoryOpen} />
-    )
+    render(<DashboardStories stories={stories} maxVisibleStories={limit} />)
     expect(screen.getAllByRole("button", { name: /^Open / })).toHaveLength(1)
     click("Open One")
-    expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[0])
     expect(screen.getByRole("heading", { name: "One" })).toBeInTheDocument()
   })
 
-  it("defaults loading to false and forwards explicit loading and the latest prefetch callback", () => {
-    const first = vi.fn()
-    const latest = vi.fn()
-    const { rerender } = render(<DashboardStories stories={stories} onPrefetch={first} />)
+  it("defaults loading to false and forwards explicit loading", () => {
+    const { rerender } = render(<DashboardStories stories={stories} />)
     expect(screen.getByRole("region", { name: "Available stories" })).toHaveAttribute(
       "aria-busy",
       "false"
     )
-    click("Prefetch stories")
-    expect(first).toHaveBeenCalledOnce()
-    rerender(<DashboardStories stories={stories} loading onPrefetch={latest} />)
+    rerender(<DashboardStories stories={stories} loading />)
     expect(screen.getByRole("region", { name: "Available stories" })).toHaveAttribute(
       "aria-busy",
       "true"
     )
-    click("Prefetch stories")
-    expect(latest).toHaveBeenCalledOnce()
-    expect(first).toHaveBeenCalledOnce()
   })
 
   it("keeps playing under reduced motion, which only changes how the viewer draws progress", () => {
@@ -196,21 +182,17 @@ describe("DashboardStories collection and input boundaries", () => {
     expect(progress()).toBe(40)
   })
 
-  it("preserves elapsed playback for same-ID content updates and navigates using the latest collection and callback", () => {
-    const initialOpen = vi.fn()
-    const latestOpen = vi.fn()
-    const { rerender } = render(<DashboardStories stories={stories} onStoryOpen={initialOpen} />)
+  it("preserves elapsed playback for same-ID content updates and navigates using the latest collection", () => {
+    const { rerender } = render(<DashboardStories stories={stories} />)
     click("Open One")
     advance(1300)
     const updated = [{ ...stories[0]!, title: "One updated" }, story("Two updated")]
-    rerender(<DashboardStories stories={updated} onStoryOpen={latestOpen} />)
+    rerender(<DashboardStories stories={updated} />)
     expect(screen.getByRole("heading", { name: "One updated" })).toBeInTheDocument()
     advance(1300)
     expect(progress()).toBe(40)
     expect(key("ArrowRight").defaultPrevented).toBe(true)
     expect(screen.getByRole("heading", { name: "Two updated" })).toBeInTheDocument()
-    expect(latestOpen).toHaveBeenCalledExactlyOnceWith(updated[1])
-    expect(initialOpen).toHaveBeenCalledTimes(1)
   })
 
   it("closes the viewer when a changed visibility limit excludes its active story", () => {
@@ -223,8 +205,7 @@ describe("DashboardStories collection and input boundaries", () => {
   })
 
   it("prevents defaults only for active shortcuts and removes listeners after close, reopen and unmount", () => {
-    const onStoryOpen = vi.fn()
-    const { unmount } = render(<DashboardStories stories={stories} onStoryOpen={onStoryOpen} />)
+    const { unmount } = render(<DashboardStories stories={stories} />)
     expect(key("ArrowRight").defaultPrevented).toBe(false)
     click("Open One")
     expect(key("Home").defaultPrevented).toBe(false)
@@ -238,10 +219,8 @@ describe("DashboardStories collection and input boundaries", () => {
     click("Open Two")
     expect(key("ArrowRight").defaultPrevented).toBe(true)
     expect(screen.getByRole("heading", { name: "Three" })).toBeInTheDocument()
-    expect(onStoryOpen).toHaveBeenCalledTimes(5)
     unmount()
     expect(key("Escape").defaultPrevented).toBe(false)
     expect(key("ArrowRight").defaultPrevented).toBe(false)
-    expect(onStoryOpen).toHaveBeenCalledTimes(5)
   })
 })

@@ -25,7 +25,6 @@ interface MockPushPayload {
 
 async function setupMockServiceWorker(page: Page) {
   await page.addInitScript(() => {
-    const messageListeners = new Set<EventListener>()
     const showNotificationCalls: Array<{ title: string; options: NotificationOptions } | unknown> =
       []
 
@@ -42,34 +41,14 @@ async function setupMockServiceWorker(page: Page) {
       installing: null,
     } as unknown as ServiceWorkerRegistration
 
-    const wrapListener = (listener: EventListenerOrEventListenerObject | null | undefined) => {
-      if (!listener) return undefined
-      if (typeof listener === "function") return listener as EventListener
-      if (
-        typeof listener === "object" &&
-        typeof (listener as EventListenerObject).handleEvent === "function"
-      ) {
-        return (event: Event) => (listener as EventListenerObject).handleEvent(event)
-      }
-      return undefined
-    }
-
     const serviceWorkerContainer: ServiceWorkerContainer = {
       controller: {} as ServiceWorker,
       ready: Promise.resolve(registration),
       register: async () => registration,
       getRegistrations: async () => [registration],
       getRegistration: async () => registration,
-      addEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
-        if (type !== "message") return
-        const wrapped = wrapListener(listener)
-        if (wrapped) messageListeners.add(wrapped)
-      },
-      removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
-        if (type !== "message") return
-        const wrapped = wrapListener(listener)
-        if (wrapped) messageListeners.delete(wrapped)
-      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
       dispatchEvent: () => false,
       oncontrollerchange: null,
       onmessage: null,
@@ -89,28 +68,6 @@ async function setupMockServiceWorker(page: Page) {
       configurable: true,
       value: serviceWorkerContainer,
     })
-
-    const dispatchMessage = (data: unknown) => {
-      const event = new MessageEvent("message", {
-        data,
-        origin: window.location.origin,
-        source: window,
-      })
-      messageListeners.forEach((listener) => {
-        try {
-          listener.call(serviceWorkerContainer, event)
-        } catch (error) {
-          console.error("Mock service worker listener failed", error)
-        }
-      })
-      if (typeof serviceWorkerContainer.onmessage === "function") {
-        try {
-          serviceWorkerContainer.onmessage.call(serviceWorkerContainer, event)
-        } catch (error) {
-          console.error("Mock service worker onmessage failed", error)
-        }
-      }
-    }
 
     const normalizeActions = (raw: unknown): MockPushAction[] => {
       if (!Array.isArray(raw)) return []
@@ -159,9 +116,6 @@ async function setupMockServiceWorker(page: Page) {
     ;(
       window as unknown as { __getShowNotificationCalls: () => unknown[] }
     ).__getShowNotificationCalls = () => [...showNotificationCalls]
-    ;(
-      window as unknown as { __getMockServiceWorkerMessageListenerCount: () => number }
-    ).__getMockServiceWorkerMessageListenerCount = () => messageListeners.size
 
     window.__mockPush = async (payload: unknown) => {
       // Cast payload safely
@@ -196,25 +150,6 @@ async function setupMockServiceWorker(page: Page) {
       }
 
       state.lastToast = { toast, actions }
-
-      if (data.type === "in-app") {
-        try {
-          // Mirror src/sw/push.ts: the page accepts an in-app toast only for
-          // the account named by recipientUserId.
-          const recipientUserId =
-            typeof data.recipientUserId === "string" && data.recipientUserId.length > 0
-              ? data.recipientUserId
-              : undefined
-          dispatchMessage({
-            type: "PUSH_NOTIFICATION",
-            ...(recipientUserId ? { recipientUserId } : {}),
-            toast,
-          })
-        } catch (e) {
-          console.error("Dispatch failed", e)
-        }
-        return
-      }
 
       type NotificationOptionsWithActions = NotificationOptions & {
         actions?: Array<{ action: string; title: string; icon?: string }>
@@ -275,7 +210,6 @@ declare global {
     __mockPush?: (payload: unknown) => void
     __mockNotificationClick?: (action?: string) => void
     __getShowNotificationCalls?: () => unknown[]
-    __getMockServiceWorkerMessageListenerCount?: () => number
   }
 }
 
@@ -337,56 +271,5 @@ test.describe("Push notifications", () => {
       }),
     ])
     await expect(page.getByText(/Моё расписание|My schedule/i)).toBeVisible()
-  })
-
-  test("shows in-app toast instead of system notification for visible clients", async ({
-    page,
-  }) => {
-    const mock = await useMockApi(page, { serviceWorker: "preserve" })
-    await mock.login(page)
-
-    const initialCalls = await page.evaluate(
-      () => window.__getShowNotificationCalls?.().length ?? 0
-    )
-    expect(initialCalls).toBe(0)
-
-    await page.waitForFunction(
-      () => (window.__getMockServiceWorkerMessageListenerCount?.() ?? 0) > 0
-    )
-    await page.evaluate(
-      ({ payload }) => {
-        window.__mockPush?.(payload)
-      },
-      {
-        payload: {
-          title: "University News Test", // Use ASCII to avoid encoding issues
-          body: "Semester start dates have been updated",
-          url: "/news",
-          data: {
-            type: "in-app",
-            severity: "success",
-            recipientUserId: mock.state.profile.id,
-          },
-        },
-      }
-    )
-
-    await expect(page.getByRole("heading", { name: "University News Test" })).toBeVisible()
-    await expect(page.getByText("Semester start dates have been updated")).toBeVisible()
-
-    const postCalls = await page.evaluate(() => window.__getShowNotificationCalls?.().length ?? 0)
-    expect(postCalls).toBe(0)
-
-    await page.getByRole("button", { name: /^(Open|Открыть)$/i }).click()
-
-    await expectPathname(page, "/news")
-    // Assert the canonical News route heading. A loading/offline fallback can
-    // legitimately render its own h1 during a navigation race, so querying
-    // every level-one heading is ambiguous even inside the main landmark.
-    const heading = page
-      .locator("#main-content")
-      .getByRole("heading", { name: /Новости университета|University news/i })
-    // Use unicode for robustness against mojibake
-    await expect(heading).toContainText(/News|\u041d\u043e\u0432\u043e\u0441\u0442/i)
   })
 })

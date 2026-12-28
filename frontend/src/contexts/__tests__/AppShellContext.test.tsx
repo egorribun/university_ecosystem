@@ -9,14 +9,12 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 )
 
 beforeEach(() => {
-  document.body.classList.remove("blurred")
   document.body.style.overflow = ""
   window.sessionStorage.clear()
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
-  document.body.classList.remove("blurred")
   document.body.style.overflow = ""
 })
 
@@ -45,53 +43,32 @@ describe("AppShellContext", () => {
   })
 
   describe("setOverlayState", () => {
-    it("adds 'blurred' class to body when blurred=true", () => {
-      const { result } = renderHook(() => useAppShell(), { wrapper })
-
-      act(() => {
-        result.current.setOverlayState("modal-1", { blurred: true, scrollLocked: false })
-      })
-
-      expect(document.body.classList.contains("blurred")).toBe(true)
-    })
-
     it("sets overflow hidden on body when scrollLocked=true", () => {
       const { result } = renderHook(() => useAppShell(), { wrapper })
 
       act(() => {
-        result.current.setOverlayState("modal-1", { blurred: false, scrollLocked: true })
+        result.current.setOverlayState("modal-1", { scrollLocked: true })
       })
 
       expect(document.body.style.overflow).toBe("hidden")
     })
 
-    it("does not add 'blurred' when blurred=false", () => {
+    it("does not set overflow hidden when scrollLocked=false", () => {
       const { result } = renderHook(() => useAppShell(), { wrapper })
 
       act(() => {
-        result.current.setOverlayState("modal-1", { blurred: false, scrollLocked: false })
+        result.current.setOverlayState("modal-1", { scrollLocked: false })
       })
 
-      expect(document.body.classList.contains("blurred")).toBe(false)
-    })
-
-    it("aggregates overlay state — any blurred → blurred", () => {
-      const { result } = renderHook(() => useAppShell(), { wrapper })
-
-      act(() => {
-        result.current.setOverlayState("overlay-a", { blurred: false, scrollLocked: false })
-        result.current.setOverlayState("overlay-b", { blurred: true, scrollLocked: false })
-      })
-
-      expect(document.body.classList.contains("blurred")).toBe(true)
+      expect(document.body.style.overflow).not.toBe("hidden")
     })
 
     it("aggregates overlay state — any locked → locked", () => {
       const { result } = renderHook(() => useAppShell(), { wrapper })
 
       act(() => {
-        result.current.setOverlayState("overlay-a", { blurred: false, scrollLocked: false })
-        result.current.setOverlayState("overlay-b", { blurred: false, scrollLocked: true })
+        result.current.setOverlayState("overlay-a", { scrollLocked: false })
+        result.current.setOverlayState("overlay-b", { scrollLocked: true })
       })
 
       expect(document.body.style.overflow).toBe("hidden")
@@ -101,25 +78,24 @@ describe("AppShellContext", () => {
       const { result } = renderHook(() => useAppShell(), { wrapper })
 
       act(() => {
-        result.current.setOverlayState("overlay-a", { blurred: true, scrollLocked: true })
-        result.current.setOverlayState("overlay-b", { blurred: true, scrollLocked: false })
+        result.current.setOverlayState("overlay-a", { scrollLocked: true })
+        result.current.setOverlayState("overlay-b", { scrollLocked: true })
       })
 
-      expect(document.body.classList.contains("blurred")).toBe(true)
+      expect(document.body.style.overflow).toBe("hidden")
 
       act(() => {
         result.current.setOverlayState("overlay-a", null)
       })
 
-      // overlay-b still has blurred=true
-      expect(document.body.classList.contains("blurred")).toBe(true)
+      // overlay-b still has scrollLocked=true
+      expect(document.body.style.overflow).toBe("hidden")
 
       act(() => {
         result.current.setOverlayState("overlay-b", null)
       })
 
-      // No more overlays — blurred removed
-      expect(document.body.classList.contains("blurred")).toBe(false)
+      // No more overlays — scroll lock released
       expect(document.body.style.overflow).not.toBe("hidden")
     })
 
@@ -127,7 +103,7 @@ describe("AppShellContext", () => {
       const { result } = renderHook(() => useAppShell(), { wrapper })
 
       act(() => {
-        result.current.setOverlayState("modal-1", { blurred: false, scrollLocked: true })
+        result.current.setOverlayState("modal-1", { scrollLocked: true })
       })
       expect(document.body.style.overflow).toBe("hidden")
 
@@ -142,12 +118,12 @@ describe("AppShellContext", () => {
       const { result } = renderHook(() => useAppShell(), { wrapper })
 
       act(() => {
-        result.current.setOverlayState("drawer", { blurred: false, scrollLocked: true })
+        result.current.setOverlayState("drawer", { scrollLocked: true })
       })
       expect(document.body.style.overflow).toBe("hidden")
 
       act(() => {
-        result.current.setOverlayState("dialog", { blurred: true, scrollLocked: true })
+        result.current.setOverlayState("dialog", { scrollLocked: true })
         result.current.setOverlayState("drawer", null)
       })
       expect(document.body.style.overflow).toBe("hidden")
@@ -156,19 +132,17 @@ describe("AppShellContext", () => {
       expect(document.body.style.overflow).toBe("clip")
     })
 
-    it("releases an active lock and blur when the shell unmounts", () => {
+    it("releases an active lock when the shell unmounts", () => {
       document.body.style.overflow = "clip"
       const { result, unmount } = renderHook(() => useAppShell(), { wrapper })
 
       act(() => {
-        result.current.setOverlayState("dialog", { blurred: true, scrollLocked: true })
+        result.current.setOverlayState("dialog", { scrollLocked: true })
       })
       expect(document.body.style.overflow).toBe("hidden")
-      expect(document.body.classList.contains("blurred")).toBe(true)
 
       unmount()
       expect(document.body.style.overflow).toBe("clip")
-      expect(document.body.classList.contains("blurred")).toBe(false)
     })
 
     it("leaves body overflow untouched when an unlocked shell unmounts", () => {
@@ -618,19 +592,17 @@ describe("AppShellContext", () => {
   })
 
   describe("cleanup on unmount", () => {
-    it("removes 'blurred' class and resets overflow on unmount", () => {
+    it("resets overflow on unmount", () => {
       const { result, unmount } = renderHook(() => useAppShell(), { wrapper })
 
       act(() => {
-        result.current.setOverlayState("modal-1", { blurred: true, scrollLocked: true })
+        result.current.setOverlayState("modal-1", { scrollLocked: true })
       })
 
-      expect(document.body.classList.contains("blurred")).toBe(true)
       expect(document.body.style.overflow).toBe("hidden")
 
       unmount()
 
-      expect(document.body.classList.contains("blurred")).toBe(false)
       expect(document.body.style.overflow).toBe("")
     })
   })

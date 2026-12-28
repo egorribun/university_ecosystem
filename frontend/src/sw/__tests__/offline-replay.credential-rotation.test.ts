@@ -294,7 +294,6 @@ describe(": replay credentials remain current between queued writes", () => {
       await storePendingReport({
         url: "/notification",
         reportUrl: "/api/v1/notifications/report",
-        method: "POST",
         payload: { label },
         timestamp: NOW,
         sessionNonce: SESSION,

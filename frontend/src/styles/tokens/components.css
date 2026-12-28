@@ -46,11 +46,6 @@
     --min-h-touch: 44px;
     --min-h-textarea: 100px;
 
-    /* Component Specific Dimensions */
-    --w-story-card: min(92vw, 420px);
-    --w-story-card-md: 420px;
-    --w-mobile-menu: 300px;
-
     /* Morphing Navbar — */
     --navbar-pill-max-w: 780px;
     --navbar-pill-max-w-xl: 920px;
@@ -78,20 +73,13 @@
     --w-label-xl: 640px;
 
     /* Specialized Fluid Scale */
-    --fs-page-title: clamp(1.6rem, 5vw, 2.75rem);
-    --fs-card-stat: clamp(1.75rem, 2vw, 2.25rem);
     --fs-detail-title: clamp(1.2rem, 3vw, 1.45rem);
     --fs-label-xs: 0.625rem;
-    --fs-label-md: 0.6875rem;
     --fs-micro: 0.65rem;
     --fs-badge: 0.7rem;
     --fs-badge-sm: 0.78rem;
     --fs-input: 0.98rem;
-    --fs-fluid-title-sm: clamp(1rem, 2.2vw, 1.1rem);
-    --fs-fluid-map-title: clamp(1.1rem, 3.6vw, 2rem);
     --fs-body-sm: 0.9375rem;
-    --fs-date-day: 0.85rem;
-    --fs-icon-lg: 1.375rem;
 
     /* Fluid Typography Standardization */
     --fs-fluid-display: clamp(2.2rem, 12vw, 3.2rem);

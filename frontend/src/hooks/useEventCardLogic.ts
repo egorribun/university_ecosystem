@@ -1,11 +1,10 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react"
 import { useTranslation } from "react-i18next"
-import { useNavigate } from "@tanstack/react-router"
 import { formatRelativeTime } from "@/utils/date"
 
 import api from "@/api/client"
 import { useAuth } from "@/contexts/AuthContext"
-import { useEventRegistration, type EventQrStorageMode } from "@/hooks/useEventRegistration"
+import { useEventRegistration } from "@/hooks/useEventRegistration"
 import { useEditConflict } from "@/hooks/useEditConflict"
 import type { Event, EventEditDraft } from "@/types/Event"
 import { ifMatch, isEditConflict, rebaseOnto } from "@/utils/editConflict"
@@ -15,6 +14,7 @@ import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { eventDateErrorTranslationKey, resolveCampusEventDateRange } from "@/utils/eventDateTime"
 import { useMinuteClock } from "@/hooks/useMinuteClock"
 import { changedFields } from "@/utils/changedFields"
+import { awaitUpload } from "@/utils/awaitUpload"
 
 // dayjs extensions removed
 
@@ -23,32 +23,10 @@ const parseDate = (d?: string | null) => {
   return new Date(d.includes("T") ? d : d.replace(" ", "T"))
 }
 
-const awaitUpload = <T>(
-  promise: Promise<T>,
-  signal: AbortSignal,
-  onValue: (value: T) => void
-): Promise<void> =>
-  new Promise<void>((resolve, reject) => {
-    const onAbort = () => resolve()
-    signal.addEventListener("abort", onAbort, { once: true })
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort)
-        onValue(value)
-        resolve()
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort)
-        reject(error)
-      }
-    )
-  })
-
 interface UseEventCardLogicProps extends Partial<Event> {
   id: string
   // Optional callbacks or initial states if needed
   onChange?: () => void
-  qrStorage?: EventQrStorageMode
 }
 
 export function useEventCardLogic({
@@ -65,16 +43,13 @@ export function useEventCardLogic({
   ends_at = "",
   participant_count = 0,
   is_registered,
-  my_qr_token,
   speaker = "",
   image_url = "",
   version,
   onChange,
-  qrStorage,
 }: UseEventCardLogicProps) {
   const { user } = useAuth()
   const campusTimezone = useCampusTimezone()
-  const navigate = useNavigate()
   const { t, i18n } = useTranslation(["events", "common"])
 
   // -- UI State --
@@ -99,7 +74,6 @@ export function useEventCardLogic({
   const [newImage, setNewImage] = useState<File | null>(null)
   const [imageLoading, setImageLoading] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [cardImageReady, setCardImageReady] = useState(() => !image_url)
 
   // -- Edit Form State --
   // The form stays null until the user edits it, so it always reflects the card's
@@ -177,8 +151,6 @@ export function useEventCardLogic({
     user,
     initialRegistered: is_registered ?? undefined,
     initialParticipantCount: participant_count,
-    initialQrToken: my_qr_token ?? undefined,
-    qrStorage,
     onNotify: setSnackbar,
   })
 
@@ -335,19 +307,6 @@ export function useEventCardLogic({
     }
   }
 
-  const navigateToDetails = useCallback(
-    () => navigate({ to: "/events/$id", params: { id: String(id) } }),
-    [id, navigate]
-  )
-
-  const handleCardClick = (e: React.MouseEvent) => {
-    if (editOpen) return
-    const target = e.target as HTMLElement
-    // Prevent navigation if clicking interactive elements
-    if (target.closest("button") || target.closest("a") || target.closest('[role="menu"]')) return
-    navigateToDetails()
-  }
-
   return {
     // Objects/Values
     user,
@@ -373,8 +332,6 @@ export function useEventCardLogic({
     newImage,
     setNewImage,
     imageLoading,
-    cardImageReady,
-    setCardImageReady,
     previewUrl,
     editConflict: {
       state: conflict.state,
@@ -389,7 +346,5 @@ export function useEventCardLogic({
     // Methods
     handleEdit,
     handleDelete,
-    navigate: navigateToDetails,
-    onCardClick: handleCardClick,
   }
 }

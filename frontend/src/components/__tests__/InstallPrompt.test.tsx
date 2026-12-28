@@ -37,12 +37,9 @@ const createPushPreferencesState = () => ({
   pushBusy: false,
   pushInitializing: false,
   permissionText: "default",
-  selectedTopicsDescription: "",
   enableNotifications: vi.fn(),
   disableNotifications: vi.fn(),
   handleTopicToggle: () => () => undefined,
-  safariIOS: false,
-  safariGuideUrl: "",
 })
 
 interface MockBeforeInstallPromptEvent extends Event {

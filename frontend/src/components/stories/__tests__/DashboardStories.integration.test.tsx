@@ -28,10 +28,6 @@ const translations: Record<string, string> = {
   "dashboard:stories.viewer.aria.instructions":
     "Use the arrow keys or swipe to move between stories.",
   "dashboard:stories.viewer.hints.auto": "Stories advance automatically.",
-  "dashboard:stories.viewer.hints.keyboard": "Use the left and right arrow keys to navigate.",
-  "dashboard:stories.viewer.hints.swipe": "Swipe left or right to switch stories.",
-  "dashboard:stories.viewer.hints.tap":
-    "Tap the right side to skip ahead and the left side to go back.",
 }
 
 vi.mock("react-i18next", () => ({
@@ -92,8 +88,6 @@ async function renderStories(
   const props: ComponentProps<typeof DashboardStories> = {
     stories,
     loading: false,
-    onPrefetch: vi.fn(),
-    onStoryOpen: vi.fn(),
     maxVisibleStories: 12,
     ...overrides,
   }
@@ -146,19 +140,16 @@ describe("DashboardStories", () => {
   })
 
   it("opens a story and allows navigation via buttons", async () => {
-    const onStoryOpen = vi.fn()
-    const { user } = await renderStories({ onStoryOpen })
+    const { user } = await renderStories()
 
     const storyTrigger = await screen.findByRole("button", { name: "Story: Orientation" })
     await user.click(storyTrigger)
 
-    expect(onStoryOpen).toHaveBeenCalledWith(stories[0])
     expect(await screen.findByRole("heading", { name: "Orientation" })).toBeInTheDocument()
     expect(screen.getByText("Stories advance automatically.")).toBeInTheDocument()
 
     await user.click(screen.getByLabelText("Next story"))
 
-    expect(onStoryOpen).toHaveBeenLastCalledWith(stories[1])
     expect(await screen.findByRole("heading", { name: "Clubs fair" })).toBeInTheDocument()
 
     await user.click(screen.getByLabelText("Previous story"))

@@ -50,15 +50,11 @@ const weatherStore = vi.hoisted(() => {
   type WeatherState = {
     data: WeatherSnapshotMock | null
     isLoading: boolean
-    error: Error | null
-    refresh: ReturnType<typeof vi.fn>
   }
 
   let state: WeatherState = {
     data: baseSnapshot(),
     isLoading: false,
-    error: null,
-    refresh: vi.fn(),
   }
 
   return {
@@ -71,8 +67,6 @@ const weatherStore = vi.hoisted(() => {
       state = {
         data: baseSnapshot(),
         isLoading: false,
-        error: null,
-        refresh: vi.fn(),
       }
     },
   }

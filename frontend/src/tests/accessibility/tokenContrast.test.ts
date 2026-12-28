@@ -583,7 +583,6 @@ describe.each(THEMES)("palette control boundaries in %s mode", (theme) => {
     "--border-focus",
     "--primary-main",
     "--primary-solid",
-    "--notif-badge",
   ])("%s", (boundary) => {
     it.each(controlSurfaces)("keeps at least 3:1 against %s", (surface) => {
       const color = opaque(`var(${boundary})`, tokens)
@@ -615,12 +614,6 @@ describe.each(THEMES)("palette fills and their copy in %s mode", (theme) => {
       expect(contrast(copy, opaque(`var(${fill})`, tokens))).toBeGreaterThanOrEqual(4.5)
     }
   )
-
-  it("keeps the white notification count at least 4.5:1 on its badge", () => {
-    expect(contrast([255, 255, 255], opaque("var(--notif-badge)", tokens))).toBeGreaterThanOrEqual(
-      4.5
-    )
-  })
 
   it.each(["--bg-page", "--bg-surface"])(
     "keeps soft accent chips at least 4.5:1 over %s",

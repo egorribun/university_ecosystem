@@ -118,7 +118,7 @@ describe("anonymous news interactions", () => {
     })
 
     await act(async () => {
-      result.current.toggleLike()
+      await result.current.toggleLikeAsync()
     })
     await waitFor(() => expect(postSpy).toHaveBeenCalledWith(`/news/${id}/like`))
   })

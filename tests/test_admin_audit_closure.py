@@ -189,6 +189,70 @@ def test_admin_ui_filter_options_match_the_backend_allowlists():
     assert options["actions"] == sorted(audit._ALLOWED_ACTIONS)
 
 
+def test_audit_filter_allowlists_only_contain_emitted_values():
+    from app.api.admin import audit
+
+    assert audit._ALLOWED_RESOURCE_TYPES == frozenset({"profile"})
+    assert audit._ALLOWED_ACTIONS == frozenset({"read", "export", "delete"})
+
+
+@pytest.mark.parametrize(
+    "resource_type",
+    ["chat", "event", "file", "news", "notification", "semester", "session"],
+)
+@pytest.mark.asyncio
+async def test_list_audit_logs_rejects_unwritten_resource_types(resource_type: str):
+    db, secure_audit, admin = _dependencies()
+
+    with pytest.raises(HTTPException) as exc_info:
+        await call_injected(
+            list_audit_logs,
+            limit=50,
+            offset=0,
+            resource_type=resource_type,
+            _=admin,
+            provides={"AsyncDatabaseSession": db, "SecureAuditService": secure_audit},
+        )
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail["error"] == "invalid_resource_type"
+    db.execute.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "access.denied",
+        "admin.user.create",
+        "auth.login.success",
+        "data.delete",
+        "data.export",
+        "data.modify",
+        "data.view",
+        "mfa.enroll.start",
+        "password.change",
+        "users.profile.update",
+    ],
+)
+@pytest.mark.asyncio
+async def test_list_audit_logs_rejects_unwritten_actions(action: str):
+    db, secure_audit, admin = _dependencies()
+
+    with pytest.raises(HTTPException) as exc_info:
+        await call_injected(
+            list_audit_logs,
+            limit=50,
+            offset=0,
+            action=action,
+            _=admin,
+            provides={"AsyncDatabaseSession": db, "SecureAuditService": secure_audit},
+        )
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail["error"] == "invalid_action"
+    db.execute.assert_not_called()
+
+
 def test_audit_filters_stay_plain_strings_in_openapi():
     """An enum on a request parameter is a breaking change for existing clients."""
     from fastapi import FastAPI

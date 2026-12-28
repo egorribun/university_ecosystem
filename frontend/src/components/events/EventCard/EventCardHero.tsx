@@ -4,8 +4,9 @@
  * Pattern source: components/news/NewsCardHero.tsx
  */
 
-import { memo, useRef, useState, useSyncExternalStore } from "react"
+import { memo, useRef, useState } from "react"
 import SmartImage from "@/components/media/SmartImage"
+import { useIsClient } from "@/hooks/useIsClient"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import { cn } from "@/utils/cn"
@@ -50,10 +51,6 @@ function useEagerAfterCommit(priority: boolean | undefined) {
     : undefined
 }
 
-const subscribeToHydration = () => () => undefined
-const getClientSnapshot = () => true
-const getServerSnapshot = () => false
-
 const EventCardHero = ({
   id,
   imageUrl,
@@ -67,7 +64,7 @@ const EventCardHero = ({
   const { t, i18n } = useTranslation(["events", "common"])
   const timeZone = useCampusTimezone()
   const isOnline = useOnlineStatus()
-  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
+  const isClient = useIsClient()
   const [loadedSource, setLoadedSource] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const eagerProps = useEagerAfterCommit(priority)

@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, type CSSProperties } from "react"
+import { memo, useCallback, useMemo } from "react"
 
 import { Link, useRouter } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
@@ -21,10 +21,6 @@ interface ScheduleCardProps {
   userRole?: string | null
   userGroupId?: string | number | null
   time: Date
-  className?: string
-  style?: CSSProperties
-  "data-fade"?: string
-  "data-pop"?: string
 }
 
 type LessonBounds = { start: number; end: number }
@@ -99,9 +95,6 @@ export const ScheduleCard = memo(function ScheduleCard({
   userRole,
   userGroupId,
   time,
-  className,
-  style,
-  ...props
 }: ScheduleCardProps) {
   const { t } = useTranslation(["dashboard", "common"])
   // Lesson types arrive as backend values ("lecture", "Практика", ...); the
@@ -216,12 +209,10 @@ export const ScheduleCard = memo(function ScheduleCard({
 
   return (
     <Card
-      className={cn("refetch-shimmer p-6 md:p-7", className)}
+      className="refetch-shimmer p-6 md:p-7"
       padding="none"
       aria-busy={loadingSched}
       data-refetching={dashboardScheduleQuery.isFetching && !dashboardScheduleQuery.isLoading}
-      style={style}
-      {...props}
     >
       <div className="relative z-base space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -50,14 +50,12 @@ type CloseWay = (typeof CLOSE_WAYS)[number]
 type DirtyField = (typeof DIRTY_FIELDS)[number]
 
 const onClose = vi.fn()
-const onSuccess = vi.fn()
 
 function renderDialog(overrides: Partial<ComponentProps<typeof NewsFormDialog>> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const baseProps: ComponentProps<typeof NewsFormDialog> = {
     open: true,
     onClose,
-    onSuccess,
     ...overrides,
   }
   const wrap = (props: ComponentProps<typeof NewsFormDialog>) => (

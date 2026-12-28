@@ -56,7 +56,7 @@ describe("StoryViewer — edge cases", () => {
     const OverlayHarness = ({ activeStoryIndex }: { activeStoryIndex: number | null }) => {
       const { setOverlayState } = useAppShell()
       useEffect(() => {
-        setOverlayState("", { blurred: false, scrollLocked: true })
+        setOverlayState("", { scrollLocked: true })
         return () => setOverlayState("", null)
       }, [setOverlayState])
       return <StoryViewer {...props} activeStoryIndex={activeStoryIndex} />

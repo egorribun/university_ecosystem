@@ -665,18 +665,6 @@
   transition: stroke-dashoffset 0.6s var(--ease-premium, ease);
 }
 
-/* ── Drag-and-drop — (Idea #18) ──────────────── */
-/* The dragged card genuinely floats above the grid: one small shadow plus
-   a brand outline ring. */
-.sched-dragging {
-  opacity: 0.6;
-  transform: rotate(2deg) scale(1.03);
-  box-shadow:
-    var(--raw-shadow-sm),
-    0 0 0 2px var(--color-brand);
-  z-index: 100;
-}
-
 /* ── Export dropdown ──────────────────────────────────── */
 .sched-export-dropdown {
   position: absolute;

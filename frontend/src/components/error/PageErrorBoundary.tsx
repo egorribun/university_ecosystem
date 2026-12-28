@@ -25,10 +25,6 @@ import { extractApiError } from "@/utils/error"
 
 interface PageErrorBoundaryProps {
   children: ReactNode
-  /** Optional page name for error context */
-  pageName?: string
-  /** Custom fallback component */
-  fallback?: ReactNode
 }
 
 interface PageErrorBoundaryState {
@@ -119,17 +115,12 @@ export function PageErrorFallback({
 }
 
 /** Inner component that uses hooks */
-function PageErrorBoundaryInner({ children, pageName, fallback }: PageErrorBoundaryProps) {
+function PageErrorBoundaryInner({ children }: PageErrorBoundaryProps) {
   const locationKey = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
 
   return (
-    <PageErrorBoundaryClass
-      pageName={pageName}
-      fallback={fallback}
-      locationKey={locationKey}
-      onNavigateHome={() => navigate({ to: "/" })}
-    >
+    <PageErrorBoundaryClass locationKey={locationKey} onNavigateHome={() => navigate({ to: "/" })}>
       {children}
     </PageErrorBoundaryClass>
   )
@@ -162,24 +153,20 @@ export class PageErrorBoundaryClass extends Component<
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     this.setState({ errorInfo })
 
-    // Report to Sentry with page context
+    // Report to Sentry with error context
     Sentry.captureException(error, {
       contexts: {
         react: {
           componentStack: errorInfo.componentStack,
         },
-        page: {
-          name: this.props.pageName,
-        },
       },
       tags: {
         errorBoundary: "page",
-        page: this.props.pageName,
       },
     })
 
     if (import.meta.env.DEV) {
-      logError("[PageErrorBoundary]", { error, errorInfo, page: this.props.pageName })
+      logError("[PageErrorBoundary]", { error, errorInfo })
     }
   }
 
@@ -205,10 +192,6 @@ export class PageErrorBoundaryClass extends Component<
 
   render(): ReactNode {
     if (this.state.hasError) {
-      if (this.props.fallback) {
-        return this.props.fallback
-      }
-
       return (
         <PageErrorFallback
           error={this.state.error}

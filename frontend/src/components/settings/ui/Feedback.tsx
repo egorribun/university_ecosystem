@@ -203,21 +203,12 @@ export function Skeleton({
   )
 }
 
-export function CircularProgress({
-  size = 24,
-  color,
-  className,
-}: {
-  size?: number
-  color?: string
-  className?: string
-}) {
+export function CircularProgress({ size = 24, color }: { size?: number; color?: string }) {
   return (
     <Loader2
       className={cn(
         "animate-spin motion-reduce:animate-none",
-        color === "inherit" ? "text-current" : "text-brand",
-        className
+        color === "inherit" ? "text-current" : "text-brand"
       )}
       width={size}
       height={size}

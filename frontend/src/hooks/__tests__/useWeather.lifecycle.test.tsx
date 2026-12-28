@@ -126,7 +126,11 @@ describe("useWeather lifecycle against a real QueryClient", () => {
 
       const { result } = renderHook(() => useWeather(), { wrapper: makeWrapper(queryClient) })
 
-      await waitFor(() => expect(result.current.error).toBeInstanceOf(WeatherFetchError))
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryState(weatherQueryKey(CAMPUS_COORDINATES))?.error
+        ).toBeInstanceOf(WeatherFetchError)
+      )
 
       expect(result.current.data).toMatchObject({
         conditionCode: staleFallback.conditionCode,

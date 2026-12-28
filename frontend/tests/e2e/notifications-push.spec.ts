@@ -35,19 +35,6 @@ async function stubNotificationApi(page: Page, permission: "granted" | "denied" 
       value: MockPushManager,
     })
 
-    const messageListeners = new Set<EventListener>()
-    const wrapListener = (listener: EventListenerOrEventListenerObject | null | undefined) => {
-      if (!listener) return undefined
-      if (typeof listener === "function") return listener as EventListener
-      if (
-        typeof listener === "object" &&
-        typeof (listener as EventListenerObject).handleEvent === "function"
-      ) {
-        return (event: Event) => (listener as EventListenerObject).handleEvent(event)
-      }
-      return undefined
-    }
-
     let currentSubscription: PushSubscription | null = null
     const mockSubscription = {
       endpoint: "https://push.example.com/mock-endpoint",
@@ -91,16 +78,8 @@ async function stubNotificationApi(page: Page, permission: "granted" | "denied" 
       register: async () => registration,
       getRegistrations: async () => [registration],
       getRegistration: async () => registration,
-      addEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
-        if (type !== "message") return
-        const wrapped = wrapListener(listener)
-        if (wrapped) messageListeners.add(wrapped)
-      },
-      removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
-        if (type !== "message") return
-        const wrapped = wrapListener(listener)
-        if (wrapped) messageListeners.delete(wrapped)
-      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
       dispatchEvent: () => false,
       oncontrollerchange: null,
       onmessage: null,
@@ -151,22 +130,6 @@ async function stubNotificationApi(page: Page, permission: "granted" | "denied" 
         },
       },
     })
-
-    ;(
-      window as unknown as {
-        __dispatchMockPushMessage?: (data: unknown) => void
-      }
-    ).__dispatchMockPushMessage = (data: unknown) => {
-      const event = new MessageEvent("message", {
-        data,
-        origin: window.location.origin,
-        source: window,
-      })
-      messageListeners.forEach((listener) => listener.call(serviceWorkerContainer, event))
-      if (typeof serviceWorkerContainer.onmessage === "function") {
-        serviceWorkerContainer.onmessage.call(serviceWorkerContainer, event)
-      }
-    }
   }, permission)
 }
 
@@ -258,38 +221,5 @@ test.describe("Push notification UX", () => {
     await expect(
       page.getByRole("switch", { name: /Turn on notifications|Включить уведомления/i })
     ).not.toBeVisible()
-  })
-
-  test("renders in-app notification when push payload is received", async ({ page, context }) => {
-    await context.grantPermissions(["notifications"])
-    await stubNotificationApi(page, "granted")
-
-    const { login } = await useMockApi(page, { serviceWorker: "preserve" })
-    await setupPushSubscriptionRoutes(page)
-    await login(page)
-
-    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
-
-    await page.evaluate(() => {
-      const dispatch = (
-        window as unknown as { __dispatchMockPushMessage?: (data: unknown) => void }
-      ).__dispatchMockPushMessage
-      dispatch?.({
-        type: "PUSH_NOTIFICATION",
-        recipientUserId: "uuid-1",
-        toast: {
-          title: "E2E Test Notification",
-          body: "This is a synthetic push test payload",
-          url: "/dashboard",
-          data: { url: "/dashboard", severity: "info" },
-          timestamp: Date.now(),
-        },
-      })
-    })
-
-    const inAppToast = page
-      .locator('[role="status"], [role="alert"]')
-      .filter({ hasText: "E2E Test Notification" })
-    await expect(inAppToast.first()).toBeVisible({ timeout: 10_000 })
   })
 })

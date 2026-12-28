@@ -213,6 +213,64 @@ describe("ScheduleDesktopTable behavior", () => {
     expect(within(grid).queryByText("Today")).not.toBeInTheDocument()
   })
 
+  it("marks only the selectedDayIdx column header with aria-selected while preserving aria-current", () => {
+    const { rerender } = render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps({ hasToday: true, todayIdx: 0, selectedDayIdx: 2 })} />
+      </SchedulePageProvider>
+    )
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    const headers = within(grid).getAllByRole("columnheader")
+    expect(headers[0]).not.toHaveAttribute("id")
+    expect(headers[0]).not.toHaveAttribute("aria-selected")
+
+    expect(headers[1]).toHaveAttribute("aria-current", "date")
+    expect(headers[3]).toHaveAttribute("aria-selected", "true")
+    expect(headers[3]).not.toHaveAttribute("aria-current")
+
+    for (const idx of [1, 2, 3, 4, 5, 6]) {
+      expect(headers[idx]).toHaveAttribute("id", `sched-day-col-${idx - 1}`)
+    }
+    for (const idx of [1, 2, 4, 5, 6]) {
+      expect(headers[idx]).not.toHaveAttribute("aria-selected")
+    }
+
+    rerender(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps({ hasToday: true, todayIdx: 0, selectedDayIdx: 0 })} />
+      </SchedulePageProvider>
+    )
+
+    expect(headers[1]).toHaveAttribute("aria-current", "date")
+    expect(headers[1]).toHaveAttribute("aria-selected", "true")
+    expect(headers[3]).not.toHaveAttribute("aria-selected")
+  })
+
+  it("shows the revealed weekday although it is hidden, and only that one", () => {
+    useScheduleUIStore.setState({ hiddenWeekdays: [0, 2] })
+    const { rerender } = render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps({ revealedDayIdx: 2 })} />
+      </SchedulePageProvider>
+    )
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    expect(grid).toHaveAttribute("aria-colcount", "6")
+    expect(within(grid).getByText("Databases")).toBeInTheDocument()
+    expect(within(grid).queryByText("Linear Algebra")).not.toBeInTheDocument()
+    expect(useScheduleUIStore.getState().hiddenWeekdays).toEqual([0, 2])
+
+    rerender(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps()} />
+      </SchedulePageProvider>
+    )
+
+    expect(grid).toHaveAttribute("aria-colcount", "5")
+    expect(within(grid).queryByText("Databases")).not.toBeInTheDocument()
+  })
+
   it("stops click propagation when opening the add-lesson dialog from a column header", () => {
     const parentClick = vi.fn()
     document.body.addEventListener("click", parentClick)

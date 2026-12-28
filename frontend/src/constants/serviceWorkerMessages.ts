@@ -20,6 +20,9 @@ export const OFFLINE_DEAD_LETTER_MESSAGE_TYPE = "offline-dead-letter"
 /** A payload-free signal; the window reads the current subscription itself. */
 export const PUSH_SUBSCRIPTION_CHANGED_MESSAGE_TYPE = "PUSH_SUBSCRIPTION_CHANGED"
 
+/** Refresh hint sent to open windows after a targeted push is confirmed for the signed-in account. */
+export const PUSH_NOTIFICATION_MESSAGE_TYPE = "PUSH_NOTIFICATION"
+
 export type ApiCacheControlMessage =
   | {
       type: typeof SERVICE_WORKER_MESSAGE_TYPES.SET_API_SESSION_CACHE_KEY

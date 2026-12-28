@@ -67,7 +67,7 @@ const baseUser = {
 describe("ProfileModal contracts", () => {
   it("passes the documented i18n, media and focus-trap configuration", () => {
     const onClose = vi.fn()
-    render(<ProfileModal user={baseUser} loading={false} error={null} onClose={onClose} />)
+    render(<ProfileModal user={baseUser} onClose={onClose} />)
 
     expect(mocks.translation).toHaveBeenCalledWith(["messenger", "common"])
     expect(mocks.mediaQuery).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)")
@@ -79,7 +79,7 @@ describe("ProfileModal contracts", () => {
   })
 
   it("keeps dialog, overlay and close-button motion contracts when motion is allowed", () => {
-    render(<ProfileModal user={baseUser} loading={false} error={null} onClose={() => {}} />)
+    render(<ProfileModal user={baseUser} onClose={() => {}} />)
 
     const overlay = mocks.motion.mock.calls.find(
       ([tag, props]) => tag === "div" && props.role === "presentation"
@@ -103,7 +103,7 @@ describe("ProfileModal contracts", () => {
 
   it("disables transform motion under reduced-motion preference", () => {
     mocks.mediaQuery.mockReturnValue(true)
-    render(<ProfileModal user={baseUser} loading={false} error={null} onClose={() => {}} />)
+    render(<ProfileModal user={baseUser} onClose={() => {}} />)
 
     const overlay = mocks.motion.mock.calls.find(
       ([tag, props]) => tag === "div" && props.role === "presentation"
@@ -127,15 +127,13 @@ describe("ProfileModal contracts", () => {
 
   it("disables focus trapping when the modal closes", () => {
     const onClose = vi.fn()
-    const view = render(
-      <ProfileModal user={baseUser} loading={false} error={null} onClose={onClose} />
-    )
+    const view = render(<ProfileModal user={baseUser} onClose={onClose} />)
     expect(mocks.focusTrap).toHaveBeenLastCalledWith({
       active: true,
       onDeactivate: onClose,
       returnFocus: true,
     })
-    view.rerender(<ProfileModal user={null} loading={false} error={null} onClose={onClose} />)
+    view.rerender(<ProfileModal user={null} onClose={onClose} />)
     expect(mocks.focusTrap).toHaveBeenLastCalledWith({
       active: false,
       onDeactivate: onClose,

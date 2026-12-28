@@ -35,7 +35,6 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   sendJoin: vi.fn(),
   sendLeave: vi.fn(),
-  dbUpsert: vi.fn(),
   purgeOfflineDatabase: vi.fn(),
   chatApi: {
     getChats: vi.fn(),
@@ -85,12 +84,6 @@ vi.mock("@/contexts/MessengerContext", () => ({
     sendJoin: mocks.sendJoin,
     sendLeave: mocks.sendLeave,
   }),
-}))
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: () =>
-    Promise.resolve({
-      messages: { upsert: mocks.dbUpsert },
-    }),
 }))
 vi.mock("@/db/purge", () => ({
   purgeOfflineDatabase: mocks.purgeOfflineDatabase,
@@ -253,7 +246,6 @@ beforeEach(async () => {
   ControlledWebSocket.instances = []
   vi.stubGlobal("WebSocket", ControlledWebSocket)
   mocks.apiPost.mockResolvedValue({ data: { ticket: "ws-ticket", expires_in: 15 } })
-  mocks.dbUpsert.mockResolvedValue(undefined)
   mocks.purgeOfflineDatabase.mockResolvedValue(undefined)
   mocks.chatApi.getChats.mockResolvedValue({
     items: [activeChat()],

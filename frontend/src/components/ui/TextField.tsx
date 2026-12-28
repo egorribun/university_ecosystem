@@ -24,7 +24,7 @@ export const TextField = React.forwardRef<
     leadingIcon?: React.ReactNode
     inputClassName?: string
     id?: string
-    size?: "sm" | "md" | "lg"
+    size?: "sm" | "md"
     /**
      * Mark the field as required: a visual asterisk beside the label (hidden
      * from assistive technology, which reads `required` instead) plus

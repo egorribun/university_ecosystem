@@ -1693,7 +1693,6 @@ export const useMessengerController = () => {
 
     // Profile
     profileUser,
-    setProfileUser,
     handleViewProfile,
     handleCloseProfile,
     getOtherParticipant,
@@ -1728,7 +1727,6 @@ export const useMessengerController = () => {
     handleRemoveMember,
     isRenamingGroup: renameChatMutation.isPending,
     isAddingMember: addParticipantMutation.isPending,
-    isRemovingMember: removeParticipantMutation.isPending,
     groupActionError: groupActionFailure
       ? describeChatActionFailure(groupActionFailure, t, t("messenger:error.actionFailed"))
       : null,

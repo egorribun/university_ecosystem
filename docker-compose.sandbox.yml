@@ -3,9 +3,6 @@
 # Purpose-built for HOST-based test runs (NOT in-container): brings up the four
 # backing services on DISTINCT host ports so it coexists with a running
 # docker-compose.full.yml stack (which does not publish these ports to the host).
-# Driven by scripts/run-test-sandbox.ps1, which exports the matching env vars,
-# runs alembic migrations, compiles the Rust FFI extension (maturin develop) and
-# runs the full local test suite.
 #
 # Self-contained: no .env dependency, no external networks, no auth on the test
 # brokers (isolated + ephemeral — torn down with `down -v`). The S3 sandbox

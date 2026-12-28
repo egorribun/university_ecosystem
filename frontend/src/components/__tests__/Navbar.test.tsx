@@ -27,7 +27,6 @@ const translations: Record<string, string> = {
   "navigation:aria.openMenu": "Open menu",
   "navigation:aria.closeMenu": "Close menu",
   "navigation:aria.mobileMenu": "Mobile navigation",
-  "navigation:aria.close": "Close",
   "navigation:aria.profileAvatar": "Profile avatar",
   "navigation:aria.accountMenu": "Account menu",
   "navigation:menu.dashboard": "Dashboard",
@@ -232,7 +231,6 @@ describe("Navbar", () => {
     expect(screen.queryByTestId("mobile-menu-backdrop")).not.toBeInTheDocument()
     await waitFor(() => expect(burger).toHaveAttribute("aria-expanded", "false"))
     await waitFor(() => expect(burger).toHaveFocus())
-    expect(document.body.classList.contains("blurred")).toBe(false)
     expect(document.body.style.overflow).toBe("")
   })
 

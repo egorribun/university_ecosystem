@@ -46,7 +46,6 @@ vi.mock("@/api/generated/sdk.gen", () => ({
 import {
   eventsListQueryKey,
   prefetchEventsListQuery,
-  lastEventPage,
   useEventsListQuery,
   eventDetailQueryOptions,
   useEventDetailQuery,
@@ -176,39 +175,6 @@ describe("eventsListQueryKey (events.ts:77-79)", () => {
     expect(eventsListQueryKey({ language: "ru", limit: true as unknown as number })[2].limit).toBe(
       12
     )
-  })
-
-  it("exposes the same canonical key from the hook", () => {
-    const queryClient = freshClient()
-    const { result } = renderHook(
-      () =>
-        useEventsListQuery(
-          { language: "en", is_active: false, search: "  library  " },
-          { enabled: false }
-        ),
-      { wrapper: makeWrapper(queryClient) }
-    )
-
-    expect(result.current.queryKey).toEqual([
-      "events",
-      "list",
-      { language: "en", is_active: false, search: "library", location: "", limit: 12 },
-    ])
-  })
-})
-
-describe("lastEventPage (events.ts:251)", () => {
-  it("returns null when query data or its pages are missing", () => {
-    expect(lastEventPage(undefined)).toBeNull()
-    expect(lastEventPage({ pages: undefined } as never)).toBeNull()
-    expect(lastEventPage({ pages: [] } as never)).toBeNull()
-  })
-
-  it("returns the last cached page", () => {
-    const first = okPage([makeEvent("first")]).data
-    const last = okPage([makeEvent("last")]).data
-
-    expect(lastEventPage({ pages: [first, last], pageParams: [null, null] } as never)).toBe(last)
   })
 })
 
@@ -362,7 +328,7 @@ describe("useEventsListQuery queryFn branches", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
-    expect(result.current.pagination).toMatchObject({
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
       items: [item],
       total: 99,
       limit: 7,
@@ -400,7 +366,7 @@ describe("useEventsListQuery queryFn branches", () => {
     })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.pagination).toMatchObject({
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
       items: [item],
       total: 1,
       limit: 7,
@@ -475,7 +441,7 @@ describe("useEventsListQuery queryFn branches", () => {
     await waitFor(() => expect(result.current.events).toHaveLength(2))
     // Later cursor pages carry no total; the first page's count still applies.
     expect(result.current.total).toBe(50)
-    expect(result.current.pagination?.total).toBe(1)
+    expect(result.current.data?.pages.at(-1)?.total).toBe(1)
   })
 
   it("uses ETag only for the first page and carries the cursor on later pages", async () => {
@@ -536,7 +502,7 @@ describe("useEventsListQuery queryFn branches", () => {
     // The 304 path keeps the exact cached first-page array, not a synthesized
     // empty page or response body.
     expect(result.current.events).toEqual(cachedItems)
-    expect(result.current.pagination?.items).toBe(cachedItems)
+    expect(result.current.data?.pages.at(-1)?.items).toBe(cachedItems)
   })
 
   it("skips malformed cached pages and items while retaining valid neighboring events", () => {
@@ -573,12 +539,12 @@ describe("useEventsListQuery queryFn branches", () => {
     })
 
     await waitFor(() => expect(result.current.isPending).toBe(true))
-    expect(result.current.pagination).toBeNull()
+    expect(result.current.data).toBeUndefined()
 
     await act(async () => resolveRequest(okPage([], null)))
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(result.current.events).toEqual([])
-    expect(result.current.pagination?.items).toEqual([])
+    expect(result.current.data?.pages.at(-1)?.items).toEqual([])
   })
 
   it.each([
@@ -656,7 +622,7 @@ describe("useEventsListQuery queryFn branches", () => {
     })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.pagination).toEqual(emptyPage)
+    expect(result.current.data?.pages.at(-1)).toEqual(emptyPage)
     expect(result.current.events).toEqual([])
   })
 })
@@ -696,7 +662,7 @@ describe("useEventsListQuery placeholderData offline (events.ts:216-231)", () =>
       ],
       pageParams: [null],
     })
-    expect(result.current.pagination).toMatchObject({
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
       total: 2,
       limit: 12,
       has_more: false,
@@ -1626,9 +1592,9 @@ describe("main events date-order identities", () => {
     try {
       expect(allEventsMock).not.toHaveBeenCalled()
       expect(result.current.events).toEqual(page.items)
-      expect(result.current.pagination).toEqual(page)
-      expect(result.current.pagination?.next_cursor).toBe("desc-next")
-      expect(result.current.pagination?.has_more).toBe(true)
+      expect(result.current.data?.pages.at(-1)).toEqual(page)
+      expect(result.current.data?.pages.at(-1)?.next_cursor).toBe("desc-next")
+      expect(result.current.data?.pages.at(-1)?.has_more).toBe(true)
       expect(result.current.hasNextPage).toBe(true)
       expect(result.current.isPlaceholderData).toBe(false)
     } finally {

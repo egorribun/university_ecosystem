@@ -1,6 +1,6 @@
 import fc from "fast-check"
 import { describe, expect, it } from "vitest"
-import { formatCurrency, formatDate, formatNumber, getPluralCategory } from "@/i18n/formatters"
+import { formatNumber } from "@/i18n/formatters"
 import { sanitizeArticleHtml } from "@/utils/sanitizeArticleHtml"
 import { sanitizeHttpUrl } from "@/utils/sanitize"
 
@@ -72,11 +72,6 @@ describe("property-based utility contracts", () => {
     fc.assert(
       fc.property(fc.integer(), (value) => {
         expect(formatNumber("en", value)).toEqual(expect.any(String))
-        expect(formatCurrency("en", value, "USD")).toEqual(expect.any(String))
-        expect(getPluralCategory("en", value)).toEqual(expect.any(String))
-        expect(formatDate("en", new Date(Date.UTC(2020, 0, 1, 12, 0, 0) + value))).toEqual(
-          expect.any(String)
-        )
       })
     )
   })

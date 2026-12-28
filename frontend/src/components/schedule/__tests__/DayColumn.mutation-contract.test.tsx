@@ -1,10 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { ReactNode } from "react"
 
 const calls = vi.hoisted(() => ({
   namespaces: [] as unknown[][],
-  sortableItems: [] as string[][],
 }))
 
 vi.mock("react-i18next", () => ({
@@ -17,42 +15,21 @@ vi.mock("react-i18next", () => ({
   },
 }))
 
-vi.mock("@dnd-kit/core", () => ({
-  closestCenter: vi.fn(),
-  DndContext: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}))
-
-vi.mock("@dnd-kit/sortable", () => ({
-  SortableContext: ({ items, children }: { items: string[]; children: ReactNode }) => {
-    calls.sortableItems.push(items)
-    return <div data-testid="sortable-items">{children}</div>
-  },
-  verticalListSortingStrategy: {},
-}))
-
 vi.mock("@/components/schedule/LessonCard", () => ({
   LessonCard: ({
     lesson,
     currentProgress,
+    canEdit,
   }: {
     lesson: { id: string; subject: string }
     currentProgress?: number
+    canEdit?: boolean
   }) => (
-    <div data-testid={`lesson-${lesson.id}`} data-progress={String(currentProgress ?? 0)}>
-      {lesson.subject}
-    </div>
-  ),
-}))
-
-vi.mock("@/components/schedule/DraggableLessonCard", () => ({
-  DraggableLessonCard: ({
-    lesson,
-    currentProgress,
-  }: {
-    lesson: { id: string; subject: string }
-    currentProgress?: number
-  }) => (
-    <div data-testid={`drag-lesson-${lesson.id}`} data-progress={String(currentProgress ?? 0)}>
+    <div
+      data-testid={`lesson-${lesson.id}`}
+      data-progress={String(currentProgress ?? 0)}
+      data-can-edit={canEdit ? "true" : "false"}
+    >
       {lesson.subject}
     </div>
   ),
@@ -102,7 +79,6 @@ const baseProps = {
 
 beforeEach(() => {
   calls.namespaces.length = 0
-  calls.sortableItems.length = 0
 })
 
 afterEach(() => {
@@ -110,14 +86,10 @@ afterEach(() => {
 })
 
 describe("DayColumn mutation contracts", () => {
-  it("keeps translation namespaces and lesson-id memoization observable", () => {
-    const { rerender } = render(<DayColumn {...baseProps} />)
+  it("keeps translation namespaces observable", () => {
+    render(<DayColumn {...baseProps} />)
 
     expect(calls.namespaces).toEqual(expect.arrayContaining([["schedule", "common"], ["schedule"]]))
-    expect(calls.sortableItems.at(-1)).toEqual(["l1", "l2"])
-
-    rerender(<DayColumn {...baseProps} lessons={[lesson("l3")]} />)
-    expect(calls.sortableItems.at(-1)).toEqual(["l3"])
   })
 
   it("does not render a break marker when adjacent lessons have no gap", () => {
@@ -183,7 +155,7 @@ describe("DayColumn mutation contracts", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 
-  it("lets only the lessons the viewer manages take part in reordering", () => {
+  it("passes canEdit only for lessons the viewer manages", () => {
     render(
       <DayColumn
         {...baseProps}
@@ -191,7 +163,8 @@ describe("DayColumn mutation contracts", () => {
       />
     )
 
-    expect(calls.sortableItems.at(-1)).toEqual(["own"])
+    expect(screen.getByTestId("lesson-own")).toHaveAttribute("data-can-edit", "true")
+    expect(screen.getByTestId("lesson-other")).toHaveAttribute("data-can-edit", "false")
   })
 
   it("runs no timer for an ordinary day, and none after leaving a celebration", () => {

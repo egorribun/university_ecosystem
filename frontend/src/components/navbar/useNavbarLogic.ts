@@ -156,8 +156,6 @@ export const useNavbarLogic = () => {
         : "desktop"
     : "desktop"
   const isMobile = viewport === "phone"
-  const isTablet = viewport === "tablet"
-  const isDesktop = viewport === "desktop"
   const prefersReducedMotion = mounted ? rawPrefersReducedMotion : false
   const { scrollToTop, markScrollFromBottom, isSamePath } = useScrollRestoration(pathname)
   const navRef = useRef<HTMLElement | null>(null)
@@ -257,8 +255,6 @@ export const useNavbarLogic = () => {
     isScrolled,
     viewport,
     isMobile,
-    isTablet,
-    isDesktop,
     prefersReducedMotion,
     scrollToTop,
     markScrollFromBottom,

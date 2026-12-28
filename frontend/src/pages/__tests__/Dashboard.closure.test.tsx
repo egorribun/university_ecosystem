@@ -1,5 +1,5 @@
 import type { ComponentType, CSSProperties, MouseEventHandler, ReactNode } from "react"
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 type DashboardUser = { role?: string | null; group_id?: string | null }
@@ -176,14 +176,10 @@ vi.mock("@/components/stories", () => ({
   DashboardStories: ({
     stories,
     loading,
-    onPrefetch,
-    onStoryOpen,
     maxVisibleStories,
   }: {
     stories: Story[]
     loading: boolean
-    onPrefetch: () => void
-    onStoryOpen: () => void
     maxVisibleStories?: number
   }) => (
     <section
@@ -192,14 +188,6 @@ vi.mock("@/components/stories", () => ({
       data-count={String(stories.length)}
       data-max-visible={maxVisibleStories === undefined ? "all" : String(maxVisibleStories)}
     >
-      <button type="button" onMouseEnter={onPrefetch}>
-        prefetch stories
-      </button>
-      {stories.length > 0 && (
-        <button type="button" onClick={onStoryOpen}>
-          open story
-        </button>
-      )}
       {stories.map((story) => (
         <span key={story.id} data-testid="story" data-cta={story.cta_url ?? "none"}>
           {story.title}
@@ -362,9 +350,6 @@ describe("Dashboard closure behavior", () => {
     expect(screen.getAllByTestId("motion-card").at(0)).toHaveAttribute("data-cascade", "active")
     expect(screen.getAllByTestId("skeleton").length).toBeGreaterThan(0)
     expect(window.sessionStorage.getItem("dash-cascade-done")).toBe("1")
-
-    fireEvent.mouseEnter(screen.getByRole("button", { name: "prefetch stories" }))
-    expect(screen.queryByRole("button", { name: "open story" })).not.toBeInTheDocument()
     expect(state.prefetch).not.toHaveBeenCalled()
 
     window.dispatchEvent(new Event("scroll"))

@@ -10,8 +10,8 @@ import { RadioGroup, RadioGroupItem as Radio } from "@/components/ui/RadioGroup"
 export { RadioGroup, Radio }
 
 // Compatible Button wrapper types
-type LegacyVariant = "contained" | "outlined" | "text"
-type LegacySize = "small" | "medium" | "large"
+type LegacyVariant = "outlined" | "text"
+type LegacySize = "small"
 
 export function Button<T extends React.ElementType = "button">({
   variant,
@@ -19,35 +19,19 @@ export function Button<T extends React.ElementType = "button">({
   color,
   className,
   startIcon,
-  endIcon,
   leadingIcon,
-  trailingIcon,
   ...props
 }: Omit<GlobalButtonProps<T>, "variant" | "size" | "color"> & {
   variant?: GlobalButtonProps<T>["variant"] | LegacyVariant
   size?: GlobalButtonProps<T>["size"] | LegacySize
-  color?: "primary" | "error"
+  color?: "error"
   startIcon?: React.ReactNode
-  endIcon?: React.ReactNode
 }) {
-  const isLegacyVariant = (v: unknown): v is LegacyVariant =>
-    ["contained", "outlined", "text"].includes(v as string)
-  const isLegacySize = (s: unknown): s is LegacySize =>
-    ["small", "medium", "large"].includes(s as string)
-
   const mappedVariant = (
-    isLegacyVariant(variant)
-      ? variant === "contained"
-        ? "solid"
-        : variant === "outlined"
-          ? "outline"
-          : "ghost"
-      : variant || "solid"
+    variant === "outlined" ? "outline" : variant === "text" ? "ghost" : variant || "solid"
   ) as GlobalButtonProps<T>["variant"]
 
-  const mappedSize = (
-    isLegacySize(size) ? (size === "small" ? "sm" : size === "medium" ? "md" : "lg") : size || "md"
-  ) as GlobalButtonProps<T>["size"]
+  const mappedSize = (size === "small" ? "sm" : size || "md") as GlobalButtonProps<T>["size"]
 
   const errorClassName =
     color === "error"
@@ -63,7 +47,6 @@ export function Button<T extends React.ElementType = "button">({
       variant={mappedVariant}
       size={mappedSize}
       leadingIcon={leadingIcon ?? startIcon}
-      trailingIcon={trailingIcon ?? endIcon}
       className={cn(errorClassName, className)}
       {...(props as React.ComponentPropsWithoutRef<T>)}
     />
@@ -84,18 +67,15 @@ export function SwitchControl({
   checked,
   disabled,
   onChange,
-  inputId,
   "aria-label": ariaLabel,
 }: {
   checked: boolean
   disabled?: boolean
   onChange: (e: ChangeEvent<HTMLInputElement>, checked: boolean) => void
-  inputId?: string
   "aria-label"?: string
 }) {
   return (
     <Switch
-      id={inputId}
       checked={checked}
       disabled={disabled}
       aria-label={ariaLabel}
@@ -111,21 +91,18 @@ export function FormControlLabel({
   value,
   control,
   label,
-  className = "",
   ...props
 }: {
   value?: string
   control: React.ReactNode
   label: React.ReactNode
-  className?: string
-} & React.LabelHTMLAttributes<HTMLLabelElement>) {
+} & Omit<React.LabelHTMLAttributes<HTMLLabelElement>, "className">) {
   return (
     <label
       className={cn(
         "group inline-flex items-center gap-3 rounded-sm px-2 py-1.5",
         "cursor-pointer transition-all duration-base",
-        "hover:bg-surface-hover border border-transparent",
-        className
+        "hover:bg-surface-hover border border-transparent"
       )}
       {...props}
     >

@@ -7,7 +7,6 @@ import type { AnyRouter } from "@tanstack/router-core"
 import { APP_HYDRATED_EVENT } from "@/app/hydration"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useOnlineStatus } from "@/hooks/useOnlineStatus"
-import { cn } from "@/utils/cn"
 import { fadeVariants } from "@/utils/animations"
 import {
   reducedMotionExit,
@@ -17,7 +16,6 @@ import {
 
 type LayoutProps = {
   children: ReactNode
-  className?: string
 }
 
 // React subscribes and reads the client snapshot only in a browser.
@@ -29,7 +27,7 @@ const subscribeToAppHydration = (onStoreChange: () => void) => {
 const getAppHydrationSnapshot = () => window.__APP_HYDRATED === true
 const getServerAppHydrationSnapshot = () => false
 
-const Layout = ({ children, className }: LayoutProps) => {
+const Layout = ({ children }: LayoutProps) => {
   const appHydrated = useSyncExternalStore(
     subscribeToAppHydration,
     getAppHydrationSnapshot,
@@ -75,7 +73,7 @@ const Layout = ({ children, className }: LayoutProps) => {
       animate="visible"
       exit="exit"
       variants={fadeVariants}
-      className={cn("box-border min-h-screen w-full bg-page text-text-primary", className)}
+      className="box-border min-h-screen w-full bg-page text-text-primary"
     >
       <AnimatePresence>
         {!isOnline && (

@@ -10,6 +10,7 @@ import {
 import { logWarning } from "@/app/logger"
 import { requestReadOfSeenEntries, useReadingChatId, useUncountedChatId } from "@/hooks/chatReading"
 import { useAuthBootstrapPending, useAuthBootstrapQueryGate } from "@/contexts/AuthBootstrapContext"
+import { PUSH_NOTIFICATION_MESSAGE_TYPE } from "@/constants/serviceWorkerMessages"
 import { resolveNotificationAppPath } from "@/notifications/contract"
 import {
   getCurrentPushUserId,
@@ -412,7 +413,7 @@ export function useNotifications() {
         recipientUserId?: unknown
       }
       if (
-        message.type !== "PUSH_NOTIFICATION" ||
+        message.type !== PUSH_NOTIFICATION_MESSAGE_TYPE ||
         typeof message.notificationId !== "string" ||
         typeof message.recipientUserId !== "string" ||
         message.recipientUserId !== getCurrentPushUserId()

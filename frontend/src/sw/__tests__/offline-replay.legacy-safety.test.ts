@@ -75,7 +75,6 @@ describe(": legacy news records have no session owner", () => {
     await storePendingReport({
       url: "http://localhost/private-page",
       reportUrl: "http://localhost/api/v1/notifications/report",
-      method: "POST",
       payload: { action: "click" },
       timestamp: 2,
     })
@@ -123,7 +122,6 @@ describe(": legacy news records have no session owner", () => {
     await storePendingReport({
       url: "http://localhost/private-page",
       reportUrl: "http://localhost/api/v1/notifications/report",
-      method: "POST",
       payload: { action: "click" },
       timestamp: 2,
     })

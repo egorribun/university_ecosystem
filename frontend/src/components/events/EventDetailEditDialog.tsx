@@ -19,6 +19,7 @@ import { changedFields } from "@/utils/changedFields"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { resolveCampusEventDateRange } from "@/utils/eventDateTime"
 import { invalidateDashboardEvents } from "@/hooks/useDashboardEvents"
+import { awaitUpload } from "@/utils/awaitUpload"
 
 interface EventDetailEditDialogProps {
   open: boolean
@@ -29,29 +30,6 @@ interface EventDetailEditDialogProps {
 }
 
 const EVENT_DIALOG_NAMESPACES = ["events", "common"] as const
-
-/** Rejects immediately on abort even if the underlying upload ignores the signal. */
-function awaitUpload<T>(
-  promise: Promise<T>,
-  signal: AbortSignal,
-  onValue: (value: T) => void
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = () => resolve()
-    signal.addEventListener("abort", onAbort, { once: true })
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort)
-        onValue(value)
-        resolve()
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort)
-        reject(error)
-      }
-    )
-  })
-}
 
 const toDraft = (event: Event): EventFormDraft => ({ id: event.id, ...eventFormDraft(event) })
 

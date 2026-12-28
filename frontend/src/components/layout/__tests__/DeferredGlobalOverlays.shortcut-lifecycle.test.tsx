@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { createDeferredOverlayStore } from "../DeferredGlobalOverlays"
 
-vi.mock("@/push/pushMessageBus", () => ({
-  ensurePushMessageBridge: vi.fn(),
-}))
-
 function createKeydown(key: string, init: KeyboardEventInit = {}): KeyboardEvent {
   return new KeyboardEvent("keydown", {
     bubbles: true,

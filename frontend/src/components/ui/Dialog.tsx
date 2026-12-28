@@ -1,22 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
-import useFocusTrap, { type UseFocusTrapOptions } from "@/hooks/useFocusTrap"
+import useFocusTrap from "@/hooks/useFocusTrap"
 import { X } from "lucide-react"
 import { cn } from "@/utils/cn"
-
-type DialogSize = "sm" | "md" | "lg"
-
-const getDialogSizeClass = (size: DialogSize): string => {
-  switch (size) {
-    case "sm":
-      return "sm:max-w-[24rem]"
-    case "lg":
-      return "sm:max-w-[42rem]"
-    case "md":
-      return "sm:max-w-[32rem]"
-  }
-}
 
 export function shouldRenderDialog(
   open: boolean,
@@ -33,16 +20,12 @@ export type DialogProps = {
   children: ReactNode
   footer?: ReactNode
   /** Defaults to `md`. */
-  size?: DialogSize
+  size?: "md"
   /** When true, the dialog takes the full screen height on narrow viewports. */
   fullScreenOnMobile?: boolean
-  className?: string
   bodyClassName?: string
   footerClassName?: string
   closeLabel?: string
-  /** Accessible name used when the dialog intentionally has no visible title. */
-  ariaLabel?: string
-  initialFocus?: UseFocusTrapOptions["initialFocus"]
 }
 
 export function Dialog({
@@ -52,14 +35,10 @@ export function Dialog({
   subtitle,
   children,
   footer,
-  size = "md",
   fullScreenOnMobile = false,
-  className,
   bodyClassName,
   footerClassName,
   closeLabel,
-  ariaLabel,
-  initialFocus,
 }: DialogProps) {
   const { t } = useTranslation("common")
   const resolvedCloseLabel = closeLabel ?? (t("buttons.close") || "Close")
@@ -97,7 +76,7 @@ export function Dialog({
     onDeactivate: onClose,
     // The callback is only invoked for an open, committed dialog, whose close
     // button is always present in the same portal subtree.
-    initialFocus: initialFocus ?? (() => closeButtonRef.current!),
+    initialFocus: () => closeButtonRef.current!,
     allowOutsideClick: true,
   })
 
@@ -122,16 +101,14 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelledBy}
-        aria-label={labelledBy ? undefined : (ariaLabel ?? resolvedCloseLabel)}
+        aria-label={labelledBy ? undefined : resolvedCloseLabel}
         aria-describedby={describedBy}
         className={cn(
-          "relative z-surface w-full max-w-(--dialog-max-w)",
-          getDialogSizeClass(size),
+          "relative z-surface w-full max-w-(--dialog-max-w) sm:max-w-[32rem]",
           fullScreenOnMobile
             ? "h-dvh max-h-dvh overflow-y-auto rounded-none border-border-subtle bg-surface px-4 pb-6 pt-5 text-text-primary sm:h-auto sm:rounded-xl sm:border sm:px-6 sm:pb-7 sm:shadow-md"
             : "max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border border-border-subtle bg-surface px-4 pb-6 pt-5 text-text-primary shadow-md sm:px-6 sm:pb-7",
-          "focus:outline-none",
-          className
+          "focus:outline-none"
         )}
       >
         <div className="flex items-start justify-between gap-4">

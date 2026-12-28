@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { toDate, formatDate, formatRelativeTime, add, presets } from "@/utils/date"
+import { toDate, formatDate, formatRelativeTime, presets } from "@/utils/date"
 
 describe("date utilities", () => {
   describe("toDate", () => {
@@ -132,58 +132,6 @@ describe("date utilities", () => {
       const result = formatRelativeTime(twoDaysAgo, "en-US")
       expect(result).toContain("2")
       expect(result).toContain("day")
-    })
-  })
-
-  describe("add", () => {
-    it("adds days", () => {
-      const base = new Date(2024, 5, 15)
-      const result = add(base, 3, "day")
-      expect(result.getDate()).toBe(18)
-    })
-
-    it("subtracts days", () => {
-      const base = new Date(2024, 5, 15)
-      const result = add(base, -5, "day")
-      expect(result.getDate()).toBe(10)
-    })
-
-    it("adds hours", () => {
-      const base = new Date(2024, 5, 15, 10)
-      const result = add(base, 3, "hour")
-      expect(result.getHours()).toBe(13)
-    })
-
-    it("adds minutes", () => {
-      const base = new Date(2024, 5, 15, 10, 0)
-      const result = add(base, 30, "minute")
-      expect(result.getMinutes()).toBe(30)
-    })
-
-    it("adds months", () => {
-      const base = new Date(2024, 0, 15) // Jan 15
-      const result = add(base, 2, "month")
-      expect(result.getMonth()).toBe(2) // March
-    })
-
-    it("adds years", () => {
-      const base = new Date(2024, 5, 15)
-      const result = add(base, 1, "year")
-      expect(result.getFullYear()).toBe(2025)
-    })
-
-    it("does not mutate the original date", () => {
-      const base = new Date(2024, 5, 15)
-      const originalTime = base.getTime()
-      add(base, 5, "day")
-      expect(base.getTime()).toBe(originalTime)
-    })
-
-    it("handles month overflow (e.g. Jan 31 + 1 month)", () => {
-      const base = new Date(2024, 0, 31) // Jan 31
-      const result = add(base, 1, "month")
-      // JS Date rolls over: Feb 31 → March 2 (2024 is leap year)
-      expect(result.getMonth()).toBeGreaterThanOrEqual(1)
     })
   })
 })

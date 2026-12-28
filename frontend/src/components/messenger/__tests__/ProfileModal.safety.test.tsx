@@ -31,7 +31,7 @@ function renderProfileModal(props: Parameters<typeof ProfileModal>[0]) {
 }
 
 describe("ProfileModal defaults, accessibility, and avatar URL safety", () => {
-  it("defaults loading to false when omitted", () => {
+  it("renders nothing when user is null and opens when user is provided", () => {
     const onClose = vi.fn()
     const i18n = createI18nInstance("en")
     const { rerender } = render(
@@ -53,7 +53,6 @@ describe("ProfileModal defaults, accessibility, and avatar URL safety", () => {
     )
 
     expect(screen.getByRole("dialog", { name: "Ada Lovelace" })).toBeInTheDocument()
-    expect(screen.queryByText("Loading profile...")).toBeNull()
   })
 
   it("exposes the translated profile description on the dialog", () => {

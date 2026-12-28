@@ -40,7 +40,6 @@ const buttonVariants = cva(
         sm: "min-h-11 min-w-11 px-3 py-2 text-(length:--fs-sm)",
         md: "min-h-12 px-5 py-2.5 text-(length:--fs-base)",
         lg: "min-h-14 px-7 py-3 text-(length:--fs-lg)",
-        icon: "h-11 w-11 min-h-11 min-w-11 p-0 rounded-lg",
       },
       fullWidth: {
         true: "w-full",
@@ -61,7 +60,6 @@ type ButtonOwnProps = VariantProps<typeof buttonVariants> & {
   trailingIcon?: ReactNode
   className?: string
   disabled?: boolean
-  haptics?: boolean | "light" | "medium" | "heavy" | "success" | "warning" | "error"
 }
 
 export type ButtonProps<T extends ElementType = "button"> = PolymorphicComponentProps<
@@ -84,12 +82,7 @@ const ButtonBase = <T extends ElementType = "button">(
   }: ButtonProps<T>,
   ref: PolymorphicRef<T>
 ) => {
-  const {
-    disabled,
-    haptics = true,
-    onClick,
-    ...otherProps
-  } = rest as typeof rest & {
+  const { disabled, onClick, ...otherProps } = rest as typeof rest & {
     disabled?: boolean
     onClick?: (e: MouseEvent) => void
   }
@@ -129,7 +122,7 @@ const ButtonBase = <T extends ElementType = "button">(
       aria-busy={loading ? "true" : undefined}
       onClick={handleClick}
       {...sharedProps}
-      data-haptic={haptics ? (typeof haptics === "string" ? haptics : "light") : undefined}
+      data-haptic="light"
       {...otherProps}
     >
       {leadingIcon ? (

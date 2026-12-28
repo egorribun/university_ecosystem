@@ -350,7 +350,7 @@ describe("AdminAuditFeature", () => {
         const actorName =
           action === undefined
             ? "Unfiltered Actor"
-            : action === "admin.user.create"
+            : action === "export"
               ? "Filtered Actor"
               : `Unexpected ${action}`
         return HttpResponse.json({
@@ -365,11 +365,11 @@ describe("AdminAuditFeature", () => {
     expect(screen.getByRole("combobox", { name: "Action" })).toHaveTextContent("All")
 
     await user.click(screen.getByRole("combobox", { name: "Action" }))
-    await user.click(screen.getByRole("option", { name: "admin user create" }))
+    await user.click(screen.getByRole("option", { name: "export" }))
     await screen.findByText("Filtered Actor")
     expect(requestedParams).toEqual([
       { limit: "50", offset: "0" },
-      { limit: "50", offset: "0", action: "admin.user.create" },
+      { limit: "50", offset: "0", action: "export" },
     ])
 
     await user.click(screen.getByRole("combobox", { name: "Action" }))
