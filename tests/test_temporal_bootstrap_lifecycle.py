@@ -51,6 +51,7 @@ $script:TemporalBootstrapRequested = $false
 $LiveStandStateRoot = if ($script:LiveStateMode) { Join-Path $State 'owned-state' } else { '' }
 $script:LiveAcceptanceCore = ($Scenario -eq 'core_bypass')
 $Core = ($Scenario -eq 'core_bypass')
+$Temporal = ($Scenario -ne 'temporal_not_requested')
 $Down = ($Scenario -eq 'down_bypass')
 $Logs = ($Scenario -eq 'logs_bypass')
 $RefreshTrustedProxyPeers = ($Scenario -eq 'refresh_bypass')
@@ -478,6 +479,7 @@ class LauncherLifecycle(unittest.TestCase):
             "down_bypass",
             "logs_bypass",
             "refresh_bypass",
+            "temporal_not_requested",
         ):
             with self.subTest(scenario=scenario):
                 data = self.run_block(scenario)

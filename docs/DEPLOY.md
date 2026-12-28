@@ -78,8 +78,9 @@ backend через `environment: !override`, а не сбрасывает отк
 если у какого-либо сервиса открытый секрет остаётся рядом с двойником `*_FILE` или
 backend теряет несекретную настройку базового файла.
 
-Compose не отрендерит конфигурацию, пока не заданы все входы ниже, поэтому для
-первого запуска нужны все.
+Compose не отрендерит конфигурацию, пока не заданы входы ниже, поэтому для первого
+запуска нужны все, кроме файлов с пометкой «только Temporal»: они нужны при запуске
+с `--profile temporal`.
 
 ### Входы и как их создать
 
@@ -88,9 +89,9 @@ Compose не отрендерит конфигурацию, пока не зад
 | `.env` (корень репозитория) | Источник интерполяции Compose; базовый файл требует 15 ключей, даже если production-файл сбрасывает их для Python-сервисов: `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `NOTIFICATIONS_DATABASE_URL`, `SECRET_KEY`, `REDIS_PASSWORD`, `REVOCATION_REDIS_PASSWORD`, `NATS_PASSWORD`, `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD`, `SPICEDB_PRESHARED_KEY`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `INTERNAL_HMAC_SECRET`, `WS_HUB_INTERNAL_SECRET` | см. ниже |
 | Файлы секретов `*_SOURCE_FILE` | По файлу на каждую запись блока `secrets:` в `docker-compose.prod.yml`; хранятся вне репозитория | см. ниже |
 | `.secrets/jwt_rs256.pem` | Приватный ключ RS256, монтируется в backend; должен читаться под UID 10001 | публичный ключ ниже |
-| `.secrets/jwt_rs256.pub.pem` | Соответствующий публичный ключ, монтируется в file-processor | PEM выше |
-| `.secrets/temporal_api_key` | Долгоживущий токен `default:write` для file-processor, подписанный PEM выше (`kid` `primary`, audience `temporal`); обновите до истечения срока | PEM выше |
-| `profile.toml` in `.temporal-bootstrap/` | Админ-профиль Temporal с пятиминутным токеном `default:admin`; создаёт namespace `default` и читается только `temporal-namespace-init`. В секции `[profile.default.tls]` должно быть `disabled = false`: оверлей TLS отдаёт frontend по TLS, а профиль с отключённым TLS заставляет инициализатор завершиться ошибкой | PEM выше |
+| `.secrets/jwt_rs256.pub.pem` | Соответствующий публичный ключ, монтируется в file-processor (только Temporal) | PEM выше |
+| `.secrets/temporal_api_key` | Долгоживущий токен `default:write` для file-processor, подписанный PEM выше (`kid` `primary`, audience `temporal`); обновите до истечения срока (только Temporal) | PEM выше |
+| `profile.toml` in `.temporal-bootstrap/` | Админ-профиль Temporal с пятиминутным токеном `default:admin`; создаёт namespace `default` и читается только `temporal-namespace-init`. В секции `[profile.default.tls]` должно быть `disabled = false`: оверлей TLS отдаёт frontend по TLS, а профиль с отключённым TLS заставляет инициализатор завершиться ошибкой (только Temporal) | PEM выше |
 | `PUBLIC_HOSTNAME`, `ACME_EMAIL` | Имя хоста, которое обслуживает Caddy (без схемы и порта), и контактный адрес для сертификата (в домене должна быть точка). Оба обязательны: со значениями для разработки у Caddy нет пригодного сертификата | |
 | `FRONTEND_ORIGIN`, `FRONTEND_ORIGINS`, `TRUSTED_PROXIES` | Публичные origin и CIDR Caddy/gateway (по умолчанию три подсети сетей Compose) | |
 | `GATEWAY_TRUSTED_PROXIES`, `WS_HUB_TRUSTED_PROXIES` | Адрес Caddy в сети `public` (её подсеть, по умолчанию `10.210.12.0/24`), чтобы лимиты gateway и ws-hub видели реальные адреса клиентов | |
@@ -326,13 +327,24 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
 
 ### Запуск и проверка
 
+Temporal и file-processor, единственный его пользователь, запускаются по запросу:
+добавьте к команде `--profile temporal` (и ко всем следующим `ps` и `down`) и
+задайте в `.env` `FILE_PROCESSING_ENABLED=true`. Без них стек полный и здоровый;
+серверное изменение размера изображений (`POST /api/v1/files/process/sync`, ни
+одна страница сайта им не пользуется) отвечает
+`503 {"error":"file_processing_disabled"}`. После обновления с выпуска, где они
+стартовали по умолчанию, старые контейнеры продолжают работать, пока вы их не
+остановите:
+`docker compose --profile prod --profile temporal <те же файлы> stop file-processor temporal temporal-admin-tools temporal-ui`.
+
 Сначала создайте файлы внутреннего TLS (шаг 1 раздела
-[Внутренний TLS для production Compose](#внутренний-tls-для-production-compose)) и укажите их каталог в `INTERNAL_TLS_SOURCE_DIR`. Создайте
-`profile.toml` in `.temporal-bootstrap/` (последний блок скрипта) прямо перед первым
+[Внутренний TLS для production Compose](#внутренний-tls-для-production-compose)) и укажите их каталог в `INTERNAL_TLS_SOURCE_DIR`. Если нужен Temporal, создайте
+`profile.toml` в `.temporal-bootstrap/` (последний блок скрипта) прямо перед первым
 запуском: токен живёт пять минут, а просроченный заставляет
 `temporal-namespace-init` завершиться ошибкой, из-за чего file-processor не
-стартует. Затем выполните команду выше, дождитесь завершения `migrations` и
-`temporal-namespace-init` со статусом 0 и состояния healthy у остальных сервисов
+стартует. Затем выполните команду выше, дождитесь завершения `migrations` (с
+Temporal также `temporal-namespace-init`) со статусом 0 и состояния healthy у
+остальных сервисов
 (`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps`)
 и проверьте `https://<PUBLIC_HOSTNAME>/healthz` через Caddy. Первый запуск PostgreSQL
 выполняет `initdb` и на медленном диске может занять время: healthcheck даёт две
@@ -394,8 +406,9 @@ restore drill:
 ## Локальный Docker: режимы ресурсов
 
 Обычный `.\start-docker.ps1` (и `-Build`/`-Rebuild`) остаётся полным production-like
-стендом и запускает весь `docker-compose.full.yml`. Для ноутбука или ограниченного
-Docker Desktop используйте явный opt-in режим:
+стендом и запускает весь `docker-compose.full.yml`, кроме Temporal и
+file-processor: их добавляет `-Temporal`. Для ноутбука или ограниченного Docker
+Desktop используйте явный opt-in режим:
 
 ```powershell
 .\start-docker.ps1 -Core        # или -Lean
@@ -405,10 +418,10 @@ Docker Desktop используйте явный opt-in режим:
 Core-режим использует тот же проверенный Compose-файл, но запускает только
 приложение и необходимые зависимости: PostgreSQL, Valkey, NATS, объектное
 хранилище SeaweedFS, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers и Caddy.
-Обработка файлов и зависящие от Temporal сценарии вложений намеренно недоступны:
-`file-processor` исключён из core-топологии. Он останавливает уже работающие контейнеры поиска, Temporal и observability
-(`redis-exporter`, Elasticsearch, Grafana, Prometheus, Tempo, Loki, Alloy,
-Pyroscope и их probe-контейнеры) без удаления образов или именованных томов,
+Temporal и file-processor в него не входят (`-Core` и `-Temporal` исключают друг
+друга). Он останавливает уже работающие контейнеры поиска, Temporal и observability
+(`redis-exporter`, Elasticsearch, Grafana, Prometheus, Tempo, Loki, Alloy
+и их probe-контейнеры) без удаления образов или именованных томов,
 поэтому возврат к полному режиму безопасен. Health-check и Prometheus target
 проверки для намеренно не запущенных сервисов не выполняются. Core-режим
 предназначен только для локального resource-constrained запуска и не изменяет
@@ -984,6 +997,14 @@ production уже были перешифрованы.
 `IMGPROXY_BASE_URL` из `.env` и `.env.docker` (оставшиеся значения игнорируются)
 и удалите старый контейнер: само обновление его не останавливает.
 
+### Обновление с релиза, где был Pyroscope
+
+Непрерывное профилирование удалено: уберите `ENABLE_PROFILING` и
+`PYROSCOPE_SERVER_ADDRESS` из `.env` и `.env.docker` (оставшиеся значения
+игнорируются). Если вы запускали `docker-compose.observability.yml`, удалите старый
+контейнер `pyroscope` (само обновление его не останавливает) и, когда старые
+профили не нужны, том `pyroscope-data`.
+
 ### Обновление с релиза, где была интеграция Spotify
 
 Интеграция удалена ([ADR-062](adr/ADR-062-remove-spotify-integration.md)).
@@ -1069,7 +1090,7 @@ File-processor принимает ровно два URI SAN клиента из 
 
    Утилита пишет в `--output-dir` тринадцать файлов (сертификат CA, а также сертификат и ключ каждого сервиса). Листовые сертификаты действуют 180 дней (`--leaf-days`), CA пять лет (`--ca-days`).
 2. Задайте `INTERNAL_TLS_SOURCE_DIR=/etc/university/tls`. Compose монтирует файлы как file secrets и не меняет uid, gid и режим, поэтому выдайте чтение каждого ключа тому пользователю, который его читает: `gateway-grpc-client.key`, `file-processor-grpc-server.key` и `file-processor-health-client.key` для gateway и file-processor (UID 65532 в штатных образах; ключ health-клиента только для file-processor), `temporal-frontend.key` для Temporal (UID 1000), `tempo-otlp.key` для Tempo (UID 10001), `object-storage.key` для объектного хранилища (root). Сертификаты публичные. Не делайте ключи доступными всем.
-3. Запускайте командой из четырёх файлов выше. Если любое production-требование не выполнено, gateway, ws-hub и file-processor останавливаются при старте и называют недостающую переменную; `docker compose ps` показывает file-processor healthy только после успешного TLS health probe.
+3. Запускайте командой из четырёх файлов выше. Если любое production-требование не выполнено, gateway, ws-hub и file-processor останавливаются при старте и называют недостающую переменную; с `--profile temporal` `docker compose ps` показывает file-processor healthy только после успешного TLS health probe.
 4. Обновляйте до истечения листовых сертификатов: повторите ту же команду с тем же `--ca-dir` и `--force`, затем перезапустите затронутые сервисы (они читают сертификаты один раз). Чтобы заменить сам CA, создайте новый `--ca-dir`, выпустите новые листовые сертификаты и перезапустите всё вместе.
 
 Контейнеры Go-сервисов доверяют только внутреннему CA (`SSL_CERT_FILE` указывает на него). Сервису, которому нужен публичный HTTPS-адрес (например, Sentry DSN на gateway), нужен набор, содержащий и публичные корневые сертификаты.

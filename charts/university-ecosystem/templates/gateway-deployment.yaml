@@ -102,6 +102,8 @@ spec:
               value: {{ printf "%s://%s:%v" (ternary "https" "http" .Values.internalHttpMTLS.enabled) (include "university-ecosystem.componentName" (dict "root" . "component" "backend")) .Values.backend.service.port | quote }}
             - name: FILE_PROCESSOR_ADDR
               value: "{{ include "university-ecosystem.componentName" (dict "root" . "component" "file-processor") }}:50051"
+            - name: FILE_PROCESSING_ENABLED
+              value: {{ .Values.fileProcessor.enabled | quote }}
             - name: REDIS_URL_FILE
               value: {{ printf "/run/secrets/%s/%s" $connectionsSecretName (required "connections.redisGatewayURLKey must be set" .Values.connections.redisGatewayURLKey) | quote }}
             - name: REVOCATION_REDIS_URL_FILE

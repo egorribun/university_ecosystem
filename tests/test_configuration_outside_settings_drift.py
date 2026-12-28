@@ -141,7 +141,7 @@ def test_tls_proof_diagnostics_documented_default_is_disabled() -> None:
 def test_literal_environment_scan_finds_known_outside_settings_reads() -> None:
     reads = _code_env_reads()
 
-    assert {"ENABLE_PROFILING", "OTEL_SDK_DISABLED", "SPICEDB_INSECURE"} <= set(reads)
+    assert {"OTEL_SDK_DISABLED", "SPICEDB_INSECURE"} <= set(reads)
     assert len(reads) >= 10
 
 

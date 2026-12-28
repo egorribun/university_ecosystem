@@ -468,17 +468,21 @@ func run() error {
 		}()
 	}
 
-	// 5. Initialize gRPC connection to File Processor
-	grpcConn, fileClient, err := callInitGRPC(cfg, logger, spiffeClient)
-	if err != nil {
-		logger.ErrorContext(ctx, "gRPC initialization failed", "err", err)
-		return err
-	}
-	defer func() {
-		if err := callCloseGRPCConn(grpcConn); err != nil {
-			logger.ErrorContext(ctx, "Failed to close gRPC connection", "err", err)
+	// 5. Initialize gRPC connection to File Processor, if this deployment has one.
+	var grpcConn *grpc.ClientConn
+	var fileClient pb.FileProcessingServiceClient
+	if !cfg.FileProcessingDisabled {
+		grpcConn, fileClient, err = callInitGRPC(cfg, logger, spiffeClient)
+		if err != nil {
+			logger.ErrorContext(ctx, "gRPC initialization failed", "err", err)
+			return err
 		}
-	}()
+		defer func() {
+			if err := callCloseGRPCConn(grpcConn); err != nil {
+				logger.ErrorContext(ctx, "Failed to close gRPC connection", "err", err)
+			}
+		}()
+	}
 
 	// 6. Setup Router & Middleware
 	routerLifecycle := &routerLifecycle{}
@@ -893,9 +897,12 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		}},
 	}
 	public.Use(handlers.ReadinessGate("/health/ready", readinessChecks...))
-	if grpcConn == nil {
+	switch {
+	case cfg.FileProcessingDisabled:
+		public.GET("/health/ready", handlers.ReadinessWithoutFileProcessorHandler())
+	case grpcConn == nil:
 		public.GET("/health/ready", handlers.ReadinessHandler(nil, 2*time.Second))
-	} else {
+	default:
 		public.GET("/health/ready", handlers.ReadinessHandler(grpc_health_v1.NewHealthClient(grpcConn), 2*time.Second))
 	}
 
@@ -983,14 +990,19 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 
 	// All API routes under a single wildcard to avoid gin tree conflicts.
 	// Auth logic is handled inside the handler based on path prefix.
-	fileFn := handlers.ProxyOrFileHandler(
-		proxy,
-		internalSecret,
-		grpcConn,
-		fileClient,
-		logger,
-		[]byte(strings.TrimSpace(cfg.FileProcessingCapabilitySecret)),
-	)
+	var fileFn gin.HandlerFunc
+	if cfg.FileProcessingDisabled {
+		fileFn = handlers.ProxyWithoutFileHandler(proxy, internalSecret)
+	} else {
+		fileFn = handlers.ProxyOrFileHandler(
+			proxy,
+			internalSecret,
+			grpcConn,
+			fileClient,
+			logger,
+			[]byte(strings.TrimSpace(cfg.FileProcessingCapabilitySecret)),
+		)
+	}
 	api := router.Group("/api")
 	{
 		api.Any("/v1/*path", func(c *gin.Context) {

@@ -1090,12 +1090,6 @@ def _live_source_without_inline_suppression(repository_path: str) -> str:
     return source
 
 
-def test_cdc_publication_has_no_semgrep_disposition() -> None:
-    source_path = "app/workers/cdc_outbox.py"
-    _live_source_without_inline_suppression(source_path)
-    assert source_path not in {path for _rule, path in _live_disposition_identities()}
-
-
 def test_database_creation_has_no_semgrep_raw_query_disposition() -> None:
     source_path = "scripts/backup_db.py"
     rule_id = (

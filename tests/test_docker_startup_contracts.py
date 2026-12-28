@@ -118,7 +118,6 @@ def test_prepare_only_requires_live_stand_inputs_and_validates_vapid_shape() -> 
         "GRAFANA",
         "PROMETHEUS",
         "ALLOY",
-        "PYROSCOPE",
         "CADDY_HTTP",
         "CADDY_HTTPS",
         "MAILPIT",
@@ -752,16 +751,6 @@ def test_full_stack_image_volumes_are_owned_or_explicitly_ephemeral() -> None:
 
     assert services["minio-init"].get("tmpfs") == ["/data"]
 
-    pyroscope_mounts = set(services["pyroscope"]["volumes"])
-    assert {
-        "pyroscope-data:/data",
-        "pyroscope-compactor-data:/data-compactor",
-        "pyroscope-metastore-data:/data-metastore",
-    }.issubset(pyroscope_mounts)
-    assert {"pyroscope-compactor-data", "pyroscope-metastore-data"}.issubset(
-        project["volumes"]
-    )
-
 
 def test_compose_wrappers_always_use_the_full_stack_env_file() -> None:
     for relative_path in ("scripts/dc.ps1", "scripts/dc.sh"):
@@ -848,7 +837,6 @@ def test_start_script_waits_for_the_full_stack_without_auto_removing_containers(
         "loki-healthprobe",
         "tempo-healthprobe",
         "alloy",
-        "pyroscope",
     }
     for service in critical_services:
         assert f'service = "{service}"' in services_block, service
@@ -920,7 +908,7 @@ def test_launcher_resolves_readiness_and_prometheus_ports_from_live_map() -> Non
             "url = (Get-LocalServiceUrl" in line or "-Uri (Get-LocalServiceUrl" in line
         )
     ]
-    assert len(readiness_url_lines) == 13
+    assert len(readiness_url_lines) == 12
     assert all("-ForReadiness" in line for line in readiness_url_lines)
     displayed_url_lines = [
         line for line in script.splitlines() if "$siteUrl = Get-LocalServiceUrl" in line
@@ -1002,7 +990,6 @@ def test_launcher_exposes_an_explicit_bounded_core_mode() -> None:
         "loki",
         "loki-healthprobe",
         "alloy",
-        "pyroscope",
         "file-processor",
     }
     for service in excluded_services:
@@ -1035,7 +1022,6 @@ def test_core_mode_filters_optional_health_probes_and_prometheus_validation() ->
         "loki",
         "loki-healthprobe",
         "alloy",
-        "pyroscope",
         "fileprocessor",
     ):
         assert f'"{service}"' in excluded_block, service
@@ -1057,7 +1043,6 @@ def test_core_mode_filters_optional_health_probes_and_prometheus_validation() ->
         "Get-StartupReadinessInventory",
     )
     assert "prometheus = @{" not in core_readiness
-    assert "pyroscope = @{" not in core_readiness
 
     prometheus_start = script.index(
         "if (-not $Core -and -not $script:LiveAcceptanceCore)"
@@ -1337,7 +1322,6 @@ def test_full_stack_observability_is_wired_end_to_end() -> None:
     services = _compose("docker-compose.full.yml")["services"]
 
     assert "alloy" in services
-    assert "pyroscope" in services
     assert "loki-healthprobe" in services["alloy"]["depends_on"]
     assert any("/var/tempo" in item for item in services["tempo"]["volumes"])
     assert any("/loki" in item for item in services["loki"]["volumes"])
@@ -1730,19 +1714,19 @@ def test_launcher_manages_independent_application_secrets() -> None:
     )
 
 
-def test_launcher_waits_for_pyroscope_readiness_not_just_process_state() -> None:
+def test_launcher_waits_for_prometheus_readiness_not_just_process_state() -> None:
     script = _read("start-docker.ps1")
     services_start = script.index("$fullReadiness = [ordered]@{")
     services_end = script.index(
         "\n}\n\nif ($script:LiveAcceptanceCore)", services_start
     )
     services_block = script[services_start:services_end]
-    entry = re.search(r"pyroscope\s+= @\{([^\n]+)", services_block)
+    entry = re.search(r"prometheus\s+= @\{([^\n]+)", services_block)
 
     assert entry is not None
     assert 'type = "http"' in entry.group(1)
     assert (
-        'Get-LocalServiceUrl -Name PYROSCOPE -DefaultPort 4040 -Path "/ready"'
+        'Get-LocalServiceUrl -Name PROMETHEUS -DefaultPort 9090 -Path "/-/healthy"'
         in entry.group(1)
     )
     selection_start = script.index(
@@ -2140,7 +2124,7 @@ def test_helm_references_only_real_workloads_and_services_select_their_pods() ->
     rbac = _read("charts/university-ecosystem/templates/rbac.yaml")
     network_policy = _read("charts/university-ecosystem/templates/network-policy.yaml")
 
-    assert values["fileProcessor"]["enabled"] is True
+    assert values["fileProcessor"]["enabled"] is False
     assert "rustOptimizer" not in values
     assert "rust-optimizer" not in keda
     assert ".Values.global.imagePullSecrets" in file_processor_deployment
@@ -2374,6 +2358,8 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
         "global.environment=development",
         "--set",
         "global.imageTag=contract-sha",
+        "--set",
+        "fileProcessor.enabled=true",
         "--set",
         "gateway.config.jwtSecret=ci-placeholder",
         "--set",
@@ -3283,15 +3269,6 @@ def test_caddy_configs_expose_an_edge_local_health_endpoint() -> None:
         assert 'respond "OK" 200' in caddyfile, relative_path
 
 
-def test_pyroscope_image_matches_the_supported_project_version() -> None:
-    for relative_path in ("docker-compose.yml", "docker-compose.observability.yml"):
-        service = _compose(relative_path)["services"]["pyroscope"]
-        assert service["image"] == (
-            "grafana/pyroscope:2.3.1@sha256:"
-            "86a9ee7448487409ead8ada78789de7b78b739711b92b5d7224a1a54abf3eeb2"
-        )
-
-
 def test_base_and_full_compose_pin_the_same_valkey_minor() -> None:
     base = _compose("docker-compose.yml")["services"]["valkey"]
     full = _compose("docker-compose.full.yml")["services"]["redis"]
@@ -3352,12 +3329,18 @@ def test_observability_override_replaces_ports_and_binds_them_locally() -> None:
     source = _read("docker-compose.observability.yml")
     services = _compose("docker-compose.observability.yml")["services"]
 
-    assert source.count("ports: !override") >= 2
+    base = _compose("docker-compose.yml")["services"]
+    republished = {
+        name
+        for name, service in services.items()
+        if service.get("ports") and base.get(name, {}).get("ports")
+    }
+    assert republished == {"tempo"}
+    assert source.count("ports: !override") == len(republished)
     for service_name in (
         "tempo",
         "loki",
         "alloy",
-        "pyroscope",
         "grafana",
         "prometheus",
     ):
@@ -3633,6 +3616,8 @@ def test_temporal_startup_diagnostic_is_scoped_to_full_start_failures() -> None:
     branch = script[start:end]
     assert branch.index("if ($LASTEXITCODE -ne 0)") < branch.index(call)
     assert branch.index(call) < branch.index("exit 1")
+    # A start without Temporal has no Temporal containers to diagnose.
+    assert "if ($Temporal) { " + call + " }" in branch
 
 
 def test_temporal_startup_diagnostic_suppresses_untrusted_output() -> None:
@@ -3830,3 +3815,73 @@ if (($summary -join "`n").Contains($privateMarker)) { throw "Docker scanner reco
     assert exit_code == 0, stderr
     assert stdout.strip() == "synthetic diagnostic checks passed"
     assert stderr == ""
+
+
+@pytest.mark.parametrize(
+    ("compose_name", "on_request"),
+    [
+        (
+            "docker-compose.yml",
+            {
+                "temporal",
+                "temporal-admin-tools",
+                "temporal-jwks-ca",
+                "temporal-namespace-init",
+                "temporal-ui",
+            },
+        ),
+        (
+            "docker-compose.full.yml",
+            {
+                "file-processor",
+                "temporal",
+                "temporal-admin-tools",
+                "temporal-jwks-ca",
+                "temporal-namespace-init",
+            },
+        ),
+        ("docker-compose.go.yml", {"file-processor"}),
+    ],
+)
+def test_temporal_and_the_file_processor_start_only_on_request(
+    compose_name: str, on_request: set[str]
+) -> None:
+    services = _compose(compose_name)["services"]
+    profiled = {
+        name
+        for name, service in services.items()
+        if service.get("profiles") == ["temporal"]
+    }
+
+    assert profiled == on_request
+    # Nothing that starts by default may wait for a service that is not started.
+    for name, service in services.items():
+        if name not in profiled:
+            assert not profiled.intersection(service.get("depends_on", ())), name
+    assert (
+        services["gateway"]["environment"]["FILE_PROCESSING_ENABLED"]
+        == "${FILE_PROCESSING_ENABLED:-false}"
+    )
+
+
+def test_launcher_and_chart_start_the_file_processor_only_on_request() -> None:
+    script = _read("start-docker.ps1")
+    assert "if ($Temporal -or $Down -or $Logs) {" in script
+    assert '$ComposeArgs += @("--profile", "temporal")' in script
+    assert (
+        '$env:FILE_PROCESSING_ENABLED = if ($Temporal) { "true" } else { "false" }'
+        in script
+    )
+    # The helper wrappers read only .env.docker.
+    assert (
+        'Set-EnvEntry -Path $EnvFile -Key "FILE_PROCESSING_ENABLED" '
+        "-Value $env:FILE_PROCESSING_ENABLED"
+    ) in script
+    assert 'foreach ($name in @("temporal", "fileprocessor")) {' in script
+
+    chart = "charts/university-ecosystem"
+    values = yaml.safe_load(_read(f"{chart}/values.yaml"))
+    assert values["fileProcessor"]["enabled"] is False
+    assert "value: {{ .Values.fileProcessor.enabled | quote }}" in _read(
+        f"{chart}/templates/gateway-deployment.yaml"
+    )

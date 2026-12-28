@@ -67,7 +67,6 @@ dependencies = [
   "pydantic-settings>=2.13.1,<3",
   "pyjwt>=2.15.1,<3",                                  # SEC-09: CVE-2026-101918 fix; cap JWT API major upgrades
   "pyotp>=2.9,<3",                                    # TD-06 (audit 2026-03-15): upper bound; Dependabot will open a PR for v3
-  "pyroscope-io>=1.0.4,<2 ; sys_platform != 'win32'", # SEC-09: cap profiler API major upgrades
   "python-dotenv>=1.2.2,<2",                           # SEC-09: cap environment loader major upgrades
   "python-magic>=0.4.27,<1",                           # SEC-09: cap libmagic wrapper major upgrades
   "python-multipart>=0.0.26,<1",                       # SEC-09: cap multipart parser major upgrades
@@ -241,7 +240,6 @@ module = [
   "maxminddb.*",
   "authzed.*",
   "grpcutil.*",
-  "pyroscope",
   "magic",
   "rust_ext",
   "zxcvbn",
@@ -534,7 +532,6 @@ skips = [
 known_first_party = ["app"]
 
 [tool.deptry.package_module_name_map]
-pyroscope-io = "pyroscope"
 
 [tool.deptry.per_rule_ignores]
 # Required at runtime without an `import` in app/:

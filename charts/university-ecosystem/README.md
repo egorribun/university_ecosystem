@@ -18,8 +18,8 @@ Security policies apply. Before rendering or installing the application:
    set `global.imageTag` to the exact Git SHA used to build those images.
 3. Reconcile the existing Secrets below and validate names and key presence
    without printing values.
-4. Make PostgreSQL, S3 object storage, Temporal, OTLP, Elasticsearch, SpiceDB, and flagd
-   reachable over their production TLS contracts and permit the exact egress in
+4. Make PostgreSQL, S3 object storage, OTLP, Elasticsearch, SpiceDB, and flagd (and
+   Temporal when `fileProcessor.enabled=true`) reachable over their production TLS contracts and permit the exact egress in
    NetworkPolicy.
 5. Replace the required ingress hosts, verify DNS, and wait for the referenced
    TLS certificate to become Ready.
@@ -48,6 +48,14 @@ does this from its `MVP_TENANT_ID` environment variable, which the deploy workfl
 fills from the GitHub Environment variable of the same name. For a production
 release the script stops before any Helm call when it is missing or not a canonical
 UUID, and elsewhere it prints a warning and leaves the chart value empty.
+
+`fileProcessor.enabled` is `false` by default. The file processor needs a
+Temporal server, so enable it only where one is reachable (`--set
+fileProcessor.enabled=true`; `.github/scripts/deploy-helm.sh` does this for
+staging and production and takes `TEMPORAL_HOST`). While it is off, the chart
+renders no file processor workload, the gateway reports ready without it, and
+`POST /api/v1/files/process/sync` (server-side image resize, used by no page of
+the site) answers `503 {"error":"file_processing_disabled"}`.
 
 `backend.probeHostHeader` sets the `Host` header of the backend's three kubelet HTTP
 probes. It is empty by default, which keeps the kubelet's own Host (the pod IP) and

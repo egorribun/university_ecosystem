@@ -194,7 +194,6 @@ local-key operations and S3 behavior are unchanged.
 | `OUTBOX_POLL_INTERVAL_SECONDS` | Polling interval (seconds) for the active embedded worker | `5.0` |
 | `OUTBOX_MAX_RETRIES` | Dispatch attempts before DLQ | `5` |
 | `EMBEDDED_OUTBOX_WORKER_ENABLED` | Enable the embedded polling outbox worker | `true` |
-| `EMBEDDED_CDC_OUTBOX_WORKER_ENABLED` | Unsupported/deferred. Keep `false`: `true` is rejected before startup resources are opened. Use the polling outbox worker. Standalone CDC is also rejected before connecting or provisioning; production integration remains deferred under [ADR-037](docs/adr/ADR-037-cdc-outbox-transport-ownership.md). | `false` |
 
 ---
 
@@ -517,8 +516,6 @@ or `os.getenv` reads, and fails when a name has no row with a documented default
 |----------|-------------|---------|
 | `CI` | CI runner flag. Together with `GITHUB_ACTIONS` it relaxes secret enforcement for tooling steps; set by the CI platform, not by operators. Read in `app/core/config/__init__.py`, `app/core/config/integrations.py` and `app/core/settings_sources.py`. | Unset (not CI) |
 | `GITHUB_ACTIONS` | GitHub Actions runner flag; same effect as `CI` (`true` only). | Unset (not CI) |
-| `ENABLE_PROFILING` | Selects the Pyroscope profiler when `true` (case-insensitive); any other value uses the no-op profiler. Read in `app/core/profiling.py`. | `false` |
-| `PYROSCOPE_SERVER_ADDRESS` | Pyroscope server URL used when profiling is enabled and no explicit address is passed. | `http://pyroscope:4040` |
 | `ENV_FILE_PATH` | Overrides the environment file read by the settings sources. An empty or nonexistent path disables the file; an explicitly selected file or `.env` identical to the example is accepted with a warning. Read in `app/core/settings_sources.py`. | Unset (first existing project-root `.env` or `.env.local`, otherwise no file) |
 | `ENV_EXAMPLE_PATH` | Overrides the example file used to detect an unedited copy in `ENV_FILE_PATH`. | `.env.example` in the project root |
 | `OTEL_SDK_DISABLED` | OpenTelemetry kill switch read before any provider or exporter starts; `1`, `true`, `yes` or `on` disable the SDK. Read in `app/core/observability.py`. | Unset (SDK enabled) |
@@ -576,6 +573,7 @@ precedence over the unprefixed name.
 | `BACKEND_INTERNAL_URL` | ws-hub upstream URL for internal calls to the backend. | `http://backend:8000` |
 | `BACKEND_SPIFFE_ID` | SPIFFE ID expected for the backend peer. | `spiffe://university.ecosystem/ns/default/sa/app` |
 | `FILE_PROCESSOR_ADDR` | gRPC address of the file-processor service. | `file-processor:50051` |
+| `FILE_PROCESSING_ENABLED` | Gateway: `false` says that the file processor is not deployed. The gateway then does not dial it, `/health/ready` does not wait for it, and `POST /api/v1/files/process/sync` answers `503 {"error":"file_processing_disabled"}`. Compose defaults it to `false` (the launcher's `-Temporal` sets `true`); the Helm chart takes it from `fileProcessor.enabled`. When it is `false`, no gRPC client certificate is required; a value that is not a boolean stops the gateway at startup. | `true` |
 | `FILE_PROCESSOR_SPIFFE_ID` | SPIFFE ID expected for the file-processor peer. | `spiffe://university.ecosystem/ns/default/sa/file-processor` |
 | `FILE_PROCESSING_CAPABILITY_SECRET` | Gateway secret that signs file-processing capabilities (`_FILE` supported); minimum strength enforced at startup. | Validated at startup |
 | `WSHUB_URL` | Gateway upstream URL for the ws-hub service. | `http://ws-hub:8081` |

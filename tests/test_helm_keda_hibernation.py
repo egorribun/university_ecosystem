@@ -257,3 +257,20 @@ def test_the_keda_operator_peer_must_be_named() -> None:
         )
 
     assert "keda.operator" in error.value.stderr
+
+
+def test_a_disabled_outbox_worker_leaves_nothing_to_scale_it() -> None:
+    _helm()
+    resources = _render_staging(
+        "--set", "keda.enabled=true", "--set", "outboxWorker.enabled=false"
+    )
+
+    orphans = [
+        f"{item['kind']}/{item['metadata']['name']}"
+        for item in resources
+        if item.get("kind") in {"ScaledObject", "TriggerAuthentication"}
+        and item["metadata"]["name"].endswith(
+            ("-outbox-worker", "-trigger-auth-postgresql")
+        )
+    ]
+    assert orphans == []

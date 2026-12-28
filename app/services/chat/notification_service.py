@@ -75,6 +75,7 @@ class ChatNotificationService:
         chat_name: str | None = None,
         *,
         propagate_nats_failure: bool = False,
+        event_id: str | None = None,
     ) -> None:
         """Notify participants about a new message.
 
@@ -116,6 +117,7 @@ class ChatNotificationService:
             exclude_user_id=sender.id,
             propagate_nats_failure=propagate_nats_failure,
             db_session=self.session,
+            event_id=event_id,
         )
 
         # Push Notification

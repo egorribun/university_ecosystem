@@ -349,7 +349,9 @@ def test_default_and_layered_stacks_isolate_frontend_and_keep_local_access(
         tmp_path,
         "network-review",
         *files,
-        profiles=("prod",) if "docker-compose.prod.yml" in files else (),
+        profiles=("prod", "temporal")
+        if "docker-compose.prod.yml" in files
+        else ("temporal",),
         environment_overrides=environment_overrides,
     )
     services = model["services"]
@@ -510,7 +512,9 @@ def test_every_published_port_is_on_a_network_that_can_publish_it(
 def test_full_stack_frontend_ssr_is_confined_to_internal_frontend_network(
     tmp_path: Path, files: tuple[str, ...]
 ) -> None:
-    model: dict[str, Any] = _rendered(tmp_path, "full-network-review", *files)
+    model: dict[str, Any] = _rendered(
+        tmp_path, "full-network-review", *files, profiles=("temporal",)
+    )
     services = model["services"]
 
     _assert_frontend_segment(model)
@@ -644,3 +648,62 @@ def test_outbox_worker_reaches_the_search_index_it_feeds(
     assert _effective_network_names(
         services, "outbox-worker"
     ) & _effective_network_names(services, "elasticsearch")
+
+
+def test_production_outbox_worker_reaches_the_object_store_it_cleans(
+    tmp_path: Path,
+) -> None:
+    """A chat attachment cleanup deletes from the store the backend uploads to."""
+    services = _rendered(
+        tmp_path,
+        "network-review",
+        BASE_COMPOSE.name,
+        "docker-compose.go.yml",
+        "docker-compose.prod.yml",
+        profiles=("prod",),
+        environment_overrides=_production_secret_source_overrides(tmp_path),
+    )["services"]
+
+    assert services["outbox-worker"]["environment"]["STORAGE_BACKEND"] == "minio"
+    assert _effective_network_names(
+        services, "outbox-worker"
+    ) & _effective_network_names(services, "minio")
+
+
+@pytest.mark.parametrize("filename", ["docker-compose.yml", "docker-compose.full.yml"])
+def test_outbox_worker_sees_the_local_uploads_it_cleans(
+    tmp_path: Path, filename: str
+) -> None:
+    """A delete from an empty directory counts as done, so the file would stay."""
+    services = _rendered(tmp_path, "network-review", filename)["services"]
+
+    uploads = {
+        service: [
+            volume["source"]
+            for volume in services[service].get("volumes", [])
+            if volume["target"] == "/app/app/static"
+        ]
+        for service in ("backend", "outbox-worker")
+    }
+
+    assert uploads == {"backend": ["static-data"], "outbox-worker": ["static-data"]}
+
+
+def test_default_production_stack_leaves_temporal_and_the_file_processor_out(
+    tmp_path: Path,
+) -> None:
+    """The TLS overlay replaces the gateway settings, the switch among them."""
+    services = _rendered(
+        tmp_path,
+        "network-review",
+        BASE_COMPOSE.name,
+        "docker-compose.go.yml",
+        "docker-compose.prod.yml",
+        "docker-compose.prod-tls.yml",
+        profiles=("prod",),
+        environment_overrides=_production_secret_source_overrides(tmp_path),
+    )["services"]
+
+    assert not {name for name in services if name.startswith("temporal")}
+    assert "file-processor" not in services
+    assert services["gateway"]["environment"]["FILE_PROCESSING_ENABLED"] == "false"

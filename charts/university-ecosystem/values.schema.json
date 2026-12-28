@@ -1577,7 +1577,8 @@
               "type": "boolean"
             },
             "temporalHost": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "temporalTLSDisabled": {
               "type": "boolean"

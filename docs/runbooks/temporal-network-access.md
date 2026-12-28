@@ -21,6 +21,10 @@ the `NoopClaimMapper` and must remain loopback-only; do not publish its ports or
 change its bind address. The entrypoint also enforces the fixed single-container
 service list and requires HTTPS for JWKS retrieval.
 
+Temporal does not start by default: it and the file processor, which only it
+uses, carry the Compose profile `temporal`. `./start-docker.ps1 -Temporal` starts
+them; a manual Compose command takes `--profile temporal`.
+
 ## Host publications and Compose peers
 
 The normal Compose profile publishes gRPC 7233 on host loopback. Full Compose
@@ -31,11 +35,12 @@ define the peer-reachability boundary.
 
 ## Starting the managed namespace bootstrap
 
-Use the PowerShell 7 launcher for the normal full stack, following the
-[Ignition instructions in the README](../../README.md#2-ignition):
+Use the PowerShell 7 launcher for the full stack, following the
+[Ignition instructions in the README](../../README.md#2-ignition), with the
+Temporal switch:
 
 ```powershell
-.\start-docker.ps1 -Build
+.\start-docker.ps1 -Build -Temporal
 ```
 
 Before namespace initialization, the launcher issues a short-lived

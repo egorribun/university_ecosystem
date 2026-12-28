@@ -598,14 +598,13 @@ async def test_svc_031_legacy_idempotency_hit_strips_deleted_attachments(
 
 
 # ---------------------------------------------------------------------------
-#  NatsService default=str & cdc_outbox excludes metadata
+#  NatsService default=str
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_svc_033_nats_publish_serializes_uuid_and_cdc_excludes_metadata() -> None:
+async def test_svc_033_nats_publish_serializes_uuid() -> None:
     from app.services.nats_messaging import NatsService
-    from app.workers import cdc_outbox
 
     svc = NatsService()
     fake_client = MagicMock()
@@ -618,32 +617,6 @@ async def test_svc_033_nats_publish_serializes_uuid_and_cdc_excludes_metadata() 
     fake_client.publish.assert_awaited_once()
     payload_bytes = fake_client.publish.await_args.args[1]
     assert str(uid).encode("utf-8") in payload_bytes
-
-    broker = MagicMock()
-    broker.publish = AsyncMock()
-    broker.is_connected = True
-    broker._js = MagicMock()
-    broker._js.publish = AsyncMock()
-    worker = cdc_outbox.CdcOutboxWorker(nats_broker=broker)
-    rec = cdc_outbox.CDCInsertRecord(
-        lsn=1,
-        relation_id=1,
-        relation_name="stored_events",
-        data={
-            "id": str(uuid.uuid4()),
-            "event_type": "user.created",
-            "payload": {
-                "user_id": str(uid),
-                "metadata": {"corrupt": True},
-                "event_id": "forged",
-                "occurred_at": "forged",
-            },
-            "metadata_": {"event_id": "real-evt-id", "correlation_id": "corr-1"},
-        },
-    )
-    result = await worker.dispatch_insert_record(rec)
-    assert result is not None
-    assert not isinstance(result.metadata, dict)
 
 
 # ---------------------------------------------------------------------------

@@ -22,6 +22,10 @@
     .\start-docker.ps1 -Down      # Stop all containers
     .\start-docker.ps1 -Logs                  # Follow all logs
     .\start-docker.ps1 -Logs -LogService backend  # Follow one service
+    .\start-docker.ps1 -Temporal               # Also start Temporal and the file processor
+
+    Temporal and the file processor (server-side image resize) start only with
+    -Temporal. Without it the gateway is ready and the resize route answers 503.
 
     The full production-like local stack remains the default.  -Core (also
     available as -Lean) is an explicit local-development opt-in: it stops any
@@ -53,6 +57,7 @@ param(
     [string]$TrustedProxyPeersJson = "",
     [Alias("Lean")]
     [switch]$Core,
+    [switch]$Temporal,
     [string[]]$ExtraCompose = @(),
     [string]$LogService = ""
 )
@@ -594,7 +599,7 @@ function Test-CanonicalLivePublishedPorts {
     $expectedNames = [string[]]@(
         "BACKEND", "FRONTEND", "POSTGRES", "GATEWAY", "WS_HUB",
         "TEMPORAL_GRPC", "TEMPORAL_WEB", "GRAFANA",
-        "PROMETHEUS", "ALLOY", "PYROSCOPE", "CADDY_HTTP", "CADDY_HTTPS",
+        "PROMETHEUS", "ALLOY", "CADDY_HTTP", "CADDY_HTTPS",
         "MAILPIT"
     )
     if ($IncludeMinio) {
@@ -1069,12 +1074,12 @@ if ($LiveStateMode) {
     $StateRoot = Resolve-OwnedLiveStandStateRoot -Path $LiveStandStateRoot
     $inPlaceBootstrapOwner = $script:LiveStandOwner.version -eq 7 -or
         [string]$script:LiveStandOwner.stack -ceq 'full'
-    if ($inPlaceBootstrapOwner -and -not $Down -and -not $Logs -and -not $Core -and -not $RefreshTrustedProxyPeers) {
+    if ($Temporal -and $inPlaceBootstrapOwner -and -not $Down -and -not $Logs -and -not $Core -and -not $RefreshTrustedProxyPeers) {
         $script:TemporalBootstrapRequested = $true
         Assert-InPlaceTemporalBootstrapSource -SourceSha ([string]$script:LiveStandOwner.source_sha) -Repository $ProjectRoot
         . (Join-Path $ProjectRoot 'scripts/temporal/bootstrap-functions.ps1')
     }
-} elseif (-not $Down -and -not $Logs -and -not $Core -and -not $RefreshTrustedProxyPeers) {
+} elseif ($Temporal -and -not $Down -and -not $Logs -and -not $Core -and -not $RefreshTrustedProxyPeers) {
     $prepareManagedFull = $false
     if ($PrepareOnly -and @($ExtraCompose).Count -eq 1 -and
         $ExtraCompose[0] -ceq 'docker-compose.live.yml' -and
@@ -1118,6 +1123,16 @@ foreach ($extra in $ExtraCompose) {
 if ($LiveStateMode) {
     $ComposeArgs += @("-f", (Join-Path $StateRoot "docker-compose.live-state.yml"))
 }
+if ($Core -and $Temporal) {
+    throw "Core mode does not run Temporal; use -Temporal without -Core."
+}
+# Temporal and the file processor carry the "temporal" profile. -Down and -Logs
+# always select it, so that nothing started with -Temporal is left behind.
+if ($Temporal -or $Down -or $Logs) {
+    $ComposeArgs += @("--profile", "temporal")
+}
+# The gateway depends on the file processor only when it is started.
+$env:FILE_PROCESSING_ENABLED = if ($Temporal) { "true" } else { "false" }
 $ComposeCommand = "docker compose $($ComposeArgs -join ' ') --env-file .env.docker"
 
 $liveSelectionArgumentsPresent = (
@@ -1203,8 +1218,7 @@ $CoreOptionalComposeServices = [string[]]@(
     "tempo-healthprobe",
     "loki",
     "loki-healthprobe",
-    "alloy",
-    "pyroscope"
+    "alloy"
 )
 $CoreExcludedHealthServices = [string[]]@(
     "redisexporter",
@@ -1217,8 +1231,7 @@ $CoreExcludedHealthServices = [string[]]@(
     "tempo-healthprobe",
     "loki",
     "loki-healthprobe",
-    "alloy",
-    "pyroscope"
+    "alloy"
 )
 $EnvFile = ".env.docker"
 $WorkerEnvFile = ".env.docker.workers"
@@ -1301,7 +1314,7 @@ function Assert-PrepareOnlyLiveInputs {
     $portNames = @(
         "BACKEND", "FRONTEND", "POSTGRES", "GATEWAY", "WS_HUB",
         "TEMPORAL_GRPC", "TEMPORAL_WEB", "GRAFANA",
-        "PROMETHEUS", "ALLOY", "PYROSCOPE", "CADDY_HTTP", "CADDY_HTTPS"
+        "PROMETHEUS", "ALLOY", "CADDY_HTTP", "CADDY_HTTPS"
     )
     if ($owner.version -in @(10, 11)) { $portNames += "MINIO" }
     $portNames += "MAILPIT"
@@ -2545,7 +2558,7 @@ function Wait-PrometheusTargets {
     # Storage runs on SeaweedFS, which has no scrape job yet (ADR-042).
     $expectedJobs = @(
         "prometheus", "backend", "notifications-worker", "redis-exporter",
-        "tempo", "loki", "pyroscope", "gateway", "flagd"
+        "tempo", "loki", "gateway", "flagd"
     )
     $deadline = (Get-Date).AddSeconds($Timeout)
     $lastProblems = @("Prometheus target API has not responded yet")
@@ -3281,6 +3294,10 @@ IDEMPOTENCY_HMAC_SECRET=$idempotencyHmacSecret
 # Enable authenticated Prometheus scraping for fresh and existing setups.
 Ensure-MetricsEnvironment
 
+# The choice of this start stays in .env.docker, so that a later
+# `scripts/dc.ps1 up` does not turn the file processor off behind the gateway.
+Set-EnvEntry -Path $EnvFile -Key "FILE_PROCESSING_ENABLED" -Value $env:FILE_PROCESSING_ENABLED
+
 # Give each application security domain an independent launcher-managed key.
 Ensure-ApplicationSecrets
 Ensure-DatabaseRolePasswords
@@ -3701,7 +3718,7 @@ if ($script:LiveAcceptanceCore) {
     if ($LASTEXITCODE -ne 0) {
         Write-Err "Failed to start containers."
         docker compose @ComposeArgs --env-file $EnvFile ps --all
-        Write-TemporalStartupDiagnostic -ComposeArgs $ComposeArgs -EnvFile $EnvFile
+        if ($Temporal) { Write-TemporalStartupDiagnostic -ComposeArgs $ComposeArgs -EnvFile $EnvFile }
         docker compose @ComposeArgs --env-file $EnvFile logs --tail=50 migrations postgres-databases-init minio-init spicedb-migrate temporal-admin-tools temporal-namespace-init flagd flagd-healthprobe backend outbox-worker 2>$null
         exit 1
     }
@@ -3740,7 +3757,6 @@ $fullReadiness = [ordered]@{
     loki          = @{ type = "docker"; service = "loki-healthprobe"; ready = $false }
     tempo         = @{ type = "docker"; service = "tempo-healthprobe"; ready = $false }
     alloy         = @{ type = "docker"; service = "alloy"; ready = $false }
-    pyroscope     = @{ type = "http"; service = "pyroscope"; url = (Get-LocalServiceUrl -Name PYROSCOPE -DefaultPort 4040 -Path "/ready" -ForReadiness); ready = $false }
 }
 
 if ($script:LiveAcceptanceCore) {
@@ -3752,6 +3768,11 @@ if ($script:LiveAcceptanceCore) {
     $services = Get-StartupReadinessInventory `
         -Core:$Core `
         -FullReadiness $fullReadiness
+}
+if (-not $Temporal) {
+    foreach ($name in @("temporal", "fileprocessor")) {
+        $services.Remove($name)
+    }
 }
 
 if ($Core) {
@@ -3885,7 +3906,6 @@ if ($script:LiveAcceptanceCore) {
     $wsHubUrl = Get-LocalServiceUrl -Name WS_HUB -DefaultPort 8083 -Path ""
     $grafanaUrl = Get-LocalServiceUrl -Name GRAFANA -DefaultPort 3000 -Path ""
     $prometheusUrl = Get-LocalServiceUrl -Name PROMETHEUS -DefaultPort 9090 -Path ""
-    $pyroscopeUrl = Get-LocalServiceUrl -Name PYROSCOPE -DefaultPort 4040 -Path ""
     $alloyUrl = Get-LocalServiceUrl -Name ALLOY -DefaultPort 12345 -Path ""
     Write-Host "  >> Site (use this):  $siteUrl" -ForegroundColor Green
     Write-Host "     Caddy reverse proxy routes /api/* -> gateway:8080 -> backend:8000," -ForegroundColor DarkGray
@@ -3899,8 +3919,11 @@ if ($script:LiveAcceptanceCore) {
     Write-Host "  SeaweedFS S3 API:     minio:9000 (internal Compose network only)" -ForegroundColor DarkYellow
     Write-Host "  Grafana:              $grafanaUrl" -ForegroundColor DarkYellow
     Write-Host "  Prometheus:           $prometheusUrl" -ForegroundColor DarkYellow
-    Write-Host "  Pyroscope:            $pyroscopeUrl" -ForegroundColor DarkYellow
     Write-Host "  Alloy:                $alloyUrl" -ForegroundColor DarkYellow
+}
+if (-not $Temporal -and -not $Core -and -not $script:LiveAcceptanceCore) {
+    Write-Host ""
+    Write-Host "  Temporal and the file processor were not started by this run (server-side image resize answers 503); add -Temporal to start them." -ForegroundColor DarkGray
 }
 Write-Host ""
 Write-Host "Demo seeding and optional live E2E stand (separate from this stack):" -ForegroundColor Cyan
@@ -3919,3 +3942,4 @@ Write-Host "  Build:     .\start-docker.ps1 -Build"
 Write-Host "  Rebuild:   .\start-docker.ps1 -Rebuild   (no cache)"
 Write-Host "  Core:      .\start-docker.ps1 -Core     (resource-conscious app stack)"
 Write-Host "  Lean:      .\start-docker.ps1 -Lean     (alias for -Core)"
+Write-Host "  Temporal:  .\start-docker.ps1 -Temporal (also Temporal and the file processor)"

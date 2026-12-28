@@ -454,9 +454,8 @@ async def test_handle_message_edited_validates_ids_boundary_and_row_state(
     monkeypatch.setattr(
         event_handlers, "async_session", lambda: _session_factory(_build_db())
     )
-    await event_handlers.handle_message_edited(
-        MessageEdited(message_id=message_id, chat_id=chat_id)
-    )
+    edited = MessageEdited(message_id=message_id, chat_id=chat_id)
+    await event_handlers.handle_message_edited(edited)
 
     broadcast.assert_awaited_once_with(
         chat_id,
@@ -468,6 +467,7 @@ async def test_handle_message_edited_validates_ids_boundary_and_row_state(
             "edited_at": edited_at.isoformat(),
         },
         propagate_nats_failure=True,
+        event_id=edited.event_id,
     )
 
 
@@ -553,9 +553,8 @@ async def test_handle_message_deleted_validates_ids_boundary_and_row_state(
     monkeypatch.setattr(
         event_handlers, "async_session", lambda: _session_factory(_build_db())
     )
-    await event_handlers.handle_message_deleted(
-        MessageDeleted(message_id=message_id, chat_id=chat_id)
-    )
+    deleted = MessageDeleted(message_id=message_id, chat_id=chat_id)
+    await event_handlers.handle_message_deleted(deleted)
 
     broadcast.assert_awaited_once_with(
         chat_id,
@@ -566,6 +565,7 @@ async def test_handle_message_deleted_validates_ids_boundary_and_row_state(
             "deleted_at": deleted_at.isoformat(),
         },
         propagate_nats_failure=True,
+        event_id=deleted.event_id,
     )
 
 

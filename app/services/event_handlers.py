@@ -375,6 +375,7 @@ async def handle_message_sent(event: MessageSent) -> None:
             chat_type=chat.chat_type,
             chat_name=chat.name,
             propagate_nats_failure=True,
+            event_id=event.event_id,
         )
         # Handle transaction for delivery.py updates
         await db.commit()
@@ -410,7 +411,7 @@ async def handle_message_edited(event: MessageEdited) -> None:
     from app.api.ws.connection_manager import manager as ws_manager
 
     await ws_manager.broadcast_to_chat(
-        event.chat_id, frame, propagate_nats_failure=True
+        event.chat_id, frame, propagate_nats_failure=True, event_id=event.event_id
     )
 
 
@@ -439,7 +440,7 @@ async def handle_message_deleted(event: MessageDeleted) -> None:
     from app.api.ws.connection_manager import manager as ws_manager
 
     await ws_manager.broadcast_to_chat(
-        event.chat_id, frame, propagate_nats_failure=True
+        event.chat_id, frame, propagate_nats_failure=True, event_id=event.event_id
     )
 
 

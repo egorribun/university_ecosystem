@@ -711,7 +711,7 @@ async def test_broadcast_to_chat_with_borrowed_session_serializes_and_delivers()
             patch("app.core.nats_broker.broker", broker),
         ):
             sent = await manager.broadcast_to_chat(
-                chat_id, message, db_session=borrowed
+                chat_id, message, db_session=borrowed, event_id="stored-event-1"
             )
 
         assert sent == 2
@@ -730,6 +730,7 @@ async def test_broadcast_to_chat_with_borrowed_session_serializes_and_delivers()
                 "audience": sorted([str(user_a), str(user_b)]),
                 "payload": {"type": "chat.message", "text": "hello"},
             },
+            msg_id="stored-event-1",
             strict=False,
         )
     finally:

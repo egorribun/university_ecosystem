@@ -58,8 +58,7 @@ repos:
           - "pydantic>=2"
           - "pydantic-settings"
           - "sqlalchemy>=2.0.54,<2.1"
-          # CDC publication DDL uses psycopg.sql.Identifier for safe quoting;
-          # mirror the declared runtime driver in this isolated mypy env.
+          # Mirror the declared runtime driver in this isolated mypy env.
           - "psycopg[binary]>=3.3.3,<4"
           - "types-redis"
           - "types-aiofiles"

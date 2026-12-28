@@ -450,7 +450,7 @@ async def test_reference_week_reminder_persists_once_for_real_campus_occurrence(
     monkeypatch.setattr(reminders, "dt", clock)
     monkeypatch.setattr(notifications_delivery, "dt", clock)
     monkeypatch.setattr(settings, "campus_timezone", "Europe/Istanbul")
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
 
     group = Group(name="Reference-week persistence")
     db_session.add(group)

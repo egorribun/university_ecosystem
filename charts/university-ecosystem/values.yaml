@@ -423,8 +423,12 @@ wsHub:
       notificationsStream: "NOTIFICATIONS_EVENTS"
 
 # File Processor (Go)
+# The file processor runs Temporal workflows and serves
+# POST /api/v1/files/process/sync (image resize). Off by default: turn it on only
+# where a Temporal server is reachable. Without it the gateway is ready, and that
+# route answers 503 file_processing_disabled.
 fileProcessor:
-  enabled: true
+  enabled: false
   replicaCount: 2
   image:
     repository: university-file-processor
@@ -657,7 +661,7 @@ networkPolicy:
 postgres:
   enabled: true  # External — managed by CloudNativePG or external RDS
   config:
-    # Required by the LISTEN/NOTIFY outbox recovery watermark; no CDC slots needed.
+    # Required by the LISTEN/NOTIFY outbox recovery watermark.
     track_commit_timestamp: true
 
 postgresql:

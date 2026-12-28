@@ -380,6 +380,45 @@ async def test_outbox_main_passes_runtime_heartbeat_path_to_worker(
     worker.stop.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_outbox_main_lets_the_dispatch_in_hand_finish_before_it_stops(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("app.core.database.init_database", lambda: None)
+    monkeypatch.setattr("app.core.database.wait_db", AsyncMock())
+    monkeypatch.setattr("app.core.events.register_event_listeners", AsyncMock())
+    monkeypatch.setattr(
+        "app.services.event_handlers.configure_event_handlers", lambda: None
+    )
+
+    async def stop_on_signal(stop_event: asyncio.Event) -> None:
+        stop_event.set()
+
+    monkeypatch.setattr(outbox, "_wait_for_signals", stop_on_signal)
+    monkeypatch.setenv("OUTBOX_WORKER_RUNTIME_DIR", str(tmp_path / "runtime"))
+    stopping = asyncio.Event()
+    committed: list[bool] = []
+
+    async def run_forever() -> None:
+        await stopping.wait()
+        await asyncio.sleep(0.05)
+        committed.append(True)
+
+    async def stop() -> None:
+        stopping.set()
+
+    worker = SimpleNamespace(run_forever=run_forever, stop=stop)
+
+    with (
+        patch.object(outbox, "OutboxWorker", return_value=worker),
+        patch("app.core.nats_broker.broker.connect", new_callable=AsyncMock),
+        patch("app.core.nats_broker.broker.close", new_callable=AsyncMock),
+    ):
+        await outbox.main()
+
+    assert committed == [True]
+
+
 def test_uuid_rust_conversion_uses_stable_four_byte_prefix() -> None:
     service = ScheduleOptimizerService()
     item_id = uuid.UUID("12345678-1234-5678-90ab-cdef12345678")

@@ -62,14 +62,15 @@ def renders(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, Any
             tmp_path,
             "tls-three",
             *THREE_FILES,
-            profiles=("prod",),
+            # The temporal profile keeps the on-request services under contract.
+            profiles=("prod", "temporal"),
             environment_overrides=overrides,
         ),
         "four": _rendered(
             tmp_path,
             "tls-four",
             *FOUR_FILES,
-            profiles=("prod",),
+            profiles=("prod", "temporal"),
             environment_overrides=overrides,
         ),
     }
@@ -633,6 +634,7 @@ def test_the_go_overlay_and_full_stack_stay_explicitly_non_production(
         "tls-dev",
         BASE,
         GO,
+        profiles=("temporal",),
         environment_overrides=_overrides(tmp_path),
         unset_environment=("ENVIRONMENT",),
     )
@@ -640,6 +642,7 @@ def test_the_go_overlay_and_full_stack_stay_explicitly_non_production(
         tmp_path,
         "tls-full",
         "docker-compose.full.yml",
+        profiles=("temporal",),
         environment_overrides=_overrides(tmp_path),
         unset_environment=("ENVIRONMENT",),
     )
@@ -794,3 +797,28 @@ def test_the_deployment_guides_document_the_four_file_command_and_tls_steps(
             name.removesuffix(".crt").removesuffix(".key") in text
             or name == tls.CA_CERT_NAME
         )
+
+
+@pytest.mark.parametrize("observability_first", [False, True])
+def test_observability_keeps_tempo_on_its_tls_configuration(
+    tmp_path: Path, observability_first: bool
+) -> None:
+    """A plaintext receiver would refuse every exporter of the TLS stack."""
+    observability = "docker-compose.observability.yml"
+    files = (
+        (*THREE_FILES, observability, PROD_TLS)
+        if observability_first
+        else (*FOUR_FILES, observability)
+    )
+    tempo = _rendered(
+        tmp_path,
+        "tls-observed",
+        *files,
+        profiles=("prod",),
+        environment_overrides=_overrides(tmp_path),
+    )["services"]["tempo"]
+
+    assert tempo["command"] == ["-config.file=/etc/tempo.yaml"]
+    mounts = {volume["target"]: volume["source"] for volume in tempo["volumes"]}
+    assert Path(mounts["/etc/tempo.yaml"]).name == "tempo-tls.yaml"
+    assert mounts["/var/tempo"] == "tempo_data"

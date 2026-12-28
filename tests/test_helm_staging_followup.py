@@ -783,3 +783,25 @@ def test_development_api_keeps_the_no_trust_default_without_peers() -> None:
 
     backend_environment = _edge_proxy_environment(resources, "backend")
     assert backend_environment["TRUSTED_PROXIES"] == ""
+
+
+def test_staging_renders_without_the_file_processor_and_its_grpc_certificates() -> None:
+    resources = _render_staging(
+        "--set",
+        "fileProcessor.enabled=false",
+        "--set",
+        "internalGrpcMTLS.enabled=false",
+    )
+
+    assert not [
+        item
+        for item in resources
+        if item.get("kind") == "Deployment"
+        and item["metadata"]["name"].endswith("-file-processor")
+    ]
+    gateway = _component_resource(resources, "Deployment", "gateway")
+    environment = {
+        entry["name"]: entry.get("value")
+        for entry in gateway["spec"]["template"]["spec"]["containers"][0]["env"]
+    }
+    assert environment["FILE_PROCESSING_ENABLED"] == "false"

@@ -697,6 +697,8 @@ _DEV_OVERRIDES = [
     value
     for pair in (
         ("--set", "global.imageTag=contract-sha"),
+        # Off by default; the contract renders keep covering its templates.
+        ("--set", "fileProcessor.enabled=true"),
         ("--set", "gateway.config.jwtSecret=ci-placeholder"),
         ("--set", "backend.config.jwtPrivateKeyPEM=ci-placeholder"),
         ("--set", "backend.config.internalHMACSecret=ci-placeholder"),

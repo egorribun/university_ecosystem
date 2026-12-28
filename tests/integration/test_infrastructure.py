@@ -241,7 +241,7 @@ async def test_real_jetstream_task_dispatch_persists_uuid_notification(
     monkeypatch.setattr(settings, "nats_auth_token", None)
     # This standalone worker test has no FastAPI lifespan or request container.
     monkeypatch.setattr(nats_broker_module, "_app", None)
-    monkeypatch.setattr(notification_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(notification_delivery, "_is_push_configured", lambda: True)
 
     tenant = Tenant(name="NATS infrastructure tenant", slug=f"nats-{uuid.uuid4().hex}")
     db_session.add(tenant)

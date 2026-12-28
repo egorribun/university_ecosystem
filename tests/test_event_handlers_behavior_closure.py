@@ -187,9 +187,8 @@ async def test_message_handler_successfully_notifies_with_reply(monkeypatch):
         ) as service_class,
     ):
         service_class.return_value.notify_new_message = AsyncMock()
-        await event_handlers.handle_message_sent(
-            MessageSent(message_id=message_id, chat_id=chat_id)
-        )
+        sent = MessageSent(message_id=message_id, chat_id=chat_id)
+        await event_handlers.handle_message_sent(sent)
 
     repo_class.assert_called_once_with(db)
     service_class.assert_called_once_with(db)
@@ -205,6 +204,7 @@ async def test_message_handler_successfully_notifies_with_reply(monkeypatch):
         chat_type="group",
         chat_name="Study",
         propagate_nats_failure=True,
+        event_id=sent.event_id,
     )
     db.commit.assert_awaited_once()
 
@@ -232,9 +232,8 @@ async def test_message_mutation_handlers_broadcast_committed_rows(monkeypatch):
         "app.api.ws.connection_manager.manager.broadcast_to_chat",
         new_callable=AsyncMock,
     ) as broadcast:
-        await event_handlers.handle_message_edited(
-            MessageEdited(message_id=message_id, chat_id=chat_id)
-        )
+        edited = MessageEdited(message_id=message_id, chat_id=chat_id)
+        await event_handlers.handle_message_edited(edited)
 
     broadcast.assert_awaited_once_with(
         chat_id,
@@ -246,6 +245,7 @@ async def test_message_mutation_handlers_broadcast_committed_rows(monkeypatch):
             "edited_at": edited_at.isoformat(),
         },
         propagate_nats_failure=True,
+        event_id=edited.event_id,
     )
 
     deleted_message = SimpleNamespace(
@@ -264,9 +264,8 @@ async def test_message_mutation_handlers_broadcast_committed_rows(monkeypatch):
         "app.api.ws.connection_manager.manager.broadcast_to_chat",
         new_callable=AsyncMock,
     ) as broadcast:
-        await event_handlers.handle_message_deleted(
-            MessageDeleted(message_id=message_id, chat_id=chat_id)
-        )
+        deleted = MessageDeleted(message_id=message_id, chat_id=chat_id)
+        await event_handlers.handle_message_deleted(deleted)
 
     broadcast.assert_awaited_once_with(
         chat_id,
@@ -277,6 +276,7 @@ async def test_message_mutation_handlers_broadcast_committed_rows(monkeypatch):
             "deleted_at": deleted_at.isoformat(),
         },
         propagate_nats_failure=True,
+        event_id=deleted.event_id,
     )
 
 

@@ -178,25 +178,6 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Pyroscope - Continuous profiling
-  pyroscope:
-    image: grafana/pyroscope:2.3.1@sha256:86a9ee7448487409ead8ada78789de7b78b739711b92b5d7224a1a54abf3eeb2
-    command: ["-architecture.storage=v1", "-write-path=ingester", "-pyroscopedb.data-path=/data"]
-    # Replace the base localhost binding instead of publishing it twice.
-    ports: !override
-      - "127.0.0.1:4040:4040"
-    volumes:
-      - pyroscope-data:/data
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 512M
-    networks:
-      - internal
-      - public
-    restart: unless-stopped
-
   # Grafana - Unified dashboards
   grafana:
     image: grafana/grafana:13.2.3@sha256:b28bae15e219c998fb0e0424ed724930cc61b1f61fb404d47c862f9a23f9e572
@@ -228,8 +209,6 @@ services:
         condition: service_healthy
       prometheus:
         condition: service_healthy
-      pyroscope:
-        condition: service_started
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/api/health"]
       interval: 30s
@@ -311,7 +290,6 @@ services:
 
 volumes:
   loki-data:
-  pyroscope-data:
   grafana-data:
   prometheus-data:
   alloy-data:
