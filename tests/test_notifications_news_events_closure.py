@@ -232,9 +232,11 @@ async def test_event_notification_times_use_campus_timezone(monkeypatch) -> None
     ):
         await news_events.notify_about_event(AsyncMock(), event, locale="en")
 
-    template_payload = render.call_args.args[1]
-    assert template_payload["date"] == "Oct 19"
-    assert template_payload["time"] == "02:00"
+    # One call per language, made in the order of a set: pick each by its locale.
+    assert {
+        call.kwargs["locale"]: (call.args[1]["date"], call.args[1]["time"])
+        for call in render.call_args_list
+    } == {"en": ("Oct 19", "02:00"), "ru": ("19.10", "02:00")}
 
 
 def test_campus_timezone_falls_back_to_utc_on_invalid_zone(

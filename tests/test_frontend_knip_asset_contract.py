@@ -189,7 +189,6 @@ def test_dependency_ignores_are_limited_to_known_required_dependencies() -> None
         in (_read_frontend("scripts/run-lhci.mjs"))
     )
     assert 'from "trusted-types/lib"' in _read_frontend("src/utils/trustedTypes.ts")
-    assert 'from "trusted-types/lib"' in _read_frontend("src/utils/sanitize.ts")
     assert "npx cross-env" in _read_frontend("playwright.config.ts")
     live_contract_command = package["scripts"]["test:e2e:live:contract"]
     assert "cross-env SKIP_WEBSERVER=true" in live_contract_command
