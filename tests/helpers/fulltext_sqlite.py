@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -22,6 +23,8 @@ from sqlalchemy.ext.compiler import compiles, deregister
 from sqlalchemy.sql.elements import BinaryExpression
 
 from app.core import database
+from app.core.tenant import set_current_tenant, tenant_id_ctx
+from app.models.tenant import Tenant
 
 _WORD = re.compile(r"\w+")
 
@@ -129,6 +132,22 @@ def stored_words(*texts: str | None) -> dict[str, str]:
     if database.engine.dialect.name == "postgresql":
         return {}
     return {"search_vector": " ".join(text or "" for text in texts)}
+
+
+@asynccontextmanager
+async def request_tenant(session: AsyncSession) -> AsyncIterator[None]:
+    """On PostgreSQL search as a request does: in the tenant of its rows."""
+    if session.bind.dialect.name != "postgresql":
+        yield
+        return
+    tenant = uuid.uuid4()
+    token = set_current_tenant(tenant)
+    try:
+        session.add(Tenant(id=tenant, name="search", slug=f"search-{tenant.hex}"))
+        await session.flush()
+        yield
+    finally:
+        tenant_id_ctx.reset(token)
 
 
 @asynccontextmanager

@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import Uuid, and_, func, literal_column, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_dirty
@@ -16,6 +16,7 @@ from sqlalchemy.orm.attributes import flag_dirty
 import app.models as models
 from app.core.events import NewsCommentCreated, NewsCreated, NewsUpdated
 from app.core.protocols import AsyncDatabaseSession
+from app.core.tenant import get_current_tenant
 from app.models.news import News, NewsMediaAsset
 from app.repositories.base import BaseRepository
 from app.repositories.text_search import SearchHit, best_hits, match_text
@@ -164,6 +165,11 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
 
     async def search(self, typed: str, *, english: bool, limit: int) -> list[SearchHit]:
         """News that hold any of the typed words, the best first."""
+        tenant = get_current_tenant()
+        # Row-level security alone leaves the planner no index for this search.
+        # Naming the tenant of the request lets it read ix_news_tenant_id. The
+        # column belongs to the migrations, so no model maps it.
+        own = literal_column("news.tenant_id", Uuid())
         return await best_hits(
             self.db,
             key=News.id,
@@ -176,6 +182,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
                 typed,
                 any_word=True,
             ),
+            where=(own == uuid.UUID(tenant),) if tenant else (),
             english=english,
             limit=limit,
         )
