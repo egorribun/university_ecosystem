@@ -40,6 +40,7 @@ import { resolveRedirectPath } from "@/utils/redirect"
 import { loginSchema, type LoginValues } from "@/features/auth/schemas"
 import { describeRateLimit, describeSessionLimit } from "@/features/auth/serverErrors"
 import { describeMfaError } from "./describeMfaError"
+import { useResendCountdown } from "./useResendCountdown"
 import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
 import { useAuthStore } from "@/stores/useAuthStore"
 import {
@@ -285,25 +286,12 @@ export function useMfaFlow() {
     [loginChallenge]
   )
   const [emailChallenge, setEmailChallenge] = useState(initialEmailChallenge)
-  const [resendNow, setResendNow] = useState(() => Date.now())
 
   useEffect(() => {
     setEmailChallenge(initialEmailChallenge)
   }, [initialEmailChallenge])
 
-  const resendAvailableAt = emailChallenge?.resend_available_at
-    ? Date.parse(emailChallenge.resend_available_at)
-    : Number.NaN
-  const resendSeconds = Number.isFinite(resendAvailableAt)
-    ? Math.max(0, Math.ceil((resendAvailableAt - resendNow) / 1000))
-    : 0
-
-  useEffect(() => {
-    // Without an email challenge there is no countdown (resendSeconds is 0).
-    if (resendSeconds === 0) return
-    const timer = window.setTimeout(() => setResendNow(Date.now()), 1000)
-    return () => window.clearTimeout(timer)
-  }, [emailChallenge, resendSeconds])
+  const resendSeconds = useResendCountdown(emailChallenge?.resend_available_at)
 
   const generalMfaError = mfaErrorSource === "general" ? mfaError : null
 
@@ -380,7 +368,6 @@ export function useMfaFlow() {
     try {
       const rotated = await resendEmailMfaChallenge(emailChallenge.challenge_token)
       setEmailChallenge(rotated)
-      setResendNow(Date.now())
     } catch (error) {
       setMfaError(describeMfaError(error, t, t("auth:mfa.errors.generic")))
       setMfaErrorSource("general")

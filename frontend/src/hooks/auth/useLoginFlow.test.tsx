@@ -1235,6 +1235,22 @@ describe("useMfaFlow challenge lifecycle", () => {
     }
   })
 
+  it("counts from now when the challenge arrives long after the page opened", () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-08-25T15:40:00Z"))
+      const { result, rerender } = renderHook(() => useMfaFlow())
+
+      vi.setSystemTime(new Date("2026-08-25T15:50:00Z"))
+      mocks.pendingMfa = mfaLogin("2026-08-25T15:50:30Z")
+      rerender()
+
+      expect(result.current.resendSeconds).toBe(30)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("keeps counting down every second until resend becomes available", () => {
     vi.useFakeTimers()
     try {
