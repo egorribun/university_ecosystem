@@ -19,8 +19,6 @@ from app.auth.mfa.lifecycle import (
     record_mfa_success,
     reset_user_mfa,
     revoke_sibling_sessions_for_factor_change,
-    user_has_active_factor,
-    user_has_confirmed_interactive_factor,
 )
 from app.auth.mfa.recovery import generate_recovery_codes, verify_recovery_code
 from app.auth.mfa.trusted_device import (
@@ -31,6 +29,7 @@ from app.auth.schemas import EmailOtpResendIn, MfaMethodChallengeOut, MfaVerifyI
 from app.core.config import settings
 from app.core.fingerprint import extract_request_fingerprint
 from app.models import ActiveSession, TrustedDevice, User
+from app.repositories.auth_repository import AuthRepository
 
 
 def test_public_mfa_contract_does_not_accept_or_expose_binding_internals() -> None:
@@ -379,16 +378,19 @@ async def test_trusted_device_consume_locks_user_before_device(
 async def test_factor_capabilities_ignore_stale_or_different_default(
     db_session: AsyncSession, test_user: User
 ) -> None:
-    test_user.totp_enrollments = []
+    repo = AuthRepository(db_session)
     test_user.mfa_default_method = "totp"
     test_user.email_mfa_enabled_at = None
-    assert not user_has_confirmed_interactive_factor(test_user)
-    assert not await user_has_active_factor(db_session, test_user)
+    await db_session.flush()
+    assert not await repo.has_active_mfa(test_user.id)
 
-    test_user.mfa_default_method = "totp"
     test_user.email_mfa_enabled_at = datetime.now(UTC)
-    assert user_has_confirmed_interactive_factor(test_user)
-    assert await user_has_active_factor(db_session, test_user)
+    await db_session.flush()
+    assert await repo.has_active_mfa(test_user.id)
+    assert await repo.get_user_mfa_capabilities(test_user.id) == {
+        "totp": False,
+        "email_otp": True,
+    }
 
 
 @pytest.mark.asyncio

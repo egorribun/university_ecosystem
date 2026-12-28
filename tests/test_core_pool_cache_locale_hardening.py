@@ -639,10 +639,10 @@ def test_be_core_030_totp_window_reads_settings_dynamically(
     past_code = pyotp.TOTP(secret).at(int(time.time()) - 60)
 
     monkeypatch.setattr(totp_mod.settings, "mfa_totp_initial_skew_windows", 0)
-    assert totp_mod.verify_totp(secret, past_code) is False
+    assert totp_mod._ct_match_totp_timecode(secret, past_code) is None
 
     monkeypatch.setattr(totp_mod.settings, "mfa_totp_initial_skew_windows", 2)
-    assert totp_mod.verify_totp(secret, past_code) is True
+    assert totp_mod._ct_match_totp_timecode(secret, past_code) is not None
 
 
 # ---------------------------------------------------------------------------

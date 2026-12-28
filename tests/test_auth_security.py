@@ -481,8 +481,8 @@ async def test_password_check_answers_for_the_given_password() -> None:
     password = make_test_password()
     stored = await security.get_password_hash(password)
 
-    accepted, _ = await security.verify_and_update_password(password, stored)
-    refused = await security.verify_and_update_password(password + "x", stored)
+    accepted = await security.verify_password(password, stored)
+    refused = await security.verify_password(password + "x", stored)
 
     assert accepted is True
-    assert refused == (False, None)
+    assert refused is False

@@ -30,8 +30,6 @@ from app.auth.mfa.lifecycle import (
     has_totp_enabled,
     record_mfa_success,
     reset_user_mfa,
-    user_has_active_factor,
-    user_has_confirmed_interactive_factor,
 )
 from app.auth.mfa.totp import (
     _ct_verify_totp,
@@ -301,19 +299,6 @@ async def test_challenge_ensure_not_locked_and_lock():
 
 
 @pytest.mark.asyncio
-async def test_user_has_confirmed_interactive_factor_never_set(
-    db_session: AsyncSession, user_factory
-):
-    user = await user_factory()
-    from sqlalchemy.orm.base import NEVER_SET
-
-    user.__dict__["totp_enrollments"] = NEVER_SET
-
-    with pytest.raises(RuntimeError):
-        user_has_confirmed_interactive_factor(user)
-
-
-@pytest.mark.asyncio
 async def test_lifecycle_extra_branches(db_session: AsyncSession, user_factory):
     user = await user_factory()
     user.totp_enrollments = [MfaTotpEnrollment(confirmed_at=None)]
@@ -329,9 +314,6 @@ async def test_lifecycle_extra_branches(db_session: AsyncSession, user_factory):
     db_session.add(e)
     await db_session.commit()
     assert await has_totp_enabled(db_session, user) is True
-
-    user.totp_enrollments = []
-    assert await user_has_active_factor(db_session, user) is True
 
 
 @pytest.mark.asyncio
@@ -357,27 +339,6 @@ async def test_record_mfa_success_dto(db_session: AsyncSession, user_factory):
 
 
 # --- 100% COVERAGE POLISHING TESTS ---
-
-
-@pytest.mark.asyncio
-async def test_user_has_confirmed_interactive_factor_exception_swallowing():
-    # Pass a non-ORM object (dict) which will raise NoInspectionAvailable during ORM inspection.
-    # It should not raise an exception, and return False (since it has no active factors).
-    assert user_has_confirmed_interactive_factor({}) is False
-
-
-@pytest.mark.asyncio
-async def test_user_has_confirmed_interactive_factor_empty_lists():
-    class DummyUser:
-        def __init__(self):
-            self.mfa_default_method = None
-            self.totp_enrollments = []
-
-    user = DummyUser()
-    assert user_has_confirmed_interactive_factor(user) is False
-
-    user.totp_enrollments = [None]
-    assert user_has_confirmed_interactive_factor(user) is False
 
 
 @pytest.mark.asyncio

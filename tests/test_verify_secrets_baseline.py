@@ -76768,6 +76768,8 @@ _SCORELOG_REVERSAL = (
 
 
 def _scorelog_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer sign-in removal layer restores its exact predecessor first.
+    actual = _signindead_source_if_current(path, actual)
     pins = _SCORELOG_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -76786,6 +76788,8 @@ def _scorelog_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _scorelog_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer sign-in removal layer restores its exact predecessor first.
+    actual = _signindead_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SCORELOG_PINS
@@ -76796,7 +76800,9 @@ def _scorelog_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _scorelog_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _SCORELOG_SOURCE).read_bytes()
+    actual = (_CLEANUP1212_ROOT / _SCORELOG_SOURCE).read_bytes()
+    # The newer sign-in removal layer restores its exact predecessor first.
+    return _signindead_source_if_current(_SCORELOG_SOURCE, actual)
 
 
 def test_scorelog_restores_the_exact_predecessor() -> None:
@@ -77792,3 +77798,300 @@ def test_onecheck_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _onecheck_source_predecessor(path, changed)
+
+
+# The unused factor predicates, the second TOTP check and verify-and-update
+# are gone from the security module, with their assertions in the concurrency
+# tests and the security tier tests. Restore only: each older layer gets the
+# exact previous bytes, and no record or identity changes.
+_SIGNINDEAD_SECURITY = "app/auth/security.py"
+_SIGNINDEAD_CONCURRENCY = "tests/test_auth_concurrency_extra.py"
+_SIGNINDEAD_TIER0 = "tests/test_security_tier0.py"
+# path -> (exact predecessor digest, exact current digest)
+_SIGNINDEAD_PINS = {
+    _SIGNINDEAD_SECURITY: (
+        bytes.fromhex(
+            "80 e7 79 17 11 81 4b 9a 7d fd c2 80 78 e9 1c 46"
+            " d9 06 84 42 46 72 a4 58 75 d7 f6 b3 18 ae 96 eb"
+        ),
+        bytes.fromhex(
+            "86 e9 52 02 63 7e 24 40 fb ab 1d 23 92 cf 37 3c"
+            " a7 72 e1 45 dc 1d df 8f 5f 76 03 c3 cc a1 0e 14"
+        ),
+    ),
+    _SIGNINDEAD_CONCURRENCY: (
+        bytes.fromhex(
+            "41 d0 49 43 1f 74 f9 00 c9 fc 7d d3 30 f4 7b 44"
+            " da 1c 63 69 38 dc 94 b0 0b 83 3e 8c 8b e6 ae 5f"
+        ),
+        bytes.fromhex(
+            "91 4e a5 e7 0d ea eb 54 de b8 c5 03 51 60 aa 19"
+            " d0 cf 1f 4e f4 9d 25 b5 39 d5 dd fa 14 6d 61 6a"
+        ),
+    ),
+    _SIGNINDEAD_TIER0: (
+        bytes.fromhex(
+            "9e c2 64 4b 14 e5 28 75 2f 02 35 34 52 79 7a 17"
+            " ca a7 25 77 3f 21 4d b3 b5 8f a4 82 d5 83 2d 4a"
+        ),
+        bytes.fromhex(
+            "05 55 67 b1 41 f5 36 61 52 60 8a fd 33 51 91 f4"
+            " af e0 52 e4 d4 4f b3 03 1e 93 44 e6 58 a2 98 f8"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs
+_SIGNINDEAD_REVERSALS = {
+    _SIGNINDEAD_SECURITY: (
+        (
+            (
+                b"            _auth_executor, _verify_against_dummy_sync, plain_password\n"
+                b"        )\n"
+                b"\n"
+                b"\n"
+            ),
+            (
+                b"            _auth_executor, _verify_against_dummy_sync, plain_password\n"
+                b"        )\n"
+                b"\n"
+                b"\n"
+                b"def verify_and_update_password_sync(\n"
+                b"    plain_password: str, hashed_password: str\n"
+                b") -> tuple[bool, str | None]:\n"
+                b'    """Synchronous verify and update (CPU blocking)."""\n'
+                b"    # Check if we should upgrade/verify with native argon2 first\n"
+                b'    if hashed_password.startswith("$argon2id$"):\n'
+                b"        try:\n"
+                b"            argon2_hasher.verify(hashed_password, plain_password)\n"
+                b"            # Check if rehash is needed\n"
+                b"            if argon2_hasher.check_needs_rehash(hashed_password):\n"
+                b"                return True, argon2_hasher.hash(plain_password)\n"
+                b"            return True, None\n"
+                b"        except VerifyMismatchError:\n"
+                b"            return False, None\n"
+                b"        except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth \xe2\x80\x94 malformed or unknown Argon2 errors reject authentication\n"
+                b"            _logger.warning(\n"
+                b'                "argon2 verify-and-update failed closed: %s",\n'
+                b"                type(exc).__name__,\n"
+                b"            )\n"
+                b"            return False, None\n"
+                b"\n"
+                b"    _warn_unsupported_password_hash()\n"
+                b"    return False, None\n"
+                b"\n"
+                b"\n"
+                b"async def verify_and_update_password(\n"
+                b"    plain_password: str, hashed_password: str\n"
+                b") -> tuple[bool, str | None]:\n"
+                b'    """Asynchronous verify and update offloaded to thread pool with backpressure."""\n'
+                b"    async with _get_argon2_semaphore():\n"
+                b"        loop = asyncio.get_running_loop()\n"
+                b"        return await loop.run_in_executor(\n"
+                b"            _auth_executor,\n"
+                b"            verify_and_update_password_sync,\n"
+                b"            plain_password,\n"
+                b"            hashed_password,\n"
+                b"        )\n"
+                b"\n"
+                b"\n"
+            ),
+        ),
+    ),
+    _SIGNINDEAD_CONCURRENCY: (
+        (
+            (b"import uuid\n"),
+            (b"import uuid\nfrom datetime import UTC, datetime\n"),
+        ),
+        (
+            (b'        assert "example.com" in uri\n\n'),
+            (
+                b'        assert "example.com" in uri\n'
+                b"\n"
+                b"    def test_verify_totp_invalid(self):\n"
+                b"        from app.auth.mfa.totp import verify_totp\n"
+                b"\n"
+                b'        assert verify_totp("JBSWY3DPEHPK3PXP", "000000") is False\n'
+                b"\n"
+            ),
+        ),
+        (
+            (b"        assert result is False\n"),
+            (
+                b"        assert result is False\n"
+                b"\n"
+                b"    def test_user_has_confirmed_no_factors(self):\n"
+                b"        from app.auth.mfa.lifecycle import user_has_confirmed_interactive_factor\n"
+                b"\n"
+                b"        user = MagicMock()\n"
+                b"        user.mfa_default_method = None\n"
+                b"        user.totp_enrollments = []\n"
+                b"        user.email_mfa_enabled_at = None\n"
+                b"        assert user_has_confirmed_interactive_factor(user) is False\n"
+                b"\n"
+                b"    def test_user_has_confirmed_rejects_stale_default_method(self):\n"
+                b"        from app.auth.mfa.lifecycle import user_has_confirmed_interactive_factor\n"
+                b"\n"
+                b"        user = MagicMock()\n"
+                b'        user.mfa_default_method = "totp"\n'
+                b"        user.totp_enrollments = []\n"
+                b"        user.email_mfa_enabled_at = None\n"
+                b"        assert user_has_confirmed_interactive_factor(user) is False\n"
+                b"\n"
+                b"    def test_user_has_confirmed_with_totp(self):\n"
+                b"        from app.auth.mfa.lifecycle import user_has_confirmed_interactive_factor\n"
+                b"\n"
+                b"        enrollment = MagicMock()\n"
+                b"        enrollment.confirmed_at = datetime.now(UTC)\n"
+                b"        enrollment.revoked_at = None\n"
+                b"\n"
+                b"        user = MagicMock()\n"
+                b"        user.mfa_default_method = None\n"
+                b"        user.totp_enrollments = [enrollment]\n"
+                b"        assert user_has_confirmed_interactive_factor(user) is True\n"
+                b"\n"
+                b"    def test_user_has_confirmed_with_revoked_totp(self):\n"
+                b"        from app.auth.mfa.lifecycle import user_has_confirmed_interactive_factor\n"
+                b"\n"
+                b"        enrollment = MagicMock()\n"
+                b"        enrollment.confirmed_at = datetime.now(UTC)\n"
+                b"        enrollment.revoked_at = datetime.now(UTC)  # Revoked!\n"
+                b"\n"
+                b"        user = MagicMock()\n"
+                b"        user.mfa_default_method = None\n"
+                b"        user.totp_enrollments = [enrollment]\n"
+                b"        user.email_mfa_enabled_at = None\n"
+                b"        assert user_has_confirmed_interactive_factor(user) is False\n"
+            ),
+        ),
+    ),
+    _SIGNINDEAD_TIER0: (
+        (
+            (
+                b'        assert await security.verify_password("password", "hash") is True\n'
+                b"\n"
+                b"    with patch.object(\n"
+                b"        security,\n"
+            ),
+            (
+                b'        assert await security.verify_password("password", "hash") is True\n'
+                b"\n"
+                b"    with patch.object(\n"
+                b"        security,\n"
+                b'        "verify_and_update_password_sync",\n'
+                b"        return_value=(True, None),\n"
+                b"    ):\n"
+                b'        assert await security.verify_and_update_password("password", "hash") == (\n'
+                b"            True,\n"
+                b"            None,\n"
+                b"        )\n"
+                b"\n"
+                b"    with patch.object(\n"
+                b"        security,\n"
+            ),
+        ),
+        (
+            (
+                b'        assert security.verify_password_sync("password", "$argon2id$valid") is True\n'
+            ),
+            (
+                b'        assert security.verify_password_sync("password", "$argon2id$valid") is True\n'
+                b"\n"
+                b"\n"
+                b"def test_verify_and_update_rehashes_valid_argon2_hash() -> None:\n"
+                b"    from app.auth import security\n"
+                b"\n"
+                b"    mock_hasher = MagicMock()\n"
+                b"    mock_hasher.check_needs_rehash.return_value = True\n"
+                b'    mock_hasher.hash.return_value = "$argon2id$new"\n'
+                b'    with patch.object(security, "argon2_hasher", mock_hasher):\n'
+                b"        assert security.verify_and_update_password_sync(\n"
+                b'            "password", "$argon2id$old"\n'
+                b'        ) == (True, "$argon2id$new")\n'
+                b"\n"
+                b"\n"
+                b"def test_verify_and_update_keeps_current_argon2_hash() -> None:\n"
+                b"    from app.auth import security\n"
+                b"\n"
+                b"    mock_hasher = MagicMock()\n"
+                b"    mock_hasher.check_needs_rehash.return_value = False\n"
+                b'    with patch.object(security, "argon2_hasher", mock_hasher):\n'
+                b"        assert security.verify_and_update_password_sync(\n"
+                b'            "password", "$argon2id$current"\n'
+                b"        ) == (True, None)\n"
+            ),
+        ),
+    ),
+}
+
+
+def _signindead_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SIGNINDEAD_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _SIGNINDEAD_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _signindead_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SIGNINDEAD_PINS
+        and hashlib.sha256(actual).digest() == _SIGNINDEAD_PINS[path][1]
+    ):
+        return _signindead_source_predecessor(path, actual)
+    return actual
+
+
+def _signindead_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_SIGNINDEAD_PINS))
+def test_signindead_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _SIGNINDEAD_PINS[path]
+    live = _signindead_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _signindead_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _signindead_source_predecessor(path, restored) == restored
+    assert _signindead_source_if_current(path, live) == restored
+    assert _signindead_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _signindead_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _signindead_source_predecessor("unrelated", b"same") == b"same"
+    assert _signindead_source_if_current("unrelated", b"same") == b"same"
+
+
+@pytest.mark.parametrize("path", sorted(_SIGNINDEAD_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_signindead_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _signindead_live_bytes(path)
+    current_fragment, predecessor_fragment = _SIGNINDEAD_REVERSALS[path][0]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _signindead_source_predecessor(path, changed)
+    previous, _current = _SIGNINDEAD_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _SIGNINDEAD_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _signindead_source_predecessor(path, changed)
