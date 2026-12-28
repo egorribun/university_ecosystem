@@ -7,7 +7,7 @@ import type * as IDBModule from "idb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const raceState = vi.hoisted(() => ({
-  queueSnapshotAction: null as null | "delete" | "change",
+  queueSnapshotAction: null as null | "delete" | "change" | "delete-lease" | "steal-lease",
   onQueueWrite: null as null | ((done: Promise<void>) => void),
   onSlotRead: null as null | ((done: Promise<void>) => void),
   slotReadCount: 0,
@@ -42,6 +42,14 @@ vi.mock("idb", async (importOriginal) => {
                   await target.put(storeName, {
                     ...snapshot,
                     url: "/api/v1/profile?changed-after-snapshot=1",
+                  })
+                } else if (action === "delete-lease") {
+                  await target.delete(REPLAY_LEASE_STORE, REPLAY_LEASE_KEY)
+                } else if (action === "steal-lease") {
+                  await target.put(REPLAY_LEASE_STORE, {
+                    id: REPLAY_LEASE_KEY,
+                    owner: "other-worker",
+                    expiresAt: NOW + REPLAY_LEASE_TTL_MS,
                   })
                 }
               }
@@ -87,7 +95,7 @@ import {
   STORES,
   addRecord,
 } from "@/sw/offline"
-import { REPLAY_ACTIVE_ATTEMPT_KEY, REPLAY_LEASE_STORE } from "@/sw/replayLease"
+import { REPLAY_ACTIVE_ATTEMPT_KEY, REPLAY_LEASE_KEY, REPLAY_LEASE_STORE } from "@/sw/replayLease"
 import { expectConsoleWarning } from "@/tests/strictConsole"
 import {
   OTHER_SESSION_RECORD_TTL_MS,
@@ -440,5 +448,33 @@ describe("offline replay snapshot and attempt fences", () => {
     expect(client.postMessage).toHaveBeenCalledTimes(2)
     expect(fetchMock).not.toHaveBeenCalled()
     expect(await readPendingReports()).toHaveLength(2)
+  })
+
+  it("stops cleanly without throwing when the replay lease is missing at the slot check", async () => {
+    const client = stubWindow()
+    await queuedMutation()
+    const fetchMock = vi.fn()
+    vi.stubGlobal("fetch", fetchMock)
+    raceState.queueSnapshotAction = "delete-lease"
+
+    await expect(processOfflineQueues()).resolves.toBeUndefined()
+
+    expect(client.postMessage).toHaveBeenCalledTimes(1)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await readPendingMutations()).toHaveLength(1)
+  })
+
+  it("stops before requesting credentials when another worker owns the lease at the slot check", async () => {
+    const client = stubWindow()
+    await queuedMutation()
+    const fetchMock = vi.fn()
+    vi.stubGlobal("fetch", fetchMock)
+    raceState.queueSnapshotAction = "steal-lease"
+
+    await processOfflineQueues()
+
+    expect(client.postMessage).toHaveBeenCalledTimes(1)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await readPendingMutations()).toHaveLength(1)
   })
 })

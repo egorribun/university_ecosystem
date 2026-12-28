@@ -838,6 +838,50 @@ describe("Service Worker offline queue edge cases", () => {
       }
     )
 
+    it.each(["missing-lease", "missing-attempt", "foreign-attempt-owner"] as const)(
+      "stops cleanly without retrying CSRF when revalidation finds %s",
+      async (scenario) => {
+        await storePendingMutation(mutationInput())
+        const observer = await openDB(DB_NAME, DB_VERSION)
+        stubAnsweringWindow((message, port) => {
+          const msg = message as { type?: string }
+          if (msg.type === REQUEST_OFFLINE_REPLAY_CREDENTIALS_V2) {
+            void (async () => {
+              if (scenario === "missing-lease") {
+                await observer.delete(REPLAY_LEASE_STORE, REPLAY_LEASE_KEY)
+              } else if (scenario === "missing-attempt") {
+                await observer.delete(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)
+              } else {
+                const active = await observer.get(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)
+                await observer.put(REPLAY_LEASE_STORE, {
+                  ...active,
+                  owner: "other-worker",
+                  expiresAt: NOW + 60_000,
+                })
+              }
+              port?.postMessage({ version: 2, csrfToken: FRESH_CSRF, sessionNonce: SESSION })
+            })()
+            return
+          }
+          port?.postMessage({ csrfToken: CSRF, sessionNonce: SESSION })
+        })
+
+        const fetchMock = vi
+          .fn()
+          .mockResolvedValueOnce(responseWithUrl(403, { headers: { [CSRF_REJECTED_HEADER]: "1" } }))
+          .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        vi.stubGlobal("fetch", fetchMock)
+
+        try {
+          await expect(processOfflineQueues()).resolves.toBeUndefined()
+          expect(fetchMock).toHaveBeenCalledOnce()
+          expect(await readPendingMutations()).toHaveLength(1)
+        } finally {
+          observer.close()
+        }
+      }
+    )
+
     it("extends the active attempt marker by adding REPLAY_REQUEST_TIMEOUT_MS before the CSRF retry", async () => {
       await addRecord(STORES.REPORT, reportRecord(queuedInput()))
       stubAnsweringWindow((message, port) => {
