@@ -28,6 +28,7 @@ import { hmac } from "@noble/hashes/hmac.js"
 import { sha256 } from "@noble/hashes/sha2.js"
 
 import api, { resetEtagCache, type ApiRequestConfig } from "@/api/client"
+import { isAlreadySignedOutResponse } from "@/api/signedOutResponse"
 import { clearCachesOnLogout } from "@/api/interceptors/etagCache"
 import { currentUserQueryOptions } from "@/api/hooks/users"
 import type { User } from "@/types/User"
@@ -1339,6 +1340,8 @@ export const useProfileSync = (
       updatePendingMfa(null, { broadcast })
       setAuthOperation(false)
       setInitializing(false)
+      // A 401 or a sign-out: the question is answered.
+      useAuthStore.setState({ sessionUnknown: false })
       if (shouldBroadcastProfileUnauthorized(broadcast)) {
         broadcastProfileEvent({
           type: "unauthorized",
@@ -1356,6 +1359,7 @@ export const useProfileSync = (
       loading: resolveAuthLoading(initializing, authOperation),
       pendingMfa: pendingMfaState,
       authOperation,
+      sessionUnknown: userState === null && useAuthStore.getState().sessionUnknown,
       setUser,
       setLoading: setInitializing,
       setPendingMfa: setPendingMfaState,
@@ -1411,12 +1415,16 @@ export const useProfileSync = (
         actionSequence === profileRevisionSequenceRef.current &&
         revision === profileRevisionRef.current &&
         key === sessionSigningKeyRef.current
-      const clearCurrentProfile = () =>
+      const clearCurrentProfile = () => {
+        // A cache that is gone or unreadable says nothing about the session:
+        // this tab leaves its account and erases nothing.
+        useAuthStore.setState({ sessionUnknown: true })
         applyUserState(null, {
           ...noPersistenceOptions,
           expectedRevision: revision,
           forceCommit: true,
         })
+      }
       const cached = await readCachedUserAsync(key)
       if (!isLocallyCurrent()) return
       if (!ownsSession()) {
@@ -1708,6 +1716,7 @@ export const useProfileSync = (
       mountedRef.current === true && profileOwnershipRef.current === ownership
     const ownsProfile = () => ownsLocalProfile() && generation === getBrowserSessionGeneration()
     ;(async () => {
+      let serverAnswered = false
       try {
         // Confirmed owners share the canonical users/me cache with route loaders.
         // A cold bootstrap has no committed owner yet, so fetch to an ephemeral,
@@ -1806,6 +1815,7 @@ export const useProfileSync = (
           loading: false,
         })
         if (!ownsProfile() || (latestIdentity !== null && latestIdentity !== profile.id)) return
+        serverAnswered = true
         if (!areDeepEqual(userStateRef.current, profile)) {
           setUser(profile as User)
         }
@@ -1821,6 +1831,9 @@ export const useProfileSync = (
           handleUnauthorized()
           return
         }
+        // A revoked session is an answer too; an outage or a refusal about
+        // something else leaves open whose data this browser holds.
+        serverAnswered = isAlreadySignedOutResponse(error)
         const apiError = extractApiError(error)
         logError("Failed to fetch current user", {
           message: apiError.message,
@@ -1841,6 +1854,10 @@ export const useProfileSync = (
             queryKey: bootstrapQueryKey,
             exact: true,
           })
+        }
+        // Ownership moves on a sign-in or sign-out here, which decided already.
+        if (!serverAnswered && ownsLocalProfile()) {
+          useAuthStore.setState({ sessionUnknown: true })
         }
         setBootstrapPending(false)
         setInitializing(false)

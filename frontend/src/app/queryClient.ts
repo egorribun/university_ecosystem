@@ -330,9 +330,12 @@ const updateQueryCacheIdentity = (
   const signedOut = owner === null && previousOwner !== null
   cacheIdentity = owner
   retireBrowserQueryState(!signedOut)
-  // Signing in from a signed-out state has nothing to drop; every other change
-  // ends an account (sign-out, expiry, switch) or settles a visit as signed out.
-  if (previousOwner !== null || owner === null) wipeOfflineAccountData(owner)
+  // Signing in from a signed-out state has nothing to drop, and another account
+  // ends the previous one. With nobody left, erase only on an answer (sign-out,
+  // expiry, 401): a visit the server never answered erases nothing.
+  if (owner === null ? !useAuthStore.getState().sessionUnknown : previousOwner !== null) {
+    wipeOfflineAccountData(owner)
+  }
   beforeNotify?.()
   for (const listener of cacheIdentityListeners) listener()
   return true
@@ -361,7 +364,10 @@ useAuthStore.subscribe((state, previousState) => {
     !state.loading &&
     owner === null &&
     !currentBootstrap &&
-    (previousState.loading || previousBootstrap)
+    (previousState.loading ||
+      previousBootstrap ||
+      // A later answer, such as another tab's sign-out, settles an open visit.
+      (previousState.sessionUnknown && !state.sessionUnknown))
   // The profile commit may already have published an explicit signed-out
   // marker before its passive store bridge runs. Retire all private state, but
   // preserve that null marker only on clients which already committed it.

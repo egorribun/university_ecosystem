@@ -12,6 +12,11 @@ interface AuthState {
   loading: boolean
   pendingMfa: PendingMfaState | null
   authOperation: boolean
+  /**
+   * Nobody is confirmed and the server has not said that the session is gone
+   * (the profile load failed): nothing an account saved may be erased.
+   */
+  sessionUnknown: boolean
 
   setUser: (userOrUpdater: UserState | ((prev: UserState) => UserState)) => void
   setLoading: (loading: boolean) => void
@@ -24,6 +29,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   loading: true, // Optimistically true until useProfileSync mounts
   pendingMfa: null,
   authOperation: false,
+  sessionUnknown: false,
 
   setUser: (userOrUpdater) =>
     set((state) => ({
