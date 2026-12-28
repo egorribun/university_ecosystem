@@ -115,7 +115,12 @@ describe("Milestone 1 — Offline Queue Adversarial Stress Tests", () => {
         hugeList: Array.from({ length: 150 }, (_, i) => i),
       }
 
-      const sanitized = sanitizeReportPayload(maliciousPayload) as any
+      const sanitized = sanitizeReportPayload(maliciousPayload) as {
+        title: string
+        admin?: unknown
+        nested: { validField: number }
+        hugeList: number[]
+      }
 
       expect(sanitized.title).toBe("Legit title")
       expect(sanitized.admin).toBeUndefined()
