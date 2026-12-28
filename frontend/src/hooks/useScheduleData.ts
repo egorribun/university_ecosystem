@@ -35,8 +35,8 @@ import { detectConflicts } from "@/utils/scheduleConflicts"
 import {
   calendarDateParity,
   calendarWeekStart,
-  nowParity,
   offsetWeekStart,
+  weekStartParity,
 } from "@/utils/scheduleUtils"
 import { useScheduleConfig } from "./useScheduleConfig"
 import { useScheduleTime } from "./useScheduleTime"
@@ -142,9 +142,9 @@ export function useScheduleData() {
   }
   const nowTick = useScheduleClock()
   const timeZone = useCampusTimezone()
-  const automaticParity = timeZone ? nowParity(nowTick, timeZone) : null
   const weekOffset = useWeekOffset()
   const shownWeekStart = offsetWeekStart(getCampusToday(nowTick, timeZone), weekOffset)
+  const automaticParity = timeZone ? weekStartParity(shownWeekStart) : null
   const [parityChoice, setParityChoice] = useState<ParityChoice | null>(null)
   const currentParity = parityInWeek(parityChoice, shownWeekStart) ?? automaticParity
   // Even choosing the current value is an explicit choice, not automatic mode.
@@ -312,8 +312,8 @@ export function useScheduleData() {
     [groupSchedule, currentParity]
   )
 
-  // ── Today + time calculations (no-day sentinel -1 when campus zone is unavailable) ─
-  const clock = getCampusClockParts(nowTick, timeZone)
+  // ── Today + time calculations (no-day sentinel -1 outside this week or without campus zone) ─
+  const clock = weekOffset === 0 ? getCampusClockParts(nowTick, timeZone) : null
   const todayIdx = clock === null ? -1 : clock.weekday - 1
   const hasToday = todayIdx >= 0 && todayIdx < weekdayBackend.length
 
@@ -352,17 +352,35 @@ export function useScheduleData() {
       const jsDayOfWeekday = new Map(
         weekdayBackend.map((weekday, i): [string, number] => [weekday, (i + 1) % 7])
       )
-      const lessonJsDays = new Set(
-        filteredSchedule.map((lesson) => jsDayOfWeekday.get(lesson.weekday))
-      )
-      // Every day of this month that falls on the weekday of some lesson.
+      if (!timeZone) {
+        const lessonJsDays = new Set(
+          filteredSchedule.map((lesson) => jsDayOfWeekday.get(lesson.weekday))
+        )
+        return new Set(
+          monthDayNumbers(year, monthIdx).filter((day) =>
+            lessonJsDays.has(new Date(year, monthIdx, day).getDay())
+          )
+        )
+      }
+      const lessonJsDaysFor = (parity: Parity) =>
+        new Set(
+          groupSchedule
+            .filter((lesson) => lesson.parity === "both" || lesson.parity === parity)
+            .map((lesson) => jsDayOfWeekday.get(lesson.weekday))
+        )
+      const daysByParity = {
+        odd: lessonJsDaysFor("odd"),
+        even: lessonJsDaysFor("even"),
+      }
       return new Set(
         monthDayNumbers(year, monthIdx).filter((day) =>
-          lessonJsDays.has(new Date(year, monthIdx, day).getDay())
+          daysByParity[calendarDateParity(year, monthIdx, day)].has(
+            new Date(year, monthIdx, day).getDay()
+          )
         )
       )
     },
-    [filteredSchedule, weekdayBackend]
+    [filteredSchedule, groupSchedule, timeZone, weekdayBackend]
   )
 
   // ── Optimistic updates ─────────────────────────────
