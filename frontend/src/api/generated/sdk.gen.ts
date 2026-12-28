@@ -3562,6 +3562,8 @@ export const uploadAvatarApiV1UsersMeAvatarPost = <ThrowOnError extends boolean 
  * Delete Current User Account
  *
  * Delete Current User Account
+ *
+ * @deprecated
  */
 export const deleteCurrentUserAccountApiV1UsersMeDeletePost = <
   ThrowOnError extends boolean = false,
@@ -3645,6 +3647,8 @@ export const verifyEmailChangeApiV1UsersMeEmailConfirmPost = <ThrowOnError exten
  * Export Current User Data
  *
  * Export Current User Data
+ *
+ * @deprecated
  */
 export const exportCurrentUserDataApiV1UsersMeExportPost = <ThrowOnError extends boolean = false>(
   options?: Options<ExportCurrentUserDataApiV1UsersMeExportPostData, ThrowOnError>
