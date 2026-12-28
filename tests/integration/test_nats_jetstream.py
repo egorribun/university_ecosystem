@@ -494,12 +494,12 @@ async def test_cdc_outbox_worker_publishes_to_jetstream_with_dedup_header() -> N
             relation_name="stored_events",
             data={
                 "id": event_id,
-                "event_type": "UserCreated",
-                "aggregate_type": "User",
-                "aggregate_id": "usr-int-1",
+                "event_type": "NewsCreated",
+                "aggregate_type": "News",
+                "aggregate_id": "news-int-1",
                 "payload": {
-                    "user_id": "usr-int-1",
-                    "email": "cdc_integration@test.com",
+                    "news_id": str(uuid.uuid4()),
+                    "title": "CDC integration",
                 },
                 "metadata_": {"correlation_id": "corr-cdc-int"},
             },
@@ -537,5 +537,5 @@ async def test_cdc_outbox_worker_publishes_to_jetstream_with_dedup_header() -> N
     call_subject = call_args[0][0]
     headers = call_args.kwargs.get("headers", {})
 
-    assert call_subject == "outbox.events.UserCreated"
+    assert call_subject == "outbox.events.NewsCreated"
     assert headers.get("Nats-Msg-Id") == event_ids[-1]
