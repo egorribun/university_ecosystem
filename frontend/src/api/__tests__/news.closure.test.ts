@@ -144,6 +144,20 @@ describe("api/news closure", () => {
     expect(deleteNews).toHaveBeenCalledWith({ path: { id: news.id }, throwOnError: true })
   })
 
+  it("keeps the edit version and sends it back as the save's precondition", async () => {
+    updateNews.mockResolvedValue({ status: 200, data: { ...news, version: "v2" } })
+
+    await expect(updateNewsItem(news.id, null, "v1")).resolves.toEqual(
+      expect.objectContaining({ data: { ...news, version: "v2" } })
+    )
+    expect(updateNews).toHaveBeenLastCalledWith(
+      expect.objectContaining({ headers: { "If-Match": '"v1"' } })
+    )
+
+    await updateNewsItem(news.id, null)
+    expect(updateNews).toHaveBeenLastCalledWith(expect.objectContaining({ headers: {} }))
+  })
+
   it("keeps endpoint context in invalid mutation response errors", async () => {
     createNews.mockResolvedValue({ status: 201, data: { ...news, id: "not-a-uuid" } })
     await expect(createNewsItem({ title: "News", content: "Content" } as never)).rejects.toThrow(

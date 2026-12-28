@@ -12,12 +12,10 @@ import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from fastapi.concurrency import run_in_threadpool
-
 from app.core.logging import get_logger
 from app.models import PushSubscription
 from app.services.push_topics import subscription_supports_topic
-from app.services.webpush import WebPushResult, send_web_push
+from app.services.webpush import WebPushResult, send_in_push_slot, send_web_push
 
 # Sentinel keeps an unknown error result from exposing an owner identity.
 _UNKNOWN_UUID = uuid.UUID(int=0)
@@ -31,8 +29,8 @@ logger = get_logger(__name__)
 async def _deliver_to_subscription(
     subscription: PushSubscription, payload: dict[str, Any]
 ) -> WebPushResult:
-    """Send a single push notification in the thread pool (send_web_push is synchronous)."""
-    return await run_in_threadpool(send_web_push, subscription, payload)
+    """Send one push notification on a push thread (send_web_push is synchronous)."""
+    return await send_in_push_slot(send_web_push, subscription, payload)
 
 
 async def deliver_push_to_subscriptions(

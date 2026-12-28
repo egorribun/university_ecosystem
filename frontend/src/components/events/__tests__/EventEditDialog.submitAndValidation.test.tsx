@@ -29,13 +29,15 @@ function renderEditDialog(draftOverrides: Partial<EventEditDraft> = {}, onSave =
   const onClose = vi.fn()
   const setDraft = vi.fn()
   const setNewImage = vi.fn()
+  const currentDraft = { ...baseDraft, ...draftOverrides }
 
   render(
     <CampusTimezoneProvider timeZone="America/New_York">
       <EventEditDialog
         open
         onClose={onClose}
-        draft={{ ...baseDraft, ...draftOverrides }}
+        draft={currentDraft}
+        openedDraft={currentDraft}
         setDraft={setDraft}
         onSave={onSave}
         loading={false}

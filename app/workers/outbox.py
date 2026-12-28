@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse, urlunparse
 
 from app.core.database_error_privacy import (
+    database_error_fields,
     database_error_texts,
     hide_database_values,
     safe_error_text,
@@ -36,6 +37,7 @@ from app.core.events import (
     ChatParticipantRemoved,
     DurableEventDeferred,
     EventMetadata,
+    NotificationsRequested,
     event_bus,
 )
 from app.core.tenant import bypass_rls_ctx, canonical_tenant_id, tenant_id_ctx
@@ -60,6 +62,10 @@ _CRITICAL_CHAT_EVENTS = (
     ChatParticipantRemoved.EVENT_TYPE,
     ChatParticipantCacheInvalidation.EVENT_TYPE,
 )
+
+# A push batch waits for its slowest provider, so push events are drained by a
+# loop of their own: they never hold back the others, sign-in code mail first.
+_PUSH_EVENTS = (NotificationsRequested.EVENT_TYPE,)
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,7 +174,11 @@ class OutboxWorker:
         heartbeat_path: Path | None = None,
         heartbeat_interval: float = 5.0,
         backlog_count_interval: float = 30.0,
+        push_only: bool = False,
     ):
+        self.push_only = push_only
+        # The worker of the push loop, while run_forever runs one.
+        self._push_worker: OutboxWorker | None = None
         self.poll_interval = poll_interval
         self.batch_size = batch_size
         self.max_retries = max_retries
@@ -187,35 +197,20 @@ class OutboxWorker:
         self._is_running = True
         logger.info("OutboxWorker started (Reactive Mode)")
 
+        push_worker = OutboxWorker(
+            poll_interval=self.poll_interval,
+            batch_size=self.batch_size,
+            max_retries=self.max_retries,
+            push_only=True,
+        )
+        self._push_worker = push_worker
         auxiliary_tasks = [asyncio.create_task(self._listen_loop())]
         if self.heartbeat_path is not None:
             auxiliary_tasks.append(asyncio.create_task(self._heartbeat_loop()))
+        auxiliary_tasks.append(asyncio.create_task(self._push_loop(push_worker)))
 
         try:
-            while self._is_running:
-                try:
-                    outcome_token = _OUTBOX_BATCH_RETRY_PENDING.set(False)
-                    try:
-                        processed = await self.process_batch()
-                        retry_pending = _OUTBOX_BATCH_RETRY_PENDING.get()
-                    finally:
-                        _OUTBOX_BATCH_RETRY_PENDING.reset(outcome_token)
-
-                    # A resolved short batch may have successors newly eligible
-                    # after its commit, so drain again immediately. Wait after an
-                    # empty/locked poll or any retryable/deferred row to bound retries.
-                    if processed == 0 or retry_pending:
-                        try:
-                            await asyncio.wait_for(
-                                self._wakeup_event.wait(), timeout=self.poll_interval
-                            )
-                        except TimeoutError:
-                            pass
-                        finally:
-                            self._wakeup_event.clear()
-                except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — top-level worker loop must not crash on any error
-                    logger.exception("Error in OutboxWorker loop")
-                    await asyncio.sleep(self.poll_interval)
+            await self._drain()
         finally:
             # Always cancel auxiliary tasks so the raw asyncpg LISTEN connection
             # is closed and the standalone heartbeat stops during shutdown.
@@ -226,6 +221,39 @@ class OutboxWorker:
             for task in tasks_to_shutdown:
                 task.cancel()
             await asyncio.gather(*tasks_to_shutdown, return_exceptions=True)
+            self._push_worker = None
+
+    async def _push_loop(self, worker: OutboxWorker) -> None:
+        """Drain the push events beside the loop that drains everything else."""
+        worker._is_running = True
+        await worker._drain()
+
+    async def _drain(self) -> None:
+        """Process batches until stopped, waiting while there is nothing to do."""
+        while self._is_running:
+            try:
+                outcome_token = _OUTBOX_BATCH_RETRY_PENDING.set(False)
+                try:
+                    processed = await self.process_batch()
+                    retry_pending = _OUTBOX_BATCH_RETRY_PENDING.get()
+                finally:
+                    _OUTBOX_BATCH_RETRY_PENDING.reset(outcome_token)
+
+                # A resolved short batch may have successors newly eligible
+                # after its commit, so drain again immediately. Wait after an
+                # empty/locked poll or any retryable/deferred row to bound retries.
+                if processed == 0 or retry_pending:
+                    try:
+                        await asyncio.wait_for(
+                            self._wakeup_event.wait(), timeout=self.poll_interval
+                        )
+                    except TimeoutError:
+                        pass
+                    finally:
+                        self._wakeup_event.clear()
+            except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — top-level worker loop must not crash on any error
+                logger.exception("Error in OutboxWorker loop")
+                await asyncio.sleep(self.poll_interval)
 
     async def _heartbeat_loop(self) -> None:
         """Record event-loop progress for the standalone container healthcheck."""
@@ -275,8 +303,13 @@ class OutboxWorker:
                 OSError,
                 ConnectionError,
                 TimeoutError,
-                asyncpg.ConnectionDoesNotExistError,
+                # A server that refuses for now: lost connection, no free slot,
+                # starting up, shutting down or recovering from a crash.
+                asyncpg.PostgresConnectionError,
+                asyncpg.InsufficientResourcesError,
                 asyncpg.CannotConnectNowError,
+                asyncpg.AdminShutdownError,
+                asyncpg.CrashShutdownError,
             ) as e:  # RZ-22-01: narrowed — DB/network reconnect
                 logger.warning(
                     "OutboxWorker listen connection lost (%s), retrying: %s",
@@ -287,10 +320,14 @@ class OutboxWorker:
 
     def _on_notification(self, *args: Any) -> None:
         self._wakeup_event.set()
+        if self._push_worker is not None:
+            self._push_worker._wakeup_event.set()
 
     async def stop(self) -> None:
         self._is_running = False
         self._wakeup_event.set()
+        if self._push_worker is not None:
+            await self._push_worker.stop()
 
     async def _fetch_batch(self) -> tuple[list[_ClaimedEvent], int]:
         """Fetch eligible outbox heads in a short read transaction and release DB.
@@ -323,11 +360,10 @@ class OutboxWorker:
                 retry_first = (
                     self.batch_size == 1 and self._prefer_membership_retry_next
                 )
+                # A preferred retry ties with ordinary rows here and goes first
+                # through retry_age_order; otherwise ordinary rows rank ahead.
                 sort_priority = case(
-                    (
-                        membership_retry,
-                        0 if retry_first else 1,
-                    ),
+                    (membership_retry, 1),
                     else_=1 if retry_first else 0,
                 )
             else:
@@ -443,6 +479,12 @@ class OutboxWorker:
             stmt = stmt.where(or_(membership_retry, normal_pending)).where(
                 ~has_pending_predecessor
             )
+            # Each loop takes its own events. A worker without a push loop, as
+            # when one batch is processed by hand, takes them all.
+            if self.push_only:
+                stmt = stmt.where(StoredEvent.event_type.in_(_PUSH_EVENTS))
+            elif self._push_worker is not None:
+                stmt = stmt.where(StoredEvent.event_type.not_in(_PUSH_EVENTS))
             if in_flight_snapshot:
                 stmt = stmt.where(StoredEvent.id.not_in(in_flight_snapshot))
             stmt = (
@@ -635,6 +677,7 @@ class OutboxWorker:
                 "Failed to process outbox event",
                 extra={
                     "error_type": type(dispatch_exc).__name__,
+                    **database_error_fields(dispatch_exc),
                     "event_type": row.event_type,
                     "error_count": row.error_count,
                 },

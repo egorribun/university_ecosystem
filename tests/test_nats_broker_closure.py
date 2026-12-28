@@ -28,6 +28,7 @@ from app.core.logging import get_logger
 from app.core.nats_broker import NatsTaskBroker, Task, _NatsTaskPayload, set_app
 from app.workers.dead_letter_queue import (
     DeadLetterPlaintextLinkError,
+    DeadLetterQuarantineContentionError,
     compute_job_hash,
 )
 from tests.helpers.log_events import captured_log_events
@@ -1100,8 +1101,8 @@ async def test_connect_uses_the_configured_server_and_durable_file_streams(
         options = client.connect.await_args.kwargs
         await options["reconnected_cb"]()
         await options["disconnected_cb"]()
-        late_error = nats.errors.AuthorizationError()
-        await options["error_cb"](late_error)
+        await options["error_cb"](nats.errors.AuthorizationError())
+        await options["error_cb"](OSError("Connect call failed ('10.0.0.5', 4222)"))
 
     assert client.connect.await_args.args == ("nats://broker.test:4222",)
     assert options["token"] == token
@@ -1127,8 +1128,12 @@ async def test_connect_uses_the_configured_server_and_durable_file_streams(
         ("NATS reconnected to server", "warning"),
         ("NATS disconnected from server", "warning"),
         ("NATS connection event: %s", "warning"),
+        ("NATS connection event: %s", "warning"),
     ]
-    assert events[-1]["positional_args"] == (late_error,)
+    assert [event["positional_args"] for event in events[-2:]] == [
+        ("AuthorizationError",),
+        ("OSError",),
+    ]
 
 
 async def test_connect_updates_an_existing_stream_and_keeps_its_messages() -> None:
@@ -1719,7 +1724,7 @@ async def test_refused_auth_payload_quarantines_the_row_of_the_same_task() -> No
         patches[1],
         captured_log_events(nats_broker_module, "_logger") as events,
     ):
-        assert await NatsTaskBroker()._dead_letter(task, "boom", 5) is False
+        assert await NatsTaskBroker()._dead_letter(task, "boom", 5) is True
 
     queue.quarantine_auth_payload.assert_awaited_once_with(job_hash)
     assert factory.call_args_list[-1].args == (session,)
@@ -1728,11 +1733,35 @@ async def test_refused_auth_payload_quarantines_the_row_of_the_same_task() -> No
         {
             "event": "nats_auth_email_payload_protection_failed",
             "log_level": "warning",
-        }
+        },
+        {
+            "event": "nats_auth_email_dropped: id=%s deliveries=%d",
+            "positional_args": ("task-9", 5),
+            "log_level": "error",
+        },
     ]
 
 
-# The ids are explicit: a case id "quarantine" matches the flaky marker and is skipped.
+@pytest.mark.parametrize(
+    "failure",
+    [OSError("database unavailable"), DeadLetterQuarantineContentionError()],
+    ids=["database-down", "row-held-by-another"],
+)
+async def test_refused_auth_task_stays_queued_while_its_row_is_not_cleared(
+    failure: Exception,
+) -> None:
+    task, _job_hash = _auth_task()
+    queue = MagicMock(
+        add_failed_job=AsyncMock(side_effect=DeadLetterPlaintextLinkError()),
+        quarantine_auth_payload=AsyncMock(side_effect=failure),
+    )
+    _session, _factory, patches = _queue_session(queue)
+
+    with patches[0], patches[1]:
+        assert await NatsTaskBroker()._dead_letter(task, "boom", 5) is False
+
+
+# The ids name the row that each case fails to write.
 @pytest.mark.parametrize(
     "stage",
     ["dead_letter", "quarantine"],

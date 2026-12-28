@@ -311,7 +311,9 @@ describe("NewsCardEditDialog mutation contracts", () => {
       "aria-disabled",
       "true"
     )
+    // The upload is part of the save: closing waits for it, "Cancel upload" stops it.
     expect(cancelButton).toBeDisabled()
+    expect(screen.getByRole("button", { name: "common:buttons.cancelUpload" })).toBeVisible()
     expect(saveButton).toBeDisabled()
     expect(saveButton).toHaveAttribute("aria-busy", "true")
 
@@ -326,6 +328,9 @@ describe("NewsCardEditDialog mutation contracts", () => {
       "aria-disabled",
       "true"
     )
+    expect(
+      screen.queryByRole("button", { name: "common:buttons.cancelUpload" })
+    ).not.toBeInTheDocument()
     expect(cancelButton).toBeDisabled()
     expect(saveButton).toBeDisabled()
     expect(saveButton).toHaveAttribute("aria-busy", "true")
@@ -381,7 +386,8 @@ describe("NewsCardEditDialog mutation contracts", () => {
     expect((apiMocks.post.mock.calls[0]![1] as FormData).get("file")).toBe(file)
     expect(apiMocks.patch).toHaveBeenCalledWith(
       "/news/news-contract",
-      expect.objectContaining({ image_url: "https://cdn.example.test/kept.png" })
+      expect.objectContaining({ image_url: "https://cdn.example.test/kept.png" }),
+      { headers: {} }
     )
     vi.restoreAllMocks()
   })

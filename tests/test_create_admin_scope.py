@@ -19,6 +19,7 @@ from app.core.tenant import (
     get_current_tenant,
     tenant_id_ctx,
 )
+from tests.fixtures.database.database import create_sqlite_schema
 
 A = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 B = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
@@ -71,10 +72,26 @@ def harness(monkeypatch):
                 assert "tenants.is_active IS true" in str(compiled)
                 assert A in compiled.params.values()
             elif str(compiled).startswith("UPDATE password_reset_tokens"):
-                # A reset's one extra statement consumes only the owner's links.
+                # A reset consumes only the owner's links.
                 assert existing is not None
                 assert "password_reset_tokens.used IS false" in str(compiled)
                 assert compiled.params == {"used": True, "user_id_1": existing.id}
+            elif str(compiled).startswith("UPDATE email_change_tokens"):
+                assert existing is not None
+                assert "email_change_tokens.used IS false" in str(compiled)
+                assert existing.id in compiled.params.values()
+            elif str(compiled).startswith("DELETE FROM push_subscriptions"):
+                # A reset signs every device out: all the owner's rows, no other.
+                assert existing is not None
+                assert str(compiled).endswith(
+                    "WHERE push_subscriptions.user_id = %(user_id_1)s::UUID"
+                )
+                assert compiled.params == {"user_id_1": existing.id}
+            elif str(compiled).startswith("SELECT users.id \n"):
+                # The account row is locked before its push rows.
+                assert existing is not None
+                assert str(compiled).endswith("FOR UPDATE")
+                assert compiled.params == {"id_1": existing.id}
             else:
                 assert "users.tenant_id =" in str(compiled)
                 assert A in compiled.params.values()
@@ -188,8 +205,13 @@ def test_existing_owner_resets_in_place_without_duplicate(harness):
     state.revoker.assert_awaited_once()
     state.db.refresh.assert_not_awaited()
     assert state.gucs == [{"tenant_id": str(A)}]
-    assert len(state.statements) == 3
-    assert str(state.statements[-1]).startswith("UPDATE password_reset_tokens")
+    # Tenant and owner lookups, then: account lock, push rows, pending links.
+    written = [str(statement) for statement in state.statements]
+    assert len(written) == 6
+    assert written[2].startswith("SELECT users.id \n")
+    assert written[3].startswith("DELETE FROM push_subscriptions")
+    assert written[4].startswith("UPDATE email_change_tokens")
+    assert written[5].startswith("UPDATE password_reset_tokens")
 
 
 @pytest.mark.parametrize("owner", [B, None])
@@ -256,10 +278,7 @@ def sqlite_cli(tmp_path, monkeypatch):
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
     from sqlalchemy.pool import NullPool
 
-    from app.core.database import Base
-    from app.models import ActiveSession, Group, PasswordResetToken, User
     from app.models.tenant import Tenant
-    from app.models.users import UserProfile
 
     engine = create_async_engine(
         f"sqlite+aiosqlite:///{tmp_path / 'cli.sqlite'}", poolclass=NullPool
@@ -267,18 +286,8 @@ def sqlite_cli(tmp_path, monkeypatch):
     factory = async_sessionmaker(engine, expire_on_commit=False)
 
     async def setup():
-        async with engine.begin() as connection:
-            await connection.run_sync(
-                Base.metadata.create_all,
-                tables=[
-                    Tenant.__table__,
-                    Group.__table__,
-                    User.__table__,
-                    UserProfile.__table__,
-                    ActiveSession.__table__,
-                    PasswordResetToken.__table__,
-                ],
-            )
+        # The whole schema: a hand-picked list falls behind what a reset writes.
+        await create_sqlite_schema(engine)
         async with factory() as session:
             session.add_all(
                 [Tenant(id=A, name="A", slug="a"), Tenant(id=B, name="B", slug="b")]
@@ -437,6 +446,57 @@ def test_real_reset_consumes_outstanding_reset_links(sqlite_cli):
             link = await session.get(PasswordResetToken, link_id)
             assert link is not None
             assert link.used is True
+
+    asyncio.run(check())
+
+
+def test_real_reset_stops_push_and_pending_email_change(sqlite_cli):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from app.models import EmailChangeToken, PushSubscription, User
+
+    first = invoke_admin()
+    assert first.exit_code == 0, first.exception
+
+    async def register_devices():
+        async with sqlite_cli.factory() as session:
+            admin = (await session.execute(select(User))).scalar_one()
+            other = User(
+                email="other@example.com", tenant_id=A, hashed_password=uuid4().hex
+            )
+            session.add(other)
+            await session.flush()
+            session.add_all(
+                PushSubscription(
+                    user_id=user.id,
+                    endpoint=f"https://push.example/{user.id}",
+                    p256dh="key",
+                    auth="auth",
+                )
+                for user in (admin, other)
+            )
+            link = EmailChangeToken(
+                user_id=admin.id,
+                new_email="next@example.com",
+                token_hash=uuid4().hex,
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+            )
+            session.add(link)
+            await session.commit()
+            return other.id, link.id
+
+    other_id, link_id = asyncio.run(register_devices())
+    second = invoke_admin()
+    assert second.exit_code == 0, second.exception
+
+    async def check():
+        async with sqlite_cli.factory() as session:
+            rows = await session.execute(select(PushSubscription.user_id))
+            assert list(rows.scalars()) == [other_id]
+            link = await session.get(EmailChangeToken, link_id)
+            assert link is not None and link.used is True
 
     asyncio.run(check())
 

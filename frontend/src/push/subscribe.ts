@@ -8,7 +8,7 @@ import { logError, logWarning } from "@/app/logger"
 import { getConfirmedUserId, waitForConfirmedUserId } from "@/stores/authIdentity"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
-import { StorageItem, pushConsentStorage } from "@/utils/storage"
+import { StorageItem, pushConsentStorage, pushOwnerStorage, pushSubStorage } from "@/utils/storage"
 import { PushSubscribeTimeoutError, type PushConnectOptions } from "./pushConnect"
 import { installPushSubscriptionChangeListener } from "./subscriptionChange"
 
@@ -19,10 +19,7 @@ const PUSH_TOPICS_STORAGE_VERSION = 2
 // Logout must not hang on a slow push unbind; the server remains authoritative.
 const PUSH_RELEASE_TIMEOUT_MS = 3_000
 
-// Storage Items for Push
-const pushSubStorage = new StorageItem<unknown>("push:last_payload")
 const pushTopicsStorage = new StorageItem<unknown>("push:last_topics")
-const pushOwnerStorage = new StorageItem<string>("push:last_owner")
 
 const SERVICE_WORKER_READY_TIMEOUT_MS = 2000
 let cachedVapidPublicKey: string | null | undefined
@@ -340,7 +337,9 @@ export async function resolveServiceWorkerRegistration(
     })
 
     const resolved = await Promise.race([readyPromise, timeout])
-    if (resolved) return resolved
+    // `ready` settles once per document: after a sign-out removed the
+    // registration it still answers with that one, which has no worker left.
+    if (resolved?.active) return resolved
   } catch (error) {
     logWarning("Failed to await service worker readiness", error)
   } finally {
@@ -350,7 +349,14 @@ export async function resolveServiceWorkerRegistration(
   try {
     const { registerServiceWorker } = await import("./register-sw")
     const registered = await registerServiceWorker()
-    if (registered) return registered
+    if (registered) {
+      installPushSubscriptionChangeListener(
+        navigator.serviceWorker,
+        registered,
+        syncPushForConfirmedIdentity
+      )
+      return registered
+    }
   } catch (error) {
     logWarning("Failed to auto-register service worker", error)
   }
@@ -420,6 +426,8 @@ type EnsurePushSubscriptionOptions = {
   isCurrentSession?: () => boolean
   /** Bound the browser's registration and retry it once; unbounded when omitted. */
   connect?: PushConnectOptions
+  /** The server no longer has this endpoint: only a new subscription works again. */
+  droppedEndpoint?: string
 }
 
 type EnsureTask = {
@@ -512,7 +520,10 @@ export async function ensurePushSubscription(
   const owner = readActiveUserId()
   if (!owner || (options?.owner !== undefined && options.owner !== owner)) return null
 
-  const exclusive = options?.topics !== undefined || options?.subscriptionChange === true
+  const exclusive =
+    options?.topics !== undefined ||
+    options?.subscriptionChange === true ||
+    options?.droppedEndpoint !== undefined
   const previous = ensureTail
   if (previous?.owner === owner && !previous.exclusive && !exclusive) {
     return previous.promise
@@ -592,7 +603,7 @@ async function runEnsurePushSubscription(
     const isExpiringSoon =
       expiresAt > 0 && expiresAt - Date.now() < SUBSCRIPTION_EXPIRY_THRESHOLD_MS
 
-    if (!matches || isExpiringSoon) {
+    if (!matches || isExpiringSoon || sub.endpoint === options?.droppedEndpoint) {
       try {
         await sub.unsubscribe()
       } catch (error) {
@@ -715,13 +726,16 @@ export async function getExistingPushSubscription(
 /**
  * Returns this browser's push subscription only for the account that enabled
  * push here (the owner marker). Another account signed in on the same browser
- * sees push as disabled and must opt in itself (ADR-041).
+ * sees push as disabled and must opt in itself (ADR-041). Without a remembered
+ * payload the server has not accepted this browser since the last sign-out or
+ * sign-in, so push is not on.
  */
 export async function getOwnedPushSubscription(
   userId: string | null,
   registration?: ServiceWorkerRegistration
 ): Promise<PushSubscription | null> {
   if (userId === null || pushOwnerStorage.get() !== userId) return null
+  if (pushSubStorage.get() === null) return null
   return getExistingPushSubscription(registration)
 }
 
@@ -800,6 +814,10 @@ export async function syncPushForConfirmedIdentity({
   // A change notice is not a user opt-in. In particular, do not recover a
   // missing consent flag merely because a browser subscription still exists.
   if (subscriptionChange && !hasPushConsent()) return null
+  // Only a completed sign-in passes the account id. The server drops a
+  // browser's subscription when its earlier sign-in is ended for security, so
+  // forget the remembered payload and register again.
+  if (expectedUserId !== undefined) pushSubStorage.remove()
   await recoverPushConsentFromBrowser(registration, owner)
   if (!hasPushConsent()) return null
   return softSyncPushSubscription({ registration, owner, subscriptionChange, isCurrentSession })
@@ -822,10 +840,11 @@ async function retireForeignSubscription(registration?: ServiceWorkerRegistratio
 
 /**
  * Best-effort logout hook: detaches this browser endpoint from the current
- * account on the server while keeping the browser subscription, the owner
- * marker and the local topic mirror, so only the same account's next
- * confirmed login re-binds it. Never rejects and never blocks longer than
- * PUSH_RELEASE_TIMEOUT_MS.
+ * account on the server while the session is still valid. The confirmed
+ * sign-out that follows clears the site data, which removes the browser
+ * subscription, the owner marker and the topic mirror, so push has to be
+ * switched on again after the next sign-in (ADR-041). Never rejects and never
+ * blocks longer than PUSH_RELEASE_TIMEOUT_MS.
  */
 export async function releasePushServerBinding(): Promise<void> {
   // Forget the persisted payload so the next sync re-creates the server row.

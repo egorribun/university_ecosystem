@@ -246,6 +246,19 @@ describe("MessengerContext", () => {
       expect(result.current.isConnected).toBe(false)
     })
 
+    it("passes on that the server turned this tab away", () => {
+      mocks.useChatWebSocket.mockReturnValue({
+        isConnected: false,
+        tooManyTabs: true,
+        sendTyping: vi.fn(),
+        sendJoin: vi.fn(),
+        sendLeave: vi.fn(),
+        getTypingUsersForChat: vi.fn().mockReturnValue([]),
+      })
+      const { result } = renderHook(() => useMessenger(), { wrapper })
+      expect(result.current.tooManyTabs).toBe(true)
+    })
+
     it("sendTyping passes through to useChatWebSocket's sendTyping", () => {
       const sendTypingSpy = vi.fn()
       mocks.useChatWebSocket.mockReturnValue({

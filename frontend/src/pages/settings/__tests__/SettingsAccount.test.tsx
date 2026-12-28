@@ -202,7 +202,8 @@ describe("SettingsAccount", () => {
     )
     fireEvent.click(screen.getByRole("button", { name: "profile:form.save" }))
     await waitFor(() => expect(apiState.put).toHaveBeenCalledOnce())
-    expect(apiState.put.mock.calls[0]?.[1]).not.toHaveProperty("email")
+    // Nothing was touched, so nothing the account holds is written back.
+    expect(apiState.put.mock.calls[0]?.[1]).toEqual({})
   })
 
   it("enters edit mode when the request appears after the initial render", async () => {

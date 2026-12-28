@@ -318,14 +318,23 @@ async def test_reset_user_mfa_success(mock_db_session) -> None:
             mock_notify.call_args.kwargs["title"] == "notifications.mfa.reset.title:ru"
         )
         assert mock_notify.call_args.kwargs["body"] == "notifications.mfa.reset.body:ru"
+        assert mock_notify.call_args.kwargs["title_translations"] == {
+            "en": "notifications.mfa.reset.title:en",
+            "ru": "notifications.mfa.reset.title:ru",
+        }
+        assert mock_notify.call_args.kwargs["body_translations"] == {
+            "en": "notifications.mfa.reset.body:en",
+            "ru": "notifications.mfa.reset.body:ru",
+        }
         resolve_locale_mock.assert_called_once_with(user=target_user)
-        assert [call.args[0] for call in translate_mock.call_args_list] == [
-            "notifications.mfa.reset.title",
-            "notifications.mfa.reset.body",
-        ]
-        assert [call.kwargs["locale"] for call in translate_mock.call_args_list] == [
-            "ru",
-            "ru",
+        assert [
+            (call.args[0], call.kwargs["locale"])
+            for call in translate_mock.call_args_list
+        ] == [
+            ("notifications.mfa.reset.title", "en"),
+            ("notifications.mfa.reset.title", "ru"),
+            ("notifications.mfa.reset.body", "en"),
+            ("notifications.mfa.reset.body", "ru"),
         ]
         mock_audit.assert_called_once()
         assert events == ["reset", "notification", "publish", "commit"]

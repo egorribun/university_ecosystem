@@ -16,7 +16,9 @@ unmutated control per test subset, and a kill only for a test that failed.
 ``--reuse-generated-universe`` additionally validates the
 planner's content-addressed source/metadata snapshot and skips only mutmut's
 duplicate source-generation phase. ``--confirm-survivors`` is the second pass
-over the first pass's survivors under the full map, inside a time box. Watchdogs,
+over the first pass's survivors under the full map, inside a time box; before
+it, ``scripts.mutmut_postgres_pass`` asks the PostgreSQL tests about the
+survivors of the modules they cover, out of the same box. Watchdogs,
 exact selection, and result persistence remain mutmut's own dependency-pinned
 implementation.
 """
@@ -24,7 +26,7 @@ implementation.
 from __future__ import annotations
 
 import argparse
-import functools
+import importlib
 import json
 import os
 import shutil
@@ -33,13 +35,14 @@ import tempfile
 import time
 import traceback
 import weakref
-from collections.abc import Callable, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
 if not __package__:  # pragma: no cover - direct CI script entry point
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts import mutmut_postgres_pass
 from scripts.mutmut_controlled_runner import (
     UNJUDGED_EXIT_CODE,
     ConfirmationSelection,
@@ -251,14 +254,39 @@ def _dispose_inherited_database() -> None:
     database._read_session_factory = None
 
 
+def _rebind_child_database(database_url: str) -> None:
+    """Point the environment, the settings and the engine of a worker at one file."""
+
+    from app.core.config import settings
+
+    settings.database_url = database_url
+    # The harness authorizes a database reset only while the environment, the
+    # settings and the engine name one database. A worker that rebinds only the
+    # settings fails every test during setup, which mutmut records as a kill.
+    os.environ["DATABASE_URL"] = database_url
+    os.environ.pop("DATABASE_URL_FILE", None)
+    # A worker database never has a read replica.  Clearing this prevents an
+    # inherited replica engine from reintroducing a shared path.
+    settings.database_read_replica_url = None
+
+
 def _isolate_mutation_child_database() -> Path | None:
     """Allocate a fresh harness SQLite file for a forked mutmut worker.
 
     Returns the owned directory so the caller can remove it before mutmut's
-    child uses ``os._exit`` (which does not run atexit handlers).  Explicit
-    databases and PostgreSQL mutation runs are intentionally untouched.
+    child uses ``os._exit`` (which does not run atexit handlers).  A worker of
+    the PostgreSQL pass gets its own copy of the migrated database instead;
+    other explicit databases are intentionally untouched.
     """
 
+    postgres_url = mutmut_postgres_pass.worker_database_url()
+    if postgres_url is not None:
+        # First, as for SQLite below: the harness sets the test environment, and
+        # settings built before it would keep telemetry on in every worker.
+        importlib.import_module("tests.conftest")
+        _dispose_inherited_database()
+        _rebind_child_database(postgres_url)
+        return None
     if os.environ.get(_DATABASE_MODE_ENV) != "harness-sqlite":
         return None
     if not os.environ.get(_AUTO_DATABASE_URL_ENV):
@@ -270,16 +298,7 @@ def _isolate_mutation_child_database() -> Path | None:
     worker_id = os.environ.get("PYTEST_XDIST_WORKER")
     database_url = test_bootstrap._create_automatic_sqlite_database_url(worker_id)
 
-    from app.core.config import settings
-
-    settings.database_url = database_url
-    # The harness authorizes a database reset only while the environment, the
-    # settings and the engine name one database. A worker that rebinds only the
-    # settings fails every test during setup, which mutmut records as a kill.
-    os.environ["DATABASE_URL"] = database_url
-    # An automatic harness database never has a read replica.  Clearing this
-    # prevents an inherited replica engine from reintroducing a shared path.
-    settings.database_read_replica_url = None
+    _rebind_child_database(database_url)
     return Path(os.environ[_AUTO_DATABASE_DIR_ENV]).resolve()
 
 
@@ -331,6 +350,10 @@ def _cleanup_mutation_child_resources(database_dir: Path | None) -> None:
             _cleanup_mutation_child_database(owned_dir)
         except BaseException as exc:
             failures.append(exc)
+    try:
+        mutmut_postgres_pass.drop_worker_database()
+    except BaseException as exc:
+        failures.append(exc)
     process_id = os.getpid()
     owned_cache = _MUTATION_OWNED_CACHE_DIR_BY_PID.pop(process_id, None)
     _MUTATION_CACHE_DIR_BY_PID.pop(process_id, None)
@@ -357,8 +380,10 @@ def _unjudged_worker(error: BaseException) -> int:
     the code of a kill.
     """
 
-    traceback.print_exception(error)
-    sys.stderr.flush()
+    with suppress(OSError, ValueError):
+        traceback.print_exception(error)
+    with suppress(OSError, ValueError):
+        sys.stderr.flush()
     return UNJUDGED_EXIT_CODE
 
 
@@ -448,7 +473,8 @@ def _run_tests_in_child(run_tests: Callable[[], int]) -> int:
     from mutmut.core import MutmutProgrammaticFailException
 
     for stream in (sys.stdout, sys.stderr):
-        stream.flush()
+        with suppress(OSError, ValueError):
+            stream.flush()
     pid = os.fork()
     if pid == 0:
         code = _UNFINISHED_CHILD_EXIT_CODE
@@ -465,7 +491,8 @@ def _run_tests_in_child(run_tests: Callable[[], int]) -> int:
         finally:
             # ``os._exit`` drops buffered output.
             for stream in (sys.stdout, sys.stderr):
-                stream.flush()
+                with suppress(OSError, ValueError):
+                    stream.flush()
             os._exit(code)
     code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
     if code < 0 or code == _UNFINISHED_CHILD_EXIT_CODE:
@@ -513,6 +540,7 @@ def run_mutmut_from_stats(
     reuse_generated_universe: bool = False,
     confirmation_report: Path | None = None,
     box_seconds: int = _CONFIRMATION_BOX_SECONDS,
+    confirm_kills: bool = False,
 ) -> None:
     """Run an exact mutmut shard with reused stats and matching forced-fail scope.
 
@@ -559,8 +587,16 @@ def run_mutmut_from_stats(
             for name, original in originals.items():
                 setattr(cli, name, original)
 
+    confirm_pg_kills = confirm_kills or bool(
+        os.environ.get(mutmut_postgres_pass.TEMPLATE_ENV)
+    )
     selected_mutants = tuple(mutant_names)
     selections: list[ConfirmationSelection] = []
+    pg_unrun = (
+        {}
+        if confirmation_report is None
+        else mutmut_postgres_pass.load_unrun(confirmation_report)
+    )
     get_runner: Any = getattr(cli, "get_mutant_runner", None)
     if mutmut_cli is None and (
         get_runner is None or not hasattr(cli.PytestRunner, "execute_pytest")
@@ -616,8 +652,9 @@ def run_mutmut_from_stats(
         if os.getpid() == parent_pid and _runs_in_a_child(runner):
 
             def run_tests() -> int:
-                database_dir = _prepare_runner_process(runner)
+                database_dir: Path | None = None
                 try:
+                    database_dir = _prepare_runner_process(runner)
                     return int(
                         original_run_tests(runner, mutant_name=mutant_name, tests=tests)
                     )
@@ -644,6 +681,8 @@ def run_mutmut_from_stats(
                     tests=tests,
                     # The pool exists before the first worker is forked.
                     fixture_errors=pools[-1].fixture_errors if pools else None,
+                    call_failures=pools[-1].call_failures if pools else None,
+                    confirm_kills=confirm_pg_kills,
                 )
             else:
                 result = int(
@@ -651,6 +690,9 @@ def run_mutmut_from_stats(
                 )
         except BaseException as primary:
             if os.getpid() != parent_pid:
+                if confirm_pg_kills and pools and mutant_name:
+                    pools[-1].fixture_errors.discard(mutant_name)
+                    pools[-1].call_failures.discard(mutant_name)
                 try:
                     _cleanup_mutation_child_resources(database_dir)
                 except BaseException as cleanup:
@@ -668,6 +710,9 @@ def run_mutmut_from_stats(
                 try:
                     _cleanup_mutation_child_resources(database_dir)
                 except BaseException as cleanup:
+                    if confirm_pg_kills and pools and mutant_name:
+                        pools[-1].fixture_errors.discard(mutant_name)
+                        pools[-1].call_failures.discard(mutant_name)
                     if not hasattr(runner, "execute_pytest"):
                         raise
                     return _unjudged_worker(cleanup)
@@ -676,6 +721,22 @@ def run_mutmut_from_stats(
     def _controlled_runner(max_workers: int) -> ControlledRunner:
         directory = tempfile.TemporaryDirectory(prefix="mutmut-verdicts-")
         verdict_directories.append(directory)
+        on_round: Any = None
+        if confirmation_report is not None:
+            report_file = confirmation_report
+
+            def _record_rounds(
+                rounds: Mapping[str, Mapping[str, float | int]],
+            ) -> None:
+                write_round_records(
+                    report_file,
+                    mutmut_postgres_pass.apply_unrun(rounds, pg_unrun),
+                )
+
+            on_round = _record_rounds
+        extra_options: dict[str, Any] = (
+            {"late_worker_seconds": 0.0} if confirm_pg_kills else {}
+        )
         pool = ControlledRunner(
             get_runner(max_workers),
             fixture_errors=FixtureErrors(Path(directory.name)),
@@ -683,11 +744,9 @@ def run_mutmut_from_stats(
             wall_multiplier=get_mutmut_config(cli).timeout_multiplier,
             deadline=deadline,
             selection=selections[-1] if selections else None,
-            on_round=(
-                None
-                if confirmation_report is None
-                else functools.partial(write_round_records, confirmation_report)
-            ),
+            on_round=on_round,
+            confirm_kills=confirm_pg_kills,
+            **extra_options,
         )
         pools.append(pool)
         return pool
@@ -741,17 +800,48 @@ def run_mutmut_from_stats(
         )
 
 
+def _ask_postgres_tests(args: argparse.Namespace) -> tuple[Sequence[str], int]:
+    """Return the survivors and the rest of the box after the PostgreSQL pass."""
+
+    mutmut_postgres_pass.clear_pass_report(args.confirm_survivors)
+    if not mutmut_postgres_pass.candidates(args.mutant_names):
+        mutmut_postgres_pass.report_no_candidates()
+        return args.mutant_names, args.box_seconds
+    started = time.monotonic()
+
+    def confirm(mutant_names: list[str], seconds: int, report_path: Path) -> None:
+        run_mutmut_from_stats(
+            mutant_names=mutant_names,
+            max_children=args.max_children,
+            confirmation_report=report_path,
+            box_seconds=seconds,
+            confirm_kills=True,
+        )
+
+    survivors = mutmut_postgres_pass.run_postgres_pass(
+        args.mutant_names,
+        cli=_load_mutmut_cli(),
+        confirm=confirm,
+        box_seconds=args.box_seconds,
+        report_path=args.confirm_survivors,
+    )
+    return survivors, max(1, args.box_seconds - int(time.monotonic() - started))
+
+
 def main() -> None:
     args = _parse_args()
     # Install before mutmut imports/collects the application so forked test
     # workers inherit the narrow OTel lifecycle guard.
     install_mutation_atfork_guard()
+    mutant_names, box_seconds = args.mutant_names, args.box_seconds
+    if args.confirm_survivors is not None:
+        mutant_names, box_seconds = _ask_postgres_tests(args)
     run_mutmut_from_stats(
-        mutant_names=args.mutant_names,
+        mutant_names=mutant_names,
         max_children=args.max_children,
         reuse_generated_universe=args.reuse_generated_universe,
         confirmation_report=args.confirm_survivors,
-        box_seconds=args.box_seconds,
+        box_seconds=box_seconds,
     )
 
 

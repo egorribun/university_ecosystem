@@ -71,7 +71,10 @@ describe("ActivityExportButton texts and icons", () => {
 
     await user.click(screen.getByRole("button", { name: "Export" }))
     await user.click(screen.getByRole("menuitem", { name: "Export as PDF" }))
-    expect(exportMock.pdf).toHaveBeenCalledWith(expect.any(HTMLDivElement), "Activity")
+    expect(exportMock.pdf).toHaveBeenCalledWith(expect.any(HTMLDivElement), "Activity", undefined, {
+      language: "en",
+      timeZone: null,
+    })
     const busy = screen.getByRole("button", { name: /^Exporting/ })
     expect(busy).toBeDisabled()
     expect(iconOf(busy)).toHaveClass("lucide-loader-circle", "animate-spin")

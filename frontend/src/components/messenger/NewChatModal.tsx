@@ -14,6 +14,7 @@ import { useAppShell } from "@/contexts/AppShellContext"
 // Debounce search to prevent API spam.
 import { useDebounced } from "@/hooks/useDebounced"
 import useFocusTrap from "@/hooks/useFocusTrap"
+import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 import {
   omitWhenReducedMotion,
   reducedMotionExit,
@@ -68,6 +69,15 @@ export function NewChatModal({
   const [groupName, setGroupName] = useState("")
   const [selectedUsers, setSelectedUsers] = useState<User[]>([])
   const isGroupMode = canCreateGroup && mode === "group"
+  // A typed group name or chosen members are lost with the modal; a search is not
+  // worth asking about. While the group is created the modal waits for the answer.
+  const { requestClose, confirmation, asking } = useDiscardConfirmation({
+    open,
+    dirty: groupName.trim() !== "" || selectedUsers.length > 0,
+    saving: isCreatingGroup,
+    onClose,
+  })
+  const trapPausedRef = useRef(false)
   const titleId = useId()
   const descriptionId = useId()
   // Debounce to prevent API call on every keystroke.
@@ -84,6 +94,12 @@ export function NewChatModal({
   const containerRef = useFocusTrap<HTMLDivElement>({
     active: open,
     onDeactivate: onClose,
+    onPause: () => {
+      trapPausedRef.current = true
+    },
+    onUnpause: () => {
+      trapPausedRef.current = false
+    },
     initialFocus: false,
     escapeDeactivates: false,
     returnFocus: true,
@@ -142,18 +158,24 @@ export function NewChatModal({
     if (!open) return
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
+        // Ignore Escape while another trap is above this modal. The modal's own discard
+        // question is one, and it also closes on a key that comes from no other dialog.
+        const from = (event.target as Partial<Element>).closest?.('[role="dialog"]')
+        const elsewhere = Boolean(from) && !containerRef.current?.contains(from!)
+        if (event.defaultPrevented || (trapPausedRef.current && (!asking || elsewhere))) return
         event.preventDefault()
-        onClose()
+        requestClose()
       }
     }
     document.addEventListener("keydown", handler)
     return () => document.removeEventListener("keydown", handler)
-  }, [open, onClose])
+  }, [open, asking, containerRef, requestClose])
 
   // reset group-create state when the modal closes so the next
   // open starts clean (DM mode, no name, no selection, no stale search).
   useEffect(() => {
     if (open) return
+    trapPausedRef.current = false
     setMode("dm")
     setGroupName("")
     setSelectedUsers([])
@@ -164,10 +186,7 @@ export function NewChatModal({
   const trimmedGroupName = groupName.trim()
   const selectedIds = new Set(selectedUsers.map((u) => String(u.id)))
   const canSubmitGroup =
-    isGroupMode &&
-    trimmedGroupName.length > 0 &&
-    selectedUsers.length >= MIN_GROUP_MEMBERS &&
-    !isCreatingGroup
+    isGroupMode && trimmedGroupName.length > 0 && selectedUsers.length >= MIN_GROUP_MEMBERS
 
   const { setOverlayState } = useAppShell()
   const overlayStateId = `messenger-new-chat:${titleId}`
@@ -229,7 +248,7 @@ export function NewChatModal({
   // never meets portalled markup.
   if (typeof document === "undefined") return null
 
-  return createPortal(
+  const overlay = createPortal(
     <AnimatePresence>
       {open && (
         <m.div
@@ -242,7 +261,7 @@ export function NewChatModal({
         >
           <div
             className="absolute inset-0 bg-drawer-overlay cursor-default"
-            onClick={onClose}
+            onClick={requestClose}
             aria-hidden="true"
           />
           <m.div
@@ -271,9 +290,10 @@ export function NewChatModal({
               </p>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={requestClose}
+                disabled={isCreatingGroup}
                 aria-label={t("common:buttons.close")}
-                className="min-h-[44px] min-w-[44px] p-2 rounded-md flex items-center justify-center text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                className="min-h-[44px] min-w-[44px] p-2 rounded-md flex items-center justify-center text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-medium disabled:cursor-not-allowed"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -297,6 +317,7 @@ export function NewChatModal({
                         role="tab"
                         aria-selected={selected}
                         tabIndex={selected ? 0 : -1}
+                        disabled={isCreatingGroup}
                         onClick={() => setMode(tabMode)}
                         onKeyDown={(event) => {
                           if (
@@ -323,7 +344,7 @@ export function NewChatModal({
                           setMode(nextMode)
                           tabs[nextMode === "dm" ? 0 : 1]!.focus()
                         }}
-                        className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                        className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed ${
                           selected
                             ? "bg-surface text-text-primary shadow-xs"
                             : "text-text-secondary hover:text-text-primary"
@@ -353,6 +374,7 @@ export function NewChatModal({
                     placeholder={t("messenger:groupName")}
                     aria-label={t("messenger:groupName")}
                     maxLength={MAX_GROUP_NAME_LENGTH}
+                    disabled={isCreatingGroup}
                     fullWidth
                   />
                   {selectedUsers.length > 0 && (
@@ -362,8 +384,9 @@ export function NewChatModal({
                           key={u.id}
                           type="button"
                           onClick={() => toggleUserSelection(u)}
+                          disabled={isCreatingGroup}
                           aria-label={t("messenger:removeMember", { name: u.full_name })}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-subtle bg-page py-1 pl-1 pr-2.5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-subtle bg-page py-1 pl-1 pr-2.5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-medium disabled:cursor-not-allowed"
                         >
                           <SmartImage
                             srcRaw={u.avatar_url || AVATAR_PLACEHOLDER_URL}
@@ -565,17 +588,26 @@ export function NewChatModal({
                   until a non-empty name + ≥2 selected (backend ≥3 total). */}
               {isGroupMode && (
                 <div className="mt-4 border-t border-border-subtle pt-4">
+                  {/* Busy, not disabled, during the creation: a disabled button
+                      drops the focus. */}
                   <button
                     type="button"
-                    onClick={handleSubmitGroup}
-                    disabled={!canSubmitGroup}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                    onClick={isCreatingGroup ? undefined : handleSubmitGroup}
+                    disabled={!canSubmitGroup && !isCreatingGroup}
+                    aria-disabled={isCreatingGroup || undefined}
+                    aria-busy={isCreatingGroup || undefined}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover disabled:opacity-medium disabled:cursor-not-allowed aria-disabled:opacity-medium aria-disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                   >
                     <Users className="size-4" strokeWidth={2.25} aria-hidden="true" />
                     <span>
                       {isCreatingGroup ? t("messenger:creatingGroup") : t("messenger:createGroup")}
                     </span>
                   </button>
+                  {isCreatingGroup && (
+                    <p role="status" className="sr-only">
+                      {t("messenger:creatingGroup")}
+                    </p>
+                  )}
                   {selectedUsers.length < MIN_GROUP_MEMBERS && (
                     <p className="mt-2 text-center text-xs text-text-secondary">
                       {t("messenger:error.minMembers")}
@@ -589,5 +621,13 @@ export function NewChatModal({
       )}
     </AnimatePresence>,
     document.body
+  )
+
+  // Beside the overlay, not inside it: its clicks must not reach the backdrop.
+  return (
+    <>
+      {overlay}
+      {confirmation}
+    </>
   )
 }

@@ -16,10 +16,12 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { LanguageProvider } from "@/contexts/LanguageContext"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import i18n from "@/i18n/config"
-import { dashboardEventsQueryKey, type DashboardEvent } from "@/hooks/useDashboardEvents"
+import { createDashboardEventsQueryKey, type DashboardEvent } from "@/hooks/useDashboardEvents"
 import { mockBrowserTimeZone } from "@/tests/helpers/browserTimeZone"
 
 import { EventsCard } from "../EventsCard"
+
+const dashboardEventsQueryKey = createDashboardEventsQueryKey("ru")
 
 const EVENT_START = "2026-10-09T15:00:00.000Z"
 const FROZEN_NOW = new Date("2026-10-09T08:56:00.000Z")

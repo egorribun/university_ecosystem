@@ -24,8 +24,16 @@ BASE = "docker-compose.yml"
 GO = "docker-compose.go.yml"
 PROD = "docker-compose.prod.yml"
 PROD_TLS = "docker-compose.prod-tls.yml"
+OBSERVABILITY = "docker-compose.observability.yml"
+BACKUP_ALERTS = "docker-compose.backup-alerts.yml"
 THREE_FILES = (BASE, GO, PROD)
 FOUR_FILES = (BASE, GO, PROD, PROD_TLS)
+SIX_FILES = (BASE, GO, PROD, PROD_TLS, OBSERVABILITY, BACKUP_ALERTS)
+TEMPO_LOOPBACK_PORTS = {
+    ("127.0.0.1", "3200", 3200),
+    ("127.0.0.1", "4317", 4317),
+    ("127.0.0.1", "4318", 4318),
+}
 CA_SECRET = "/run/secrets/internal_tls_ca"
 HMAC_SECRET = "/run/secrets/internal_hmac_secret"
 GATEWAY_URI = "spiffe://university.ecosystem/ns/default/sa/gateway"
@@ -430,6 +438,115 @@ def test_tempo_serves_otlp_over_tls_and_every_exporter_verifies_it(
         _service(model, "file-processor")["environment"]["FP_OTLP_ENDPOINT"]
         == "tempo:4317"
     )
+
+
+def _tempo_config_path(command: list[str]) -> str:
+    paths: list[str] = []
+    index = 0
+    while index < len(command):
+        arg = command[index]
+        if arg.startswith(("-config.file=", "--config.file=")):
+            paths.append(arg.split("=", 1)[1])
+        elif arg in ("-config.file", "--config.file") and index + 1 < len(command):
+            paths.append(command[index + 1])
+            index += 1
+        index += 1
+    assert len(paths) == 1, f"expected one Tempo config flag in {command!r}"
+    return paths[0]
+
+
+def _base_tempo_image() -> str:
+    compose = yaml.safe_load((ROOT / BASE).read_text(encoding="utf-8"))
+    image = compose["services"]["tempo"]["image"]
+    assert isinstance(image, str) and "@sha256:" in image
+    return image
+
+
+def test_observability_and_backup_alerts_overlays_keep_production_tempo_on_tls(
+    tmp_path: Path,
+) -> None:
+    model = _rendered(
+        tmp_path,
+        "tls-six",
+        *SIX_FILES,
+        profiles=("prod",),
+        environment_overrides=_overrides(tmp_path),
+    )
+    tempo = _service(model, "tempo")
+    config_target = _tempo_config_path(tempo["command"])
+    config_mounts = [
+        mount for mount in tempo["volumes"] if mount.get("target") == config_target
+    ]
+    assert len(config_mounts) == 1, config_mounts
+    assert config_mounts[0]["type"] == "bind"
+    assert config_mounts[0].get("read_only") is True
+    assert Path(config_mounts[0]["source"]).name == "tempo-tls.yaml"
+    assert not any(
+        Path(str(mount.get("source", ""))).name == "tempo.yaml"
+        for mount in tempo["volumes"]
+    )
+
+    data_mounts = [
+        mount for mount in tempo["volumes"] if mount.get("target") == "/var/tempo"
+    ]
+    assert len(data_mounts) == 1, data_mounts
+    assert data_mounts[0]["type"] == "volume"
+    assert data_mounts[0]["source"] == "tempo_data"
+    assert "tempo_data" in model["volumes"]
+    assert "tempo-data" not in model["volumes"]
+
+    assert {"tempo_otlp_tls_cert", "tempo_otlp_tls_key"} <= _secrets(tempo)
+    assert tempo["image"] == _base_tempo_image()
+    ports = tempo["ports"]
+    assert len(ports) == len(TEMPO_LOOPBACK_PORTS)
+    assert {
+        (binding.get("host_ip"), str(binding.get("published")), int(binding["target"]))
+        for binding in ports
+    } == TEMPO_LOOPBACK_PORTS
+    limits = tempo["deploy"]["resources"]["limits"]
+    assert float(limits["cpus"]) == 0.25
+    assert int(limits["memory"]) == 512 * 1024 * 1024
+    assert set(tempo["networks"]) == {"internal", "public"}
+
+    backend = _service(model, "backend")["environment"]
+    assert backend["OTEL_EXPORTER_OTLP_ENDPOINT"] == "https://tempo:4317"
+    assert backend["OTEL_EXPORTER_OTLP_CERTIFICATE"] == CA_SECRET
+
+
+def test_base_with_observability_overlay_keeps_plaintext_tempo_ports_and_digest(
+    tmp_path: Path,
+) -> None:
+    model = _rendered(tmp_path, "obs-dev", BASE, OBSERVABILITY)
+    tempo = _service(model, "tempo")
+    config_target = _tempo_config_path(tempo["command"])
+    config_mounts = [
+        mount for mount in tempo["volumes"] if mount.get("target") == config_target
+    ]
+    assert len(config_mounts) == 1, config_mounts
+    assert config_mounts[0]["type"] == "bind"
+    assert config_mounts[0].get("read_only") is True
+    assert Path(config_mounts[0]["source"]).name == "tempo.yaml"
+
+    data_mounts = [
+        mount for mount in tempo["volumes"] if mount.get("target") == "/var/tempo"
+    ]
+    assert len(data_mounts) == 1, data_mounts
+    assert data_mounts[0]["type"] == "volume"
+    assert data_mounts[0]["source"] == "tempo_data"
+    assert "tempo_data" in model["volumes"]
+    assert "tempo-data" not in model["volumes"]
+
+    assert tempo["image"] == _base_tempo_image()
+    ports = tempo["ports"]
+    assert len(ports) == len(TEMPO_LOOPBACK_PORTS)
+    assert {
+        (binding.get("host_ip"), str(binding.get("published")), int(binding["target"]))
+        for binding in ports
+    } == TEMPO_LOOPBACK_PORTS
+    limits = tempo["deploy"]["resources"]["limits"]
+    assert float(limits["cpus"]) == 0.25
+    assert int(limits["memory"]) == 512 * 1024 * 1024
+    assert set(tempo["networks"]) == {"internal", "public"}
 
 
 def test_the_tempo_tls_config_differs_from_the_development_one_only_by_receiver_tls() -> (

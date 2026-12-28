@@ -1,0 +1,261 @@
+import { act, renderHook, waitFor } from "@testing-library/react"
+import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
+import {
+  AxiosError,
+  AxiosHeaders,
+  type AxiosResponse,
+  type InternalAxiosRequestConfig,
+} from "axios"
+import type { ReactNode } from "react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Chat, Message, MessagesListResponse } from "@/api/chat"
+import type { ChatParticipant } from "@/api/generated"
+import { useMessengerController } from "../useMessengerController"
+
+interface HoistedMocks {
+  chatId: string | undefined
+  chatApi: {
+    getChats: ReturnType<typeof vi.fn>
+    getChat: ReturnType<typeof vi.fn>
+    getMessages: ReturnType<typeof vi.fn>
+    markRead: ReturnType<typeof vi.fn>
+  }
+  navigate: ReturnType<typeof vi.fn>
+  messenger: {
+    presenceMap: Record<string, never>
+    isConnected: boolean
+    sendJoin: ReturnType<typeof vi.fn>
+    sendLeave: ReturnType<typeof vi.fn>
+  }
+  user: { id: string; full_name: string; role: string }
+}
+
+const mocks = vi.hoisted((): HoistedMocks => ({
+  chatId: "chat-1",
+  chatApi: {
+    getChats: vi.fn(),
+    getChat: vi.fn(),
+    getMessages: vi.fn(),
+    markRead: vi.fn(),
+  },
+  navigate: vi.fn(),
+  messenger: {
+    presenceMap: {},
+    isConnected: true,
+    sendJoin: vi.fn(),
+    sendLeave: vi.fn(),
+  },
+  user: { id: "current-user", full_name: "Current User", role: "student" },
+}))
+
+vi.mock("@/api/chat", () => ({ chatApi: mocks.chatApi }))
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => mocks.navigate,
+  useParams: () => ({ chatId: mocks.chatId }),
+}))
+vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: mocks.user }) }))
+vi.mock("@/contexts/MessengerContext", () => ({ useMessenger: () => mocks.messenger }))
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+}))
+vi.mock("@/api/client", () => ({ default: { get: vi.fn() } }))
+
+const currentUserParticipant: ChatParticipant = {
+  id: "current-user",
+  full_name: "Current User",
+  avatar_url: null,
+  email: "",
+  is_active: true,
+}
+
+const peerParticipant: ChatParticipant = {
+  id: "owner",
+  full_name: "Owner",
+  avatar_url: null,
+  email: "",
+  is_active: true,
+}
+
+const directChat: Chat = {
+  id: "chat-1",
+  chat_type: "dm",
+  participants: [currentUserParticipant, peerParticipant],
+  unread_count: 0,
+  created_at: "2026-11-09T10:00:00Z",
+  updated_at: "2026-11-09T10:00:00Z",
+}
+
+const cachedMessage: Message = {
+  id: "secret-1",
+  chat_id: "chat-1",
+  sender_id: "owner",
+  content: "history the removed member saw earlier",
+  created_at: "2026-11-09T10:00:00Z",
+  read_status: true,
+  attachments: [],
+}
+
+const cachedPage: MessagesListResponse = {
+  items: [cachedMessage],
+  has_more: false,
+  next_cursor: null,
+}
+
+function httpError(status: number): AxiosError {
+  const config: InternalAxiosRequestConfig = { headers: new AxiosHeaders() }
+  const response: AxiosResponse = {
+    data: null,
+    status,
+    statusText: "",
+    headers: {},
+    config,
+  }
+  return new AxiosError("request failed", "ERR_BAD_REQUEST", config, undefined, response)
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+let queryClient: QueryClient | undefined
+
+function createClient(): QueryClient {
+  queryClient = new QueryClient({
+    defaultOptions: { mutations: { retry: false } },
+  })
+  return queryClient
+}
+
+function renderController(client: QueryClient = createClient()) {
+  const Wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  )
+  return {
+    client,
+    ...renderHook(() => useMessengerController(), { wrapper: Wrapper }),
+  }
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  mocks.chatId = "chat-1"
+  mocks.chatApi.getChats.mockResolvedValue({ items: [], has_more: false, next_cursor: null })
+  mocks.chatApi.getMessages.mockResolvedValue({ items: [], has_more: false, next_cursor: null })
+  mocks.chatApi.markRead.mockResolvedValue({ success: true })
+})
+
+afterEach(() => {
+  onlineManager.setOnline(true)
+  queryClient?.clear()
+  queryClient = undefined
+})
+
+describe("useMessengerController single-chat loading state", () => {
+  it("tracks loading, error, retry loading, and recovery for a direct chat", async () => {
+    const firstAttempt = createDeferred<Chat>()
+    const secondAttempt = createDeferred<Chat>()
+    mocks.chatApi.getChat
+      .mockReturnValueOnce(firstAttempt.promise)
+      .mockReturnValueOnce(secondAttempt.promise)
+    mocks.chatApi.markRead.mockRejectedValueOnce(httpError(500))
+
+    const { result, unmount } = renderController()
+
+    await waitFor(() => expect(mocks.chatApi.getChat).toHaveBeenCalledTimes(1))
+    expect(result.current.singleChatStatus).toBe("loading")
+    expect(result.current.activeChat).toBeNull()
+
+    act(() => {
+      firstAttempt.reject(httpError(500))
+    })
+
+    await waitFor(() => expect(result.current.singleChatStatus).toBe("error"))
+    expect(mocks.chatApi.getChat).toHaveBeenCalledTimes(1)
+    expect(result.current.activeChat).toBeNull()
+
+    act(() => {
+      void result.current.refetchSingleChat()
+    })
+
+    await waitFor(() => expect(mocks.chatApi.getChat).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(result.current.singleChatStatus).toBe("loading"))
+
+    act(() => {
+      secondAttempt.resolve(directChat)
+    })
+
+    await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
+    expect(result.current.singleChatStatus).toBeNull()
+    unmount()
+  })
+
+  it.each([403, 404])(
+    "marks the direct chat unavailable and clears restored messages on HTTP %i",
+    async (status) => {
+      const client = createClient()
+      const restoredAt = Date.now() - 60 * 60_000
+      client.setQueryData(["messages", "chat-1"], cachedPage, { updatedAt: restoredAt })
+      mocks.chatApi.getChat.mockRejectedValue(httpError(status))
+      mocks.chatApi.getMessages.mockRejectedValue(httpError(status))
+      mocks.chatApi.markRead.mockRejectedValue(httpError(status))
+
+      const { result, unmount } = renderController(client)
+
+      await waitFor(() => expect(result.current.singleChatStatus).toBe("unavailable"))
+      expect(mocks.chatApi.getChat).toHaveBeenCalledTimes(1)
+      expect(client.getQueryData(["messages", "chat-1"])).toEqual({
+        items: [],
+        has_more: false,
+        next_cursor: null,
+      })
+      expect(result.current.activeChat).toBeNull()
+      unmount()
+    }
+  )
+
+  it("reports no single-chat status when no chat is selected", async () => {
+    mocks.chatId = undefined
+    const { result, unmount } = renderController()
+
+    await waitFor(() => expect(mocks.chatApi.getChats).toHaveBeenCalledTimes(1))
+    expect(result.current.selectedChatId).toBeNull()
+    expect(result.current.singleChatStatus).toBeNull()
+    expect(mocks.chatApi.getChat).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it("reports no single-chat status when the chat is already in the loaded list", async () => {
+    mocks.chatApi.getChat.mockResolvedValue(directChat)
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [directChat],
+      has_more: false,
+      next_cursor: null,
+    })
+    const { result, unmount } = renderController()
+
+    await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
+    expect(result.current.singleChatStatus).toBeNull()
+    unmount()
+  })
+
+  it("reports loading when the direct chat query is paused offline", async () => {
+    onlineManager.setOnline(false)
+    try {
+      const { result, unmount } = renderController()
+
+      await waitFor(() => expect(result.current.selectedChatId).toBe("chat-1"))
+      expect(result.current.singleChatStatus).toBe("loading")
+      expect(result.current.activeChat).toBeNull()
+      expect(mocks.chatApi.getChat).not.toHaveBeenCalled()
+      unmount()
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+})

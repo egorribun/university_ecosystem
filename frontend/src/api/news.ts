@@ -10,6 +10,7 @@ import {
   uploadNewsImageApiV1NewsUploadImagePost,
 } from "@/api/generated"
 import type { NewsCreate, NewsOut, NewsUpdate } from "@/api/generated"
+import { ifMatch } from "@/utils/editConflict"
 import { ensureValidResponse } from "./validation"
 
 export class NewsRequestError extends Error {
@@ -55,6 +56,7 @@ const newsItemSchema = v.object({
   content_en: v.optional(v.nullable(v.string())),
   image_url: v.optional(v.nullable(v.string())),
   image_url_optimized: v.nullable(v.string()), // computed_field is usually present but can be null
+  version: v.optional(v.nullable(v.string())), // sent as If-Match when saving an edit
   likes_count: v.optional(v.number(), 0),
   comments_count: v.optional(v.number(), 0),
   is_liked: v.optional(v.boolean(), false),
@@ -115,10 +117,15 @@ export const createNews = async (payload: CreateNewsPayload) => {
   return response
 }
 
-export const updateNews = async (id: string, payload: UpdateNewsPayload) => {
+export const updateNews = async (
+  id: string,
+  payload: UpdateNewsPayload,
+  version?: string | null
+) => {
   const response = await updateNewsApiV1NewsIdPatch({
     path: { id },
     body: payload ?? undefined,
+    headers: ifMatch(version),
     throwOnError: true,
   })
   applyParsedData(response, newsItemSchema, "PATCH /api/v1/news/{id}")
@@ -131,9 +138,10 @@ export const deleteNews = (id: string) =>
     throwOnError: true,
   })
 
-export const uploadNewsImage = async (file: File) => {
+export const uploadNewsImage = async (file: File, signal?: AbortSignal) => {
   const response = await uploadNewsImageApiV1NewsUploadImagePost({
     body: { file },
+    ...(signal ? { signal } : {}),
     throwOnError: true,
   })
   const parsed = ensureValidResponse(

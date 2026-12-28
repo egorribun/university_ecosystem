@@ -156,7 +156,10 @@ export function FlipCountdown({ targetMinutes, onComplete, className }: FlipCoun
       className={cn("sched-flip-countdown inline-flex items-center gap-1", className)}
       role="timer"
       aria-live="off"
-      aria-label={t("schedule:countdown.ariaLabel", { mins, secs })}
+      aria-label={t("schedule:countdown.ariaLabel", {
+        mins: t("schedule:countdown.minutes", { count: mins }),
+        secs: t("schedule:countdown.seconds", { count: secs }),
+      })}
       data-urgent={isUrgent || undefined}
     >
       <FlipDigit value={minStr[0]!} label={t("schedule:countdown.tensOfMinutes")} />

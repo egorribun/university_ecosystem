@@ -18,6 +18,12 @@ type ActivityTimelineProps = {
 
 const INITIAL_VISIBLE = 10
 const LOAD_MORE_COUNT = 10
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+
+function resolveCampusDateKey(value: string, timeZone: string | null): string | null {
+  if (DATE_ONLY_PATTERN.test(value)) return value
+  return getCampusDateKey(value, timeZone)
+}
 
 function getDateGroup(
   dateStr: string,
@@ -107,12 +113,14 @@ export const ActivityTimeline = memo(function ActivityTimeline({
     let lastGroup = ""
     let stagger = 0
     return visible.map((entry, i) => {
-      const dateKey = entry.date.slice(0, 10)
+      const campusDateKey = resolveCampusDateKey(entry.date, campusTimeZone)
+      const dateKey = campusDateKey ?? entry.date.slice(0, 10)
+      const displayEntry = campusDateKey ? { ...entry, date: campusDateKey } : entry
       const dateGroup = getDateGroup(dateKey, todayStr, yesterdayStr, t)
       const showDateHeader = dateGroup !== lastGroup
       lastGroup = dateGroup
       return {
-        entry,
+        entry: displayEntry,
         key: getEntryKey(entry, i),
         dateKey,
         dateGroup,
@@ -120,7 +128,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
         staggerIndex: stagger++,
       }
     })
-  }, [allEntries, visibleCount, todayStr, yesterdayStr, t, getEntryKey])
+  }, [allEntries, visibleCount, todayStr, yesterdayStr, t, getEntryKey, campusTimeZone])
 
   if (!hasInitiallyLoaded) return null
 

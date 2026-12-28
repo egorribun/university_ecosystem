@@ -167,6 +167,22 @@ describe("sanitize utilities", () => {
       const result = await sanitizeNewsText("<div>content</div>")
       expect(result).toBe("content")
     })
+
+    it("escapes non-tag angles before calling strip_html while keeping HTML tags", async () => {
+      mocks.strip_html.mockReturnValue("List&lt;String> and x &lt;y ok")
+      const result = await sanitizeNewsText("List<String> and x <y <p>ok</p>")
+      expect(mocks.strip_html).toHaveBeenCalledWith("List&lt;String> and x &lt;y <p>ok</p>")
+      expect(result).toBe("List&lt;String> and x &lt;y ok")
+    })
+
+    it("preserves non-tag angles in the fallback when strip_html throws", async () => {
+      mocks.strip_html.mockImplementation(() => {
+        throw new Error("WASM unavailable")
+      })
+
+      const result = await sanitizeNewsText("List<String> and x <y <div>ok</div>")
+      expect(result).toBe("List<String> and x <y ok")
+    })
   })
 
   describe("sanitizeHttpUrl", () => {

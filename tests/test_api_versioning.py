@@ -1,5 +1,11 @@
+import json
+import re
+from pathlib import Path
+
 import pytest
 from httpx import AsyncClient
+
+_ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.asyncio
@@ -38,3 +44,29 @@ def test_websocket_endpoint_path(app):
         with client.websocket_connect("/ws/chat"):
             pass
     assert exc.value.code in (1008, 4001)
+
+
+def test_removal_list_names_the_addresses_the_application_served() -> None:
+    """The removal list of the policy tells a client which addresses are gone and
+    which one to call instead. Only the admin router is also mounted without the
+    version prefix, and a replacement must be a route of the application."""
+    paths = json.loads(
+        (_ROOT / "tests/contracts/snapshots/api_openapi_v1.json").read_text("utf-8")
+    )["paths"]
+    unprefixed = [path for path in paths if f"/api/v1{path}" in paths]
+    assert unprefixed
+    assert all(path.startswith("/admin/") for path in unprefixed)
+
+    policy = (_ROOT / "docs/api_versioning.md").read_text(encoding="utf-8")
+    section = policy.split("## One-time v1 removal exception: unused operations")[1]
+    section = section.split("\n## ")[0]
+    bullets = [" ".join(bullet.split()) for bullet in section.split("\n- ")[1:]]
+    assert bullets
+    for bullet in bullets:
+        if "without the `/api/v1` prefix" in bullet:
+            assert "/api/v1/admin/" in bullet, bullet
+
+    replacements = re.findall(r"stay at `([A-Z]+) ([^`]+)`", " ".join(bullets))
+    assert replacements
+    for method, path in replacements:
+        assert method.lower() in paths.get(path, {}), f"{method} {path}"

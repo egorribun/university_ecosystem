@@ -260,7 +260,6 @@ async def test_invalid_retained_auth_rows_do_not_keep_plaintext_after_uow(
     outcome = await apply_boundary(rejected_message)
 
     transport.publish.assert_not_awaited()
-    rejected_message.term.assert_not_awaited()
     rejected_message.ack.assert_not_awaited()
     assert delivered == []
     after = await _stored_row(retained_auth_sessions)
@@ -271,18 +270,16 @@ async def test_invalid_retained_auth_rows_do_not_keep_plaintext_after_uow(
     assert preserved, "rejection changed persisted job identity or retry budget"
     assert after["status"] == "failed"
     assert after["next_retry_at"] is None
+    rejected_message.nak.assert_not_awaited()
     if boundary == "dedup":
         assert outcome is None
-        rejected_message.nak.assert_awaited_once()
-        expected_delay = min(
-            nats_module._RETRY_BASE_DELAY_S * 2 ** (nats_module._MAX_DELIVERIES - 1),
-            nats_module._RETRY_MAX_DELAY_S,
-        )
-        rejected_message.nak.assert_awaited_once_with(delay=expected_delay)
+        # No later attempt can protect this mail, so the broker ends the task
+        # once its retained row holds the tombstone.
+        rejected_message.term.assert_awaited_once_with()
         assert after["retry_count"] == before["retry_count"] == 1
     else:
         assert outcome == (0, 1)
-        rejected_message.nak.assert_not_awaited()
+        rejected_message.term.assert_not_awaited()
         assert after["retry_count"] == 2
         assert after["error_message"] == _QUARANTINED_AUTH_PAYLOAD
     input_unchanged = (

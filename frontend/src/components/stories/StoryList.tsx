@@ -1,7 +1,9 @@
 import { memo, CSSProperties, useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
+import { Button } from "@/components/ui/Button"
 import { Skeleton } from "@/components/ui/Skeleton"
+import { NoConnection } from "@/components/feedback/OfflineFallback"
 import { StoryCircle } from "@/components/ui/StoryCircle"
 import SmartImage from "@/components/media/SmartImage"
 import type { DashboardStory } from "@/hooks/useDashboardStories"
@@ -25,6 +27,10 @@ const FADE_MASKS: Partial<Record<ScrollEdge, string>> = {
 interface StoryListProps {
   stories: DashboardStory[]
   loading?: boolean
+  isError?: boolean
+  /** Never loaded, and the browser is offline. */
+  offline?: boolean
+  onRetry?: () => void
   onPrefetch?: () => void
   onOpenStory: (story: DashboardStory, index: number) => void
   activeStoryId?: string
@@ -39,12 +45,15 @@ interface StoryListProps {
 export const StoryList = memo(function StoryList({
   stories,
   loading = false,
+  isError = false,
+  offline = false,
+  onRetry,
   onPrefetch,
   onOpenStory,
   activeStoryId,
   fitWholeStories = false,
 }: StoryListProps) {
-  const { t } = useTranslation("dashboard")
+  const { t } = useTranslation(["dashboard", "common"])
   const listLabel = t("aria.storiesList")
 
   const hasStories = stories.length > 0
@@ -202,7 +211,26 @@ export const StoryList = memo(function StoryList({
           ))}
         </div>
       )}
-      {!loading && !hasStories && (
+      {offline && (
+        <NoConnection
+          onRetry={onRetry}
+          className="rounded-xl border border-border-subtle bg-surface px-4 py-3"
+        />
+      )}
+      {!loading && !offline && !hasStories && isError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface px-4 py-3"
+        >
+          <p className="text-sm font-medium text-(--error-text)">{t("common:statuses.error")}</p>
+          {onRetry && (
+            <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+              {t("common:statuses.tryAgain")}
+            </Button>
+          )}
+        </div>
+      )}
+      {!loading && !offline && !hasStories && !isError && (
         <div role="status" className="rounded-xl border border-border-subtle bg-surface px-4 py-3">
           <p className="text-sm font-medium text-text-primary">{t("stories.empty")}</p>
           <p className="mt-1 text-sm text-text-secondary">{t("stories.emptyDescription")}</p>

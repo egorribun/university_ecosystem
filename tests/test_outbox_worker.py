@@ -3,6 +3,7 @@ import contextlib
 import uuid
 from unittest.mock import AsyncMock, patch
 
+import asyncpg
 import pytest
 from sqlalchemy import select
 
@@ -507,6 +508,7 @@ async def test_outbox_worker_run_stop(monkeypatch):
             await asyncio.sleep(0.01)
 
     monkeypatch.setattr(worker, "_listen_loop", mock_listen)
+    monkeypatch.setattr(worker, "_push_loop", AsyncMock())
 
     # Start in task
     task = asyncio.create_task(worker.run_forever())
@@ -556,6 +558,7 @@ async def test_outbox_worker_heartbeat_runs_until_shutdown(tmp_path, monkeypatch
         return 0
 
     monkeypatch.setattr(worker, "_listen_loop", mock_listen)
+    monkeypatch.setattr(worker, "_push_loop", AsyncMock())
     monkeypatch.setattr(worker, "process_batch", mock_process_batch)
 
     await worker.run_forever()
@@ -788,6 +791,38 @@ async def test_outbox_worker_listen_loop_exceptions(monkeypatch):
     monkeypatch.setattr(asyncio, "sleep", mock_sleep)
 
     await worker._listen_loop()
+    assert attempts == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "refusal",
+    [asyncpg.TooManyConnectionsError, asyncpg.AdminShutdownError],
+    ids=["no-free-connection", "server-shutting-down"],
+)
+async def test_listen_loop_connects_again_after_the_server_refuses(
+    monkeypatch, refusal
+):
+    worker = OutboxWorker(poll_interval=0.01)
+    worker._is_running = True
+    attempts = 0
+
+    async def refused_then_stopped(*args, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise refusal("the server refused the connection")
+        worker._is_running = False
+        raise asyncio.CancelledError()
+
+    async def no_pause(seconds):
+        del seconds
+
+    monkeypatch.setattr(asyncpg, "connect", refused_then_stopped)
+    monkeypatch.setattr(asyncio, "sleep", no_pause)
+
+    await worker._listen_loop()
+
     assert attempts == 2
 
 

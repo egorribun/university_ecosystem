@@ -127,7 +127,7 @@ describe.each([
     })
     vi.stubGlobal("fetch", fetchFont)
     const titles = ["Расписание / Активность", "École / Łódź / Việt Nam / Москва / ә"]
-    const date = new Date().toLocaleDateString()
+    const date = new Intl.DateTimeFormat("en-US").format(new Date())
 
     for (const title of titles) {
       await expect(exportPdf(document.createElement("section"), title)).resolves.toEqual({

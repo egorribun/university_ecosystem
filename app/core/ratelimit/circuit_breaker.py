@@ -196,9 +196,6 @@ class RedisCircuitBreaker:
     def _record_success_locked(self) -> None:
         if self._state in (CircuitState.HALF_OPEN, CircuitState.OPEN):
             self._transition(self._state, CircuitState.CLOSED)
-            self._failure_count = 0
-            self._half_open_probe_sent = False  # Reset probe gate
-            self._current_recovery_timeout = self._base_recovery_timeout
         else:
             self._failure_count = 0
 
@@ -245,11 +242,7 @@ class RedisCircuitBreaker:
             return self._state == CircuitState.CLOSED
         if admission._state == CircuitState.OPEN:
             return admission._force_open and self._state == CircuitState.OPEN
-        return (
-            admission._state == CircuitState.HALF_OPEN
-            and self._state == CircuitState.HALF_OPEN
-            and self._active_half_open_admission is admission
-        )
+        return self._active_half_open_admission is admission
 
     def _maybe_transition_to_half_open(self) -> None:
         """Transition OPEN → HALF_OPEN if recovery timeout has elapsed.
@@ -287,6 +280,9 @@ class RedisCircuitBreaker:
                 "recovery_timeout": self._current_recovery_timeout,
             },
         )
+        if new_state == CircuitState.CLOSED:
+            self._failure_count = 0
+            self._current_recovery_timeout = self._base_recovery_timeout
 
         listeners = list(self._state_listeners)
         for listener in listeners:

@@ -6,11 +6,12 @@ import { localizeField } from "@/utils/localize"
 import { inferNewsCategory } from "@/features/news/categories"
 import { estimateReadingTime } from "@/utils/readingTime"
 import { fetchNewsItem } from "@/api/news"
-import { FC, memo, useCallback, useEffect, useMemo, useRef, useState, lazy } from "react"
+import { FC, memo, useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react"
 import { useTranslation } from "react-i18next"
 import api from "@/api/client"
 import { useAuth } from "@/contexts/AuthContext"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
+import { NewsCardSkeleton } from "@/components/ui/NewsCardSkeleton"
 
 const NewsCardView = lazy(() => import("./NewsCardView").then((m) => ({ default: m.NewsCardView })))
 
@@ -20,6 +21,8 @@ type NewsEditData = {
   title_en: string
   content_en: string
   image_url: string
+  /** The edit version the values were read at. */
+  version?: string | null
 }
 
 type NewsEditSession = {
@@ -39,6 +42,7 @@ export type NewsCardProps = {
   likes_count?: number
   comments_count?: number
   is_liked?: boolean
+  version?: string | null
   onChange?: () => void
   /** First card in grid — forwards LCP priority to SmartImage */
   priority?: boolean
@@ -55,6 +59,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
   likes_count: initialLikes = 0,
   comments_count: initialComments = 0,
   is_liked: initialIsLiked = false,
+  version,
   onChange,
   priority,
 }) => {
@@ -77,8 +82,9 @@ const NewsCardComponent: FC<NewsCardProps> = ({
       title_en: title_en ?? "",
       content_en: content_en ?? "",
       image_url: image_url || "",
+      version,
     }),
-    [title, content, title_en, content_en, image_url]
+    [title, content, title_en, content_en, image_url, version]
   )
 
   useEffect(() => {
@@ -189,6 +195,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
           title_en: response.data.title_en ?? "",
           content_en: response.data.content_en ?? "",
           image_url: response.data.image_url ?? "",
+          version: response.data.version,
         },
       })
     } catch {
@@ -213,44 +220,49 @@ const NewsCardComponent: FC<NewsCardProps> = ({
     onChange?.()
   }, [onChange])
 
+  // The view is its own chunk. Without a boundary here the first card would
+  // suspend the whole route: the page would give way to the pending screen and
+  // React would take its <title> with it.
   return (
-    <NewsCardView
-      id={id}
-      title={localizedTitle}
-      created_at={created_at}
-      image_url={image_url}
-      previewText={sanitizedPreview}
-      isLiked={isLiked}
-      likesCount={likesCount}
-      commentsCount={commentsCount}
-      isBookmarked={bookmarked}
-      isAdmin={isAdmin}
-      loading={loading}
-      error={error}
-      hoveringDisabled={Boolean(activeEditSession)}
-      readingTime={readingTime}
-      category={category}
-      editOpen={Boolean(activeEditSession)}
-      editTargetId={activeEditSession?.id}
-      confirmDeleteOpen={confirmDeleteOpen}
-      editData={activeEditSession?.initialData ?? editData}
-      onToggleLike={handleToggleLike}
-      onToggleBookmark={handleToggleBookmark}
-      onEditOpen={openEdit}
-      onEditClose={closeEdit}
-      onDeleteOpen={openDeletePrompt}
-      onDeleteClose={closeDeletePrompt}
-      onDeleteConfirm={() => void handleDelete()}
-      onEditSuccess={handleEditSuccess}
-      onErrorClose={closeError}
-      t={{
-        deleteTitle: t("news:dialogs.delete.title"),
-        deleteDesc: t("news:dialogs.delete.description"),
-        confirm: t("common:buttons.delete"),
-        cancel: t("common:buttons.cancel"),
-      }}
-      priority={priority}
-    />
+    <Suspense fallback={<NewsCardSkeleton />}>
+      <NewsCardView
+        id={id}
+        title={localizedTitle}
+        created_at={created_at}
+        image_url={image_url}
+        previewText={sanitizedPreview}
+        isLiked={isLiked}
+        likesCount={likesCount}
+        commentsCount={commentsCount}
+        isBookmarked={bookmarked}
+        isAdmin={isAdmin}
+        loading={loading}
+        error={error}
+        hoveringDisabled={Boolean(activeEditSession)}
+        readingTime={readingTime}
+        category={category}
+        editOpen={Boolean(activeEditSession)}
+        editTargetId={activeEditSession?.id}
+        confirmDeleteOpen={confirmDeleteOpen}
+        editData={activeEditSession?.initialData ?? editData}
+        onToggleLike={handleToggleLike}
+        onToggleBookmark={handleToggleBookmark}
+        onEditOpen={openEdit}
+        onEditClose={closeEdit}
+        onDeleteOpen={openDeletePrompt}
+        onDeleteClose={closeDeletePrompt}
+        onDeleteConfirm={() => void handleDelete()}
+        onEditSuccess={handleEditSuccess}
+        onErrorClose={closeError}
+        t={{
+          deleteTitle: t("news:dialogs.delete.title"),
+          deleteDesc: t("news:dialogs.delete.description"),
+          confirm: t("common:buttons.delete"),
+          cancel: t("common:buttons.cancel"),
+        }}
+        priority={priority}
+      />
+    </Suspense>
   )
 }
 
@@ -262,6 +274,7 @@ const areNewsCardPropsEqual = (prev: NewsCardProps, next: NewsCardProps) =>
   prev.content_en === next.content_en &&
   prev.created_at === next.created_at &&
   prev.image_url === next.image_url &&
+  prev.version === next.version &&
   prev.onChange === next.onChange &&
   prev.priority === next.priority
 

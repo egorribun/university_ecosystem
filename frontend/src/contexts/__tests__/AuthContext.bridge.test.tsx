@@ -25,12 +25,12 @@ import { useAuthStore } from "@/stores/useAuthStore"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { SSR_STUB_USER_ID } from "@/stores/authIdentity"
 import {
+  createDashboardEventsQueryKey,
   createDashboardEventsQueryOptions,
-  dashboardEventsQueryKey,
 } from "@/hooks/useDashboardEvents"
 import {
+  createDashboardStoriesQueryKey,
   createDashboardStoriesQueryOptions,
-  dashboardStoriesQueryKey,
 } from "@/hooks/useDashboardStories"
 import {
   PROFILE_CACHE_SCHEMA_VERSION,
@@ -39,6 +39,9 @@ import {
   type CacheSignaturePayload,
 } from "@/hooks/auth/useProfileSync"
 import { getRouter, type RouterContext } from "@/router"
+
+const dashboardEventsQueryKey = createDashboardEventsQueryKey("ru")
+const dashboardStoriesQueryKey = createDashboardStoriesQueryKey("ru")
 
 type SsrAuthGetter = (() => RouterContext["auth"] | undefined) | undefined
 

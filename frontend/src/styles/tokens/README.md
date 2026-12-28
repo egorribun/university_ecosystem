@@ -19,8 +19,11 @@ semantics.css      — semantic mappings: --bg-page, --text-primary, --color-bra
        ▼
 scoped tokens      — feature-page tokens scoped to .{events,news,schedule,...}-theme
                      (events.css, news.css, schedule.css, activity.css, map.css,
-                      dashboard.css, components.css)
+                      dashboard.css, messenger.css, components.css)
 ```
+
+`admin.css` and `auth.css` are intentionally empty: those pages use the shared
+tokens and only keep their route style boundary.
 
 The complementary `../partials/` directory holds primitives that aren't
 semantic mappings but cross-cut layers — `_modern-css.css` for `@property`

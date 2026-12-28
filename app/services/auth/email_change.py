@@ -19,6 +19,7 @@ from app.api.validation import raise_validation_error
 from app.auth.mfa import (
     MFA_METHOD_EMAIL_OTP,
     collect_mfa_session_revocations,
+    current_sign_in_id,
     invalidate_email_change_tokens,
     publish_mfa_session_revocations,
     refresh_user_mfa_preferences,
@@ -108,8 +109,11 @@ async def confirm_email_change_locked(
     async with auth_service.uow:
         await auth_service.uow.flush()
         # Every session ends, and every pending email-change link is consumed.
+        # The browser that confirms keeps its push subscription.
         pending_revocations = await collect_mfa_session_revocations(
-            auth_service.auth_repo.db, user_id=db_user.id
+            auth_service.auth_repo.db,
+            user_id=db_user.id,
+            device_session_id=current_sign_in_id(request),
         )
         await publish_mfa_session_revocations(pending_revocations)
         await auth_service.uow.commit()

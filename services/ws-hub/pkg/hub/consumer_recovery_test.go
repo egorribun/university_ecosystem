@@ -340,6 +340,8 @@ func TestResubscribeChatAndNotificationsDisablesReplayForARecreatedStream(t *tes
 	require.NoError(t, h.resubscribeChatAndNotifications(context.Background()))
 
 	assert.False(t, h.chatReplayAvailable.Load(), "resume positions of a recreated stream are meaningless")
+	assert.True(t, h.chatReplayPermanentlyDisabled.Load())
+	assert.Equal(t, created.Add(time.Hour).UTC().Format(time.RFC3339Nano), h.currentChatStreamIncarnation())
 }
 
 func TestResubscribeChatAndNotificationsFailureModes(t *testing.T) {
@@ -483,4 +485,18 @@ func TestRecoveryLoopDefaultsTheProbeInterval(t *testing.T) {
 	require.NoError(t, h.SubscribeToNATS(ctx))
 
 	require.Eventually(t, func() bool { return !h.AdmissionClosed() }, 5*time.Second, 5*time.Millisecond)
+}
+
+// endsWhileWaiting is alive when it is asked and done when it is waited for,
+// which is a cancellation that arrives during the delay.
+type endsWhileWaiting struct{ context.Context }
+
+func (endsWhileWaiting) Done() <-chan struct{} {
+	done := make(chan struct{})
+	close(done)
+	return done
+}
+
+func TestRecoveryDisconnectDelayStopsWhenCancelledWhileWaiting(t *testing.T) {
+	assert.False(t, recoveryDisconnectDelayFunc(endsWhileWaiting{context.Background()}, time.Hour))
 }

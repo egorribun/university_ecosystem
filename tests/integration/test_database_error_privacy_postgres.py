@@ -216,7 +216,10 @@ async def test_exported_sqlalchemy_spans_have_no_database_values(
     assert len(failed) == len(_FAILURES)
     for span in failed:
         assert _DIGEST not in span.to_json()
-        assert span.status.description
+        assert "SQLSTATE " in str(span.status.description)
+    assert any(
+        ", constraint privacy_" in str(span.status.description) for span in failed
+    )
 
 
 class _Captured(Transport):

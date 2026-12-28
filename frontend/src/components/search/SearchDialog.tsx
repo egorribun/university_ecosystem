@@ -49,6 +49,7 @@ import { getConfirmedUserId } from "@/stores/authIdentity"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { useDebounced } from "@/hooks/useDebounced"
 import useFocusTrap from "@/hooks/useFocusTrap"
+import { BodyPortal } from "@/components/ui/BodyPortal"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import {
   reducedMotionExit,
@@ -379,204 +380,210 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     )
   }
 
+  // At the end of <body> when it opens: a form dialog that is already open sits
+  // there too, in the same z-modal layer, and the later element is painted on top.
   return (
-    <AnimatePresence>
-      {open && (
-        <m.div
-          initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0 })}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={reducedMotionTransition(prefersReducedMotion, undefined)}
-          // px-fluid-x is the page gutter: on a phone the panel keeps the page's side
-          // margins instead of running edge to edge.
-          className="fixed inset-0 z-modal flex items-start justify-center px-fluid-x pt-[15vh] bg-drawer-overlay"
-          onClick={() => setOpen(false)}
-          role="presentation"
-        >
+    <BodyPortal>
+      <AnimatePresence>
+        {open && (
           <m.div
-            ref={dialogRef}
-            initial={reducedMotionInitial(prefersReducedMotion, {
-              opacity: 0,
-              scale: 0.95,
-              y: -20,
-            })}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={reducedMotionExit(prefersReducedMotion, { opacity: 0, scale: 0.95, y: -20 })}
-            transition={reducedMotionTransition(prefersReducedMotion, {
-              type: "spring" as const,
-              stiffness: 400,
-              damping: 30,
-            })}
-            className="w-full max-w-[36rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={dialogTitleId}
-            aria-describedby={dialogDescriptionId}
+            initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0 })}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={reducedMotionTransition(prefersReducedMotion, undefined)}
+            // px-fluid-x is the page gutter: on a phone the panel keeps the page's side
+            // margins instead of running edge to edge.
+            className="fixed inset-0 z-modal flex items-start justify-center px-fluid-x pt-[15vh] bg-drawer-overlay"
+            onClick={() => setOpen(false)}
+            role="presentation"
           >
-            <h2 id={dialogTitleId} className="sr-only">
-              {t("common:search.title")}
-            </h2>
-            <span id={dialogDescriptionId} className="sr-only">
-              {t("common:search.inputLabel")}
-            </span>
-            {/* Search Input */}
-            <div className="flex items-center gap-3 border-b border-border-subtle p-4">
-              <Search className="h-5 w-5 shrink-0 text-(--text-tertiary)" aria-hidden="true" />
-              <input
-                ref={inputRef}
-                type="text"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value)
-                  setSelected(null)
-                }}
-                maxLength={SEARCH_QUERY_MAX_LENGTH}
-                onKeyDown={handleKeyDown}
-                placeholder={t("common:search.placeholder")}
-                className="flex-1 bg-transparent text-base text-text-primary placeholder:text-text-tertiary outline-none"
-                aria-label={t("common:search.inputLabel")}
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery("")
+            <m.div
+              ref={dialogRef}
+              initial={reducedMotionInitial(prefersReducedMotion, {
+                opacity: 0,
+                scale: 0.95,
+                y: -20,
+              })}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={reducedMotionExit(prefersReducedMotion, { opacity: 0, scale: 0.95, y: -20 })}
+              transition={reducedMotionTransition(prefersReducedMotion, {
+                type: "spring" as const,
+                stiffness: 400,
+                damping: 30,
+              })}
+              className="w-full max-w-[36rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs"
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={dialogTitleId}
+              aria-describedby={dialogDescriptionId}
+            >
+              <h2 id={dialogTitleId} className="sr-only">
+                {t("common:search.title")}
+              </h2>
+              <span id={dialogDescriptionId} className="sr-only">
+                {t("common:search.inputLabel")}
+              </span>
+              {/* Search Input */}
+              <div className="flex items-center gap-3 border-b border-border-subtle p-4">
+                <Search className="h-5 w-5 shrink-0 text-(--text-tertiary)" aria-hidden="true" />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value)
                     setSelected(null)
-                    inputRef.current?.focus()
                   }}
-                  className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  aria-label={t("common:search.clear")}
-                >
-                  <X className="h-4 w-4 text-(--text-tertiary)" aria-hidden="true" />
-                </button>
-              )}
-              <kbd className="hidden sm:flex items-center gap-0.5 rounded-md border border-border-subtle bg-page px-1.5 py-0.5 text-xs font-medium text-text-tertiary">
-                Esc
-              </kbd>
-            </div>
-
-            <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-              {searchStatus}
-            </p>
-
-            {/* Results */}
-            <div ref={resultsRef} className="max-h-80 overflow-y-auto custom-scrollbar">
-              {/* Recent Searches */}
-              {showRecent && (
-                <div className="p-2">
-                  <p className="px-3 py-1.5 text-xs font-medium text-text-tertiary">
-                    {t("common:search.recent")}
-                  </p>
-                  {recentSearches.map((recent) => (
-                    <button
-                      key={recent}
-                      type="button"
-                      onClick={() => setQuery(recent)}
-                      className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-text-secondary hover:bg-(--bg-surface-hover) transition-colors"
-                    >
-                      <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      {recent}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Search Results */}
-              <div className="p-2 empty:hidden">
-                {groups.map((group) => (
-                  <div
-                    key={group.id}
-                    role="group"
-                    aria-labelledby={`${groupHeadingId}-${group.id}`}
-                  >
-                    <h3
-                      id={`${groupHeadingId}-${group.id}`}
-                      className="px-3 py-1.5 text-xs font-medium text-text-tertiary"
-                    >
-                      {groupLabels[group.id]}
-                    </h3>
-                    {group.items.map(renderResult)}
-                  </div>
-                ))}
-              </div>
-
-              {/* Loading */}
-              {loading && showResults && (
-                <div
-                  role="progressbar"
-                  aria-busy="true"
-                  aria-label={t("common:search.searching")}
-                  className="flex items-center justify-center py-8"
-                >
-                  <div className="h-5 w-5 animate-spin motion-reduce:animate-none rounded-full border-2 border-(--text-tertiary) border-t-brand" />
-                </div>
-              )}
-
-              {/* A transport failure is not an empty successful search. */}
-              {!loading && failed && showResults && (
-                <div className="py-8 text-center" role="alert">
-                  <p className="text-sm font-medium text-(--text-tertiary)">
-                    {t("common:errors.generic")}
-                  </p>
+                  maxLength={SEARCH_QUERY_MAX_LENGTH}
+                  onKeyDown={handleKeyDown}
+                  placeholder={t("common:search.placeholder")}
+                  className="flex-1 bg-transparent text-base text-text-primary placeholder:text-text-tertiary outline-none"
+                  aria-label={t("common:search.inputLabel")}
+                />
+                {query && (
                   <button
                     type="button"
                     onClick={() => {
-                      void refetch()
-                      local.retry()
+                      setQuery("")
+                      setSelected(null)
+                      inputRef.current?.focus()
                     }}
-                    className="min-h-[44px] min-w-[44px] px-3 py-2 text-sm font-medium text-brand"
+                    className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    aria-label={t("common:search.clear")}
                   >
-                    {t("common:errorBoundary.retry")}
+                    <X className="h-4 w-4 text-(--text-tertiary)" aria-hidden="true" />
                   </button>
-                </div>
-              )}
-
-              {/* Offline the request waits: say what was not searched. */}
-              {offline && showResults && (
-                <p className="px-4 py-3 text-center text-sm font-medium text-(--text-tertiary)">
-                  {t("common:search.offline")}
-                </p>
-              )}
-
-              {/* No Results */}
-              {!loading && !offline && !failed && showResults && allResults.length === 0 && (
-                <div className="py-8 text-center">
-                  <p className="text-sm font-medium text-(--text-tertiary)">
-                    {t("common:search.noResults")}
-                  </p>
-                </div>
-              )}
-
-              {/* Empty State */}
-              {!showRecent && !showResults && (
-                <div className="py-8 text-center">
-                  <p className="text-sm font-medium text-(--text-tertiary)">
-                    {t("common:search.hint")}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="flex items-center justify-between border-t border-border-subtle px-4 py-2 text-xs text-text-tertiary">
-              <div className="flex items-center gap-2">
-                <kbd className="rounded border border-border-subtle px-1.5 py-0.5 font-mono">
-                  ↑↓
+                )}
+                <kbd className="hidden sm:flex items-center gap-0.5 rounded-md border border-border-subtle bg-page px-1.5 py-0.5 text-xs font-medium text-text-tertiary">
+                  Esc
                 </kbd>
-                <span>{t("common:search.navigate")}</span>
-                <kbd className="rounded border border-border-subtle px-1.5 py-0.5 font-mono">↵</kbd>
-                <span>{t("common:search.select")}</span>
               </div>
-              <span className="hidden sm:inline">
-                <kbd className="rounded border border-border-subtle px-1.5 py-0.5 font-mono">
-                  {isMac ? "⌘" : "Ctrl"}+K
-                </kbd>
-              </span>
-            </div>
+
+              <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                {searchStatus}
+              </p>
+
+              {/* Results */}
+              <div ref={resultsRef} className="max-h-80 overflow-y-auto custom-scrollbar">
+                {/* Recent Searches */}
+                {showRecent && (
+                  <div className="p-2">
+                    <p className="px-3 py-1.5 text-xs font-medium text-text-tertiary">
+                      {t("common:search.recent")}
+                    </p>
+                    {recentSearches.map((recent) => (
+                      <button
+                        key={recent}
+                        type="button"
+                        onClick={() => setQuery(recent)}
+                        className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-text-secondary hover:bg-(--bg-surface-hover) transition-colors"
+                      >
+                        <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        {recent}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Search Results */}
+                <div className="p-2 empty:hidden">
+                  {groups.map((group) => (
+                    <div
+                      key={group.id}
+                      role="group"
+                      aria-labelledby={`${groupHeadingId}-${group.id}`}
+                    >
+                      <h3
+                        id={`${groupHeadingId}-${group.id}`}
+                        className="px-3 py-1.5 text-xs font-medium text-text-tertiary"
+                      >
+                        {groupLabels[group.id]}
+                      </h3>
+                      {group.items.map(renderResult)}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Loading */}
+                {loading && showResults && (
+                  <div
+                    role="progressbar"
+                    aria-busy="true"
+                    aria-label={t("common:search.searching")}
+                    className="flex items-center justify-center py-8"
+                  >
+                    <div className="h-5 w-5 animate-spin motion-reduce:animate-none rounded-full border-2 border-(--text-tertiary) border-t-brand" />
+                  </div>
+                )}
+
+                {/* A transport failure is not an empty successful search. */}
+                {!loading && failed && showResults && (
+                  <div className="py-8 text-center" role="alert">
+                    <p className="text-sm font-medium text-(--text-tertiary)">
+                      {t("common:errors.generic")}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void refetch()
+                        local.retry()
+                      }}
+                      className="min-h-[44px] min-w-[44px] px-3 py-2 text-sm font-medium text-brand"
+                    >
+                      {t("common:errorBoundary.retry")}
+                    </button>
+                  </div>
+                )}
+
+                {/* Offline the request waits: say what was not searched. */}
+                {offline && showResults && (
+                  <p className="px-4 py-3 text-center text-sm font-medium text-(--text-tertiary)">
+                    {t("common:search.offline")}
+                  </p>
+                )}
+
+                {/* No Results */}
+                {!loading && !offline && !failed && showResults && allResults.length === 0 && (
+                  <div className="py-8 text-center">
+                    <p className="text-sm font-medium text-(--text-tertiary)">
+                      {t("common:search.noResults")}
+                    </p>
+                  </div>
+                )}
+
+                {/* Empty State */}
+                {!showRecent && !showResults && (
+                  <div className="py-8 text-center">
+                    <p className="text-sm font-medium text-(--text-tertiary)">
+                      {t("common:search.hint")}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="flex items-center justify-between border-t border-border-subtle px-4 py-2 text-xs text-text-tertiary">
+                <div className="flex items-center gap-2">
+                  <kbd className="rounded border border-border-subtle px-1.5 py-0.5 font-mono">
+                    ↑↓
+                  </kbd>
+                  <span>{t("common:search.navigate")}</span>
+                  <kbd className="rounded border border-border-subtle px-1.5 py-0.5 font-mono">
+                    ↵
+                  </kbd>
+                  <span>{t("common:search.select")}</span>
+                </div>
+                <span className="hidden sm:inline">
+                  <kbd className="rounded border border-border-subtle px-1.5 py-0.5 font-mono">
+                    {isMac ? "⌘" : "Ctrl"}+K
+                  </kbd>
+                </span>
+              </div>
+            </m.div>
           </m.div>
-        </m.div>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </BodyPortal>
   )
 }

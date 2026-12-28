@@ -99,6 +99,8 @@ function renderDialog(
 describe("NewsFormDialog edge behaviors", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // The real upload always answers with a promise; no address leaves the image out.
+    apiMocks.uploadNewsImage.mockResolvedValue(undefined)
     resetEtagCache()
   })
 
@@ -301,7 +303,7 @@ describe("NewsFormDialog edge behaviors", () => {
     const publishingButton = await screen.findByRole("button", {
       name: enCommon.statuses.publishing,
     })
-    expect(publishingButton).toBeDisabled()
+    expect(publishingButton).toHaveAttribute("aria-disabled", "true")
     expect(screen.getByRole("button", { name: enCommon.buttons.cancel })).toBeDisabled()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
 

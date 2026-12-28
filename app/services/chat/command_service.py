@@ -1489,7 +1489,11 @@ class ChatMaintenanceService:
                 new_user_id not in participant_ids
                 and len(participant_ids) >= settings.chat_group_max_members
             ):
-                raise_validation_error("errors.chat.group_too_many_members", locale)
+                raise_validation_error(
+                    "errors.chat.group_too_many_members",
+                    locale,
+                    max_members=settings.chat_group_max_members,
+                )
             target = await self.repository.get_user(new_user_id)
             ensure_exists(target, "users", locale)
             added = await self.repository.add_participant(chat_id, new_user_id)

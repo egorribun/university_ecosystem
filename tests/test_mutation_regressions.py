@@ -230,8 +230,9 @@ async def test_outbox_shutdown_awaits_every_auxiliary_task() -> None:
     worker.process_batch = stop_on_first_batch  # type: ignore[method-assign]
     listen_task = MagicMock(name="listen_task")
     heartbeat_task = MagicMock(name="heartbeat_task")
+    push_task = MagicMock(name="push_task")
     gather = AsyncMock()
-    tasks = iter((listen_task, heartbeat_task))
+    tasks = iter((listen_task, heartbeat_task, push_task))
 
     def fake_create_task(coro):
         coro.close()
@@ -246,9 +247,11 @@ async def test_outbox_shutdown_awaits_every_auxiliary_task() -> None:
 
     listen_task.cancel.assert_called_once_with()
     heartbeat_task.cancel.assert_called_once_with()
+    push_task.cancel.assert_called_once_with()
     gather.assert_awaited_once_with(
         listen_task,
         heartbeat_task,
+        push_task,
         return_exceptions=True,
     )
 

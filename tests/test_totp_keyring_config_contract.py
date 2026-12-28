@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import base64
+
 import pytest
 from cryptography.fernet import Fernet
 from pydantic import BaseModel, ValidationError
 
+from app.core.config import Settings
 from app.core.config.mixins.mfa_settings import MfaSettingsMixin
 
 
@@ -115,3 +118,45 @@ def test_totp_keyring_refuses_a_non_ascii_character_inside_a_valid_key() -> None
     assert _keyring_errors(f"active:{key[:5]}\u00e9{key[5:]}") == [
         "Value error, MFA_TOTP_ENCRYPTION_KEYS entries must contain valid Fernet keys"
     ]
+
+
+@pytest.mark.parametrize(
+    ("before", "inside", "after"),
+    (
+        (":", "", ""),
+        ("", "", ":"),
+        ("", "!", ""),
+        ("", " ", ""),
+        ("", "\n", ""),
+    ),
+    ids=("leading-colon", "trailing-colon", "symbol", "space", "line-break"),
+)
+def test_settings_refuse_stray_characters_in_a_totp_key(
+    before: str, inside: str, after: str
+) -> None:
+    key = _fernet_key()
+    typed = f"{before}{key[:10]}{inside}{key[10:]}{after}"
+
+    with pytest.raises(ValidationError) as error:
+        Settings(
+            mfa_totp_encryption_keys=f"old:{_fernet_key()},active:{typed}",
+            mfa_totp_active_encryption_key_id="active",
+        )
+
+    message = str(error.value)
+    assert "MFA_TOTP_ENCRYPTION_KEYS entry 2 has characters" in message
+    assert key[:10] not in message
+    assert key[10:] not in message
+
+
+def test_settings_keep_accepting_every_working_totp_key_spelling() -> None:
+    standard_alphabet = base64.b64encode(b"\xfb\xff" * 16).decode("ascii")
+    url_safe = base64.urlsafe_b64encode(b"\xfb\xfe" * 16).decode("ascii")
+    ring = f"active:{_fernet_key()}, std:{standard_alphabet},\nurl:{url_safe}="
+
+    configured = Settings(
+        mfa_totp_encryption_keys=ring,
+        mfa_totp_active_encryption_key_id="active",
+    )
+
+    assert configured.mfa_totp_encryption_keys == ring

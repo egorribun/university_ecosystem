@@ -11,6 +11,10 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from app.auth.mfa.lifecycle import (
+    retire_push_subscriptions,
+    retire_sign_in_push_subscriptions,
+)
 from app.auth.redis_session import get_session_backend
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -310,6 +314,9 @@ class SessionService:
         if not session:
             return None
 
+        await retire_sign_in_push_subscriptions(
+            self.db, user_id=session.user_id, session_id=session.id
+        )
         session.revoked_at = session.revoked_at or now
         session.signing_key = secrets.token_urlsafe(32)
         # Whoever held this session may hold its device's mark too (ADR-063).
@@ -332,7 +339,7 @@ class SessionService:
     async def revoke_other_sessions(
         self, user_id: UUID, current_jti: str | None
     ) -> int:
-        from sqlalchemy import and_
+        from sqlalchemy import and_, select
 
         from app.services.session_cleanup import revoke_sessions_matching
 
@@ -343,6 +350,24 @@ class SessionService:
         if current_jti:
             where_parts.append(ActiveSession.jti != current_jti)
 
+        # The device that asks keeps its push. An administrator's own session
+        # is not one of the target's, so then every device of theirs loses it.
+        current_session_id = None
+        if current_jti:
+            current_session_id = (
+                await self.db.execute(
+                    select(ActiveSession.id)
+                    .where(
+                        ActiveSession.jti == current_jti,
+                        ActiveSession.user_id == user_id,
+                    )
+                    # The account lock comes first; see retire_push_subscriptions.
+                    .execution_options(autoflush=False)
+                )
+            ).scalar_one_or_none()
+        await retire_push_subscriptions(
+            self.db, user_id=user_id, keep_session_id=current_session_id
+        )
         revoked = await revoke_sessions_matching(
             db=self.db, whereclause=and_(*where_parts)
         )

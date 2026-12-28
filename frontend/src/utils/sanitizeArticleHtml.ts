@@ -2,6 +2,7 @@ import { createElement, type ReactNode } from "react"
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5"
 import type { TrustedHTML } from "trusted-types/lib"
 import { htmlToPlainText } from "@/utils/htmlText"
+import { MAX_ARTICLE_NESTING } from "@/utils/rawHtmlTags"
 import { getAppTrustedTypesPolicy } from "@/utils/trustedTypes"
 
 /**
@@ -345,13 +346,15 @@ export function sanitizeArticleFragment(
   return parseArticleTemplate(html, headingIds)?.content ?? null
 }
 
-const fragmentNodeToReact = (node: Node, key: string): ReactNode => {
+const fragmentNodeToReact = (node: Node, key: string, depth: number): ReactNode => {
   if (node.nodeType === Node.TEXT_NODE) return (node as Text).data
   if (node.nodeType !== Node.ELEMENT_NODE) return null
 
   const element = node as Element
   const tag = element.tagName.toLowerCase()
   if (!ALLOWED_TAGS.has(tag)) return null
+  // Past the limit an element that holds something shows as its plain text.
+  if (depth >= MAX_ARTICLE_NESTING && element.hasChildNodes()) return element.textContent
   sanitizeElement(element)
 
   if (tag === "img" && !element.hasAttribute("src")) {
@@ -376,15 +379,18 @@ const fragmentNodeToReact = (node: Node, key: string): ReactNode => {
   }
 
   const children = Array.from(element.childNodes).map((child, index) =>
-    fragmentNodeToReact(child, `${key}-${index}`)
+    fragmentNodeToReact(child, `${key}-${index}`, depth + 1)
   )
   return createElement(tag, { ...props, key } as never, ...children)
 }
 
-/** Converts nodes after `sanitizeArticleFragment` has applied its element and attribute allowlists. */
-export const articleFragmentToReactNodes = (fragment: DocumentFragment): ReactNode[] =>
+/**
+ * Converts nodes after `sanitizeArticleFragment` has applied its element and
+ * attribute allowlists. `depth` counts the article elements around them.
+ */
+export const articleFragmentToReactNodes = (fragment: DocumentFragment, depth = 0): ReactNode[] =>
   Array.from(fragment.childNodes).map((node, index) =>
-    fragmentNodeToReact(node, `article-${index}`)
+    fragmentNodeToReact(node, `article-${index}`, depth)
   )
 
 const escapeHtml = (value: string): string =>

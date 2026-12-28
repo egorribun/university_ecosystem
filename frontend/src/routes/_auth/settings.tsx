@@ -14,18 +14,17 @@ export const Route = createFileRoute("/_auth/settings")({
   // route loader SSR-active ("data-only") while rendering the lazy page only on
   // the client so hydration never suspends on React.lazy (#418).
   ssr: "data-only",
-  // SSR loader prefetches user + sessions.
+  // Server fetches are skipped because only dashboard queries are dehydrated;
+  // client navigation warms up user and sessions with retry: false so failures
+  // reach the page without holding the router pending screen.
   // Top-level component is a tab-routing shell; only
   // useSearch + useState + useRef at render → SSR-safe.
   //
   // validateSearch makes the tab a deep-linkable URL param
   // (?tab=security, ?tab=sessions; legacy numeric indices still resolve).
   // The tab value is view state; the page handles it without replacing the
-  // focused tablist. On a direct Sessions deep link, the loader still
-  // prefetches its query. The default Account tab is omitted from the URL.
-  //
-  // Browser path uses withCredentials. Node SSR uses
-  // requestCookieStorage via the axios interceptor.
+  // focused tablist. On a direct Sessions deep link, client navigation still
+  // warms up its query. The default Account tab is omitted from the URL.
   search: {
     middlewares: [stripSearchParams({ tab: DEFAULT_SETTINGS_TAB })],
   },
@@ -36,8 +35,9 @@ export const Route = createFileRoute("/_auth/settings")({
   loaderDeps: () => ({}),
   shouldReload: false,
   loader: async ({ context, location }) => {
+    if (import.meta.env.SSR) return null
     const userResult = await context.queryClient
-      .ensureQueryData(currentUserQueryOptions())
+      .ensureQueryData({ ...currentUserQueryOptions(), retry: false })
       .catch(() => undefined)
 
     const routeSearch = v.parse(settingsSearchSchema, location.search)
@@ -49,7 +49,7 @@ export const Route = createFileRoute("/_auth/settings")({
       // useQuery which fires when tabActive becomes true. Mirrors
       // Followup Promise.allSettled pattern.
       await context.queryClient
-        .ensureQueryData(sessionsQueryOptions(userResult.id))
+        .ensureQueryData({ ...sessionsQueryOptions(userResult.id), retry: false })
         .catch(() => undefined)
     }
 

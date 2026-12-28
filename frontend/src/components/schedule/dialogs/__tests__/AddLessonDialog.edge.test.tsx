@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react"
-import { act, createEvent, fireEvent, render, screen } from "@testing-library/react"
+import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { I18nextProvider } from "react-i18next"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -360,7 +360,8 @@ describe("AddLessonDialog edge behavior", () => {
     await user.click(screen.getByRole("button", { name: "Add lesson" }))
     expect(apiMocks.post).toHaveBeenCalledTimes(1)
 
-    await user.click(screen.getByRole("button", { name: "Cancel" }))
+    // Only the page can close the form while its save runs (a group change does).
+    fireEvent.click(screen.getByRole("button", { name: "Close session" }))
     await user.click(screen.getByRole("button", { name: "Open new session" }))
     fillValidLesson("Second session")
 
@@ -396,6 +397,9 @@ describe("AddLessonDialog edge behavior", () => {
 
     fillValidLesson("Unsaved Draft", "11:00", "12:30")
     fireEvent.keyDown(document, { key: "Escape" })
+    const confirmation = screen.getByRole("alertdialog", { name: "Discard your changes?" })
+    expect(confirmation).toBeInTheDocument()
+    await user.click(within(confirmation).getByRole("button", { name: "Discard changes" }))
     expect(screen.queryByRole("dialog", { name: "Add lesson" })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Open new session" }))

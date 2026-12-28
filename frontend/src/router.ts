@@ -9,13 +9,15 @@ import {
 } from "@tanstack/react-query"
 import { createQueryClient, queryClient as browserQueryClient } from "./app/queryClient"
 import {
-  dashboardEventsQueryKey,
+  createDashboardEventsQueryKey,
   projectDashboardEventsSnapshot,
+  type DashboardEventsQueryKey,
   type DashboardEventsSnapshot,
 } from "./hooks/useDashboardEvents"
 import {
-  dashboardStoriesQueryKey,
+  createDashboardStoriesQueryKey,
   projectDashboardStories,
+  type DashboardStoriesQueryKey,
   type DashboardStory,
 } from "./hooks/useDashboardStories"
 import { configureRouterViewTransitions } from "./app/routerViewTransitions"
@@ -91,19 +93,43 @@ const DEFAULT_AUTH: RouterContext["auth"] = {
   loading: false,
 }
 
-const dashboardQueryKeys: readonly QueryKey[] = [dashboardEventsQueryKey, dashboardStoriesQueryKey]
+const dashboardEventsQueryKeys: readonly DashboardEventsQueryKey[] = [
+  createDashboardEventsQueryKey("ru"),
+  createDashboardEventsQueryKey("en"),
+]
+const dashboardStoriesQueryKeys: readonly DashboardStoriesQueryKey[] = [
+  createDashboardStoriesQueryKey("ru"),
+  createDashboardStoriesQueryKey("en"),
+]
+const dashboardQueryKeys: readonly QueryKey[] = [
+  ...dashboardEventsQueryKeys,
+  ...dashboardStoriesQueryKeys,
+]
+
+const matchesQueryKey = (candidate: readonly unknown[], allowedKey: readonly unknown[]) =>
+  allowedKey.length === candidate.length &&
+  allowedKey.every((segment, index) => segment === candidate[index])
 
 const isDashboardQueryKey = (queryKey: QueryKey) =>
-  dashboardQueryKeys.some(
-    (allowedKey) =>
-      allowedKey.length === queryKey.length &&
-      allowedKey.every((segment, index) => segment === queryKey[index])
-  )
+  dashboardQueryKeys.some((allowedKey) => matchesQueryKey(queryKey, allowedKey))
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-type DashboardQueryKey = typeof dashboardEventsQueryKey | typeof dashboardStoriesQueryKey
+type DashboardQueryKey = DashboardEventsQueryKey | DashboardStoriesQueryKey
+
+const matchDashboardKey = (
+  candidate: readonly unknown[]
+):
+  | { kind: "events"; queryKey: DashboardEventsQueryKey }
+  | { kind: "stories"; queryKey: DashboardStoriesQueryKey }
+  | undefined => {
+  const eventsKey = dashboardEventsQueryKeys.find((key) => matchesQueryKey(candidate, key))
+  if (eventsKey) return { kind: "events", queryKey: eventsKey }
+  const storiesKey = dashboardStoriesQueryKeys.find((key) => matchesQueryKey(candidate, key))
+  if (storiesKey) return { kind: "stories", queryKey: storiesKey }
+  return undefined
+}
 type DashboardQueryData = DashboardEventsSnapshot | DashboardStory[]
 type DashboardDehydratedQuery = {
   dehydratedAt: number
@@ -146,23 +172,14 @@ const projectDehydratedQuery = (value: unknown): DashboardDehydratedQuery | unde
     return undefined
   }
 
-  let queryKey: DashboardQueryKey
-  let data: DashboardQueryData | undefined
-  if (
-    candidateQueryKey.length === dashboardEventsQueryKey.length &&
-    dashboardEventsQueryKey.every((segment, index) => segment === candidateQueryKey[index])
-  ) {
-    queryKey = dashboardEventsQueryKey
-    data = projectDashboardEventsSnapshot(queryState.data)
-  } else if (
-    candidateQueryKey.length === dashboardStoriesQueryKey.length &&
-    dashboardStoriesQueryKey.every((segment, index) => segment === candidateQueryKey[index])
-  ) {
-    queryKey = dashboardStoriesQueryKey
-    data = projectDashboardStories(queryState.data)
-  } else {
-    return undefined
-  }
+  const matched = matchDashboardKey(candidateQueryKey)
+  if (!matched) return undefined
+
+  const queryKey: DashboardQueryKey = matched.queryKey
+  const data: DashboardQueryData | undefined =
+    matched.kind === "events"
+      ? projectDashboardEventsSnapshot(queryState.data)
+      : projectDashboardStories(queryState.data)
 
   if (data === undefined) return undefined
   const queryHash = hashKey(queryKey)

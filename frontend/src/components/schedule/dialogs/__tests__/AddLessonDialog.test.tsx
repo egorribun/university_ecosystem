@@ -449,7 +449,8 @@ describe("AddLessonDialog", () => {
     await user.click(screen.getByRole("button", { name: "schedule:buttons.add" }))
     await waitFor(() => expect(apiMocks.post).toHaveBeenCalledTimes(1))
 
-    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    // Only the page can close the form while its save runs (a group change does).
+    fireEvent.click(screen.getByRole("button", { name: "close-add-session" }))
     await user.click(screen.getByRole("button", { name: "open-new-add-session" }))
     fillRequiredFields()
     expect(screen.getByRole("button", { name: "schedule:buttons.add" })).toBeEnabled()
@@ -473,7 +474,8 @@ describe("AddLessonDialog", () => {
     await user.click(screen.getByRole("button", { name: "schedule:buttons.add" }))
     await waitFor(() => expect(apiMocks.post).toHaveBeenCalledTimes(1))
 
-    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    // Only the page can close the form while its save runs (a group change does).
+    fireEvent.click(screen.getByRole("button", { name: "close-add-session" }))
     await user.click(screen.getByRole("button", { name: "open-new-add-session" }))
     fillRequiredFields()
     fireEvent.change(screen.getByLabelText("schedule:form.subject"), {
@@ -503,7 +505,8 @@ describe("AddLessonDialog", () => {
     await user.click(screen.getByRole("button", { name: "schedule:buttons.add" }))
     await waitFor(() => expect(apiMocks.post).toHaveBeenCalledTimes(1))
 
-    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    // Only the page can close the form while its save runs (a group change does).
+    fireEvent.click(screen.getByRole("button", { name: "close-add-session" }))
     await user.click(screen.getByRole("button", { name: "open-new-add-session" }))
     fillRequiredFields()
     fireEvent.change(screen.getByLabelText("schedule:form.subject"), {
@@ -691,6 +694,13 @@ describe("AddLessonDialog", () => {
 
     // Cancel and reopen -> stale draft fields must be cleared.
     await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    expect(
+      screen.getByRole("alertdialog", { name: "common:dialogs.unsavedChanges.title" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
+    expect(
+      screen.queryByRole("dialog", { name: "schedule:dialog.addTitle" })
+    ).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "open-new-add-session" }))
     expect(screen.getByLabelText("schedule:form.subject")).toHaveValue("")
     expect(screen.getByLabelText("schedule:form.startTime")).toHaveValue("")

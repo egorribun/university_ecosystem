@@ -4,11 +4,15 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.sql.dml import Insert
 
+import app.models as models
+from app.api.deps import get_current_admin_user_from_dishka, require_fresh_mfa
 from app.core.tenant import bypass_rls_ctx, get_current_tenant, tenant_id_ctx
+from app.main import app
 from app.management import reset_mfa
 from app.models.domain_events import StoredEvent
 from app.services.notifications import delivery
@@ -388,3 +392,54 @@ async def test_cancelled_real_notification_restores_both_scopes(monkeypatch):
     assert session.events == []
     assert "publish" not in session.operations
     assert "commit" not in session.operations
+
+
+RESET_NOTICE = {
+    "title": "Многофакторная аутентификация сброшена",
+    "title_en": "Multi-factor authentication was reset",
+    "body": (
+        "Администратор отключил ваши MFA-методы. "
+        "Настройте защиту повторно при следующем входе."
+    ),
+    "body_en": (
+        "An administrator removed your MFA methods. "
+        "Please set them up again on your next sign-in."
+    ),
+}
+
+
+@pytest.mark.asyncio
+async def test_command_reset_notice_is_stored_in_both_languages(monkeypatch):
+    session = prepare(monkeypatch, uuid4(), "")
+
+    await reset_mfa._reset_user_mfa(user_id=session.user.id, email=None, notify=True)
+
+    _, _, params = session.inserts[0]
+    assert {name: params[f"{name}_m0"] for name in RESET_NOTICE} == RESET_NOTICE
+
+
+@pytest.mark.asyncio
+async def test_admin_reset_notice_is_stored_in_both_languages(
+    async_client, user_factory, db_session, monkeypatch
+):
+    """The administrator's language must not decide what the owner reads later."""
+    admin = await user_factory(role="admin")
+    target = await user_factory()
+    monkeypatch.setitem(
+        app.dependency_overrides, get_current_admin_user_from_dishka, lambda: admin
+    )
+    monkeypatch.setitem(app.dependency_overrides, require_fresh_mfa, lambda: None)
+
+    response = await async_client.patch(
+        f"/users/{target.id}",
+        json={"reset_mfa": True},
+        headers={"Accept-Language": "en"},
+    )
+
+    assert response.status_code == 200
+    stored = (
+        await db_session.execute(
+            select(models.Notification).where(models.Notification.user_id == target.id)
+        )
+    ).scalar_one()
+    assert {name: getattr(stored, name) for name in RESET_NOTICE} == RESET_NOTICE
