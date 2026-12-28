@@ -132,14 +132,13 @@ const detachBridge = () => {
 }
 
 type PushMessageData = {
-  type: "PUSH_NOTIFICATION" | "SYNC_COMPLETE"
+  type: "PUSH_NOTIFICATION"
   recipientUserId?: unknown
 }
 
 const isPushMessage = (event: MessageEvent<unknown>): event is MessageEvent<PushMessageData> => {
   if (!event.data || typeof event.data !== "object") return false
-  const type = (event.data as { type?: unknown }).type
-  return type === "PUSH_NOTIFICATION" || type === "SYNC_COMPLETE"
+  return (event.data as { type?: unknown }).type === "PUSH_NOTIFICATION"
 }
 
 const attachBridge = () => {
@@ -158,12 +157,7 @@ const attachBridge = () => {
     if (!isPushMessage(event)) return
     const ownerId = getCurrentPushUserId()
     if (ownerId === null) return
-    const message = event.data
-    if (message.type === "PUSH_NOTIFICATION") {
-      if (message.recipientUserId !== ownerId) {
-        return
-      }
-    }
+    if (event.data.recipientUserId !== ownerId) return
     if (subscribers.size === 0) {
       pendingMessages.push({ event, ownerId })
       if (pendingMessages.length > MAX_PENDING_MESSAGES) pendingMessages.shift()
