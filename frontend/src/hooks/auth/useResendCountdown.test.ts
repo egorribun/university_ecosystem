@@ -47,6 +47,22 @@ describe("useResendCountdown", () => {
     expect(result.current).toBe(0)
   })
 
+  it("keeps counting when a tick leaves the number unchanged", () => {
+    const { result } = renderHook(() => useResendCountdown("2026-12-13T12:00:03Z"))
+
+    // The clock was set back, so this tick reads only half a second later.
+    act(() => {
+      vi.setSystemTime(new Date(NOW.getTime() - 500))
+      vi.advanceTimersByTime(1000)
+    })
+    expect(result.current).toBe(3)
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(result.current).toBe(2)
+  })
+
   it("starts no timer while there is nothing to count", () => {
     renderHook(() => useResendCountdown(null))
 

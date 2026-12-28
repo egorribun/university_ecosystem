@@ -10,9 +10,9 @@
  *          ``suggestEmailDomain``) + apply;
  *        * email-only persistence via ``useLocalStorage``
  *          (key: ``auth:lastEmail``); trusted-device consent is never persisted;
- *        * ``onSubmit`` that delegates to ``AuthContext.login`` and
- *          either redirects to ``redirectPath`` or hands off to
- *          ``useMfaFlow`` when a challenge is returned;
+ *        * ``onSubmit`` that delegates to ``AuthContext.login``; the page
+ *          redirects once the user arrives, and ``useMfaFlow`` takes over
+ *          when a challenge is returned;
  *
  *   2. ``useMfaFlow()`` — drives the MFA challenge views (TOTP, email OTP,
  *      and recovery codes). Splits errors into per-input vs
@@ -40,8 +40,8 @@ import { resolveRedirectPath } from "@/utils/redirect"
 import { loginSchema, type LoginValues } from "@/features/auth/schemas"
 import { describeRateLimit, describeSessionLimit } from "@/features/auth/serverErrors"
 import { describeMfaError } from "./describeMfaError"
+import { useResendCountdown } from "./useResendCountdown"
 import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
-import { useAuthStore } from "@/stores/useAuthStore"
 import {
   captureActiveTelemetryContext,
   type CapturedTelemetryContext,
@@ -59,9 +59,9 @@ type ChallengeWithAttempts = ChallengeMethod &
  * fuzzy email-domain suggestion (``suggestEmailDomain``).
  *
  * State transitions of interest:
- *  - submit → ``AuthContext.login`` → either redirect to
- *    ``redirectPath`` or surface a ``pendingMfa`` (which
- *    ``useMfaFlow`` then drives).
+ *  - submit → ``AuthContext.login`` → either a signed-in user (the login
+ *    page then redirects) or a ``pendingMfa`` (which ``useMfaFlow`` then
+ *    drives). Both mean the address was accepted.
  *  - email blur → ``trigger("email")`` then debounced suggestion
  *    population; ``applySuggestion()`` writes the suggested address
  *    back into the form and clears the suggestion banner.
@@ -102,15 +102,6 @@ export function resolveAuthErrorMessage(
 export function useLoginForm() {
   // Every key names its namespace explicitly ("auth:…").
   const { t } = useTranslation()
-  const navigate = useNavigate()
-  // Read TanStack canonical `search.redirect` (matches _auth.tsx:47
-  // writer) instead of legacy `location.state.from.pathname` (React Router
-  // pattern that writer never sets, so previous redirectPath was always the
-  // fallback /dashboard regardless of unauth deep-link origin).
-  //  race condition. See frontend/src/utils/redirect.ts for the
-  // shared helper used by Login.tsx + _public.tsx + here (3-place dedup).
-  const search = useRouterState({ select: (s) => s.location.search })
-  const redirectPath = resolveRedirectPath((search as { redirect?: unknown }).redirect)
   const { login, pendingMfa } = useAuth()
 
   // Persistence for user convenience
@@ -126,10 +117,12 @@ export function useLoginForm() {
   // React Hook Form Setup
   const form = useForm<LoginValues>({
     resolver: valibotResolver(loginSchema),
+    // The server cannot read this browser's storage, so hydration starts from
+    // the same empty form; the remembered address is filled in after mount.
     defaultValues: {
-      email: registeredEmail || savedEmail,
+      email: registeredEmail ?? "",
       password: "",
-      rememberEmail: Boolean(savedEmail),
+      rememberEmail: false,
       trustDevice: false,
     },
     mode: "onBlur", // Validate on blur for better UX
@@ -137,6 +130,7 @@ export function useLoginForm() {
 
   const {
     handleSubmit,
+    getValues,
     setValue,
     watch,
     setError,
@@ -144,30 +138,26 @@ export function useLoginForm() {
     trigger,
   } = form
 
+  const [rememberedAtMount] = useState(savedEmail)
+  useEffect(() => {
+    // Never over an address that is already there.
+    if (!getValues("email")) setValue("email", rememberedAtMount)
+    setValue("rememberEmail", Boolean(rememberedAtMount))
+  }, [rememberedAtMount, getValues, setValue])
+
   // Watch values for UI logic
   const currentEmail = watch("email")
 
   const onSubmit = async (data: LoginValues, telemetryContext: CapturedTelemetryContext) => {
     try {
-      const challenge = await telemetryContext.run(() =>
+      const outcome = await telemetryContext.run(() =>
         login(data.email, data.password, !!data.trustDevice)
       )
 
-      if (!challenge && useAuthStore.getState().user === null) {
-        return
-      }
+      // Nothing was accepted: keep the remembered address as it is.
+      if (outcome === null) return
 
-      if (data.rememberEmail) {
-        setSavedEmail(data.email)
-      } else {
-        setSavedEmail("")
-      }
-
-      if (challenge) {
-        return // Handled by MFA flow
-      }
-
-      navigate({ href: redirectPath, replace: true })
+      setSavedEmail(data.rememberEmail ? data.email : "")
     } catch (error) {
       setError("root", {
         type: "server",
@@ -285,25 +275,12 @@ export function useMfaFlow() {
     [loginChallenge]
   )
   const [emailChallenge, setEmailChallenge] = useState(initialEmailChallenge)
-  const [resendNow, setResendNow] = useState(() => Date.now())
 
   useEffect(() => {
     setEmailChallenge(initialEmailChallenge)
   }, [initialEmailChallenge])
 
-  const resendAvailableAt = emailChallenge?.resend_available_at
-    ? Date.parse(emailChallenge.resend_available_at)
-    : Number.NaN
-  const resendSeconds = Number.isFinite(resendAvailableAt)
-    ? Math.max(0, Math.ceil((resendAvailableAt - resendNow) / 1000))
-    : 0
-
-  useEffect(() => {
-    // Without an email challenge there is no countdown (resendSeconds is 0).
-    if (resendSeconds === 0) return
-    const timer = window.setTimeout(() => setResendNow(Date.now()), 1000)
-    return () => window.clearTimeout(timer)
-  }, [emailChallenge, resendSeconds])
+  const resendSeconds = useResendCountdown(emailChallenge?.resend_available_at)
 
   const generalMfaError = mfaErrorSource === "general" ? mfaError : null
 
@@ -380,7 +357,6 @@ export function useMfaFlow() {
     try {
       const rotated = await resendEmailMfaChallenge(emailChallenge.challenge_token)
       setEmailChallenge(rotated)
-      setResendNow(Date.now())
     } catch (error) {
       setMfaError(describeMfaError(error, t, t("auth:mfa.errors.generic")))
       setMfaErrorSource("general")

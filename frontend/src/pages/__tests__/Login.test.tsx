@@ -195,6 +195,54 @@ describe("Login page", () => {
     expect(captured).toEqual([{ username: "user@example.com", password: "secret123" }])
   }, 15000)
 
+  // The real AuthProvider publishes the signed-in user only after `login()`
+  // has returned, so the form cannot read the outcome from the store.
+  it.each([
+    ["remembers the address", true, "", "user@example.com"],
+    ["forgets the saved address", false, "other@example.com", ""],
+  ])(
+    "after a password sign-in %s",
+    async (_label, remember, saved, expected) => {
+      if (saved) localStorage.setItem("auth:lastEmail", JSON.stringify(saved))
+      server.use(
+        http.post("*/auth/login", () =>
+          HttpResponse.json({
+            access_token: "token-123",
+            token_type: "bearer",
+            user: testUser,
+            session: { signing_key: "test-key-123" },
+          })
+        )
+      )
+      const user = userEvent.setup()
+      await renderLogin({
+        initialPath: "/login?redirect=/events",
+        extraRoutes: [
+          { path: "/dashboard", Component: () => <div>Welcome!</div> },
+          { path: "/events", Component: () => <div>Events page</div> },
+        ],
+      })
+      const emailInput = screen.getByLabelText(matchText(tAuth("fields.email")), {
+        selector: 'input[type="email"]',
+      })
+      await user.clear(emailInput)
+      await user.type(emailInput, "user@example.com")
+      await user.type(
+        screen.getByLabelText(matchText(tAuth("fields.password")), {
+          selector: 'input[type="password"]',
+        }),
+        "secret123"
+      )
+      const box = screen.getByRole("checkbox", { name: tAuth("actions.rememberEmail") })
+      if ((box as HTMLInputElement).checked !== remember) await user.click(box)
+      await user.click(screen.getByRole("button", { name: tAuth("actions.signIn") }))
+
+      await waitFor(() => expect(screen.getByText("Events page")).toBeInTheDocument())
+      expect(localStorage.getItem("auth:lastEmail")).toBe(JSON.stringify(expected))
+    },
+    15000
+  )
+
   it.each([
     ["ru", "Сеанс завершён. Войдите снова."],
     ["en", "Your session has ended. Please sign in again."],
