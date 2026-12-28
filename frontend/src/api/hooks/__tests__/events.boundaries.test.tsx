@@ -125,6 +125,45 @@ describe("events list response boundaries", () => {
     expect(result.current.error?.message).toBe("304 response has no cached events page")
   })
 
+  it("returns the first cached page on a 304 response", async () => {
+    const filters = { language: "ru" }
+    const page = listPage([makeEvent("cached-304")])
+    const queryClient = freshClient()
+    queryClient.setQueryData(
+      eventsListQueryKey(filters),
+      { pages: [page], pageParams: [null] },
+      { updatedAt: 0 }
+    )
+    allEventsMock.mockResolvedValue({ status: 304, data: undefined })
+
+    const { result } = renderHook(() => useEventsListQuery(filters), {
+      wrapper: makeWrapper(queryClient),
+    })
+
+    await waitFor(() => expect(allEventsMock).toHaveBeenCalledOnce())
+    await waitFor(() => expect(result.current.isFetching).toBe(false))
+    expect(result.current.isError).toBe(false)
+    expect(result.current.isSuccess).toBe(true)
+    expect(result.current.events.map((event) => event.id)).toEqual(["cached-304"])
+  })
+
+  it.each([null, "not-an-object", {}, { pages: "not-an-array" }])(
+    "rejects a 304 when cached data is %j",
+    async (cached) => {
+      const filters = { language: "ru" }
+      const queryClient = freshClient()
+      // Use prefetchInfiniteQuery (no observer mounted) so invalid data hits the 304 guard directly.
+      queryClient.setQueryData(eventsListQueryKey(filters), cached, { updatedAt: 0 })
+      allEventsMock.mockResolvedValue({ status: 304, data: undefined })
+
+      await prefetchEventsListQuery(queryClient, filters)
+
+      expect(queryClient.getQueryState(eventsListQueryKey(filters))?.error?.message).toBe(
+        "304 response has no cached events page"
+      )
+    }
+  )
+
   it("does not send an order or activity parameter unless one was requested", async () => {
     allEventsMock.mockResolvedValue({ status: 200, data: listPage([]) })
 

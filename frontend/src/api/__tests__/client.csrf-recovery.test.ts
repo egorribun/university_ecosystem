@@ -902,3 +902,27 @@ describe("forced CSRF bootstrap", () => {
     expect(fetchSpy).toHaveBeenCalledOnce()
   })
 })
+
+// Verifies 429 handling does not assume error.config is always present.
+describe("response interceptor config guard", () => {
+  it("rejects a 429 error with no request config without throwing TypeError", async () => {
+    const { default: client } = await import("@/api/client")
+    const handler = Reflect.get(client.interceptors.response, "handlers") as Array<{
+      rejected?: (error: unknown) => Promise<unknown>
+    } | null>
+    const rejected = handler.find((entry) => typeof entry?.rejected === "function")?.rejected
+    expect(rejected).toBeDefined()
+    const rateLimitError = {
+      response: { status: 429, headers: new AxiosHeaders() },
+      config: undefined,
+    }
+
+    let caught: unknown
+    try {
+      await rejected!(rateLimitError)
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBe(rateLimitError)
+  })
+})

@@ -690,6 +690,66 @@ describe("api/client — SSR request branches", () => {
     expect(headers.get("X-Test-Header")).toBe("preserved")
     expect(fingerprintGetter).toHaveBeenCalledOnce()
   })
+
+  // Keeps SSR cookie forwarding working when fingerprint headers are absent.
+  it("forwards SSR cookies when the fingerprint getter returns undefined", async () => {
+    vi.stubGlobal(
+      "__ssrCookieGetter__",
+      vi.fn(() => "access_token_v2=ok")
+    )
+    vi.stubGlobal(
+      "__ssrFingerprintHeadersGetter__",
+      vi.fn(() => undefined)
+    )
+    const { default: ssrApi } = await import("@/api/client")
+    const seen: InternalAxiosRequestConfig[] = []
+    ssrApi.defaults.adapter = async (config): Promise<AxiosResponse> => {
+      seen.push(config)
+      return {
+        config,
+        data: { ok: true },
+        status: 200,
+        statusText: "OK",
+        headers: new AxiosHeaders(),
+        request: {},
+      }
+    }
+
+    await ssrApi.get("/news")
+
+    const headers = AxiosHeaders.from(seen[0]!.headers)
+    expect(headers.get("Cookie")).toBe("access_token_v2=ok")
+  })
+
+  it("preserves an existing User-Agent when SSR fingerprint omits userAgent", async () => {
+    vi.stubGlobal(
+      "__ssrCookieGetter__",
+      vi.fn(() => undefined)
+    )
+    vi.stubGlobal(
+      "__ssrFingerprintHeadersGetter__",
+      vi.fn(() => ({ acceptLanguage: "en" }))
+    )
+    const { default: ssrApi } = await import("@/api/client")
+    const seen: InternalAxiosRequestConfig[] = []
+    ssrApi.defaults.adapter = async (config): Promise<AxiosResponse> => {
+      seen.push(config)
+      return {
+        config,
+        data: { ok: true },
+        status: 200,
+        statusText: "OK",
+        headers: new AxiosHeaders(),
+        request: {},
+      }
+    }
+
+    await ssrApi.get("/news", { headers: { "User-Agent": "keep-me" } })
+
+    const headers = AxiosHeaders.from(seen[0]!.headers)
+    expect(headers.get("User-Agent")).toBe("keep-me")
+    expect(headers.get("Accept-Language")).toBe("en")
+  })
   it("preserves the request headers object when SSR metadata is absent", async () => {
     vi.doMock("@/api/interceptors/language", () => ({
       applyLanguageHeader: (config: InternalAxiosRequestConfig) => config,

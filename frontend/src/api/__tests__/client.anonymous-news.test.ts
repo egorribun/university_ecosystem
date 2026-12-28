@@ -59,6 +59,20 @@ describe("fetchAnonymousNewsPage", () => {
     expect(headers.has("Cookie")).toBe(false)
     expect(headers.has("Authorization")).toBe(false)
   })
+
+  // Keeps the cursor query param absent when no cursor is provided.
+  it("omits the cursor parameter when cursor is null", async () => {
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }))
+
+    await fetchAnonymousNewsPage({ language: "en", limit: 10, cursor: null })
+
+    const call = fetchMock.mock.calls[0]
+    expect(call).toBeDefined()
+    if (!call) throw new Error("fetch was not called")
+    const [input] = call
+    const url = input instanceof URL ? input : new URL(String(input), window.location.origin)
+    expect(url.searchParams.has("cursor")).toBe(false)
+  })
 })
 
 describe("anonymous public detail transports", () => {
