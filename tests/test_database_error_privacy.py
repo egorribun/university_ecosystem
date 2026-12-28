@@ -355,6 +355,24 @@ def test_sentry_event_is_cleaned_when_the_hint_names_no_error() -> None:
     assert hidden == {"message": "DETAIL:  [REDACTED]"}
 
 
+def test_sentry_event_that_cannot_be_cleaned_is_dropped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class _Unreadable(dict):
+        def items(self) -> NoReturn:
+            raise RuntimeError(_DETAIL)
+
+    with caplog.at_level(logging.WARNING, logger=privacy.__name__):
+        hidden = privacy.hide_database_values_in_event(_Unreadable(), {})
+
+    # None drops the event; raising would make Sentry send it as it came in.
+    assert hidden is None
+    assert [record.getMessage() for record in caplog.records] == [
+        "sentry event dropped: it could not be cleaned (RuntimeError)"
+    ]
+    assert _VALUE not in caplog.text
+
+
 def test_sentry_event_cuts_the_whole_message_of_a_driver_exception() -> None:
     message = f'неверный синтаксис для типа integer: "{_VALUE}"'
     event = {

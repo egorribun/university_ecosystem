@@ -16,6 +16,7 @@ and offline tools such as Alembic import the logging module.
 from __future__ import annotations
 
 import errno
+import logging
 import re
 import socket
 import ssl
@@ -28,6 +29,9 @@ from typing import Any
 from sqlalchemy.exc import StatementError
 
 _DRIVER_MODULES = ("psycopg", "asyncpg", "sqlite3", "sqlalchemy.dialects")
+
+# The standard logger: app.core.logging imports this module.
+_LOGGER = logging.getLogger(__name__)
 
 # The classes that SQLAlchemy, psycopg and asyncpg put before the message of a
 # database. What follows them may hold values, quoted or not.
@@ -262,15 +266,23 @@ def hide_database_values_in_event(event: Any, hint: Any) -> Any:
     """Sentry event processor: the same cut for every text of an event.
 
     The cut leaves no database message, so the fields of the captured error are
-    added: they name the constraint, table and column.
+    added: they name the constraint, table and column. A processor that raises is
+    skipped and the event would leave as it came in, so an event that cannot be
+    cleaned is dropped.
     """
-    cleaned = _copy_without_values(event, {})
-    # "exc_info" is None for a capture outside an except block. A processor that
-    # raises is skipped, and the event would leave as it came in.
-    error = (hint.get("exc_info") or (None, None))[1]
-    described = [] if error is None else database_error_texts(error)
-    if described:
-        cleaned.setdefault("extra", {})["database_error"] = "; ".join(described)
+    try:
+        cleaned = _copy_without_values(event, {})
+        # "exc_info" is None for a capture outside an except block.
+        error = (hint.get("exc_info") or (None, None))[1]
+        described = [] if error is None else database_error_texts(error)
+        if described:
+            cleaned.setdefault("extra", {})["database_error"] = "; ".join(described)
+    except Exception as failure:  # RZ-22-01-JUSTIFIED: fail-closed privacy fallback; None drops the event, a raise would send it uncleaned
+        _LOGGER.warning(
+            "sentry event dropped: it could not be cleaned (%s)",
+            type(failure).__name__,
+        )
+        return None
     return cleaned
 
 
