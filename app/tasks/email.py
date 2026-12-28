@@ -8,14 +8,18 @@ import inspect
 import json
 import logging
 import ssl
+import uuid
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from typing import Any, Literal, cast
 
 import aiosmtplib
 from cryptography.fernet import Fernet
+from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.nats_broker import broker
+from app.core.tenant import maintenance_tenant_scope
 from app.utils import email as email_utils
 
 _AUTH_EMAIL_KEY_CONTEXT = b"university-ecosystem:auth-email-delivery:v1"
@@ -329,16 +333,14 @@ async def send_auth_email(
         raise RuntimeError("Authentication email delivery failed") from None
 
 
-async def _deliver_lockout_alert(
-    to_email: str, full_name: str, locale: str | None
+async def _deliver_notice(
+    to_email: str, content: tuple[str, str, str], event: str
 ) -> Literal["sent", "failed"]:
     """Keep the recipient out of the traceback frames reported by the worker."""
     from app.core.config import settings
 
     message = EmailMessage()
-    subject, plain, html = email_utils.build_lockout_email_content(
-        full_name, locale=locale
-    )
+    subject, plain, html = content
     message["Subject"] = subject
     message["From"] = settings.mail_from or "no-reply@example.com"
     message["To"] = to_email
@@ -348,13 +350,56 @@ async def _deliver_lockout_alert(
         await _deliver_email_message(
             to_email=to_email,
             message=message,
-            insecure_event="auth.lockout_email.insecure_smtp",
-            fallback_event="auth.lockout_email.fallback",
-            error_event="auth.lockout_email.error",
+            insecure_event=f"{event}.insecure_smtp",
+            fallback_event=f"{event}.fallback",
+            error_event=f"{event}.error",
         )
     except EmailDeliveryError:
         return "failed"
     return "sent"
+
+
+async def _account_owner(user_id: str) -> tuple[str, str]:
+    """Return the owner's name and language; the latter as for a push."""
+    from app.core.database import async_session
+    from app.models import UserProfile
+    from app.services.recipient_language import account_languages
+
+    owner = uuid.UUID(user_id)
+    with maintenance_tenant_scope():
+        async with async_session() as db:
+            languages = await account_languages(db, [owner])
+            name = await db.scalar(
+                select(UserProfile.full_name).where(UserProfile.user_id == owner)
+            )
+    # A push of an unknown language carries the stored Russian text.
+    return name or "", languages.get(owner, "ru")
+
+
+async def _language_of_address(address: str) -> str:
+    """The language of the account that has ``address``; Russian where unknown."""
+    from app.core.database import async_session
+    from app.models import User
+    from app.services.recipient_language import account_languages
+
+    try:
+        with maintenance_tenant_scope():
+            async with async_session() as db:
+                owner = await db.scalar(
+                    select(User.id).where(func.lower(User.email) == address.lower())
+                )
+                if owner is None:
+                    return "ru"
+                return (await account_languages(db, [owner])).get(owner, "ru")
+    except (OSError, SQLAlchemyError) as exc:
+        # The warning about the lock matters more than its language. The error
+        # is not passed on: its trace would hold the address.
+        email_utils._log_event(
+            logging.WARNING,
+            "auth.lockout_email.language_unknown",
+            extra={"error_type": type(exc).__name__},
+        )
+        return "ru"
 
 
 @broker.task()
@@ -363,14 +408,45 @@ async def send_lockout_alert(
     full_name: str = "",
     locale: str | None = None,
 ) -> None:
-    """Distributed task for sending lockout alert emails."""
+    """Distributed task for sending lockout alert emails.
+
+    The mail takes the language of the account that has the address. The
+    signature stays that of the previous release, so that its workers accept
+    this release's jobs and this one accepts theirs. ``locale`` is what those
+    sent, the language of the failed attempt, and is not used.
+    """
     try:
-        outcome = await _deliver_lockout_alert(to_email, full_name, locale)
+        locale = await _language_of_address(to_email)
+        outcome = await _deliver_notice(
+            to_email,
+            email_utils.build_lockout_email_content(full_name, locale=locale),
+            "auth.lockout_email",
+        )
     finally:
         # Observability captures frame locals even when PII defaults are off.
         to_email = ""
         full_name = ""
         locale = None
+    # Raise only after the helper returned, from a frame that holds no recipient.
+    if outcome != "sent":
+        raise EmailDeliveryError
+
+
+@broker.task()
+async def send_mfa_reset_notice(to_email: str, user_id: str) -> None:
+    """Tell an owner, in their language, that their second factor was reset."""
+    try:
+        full_name, locale = await _account_owner(user_id)
+        outcome = await _deliver_notice(
+            to_email,
+            email_utils.build_mfa_reset_email_content(full_name, locale=locale),
+            "auth.mfa_reset_email",
+        )
+    finally:
+        # Observability captures frame locals even when PII defaults are off.
+        to_email = ""
+        full_name = ""
+        locale = ""
     # Raise only after the helper returned, from a frame that holds no recipient.
     if outcome != "sent":
         raise EmailDeliveryError

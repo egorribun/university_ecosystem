@@ -19,8 +19,6 @@ export type DialogProps = {
   subtitle?: ReactNode
   children: ReactNode
   footer?: ReactNode
-  /** Defaults to `md`. */
-  size?: "md"
   /** When true, the dialog takes the full screen height on narrow viewports. */
   fullScreenOnMobile?: boolean
   bodyClassName?: string

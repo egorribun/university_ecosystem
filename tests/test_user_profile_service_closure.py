@@ -236,7 +236,7 @@ async def test_admin_update_user_denies_non_admin(profile_service):
 async def test_admin_update_user_resets_mfa_and_notifies_target(profile_service):
     user_id = uuid4()
     db_user = MagicMock()
-    updated_user = SimpleNamespace(id=user_id)
+    updated_user = SimpleNamespace(id=user_id, email="owner@example.test")
     profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
     profile_service.repo._to_dto.return_value = updated_user
     data = MagicMock()
@@ -289,6 +289,7 @@ async def test_admin_reset_returns_fresh_mfa_dto_and_commits_notification_first(
         mfa_required=True,
         mfa_default_method="totp",
         email_mfa_enabled_at=MagicMock(),
+        email="owner@example.test",
     )
     profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
     profile_service.repo._to_dto.side_effect = lambda user: SimpleNamespace(
@@ -296,6 +297,7 @@ async def test_admin_reset_returns_fresh_mfa_dto_and_commits_notification_first(
         mfa_required=user.mfa_required,
         mfa_default_method=user.mfa_default_method,
         email_mfa_enabled_at=user.email_mfa_enabled_at,
+        email=user.email,
     )
     data = MagicMock()
     data.model_dump.return_value = {"reset_mfa": True}

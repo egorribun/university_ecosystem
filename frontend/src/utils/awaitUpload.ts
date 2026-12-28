@@ -5,10 +5,8 @@ export function awaitUpload<T>(
   onValue: (value: T) => void
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    if (signal.aborted) {
-      resolve()
-      return
-    }
+    // An upload that settles after the abort is ignored, and its failure is still handled.
+    if (signal.aborted) resolve()
     const onAbort = () => resolve()
     signal.addEventListener("abort", onAbort, { once: true })
     promise.then(

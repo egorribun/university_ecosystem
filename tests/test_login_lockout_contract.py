@@ -976,7 +976,7 @@ async def test_a_slow_or_failing_broker_does_not_show_which_accounts_exist(
             answers.append((error.status_code, error.detail, error.headers))
         return answers
 
-    async def take_five_seconds(*_args: object) -> None:
+    async def take_five_seconds(*_args: object, **_kwargs: object) -> None:
         lockout_clock.advance(5)
         if broker_error is not None:
             raise broker_error

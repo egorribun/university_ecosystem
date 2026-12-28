@@ -653,6 +653,8 @@ def _notification(user_id: UUID) -> SimpleNamespace:
         user_id=user_id,
         title="Title",
         body="Body",
+        title_en=None,
+        body_en=None,
         url="/news/1",
         type="news",
         created_at=NOW,

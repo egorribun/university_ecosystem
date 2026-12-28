@@ -155,6 +155,8 @@ def lifecycle(monkeypatch):
                 raise state.exit_error
 
     monkeypatch.setattr(owned, "committed_baseline", baseline)
+    state.upgrade = Mock()
+    monkeypatch.setattr(acceptance, "upgrade_to_head", state.upgrade)
     request = Mock()
     request.getfixturevalue.side_effect = (
         lambda name: server if name == "owned_baseline_server" else []
@@ -226,6 +228,9 @@ async def test_lifecycle_ignores_ambient_urls_and_restores_context(
     try:
         async with _database(state) as (engine, sessions):
             assert (engine, sessions) == (state.engine, state.sessions)
+            # The committed baseline is brought to the head before it is used.
+            state.upgrade.assert_called_once()
+            assert state.upgrade.call_args.args[0].url == state.url
             assert acceptance.tenant_id_ctx.get() != "previous-tenant"
             assert UUID(acceptance.tenant_id_ctx.get())
             assert acceptance.bypass_rls_ctx.get() is False

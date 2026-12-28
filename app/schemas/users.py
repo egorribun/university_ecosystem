@@ -244,6 +244,8 @@ class UserProfileUpdate(UserProfileBase, UserPreferencesBase, UserEducationBase)
     profile_detail: UserProfileBase | None = None
     preferences: UserPreferencesBase | None = None
     education_path: UserEducationBase | None = None
+    # The language chosen on the site; mails and pushes to the account use it.
+    notification_language: Literal["ru", "en"] | None = None
 
     @model_validator(mode="before")
     @classmethod

@@ -145,7 +145,7 @@ async def test_validate_credentials_invalid_password_triggers_lockout(
             )
 
         assert exc.value.status_code == 423
-        mock_kick.assert_awaited_once_with("test@example.com", "John Doe", "en")
+        mock_kick.assert_awaited_once_with("test@example.com", "John Doe")
 
 
 @pytest.mark.asyncio
@@ -829,7 +829,7 @@ async def test_the_failure_that_locks_the_account_writes_to_its_owner(
         refusal = await login.refused(make_test_password())
 
     assert (refusal.status_code, refusal.headers) == (423, {"Retry-After": "200"})
-    kick.assert_awaited_once_with(_EMAIL, addressed, "ru")
+    kick.assert_awaited_once_with(_EMAIL, addressed)
 
 
 async def test_an_account_locked_while_the_password_was_checked_stays_locked():

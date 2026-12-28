@@ -179,3 +179,144 @@ async def test_login_lockout_race_condition(
         select(FailedLoginAttempt).where(FailedLoginAttempt.email == user.email)
     )
     assert len(result.scalars().all()) >= 2
+
+
+@pytest.mark.parametrize(
+    ("owner", "asked_in"),
+    [("ru", "en"), ("en", "ru"), (None, "en")],
+    ids=["russian-owner", "english-owner", "owner-of-unknown-language"],
+)
+async def test_the_lockout_mail_is_written_in_the_owners_language(
+    async_client, user_factory, db_session, monkeypatch, owner, asked_in
+):
+    """Whoever failed to sign in may not be the owner, nor read their language."""
+    import uuid
+
+    from app.models import ActiveSession
+    from app.tasks import email as email_tasks
+
+    monkeypatch.setattr(settings, "auth_lockout_thresholds", "2:3")
+    monkeypatch.setattr(settings, "auth_lockout_history_minutes", 5)
+    monkeypatch.setitem(async_client.headers, "Accept-Language", asked_in)
+    user = await user_factory(
+        hashed_password=await get_password_hash("ValidPass123!"),
+        is_active=True,
+        email_verified_at=datetime.now(UTC),
+    )
+    if owner is not None:
+        db_session.add(
+            ActiveSession(
+                user_id=user.id,
+                jti=str(uuid.uuid4()),
+                accept_language=owner,
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+            )
+        )
+        await db_session.commit()
+
+    with patch.object(
+        email_tasks.send_lockout_alert, "kick", new=AsyncMock()
+    ) as queued:
+        for _ in range(2):
+            refused = await _login(async_client, user.email, "WrongPass!1")
+
+    # The answer keeps the language of the person who asked.
+    assert refused.status_code == status.HTTP_423_LOCKED
+    assert (
+        translate("errors.auth.account_locked", locale=asked_in)
+        in refused.json()["detail"]
+    )
+
+    message = await _lockout_mail(
+        monkeypatch, *queued.await_args.args, **queued.await_args.kwargs
+    )
+    assert message["To"] == user.email
+    assert message["Subject"] == translate(
+        "email.lockout.subject", locale=owner or "ru"
+    )
+
+
+async def _lockout_mail(monkeypatch, *args, **kwargs):
+    """Run the lockout job and return the message it would send."""
+    from app.tasks import email as email_tasks
+
+    deliver = AsyncMock()
+    monkeypatch.setattr(email_tasks, "_deliver_email_message", deliver)
+    await email_tasks.send_lockout_alert(*args, **kwargs)
+    return deliver.await_args.kwargs["message"]
+
+
+def _job_of_the_previous_release(
+    to_email: str, full_name: str = "", locale: str | None = None
+) -> None:
+    """The parameters that the previous release's worker accepts."""
+
+
+async def test_a_worker_of_the_previous_release_accepts_the_queued_lockout_job(
+    async_client, user_factory, monkeypatch
+):
+    """API and workers are replaced one after the other, in either order."""
+    import inspect
+
+    from app.tasks import email as email_tasks
+
+    monkeypatch.setattr(settings, "auth_lockout_thresholds", "2:3")
+    monkeypatch.setattr(settings, "auth_lockout_history_minutes", 5)
+    user = await user_factory(
+        hashed_password=await get_password_hash("ValidPass123!"),
+        is_active=True,
+        email_verified_at=datetime.now(UTC),
+        notification_language="en",
+    )
+
+    with patch.object(
+        email_tasks.send_lockout_alert, "kick", new=AsyncMock()
+    ) as queued:
+        for _ in range(2):
+            await _login(async_client, user.email, "WrongPass!1")
+
+    # An unknown keyword raises here, as it would in the old worker.
+    bound = inspect.signature(_job_of_the_previous_release).bind(
+        *queued.await_args.args, **queued.await_args.kwargs
+    )
+    assert bound.arguments == {"to_email": user.email, "full_name": "Test User"}
+    current = inspect.signature(email_tasks.send_lockout_alert.__wrapped__)
+    assert list(current.parameters) == list(
+        inspect.signature(_job_of_the_previous_release).parameters
+    )
+
+
+async def test_a_job_of_the_previous_release_takes_the_owners_language(
+    user_factory, monkeypatch
+):
+    """Its third argument names the language of the failed attempt."""
+    user = await user_factory(notification_language="en")
+
+    message = await _lockout_mail(monkeypatch, user.email.upper(), "Owner", "ru")
+
+    assert message["Subject"] == translate("email.lockout.subject", locale="en")
+
+
+async def test_the_lockout_mail_goes_out_when_its_language_cannot_be_read(
+    monkeypatch, caplog
+):
+    from sqlalchemy.exc import OperationalError
+
+    import app.core.database as database
+
+    def _unavailable():
+        raise OperationalError("SELECT", {}, Exception("database away"))
+
+    monkeypatch.setattr(database, "async_session", _unavailable)
+    caplog.set_level(logging.WARNING)
+
+    message = await _lockout_mail(monkeypatch, "owner@example.com", "Owner")
+
+    assert message["Subject"] == translate("email.lockout.subject", locale="ru")
+    warnings = [
+        record
+        for record in caplog.records
+        if record.getMessage() == "auth.lockout_email.language_unknown"
+    ]
+    assert [record.error_type for record in warnings] == ["OperationalError"]
+    assert "owner@example.com" not in caplog.text

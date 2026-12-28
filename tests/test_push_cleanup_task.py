@@ -48,6 +48,7 @@ async def test_send_test_processes_results_after_delivery() -> None:
         endpoint="https://push.example.test/sub",
         topics=["system"],
         user=None,
+        session_id=None,
     )
     result = WebPushResult(
         subscription_id=subscription.id,

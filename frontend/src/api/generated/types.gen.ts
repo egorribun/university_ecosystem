@@ -3224,6 +3224,10 @@ export type UserProfileUpdate = {
    */
   institute?: string | null
   /**
+   * Notification Language
+   */
+  notification_language?: "ru" | "en" | null
+  /**
    * Position
    */
   position?: string | null

@@ -4,6 +4,7 @@ import { Moon, Sun, Monitor } from "lucide-react"
 
 import { useLanguage, type SupportedLanguage } from "@/contexts/LanguageContext"
 import { useTheme } from "@/contexts/ThemeContext"
+import { useAccountLanguage } from "@/pages/settings/hooks/useAccountLanguage"
 
 import {
   RadioGroup,
@@ -22,6 +23,7 @@ export function AppearanceSection(_props: SettingsSectionProps) {
   const { t } = useTranslation(["settings", "common"])
   const { language, setLanguage, available: availableLanguages } = useLanguage()
   const { theme, setTheme, resolvedTheme: resolvedColorScheme } = useTheme()
+  const saveAccountLanguage = useAccountLanguage()
 
   const handleThemeChange = useCallback(
     (_: ChangeEvent<HTMLInputElement> | null, value: string) => {
@@ -33,8 +35,9 @@ export function AppearanceSection(_props: SettingsSectionProps) {
   const handleLanguageChange = useCallback(
     (_: ChangeEvent<HTMLInputElement> | null, value: string) => {
       setLanguage(value as SupportedLanguage)
+      saveAccountLanguage(value as SupportedLanguage)
     },
-    [setLanguage]
+    [setLanguage, saveAccountLanguage]
   )
 
   const themeOptions: { value: ThemeMode; label: string; icon: typeof Moon }[] = [

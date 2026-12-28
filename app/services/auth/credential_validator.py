@@ -280,7 +280,7 @@ class CredentialValidator:
             # Do not send a security notification to an address the account has
             # not proven it controls.
             if user.email_verified_at is not None:
-                await self._alert_owner_once(user, email, locale)
+                await self._alert_owner_once(user, email)
             self._raise_lockout_response(locale, retry_after)
 
         from app.api.validation import raise_unauthorized
@@ -291,13 +291,13 @@ class CredentialValidator:
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    async def _alert_owner_once(self, user: Any, email: str, locale: str) -> None:
+    async def _alert_owner_once(self, user: Any, email: str) -> None:
         """E-mail the owner unless one was already sent in the cooldown period."""
         if not await self.lockout_service.claim_owner_alert(email, user.id):
             return
         queued = False
         try:
-            await self._trigger_lockout_alert(email, user.full_name or "", locale)
+            await self._trigger_lockout_alert(email, user.full_name or "")
             queued = True
         except (OSError, RuntimeError, nats.errors.Error) as exc:
             # The broker is unavailable (RuntimeError: JetStream is not ready).
@@ -308,9 +308,9 @@ class CredentialValidator:
             if not queued:
                 await self.lockout_service.release_owner_alert(email)
 
-    async def _trigger_lockout_alert(
-        self, email: str, full_name: str, locale: str
-    ) -> None:
+    async def _trigger_lockout_alert(self, email: str, full_name: str) -> None:
         from app.tasks.email import send_lockout_alert
 
-        await send_lockout_alert.kick(email, full_name, locale)
+        # No language goes along: the mail takes the owner's, which the worker
+        # finds by the address, not that of this attempt.
+        await send_lockout_alert.kick(email, full_name)

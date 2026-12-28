@@ -6321,6 +6321,21 @@
             ],
             "title": "Institute"
           },
+          "notification_language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ru",
+                  "en"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notification Language"
+          },
           "position": {
             "anyOf": [
               {

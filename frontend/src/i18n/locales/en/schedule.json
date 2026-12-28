@@ -140,6 +140,7 @@
   },
   "empty": {
     "selectGroup": "Select a group to view schedule",
+    "noSchedule": "No schedule added yet",
     "allFiltered": "All lessons are hidden by current filters",
     "resetFilters": "Reset filters"
   },
@@ -202,6 +203,7 @@
     "addError": "Couldn't add the lesson",
     "deleted": "Lesson removed",
     "deleteError": "Couldn't remove the lesson",
+    "exportError": "Failed to export schedule",
     "lessonMissing": "This lesson is no longer in the schedule."
   },
   "parity": {

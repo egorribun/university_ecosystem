@@ -173,6 +173,7 @@ describe("sign-out", () => {
     ["without a subscription", () => void installBrowser(false)],
     ["without a registration", () => installBrowser().getRegistration.mockResolvedValue(undefined)],
     ["without service workers", () => void vi.stubGlobal("navigator", {})],
+    ["without a push manager", () => installBrowser().getRegistration.mockResolvedValue({})],
   ])("only forgets the stored data %s", async (_case, arrange) => {
     remember("owner-a")
     arrange()
@@ -226,6 +227,34 @@ describe("sign-in", () => {
 
     expect(mocks.releasePushServerBinding).toHaveBeenCalledOnce()
     expect(mocks.syncPushForConfirmedIdentity).not.toHaveBeenCalled()
+  })
+
+  it("does not let a load that hangs keep another account's subscription here", async () => {
+    remember("owner-a")
+    const { subscription } = installBrowser()
+    let arrive: (code: object) => void = () => {}
+    const code = new Promise<object>((resolve) => {
+      arrive = resolve
+    })
+    const { syncPushAfterSignIn } = await load(() => code)
+    vi.useFakeTimers()
+
+    syncPushAfterSignIn("7")
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(subscription.unsubscribe).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(subscription.unsubscribe).toHaveBeenCalledOnce()
+    expect(stored()).toEqual([null, null, null])
+    expect(mocks.syncPushForConfirmedIdentity).not.toHaveBeenCalled()
+
+    // The account is still registered once the code arrives.
+    arrive(pushCode())
+    await vi.waitFor(() =>
+      expect(mocks.syncPushForConfirmedIdentity.mock.calls).toEqual([[{ expectedUserId: "7" }]])
+    )
+    expect(mocks.logWarning).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("still revokes another account's subscription when the code cannot be fetched", async () => {

@@ -166,48 +166,58 @@ describe("usePushPreferences", () => {
   const renderOwned = async (answer: () => Promise<PushTopicsResponse>) => {
     mockGetExistingPushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
     mockFetchPushTopics.mockImplementation(answer)
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const digest = vi.spyOn(crypto.subtle, "digest")
-    const rendered = renderHook(() => usePushPreferences(), {
-      wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
-    })
+    const rendered = renderHook(() => usePushPreferences(), { wrapper })
     await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalled())
     await waitFor(() => expect(rendered.result.current.pushInitializing).toBe(false))
-    return { ...rendered, client, digest }
+    return rendered
   }
 
-  /** Resolves once no request is open and the device check that waited for one has run. */
-  const deviceChecked = async (client: QueryClient, digest?: { mock: { results: unknown[] } }) => {
-    await waitFor(() => expect(client.isFetching()).toBe(0))
-    await act(async () => {})
+  /** The server's answer is in and the browser found the subscription. */
+  const answerArrived = (result: { current: ReturnType<typeof usePushPreferences> }) =>
+    waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+  /** The answer named devices, and this endpoint has been compared with them. */
+  const deviceCheckRan = async (digest: { mock: { results: { value: unknown }[] } }) => {
+    await waitFor(() => expect(digest.mock.results).not.toHaveLength(0))
     await act(async () => {
-      await Promise.all(
-        (digest?.mock.results ?? []).map((call) => (call as { value: unknown }).value)
-      )
+      await Promise.all(digest.mock.results.map((call) => call.value))
     })
   }
 
   it("shows push as off on a device that a newer one replaced", async () => {
-    const { result, client, digest } = await renderOwned(async () => ({
-      ...serverTopics(false),
-      device_fingerprints: ["000000000000"],
-    }))
-    await deviceChecked(client, digest)
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      const { result } = await renderOwned(async () => ({
+        ...serverTopics(false),
+        device_fingerprints: ["000000000000"],
+      }))
+      await deviceCheckRan(digest)
 
-    expect(digest).toHaveBeenCalled()
-    expect(result.current.notificationsEnabled).toBe(false)
-    expect(mockFetchPushTopics).toHaveBeenCalledOnce()
+      expect(result.current.notificationsEnabled).toBe(false)
+      expect(mockFetchPushTopics).toHaveBeenCalledOnce()
+    } finally {
+      digest.mockRestore()
+    }
   })
 
-  it.each([
-    ["the server lists this device", [THIS_BROWSER_FINGERPRINT]],
-    ["the answer names no devices", undefined],
-  ])("keeps push on while %s", async (_case, devices) => {
-    const { result, client, digest } = await renderOwned(async () => ({
-      ...serverTopics(false),
-      device_fingerprints: devices,
-    }))
-    await deviceChecked(client, digest)
+  it("keeps push on while the server lists this device", async () => {
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      const { result } = await renderOwned(async () => ({
+        ...serverTopics(false),
+        device_fingerprints: [THIS_BROWSER_FINGERPRINT],
+      }))
+      await deviceCheckRan(digest)
+
+      expect(result.current.notificationsEnabled).toBe(true)
+    } finally {
+      digest.mockRestore()
+    }
+  })
+
+  it("keeps push on while the answer names no devices", async () => {
+    const { result } = await renderOwned(async () => serverTopics(false))
+    await answerArrived(result)
 
     expect(result.current.notificationsEnabled).toBe(true)
   })
@@ -215,7 +225,7 @@ describe("usePushPreferences", () => {
   it("keeps the subscription made while the server was still answering", async () => {
     installNotification("granted")
     let answer: (value: PushTopicsResponse) => void = () => {}
-    const { result, client, digest } = await renderOwned(
+    const { result } = await renderOwned(
       () =>
         new Promise<PushTopicsResponse>((resolve) => {
           answer = resolve
@@ -228,20 +238,28 @@ describe("usePushPreferences", () => {
       await result.current.enableNotifications()
     })
 
-    await act(async () => {
-      answer({ ...serverTopics(false), device_fingerprints: [] })
-    })
-    await deviceChecked(client, digest)
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      await act(async () => {
+        answer({ ...serverTopics(false), device_fingerprints: [] })
+      })
+      await deviceCheckRan(digest)
+      await act(async () => {
+        await result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
 
-    expect(digest).toHaveBeenCalled()
-    expect(result.current.notificationsEnabled).toBe(true)
+      expect(result.current.notificationsEnabled).toBe(true)
+      expect(mockUpdatePushTopics).toHaveBeenLastCalledWith(renewed.endpoint, expect.anything())
+    } finally {
+      digest.mockRestore()
+    }
   })
 
   it("keeps push on when the server cannot be asked", async () => {
-    const { result, client } = await renderOwned(async () => {
+    const { result } = await renderOwned(async () => {
       throw new Error("offline")
     })
-    await deviceChecked(client)
+    await answerArrived(result)
 
     expect(result.current.notificationsEnabled).toBe(true)
   })
@@ -258,9 +276,9 @@ describe("usePushPreferences", () => {
     const rendered = renderHook(() => usePushPreferences(), {
       wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
     })
-    await waitFor(() => expect(rendered.result.current.pushInitializing).toBe(false))
-    await deviceChecked(client)
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalled())
     await waitFor(() => expect(rendered.result.current.topicsFetching).toBe(false))
+    await waitFor(() => expect(rendered.result.current.pushInitializing).toBe(false))
     return rendered
   }
 

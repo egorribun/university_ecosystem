@@ -29,6 +29,7 @@ from app.core.db.listeners import set_pg_tenant_context
 from app.core.tenant import bypass_rls_ctx, tenant_id_ctx
 from app.models import User
 from tests.fixtures import owned_baseline_postgres as owned
+from tests.helpers.owned_migrations import upgrade_to_head
 
 initialize_database_for_tests = owned.initialize_database_for_tests
 prepare_database = owned.prepare_database
@@ -84,6 +85,8 @@ async def _mfa_database(
     """Provision privileged DDL only on an active lease; exercise MFA without bypass."""
     server = request.getfixturevalue("owned_baseline_server")
     with owned.committed_baseline(server) as baseline:
+        # The model has columns that revisions after the baseline add.
+        await asyncio.to_thread(upgrade_to_head, baseline)
         tenant = uuid4()
         role = f"mfa_reader_writer_{uuid4().hex}"
         admin = create_engine(
@@ -101,8 +104,10 @@ async def _mfa_database(
                         "public.users, public.mfa_challenges, public.mfa_email_deliveries, "
                         "public.mfa_totp_enrollments, public.recovery_codes, public.trusted_devices, "
                         "public.active_sessions, public.stored_events, "
-                        # MFA lifecycle changes also consume outstanding reset and email-change links.
-                        "public.password_reset_tokens, public.email_change_tokens "
+                        # MFA lifecycle changes also consume outstanding reset and email-change links,
+                        # and stop Web Push to the sign-ins that they end.
+                        "public.password_reset_tokens, public.email_change_tokens, "
+                        "public.push_subscriptions "
                         f'TO "{role}"'
                     )
                 )

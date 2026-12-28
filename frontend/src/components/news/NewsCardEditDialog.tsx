@@ -332,7 +332,6 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
           ? t("common:dialogs.unsavedChanges.description")
           : t("news:dialogs.edit.description")
       }
-      size="md"
       fullScreenOnMobile
       closeLabel={t("common:buttons.close")}
       bodyClassName="space-y-4"

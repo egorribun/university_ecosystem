@@ -990,6 +990,96 @@ async def test_mfa_reset_real_producer_uses_target_owner_under_bypass(
         admin.dispose()
 
 
+@contextlib.asynccontextmanager
+async def _language_account(rls_schema, monkeypatch, *, language):
+    """An account of tenant A and sessions of the ordinary role for code of its own."""
+    from app.core import database
+    from app.core.config import settings
+    from app.core.db.listeners import register_tenant_listeners
+
+    register_tenant_listeners()
+    account = uuid.uuid4()
+    address = f"Reader-{account.hex}@language.invalid"
+    admin = _engine(rls_schema.admin)
+    with admin.begin() as connection:
+        connection.execute(
+            sa.text(
+                "INSERT INTO users (id, email, hashed_password, tenant_id, "
+                "notification_language) VALUES (:id, :email, 'x', :tenant, :language)"
+            ),
+            {
+                "id": account,
+                "email": address,
+                "tenant": _TENANT_A,
+                "language": language,
+            },
+        )
+    engine = create_async_engine(
+        rls_schema.ordinary.set(drivername="postgresql+asyncpg", query={}),
+        poolclass=sa.pool.NullPool,
+        hide_parameters=True,
+        connect_args={"timeout": 5},
+    )
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(database, "async_session", sessions)
+    monkeypatch.setattr(settings, "mvp_tenant_id", _TENANT_A)
+
+    def stored() -> str | None:
+        with admin.connect() as connection:
+            return connection.scalar(
+                sa.text("SELECT notification_language FROM users WHERE id = :id"),
+                {"id": account},
+            )
+
+    try:
+        yield SimpleNamespace(
+            id=account, address=address, sessions=sessions, stored=stored
+        )
+    finally:
+        await engine.dispose()
+        admin.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_mail_job_reads_the_owners_language_without_a_request(
+    rls_schema: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``users`` is under forced RLS, and a mail job has no request to scope it."""
+    from app.services.recipient_language import account_languages
+    from app.tasks import email as email_tasks
+
+    async with _language_account(rls_schema, monkeypatch, language="en") as account:
+        tenant_token = tenant_id_ctx.set("")
+        try:
+            async with account.sessions() as session:
+                # The trap: without a tenant scope the account is not there.
+                assert await account_languages(session, [account.id]) == {}
+            assert await email_tasks._language_of_address(account.address.lower()) == (
+                "en"
+            )
+            assert await email_tasks._account_owner(str(account.id)) == ("", "en")
+            assert tenant_id_ctx.get() == ""
+        finally:
+            tenant_id_ctx.reset(tenant_token)
+
+
+@pytest.mark.asyncio
+async def test_a_sign_in_stores_its_language_only_inside_the_accounts_tenant(
+    rls_schema: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.recipient_language import remember_sign_in_language
+
+    async with _language_account(rls_schema, monkeypatch, language=None) as account:
+        for tenant, expected in ((_TENANT_B, None), (_TENANT_A, "en")):
+            tenant_token = tenant_id_ctx.set(str(tenant))
+            try:
+                async with account.sessions() as session:
+                    await remember_sign_in_language(session, account.id, "en")
+            finally:
+                tenant_id_ctx.reset(tenant_token)
+            assert account.stored() == expected
+
+
 def _reset_token_privileges(connection: Connection, role: str) -> set[str]:
     """Every effective table and column privilege of ``role`` on reset links."""
     table = {
