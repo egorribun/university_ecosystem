@@ -11,7 +11,7 @@ import { usePushPreferences } from "../usePushPreferences"
 // subscription code and the hook are the real ones.
 vi.unmock("@/push/subscribe")
 vi.mock("@/api/generated", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/api/generated")>()),
+  ...(await importOriginal<typeof gen>()),
   getPushTopicsApiV1PushTopicsGet: vi.fn(),
   subscribeApiV1PushSubscribePost: vi.fn(),
 }))
