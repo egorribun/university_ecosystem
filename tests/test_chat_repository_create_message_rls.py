@@ -11,6 +11,8 @@ from __future__ import annotations
 import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 import app.repositories.chat_repository as chat_module
 from app.models.chat import Message
 from app.repositories.chat_repository import ChatRepository
@@ -68,3 +70,18 @@ async def test_create_message_skips_identity_binding_off_postgresql() -> None:
 
     db.execute.assert_not_awaited()
     assert order == ["add", "flush"]
+
+
+async def test_create_message_rejects_missing_sender_on_postgresql() -> None:
+    repo, db, order = _repo("postgresql")
+    message = Message(chat_id=CHAT_ID, sender_id=None, content="hello")
+
+    with pytest.raises(
+        ValueError, match=r"^user_id is required for PostgreSQL message access$"
+    ):
+        await repo.create_message(message)
+
+    assert order == []
+    db.execute.assert_not_awaited()
+    db.add.assert_not_called()
+    db.flush.assert_not_awaited()
