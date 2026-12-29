@@ -181,12 +181,14 @@ async def test_delete_event_skips_image_cleanup_when_image_is_missing(
 ):
     service, _, repo = event_service_closure
     event = _event(image_url=None)
-    repo.get.return_value = event
-    repo.get_event_file_urls.return_value = []
+    repo.get_for_edit.return_value = event
+    repo.delete_event_files.return_value = []
 
     with patch("app.utils.files.delete_static_file", new=AsyncMock()) as delete_file:
         assert await service.delete_event(event.id) is True
 
+    repo.get.assert_not_awaited()
+    repo.get_event_file_urls.assert_not_awaited()
     delete_file.assert_not_awaited()
 
 
@@ -273,8 +275,8 @@ async def test_delete_event_keeps_committed_deletion_when_image_storage_fails(
     service, uow, repo = event_service_closure
     private_image_url = f"/static/tmp/event_images/{uuid4()}.jpg"
     event = _event(image_url=private_image_url)
-    repo.get.return_value = event
-    repo.get_event_file_urls.return_value = []
+    repo.get_for_edit.return_value = event
+    repo.delete_event_files.return_value = []
     order: list[str] = []
 
     async def commit():
@@ -294,6 +296,8 @@ async def test_delete_event_keeps_committed_deletion_when_image_storage_fails(
         deleted = await service.delete_event(event.id)
 
     assert deleted is True
+    repo.get.assert_not_awaited()
+    repo.get_event_file_urls.assert_not_awaited()
     assert order == ["commit", f"image:{event.id}"]
     repo.delete.assert_awaited_once_with(event.id)
     assert "Failed to safely clean event image" in caplog.text
@@ -580,8 +584,8 @@ async def test_deleted_event_loses_its_row_and_reports_leftovers(
 ):
     service, _, repo = event_service_closure
     event = _event(image_url="/static/event_images/poster.jpg")
-    repo.get.return_value = event
-    repo.get_event_file_urls.return_value = ["/static/event_files/agenda.pdf"]
+    repo.get_for_edit.return_value = event
+    repo.delete_event_files.return_value = ["/static/event_files/agenda.pdf"]
 
     with (
         patch(
@@ -593,6 +597,8 @@ async def test_deleted_event_loses_its_row_and_reports_leftovers(
     ):
         assert await service.delete_event(event.id) is True
 
+    repo.get.assert_not_awaited()
+    repo.get_event_file_urls.assert_not_awaited()
     repo.delete.assert_awaited_once_with(event.id)
     assert [
         (e["event"], e["log_level"], e["exception_type"], e["object_ref"])
