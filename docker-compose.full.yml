@@ -318,11 +318,6 @@ services:
       - "127.0.0.1:15433:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      # Multi-database init. A single postgres container backs TWO logical
-      # databases: `university` (POSTGRES_DB env, auto-created) + `spicedb`
-      # (created via init script). Init scripts run ONLY on first postgres
-      # startup (empty data dir); re-trigger via `docker compose down -v && up`.
-      - ./infrastructure/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}" ]
       interval: 5s
@@ -1386,8 +1381,7 @@ services:
         printf '%s' "$$METRICS_BASIC_AUTH_PASSWORD" > /tmp/backend_metrics_password
         exec /bin/prometheus \
           --config.file=/etc/prometheus/prometheus.yml \
-          --storage.tsdb.retention.time=15d \
-          --web.enable-remote-write-receiver
+          --storage.tsdb.retention.time=15d
     environment:
       METRICS_BASIC_AUTH_PASSWORD: ${METRICS_BASIC_AUTH_PASSWORD:?METRICS_BASIC_AUTH_PASSWORD is required - run start-docker.ps1}
     ports:

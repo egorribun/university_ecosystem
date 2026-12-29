@@ -249,8 +249,6 @@ class NatsTaskBroker:
         self._subject_prefix = "tasks"
         self._chat_events_stream_name = "CHAT_EVENTS"
         self._chat_events_subject = "chat.*"
-        self._notifications_events_stream_name = "NOTIFICATIONS_EVENTS"
-        self._notifications_events_subject = "notifications.*"
         self._outbox_events_stream_name = "OUTBOX_EVENTS"
         self._outbox_events_subject = "outbox.*"
         self._cache_invalidations_stream_name = "CACHE_INVALIDATIONS"
@@ -285,7 +283,7 @@ class NatsTaskBroker:
                         await self._ensure_streams(js)
                         self._js = js
                         _logger.info(
-                            "Re-provisioned NATS JetStream (5 file-backed streams)"
+                            "Re-provisioned NATS JetStream (4 file-backed streams)"
                         )
                     return
                 await self._close_unlocked()
@@ -339,7 +337,7 @@ class NatsTaskBroker:
                     # Publish the initialized context only after every stream is ready.
                     self._js = js
                     _logger.info(
-                        "Connected to NATS JetStream (5 file-backed streams provisioned)"
+                        "Connected to NATS JetStream (4 file-backed streams provisioned)"
                     )
             except asyncio.CancelledError:
                 await self._cleanup_after_connect_failure()
@@ -365,13 +363,6 @@ class NatsTaskBroker:
             StreamConfig(
                 name=self._chat_events_stream_name,
                 subjects=[self._chat_events_subject],
-                storage=StorageType.FILE,
-                retention=RetentionPolicy.LIMITS,
-                max_age=_SEVEN_DAYS_SECONDS,
-            ),
-            StreamConfig(
-                name=self._notifications_events_stream_name,
-                subjects=[self._notifications_events_subject],
                 storage=StorageType.FILE,
                 retention=RetentionPolicy.LIMITS,
                 max_age=_SEVEN_DAYS_SECONDS,

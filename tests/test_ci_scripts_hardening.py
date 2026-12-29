@@ -34,6 +34,7 @@ def test_merge_as_admin_uses_try_finally_and_regular_merge() -> None:
     assert "headRefOid" in script
     assert "--merge --match-head-commit $pr.headRefOid" in script
     assert "--squash" not in script
+    assert "SquashTitle" not in script
     assert "$rulesetDisabled = $false" in script
     assert "$classicProtectionWeakened = $false" in script
     assert "finally {" in script

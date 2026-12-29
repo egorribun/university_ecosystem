@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,26 +16,8 @@ import (
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 )
 
-// Rate-limit forced JWKS refreshes.
-// When a kid is not found in the cached JWKS, we trigger an immediate refresh —
-// this handles key rotation without waiting for the 1-hour cache TTL.
-// Rate-limited to once per 30s to prevent amplification under burst traffic
-// (e.g., 10 000 reconnects after a deploy with rotated keys).
-var _lastJWKSForceRefreshUnix atomic.Int64 // unix seconds, zero = never refreshed
-
-const _jwksForceRefreshCooldown = 30 * time.Second
-
-var jwksForceRefreshCASFunc = func(old, updated int64) bool {
-	return _lastJWKSForceRefreshUnix.CompareAndSwap(old, updated)
-}
-
-type contextKey string
-
-const tenantIDKey contextKey = "tenant_id"
-
 type upgradeTicketIdentity struct {
 	UserID           string
-	TenantID         string
 	SessionJTI       string
 	SessionExpiresAt time.Time
 }
@@ -54,13 +35,8 @@ const (
 const wsUpgradeBufferSize = 1024
 
 var (
-	allowedOrigins []string
-	originsMu      sync.RWMutex
-	upgrader       = websocket.Upgrader{
-		ReadBufferSize:  wsUpgradeBufferSize,
-		WriteBufferSize: wsUpgradeBufferSize,
-		CheckOrigin:     isUpgradeOriginAllowed,
-	}
+	allowedOrigins                    []string
+	originsMu                         sync.RWMutex
 	validateUpgradeTicketIdentityFunc = func(h *Hub, ctx context.Context, ticket string) (upgradeTicketIdentity, error) {
 		return h.validateUpgradeTicketIdentity(ctx, ticket)
 	}
@@ -214,16 +190,12 @@ func (h *Hub) registerAndStartClient(r *http.Request, identity upgradeTicketIden
 	// Phase 2: long-lived client context, detached from the HTTP request
 	// but with the OTel span propagated for distributed trace correlation.
 	clientCtx, clientCancel := context.WithCancel(context.WithoutCancel(r.Context()))
-	if identity.TenantID != "" {
-		clientCtx = context.WithValue(clientCtx, tenantIDKey, identity.TenantID)
-	}
 
 	client := &Client{
 		ID:               newConnectionID(),
 		UserID:           identity.UserID,
 		SessionJTI:       identity.SessionJTI,
 		SessionExpiresAt: identity.SessionExpiresAt,
-		Identity:         &ClientIdentity{TenantID: identity.TenantID},
 		Conn:             sess,
 		Rooms:            make(map[string]bool),
 		Send:             make(chan []byte, sendBufferSize),
@@ -283,7 +255,7 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, cfg *confi
 
 	// Reject requests that can never be upgraded before consuming the one-time
 	// ticket. Otherwise a blocked origin or a full hub can burn a valid ticket.
-	if upgrader.CheckOrigin != nil && !upgrader.CheckOrigin(r) {
+	if !isUpgradeOriginAllowed(r) {
 		AuthFailuresTotal.WithLabelValues("origin_rejected").Inc()
 		h.logWarn(setupCtx, "WebSocket connection rejected: origin not allowed")
 		http.Error(w, "Forbidden", http.StatusForbidden)
@@ -394,26 +366,4 @@ func (h *Hub) validateUpgradeTicketIdentity(ctx context.Context, ticket string) 
 		return upgradeTicketIdentity{}, err
 	}
 	return identity, nil
-}
-
-// tryForceRefreshJWKS triggers an immediate JWKS refresh when a kid is not
-// found in the cached key set (key rotation scenario).  Rate-limited to once
-// per _jwksForceRefreshCooldown to prevent amplification under burst traffic.
-func (h *Hub) tryForceRefreshJWKS(ctx context.Context) {
-	jwksURL := h.jwksURLSnapshot()
-	if jwksURL == "" {
-		return
-	}
-	now := time.Now().Unix()
-	last := _lastJWKSForceRefreshUnix.Load()
-	if now-last < int64(_jwksForceRefreshCooldown.Seconds()) {
-		return // rate-limited — another goroutine refreshed recently
-	}
-	if !jwksForceRefreshCASFunc(last, now) {
-		return // another goroutine won the CAS race
-	}
-	h.Logger.InfoContext(ctx, "JWKS: unknown kid — forcing cache refresh", "url", jwksURL)
-	if err := h.refreshJWKS(ctx); err != nil {
-		h.Logger.ErrorContext(ctx, "JWKS force-refresh failed", "err", err)
-	}
 }

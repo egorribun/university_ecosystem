@@ -49,13 +49,6 @@ import (
 	"github.com/university-ecosystem/services/pkg/logging"
 )
 
-type contextKey string
-
-const (
-	userIDKey   contextKey = "user_id"
-	tenantIDKey contextKey = "tenant_id"
-)
-
 var (
 	newJWKSHTTPClientFunc     = newJWKSHTTPClient
 	dialTemporalFunc          = client.Dial
@@ -791,15 +784,11 @@ func authFuncWithOptions(secret string, rsaPub *rsa.PublicKey, logger *slog.Logg
 		}
 
 		sub := claims["sub"].(string)
-		newCtx := context.WithValue(ctx, userIDKey, sub)
 		// Metadata is transport input, not an authenticated identity source.
 		// Derive tenant context exclusively from the verified JWT claim.
 		tenantID, _ := claims["tenant_id"].(string)
-		if tenantID != "" {
-			newCtx = context.WithValue(newCtx, tenantIDKey, tenantID)
-		}
 		sessionID := claims["jti"].(string)
-		newCtx = pb.WithProcessingIdentity(newCtx, pb.ProcessingIdentity{
+		newCtx := pb.WithProcessingIdentity(ctx, pb.ProcessingIdentity{
 			UserID: sub, SessionID: sessionID, TenantID: tenantID,
 		})
 		return newCtx, nil

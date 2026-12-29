@@ -478,7 +478,9 @@ func TestFinishAuthorizedRoomJoinSkipsReplayAfterCallerCancellation(t *testing.T
 		Hub: h, Rooms: make(map[string]bool), Send: make(chan []byte, 1),
 		ctx: callerCtx, cancel: cancelCaller,
 	}
-	replayCtx, state := client.prepareRoomReplay(callerCtx, roomID)
+	h.mu.Lock()
+	state := client.prepareRoomReplayLocked(callerCtx, roomID)
+	h.mu.Unlock()
 	pullStarted := make(chan struct{})
 	releasePull := make(chan struct{})
 	h.js = &scriptedPullSubscription{pull: func(string, string, ...nats.SubOpt) (*nats.Subscription, error) {
@@ -498,7 +500,6 @@ func TestFinishAuthorizedRoomJoinSkipsReplayAfterCallerCancellation(t *testing.T
 	cancelCaller()
 	client.finishAuthorizedRoomJoin(callerCtx, Message{Type: "join", Room: roomID}, &roomJoinDecision{
 		replayEnabled: true,
-		replayCtx:     replayCtx,
 		replayState:   state,
 	})
 	require.ErrorIs(t, state.ctx.Err(), context.Canceled)

@@ -188,7 +188,6 @@ func TestValidateUpgradeTicketIdentityRetainsSessionJTI(t *testing.T) {
 	assert.Equal(t, "user-77", identity.UserID)
 	assert.Equal(t, validSessionJTI, identity.SessionJTI)
 	assert.Equal(t, time.Unix(9999999999, 0), identity.SessionExpiresAt)
-	assert.Empty(t, identity.TenantID)
 }
 
 func TestValidateUpgradeTicketIdentityRejectsMalformedSessionJTI(t *testing.T) {
@@ -291,7 +290,7 @@ func TestHandleWebSocket_E2EUpgradeJoinAndDeliver(t *testing.T) {
 	oldValidate := validateUpgradeTicketIdentityFunc
 	t.Cleanup(func() { validateUpgradeTicketIdentityFunc = oldValidate })
 	validateUpgradeTicketIdentityFunc = func(*Hub, context.Context, string) (upgradeTicketIdentity, error) {
-		return upgradeTicketIdentity{UserID: "user-e2e", TenantID: "tenant-e2e", SessionJTI: "11111111-1111-4111-8111-111111111111", SessionExpiresAt: time.Unix(9999999999, 0)}, nil
+		return upgradeTicketIdentity{UserID: "user-e2e", SessionJTI: "11111111-1111-4111-8111-111111111111", SessionExpiresAt: time.Unix(9999999999, 0)}, nil
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -338,9 +337,6 @@ func TestHandleWebSocket_E2EUpgradeJoinAndDeliver(t *testing.T) {
 		return false
 	}, 2*time.Second, 10*time.Millisecond)
 	require.NotNil(t, client)
-	require.NotNil(t, client.Identity)
-	assert.Equal(t, "tenant-e2e", client.Identity.TenantID)
-	assert.Equal(t, "tenant-e2e", client.ctx.Value(tenantIDKey))
 	assert.Equal(t, "11111111-1111-4111-8111-111111111111", client.SessionJTI)
 	assert.Equal(t, time.Unix(9999999999, 0), client.SessionExpiresAt)
 

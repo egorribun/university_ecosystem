@@ -42,7 +42,9 @@ func TestRejectedResumeDoesNotDeliverLaterLiveFramesFromExistingMembership(t *te
 				const room = "8ef3bb0c-a893-4f74-bdb4-01544a532626"
 				var previous *roomReplayState
 				if previousReplay {
-					_, previous = client.prepareRoomReplay(ctx, room)
+					h.mu.Lock()
+					previous = client.prepareRoomReplayLocked(ctx, room)
+					h.mu.Unlock()
 				} else {
 					client.JoinRoom(room)
 				}

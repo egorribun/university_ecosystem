@@ -2,7 +2,12 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -36,9 +41,24 @@ func capabilityContext(t *testing.T, req *pb.ProcessFileRequest, user, session s
 	return capabilityContextAt(t, req, user, session, time.Unix(1_700_000_000, 0))
 }
 
+func mintTestCapability(secret []byte, claims pb.ProcessingCapabilityClaims) string {
+	encode := func(value string) string { return base64.RawURLEncoding.EncodeToString([]byte(value)) }
+	payload := strings.Join([]string{
+		"v1",
+		encode(claims.ID), encode(claims.Type), encode(claims.SourceKey),
+		encode(claims.DestKey), encode(claims.UserID), encode(claims.SessionID),
+		encode(claims.TenantID), fmt.Sprintf("%d", claims.ExpiresAt), encode(claims.Nonce),
+	}, ".")
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte("university-ecosystem/file-processing-capability/v1"))
+	mac.Write([]byte{0})
+	mac.Write([]byte(payload))
+	return payload + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
 func capabilityContextAt(t *testing.T, req *pb.ProcessFileRequest, user, session string, now time.Time) context.Context {
 	t.Helper()
-	token, err := pb.MintProcessingCapabilityAt([]byte(capabilityKey), pb.ProcessingCapabilityClaims{
+	token := mintTestCapability([]byte(capabilityKey), pb.ProcessingCapabilityClaims{
 		ID:        req.Id,
 		Type:      req.Type,
 		SourceKey: req.SourceKey,
@@ -47,8 +67,7 @@ func capabilityContextAt(t *testing.T, req *pb.ProcessFileRequest, user, session
 		SessionID: session,
 		ExpiresAt: now.Add(5 * time.Minute).Unix(),
 		Nonce:     "nonce-capability-123",
-	}, now)
-	require.NoError(t, err)
+	})
 	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs(
 		strings.ToLower(pb.ProcessingCapabilityHeader), token,
 	))
@@ -243,7 +262,7 @@ func TestProcessFile_UsesVerificationTimestampAtClockBoundary(t *testing.T) {
 	registry := pb.NewCapabilityReplayRegistry(4)
 	verifiedNow := time.Unix(1_700_000_000, 0).UTC()
 	expiresAt := verifiedNow.Add(time.Second)
-	token, err := pb.MintProcessingCapabilityAt([]byte(capabilityKey), pb.ProcessingCapabilityClaims{
+	token := mintTestCapability([]byte(capabilityKey), pb.ProcessingCapabilityClaims{
 		ID:        req.Id,
 		Type:      req.Type,
 		SourceKey: req.SourceKey,
@@ -252,8 +271,7 @@ func TestProcessFile_UsesVerificationTimestampAtClockBoundary(t *testing.T) {
 		SessionID: "session-1",
 		ExpiresAt: expiresAt.Unix(),
 		Nonce:     "nonce-boundary-1",
-	}, verifiedNow)
-	require.NoError(t, err)
+	})
 
 	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs(
 		strings.ToLower(pb.ProcessingCapabilityHeader), token,

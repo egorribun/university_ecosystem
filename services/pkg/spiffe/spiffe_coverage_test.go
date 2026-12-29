@@ -52,7 +52,7 @@ func TestNewClientConstructsDefaultAndExplicitConfigurations(t *testing.T) {
 			assert.InDelta(t, (10 * time.Second).Seconds(), remaining.Seconds(), 1)
 		} else {
 			assert.Len(t, opts, 1)
-			assert.InDelta(t, (2 * time.Second).Seconds(), remaining.Seconds(), 1)
+			assert.InDelta(t, (10 * time.Second).Seconds(), remaining.Seconds(), 1)
 		}
 		return &workloadapi.X509Source{}, nil
 	}
@@ -68,15 +68,14 @@ func TestNewClientConstructsDefaultAndExplicitConfigurations(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, defaultClient)
 	assert.Equal(t, "university.ecosystem", defaultClient.trustDomain.String())
-	assert.NotNil(t, defaultClient.Source())
+	assert.NotNil(t, defaultClient.source)
 
 	explicitClient, err := NewClient(
 		context.Background(),
 		Config{
-			Enabled:        true,
-			SocketPath:     "unix:///tmp/spire-agent.sock",
-			TrustDomain:    "example.org",
-			ConnectTimeout: 2 * time.Second,
+			Enabled:     true,
+			SocketPath:  "unix:///tmp/spire-agent.sock",
+			TrustDomain: "example.org",
 		},
 		nil,
 	)

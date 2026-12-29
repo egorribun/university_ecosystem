@@ -91,15 +91,14 @@ func TestHandleControlMessage_ValidSignature_DisconnectsClient(t *testing.T) {
 	defer clientCancel()
 
 	c := &Client{
-		ID:       "client-101",
-		UserID:   "user-101",
-		Identity: &ClientIdentity{TenantID: "tenant-1"},
-		Conn:     sess,
-		Rooms:    make(map[string]bool),
-		Send:     make(chan []byte, 10),
-		Hub:      h,
-		ctx:      clientCtx,
-		cancel:   clientCancel,
+		ID:     "client-101",
+		UserID: "user-101",
+		Conn:   sess,
+		Rooms:  make(map[string]bool),
+		Send:   make(chan []byte, 10),
+		Hub:    h,
+		ctx:    clientCtx,
+		cancel: clientCancel,
 	}
 
 	h.handleRegister(ctx, c)

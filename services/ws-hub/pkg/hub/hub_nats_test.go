@@ -3,11 +3,10 @@ package hub
 // Coverage tests (testing session 9) for the NATS message handlers, the
 // Run loop + broadcastMessage fan-out and Stop idempotency.
 //
-// The NATS handler closures (handleChatDeliveryFor / handleNotifications /
-// handleCacheInvalidation) are invoked DIRECTLY with synthetic *nats.Msg
-// values — no NATS connection is needed. msg.Reply is left empty so the
-// JetStream NakWithDelay branch is never reached (it would require a live
-// connection).
+// The NATS handler closures (handleChatDeliveryFor / handleCacheInvalidation)
+// are invoked DIRECTLY with synthetic *nats.Msg values — no NATS connection is
+// needed. msg.Reply is left empty so the JetStream NakWithDelay branch is never
+// reached (it would require a live connection).
 
 import (
 	"context"
@@ -151,35 +150,6 @@ func TestHandleChat_FullChannelDropsWithoutNak(t *testing.T) {
 	select {
 	case msg := <-h.Broadcast:
 		t.Fatalf("second message should have been dropped, got %+v", msg)
-	default:
-	}
-}
-
-// ---------------------------------------------------------------------------
-// handleNotifications
-// ---------------------------------------------------------------------------
-
-func TestHandleNotifications_OverridesType(t *testing.T) {
-	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	handler := h.handleNotifications(context.Background())
-
-	payload := []byte(`{"type":"whatever","to":"user-1","payload":{"title":"t"}}`)
-	handler(&nats.Msg{Subject: "notifications.user-1", Data: payload})
-
-	msg := recvBroadcast(t, h)
-	assert.Equal(t, "notification", msg.Type)
-	assert.Equal(t, "user-1", msg.To)
-}
-
-func TestHandleNotifications_MalformedDropped(t *testing.T) {
-	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	handler := h.handleNotifications(context.Background())
-
-	handler(&nats.Msg{Subject: "notifications.u", Data: []byte("not json")})
-
-	select {
-	case <-h.Broadcast:
-		t.Fatal("expected malformed notification to be dropped")
 	default:
 	}
 }

@@ -38,7 +38,7 @@ NATS_STREAMS = r"""
 import json, socket
 from pathlib import Path
 token = Path('/auth/token').read_text()
-streams = [('CHAT_EVENTS', ['chat.*']), ('NOTIFICATIONS_EVENTS', ['notifications.*']),
+streams = [('CHAT_EVENTS', ['chat.*']),
            ('CACHE_INVALIDATIONS', ['cache.invalidate', 'cache.revoke'])]
 with socket.create_connection(('127.0.0.1', 4222), timeout=5) as s:
     s.settimeout(5)

@@ -136,14 +136,13 @@ func TestClientChannelAndReplayGuards(t *testing.T) {
 
 // deliverOfflineMessagesForTest drives the live batch-delivery path for a single
 // pre-fetched batch, deriving the room from the first message subject.
-func deliverOfflineMessagesForTest(c *Client, msgs []*nats.Msg, lastSeq uint64, lastMsgID string) {
-	foundLastMsgID := lastMsgID == "" || lastSeq > 0
+func deliverOfflineMessagesForTest(c *Client, msgs []*nats.Msg, lastSeq uint64) {
 	maxSequence := lastSeq
 	room := ""
 	if len(msgs) > 0 && msgs[0] != nil {
 		room, _ = strings.CutPrefix(msgs[0].Subject, "chat.")
 	}
-	c.deliverOfflineMessageBatch(c.ctx, room, msgs, lastMsgID, &foundLastMsgID, &maxSequence)
+	c.deliverOfflineMessageBatch(c.ctx, room, msgs, &maxSequence)
 }
 
 func TestClientReplayOfflineMessages_UsesResumeOptionsAndHandlesFetchFailure(t *testing.T) {
@@ -155,9 +154,8 @@ func TestClientReplayOfflineMessages_UsesResumeOptionsAndHandlesFetchFailure(t *
 		assert.Empty(t, durable)
 		return nil, errors.New("pull subscription unavailable")
 	}}
-	client.replayOfflineMessagesContext(client.ctx, "room", 3, "")
-	client.replayOfflineMessagesContext(client.ctx, "room", 0, "42")
-	client.replayOfflineMessagesContext(client.ctx, "room", 0, "not-a-sequence")
+	client.replayOfflineMessagesContext(client.ctx, "room", 3)
+	client.replayOfflineMessagesContext(client.ctx, "room", 0)
 
 	server := newMockNatsServer(t)
 	nc, err := nats.Connect(server.Addr())
@@ -178,11 +176,11 @@ func TestClientReplayOfflineMessages_UsesResumeOptionsAndHandlesFetchFailure(t *
 	oldUnsubscribe := unsubscribePullFunc
 	t.Cleanup(func() { unsubscribePullFunc = oldUnsubscribe })
 	unsubscribePullFunc = func(*nats.Subscription) error { return errors.New("unsubscribe failed") }
-	client.replayOfflineMessagesContext(client.ctx, "room", 1, "")
+	client.replayOfflineMessagesContext(client.ctx, "room", 1)
 	fetchPullMessagesFunc = func(*nats.Subscription, int, ...nats.PullOpt) ([]*nats.Msg, error) {
 		return nil, errors.New("fetch unavailable")
 	}
-	client.replayOfflineMessagesContext(client.ctx, "room", 1, "")
+	client.replayOfflineMessagesContext(client.ctx, "room", 1)
 }
 
 func TestClientDeliverOfflineMessages_ResumesAndSerializesReplay(t *testing.T) {
@@ -198,15 +196,12 @@ func TestClientDeliverOfflineMessages_ResumesAndSerializesReplay(t *testing.T) {
 	ackOfflineMessageFunc = func(*nats.Msg) error { return errors.New("ack unavailable") }
 	termOfflineMessageFunc = func(*nats.Msg) error { return nil }
 	msgs := []*nats.Msg{
-		{Subject: "chat.room", Header: nats.Header{"Nats-Msg-Id": []string{"before"}}, Data: []byte(`{"type":"message","room":"room","payload":{"room":"room","n":0}}`)},
-		{Subject: "chat.room", Header: nats.Header{"Nats-Msg-Id": []string{"resume-7"}}, Data: []byte(`{"type":"message","room":"room","payload":{"room":"room","n":1}}`)},
 		{Subject: "chat.room", Reply: "$JS.ACK.CHAT_EVENTS.consumer.1.42.7.123456789.0", Sub: &nats.Subscription{}, Data: []byte(`{"type":"message","room":"room","payload":{"room":"room","n":2}}`)},
 		{Data: []byte("not-json")},
 	}
 
-	foundLastMsgID := false
 	maxSequence := uint64(0)
-	client.deliverOfflineMessageBatch(context.Background(), "room", msgs, "resume-7", &foundLastMsgID, &maxSequence)
+	client.deliverOfflineMessageBatch(context.Background(), "room", msgs, &maxSequence)
 	first := <-client.Send
 	var replayed map[string]any
 	require.NoError(t, json.Unmarshal(first, &replayed))
@@ -217,7 +212,7 @@ func TestClientDeliverOfflineMessages_ResumesAndSerializesReplay(t *testing.T) {
 	cancelledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	client.ctx = cancelledCtx
-	deliverOfflineMessagesForTest(client, []*nats.Msg{{Data: []byte(`{"type":"message"}`)}}, 0, "")
+	deliverOfflineMessagesForTest(client, []*nats.Msg{{Data: []byte(`{"type":"message"}`)}}, 0)
 	assert.Empty(t, client.Send)
 }
 
@@ -244,7 +239,7 @@ func TestClientDeliverOfflineMessages_AcksOnlyAfterQueueing(t *testing.T) {
 		return nil
 	}
 
-	deliverOfflineMessagesForTest(client, []*nats.Msg{replayMessage(41)}, 40, "")
+	deliverOfflineMessagesForTest(client, []*nats.Msg{replayMessage(41)}, 40)
 
 	assert.Equal(t, 1, ackCount)
 	assert.Zero(t, nakCount)
@@ -274,7 +269,7 @@ func TestClientDeliverOfflineMessages_BackpressureDoesNotAck(t *testing.T) {
 		return nil
 	}
 
-	deliverOfflineMessagesForTest(client, []*nats.Msg{replayMessage(42)}, 41, "")
+	deliverOfflineMessagesForTest(client, []*nats.Msg{replayMessage(42)}, 41)
 
 	assert.Zero(t, ackCount, "a replay rejected by the client queue must remain available for redelivery")
 	assert.Equal(t, 1, nakCount)
@@ -309,7 +304,7 @@ func TestClientDeliverOfflineMessages_PermanentPoisonIsNotAckedOrForwarded(t *te
 		return nil
 	}
 
-	deliverOfflineMessagesForTest(client, []*nats.Msg{{Data: []byte("not-json")}}, 0, "")
+	deliverOfflineMessagesForTest(client, []*nats.Msg{{Data: []byte("not-json")}}, 0)
 
 	assert.Zero(t, ackCount, "permanently invalid replay data must not be acknowledged as delivered")
 	assert.Zero(t, nakCount)
@@ -345,15 +340,12 @@ func TestClientDeliverOfflineMessages_PoisonCheckpointAllowsProgress(t *testing.
 	}
 	poison := replayMessage(42)
 	poison.Data = []byte("not-json")
-	foundLastMsgID := true
 	maxSequence := uint64(41)
 
 	continued := client.deliverOfflineMessageBatch(
 		context.Background(),
 		"room",
 		[]*nats.Msg{poison, replayMessage(43)},
-		"",
-		&foundLastMsgID,
 		&maxSequence,
 	)
 
@@ -384,11 +376,10 @@ func TestClientDeliverOfflineMessages_TermFailureCannotAdvancePoisonCheckpoint(t
 	termOfflineMessageFunc = func(*nats.Msg) error { return errors.New("term unavailable") }
 	nakCalls := 0
 	nakOfflineMessageFunc = func(*nats.Msg, time.Duration) error { nakCalls++; return nil }
-	found := true
 	maxSequence := uint64(41)
 
 	continued := client.deliverOfflineMessageBatch(
-		context.Background(), "room", []*nats.Msg{poison}, "", &found, &maxSequence,
+		context.Background(), "room", []*nats.Msg{poison}, &maxSequence,
 	)
 
 	assert.False(t, continued)
@@ -432,7 +423,7 @@ func TestClientReplayOfflineMessages_PaginatesBeyondOneBatch(t *testing.T) {
 	}
 	unsubscribePullFunc = func(*nats.Subscription) error { return nil }
 
-	client.replayOfflineMessagesContext(client.ctx, "room", 1, "")
+	client.replayOfflineMessagesContext(client.ctx, "room", 1)
 
 	assert.Equal(t, 3, fetchCalls, "replay must fetch until the consumer is drained")
 	assert.Equal(t, 125, ackCount)
@@ -484,7 +475,7 @@ func TestClientReplayOfflineMessages_StopsPageOnBackpressure(t *testing.T) {
 		return nil
 	}
 
-	client.replayOfflineMessagesContext(client.ctx, "room", 49, "")
+	client.replayOfflineMessagesContext(client.ctx, "room", 49)
 
 	assert.Equal(t, 1, fetchCalls, "backpressure must stop pagination immediately")
 	assert.Zero(t, ackCount, "neither the current nor unprocessed replay may be acknowledged")
@@ -570,7 +561,7 @@ func TestClientDeliverOfflineMessages_RetriesHealthyQueueBackpressure(t *testing
 	}
 	done := make(chan struct{})
 	go func() {
-		deliverOfflineMessagesForTest(client, []*nats.Msg{replayMessage(70)}, 69, "")
+		deliverOfflineMessagesForTest(client, []*nats.Msg{replayMessage(70)}, 69)
 		close(done)
 	}()
 
@@ -1045,10 +1036,9 @@ func TestClientDeliverOfflineMessages_TerminatesCrossRoomReplay(t *testing.T) {
 	termCalls := 0
 	termOfflineMessageFunc = func(*nats.Msg) error { termCalls++; return nil }
 	t.Cleanup(func() { termOfflineMessageFunc = oldTerm })
-	found := true
 	maxSequence := uint64(43)
 
-	continued := client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, "", &found, &maxSequence)
+	continued := client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, &maxSequence)
 
 	assert.True(t, continued)
 	assert.Equal(t, 1, termCalls)

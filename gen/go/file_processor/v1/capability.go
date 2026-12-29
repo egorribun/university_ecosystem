@@ -7,7 +7,6 @@ package file_processorv1
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -23,7 +22,6 @@ const (
 	processingCapabilityVersion     = "v1"
 	processingCapabilityDomain      = "university-ecosystem/file-processing-capability/v1"
 	processingCapabilityMaxTTL      = 15 * time.Minute
-	processingCapabilityNonceLen    = 24
 	processingCapabilityMaxTokenLen = 4096
 )
 
@@ -80,35 +78,6 @@ func ProcessingIdentityFromContext(ctx context.Context) (ProcessingIdentity, boo
 		return ProcessingIdentity{}, false
 	}
 	return identity, true
-}
-
-// MintProcessingCapability mints a short-lived proof using the current UTC
-// clock. Callers that need deterministic tests can use the At variant.
-func MintProcessingCapability(secret []byte, claims ProcessingCapabilityClaims) (string, error) {
-	return MintProcessingCapabilityAt(secret, claims, time.Now().UTC())
-}
-
-// MintProcessingCapabilityAt is the deterministic/testable capability issuer.
-func MintProcessingCapabilityAt(secret []byte, claims ProcessingCapabilityClaims, now time.Time) (string, error) {
-	if len(secret) < 32 {
-		return "", errors.New("processing capability secret must contain at least 32 bytes")
-	}
-	if claims.Nonce == "" {
-		raw := make([]byte, processingCapabilityNonceLen)
-		if _, err := rand.Read(raw); err != nil {
-			return "", fmt.Errorf("generate processing capability nonce: %w", err)
-		}
-		claims.Nonce = base64.RawURLEncoding.EncodeToString(raw)
-	}
-	if err := validateClaims(claims, now); err != nil {
-		return "", err
-	}
-	parts, err := encodeClaims(claims)
-	if err != nil {
-		return "", err
-	}
-	payload := strings.Join(parts, ".")
-	return payload + "." + hex.EncodeToString(capabilityMAC(secret, payload)), nil
 }
 
 // VerifyProcessingCapability verifies the MAC, lifetime and shape of a proof.
@@ -205,16 +174,6 @@ func validateClaims(claims ProcessingCapabilityClaims, now time.Time) error {
 		return errors.New("processing capability lifetime exceeds limit")
 	}
 	return nil
-}
-
-func encodeClaims(claims ProcessingCapabilityClaims) ([]string, error) {
-	encode := func(value string) string { return base64.RawURLEncoding.EncodeToString([]byte(value)) }
-	return []string{
-		processingCapabilityVersion,
-		encode(claims.ID), encode(claims.Type), encode(claims.SourceKey),
-		encode(claims.DestKey), encode(claims.UserID), encode(claims.SessionID),
-		encode(claims.TenantID), fmt.Sprintf("%d", claims.ExpiresAt), encode(claims.Nonce),
-	}, nil
 }
 
 func decodeClaims(parts []string) (ProcessingCapabilityClaims, error) {
