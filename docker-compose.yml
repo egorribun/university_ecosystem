@@ -170,6 +170,7 @@ services:
     environment:
       # Runtime override used by Node SSR; browser API calls remain same-origin.
       BACKEND_ORIGIN: "http://backend:8000"
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-university-ecosystem-api}
       JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}
     # No host port: the frontend segment is internal, so Caddy is its only way in.
     networks:

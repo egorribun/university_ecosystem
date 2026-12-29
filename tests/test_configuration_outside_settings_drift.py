@@ -269,6 +269,7 @@ def test_frontend_ssr_entrypoint_environment_reads_have_documented_defaults() ->
         "BACKEND_ORIGIN",
         "HOST",
         "PORT",
+        "JWT_AUDIENCE",
         "JWT_ISSUER",
         "NODE_ENV",
         "TSS_PRERENDERING",

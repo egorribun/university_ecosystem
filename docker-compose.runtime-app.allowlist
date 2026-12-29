@@ -4,20 +4,15 @@
 # Excluded on purpose: the bootstrap superuser login and password (POSTGRES_USER,
 # POSTGRES_PASSWORD), every database role password, and URLs that embed a role
 # password. Each service receives only its own role through its explicit DATABASE_URL
-# in the compose file. Keep this list equal to the union of .env.example,
+# in the compose file. Also excluded: the root logins of the cache, broker, object
+# storage and dashboard, and every name the application does not read. The cache
+# password and broker token arrive inside the URL or token variable the service sets.
+# Keep this list equal to the names the application reads from .env.example,
 # .env.docker.example and the start-docker.ps1 env here-strings minus the exclusions;
 # tests/test_compose_runtime_credential_isolation.py enforces that.
 CAMPUS_TIMEZONE
-POSTGRES_DB
-REDIS_PASSWORD
 NATS_URL
-NATS_USER
-NATS_PASSWORD
-MINIO_ROOT_USER
-MINIO_ROOT_PASSWORD
 MINIO_ENDPOINT
-MINIO_ACCESS_KEY
-MINIO_SECRET_KEY
 MINIO_BUCKET
 SPICEDB_PRESHARED_KEY
 SPICEDB_ENDPOINT
@@ -31,17 +26,13 @@ ALGORITHM
 JWT_PRIVATE_KEY_PATH
 JWT_AUDIENCE
 JWT_ISSUER
-JWKS_REFRESH_INTERVAL
 JWT_ACTIVE_KID
 ACCESS_TOKEN_EXPIRE_MINUTES
 JWT_SIGNING_KEYS
 FRONTEND_ORIGIN
 FRONTEND_ORIGINS
 APP_BASE_URL
-VITE_BACKEND_ORIGIN
 TRUSTED_PROXIES
-GATEWAY_TRUSTED_PROXIES
-WS_HUB_TRUSTED_PROXIES
 RATE_LIMIT_ENABLED
 RATE_LIMIT_STORAGE_BACKEND
 RATE_LIMIT_STORAGE_URI
@@ -68,8 +59,6 @@ VAPID_SUBJECT
 ENABLE_OTEL
 OTEL_EXPORTER_OTLP_ENDPOINT
 SENTRY_DSN
-GRAFANA_ADMIN_USER
-GRAFANA_ADMIN_PASSWORD
 ENABLE_METRICS_ENDPOINT
 METRICS_BASIC_AUTH_USERNAME
 METRICS_BASIC_AUTH_PASSWORD

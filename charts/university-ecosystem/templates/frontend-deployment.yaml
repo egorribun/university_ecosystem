@@ -80,6 +80,8 @@ spec:
               {{- else }}
               value: "http://{{ include "university-ecosystem.componentName" (dict "root" . "component" "backend") }}:{{ .Values.backend.service.port }}"
               {{- end }}
+            - name: JWT_AUDIENCE
+              value: {{ required "gateway.config.jwtAudience must be set" .Values.gateway.config.jwtAudience | quote }}
             - name: JWT_ISSUER
               value: {{ required "global.jwtIssuer must be set" .Values.global.jwtIssuer | quote }}
           # explicit probe timing.

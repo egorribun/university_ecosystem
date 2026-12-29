@@ -222,6 +222,7 @@ services:
     environment:
       # Runtime override makes the immutable SSR image portable across networks.
       BACKEND_ORIGIN: "http://backend:8000"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-university-ecosystem-api}"
       JWT_ISSUER: "${JWT_ISSUER:-university-ecosystem}"
     ports:
       - "127.0.0.1:8081:3000"

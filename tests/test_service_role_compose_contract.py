@@ -1,5 +1,6 @@
-"""Compose contract: SpiceDB and Temporal log in as their own roles, and the daily
-partition-retention service runs without overlap as the schema owner.
+"""Compose contract: SpiceDB and Temporal log in as their own roles, the daily
+partition-retention service runs without overlap as the schema owner, and no
+allowlisted application service is given an infrastructure root login.
 
 The full Compose files are parsed as YAML after the override tags are removed, the
 same way test_compose_runtime_credential_isolation.py reads them. Behaviour against
@@ -13,6 +14,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+from tests.test_compose_runtime_credential_isolation import INFRASTRUCTURE_ROOT_KEYS
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "docker-compose.yml"
@@ -166,6 +169,32 @@ def test_partition_maintenance_runs_daily_without_overlap_as_the_owner() -> None
     assert service["security_opt"] == ["no-new-privileges:true"]
     assert "ports" not in service
     assert service["restart"] == "unless-stopped"
+
+
+def test_allowlisted_services_are_given_no_infrastructure_root_login() -> None:
+    checked: set[str] = set()
+    for name in (BASE, FULL):
+        for service_name, service in _services(name).items():
+            allowlists = [
+                entry
+                for entry in service.get("env_file") or []
+                if str(entry).endswith(".allowlist")
+            ]
+            if not allowlists:
+                continue
+            given = set(_environment(service))
+            for entry in allowlists:
+                lines = (ROOT / entry).read_text(encoding="utf-8").splitlines()
+                given |= {line.strip() for line in lines}
+            assert sorted(given & INFRASTRUCTURE_ROOT_KEYS) == [], (name, service_name)
+            checked.add(service_name)
+    assert checked == {
+        "backend",
+        "migrations",
+        "notifications-worker",
+        "outbox-worker",
+        "partition-maintenance",
+    }
 
 
 def test_partition_maintenance_is_only_in_the_full_stack() -> None:
