@@ -9,12 +9,14 @@ from __future__ import annotations
 import asyncio
 import signal
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -64,7 +66,8 @@ async def owned_postgres(
             )
             await connection.execute(
                 text(
-                    "CREATE TABLE notification_deliveries (attempted_at timestamptz, marker text) "
+                    "CREATE TABLE notification_deliveries "
+                    "(attempted_at timestamptz, marker text, notification_created_at timestamptz) "
                     "PARTITION BY RANGE (attempted_at)"
                 )
             )
@@ -124,6 +127,71 @@ async def _candidate(connection, name: str):
     )
     return next(
         candidate for candidate in candidates if candidate.partition_name == name
+    )
+
+
+class _RecordingLogger:
+    def __init__(self, wrapped: Any) -> None:
+        self._wrapped = wrapped
+        self.warnings: list[str] = []
+
+    def warning(self, message: str, *args: object, **kwargs: object) -> None:
+        self.warnings.append(message % args if args else message)
+        self._wrapped.warning(message, *args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._wrapped, name)
+
+
+@contextmanager
+def _capture_prune_errors(
+    engine: Any, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[list[str], list[tuple[str, str | None, str]]]]:
+    from app.services import partition_manager
+
+    recorder = _RecordingLogger(partition_manager.logger)
+    monkeypatch.setattr(partition_manager, "logger", recorder)
+    db_errors: list[tuple[str, str | None, str]] = []
+
+    def _on_error(context: Any) -> None:
+        orig = context.original_exception
+        sa_exc = context.sqlalchemy_exception
+        db_errors.append(
+            (
+                type(sa_exc).__name__ if sa_exc is not None else type(orig).__name__,
+                getattr(orig, "sqlstate", None),
+                type(orig).__name__ if orig is not None else "",
+            )
+        )
+
+    sync_engine = engine.sync_engine
+    event.listen(sync_engine, "handle_error", _on_error)
+    try:
+        yield recorder.warnings, db_errors
+    finally:
+        event.remove(sync_engine, "handle_error", _on_error)
+
+
+def _assert_no_unexpected_prune_errors(
+    warnings: list[str],
+    db_errors: list[tuple[str, str | None, str]],
+    *,
+    allow_missing_table: bool = False,
+) -> None:
+    assert not any("UndefinedColumnError" in message for message in warnings)
+    assert not any(
+        sqlstate == "42703" or "UndefinedColumnError" in orig_name
+        for _sa_name, sqlstate, orig_name in db_errors
+    )
+    if allow_missing_table:
+        assert all(
+            sqlstate == "42P01" or "UndefinedTableError" in orig_name
+            for _sa_name, sqlstate, orig_name in db_errors
+        )
+        return
+    assert not any("ProgrammingError" in message for message in warnings)
+    assert not any(
+        sa_name == "ProgrammingError" for sa_name, _sqlstate, _orig_name in db_errors
     )
 
 
@@ -231,7 +299,8 @@ async def test_worker_prunes_only_exact_expired_monthly_partitions(
         )
         await connection.execute(
             text(
-                "INSERT INTO notification_deliveries VALUES ('2001-07-15', 'expire-delivery')"
+                "INSERT INTO notification_deliveries (attempted_at, marker) "
+                "VALUES ('2001-07-15', 'expire-delivery')"
             )
         )
         await connection.execute(
@@ -294,7 +363,7 @@ async def test_worker_prunes_only_exact_expired_monthly_partitions(
 
 
 async def test_schema_function_shadow_cannot_forge_expired_partition_bounds(
-    owned_postgres: SimpleNamespace,
+    owned_postgres: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine = owned_postgres.engine
     name = "notifications_2001_01"
@@ -323,7 +392,9 @@ async def test_schema_function_shadow_cannot_forge_expired_partition_bounds(
     async with engine.connect() as connection:
         candidate = await _candidate(connection, name)
         await connection.commit()
-        assert not await _prune(connection, candidate)
+        with _capture_prune_errors(engine, monkeypatch) as (warnings, db_errors):
+            assert not await _prune(connection, candidate)
+        _assert_no_unexpected_prune_errors(warnings, db_errors)
         await connection.commit()
         assert await _exists(connection, owned_postgres.schema, name)
 
@@ -352,7 +423,7 @@ async def test_prune_preserves_caller_timeout_and_rollback(
 
 
 async def test_busy_parent_fails_closed_without_changing_caller_timeout(
-    owned_postgres: SimpleNamespace,
+    owned_postgres: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine = owned_postgres.engine
     name = "notifications_2001_01"
@@ -366,7 +437,9 @@ async def test_busy_parent_fails_closed_without_changing_caller_timeout(
             await blocker.execute(
                 text("LOCK TABLE ONLY notifications IN ACCESS EXCLUSIVE MODE")
             )
-            assert not await asyncio.wait_for(_prune(worker, candidate), timeout=3)
+            with _capture_prune_errors(engine, monkeypatch) as (warnings, db_errors):
+                assert not await asyncio.wait_for(_prune(worker, candidate), timeout=3)
+            _assert_no_unexpected_prune_errors(warnings, db_errors)
             timeout = await worker.execute(
                 text(
                     "SELECT setting FROM pg_catalog.pg_settings "
@@ -429,7 +502,7 @@ async def test_busy_child_discovery_is_bounded_and_preserves_caller_transaction(
     "isolation", ["READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"]
 )
 async def test_preexisting_snapshot_cannot_prune_reattached_future_partition(
-    owned_postgres: SimpleNamespace, isolation: str
+    owned_postgres: SimpleNamespace, isolation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine = owned_postgres.engine
     name = "notifications_2001_01"
@@ -452,7 +525,9 @@ async def test_preexisting_snapshot_cannot_prune_reattached_future_partition(
             await concurrent.execute(
                 text("INSERT INTO notifications VALUES ('2099-01-15', 'retained')")
             )
-        assert not await _prune(worker, candidate)
+        with _capture_prune_errors(engine, monkeypatch) as (warnings, db_errors):
+            assert not await _prune(worker, candidate)
+        _assert_no_unexpected_prune_errors(warnings, db_errors)
         await worker.commit()
     async with engine.connect() as connection:
         assert await _exists(connection, owned_postgres.schema, name)
@@ -467,7 +542,7 @@ async def test_preexisting_snapshot_cannot_prune_reattached_future_partition(
     "mutation", ["rename", "detach", "replacement", "bounds", "parent"]
 )
 async def test_stale_catalog_candidate_cannot_remove_changed_partition(
-    owned_postgres: SimpleNamespace, mutation: str
+    owned_postgres: SimpleNamespace, mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine = owned_postgres.engine
     name = "notifications_2001_01"
@@ -502,7 +577,13 @@ async def test_stale_catalog_candidate_cannot_remove_changed_partition(
                             f"ALTER TABLE other_parent ATTACH PARTITION {name} FOR VALUES FROM ('2001-01-01') TO ('2001-02-01')"
                         )
                     )
-        assert not await _prune(worker, candidate)
+        with _capture_prune_errors(engine, monkeypatch) as (warnings, db_errors):
+            assert not await _prune(worker, candidate)
+        _assert_no_unexpected_prune_errors(
+            warnings,
+            db_errors,
+            allow_missing_table=(mutation == "rename"),
+        )
         await worker.commit()
         expected = "notifications_renamed" if mutation == "rename" else name
         assert await _exists(worker, owned_postgres.schema, expected)
@@ -765,10 +846,8 @@ async def test_ensure_partitions_strict_raises_when_fk_child_blocks_drop(
     monkeypatch.setattr(settings, "partition_retention_days", retention_days)
 
     async with engine.connect() as blocker:
-        await blocker.execute(
-            text(f"LOCK TABLE ONLY {expired_notifications} IN ACCESS SHARE MODE")
-        )
-        with pytest.raises(partition_manager.PartitionMaintenanceError):
+        await blocker.execute(text(f"LOCK TABLE ONLY {later_deliveries} IN SHARE MODE"))
+        with pytest.raises(partition_manager.PartitionMaintenanceError, match="prune"):
             await asyncio.wait_for(
                 partition_manager.ensure_partitions_exist(strict=True),
                 timeout=10,
