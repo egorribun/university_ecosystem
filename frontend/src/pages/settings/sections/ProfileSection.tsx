@@ -238,8 +238,14 @@ export function ProfileSection({
         <DialogTitle id={qrTitleId}>{t("profile:dialog.qr.title")}</DialogTitle>
         <DialogContent id={qrDescId} className="flex flex-col items-center gap-3">
           {/* The QR is decorative: the dialog title and hint carry its meaning. */}
-          <div className="rounded-md border border-border-subtle bg-white p-3">
-            <QRCodeSVG value={vCardData} size={220} level="H" aria-hidden="true" />
+          <div className="max-w-full rounded-md border border-border-subtle bg-white p-3">
+            <QRCodeSVG
+              value={vCardData}
+              size={220}
+              level="H"
+              aria-hidden="true"
+              className="block h-auto max-w-full"
+            />
           </div>
           <p className="m-0 text-center text-xs text-text-secondary">
             {t("profile:dialog.qr.hint")}

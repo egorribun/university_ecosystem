@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { AxiosError, AxiosHeaders } from "axios"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -18,10 +18,14 @@ vi.mock("qrcode.react", () => ({
   QRCodeSVG: ({
     value,
     "aria-hidden": ariaHidden,
+    className,
   }: {
     value: string
     "aria-hidden"?: boolean | "true" | "false"
-  }) => <svg data-testid="qr-code" data-value={value} aria-hidden={ariaHidden} />,
+    className?: string
+  }) => (
+    <svg data-testid="qr-code" data-value={value} aria-hidden={ariaHidden} className={className} />
+  ),
 }))
 const { getTicket } = vi.hoisted(() => ({ getTicket: vi.fn() }))
 vi.mock("@/api/generated/sdk.gen", () => ({
@@ -186,6 +190,32 @@ describe("EventTicketDialog", () => {
 
     await user.click(screen.getByRole("button", { name: "common:buttons.done" }))
     expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it("sizes the loading skeleton and QR code to fit narrow dialogs", async () => {
+    let resolveTicket!: (value: ReturnType<typeof ticket>) => void
+    getTicket.mockReturnValueOnce(
+      new Promise<ReturnType<typeof ticket>>((resolve) => {
+        resolveTicket = resolve
+      })
+    )
+    renderDialog()
+
+    const status = screen.getByRole("status")
+    expect(status).toHaveClass("w-full")
+    const skeleton = status.querySelector('[aria-hidden="true"]')
+    expect(skeleton).not.toBeNull()
+    expect(skeleton).toHaveClass("aspect-square", "w-full", "max-w-64")
+    expect(skeleton).not.toHaveClass("w-64")
+    expect(skeleton).not.toHaveClass("h-64")
+
+    await act(async () => {
+      resolveTicket(ticket())
+    })
+
+    const qr = await screen.findByRole("img", { name: "events:ticket.qrLabel" })
+    expect(qr).toHaveClass("max-w-full")
+    expect(screen.getByTestId("qr-code")).toHaveClass("block", "h-auto", "max-w-full")
   })
 })
 
