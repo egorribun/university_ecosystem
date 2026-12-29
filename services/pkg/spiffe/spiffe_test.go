@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"os"
 	"testing"
-	"time"
 )
 
 func TestDisabledClient(t *testing.T) {
@@ -31,9 +30,8 @@ func TestDisabledClient(t *testing.T) {
 func TestInvalidTrustDomain(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg := Config{
-		Enabled:        true,
-		TrustDomain:    "invalid trust domain with spaces!",
-		ConnectTimeout: 100 * time.Millisecond,
+		Enabled:     true,
+		TrustDomain: "invalid trust domain with spaces!",
 	}
 
 	_, err := NewClient(context.Background(), cfg, logger)

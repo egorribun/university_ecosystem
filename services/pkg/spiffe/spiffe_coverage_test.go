@@ -52,7 +52,7 @@ func TestNewClientConstructsDefaultAndExplicitConfigurations(t *testing.T) {
 			assert.InDelta(t, (10 * time.Second).Seconds(), remaining.Seconds(), 1)
 		} else {
 			assert.Len(t, opts, 1)
-			assert.InDelta(t, (2 * time.Second).Seconds(), remaining.Seconds(), 1)
+			assert.InDelta(t, (10 * time.Second).Seconds(), remaining.Seconds(), 1)
 		}
 		return &workloadapi.X509Source{}, nil
 	}
@@ -73,10 +73,9 @@ func TestNewClientConstructsDefaultAndExplicitConfigurations(t *testing.T) {
 	explicitClient, err := NewClient(
 		context.Background(),
 		Config{
-			Enabled:        true,
-			SocketPath:     "unix:///tmp/spire-agent.sock",
-			TrustDomain:    "example.org",
-			ConnectTimeout: 2 * time.Second,
+			Enabled:     true,
+			SocketPath:  "unix:///tmp/spire-agent.sock",
+			TrustDomain: "example.org",
 		},
 		nil,
 	)

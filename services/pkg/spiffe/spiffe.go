@@ -17,11 +17,10 @@ import (
 
 // Config defines parameters for SPIFFE Workload API integration.
 type Config struct {
-	Enabled        bool          `mapstructure:"spiffe_enabled"`
-	SocketPath     string        `mapstructure:"spiffe_endpoint_socket"`
-	TrustDomain    string        `mapstructure:"spiffe_trust_domain"`
-	MySpiffeID     string        `mapstructure:"spiffe_my_id"`
-	ConnectTimeout time.Duration `mapstructure:"spiffe_connect_timeout"`
+	Enabled     bool
+	SocketPath  string
+	TrustDomain string
+	MySpiffeID  string
 }
 
 // Client manages the lifecycle of the SPIFFE X.509 source and builds mTLS configs.
@@ -71,12 +70,7 @@ func NewClient(ctx context.Context, cfg Config, logger *slog.Logger) (*Client, e
 		opts = append(opts, workloadapi.WithClientOptions(workloadapi.WithAddr(cfg.SocketPath)))
 	}
 
-	timeout := cfg.ConnectTimeout
-	if timeout == 0 {
-		timeout = 10 * time.Second
-	}
-
-	initCtx, cancel := context.WithTimeout(ctx, timeout)
+	initCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	source, err := newWorkloadX509Source(initCtx, opts...)

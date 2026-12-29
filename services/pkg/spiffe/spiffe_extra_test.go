@@ -52,10 +52,9 @@ func TestInvalidIDsInTLSConfig(t *testing.T) {
 func TestNewClientTimeoutOnMissingSocket(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg := Config{
-		Enabled:        true,
-		SocketPath:     "unix:///nonexistent/path/spire-agent.sock",
-		TrustDomain:    "university.ecosystem",
-		ConnectTimeout: 100 * time.Millisecond,
+		Enabled:     true,
+		SocketPath:  "unix:///nonexistent/path/spire-agent.sock",
+		TrustDomain: "university.ecosystem",
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
