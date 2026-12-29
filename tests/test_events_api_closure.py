@@ -669,6 +669,8 @@ async def test_delete_and_get_event_paths() -> None:
     assert exc.value.status_code == 404
 
     service.get_event_detail = AsyncMock(return_value={"id": str(event_id)})
+    no_files = AsyncMock()
+    no_files.check_permission.return_value = False
     with patch.object(api, "resolve_locale", return_value="en"):
         result = await call_injected(
             api.get_event.__wrapped__,
@@ -676,8 +678,9 @@ async def test_delete_and_get_event_paths() -> None:
             request=None,
             response=Response(),
             user=user,
+            checker=no_files,
             if_none_match=None,
-            provides={"EventService": service},
+            provides={"EventService": service, "AsyncDatabaseSession": AsyncMock()},
         )
     assert result == {"id": str(event_id)}
 
@@ -690,8 +693,9 @@ async def test_delete_and_get_event_paths() -> None:
                 request=None,
                 response=Response(),
                 user=user,
+                checker=no_files,
                 if_none_match=None,
-                provides={"EventService": service},
+                provides={"EventService": service, "AsyncDatabaseSession": AsyncMock()},
             )
     assert exc.value.status_code == 404
 

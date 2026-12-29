@@ -220,9 +220,6 @@ async def test_upload_event_file_keeps_the_file_of_a_committed_row(
     monkeypatch.setattr(settings, "event_file_allowed_extensions", [".txt"])
     monkeypatch.setattr(settings, "event_file_max_size_bytes", 1024)
 
-    bump_spy = AsyncMock()
-    monkeypatch.setattr(events, "_increment_events_list_version", bump_spy)
-
     async def failing_refresh(*_args, **_kwargs):
         raise RuntimeError("refresh failed")
 
@@ -239,7 +236,6 @@ async def test_upload_event_file_keeps_the_file_of_a_committed_row(
             provides={"AsyncDatabaseSession": db_session},
         )
 
-    bump_spy.assert_awaited_once()
     stored = await db_session.scalar(select(models.EventFile.file_url))
     assert stored is not None
     assert (tmp_path / "event_files" / stored.rsplit("/", 1)[-1]).exists()
@@ -1627,51 +1623,6 @@ async def test_delete_event_removes_all_files(
         )
     ).scalars()
     assert list(remaining_files) == []
-
-
-@pytest.mark.asyncio
-async def test_upload_event_file_increments_events_cache_version_after_commit(
-    tmp_path, monkeypatch, db_session, user_factory, mock_checker
-):
-    admin = await user_factory(role="admin")
-    event = await _create_event(db_session, admin)
-    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
-    bump_spy = AsyncMock()
-    monkeypatch.setattr(events, "_increment_events_list_version", bump_spy)
-
-    result = await call_injected(
-        events.upload_event_file,
-        event.id,
-        upload,
-        request=None,
-        user=admin,
-        checker=mock_checker,
-        provides={"AsyncDatabaseSession": db_session},
-    )
-
-    assert result.event_id == event.id
-    bump_spy.assert_awaited_once()
-
-    upload2 = _prepare_event_file_upload(monkeypatch, tmp_path)
-    bump_spy.reset_mock()
-
-    async def failing_commit(*_args: Any, **_kwargs: Any) -> None:
-        raise RuntimeError("commit failed")
-
-    monkeypatch.setattr(db_session, "commit", failing_commit)
-
-    with pytest.raises(RuntimeError, match="commit failed"):
-        await call_injected(
-            events.upload_event_file,
-            event.id,
-            upload2,
-            request=None,
-            user=admin,
-            checker=mock_checker,
-            provides={"AsyncDatabaseSession": db_session},
-        )
-
-    bump_spy.assert_not_awaited()
 
 
 @pytest.mark.asyncio

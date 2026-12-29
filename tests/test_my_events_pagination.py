@@ -151,20 +151,8 @@ async def test_my_events_pages_are_bounded_unique_and_user_scoped(
         assert third.has_more is False
         assert third.next_cursor is None
         assert other_only_event.id not in page_ids
-        event_selects = [
-            statement
-            for statement in select_statements
-            if "FROM event_files" not in statement
-        ]
-        file_selects = [
-            statement
-            for statement in select_statements
-            if "FROM event_files" in statement
-        ]
-        assert len(event_selects) == 3
-        assert all(" LIMIT " in statement.upper() for statement in event_selects)
-        assert len(file_selects) == 3
-        assert all("event_files.event_id IN" in statement for statement in file_selects)
+        assert len(select_statements) == 3
+        assert all(" LIMIT " in statement.upper() for statement in select_statements)
 
         other_page = await service.get_my_events_page(
             other_user.id, limit=10, locale="en"

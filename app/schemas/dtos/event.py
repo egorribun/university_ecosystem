@@ -2,12 +2,8 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
 
 from app.schemas.dtos.base import DTOModel
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
 
 
 class EventDTO(DTOModel):
@@ -53,11 +49,3 @@ class EventSearchResultDTO(DTOModel):
     event: EventDTO
     participant_count: int
     user_attendance: EventAttendanceDTO | None
-    files: tuple[EventFileDTO, ...] = ()
-
-
-def event_file_dtos(files: Sequence[Any]) -> tuple[EventFileDTO, ...]:
-    """Validate event file rows into DTOs ordered deterministically by ID."""
-    return tuple(
-        EventFileDTO.model_validate(f) for f in sorted(files, key=lambda item: item.id)
-    )

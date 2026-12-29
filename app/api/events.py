@@ -85,6 +85,8 @@ router = APIRouter(prefix="/events", tags=["events"])
 
 _EVENTS_CACHE_CONTROL = "private, max-age=180"
 _EVENTS_LIST_MAX_CACHE_TTL_SECONDS = 30
+# Uploads have no count limit per event, so the detail answer sets its own.
+_EVENT_DETAIL_FILES_LIMIT = 100
 
 
 def _fresh_private_event_endpoint(
@@ -591,7 +593,6 @@ async def upload_event_file(
         await _rollback_and_cleanup_event_file(db, str(url))
         raise
     # The row is committed now: its file stays, whatever happens next.
-    await _increment_events_list_version()
     await db.refresh(ef)
     return ef
 
@@ -668,6 +669,26 @@ async def _require_event_file_view(
         ) from None
     if not allowed:
         raise_forbidden(locale)
+
+
+async def _event_detail_files(
+    repo: EventRepository,
+    checker: PermissionChecker,
+    event_id: uuid.UUID | int,
+    user_id: uuid.UUID | int,
+    locale: str,
+) -> list[schemas.EventFileOut]:
+    """The attachments one reader gets with the event, by the download's rule.
+
+    A reader who may not download them, or whose right cannot be checked, still
+    reads the event, only without the files.
+    """
+    try:
+        await _require_event_file_view(repo, checker, event_id, user_id, locale)
+    except HTTPException:
+        return []
+    files = await repo.get_newest_event_files(event_id, _EVENT_DETAIL_FILES_LIMIT)
+    return [schemas.EventFileOut.model_validate(item) for item in files]
 
 
 @router.get(
@@ -902,7 +923,10 @@ async def get_event(
     response: Response,
     # Detail may repair legacy QR material, so it must use the primary UoW.
     events: FromDishka[EventService],
+    # File authorization is revocation-sensitive: the primary database again.
+    db: FromDishka[AsyncDatabaseSession],
     user: models.User = Depends(get_current_user_from_dishka),
+    checker: PermissionChecker = Depends(get_permission_checker),
     if_none_match: str | None = Header(default=None),
 ) -> schemas.EventOut | Response | Any:
     _validate_id_type(event_id, request)
@@ -912,6 +936,11 @@ async def get_event(
     if not payload:
         raise_not_found("events", locale)
 
+    files = await _event_detail_files(
+        EventRepository(db), checker, event_id, user.id, locale
+    )
+    if files:
+        payload = payload.model_copy(update={"files": files})
     return payload
 
 
@@ -1013,7 +1042,6 @@ async def delete_event_file(
         await db.rollback()
         raise_not_found("events", locale, exact_key="errors.events.file_not_found")
     await db.commit()
-    await _increment_events_list_version()
     return {"ok": True}
 
 

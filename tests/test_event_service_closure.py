@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -510,9 +509,7 @@ async def test_legacy_registrations_keep_the_requested_language(
 ):
     service, _, repo = event_service_closure
     attendance = _attendance(uuid4(), uuid4())
-    repo.list_user_attended_events.return_value = [
-        (SimpleNamespace(**_event().model_dump(), files=[]), attendance, 3)
-    ]
+    repo.list_user_attended_events.return_value = [(_event(), attendance, 3)]
 
     [item] = await service.get_my_events(attendance.user_id, locale="en")
 
