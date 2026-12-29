@@ -364,9 +364,8 @@ const deriveCacheMetadata = () => {
   const baseKey = versionMatch
     ? PROFILE_CACHE_STORAGE_KEY.replace(versionMatch[0]!, "")
     : PROFILE_CACHE_STORAGE_KEY
-  const sessionKeyStorageKey = `${baseKey}.sessionKey`
   const versionKey = `${baseKey}.version`
-  return { schemaVersion, sessionKeyStorageKey, versionKey }
+  return { schemaVersion, versionKey }
 }
 
 const buildMockSigningKey = () =>
@@ -375,15 +374,7 @@ const buildMockSigningKey = () =>
 const mockSigningKey = buildMockSigningKey()
 
 const primeCachedProfile = (fullName = testUser.full_name) => {
-  const { schemaVersion, sessionKeyStorageKey, versionKey } = deriveCacheMetadata()
-  const originalGetItem = Storage.prototype.getItem
-  vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key: string) {
-    if (key === sessionKeyStorageKey) {
-      return mockSigningKey
-    }
-
-    return originalGetItem.call(this, key)
-  })
+  const { schemaVersion, versionKey } = deriveCacheMetadata()
 
   const snapshot = {
     id: testUser.id,
@@ -432,11 +423,14 @@ describe("AuthProvider loading state", () => {
     return { queryClient, wrapper }
   }
 
-  it("keeps loading false when a cached profile is available", async () => {
-    primeCachedProfile()
+  it("keeps loading true without an in-memory key until /users/me settles", async () => {
+    primeCachedProfile("Cached ASCII User")
+    let resolveProfile!: (value: unknown) => void
     const getSpy = vi.spyOn(api, "get").mockImplementation((url) => {
       if (url === "/users/me") {
-        return Promise.resolve({ data: testUser })
+        return new Promise((resolve) => {
+          resolveProfile = resolve
+        })
       }
       if (url === "/auth/session/signing-key") {
         return Promise.resolve({ data: { signing_key: mockSigningKey } })
@@ -447,26 +441,30 @@ describe("AuthProvider loading state", () => {
     const { queryClient, wrapper } = setup()
     const { result } = renderHook(() => useAuth(), { wrapper })
 
-    // The signing key is memory-only (never persisted to localStorage), so cache
-    // cannot be restored synchronously. Wait for initialization to settle quickly
-    // without the user experiencing a prolonged loading state.
-    await waitFor(() => expect(result.current.loading).toBe(false), { timeout: 15000 })
+    // The signing key is memory-only (never persisted to localStorage), so a
+    // stored envelope cannot settle loading until /users/me returns.
+    expect(result.current.loading).toBe(true)
+    expect(result.current.user).toBeNull()
 
-    // After initialization, the user should be available from the API response
-    await waitFor(() => expect(result.current.user?.id).toBe(testUser.id), { timeout: 15000 })
-
-    // Wait for background refresh to complete
-    await waitFor(
-      () =>
-        expect(getSpy).toHaveBeenCalledWith(
-          "/users/me",
-          expect.objectContaining({ skipRateLimitQueue: true })
-        ),
-      { timeout: 15000 }
+    await waitFor(() =>
+      expect(getSpy).toHaveBeenCalledWith(
+        "/users/me",
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            "X-Profile-Cache-Envelope": expect.any(String),
+          }),
+        })
+      )
     )
+    expect(result.current.loading).toBe(true)
+    expect(result.current.user).toBeNull()
 
-    // Loading should still be false after background refresh
-    await waitFor(() => expect(result.current.loading).toBe(false), { timeout: 15000 })
+    await act(async () => {
+      resolveProfile({ data: testUser })
+    })
+
+    await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
+    await waitFor(() => expect(result.current.loading).toBe(false))
 
     queryClient.clear()
   })
