@@ -415,7 +415,7 @@ const SELECT_OPTIONS = [
 ]
 
 describe("Select", () => {
-  it("shows the placeholder, opens on click, and selects via mouseDown", () => {
+  it("shows the placeholder, opens on click, and selects on click", () => {
     const onValueChange = vi.fn()
     renderMotion(
       <>
