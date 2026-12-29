@@ -27,6 +27,7 @@ ADMIN_ONLY_ROUTE_IDS = [
     "app.api.news:update_news:PATCH:/{id}",
     "app.api.news:delete_news:DELETE:/{id}",
     "app.api.news:upload_news_image:POST:/upload_image",
+    "app.api.stories:list_all_stories:GET:/all",
     "app.api.stories:create_story:POST:",
     "app.api.stories:update_story:PATCH:/{story_id}",
     "app.api.stories:delete_story:DELETE:/{story_id}",
