@@ -706,8 +706,11 @@ async def test_delete_event_file_success_parent_guard_and_permission() -> None:
     checker.check_permission = AsyncMock(return_value=True)
     db = AsyncMock()
     db.get.side_effect = [record, event]
+    db.execute.return_value = SimpleNamespace(rowcount=1)
+    storage = SimpleNamespace(exists=AsyncMock(return_value=False))
     with (
         patch.object(api, "resolve_locale", return_value="en"),
+        patch.object(api, "_get_storage_backend", return_value=storage),
         patch.object(api, "delete_static_file", AsyncMock()) as delete,
     ):
         assert await call_injected(
@@ -719,7 +722,10 @@ async def test_delete_event_file_success_parent_guard_and_permission() -> None:
             provides={"AsyncDatabaseSession": db},
         ) == {"ok": True}
     delete.assert_awaited_once_with("/file.txt")
-    db.delete.assert_awaited_once_with(record)
+    storage.exists.assert_awaited_once_with("/file.txt")
+    db.execute.assert_awaited_once()
+    delete_stmt = str(db.execute.await_args.args[0])
+    assert "event_files" in delete_stmt
     db.commit.assert_awaited_once()
 
     db = AsyncMock()

@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 from functools import wraps
 from typing import Annotated, Any, Literal
 
+from botocore.exceptions import BotoCoreError, ClientError
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import (
@@ -20,7 +21,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 import app.models as models
@@ -948,6 +949,7 @@ async def delete_event_file(
     if not ef:
         raise_not_found("events", locale, exact_key="errors.events.file_not_found")
     assert ef is not None  # noqa: S101  # narrowing for type checkers
+    file_url = str(ef.file_url)
     event = await db.get(models.Event, ef.event_id)
     # Explicitly guard against a concurrently deleted
     # parent event. Without this check `event.created_by` raises AttributeError
@@ -962,15 +964,35 @@ async def delete_event_file(
         user_id=user.id,
         locale=locale,
     )
-    file_url = ef.file_url
     # Delete from storage BEFORE committing the DB transaction.
     # This prevents orphaned files in storage if the DB commit fails or is
-    # interrupted. While this may leave a "broken link" in the DB if the
-    # storage deletion succeeds but commit fails, it prevents the more
-    # dangerous "Storage Exhaustion DoS" vector where unlinked files
-    # accumulate indefinitely without any path for automated cleanup.
-    await delete_static_file(str(file_url))
-    await db.delete(ef)
+    # interrupted. Verify removal because storage backends may swallow delete
+    # errors rather than raising.
+    backend = _get_storage_backend()
+    try:
+        await delete_static_file(file_url)
+        still_exists = await backend.exists(file_url)
+    except (OSError, ConnectionError, TimeoutError, BotoCoreError, ClientError) as exc:
+        logger.warning(
+            "event_file_storage_delete_failed",
+            error_type=type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=translate("errors.common.service_unavailable", locale=locale),
+        ) from None
+    if still_exists:
+        logger.warning("event_file_storage_delete_incomplete")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=translate("errors.common.service_unavailable", locale=locale),
+        )
+    result = await db.execute(
+        delete(models.EventFile).where(models.EventFile.id == file_id)
+    )
+    if getattr(result, "rowcount", None) == 0:
+        await db.rollback()
+        raise_not_found("events", locale, exact_key="errors.events.file_not_found")
     await db.commit()
     return {"ok": True}
 
