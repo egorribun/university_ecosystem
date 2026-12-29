@@ -43,6 +43,7 @@ PARTITIONED_TABLES = [
 # leaf is swept after each privileged maintenance run.
 _AUDIT_PARTITION_TABLE = "data_access_logs"
 _RUNTIME_ROLE = "ue_app"
+_PARTITION_PRUNE_LOCK_TIMEOUT_MS = 250
 
 
 class PartitionMaintenanceError(RuntimeError):
@@ -216,7 +217,11 @@ class _PartitionCandidate:
 
 
 @asynccontextmanager
-async def _bounded_partition_statement(conn: Any) -> AsyncIterator[None]:
+async def _bounded_partition_statement(
+    conn: Any,
+    *,
+    lock_timeout_ms: int | None = None,
+) -> AsyncIterator[None]:
     """Bound catalog/DDL waits without changing the caller's timeout or transaction."""
     async with conn.begin_nested():
         timeout_result = await conn.execute(
@@ -231,7 +236,29 @@ async def _bounded_partition_statement(conn: Any) -> AsyncIterator[None]:
             text("SELECT pg_catalog.set_config('statement_timeout', :timeout, true)"),
             {"timeout": f"{bounded_timeout_ms}ms"},
         )
+        previous_lock_timeout_ms: int | None = None
+        if lock_timeout_ms is not None:
+            lock_timeout_result = await conn.execute(
+                text(
+                    "SELECT setting FROM pg_catalog.pg_settings "
+                    "WHERE name = 'lock_timeout'"
+                )
+            )
+            previous_lock_timeout_ms = int(lock_timeout_result.scalar_one())
+            bounded_lock_timeout_ms = min(
+                previous_lock_timeout_ms or lock_timeout_ms,
+                lock_timeout_ms,
+            )
+            await conn.execute(
+                text("SELECT pg_catalog.set_config('lock_timeout', :timeout, true)"),
+                {"timeout": f"{bounded_lock_timeout_ms}ms"},
+            )
         yield
+        if previous_lock_timeout_ms is not None:
+            await conn.execute(
+                text("SELECT pg_catalog.set_config('lock_timeout', :timeout, true)"),
+                {"timeout": f"{previous_lock_timeout_ms}ms"},
+            )
         await conn.execute(
             text("SELECT pg_catalog.set_config('statement_timeout', :timeout, true)"),
             {"timeout": f"{previous_timeout_ms}ms"},
@@ -351,7 +378,9 @@ async def _prune_expired_partition(
     try:
         # The savepoint lets a missing relation or NOWAIT conflict fail safely
         # without rolling back a transaction owned by the caller.
-        async with _bounded_partition_statement(conn):
+        async with _bounded_partition_statement(
+            conn, lock_timeout_ms=_PARTITION_PRUNE_LOCK_TIMEOUT_MS
+        ):
             isolation_result = await conn.execute(
                 text("SELECT pg_catalog.current_setting('transaction_isolation')")
             )
@@ -412,9 +441,9 @@ async def _prune_expired_partition(
                                 ),
                             )
                         )
-                await conn.exec_driver_sql(
-                    f"ALTER TABLE {parent} DETACH PARTITION {child}"
-                )
+                    await conn.exec_driver_sql(
+                        f"ALTER TABLE {parent} DETACH PARTITION {child}"
+                    )
                 await conn.exec_driver_sql(f"DROP TABLE {child}")
     except (OSError, ConnectionError, SQLAlchemyError, TypeError, ValueError) as exc:
         orig = getattr(exc, "orig", None)
