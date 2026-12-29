@@ -715,11 +715,46 @@ describe("EventFileManager branches", () => {
       await flushAction()
     })
 
-    expect(onError).toHaveBeenCalledOnce()
-    const message: unknown = onError.mock.calls[0]?.[0]
-    expect(typeof message).toBe("string")
-    expect(message).toMatch(/Field required|events:detail\.messages\.fileAddFailed/)
-    expect(screen.getByTestId("upload-error-consumer")).toHaveTextContent(String(message))
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(onError).toHaveBeenCalledWith("Field required")
+    expect(screen.getByTestId("upload-error-consumer")).toHaveTextContent("Field required")
+  })
+
+  it.each([
+    { label: "empty string detail", detail: "" },
+    { label: "whitespace string detail", detail: "   " },
+    {
+      label: "validation array with whitespace msg",
+      detail: [{ loc: ["body", "file"], msg: "   " }],
+    },
+    { label: "empty validation array detail", detail: [] },
+    {
+      label: "object detail",
+      detail: {
+        error: "authz_unavailable",
+        message: "Authorization service temporarily unavailable",
+      },
+    },
+  ])("falls back to fileAddFailed for Axios $label", async ({ detail }) => {
+    const props = makeProps()
+    const file = makeFile("fallback.pdf")
+    mocks.post.mockRejectedValueOnce(
+      Object.assign(new Error("upload rejected"), {
+        isAxiosError: true,
+        response: { status: 422, data: { detail } },
+      })
+    )
+    render(<EventFileManager {...props} />)
+
+    await withFormFile(file, async () => {
+      selectFileViaInput(file)
+      submitForm()
+      await flushAction()
+    })
+
+    expect(props.onError).toHaveBeenCalledTimes(1)
+    expect(props.onError).toHaveBeenCalledWith("events:detail.messages.fileAddFailed")
+    expect(screen.getByText("events:detail.upload.errors.failed")).toBeInTheDocument()
   })
 
   it("passes an Axios 422 string detail through unchanged to onError and JSX consumer", async () => {

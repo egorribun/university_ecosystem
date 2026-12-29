@@ -129,10 +129,13 @@ export function EventFileManager({
         let message = t("events:detail.messages.fileAddFailed")
         if (isAxiosError(err)) {
           const extracted = extractApiError(err)
-          if (extracted.details?.[0]?.message) {
-            message = extracted.details[0].message
-          } else if (typeof err.response?.data?.detail === "string") {
-            message = err.response.data.detail
+          const detailMessage = extracted.details?.[0]?.message?.trim()
+          const rawDetail =
+            typeof err.response?.data?.detail === "string" ? err.response.data.detail.trim() : ""
+          if (detailMessage) {
+            message = detailMessage
+          } else if (rawDetail) {
+            message = rawDetail
           }
         }
         onError(message)
