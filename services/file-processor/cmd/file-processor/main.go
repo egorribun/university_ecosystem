@@ -54,7 +54,6 @@ import (
 	"github.com/university-ecosystem/file-processor/internal/service"
 	"github.com/university-ecosystem/file-processor/internal/workflow"
 	"github.com/university-ecosystem/services/pkg/logging"
-	"github.com/university-ecosystem/services/pkg/spiffe"
 )
 
 type contextKey string
@@ -73,14 +72,8 @@ var (
 	startTemporalWorkerFunc   = startTemporalWorker
 	startNatsSubscriberFunc   = startNatsSubscriber
 	drainSubscriptionFunc     = func(sub *nats.Subscription) error { return drainSubscriptionAndWait(sub, fileProcessDrainTimeout) }
-	initSpiffeClientFunc      = initSpiffeClient
 	setupGRPCServerFunc       = setupGRPCServer
 	runServersFunc            = runServers
-	newSpiffeClientFunc       = spiffe.NewClient
-	closeSpiffeClientFunc     = func(client *spiffe.Client) error { return client.Close() }
-	grpcServerCredentialsFunc = func(client *spiffe.Client, allowedIDs ...string) (credentials.TransportCredentials, error) {
-		return client.GRPCServerCredentials(allowedIDs...)
-	}
 	temporalRetryWaitFunc     = func(duration time.Duration) <-chan time.Time { return time.After(duration) }
 	grpcServeFunc             = func(server *grpc.Server, listener net.Listener) error { return server.Serve(listener) }
 	metricsListenAndServeFunc = func(server *http.Server) error { return server.ListenAndServe() }
@@ -203,13 +196,7 @@ func runMain(ctx context.Context) error {
 	// or closing Temporal and Redis clients during shutdown.
 	defer drainNats()
 
-	spiffeClient, err := initSpiffeClientFunc(ctx, cfg, logger)
-	if err != nil {
-		return err
-	}
-	defer closeSpiffeClientOnExit(ctx, logger, spiffeClient)
-
-	grpcSrv, err := setupGRPCServerFunc(ctx, cfg, rsaPublicKey, c, spiffeClient, logger, jwtOptions, replayGuard)
+	grpcSrv, err := setupGRPCServerFunc(ctx, cfg, rsaPublicKey, c, logger, jwtOptions, replayGuard)
 	if err != nil {
 		logger.ErrorContext(ctx, "Failed to setup gRPC server", "err", err)
 		return err
@@ -292,17 +279,6 @@ func startDrainable(parent context.Context, start func(context.Context) (func(),
 	}), nil
 }
 
-// closeSpiffeClientOnExit is deferred by runMain. A nil client means the
-// SPIFFE workload API is disabled, so there is nothing to close.
-func closeSpiffeClientOnExit(ctx context.Context, logger *slog.Logger, spiffeClient *spiffe.Client) {
-	if spiffeClient == nil {
-		return
-	}
-	logCloseError(ctx, logger, "Failed to close SPIFFE client", func() error {
-		return closeSpiffeClientFunc(spiffeClient)
-	})
-}
-
 func loadRSAPublicKey(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*rsa.PublicKey, error) {
 	publicKeyPEM := cfg.RSAPublicKeyPEM
 	if publicKeyPEM == "" && cfg.RSAPublicKeyFile != "" {
@@ -368,27 +344,6 @@ func closeTemporalClient(c client.Client) {
 		return
 	}
 	c.Close()
-}
-
-func initSpiffeClient(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*spiffe.Client, error) {
-	client, err := newSpiffeClientFunc(ctx, spiffe.Config{
-		Enabled:     cfg.SpiffeEnabled,
-		SocketPath:  cfg.SpiffeEndpointSocket,
-		TrustDomain: cfg.SpiffeTrustDomain,
-		MySpiffeID:  cfg.SpiffeMyID,
-	}, logger)
-	if err != nil {
-		logger.ErrorContext(ctx, "SPIFFE initialization failed", "err", err)
-		if cfg.SpiffeEnabled {
-			return nil, err
-		}
-		return nil, nil
-	}
-	if cfg.SpiffeEnabled && client == nil {
-		logger.ErrorContext(ctx, "SPIFFE is enabled but client initialization returned nil")
-		return nil, errors.New("SPIFFE is enabled but client initialization returned nil")
-	}
-	return client, nil
 }
 
 func initLogger() *slog.Logger {
@@ -923,7 +878,7 @@ type authedServerStream struct {
 func (s *authedServerStream) Context() context.Context { return s.ctx }
 
 func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.PublicKey, c client.Client, opts ...any) (*grpc.Server, error) {
-	logger, spiffeClient, providedAuthOptions, replayGuard := parseGRPCServerOptions(opts...)
+	logger, providedAuthOptions, replayGuard := parseGRPCServerOptions(opts...)
 	authOptions, err := resolveGRPCAuthOptions(cfg, rsaPub, providedAuthOptions)
 	if err != nil {
 		return nil, err
@@ -945,7 +900,7 @@ func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Public
 		),
 	}
 
-	serverOpts, err = addGRPCServerCredentials(ctx, cfg, spiffeClient, logger, serverOpts)
+	serverOpts, err = addGRPCServerCredentials(cfg, serverOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -969,17 +924,14 @@ func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Public
 	return grpcServer, nil
 }
 
-func parseGRPCServerOptions(opts ...any) (*slog.Logger, *spiffe.Client, *jwtAuthOptions, pb.CapabilityReplayGuard) {
+func parseGRPCServerOptions(opts ...any) (*slog.Logger, *jwtAuthOptions, pb.CapabilityReplayGuard) {
 	logger := slog.Default()
-	var spiffeClient *spiffe.Client
 	var authOptions *jwtAuthOptions
 	var replayGuard pb.CapabilityReplayGuard
 	for _, opt := range opts {
 		switch value := opt.(type) {
 		case *slog.Logger:
 			logger = value
-		case *spiffe.Client:
-			spiffeClient = value
 		case jwtAuthOptions:
 			copy := value
 			authOptions = &copy
@@ -987,7 +939,7 @@ func parseGRPCServerOptions(opts ...any) (*slog.Logger, *spiffe.Client, *jwtAuth
 			replayGuard = value
 		}
 	}
-	return logger, spiffeClient, authOptions, replayGuard
+	return logger, authOptions, replayGuard
 }
 
 func resolveGRPCAuthOptions(cfg *config.Config, rsaPub *rsa.PublicKey, provided *jwtAuthOptions) (jwtAuthOptions, error) {
@@ -1001,19 +953,7 @@ func resolveGRPCAuthOptions(cfg *config.Config, rsaPub *rsa.PublicKey, provided 
 	return authOptions, nil
 }
 
-func addGRPCServerCredentials(ctx context.Context, cfg *config.Config, spiffeClient *spiffe.Client, logger *slog.Logger, serverOpts []grpc.ServerOption) ([]grpc.ServerOption, error) {
-	if cfg.SpiffeEnabled {
-		if spiffeClient == nil {
-			logger.ErrorContext(ctx, "SPIFFE is enabled but spiffeClient is nil")
-			return nil, errors.New("SPIFFE is enabled but spiffeClient is nil")
-		}
-		creds, err := grpcServerCredentialsFunc(spiffeClient, cfg.AllowedClientSpiffeIDs...)
-		if err != nil {
-			logger.ErrorContext(ctx, "Failed to create SPIFFE gRPC server credentials", "err", err)
-			return nil, fmt.Errorf("failed to create SPIFFE gRPC server credentials: %w", err)
-		}
-		return append(serverOpts, grpc.Creds(creds)), nil
-	}
+func addGRPCServerCredentials(cfg *config.Config, serverOpts []grpc.ServerOption) ([]grpc.ServerOption, error) {
 	if cfg.GRPCTLSCertFile == "" && cfg.GRPCTLSKeyFile == "" && cfg.GRPCClientCAFile == "" {
 		return serverOpts, nil
 	}

@@ -87,11 +87,9 @@ type Config struct {
 	OTLPInsecure bool `mapstructure:"otlp_insecure"`
 
 	// SPIFFE Workload API & mTLS configuration
-	SpiffeEnabled          bool     `mapstructure:"spiffe_enabled"`
-	SpiffeEndpointSocket   string   `mapstructure:"spiffe_endpoint_socket"`
-	SpiffeTrustDomain      string   `mapstructure:"spiffe_trust_domain"`
-	SpiffeMyID             string   `mapstructure:"spiffe_my_id"`
-	AllowedClientSpiffeIDs []string `mapstructure:"allowed_client_spiffe_ids"`
+	SpiffeEndpointSocket string `mapstructure:"spiffe_endpoint_socket"`
+	SpiffeTrustDomain    string `mapstructure:"spiffe_trust_domain"`
+	SpiffeMyID           string `mapstructure:"spiffe_my_id"`
 	// HTTP identity is independent of the gRPC listener and its health probes.
 	InternalHTTPMTLSEnabled bool   `mapstructure:"internal_http_mtls_enabled"`
 	BackendSpiffeID         string `mapstructure:"backend_spiffe_id"`
@@ -146,7 +144,6 @@ func configureViper() {
 	viper.SetDefault("minio_access_key", defaultMinioCredential)
 	viper.SetDefault("minio_secret_key", defaultMinioCredential)
 	viper.SetDefault("minio_secure", false)
-	viper.SetDefault("spiffe_enabled", false)
 	viper.SetDefault("internal_http_mtls_enabled", false)
 	viper.SetDefault("backend_spiffe_id", "")
 	viper.SetDefault("environment", "development")
@@ -159,7 +156,6 @@ func configureViper() {
 	viper.SetDefault("spiffe_endpoint_socket", "unix:///run/spire/sockets/agent.sock")
 	viper.SetDefault("spiffe_trust_domain", "university.ecosystem")
 	viper.SetDefault("spiffe_my_id", "spiffe://university.ecosystem/ns/default/sa/file-processor")
-	viper.SetDefault("allowed_client_spiffe_ids", []string{"spiffe://university.ecosystem/ns/default/sa/gateway"})
 	viper.SetDefault("grpc_allowed_client_uris", []string{})
 
 	viper.SetDefault("otlp_endpoint", "tempo:4317")
@@ -197,11 +193,9 @@ func bindConfigEnvironment() error {
 		"rsa_public_key_file",
 		"otlp_endpoint",
 		"otlp_insecure",
-		"spiffe_enabled",
 		"spiffe_endpoint_socket",
 		"spiffe_trust_domain",
 		"spiffe_my_id",
-		"allowed_client_spiffe_ids",
 		"grpc_tls_cert_file",
 		"grpc_tls_key_file",
 		"grpc_client_ca_file",
@@ -264,9 +258,6 @@ func validateReleaseConfig(cfg *Config, environment string) error {
 	}
 	if cfg.OTLPInsecure {
 		return fmt.Errorf("FP_OTLP_INSECURE=false is required in %s", environment)
-	}
-	if cfg.SpiffeEnabled {
-		return nil
 	}
 	required := []struct {
 		name  string
