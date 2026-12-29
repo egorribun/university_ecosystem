@@ -788,7 +788,7 @@ func TestEnqueueChatDelivery_UnsequencedOversizedChat(t *testing.T) {
 		}, payload)
 	})
 
-	t.Run("checkpoint marshal failure drops and resynchronizes room without terminating", func(t *testing.T) {
+	t.Run("checkpoint marshal failure terminates and resynchronizes room", func(t *testing.T) {
 		baseline := testutil.ToFloat64(ActiveConnections)
 		t.Cleanup(func() { ActiveConnections.Set(baseline) })
 		beforeDrops := testutil.ToFloat64(BroadcastDropsTotal)
@@ -828,10 +828,10 @@ func TestEnqueueChatDelivery_UnsequencedOversizedChat(t *testing.T) {
 		assert.Equal(t, beforeDrops+1, testutil.ToFloat64(BroadcastDropsTotal))
 		assert.Equal(t, websocket.CloseTryAgainLater, sess.closeCode())
 		assert.Equal(t, "room resynchronization required", sess.closeReason())
-		assert.Zero(t, terms)
+		assert.Equal(t, 1, terms)
 		assert.Zero(t, acks)
 		assert.Empty(t, h.Broadcast)
-		assert.Zero(t, h.effectiveLastChatSeq())
+		assert.Equal(t, uint64(61), h.effectiveLastChatSeq())
 	})
 }
 

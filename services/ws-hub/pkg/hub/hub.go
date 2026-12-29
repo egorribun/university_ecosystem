@@ -2427,6 +2427,7 @@ func (h *Hub) enqueueChatDelivery(
 		h.Logger.WarnContext(ctx, "ws-hub: unsequenced chat message cannot be broadcast; resynchronizing room",
 			"room", wsMsg.Room, "reason", reason)
 		h.scheduleFailRoomClients(wsMsg.Room)
+		h.terminateChatMessage(ctx, msg, reason)
 		return
 	}
 	select {
