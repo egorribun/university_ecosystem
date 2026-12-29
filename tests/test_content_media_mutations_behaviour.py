@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -12,6 +13,11 @@ import pytest
 from app.services import content_media
 from app.services.storage import S3Storage, StaticFSStorage
 from tests.helpers.log_events import captured_log_events
+
+
+@asynccontextmanager
+async def _begin_nested():
+    yield
 
 
 @pytest.mark.asyncio
@@ -81,7 +87,7 @@ async def test_delete_retains_image_when_visibility_check_returns_empty_reason(
     event_id = uuid.uuid4()
     storage_key = f"tmp/event_images/event_{event_id}_{'a' * 32}.jpg"
     file_url = f"{storage.base_url}/{storage_key}"
-    db_session = SimpleNamespace()
+    db_session = SimpleNamespace(begin_nested=_begin_nested)
 
     with captured_log_events(content_media) as events:
         removed = await content_media.delete_unreferenced_owned_event_image(
@@ -134,7 +140,7 @@ async def test_delete_checks_references_using_canonical_storage_key(
     check_reference = AsyncMock(return_value=False)
     monkeypatch.setattr(content_media, "why_rows_may_be_hidden", check_visibility)
     monkeypatch.setattr(content_media, "is_referenced", check_reference)
-    db_session = SimpleNamespace()
+    db_session = SimpleNamespace(begin_nested=_begin_nested)
 
     with captured_log_events(content_media) as events:
         removed = await content_media.delete_unreferenced_owned_event_image(

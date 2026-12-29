@@ -197,15 +197,15 @@ class TestNewsPagination:
         assert data["next_cursor"] is None
 
     @pytest.mark.asyncio
-    async def test_news_list_invalid_cursor_ignored(
+    async def test_news_list_invalid_cursor_rejected(
         self, async_client: AsyncClient, news_factory
     ):
-        """Test that invalid cursor is ignored (returns first page)."""
+        """Test that invalid cursor returns 400 and empty cursor returns page one."""
         await news_factory(count=3)
         response = await async_client.get("/news?limit=10&cursor=invalid")
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data["items"]) == 3
+        assert response.status_code == 400
+        empty = await async_client.get("/news?limit=10&cursor=")
+        assert empty.status_code == 200 and len(empty.json()["items"]) == 3
 
 
 class TestEventsPagination:

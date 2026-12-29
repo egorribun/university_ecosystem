@@ -211,7 +211,7 @@ async def test_old_etag_cannot_replay_expired_qr_from_server_payload_cache(
 
 
 @pytest.mark.asyncio
-async def test_detail_never_loads_unexposed_attachments_on_200_or_304(
+async def test_detail_loads_exposed_attachments_and_updates_etag_on_200_and_304(
     async_client, db_session, user_factory, monkeypatch
 ) -> None:
     password = f"{uuid.uuid4().hex}Aa1!"
@@ -226,17 +226,20 @@ async def test_detail_never_loads_unexposed_attachments_on_200_or_304(
 
     before = await async_client.get(url, headers=headers)
     assert before.status_code == 200
+    assert before.json()["files"] == []
     db_session.add_all(
         models.EventFile(event_id=event.id, file_url=f"/files/{index}.pdf")
         for index in range(150)
     )
     await db_session.commit()
     file_selects: list[str] = []
+    ticket_file_selects: list[str] = []
+    active_selects = file_selects
 
     def record_select(_connection, _cursor, statement, _parameters, _context, _many):
         sql = " ".join(statement.lower().split())
         if sql.startswith("select") and "event_files" in sql:
-            file_selects.append(sql)
+            active_selects.append(sql)
 
     engine = db_session.bind.sync_engine
     sqlalchemy_event.listen(engine, "before_cursor_execute", record_select)
@@ -245,18 +248,30 @@ async def test_detail_never_loads_unexposed_attachments_on_200_or_304(
         conditional = await async_client.get(
             url, headers={**headers, "If-None-Match": fresh.headers["ETag"]}
         )
+        active_selects = ticket_file_selects
+        ticket = await async_client.get(f"/events/{event.id}/ticket", headers=headers)
     finally:
         sqlalchemy_event.remove(engine, "before_cursor_execute", record_select)
 
     assert fresh.status_code == 200
-    assert fresh.json() == before.json()
-    assert fresh.json()["files"] == []
-    assert fresh.headers["ETag"] == before.headers["ETag"]
+    before_body = before.json()
+    fresh_body = fresh.json()
+    assert {k: v for k, v in fresh_body.items() if k != "files"} == {
+        k: v for k, v in before_body.items() if k != "files"
+    }
+    assert len(fresh_body["files"]) == 150
+    assert [item["id"] for item in fresh_body["files"]] == sorted(
+        item["id"] for item in fresh_body["files"]
+    )
+    assert fresh.headers["ETag"] != before.headers["ETag"]
     assert conditional.status_code == 304
+    assert len(file_selects) == 2
+    assert all("event_files.event_id in" in statement for statement in file_selects)
     attendance = await EventRepository(db_session).get_attendance(event.id, owner.id)
     assert attendance is not None
     attendance_tokens.verify_token(fresh.json()["my_qr_token"], attendance, now=now)
-    assert file_selects == []
+    assert ticket.status_code == 200
+    assert ticket_file_selects == []
 
 
 @pytest.mark.asyncio

@@ -158,7 +158,9 @@ async def test_get_schedule_reveals_lesson_creators_only_to_staff(
     monkeypatch.setattr(
         schedule,
         "_get_vary_helper",
-        lambda: lambda response, value: response.headers.__setitem__("Vary", value),
+        lambda: lambda response, *values: response.headers.__setitem__(
+            "Vary", ", ".join(values)
+        ),
     )
     bus = SimpleNamespace(
         execute=AsyncMock(
@@ -180,7 +182,9 @@ async def test_get_schedule_full_and_not_modified_responses(monkeypatch):
     monkeypatch.setattr(
         schedule,
         "_get_vary_helper",
-        lambda: lambda response, value: response.headers.__setitem__("Vary", value),
+        lambda: lambda response, *values: response.headers.__setitem__(
+            "Vary", ", ".join(values)
+        ),
     )
     group_id = uuid.uuid4()
     response = Response()
@@ -232,6 +236,74 @@ async def test_get_schedule_full_and_not_modified_responses(monkeypatch):
     assert isinstance(cached, Response)
     assert cached.status_code == status.HTTP_304_NOT_MODIFIED
     assert cached.headers["ETag"] == '"cached"'
+
+
+def _vary_tokens(response: Response) -> list[str]:
+    raw = response.headers.get("Vary", "")
+    return [part.strip().casefold() for part in raw.split(",") if part.strip()]
+
+
+@pytest.mark.asyncio
+async def test_get_schedule_ok_sets_vary_headers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(schedule, "resolve_locale", lambda **kwargs: "en")
+    response = Response()
+    bus = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                not_modified=False, etag='"etag"', payload=[_schedule_out()]
+            )
+        )
+    )
+
+    await _endpoint("get_schedule")(uuid.uuid4(), _Request(), response, bus, None, None)
+
+    assert {"accept-language", "cookie", "authorization"}.issubset(
+        _vary_tokens(response)
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_schedule_not_modified_sets_vary_headers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(schedule, "resolve_locale", lambda **kwargs: "en")
+    bus = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(not_modified=True, etag='"cached"', payload=[])
+        )
+    )
+
+    cached = await _endpoint("get_schedule")(
+        uuid.uuid4(), _Request(), Response(), bus, None, '"cached"'
+    )
+
+    assert isinstance(cached, Response)
+    assert cached.status_code == status.HTTP_304_NOT_MODIFIED
+    assert {"accept-language", "cookie", "authorization"}.issubset(_vary_tokens(cached))
+
+
+@pytest.mark.asyncio
+async def test_get_schedule_deduplicates_lowercase_vary_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(schedule, "resolve_locale", lambda **kwargs: "en")
+    response = Response()
+    response.headers["vary"] = "accept-language"
+    bus = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                not_modified=False, etag='"etag"', payload=[_schedule_out()]
+            )
+        )
+    )
+
+    await _endpoint("get_schedule")(uuid.uuid4(), _Request(), response, bus, None, None)
+
+    vary = _vary_tokens(response)
+    assert {"accept-language", "cookie", "authorization"}.issubset(vary)
+    assert len(vary) == len(set(vary))
 
 
 @pytest.mark.asyncio

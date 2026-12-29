@@ -32,7 +32,12 @@ from app.repositories.text_search import (
     best_hits,
     match_text,
 )
-from app.schemas.dtos import EventAttendanceDTO, EventDTO, EventSearchResultDTO
+from app.schemas.dtos import (
+    EventAttendanceDTO,
+    EventDTO,
+    EventFileDTO,
+    EventSearchResultDTO,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -342,12 +347,22 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
                 user_attendance=EventAttendanceDTO.model_validate(row[2])
                 if row[2]
                 else None,
+                files=()
+                if isinstance(row[0], EventDTO)
+                else tuple(
+                    EventFileDTO.model_validate(f)
+                    for f in sorted(row[0].files, key=lambda item: item.id)
+                ),
             )
             for row in rows
         ]
 
     async def get_event_with_details(
-        self, event_id: uuid.UUID | int | str, user_id: uuid.UUID | int | str | None
+        self,
+        event_id: uuid.UUID | int | str,
+        user_id: uuid.UUID | int | str | None = None,
+        *,
+        include_files: bool = True,
     ) -> EventSearchResultDTO | None:
         """Fetch a visible event with participant count and user attendance.
 
@@ -377,6 +392,8 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
             )
             .where(Event.id == event_id, Event.is_active.is_(True))
         )
+        if include_files:
+            stmt = stmt.options(selectinload(Event.files))
 
         result = await self.db.execute(stmt)
         first = result.first()
@@ -392,6 +409,14 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
             event=self._to_dto(first[0]),
             participant_count=first[1] or 0,
             user_attendance=attendance_dto,
+            files=(
+                tuple(
+                    EventFileDTO.model_validate(f)
+                    for f in sorted(first[0].files, key=lambda item: item.id)
+                )
+                if include_files
+                else ()
+            ),
         )
 
     async def has_current_attendance(
@@ -492,8 +517,9 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         The owner attendance predicate and all user-visible predicates (a hidden
         event is excluded, like in search) run in SQL before LIMIT. The unique
         ``(user_id, event_id)`` constraint keeps the join one-row-per-event, and
-        no attendance/files collection is eagerly loaded. Popularity uses the same correlated count strategy as
-        ``search_events`` so the page order does not aggregate the whole table.
+        only ``Event.files`` is eagerly loaded. Popularity uses the same correlated
+        count strategy as ``search_events`` so the page order does not aggregate the
+        whole table.
         """
         if (
             isinstance(limit, bool)
@@ -534,6 +560,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
                 models.EventAttendance,
                 models.EventAttendance.event_id == Event.id,
             )
+            .options(selectinload(Event.files))
             .where(
                 models.EventAttendance.user_id == user_id,
                 # A hidden event is missing for detail and ticket, so its card
@@ -630,7 +657,11 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
     ) -> list[models.EventFile]:
         """Fetch all attachments for the given event."""
         event_id = self._cast_id(event_id)
-        stmt = select(models.EventFile).where(models.EventFile.event_id == event_id)
+        stmt = (
+            select(models.EventFile)
+            .where(models.EventFile.event_id == event_id)
+            .order_by(models.EventFile.id)
+        )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
