@@ -275,3 +275,52 @@ def test_reset_for_testing_restores_state_generation_and_timeout(
     assert single_breaker.state is CircuitState.CLOSED
     single_breaker.record_failure(stale_ticket)
     assert single_breaker.state is CircuitState.CLOSED
+
+
+def test_circuit_breaker_can_disable_prometheus_metrics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [300.0]
+    monkeypatch.setattr(cb_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    baseline_owner = RedisCircuitBreaker(failure_threshold=1, recovery_timeout=10.0)
+    try:
+        baseline_owner.record_failure()
+        clock[0] = 310.0
+        assert baseline_owner.state is CircuitState.HALF_OPEN
+
+        gauge_before = _gauge_value()
+        open_before = _transition_count("CLOSED", "OPEN")
+        half_before = _transition_count("OPEN", "HALF_OPEN")
+        close_before = _transition_count("HALF_OPEN", "CLOSED")
+
+        breaker = RedisCircuitBreaker(
+            failure_threshold=1,
+            recovery_timeout=10.0,
+            record_metrics=False,
+        )
+        assert breaker.state is CircuitState.CLOSED
+        assert _gauge_value() == gauge_before
+
+        breaker.record_failure()
+        assert breaker.state is CircuitState.OPEN
+        assert _gauge_value() == gauge_before
+        assert _transition_count("CLOSED", "OPEN") == open_before
+
+        clock[0] = 320.0
+        assert breaker.state is CircuitState.HALF_OPEN
+        assert _gauge_value() == gauge_before
+        assert _transition_count("OPEN", "HALF_OPEN") == half_before
+
+        probe = breaker.admit_request()
+        assert probe.allowed is True
+        breaker.record_success(probe)
+        assert breaker.state is CircuitState.CLOSED
+        assert _gauge_value() == gauge_before
+        assert _transition_count("HALF_OPEN", "CLOSED") == close_before
+
+        breaker.reset_for_testing()
+        assert breaker.state is CircuitState.CLOSED
+        assert _gauge_value() == gauge_before
+    finally:
+        baseline_owner.reset_for_testing()

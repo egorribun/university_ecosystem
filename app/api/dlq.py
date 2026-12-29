@@ -7,6 +7,7 @@ and allow manual intervention for job processing.
 
 from __future__ import annotations
 
+import functools
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -37,13 +38,19 @@ from app.core.event_dlq import dead_letter_queue as in_memory_dlq
 from app.core.events import event_bus
 from app.core.nats_broker import NatsTaskBroker
 from app.core.protocols import AsyncDatabaseSession
-from app.core.ratelimit.circuit_breaker import get_circuit_breaker
+from app.core.ratelimit.circuit_breaker import RedisCircuitBreaker
 from app.models import DeadLetterJob, JobStatus
 from app.models.domain_events import StoredEvent
 from app.models.failed_outbox_events import FailedOutboxEvent
 from app.workers.dead_letter_queue import DeadLetterQueue
 
 router = APIRouter(prefix="/admin/dlq", tags=["admin"])
+
+
+@functools.lru_cache(maxsize=1)
+def get_dlq_circuit_breaker() -> RedisCircuitBreaker:
+    """Return the dedicated DLQ replay circuit breaker."""
+    return RedisCircuitBreaker(record_metrics=False)
 
 
 class DLQStatsResponse(BaseModel):
@@ -143,7 +150,7 @@ async def get_dlq_status(
     db_stats = await db_dlq.get_queue_stats()
 
     in_mem_status = await in_memory_dlq.get_replay_status()
-    cb = get_circuit_breaker()
+    cb = get_dlq_circuit_breaker()
     cb_state = cb.state.name
 
     db_pending = db_stats.get(JobStatus.PENDING.value, 0)
@@ -210,7 +217,7 @@ async def trigger_dlq_replay(
 
     if request.target in ("all", "db"):
         db_dlq = DeadLetterQueue(db)
-        cb = get_circuit_breaker()
+        cb = get_dlq_circuit_breaker()
         db_success, db_failed = await db_dlq.auto_replay_jobs(
             broker.replay_dead_letter,
             batch_size=request.batch_size,
