@@ -19,8 +19,7 @@ const translations = {
     offline: {
       pageTitle: "Экосистема ГУУ — офлайн-режим",
       title: "Нет подключения к сети",
-      description:
-        "Отложенные действия синхронизируются автоматически, как только вы вернётесь в сеть.",
+      description: "Эта страница не загрузится без подключения к сети.",
       hints: [
         "Расписание и новости, просмотренные ранее, останутся доступными офлайн.",
         "После восстановления подключения нажмите «Повторить попытку», чтобы загрузить свежие данные.",
@@ -64,8 +63,7 @@ const translations = {
     offline: {
       pageTitle: "GUU Ecosystem — offline mode",
       title: "No network connection",
-      description:
-        "Queued actions sync automatically as soon as you're back online.",
+      description: "This page cannot load without a connection.",
       hints: [
         "Schedule and news you've already opened stay available offline.",
         "Once the connection is restored, select Try again to load fresh data.",
