@@ -119,6 +119,28 @@ class UserProfileService:
         if not db_user:
             raise EntityNotFound("User", user_identity)
 
+        nested_prefs = payload.get("preferences")
+        nested_dict = nested_prefs if isinstance(nested_prefs, dict) else {}
+        if any(
+            key in payload or key in nested_dict
+            for key in ("dnd_enabled", "dnd_start", "dnd_end")
+        ):
+            preferences = db_user.preferences
+            merged_dnd = {
+                "dnd_enabled": getattr(preferences, "dnd_enabled", False),
+                "dnd_start": getattr(preferences, "dnd_start", None),
+                "dnd_end": getattr(preferences, "dnd_end", None),
+            }
+            for key in merged_dnd:
+                if key in payload:
+                    merged_dnd[key] = payload[key]
+                if key in nested_dict:
+                    merged_dnd[key] = nested_dict[key]
+            if merged_dnd["dnd_enabled"] and (
+                merged_dnd["dnd_start"] is None or merged_dnd["dnd_end"] is None
+            ):
+                raise BusinessRuleViolation("validation.dnd.times_required")
+
         # Apply nested updates
         update_user_attributes(db_user, payload)
 
