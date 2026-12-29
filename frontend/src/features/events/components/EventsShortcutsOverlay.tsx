@@ -26,6 +26,7 @@ export function EventsShortcutsOverlay() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
       const target = e.target
       if (!(target instanceof Element)) return
       if (
