@@ -408,6 +408,7 @@ describe("api/client — prefix normalization", () => {
 
 describe("global API cache cleanup", { concurrent: false }, () => {
   const cacheKey = "setup-tests:after-each"
+  let seeded = false
 
   it("seeds both API caches before the global afterEach contract runs", () => {
     etagCache.set(cacheKey, '"stale-etag"')
@@ -419,9 +420,11 @@ describe("global API cache cleanup", { concurrent: false }, () => {
 
     expect(etagCache.get(cacheKey)).toBe('"stale-etag"')
     expect(responseCache.get(cacheKey)?.data).toEqual({ stale: true })
+    seeded = true
   })
 
   it("observes both API caches cleared by the global afterEach contract", () => {
+    expect(seeded).toBe(true)
     expect(etagCache.get(cacheKey)).toBeUndefined()
     expect(responseCache.get(cacheKey)).toBeUndefined()
   })
