@@ -94112,6 +94112,8 @@ def _treejoin_step(
 
 def _treejoin_after_removals(path: str, actual: bytes) -> bytes:
     """Give the removal layer the bytes it pins."""
+    # The newer eventnotice layer restores its exact predecessor first.
+    actual = _eventnotice_source_if_current(path, actual)
     # The newer ownerone layer restores its exact predecessor first.
     actual = _ownerone_source_if_current(path, actual)
     # The newer ownernight layer restores its exact predecessor first.
@@ -94999,3 +95001,70 @@ def test_auditenum_leaves_other_sources_alone() -> None:
 
 
 # --- auditenum layer: end ---
+
+
+# --- eventnotice layer: begin ---
+# The update of an event passes the request language on, for the notice of its
+# first publication. This restore-only layer gives the older layer the exact
+# previous bytes.
+# path -> (exact predecessor digest, exact current digest)
+_EVENTNOTICE_PINS = {
+    "app/api/events.py": (
+        bytes.fromhex(
+            "71 a4 b3 42 31 03 00 c4 fa 9c 4b 94 32 0c 51 4d"
+            " 63 14 3b 97 9e 3c c5 b0 ff de 79 60 11 a8 40 af"
+        ),
+        bytes.fromhex(
+            "41 e0 db 48 e8 eb 1b a6 38 4a 14 cb 80 cd 93 f8"
+            " 42 f0 2e 67 42 a8 2c 51 78 21 12 13 8a 15 3a ca"
+        ),
+    ),
+}
+_EVENTNOTICE_HUNKS = {
+    "app/api/events.py": bytes.fromhex(
+        "78 da 8b 8e 36 37 37 d3 31 d6 89 56 52 80 82 d4 b2 d4 bc 92 f8 94 92 7c 05 5b"
+        " 85 c4 f2 c4 cc 12 88 48 b1 5e 69 41 4a 62 49 6a 3c 98 a7 91 5a 16 9f 99 a2 a3"
+        " 00 14 49 d4 51 c8 4c 8b cf 4d 2c 49 ce b0 85 31 34 95 62 63 63 01 0c 4a 1e 1b"
+    ),
+}
+
+
+def _eventnotice_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _EVENTNOTICE_PINS
+        and hashlib.sha256(actual).digest() == _EVENTNOTICE_PINS[path][1]
+    ):
+        return _pr3join_restore(_EVENTNOTICE_PINS, _EVENTNOTICE_HUNKS, path, actual)
+    return actual
+
+
+@pytest.mark.parametrize("path", sorted(_EVENTNOTICE_PINS))
+def test_eventnotice_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _EVENTNOTICE_PINS[path]
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _eventnotice_source_if_current(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _eventnotice_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _eventnotice_source_if_current(path, live + b"\n") == live + b"\n"
+
+
+@pytest.mark.parametrize("path", sorted(_EVENTNOTICE_PINS))
+def test_eventnotice_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = (_CLEANUP1212_ROOT / path).read_bytes() + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pr3join_restore(_EVENTNOTICE_PINS, _EVENTNOTICE_HUNKS, path, changed)
+    previous, _current = _EVENTNOTICE_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _EVENTNOTICE_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pr3join_restore(_EVENTNOTICE_PINS, _EVENTNOTICE_HUNKS, path, changed)
+
+
+# --- eventnotice layer: end ---
