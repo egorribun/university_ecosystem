@@ -32,8 +32,9 @@ export interface UseFocusTrapOptions {
 // closes (a menu item, a card that reloaded), or may never have had focus. The
 // focus then goes to the page content instead of being left on <body>.
 const returnTarget = (opener: HTMLElement | SVGElement) => {
-  if (opener !== document.body && opener.isConnected && !opener.matches(":disabled")) return opener
-  document.getElementById("main-content")?.focus({ preventScroll: true })
+  const doc = opener.ownerDocument
+  if (opener !== doc.body && opener.isConnected && !opener.matches(":disabled")) return opener
+  doc.getElementById("main-content")?.focus({ preventScroll: true })
   return false
 }
 

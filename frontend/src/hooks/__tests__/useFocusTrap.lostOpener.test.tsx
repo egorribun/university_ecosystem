@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { describe, expect, it, vi } from "vitest"
@@ -87,4 +87,23 @@ describe("useFocusTrap when the dialog's opener cannot take the focus back", () 
       await waitFor(() => expect(screen.getByRole("main")).toHaveFocus())
     }
   )
+
+  it("does not throw when the document is gone before delayed focus return runs", () => {
+    vi.useFakeTimers()
+    try {
+      const { unmount } = render(<Page opener="removed" />)
+      const openButton = screen.getByRole("button", { name: "Open" })
+      openButton.focus()
+      fireEvent.click(openButton)
+      expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+      unmount()
+      vi.stubGlobal("document", undefined)
+
+      expect(() => vi.runAllTimers()).not.toThrow()
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
 })
