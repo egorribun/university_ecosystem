@@ -431,14 +431,18 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const shownCurrentLesson = hasToday ? currentLesson : null
   const shownCurrentProgress = hasToday ? scheduleData.currentProgress : 0
 
+  const currentScrollTargetId =
+    !isLoading && shownCurrentLesson ? `lesson-card-${shownCurrentLesson.id}` : null
+  const [scrollTargetId, setScrollTargetId] = useState<string | null>(currentScrollTargetId)
+  if (currentScrollTargetId !== null && currentScrollTargetId !== scrollTargetId) {
+    setScrollTargetId(currentScrollTargetId)
+  }
+
   /* ── Scroll to current lesson on initial load ── */
-  useScrollToElement(
-    !isLoading && shownCurrentLesson ? `lesson-card-${shownCurrentLesson.id}` : null,
-    {
-      behavior: prefersReduced ? "instant" : "smooth",
-      block: "center",
-    }
-  )
+  useScrollToElement(scrollTargetId, {
+    behavior: prefersReduced ? "instant" : "smooth",
+    block: "center",
+  })
 
   const sharedViewProps = {
     schedule: displaySchedule,
