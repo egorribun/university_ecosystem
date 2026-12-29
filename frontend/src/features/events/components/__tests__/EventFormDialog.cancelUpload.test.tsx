@@ -660,4 +660,55 @@ describe("EventFormDialog upload cancellation", () => {
     expect(onSuccess).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  it("rolls back cleanly without an unhandled rejection when the upload rejects after cancel", async () => {
+    const copy = COPY.en
+    const pendingUpload = createDeferred<string>()
+    let capturedSignal: AbortSignal | undefined
+    mocks.createEvent.mockResolvedValueOnce({ id: "created-late-reject" })
+    mocks.uploadEventImage.mockImplementationOnce((_file, _eventId, signal) => {
+      capturedSignal = signal
+      return pendingUpload.promise
+    })
+
+    const unhandledRejections: unknown[] = []
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      unhandledRejections.push(event.reason)
+    }
+    window.addEventListener("unhandledrejection", onUnhandledRejection)
+
+    try {
+      const { user, onClose, onSuccess } = await mountCreateDialog()
+      await fillFormAndPickImage(user, copy)
+      await user.click(screen.getByRole("button", { name: copy.createButton }))
+      await waitFor(() => expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1))
+
+      await user.click(await screen.findByRole("button", { name: copy.cancelUpload }))
+      await waitFor(() =>
+        expect(mocks.deleteEvent).toHaveBeenCalledWith({
+          path: { event_id: "created-late-reject" },
+          throwOnError: true,
+        })
+      )
+
+      expect(capturedSignal).toBeInstanceOf(AbortSignal)
+      expect(capturedSignal?.aborted).toBe(true)
+
+      await act(async () => {
+        pendingUpload.reject(new Error("Network dropped"))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      await flushMicrotasks()
+
+      expect(mocks.apiPatch).not.toHaveBeenCalled()
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      expect(screen.getByRole("dialog", { name: copy.createTitle })).toBeInTheDocument()
+      expect(unhandledRejections).toEqual([])
+    } finally {
+      window.removeEventListener("unhandledrejection", onUnhandledRejection)
+    }
+  })
 })
