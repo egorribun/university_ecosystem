@@ -368,4 +368,125 @@ describe("useDashboardSchedule edge contracts", () => {
       act(() => useAuthStore.setState({ user: null, loading: true }))
     }
   })
+
+  it("normalizes an unsupported i18n language to Russian for request and cache keys", async () => {
+    const hookClient = createClient()
+    const i18n = createI18nInstance("ru")
+    Object.defineProperty(i18n, "language", {
+      configurable: true,
+      writable: true,
+      value: "fr",
+    })
+    expect(i18n.language).toBe("fr")
+    mockGet.mockResolvedValueOnce({ status: 200, data: [lesson] })
+    useAuthStore.setState({ user: { id: "dashboard-test-user" } as UserState, loading: false })
+    try {
+      const { result } = renderHook(() => useDashboardSchedule(studentRole, "group-raw"), {
+        wrapper: ({ children }) =>
+          createElement(
+            I18nextProvider,
+            { i18n },
+            createElement(Wrapper, { client: hookClient }, children)
+          ),
+      })
+
+      await waitFor(() => expect(result.current.data).toEqual([lesson]))
+      expect(mockGet).toHaveBeenCalledWith(
+        "/schedule/group-raw",
+        expect.objectContaining({
+          etagCacheKey: "schedule:group:group-raw:ru",
+        })
+      )
+      const cache = hookClient.getQueryCache()
+      expect(cache.getAll().map((query) => query.queryKey)).toEqual([
+        ["dashboard", "schedule", studentRole, "group-raw", "ru"],
+      ])
+    } finally {
+      act(() => useAuthStore.setState({ user: null, loading: true }))
+    }
+  })
+
+  it("uses the SSR language getter over the i18n language", async () => {
+    const hookClient = createClient()
+    const i18n = createI18nInstance("ru")
+    const ssrGlobal = globalThis as { __ssrLangGetter__?: () => string | undefined }
+    const hadGetter = Object.prototype.hasOwnProperty.call(ssrGlobal, "__ssrLangGetter__")
+    const previousGetter = ssrGlobal.__ssrLangGetter__
+    mockGet.mockResolvedValueOnce({ status: 200, data: [lesson] })
+    useAuthStore.setState({ user: { id: "dashboard-test-user" } as UserState, loading: false })
+    try {
+      ssrGlobal.__ssrLangGetter__ = () => "en"
+      const { result } = renderHook(() => useDashboardSchedule(studentRole, "group-ssr"), {
+        wrapper: ({ children }) =>
+          createElement(
+            I18nextProvider,
+            { i18n },
+            createElement(Wrapper, { client: hookClient }, children)
+          ),
+      })
+
+      await waitFor(() => expect(result.current.data).toEqual([lesson]))
+      expect(mockGet).toHaveBeenCalledWith(
+        "/schedule/group-ssr",
+        expect.objectContaining({
+          etagCacheKey: "schedule:group:group-ssr:en",
+        })
+      )
+      const cache = hookClient.getQueryCache()
+      expect(cache.getAll().map((query) => query.queryKey)).toEqual([
+        ["dashboard", "schedule", studentRole, "group-ssr", "en"],
+      ])
+    } finally {
+      if (hadGetter) {
+        ssrGlobal.__ssrLangGetter__ = previousGetter
+      } else {
+        Reflect.deleteProperty(ssrGlobal, "__ssrLangGetter__")
+      }
+      act(() => useAuthStore.setState({ user: null, loading: true }))
+    }
+  })
+
+  it("falls back to the stored loader language when the i18n language is empty", async () => {
+    const hookClient = createClient()
+    const i18n = createI18nInstance("ru")
+    Object.defineProperty(i18n, "language", {
+      configurable: true,
+      writable: true,
+      value: "",
+    })
+    expect(i18n.language).toBe("")
+    const previousStored = localStorage.getItem("ue:language")
+    mockGet.mockResolvedValueOnce({ status: 200, data: [lesson] })
+    useAuthStore.setState({ user: { id: "dashboard-test-user" } as UserState, loading: false })
+    try {
+      localStorage.setItem("ue:language", "en")
+      const { result } = renderHook(() => useDashboardSchedule(studentRole, "group-empty-lang"), {
+        wrapper: ({ children }) =>
+          createElement(
+            I18nextProvider,
+            { i18n },
+            createElement(Wrapper, { client: hookClient }, children)
+          ),
+      })
+
+      await waitFor(() => expect(result.current.data).toEqual([lesson]))
+      expect(mockGet).toHaveBeenCalledWith(
+        "/schedule/group-empty-lang",
+        expect.objectContaining({
+          etagCacheKey: "schedule:group:group-empty-lang:en",
+        })
+      )
+      const cache = hookClient.getQueryCache()
+      expect(cache.getAll().map((query) => query.queryKey)).toEqual([
+        ["dashboard", "schedule", studentRole, "group-empty-lang", "en"],
+      ])
+    } finally {
+      if (previousStored === null) {
+        localStorage.removeItem("ue:language")
+      } else {
+        localStorage.setItem("ue:language", previousStored)
+      }
+      act(() => useAuthStore.setState({ user: null, loading: true }))
+    }
+  })
 })

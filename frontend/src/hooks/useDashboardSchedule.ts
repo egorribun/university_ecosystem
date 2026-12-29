@@ -4,6 +4,8 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import api, { fetchAnonymousGroupSchedule } from "@/api/client"
 import { etagCache } from "@/api/interceptors/etagCache"
 import { useAnonymousReadMode } from "@/api/hooks/news"
+import { resolveLang, type ResolvedLang } from "@/ssrTheme"
+import { resolveLoaderLang } from "@/utils/loaderLang"
 import type { User } from "@/types/User"
 
 export type DashboardLesson = {
@@ -25,25 +27,25 @@ type ScheduleQueryKey = readonly [
   "schedule",
   User["role"] | null | undefined,
   string | number | null | undefined,
-  string,
+  ResolvedLang,
 ]
 type AnonymousScheduleQueryKey = readonly [
   "dashboard",
   "anonymous-schedule",
   string | number | null | undefined,
-  string,
+  ResolvedLang,
 ]
 type DashboardScheduleQueryKey = ScheduleQueryKey | AnonymousScheduleQueryKey
 
 const createScheduleQueryKey = (
   role: User["role"] | null | undefined,
   groupId: string | number | null | undefined,
-  language: string
+  language: ResolvedLang
 ): ScheduleQueryKey => ["dashboard", "schedule", role, groupId, language]
 
 const createAnonymousScheduleQueryKey = (
   groupId: string | number | null | undefined,
-  language: string
+  language: ResolvedLang
 ): AnonymousScheduleQueryKey => ["dashboard", "anonymous-schedule", groupId, language]
 
 const ensureLessons = (payload: unknown): DashboardLesson[] => {
@@ -66,7 +68,7 @@ export const createScheduleQueryOptions = (
   role: User["role"] | null | undefined,
   groupId: string | number | null | undefined,
   anonymous = false,
-  language = "ru"
+  language: ResolvedLang = resolveLoaderLang()
 ) => {
   const queryKey: DashboardScheduleQueryKey = anonymous
     ? createAnonymousScheduleQueryKey(groupId, language)
@@ -128,13 +130,16 @@ export const useDashboardSchedule = (
 ) => {
   const queryClient = useQueryClient()
   const { anonymous } = useAnonymousReadMode()
-  const { i18n: translation } = useTranslation()
+  const { i18n: activeI18n } = useTranslation()
+  const resolvedLanguage =
+    globalThis.__ssrLangGetter__?.() ??
+    (activeI18n.language ? resolveLang(activeI18n.language) : resolveLoaderLang())
   const queryOptions = createScheduleQueryOptions(
     queryClient,
     role,
     groupId,
     anonymous,
-    translation.language
+    resolvedLanguage
   )
 
   return useQuery(queryOptions)
