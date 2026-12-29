@@ -532,7 +532,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                     <button
                       type="button"
                       onClick={() => {
-                        void refetch()
+                        if (isError && !verifying && !signedOut) void refetch()
                         local.retry()
                         inputRef.current?.focus()
                       }}
