@@ -3,6 +3,8 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
+from pydantic import Field
+
 from app.schemas.dtos.base import DTOModel
 
 
@@ -49,3 +51,4 @@ class EventSearchResultDTO(DTOModel):
     event: EventDTO
     participant_count: int
     user_attendance: EventAttendanceDTO | None
+    files: list[EventFileDTO] = Field(default_factory=list)

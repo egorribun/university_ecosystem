@@ -32,7 +32,12 @@ from app.repositories.text_search import (
     best_hits,
     match_text,
 )
-from app.schemas.dtos import EventAttendanceDTO, EventDTO, EventSearchResultDTO
+from app.schemas.dtos import (
+    EventAttendanceDTO,
+    EventDTO,
+    EventFileDTO,
+    EventSearchResultDTO,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -386,12 +391,14 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         attendance_dto = (
             EventAttendanceDTO.model_validate(first[2]) if first[2] else None
         )
+        file_rows = await self.get_event_files(event_id)
         from app.schemas.dtos.event import EventSearchResultDTO
 
         return EventSearchResultDTO(
             event=self._to_dto(first[0]),
             participant_count=first[1] or 0,
             user_attendance=attendance_dto,
+            files=[EventFileDTO.model_validate(f) for f in file_rows],
         )
 
     async def has_current_attendance(
@@ -630,7 +637,11 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
     ) -> list[models.EventFile]:
         """Fetch all attachments for the given event."""
         event_id = self._cast_id(event_id)
-        stmt = select(models.EventFile).where(models.EventFile.event_id == event_id)
+        stmt = (
+            select(models.EventFile)
+            .where(models.EventFile.event_id == event_id)
+            .order_by(models.EventFile.id.asc())
+        )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
