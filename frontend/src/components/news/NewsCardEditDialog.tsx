@@ -158,6 +158,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     } else {
       openSessionRef.current += 1
       submittingRef.current = false
+      setImageLoading(false)
       cancelUpload()
     }
   }, [open, initialData, reset, cancelUpload, clearConflict])
@@ -243,14 +244,15 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
             }
           )
         } catch (error) {
+          if (openSessionRef.current !== session) return
           setSubmissionError("upload")
           logError(error)
           return
         } finally {
           if (uploadAbortRef.current === controller) uploadAbortRef.current = null
-          setImageLoading(false)
+          if (openSessionRef.current === session) setImageLoading(false)
         }
-        if (controller.signal.aborted) return
+        if (openSessionRef.current !== session || controller.signal.aborted) return
       }
 
       // Cleared translations must be sent as explicit null: the backend uses
@@ -268,6 +270,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
           api.patch(`/news/${id}`, payload, { headers: ifMatch(opened.version) })
         )
       } catch (error) {
+        if (openSessionRef.current !== session) return
         if (isEditConflict(error)) conflict.report(opened.version)
         else setSubmissionError(textProcessingError(error, t) ? "text" : "save")
         logError(error)
