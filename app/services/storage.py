@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotoConnectionError
@@ -671,8 +671,16 @@ class S3Storage(StorageBackend):
         self._base_url_parsed = urlparse(self.base_url)
         self.static_origin = validate_static_storage_origin(static_origin)
         if self.base_url.lower().startswith(("http://", "https://")):
-            scheme, remainder = self.base_url.split(":", 1)
-            self._canonical_base_url = f"{scheme.lower()}:{remainder}"
+            parsed_base = urlsplit(self.base_url)
+            self._canonical_base_url = urlunsplit(
+                (
+                    parsed_base.scheme.lower(),
+                    parsed_base.netloc.lower(),
+                    parsed_base.path,
+                    parsed_base.query,
+                    parsed_base.fragment,
+                )
+            )
         else:
             self._canonical_base_url = (
                 f"{self.static_origin}/{self.base_url.lstrip('/')}".rstrip("/")
@@ -702,12 +710,16 @@ class S3Storage(StorageBackend):
             raise ValueError("Canonical attachment key contains unsafe URL characters")
         absolute_base = self.base_url.lower().startswith(("http://", "https://"))
         if (
-            any(char in self.base_url for char in "\\?#")
+            any(char in self.base_url for char in "\\?#%;")
             or _has_control_chars(self.base_url)
             or any(char.isspace() for char in self.base_url)
             or (
                 not absolute_base
-                and (self.base_url.startswith("//") or ":" in self.base_url)
+                and (
+                    not self.base_url.startswith("/")
+                    or self.base_url.startswith("//")
+                    or ":" in self.base_url
+                )
             )
         ):
             raise ValueError("S3 base URL cannot identify a private attachment")
@@ -718,6 +730,10 @@ class S3Storage(StorageBackend):
             raise ValueError(
                 "S3 base URL cannot identify a private attachment"
             ) from None
+        if "//" in parsed.path or any(
+            segment in {".", ".."} for segment in parsed.path.split("/")
+        ):
+            raise ValueError("S3 base URL cannot identify a private attachment")
         return f"{self._canonical_base_url}/{key}"
 
     @staticmethod
@@ -1025,7 +1041,7 @@ class S3Storage(StorageBackend):
                 if (
                     not base_parsed.scheme
                     or parsed.scheme != base_parsed.scheme
-                    or parsed.netloc != base_parsed.netloc
+                    or parsed.netloc.lower() != base_parsed.netloc.lower()
                 ):
                     continue
                 base_path = base_parsed.path
@@ -1165,7 +1181,6 @@ def get_storage_backend(settings: StorageSettings) -> QuarantineStorageBackend:
             secret_key=getattr(settings, "storage_s3_secret_access_key", None) or None,
             endpoint_url=getattr(settings, "storage_s3_endpoint_url", None) or None,
             base_url=getattr(settings, "storage_s3_base_url", None) or None,
-            static_origin=getattr(settings, "storage_static_origin", None)
-            or DEFAULT_STATIC_STORAGE_ORIGIN,
+            static_origin=settings.storage_static_origin,
         )
     raise ValueError(f"Unsupported storage backend: {settings.storage_backend}")

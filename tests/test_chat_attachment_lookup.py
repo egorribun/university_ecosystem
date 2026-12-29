@@ -423,6 +423,13 @@ async def test_s3_relative_base_url_saves_canonical_chat_attachment_and_download
         "/api#bad",
         "foo:bar",
         "/api with space",
+        "api/v1/img",
+        "/api/../evil",
+        "/api//img",
+        "/api;p/img",
+        "/api/%2e%2e/img",
+        "https://cdn.example.com/api/../img",
+        f"https://{'user'}:{'pass'}@cdn.example.com/img",
     ],
 )
 def test_s3_canonical_file_url_rejects_invalid_base_url(base_url: str) -> None:
@@ -433,3 +440,39 @@ def test_s3_canonical_file_url_rejects_invalid_base_url(base_url: str) -> None:
     )
     with pytest.raises(ValueError):
         storage.canonical_file_url("chat_uploads/a.pdf")
+
+
+def test_s3_canonical_file_url_normalizes_uppercase_scheme_and_host() -> None:
+    storage = S3Storage(
+        bucket="uploads",
+        base_url="HTTPS://CDN.EXAMPLE.COM/api/v1/img",
+        static_origin="https://campus.example",
+    )
+    expected = "https://cdn.example.com/api/v1/img/chat_uploads/a.pdf"
+
+    assert storage.canonical_file_url("chat_uploads/a.pdf") == expected
+    assert storage._extract_key(expected) == "chat_uploads/a.pdf"
+
+
+def test_s3_canonical_file_url_trailing_slash_round_trips_cleanly() -> None:
+    storage = S3Storage(
+        bucket="uploads",
+        base_url="https://cdn.example.com/img/",
+        static_origin="https://campus.example",
+    )
+    canonical_url = storage.canonical_file_url("chat_uploads/a.pdf")
+
+    assert canonical_url == "https://cdn.example.com/img/chat_uploads/a.pdf"
+    assert "//" not in urlparse(canonical_url).path
+    assert storage._extract_key(canonical_url) == "chat_uploads/a.pdf"
+
+
+def test_get_storage_backend_s3_rejects_empty_static_origin() -> None:
+    settings = SimpleNamespace(
+        storage_backend="s3",
+        storage_s3_bucket="uploads",
+        storage_s3_base_url="/api/v1/img",
+        storage_static_origin="",
+    )
+    with pytest.raises(ValueError):
+        get_storage_backend(settings)

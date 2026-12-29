@@ -301,7 +301,7 @@ class TestGetStorageBackend:
         )
         mock_settings.storage_s3_endpoint_url = "http://minio:9000"
         mock_settings.storage_s3_base_url = ""
-        mock_settings.storage_static_origin = ""
+        mock_settings.storage_static_origin = "http://localhost:8000"
 
         backend = get_storage_backend(mock_settings)
         assert isinstance(backend, S3Storage)
