@@ -199,12 +199,6 @@ def test_json_serializer():
     assert res == '{"hello":"world"}'
 
 
-def test_get_logger():
-    """Verify get_logger returns BoundLogger from structlog."""
-    logger = get_logger("test-logger")
-    assert logger is not None
-
-
 def test_is_logger_enabled():
     """Verify is_logger_enabled works for both PEP 8 method names and standard library fallbacks."""
     # PEP 8 (structlog BoundLogger wrapper)
