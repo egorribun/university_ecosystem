@@ -116,7 +116,14 @@ vi.mock("@/hooks/useScheduleData", () => ({
     isOwnGroupSelected: scheduleData.isOwnGroupSelected,
   }),
 }))
-const sidebarProps = vi.hoisted(() => ({ current: null as { todayLessons?: unknown } | null }))
+const sidebarProps = vi.hoisted(() => ({
+  current: null as {
+    building?: { letter?: string } | undefined
+    selectedFloor?: number | undefined
+    selectedRoom?: string | null | undefined
+    todayLessons?: unknown
+  } | null,
+}))
 vi.mock("@/components/map/MapSidebar", async (importOriginal) => {
   const actual = await importOriginal<_MockedMapSidebarModule>()
   return {
@@ -833,7 +840,7 @@ describe("MapFeature — fullscreen overlay isolation", () => {
     }
   })
 
-  it("closes open sidebar and shortcuts overlay when the map viewport enters fullscreen", async () => {
+  it("hides an open sidebar and closes shortcuts overlay when entering fullscreen, then restores the sidebar on exit", async () => {
     renderFeature()
     await whenMapMounted()
 
@@ -845,14 +852,23 @@ describe("MapFeature — fullscreen overlay isolation", () => {
     const viewport = document.querySelector("[data-map-fullscreen-root]")!
     act(() => dispatchFullscreenChange(viewport))
 
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
     expect(
       screen.queryByRole("radiogroup", { name: "floorPlan.selectFloor" })
     ).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
     expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
+
+    act(() => dispatchFullscreenChange(null))
+
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
+    expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+    expect(sidebarProps.current?.building?.letter).toBe("ГУК")
+    expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
   })
 
-  it("ignores building selection, shortcuts overlay, and search focus while the map viewport is fullscreen", async () => {
+  it("tracks building selection while blocking shortcuts overlay and search focus during fullscreen, then opens the sidebar on exit", async () => {
     renderFeature()
     await whenMapMounted()
 
@@ -864,12 +880,21 @@ describe("MapFeature — fullscreen overlay isolation", () => {
     act(() => ksOptions.current!.onToggleShortcuts())
     act(() => ksOptions.current!.onFocusSearch())
 
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
     expect(
       screen.queryByRole("radiogroup", { name: "floorPlan.selectFloor" })
     ).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
     expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
     expect(screen.getByTestId("search-input")).not.toHaveFocus()
+
+    act(() => dispatchFullscreenChange(null))
+
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
+    expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+    expect(sidebarProps.current?.building?.letter).toBe("ГУК")
+    expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
   })
 
   it.each(["none", "document body"] as const)(
@@ -911,7 +936,7 @@ describe("MapFeature — fullscreen overlay isolation", () => {
     expect(screen.getByRole("dialog", { name: "shortcuts.title" })).toBeInTheDocument()
   })
 
-  it("ignores room navigation from search while the map viewport is fullscreen", async () => {
+  it("tracks room navigation from search during fullscreen and opens the sidebar on exit", async () => {
     renderFeature()
     await whenMapMounted()
 
@@ -920,13 +945,27 @@ describe("MapFeature — fullscreen overlay isolation", () => {
 
     act(() => fireEvent.click(screen.getByTestId("search-room")))
 
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
     expect(
       screen.queryByRole("radiogroup", { name: "floorPlan.selectFloor" })
     ).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
+
+    act(() => dispatchFullscreenChange(null))
+
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
+    const floorGroup = screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })
+    expect(within(floorGroup).getByRole("radio", { name: "2" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+    expect(sidebarProps.current?.building?.letter).toBe("ГУК")
+    expect(sidebarProps.current?.selectedFloor).toBe(2)
+    expect(sidebarProps.current?.selectedRoom).toBe("ГУК-201")
   })
 
-  it("ignores building place navigation while the map viewport is fullscreen", async () => {
+  it("tracks building place navigation during fullscreen and opens the sidebar on exit", async () => {
     const { rerender } = renderFeature()
     await whenMapMounted()
 
@@ -940,10 +979,18 @@ describe("MapFeature — fullscreen overlay isolation", () => {
       </Suspense>
     )
 
+    expect(urlState.setParams).toHaveBeenCalledWith({ place: undefined })
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
     expect(
       screen.queryByRole("radiogroup", { name: "floorPlan.selectFloor" })
     ).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
-    expect(urlState.setParams).toHaveBeenCalledWith({ place: undefined })
+
+    act(() => dispatchFullscreenChange(null))
+
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
+    expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+    expect(sidebarProps.current?.building?.letter).toBe("ГУК")
   })
 })
