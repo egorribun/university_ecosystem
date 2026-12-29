@@ -1,4 +1,3 @@
-import contextlib
 import uuid
 from datetime import datetime
 
@@ -32,7 +31,7 @@ class NewsService:
         limit: int = 20,
         cursor: str | None = None,
         current_user_id: uuid.UUID | None = None,
-        locale: str = "ru",
+        locale: str,
     ) -> schemas.PaginatedNews:
         from app.utils.pagination import (
             decode_datetime_cursor,
@@ -43,12 +42,9 @@ class NewsService:
         # A cursor with a relevance score (``r1:``) names a time and an id too;
         # this list is ordered by those alone.
         ranked = decode_ranked_datetime_cursor(cursor)
-        decoded = ranked[:2] if ranked else decode_datetime_cursor(cursor)
-        decoded_cursor: tuple[datetime, str] | None = None
-        if decoded:
-            with contextlib.suppress(ValueError, TypeError):
-                dt, id_str = decoded
-                decoded_cursor = (dt, id_str)
+        decoded_cursor: tuple[datetime, str] | None = (
+            ranked[:2] if ranked else decode_datetime_cursor(cursor)
+        )
 
         # Fetch limit + 1 to determine has_more
         results = await self.repo.list_news(
@@ -66,7 +62,7 @@ class NewsService:
             output.append(self.serialize_news_listing(item, locale))
 
         next_cursor = None
-        if has_more and items_to_process:
+        if has_more:
             last_item = items_to_process[-1]
             next_cursor = encode_datetime_cursor(
                 last_item.news.created_at, str(last_item.news.id)
@@ -256,11 +252,7 @@ class NewsService:
         # Logic from API _serialize_news
         from app.core.localization import localized_text, normalize_locale
 
-        model_out = (
-            record
-            if isinstance(record, schemas.NewsOut)
-            else schemas.NewsOut.model_validate(record)
-        )
+        model_out = schemas.NewsOut.model_validate(record)
         data = model_out.model_dump()
         # An already serialized record holds localized text: keep its version.
         data["version"] = model_out.version or edit_version(

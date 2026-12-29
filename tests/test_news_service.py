@@ -257,7 +257,7 @@ async def test_list_news_holds_twenty_items_unless_told_otherwise(
     ]
     mock_repo.list_news.side_effect = lambda **query: stored[: query["limit"]]
 
-    page = await news_service.list_news()
+    page = await news_service.list_news(locale="ru")
 
     assert [item.title for item in page.items] == [f"News {n}" for n in range(20)]
     assert page.has_more is True
@@ -461,7 +461,7 @@ async def test_list_news_defaults_forward_limit_locale_and_user() -> None:
         )
     ]
 
-    page = await service.list_news(current_user_id=user_id)
+    page = await service.list_news(current_user_id=user_id, locale="ru")
 
     assert repo.list_calls == [
         {
@@ -627,18 +627,18 @@ async def test_list_news_offers_a_next_page_only_when_an_item_is_left_over() -> 
     service, _uow, repo = _make_service()
 
     repo.list_result = [_listing_at(3), _listing_at(2)]
-    full_page = await service.list_news(limit=2)
+    full_page = await service.list_news(limit=2, locale="ru")
 
     assert full_page.has_more is False
     assert full_page.next_cursor is None
 
     repo.list_result = [_listing_at(3), _listing_at(2), _listing_at(1)]
-    page = await service.list_news(limit=2)
+    page = await service.list_news(limit=2, locale="ru")
 
     assert page.has_more is True
     shown = repo.list_result[:2]
     assert [item.id for item in page.items] == [row.news.id for row in shown]
-    await service.list_news(limit=2, cursor=page.next_cursor)
+    await service.list_news(limit=2, cursor=page.next_cursor, locale="ru")
     assert repo.list_calls[-1]["cursor"] == (
         shown[-1].news.created_at,
         str(shown[-1].news.id),

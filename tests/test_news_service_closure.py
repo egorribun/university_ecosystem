@@ -63,23 +63,11 @@ async def test_list_news_uses_cursor_and_builds_next_cursor():
     ]
     cursor = encode_datetime_cursor(second_time, str(second_id))
 
-    result = await service.list_news(limit=1, cursor=cursor)
+    result = await service.list_news(limit=1, cursor=cursor, locale="ru")
 
     assert result.has_more is True
     assert result.next_cursor is not None
     assert repo.list_news.call_args.kwargs["cursor"] == (second_time, str(second_id))
-
-
-@pytest.mark.asyncio
-async def test_list_news_suppresses_malformed_decoded_cursor():
-    service, repo = _service()
-    repo.list_news.return_value = []
-
-    with patch("app.utils.pagination.decode_datetime_cursor", return_value=object()):
-        result = await service.list_news(limit=1, cursor="malformed")
-
-    assert result.next_cursor is None
-    assert repo.list_news.call_args.kwargs["cursor"] is None
 
 
 @pytest.mark.asyncio
@@ -88,7 +76,7 @@ async def test_list_news_ignores_cursor_without_decoded_value():
     repo.list_news.return_value = []
 
     with patch("app.utils.pagination.decode_datetime_cursor", return_value=None):
-        result = await service.list_news(limit=1, cursor="not-decodable")
+        result = await service.list_news(limit=1, cursor="not-decodable", locale="ru")
 
     assert result.has_more is False
     assert repo.list_news.call_args.kwargs["cursor"] is None
@@ -106,7 +94,7 @@ async def test_list_news_ignores_empty_secondary_cursor_before_repository_cast()
     uow.news = NewsRepository(db)
     service = NewsService(uow)
 
-    result = await service.list_news(limit=1, cursor="0:")
+    result = await service.list_news(limit=1, cursor="0:", locale="ru")
 
     assert result.items == []
     assert result.has_more is False
@@ -120,7 +108,7 @@ async def test_list_news_preserves_valid_epoch_uuid_cursor():
     cursor_id = str(uuid4())
     cursor = encode_datetime_cursor(datetime(1970, 1, 1, tzinfo=UTC), cursor_id)
 
-    result = await service.list_news(limit=1, cursor=cursor)
+    result = await service.list_news(limit=1, cursor=cursor, locale="ru")
 
     assert result.has_more is False
     assert repo.list_news.call_args.kwargs["cursor"] == (

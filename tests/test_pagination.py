@@ -262,7 +262,7 @@ class TestNewsServicePagination:
         """Test list_news respects limit."""
         await news_factory(count=5)
 
-        result = await news_service.list_news(limit=2)
+        result = await news_service.list_news(limit=2, locale="ru")
 
         assert len(result.items) == 2
 
@@ -274,14 +274,14 @@ class TestNewsServicePagination:
         await news_factory(count=5)
 
         # Get first page
-        first_page = await news_service.list_news(limit=2)
+        first_page = await news_service.list_news(limit=2, locale="ru")
         assert len(first_page.items) == 2
 
         # Use cursor from result
         cursor = first_page.next_cursor
 
         # Get second page
-        second_page = await news_service.list_news(limit=2, cursor=cursor)
+        second_page = await news_service.list_news(limit=2, cursor=cursor, locale="ru")
 
         # Verify no overlap
         first_ids = {str(item.id) for item in first_page.items}
