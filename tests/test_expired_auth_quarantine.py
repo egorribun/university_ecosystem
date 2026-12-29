@@ -4,14 +4,16 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.sql import Update
 
 import app.services.auth_service as auth_module
 import app.services.password_reset_cleanup as cleanup_module
@@ -340,3 +342,111 @@ async def test_cleanup_survives_dlq_step_failure(
     assert deleted == 1
     logger.warning.assert_called_once()
     assert logger.warning.call_args.args[1:] == (type(failure).__name__,)
+
+
+def _targets_hash(stmt: Update, target_hash: str) -> bool:
+    params = stmt.compile().params.values()
+    return any(
+        value == target_hash
+        or (isinstance(value, list | tuple) and target_hash in value)
+        for value in params
+    )
+
+
+@pytest.mark.asyncio
+async def test_partial_batch_contention_does_not_rewrite_or_recount_quarantined_row(
+    monkeypatch: pytest.MonkeyPatch,
+    dlq_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    job_hash_1 = "1" * 64
+    job_hash_2 = "2" * 64
+    due = _DUE_CASES["expired"]
+    unexpired = _UNDUE_CASES["unexpired"]
+    await _seed(
+        dlq_sessions,
+        [
+            _job(job_hash_1, _AUTH_TASK, due),
+            _job(job_hash_2, _AUTH_TASK, due),
+        ],
+    )
+
+    updates_for_first = 0
+    contended = False
+    async with dlq_sessions() as session:
+        real_execute = session.execute
+
+        async def _wrapped_execute(stmt: Any, *args: Any, **kwargs: Any) -> Any:
+            nonlocal contended, updates_for_first
+            if (
+                getattr(stmt, "is_update", False)
+                and str(stmt.table) == DeadLetterJob.__tablename__
+            ):
+                if not contended:
+                    contended = True
+                    # Simulate a competing writer moving the second row to an unexpired
+                    # payload just before the batch UPDATE executes, so rowcount is 1.
+                    await real_execute(
+                        update(DeadLetterJob)
+                        .where(DeadLetterJob.job_hash == job_hash_2)
+                        .values(payload=unexpired)
+                    )
+                if _targets_hash(stmt, job_hash_1):
+                    updates_for_first += 1
+            return await real_execute(stmt, *args, **kwargs)
+
+        monkeypatch.setattr(session, "execute", _wrapped_execute)
+        count = await DeadLetterQueue(session).quarantine_expired_auth_payloads(
+            now=_NOW, limit=500
+        )
+        await session.commit()
+
+    stored = await _payloads(dlq_sessions)
+    assert contended is True
+    assert count == 1
+    assert updates_for_first == 1
+    assert stored[job_hash_1] == _QUARANTINED_AUTH_PAYLOAD
+    assert stored[job_hash_2] == unexpired
+
+
+@pytest.mark.asyncio
+async def test_final_cas_contention_returns_zero_when_row_already_quarantined(
+    monkeypatch: pytest.MonkeyPatch,
+    dlq_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    job_hash = "3" * 64
+    await _seed(dlq_sessions, [_job(job_hash, _AUTH_TASK, _DUE_CASES["expired"])])
+
+    cas_updates = 0
+    async with dlq_sessions() as session:
+        real_execute = session.execute
+
+        async def _wrapped_execute(stmt: Any, *args: Any, **kwargs: Any) -> Any:
+            nonlocal cas_updates
+            if (
+                getattr(stmt, "is_update", False)
+                and str(stmt.table) == DeadLetterJob.__tablename__
+            ):
+                cas_updates += 1
+                if cas_updates == 1:
+                    # Force the batch UPDATE to return 0 rows so fallback CAS runs.
+                    return SimpleNamespace(rowcount=0)
+                if cas_updates == 4:
+                    # Simulate a competing writer finishing quarantine on the last CAS attempt.
+                    await real_execute(
+                        update(DeadLetterJob)
+                        .where(DeadLetterJob.job_hash == job_hash)
+                        .values(payload=_QUARANTINED_AUTH_PAYLOAD)
+                    )
+                    return SimpleNamespace(rowcount=0)
+                return SimpleNamespace(rowcount=0)
+            return await real_execute(stmt, *args, **kwargs)
+
+        monkeypatch.setattr(session, "execute", _wrapped_execute)
+        count = await DeadLetterQueue(session).quarantine_expired_auth_payloads(
+            now=_NOW, limit=500
+        )
+        await session.commit()
+
+    assert cas_updates == 4
+    assert count == 0
+    assert (await _payloads(dlq_sessions))[job_hash] == _QUARANTINED_AUTH_PAYLOAD
