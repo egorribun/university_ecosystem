@@ -37,7 +37,6 @@ import { formatCampusDate } from "@/utils/campusTimezone"
 import { cn } from "@/utils/cn"
 import {
   formatEventDateInput,
-  formatInstantForCampusInput,
   resolveCampusEventDateRange,
   resolveCampusWallTime,
 } from "@/utils/eventDateTime"
@@ -70,65 +69,37 @@ const STORIES_PAGE_SIZE = 100
 const STORIES_MAX_PAGE_LIMIT = 200
 const MAX_STORIES_OFFSET = 100_000
 
-const HAS_EXPLICIT_OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/i
-type StoryDateInput = { value: string; timeZone: string | null }
-type ResolvedStoryDate = { instant: string; epochMilliseconds: number }
 type StoryDateErrorKey = "stories:errors.invalidDate" | "stories:errors.expirationAfterPublish"
+type StoryDateValue = string | { raw: string; rejected: true }
 type StoryDates = { published_at: string; expires_at: string } | { error: StoryDateErrorKey }
 
-function resolveStoryDateField(
-  input: StoryDateInput,
-  fallbackTimeZone: string | null,
-  original?: string
-): ResolvedStoryDate | null {
-  const effectiveZone = input.timeZone ?? fallbackTimeZone
-  if (!effectiveZone || !input.value) return null
-  if (original) {
-    const originalEpoch = HAS_EXPLICIT_OFFSET.test(original) ? Date.parse(original) : Number.NaN
-    const originalInput = formatInstantForCampusInput(original, effectiveZone)
-    if (Number.isFinite(originalEpoch) && input.value === originalInput) {
-      return { instant: original, epochMilliseconds: originalEpoch }
-    }
-  }
-  if (HAS_EXPLICIT_OFFSET.test(input.value)) {
-    const epochMilliseconds = Date.parse(input.value)
-    return Number.isFinite(epochMilliseconds) ? { instant: input.value, epochMilliseconds } : null
-  }
-  const resolution = resolveCampusWallTime(input.value, effectiveZone)
-  if (resolution.status !== "valid") return null
-  return { instant: resolution.iso, epochMilliseconds: resolution.epochMilliseconds }
+function normalizeStoryDateInput(value: string, timeZone: string | null): StoryDateValue {
+  if (!timeZone || !value) return value
+  const resolution = resolveCampusWallTime(value, timeZone)
+  return resolution.status === "valid" ? resolution.iso : { raw: value, rejected: true }
+}
+
+function formatStoryDateInput(value: StoryDateValue, timeZone: string | null): string {
+  return formatEventDateInput(typeof value === "string" ? value : value.raw, timeZone)
 }
 
 function resolveStoryDates(
-  publishedAt: StoryDateInput,
-  expiresAt: StoryDateInput,
-  fallbackTimeZone: string | null,
+  publishedAt: StoryDateValue,
+  expiresAt: StoryDateValue,
+  timeZone: string | null,
   original?: { startsAt: string; endsAt: string }
 ): StoryDates {
-  const startZone = publishedAt.timeZone ?? fallbackTimeZone
-  const endZone = expiresAt.timeZone ?? fallbackTimeZone
-  if (startZone === endZone) {
-    const range = resolveCampusEventDateRange(
-      publishedAt.value,
-      expiresAt.value,
-      startZone,
-      original
-    )
-    if (range.valid) return { published_at: range.startsAt!, expires_at: range.endsAt! }
-    return {
-      error:
-        range.endError === "endsBeforeStarts"
-          ? "stories:errors.expirationAfterPublish"
-          : "stories:errors.invalidDate",
-    }
+  if (typeof publishedAt !== "string" || typeof expiresAt !== "string") {
+    return { error: "stories:errors.invalidDate" }
   }
-  const start = resolveStoryDateField(publishedAt, fallbackTimeZone, original?.startsAt)
-  const end = resolveStoryDateField(expiresAt, fallbackTimeZone, original?.endsAt)
-  if (!start || !end) return { error: "stories:errors.invalidDate" }
-  if (end.epochMilliseconds <= start.epochMilliseconds) {
-    return { error: "stories:errors.expirationAfterPublish" }
+  const range = resolveCampusEventDateRange(publishedAt, expiresAt, timeZone, original)
+  if (range.valid) return { published_at: range.startsAt!, expires_at: range.endsAt! }
+  return {
+    error:
+      range.endError === "endsBeforeStarts"
+        ? "stories:errors.expirationAfterPublish"
+        : "stories:errors.invalidDate",
   }
-  return { published_at: start.instant, expires_at: end.instant }
 }
 
 function formatTimeLeft(expiresAt: string, now: Date, locale: string) {
@@ -156,10 +127,8 @@ type StoryFormState = {
   shortTextRu: string
   shortTextEn: string
   ctaUrl: string
-  publishedAt: string
-  publishedAtTimeZone: string | null
-  expiresAt: string
-  expiresAtTimeZone: string | null
+  publishedAt: StoryDateValue
+  expiresAt: StoryDateValue
 }
 
 const createInitialFormState = (): StoryFormState => {
@@ -172,9 +141,7 @@ const createInitialFormState = (): StoryFormState => {
     shortTextEn: "",
     ctaUrl: "",
     publishedAt: new Date(publishedAt).toISOString(),
-    publishedAtTimeZone: null,
     expiresAt: new Date(publishedAt + STORY_DEFAULT_LIFETIME_MS).toISOString(),
-    expiresAtTimeZone: null,
   }
 }
 
@@ -277,10 +244,8 @@ function StoryAdminItem({
 }: StoryAdminItemProps) {
   const isCurrentSession = () => sessionSnapshot === getSessionIdentitySnapshot()
   const { t } = useTranslation(["stories", "common", "news"])
-  const [publishedAt, setPublishedAt] = useState(story.published_at)
-  const [publishedAtTimeZone, setPublishedAtTimeZone] = useState<string | null>(null)
-  const [expiresAt, setExpiresAt] = useState(story.expires_at)
-  const [expiresAtTimeZone, setExpiresAtTimeZone] = useState<string | null>(null)
+  const [publishedAt, setPublishedAt] = useState<StoryDateValue>(story.published_at)
+  const [expiresAt, setExpiresAt] = useState<StoryDateValue>(story.expires_at)
   const [actionError, setActionError] = useState<string | null>(null)
   const [savingTime, setSavingTime] = useState(false)
   const {
@@ -301,8 +266,6 @@ function StoryAdminItem({
   useEffect(() => {
     setPublishedAt(story.published_at)
     setExpiresAt(story.expires_at)
-    setPublishedAtTimeZone(null)
-    setExpiresAtTimeZone(null)
   }, [story.published_at, story.expires_at])
 
   const timeLeft = useMemo(
@@ -325,15 +288,10 @@ function StoryAdminItem({
   const handleTimeSave = async () => {
     if (itemActionRef.current) return
     setActionError(null)
-    const dates = resolveStoryDates(
-      { value: publishedAt, timeZone: publishedAtTimeZone },
-      { value: expiresAt, timeZone: expiresAtTimeZone },
-      timeZone,
-      {
-        startsAt: story.published_at,
-        endsAt: story.expires_at,
-      }
-    )
+    const dates = resolveStoryDates(publishedAt, expiresAt, timeZone, {
+      startsAt: story.published_at,
+      endsAt: story.expires_at,
+    })
     if ("error" in dates) {
       setActionError(t(dates.error))
       return
@@ -576,21 +534,19 @@ function StoryAdminItem({
               <TextField
                 label={t("stories:form.publishedAt")}
                 type="datetime-local"
-                value={formatEventDateInput(publishedAt, timeZone)}
+                value={formatStoryDateInput(publishedAt, timeZone)}
                 fullWidth
                 onChange={(event) => {
-                  setPublishedAt(event.target.value)
-                  setPublishedAtTimeZone(timeZone)
+                  setPublishedAt(normalizeStoryDateInput(event.target.value, timeZone))
                 }}
               />
               <TextField
                 label={t("stories:form.expiresAt")}
                 type="datetime-local"
-                value={formatEventDateInput(expiresAt, timeZone)}
+                value={formatStoryDateInput(expiresAt, timeZone)}
                 fullWidth
                 onChange={(event) => {
-                  setExpiresAt(event.target.value)
-                  setExpiresAtTimeZone(timeZone)
+                  setExpiresAt(normalizeStoryDateInput(event.target.value, timeZone))
                 }}
               />
             </div>
@@ -675,6 +631,7 @@ function StoriesAdminSession({
   const [stories, setStories] = useState<StoryItem[]>([])
   const loadedCountRef = useRef(0)
   const [loading, setLoading] = useState(false)
+  const loadingRef = useRef(false)
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const loadingMoreRef = useRef(false)
@@ -710,6 +667,7 @@ function StoriesAdminSession({
         mounted.current &&
         request === latestListRequest.current &&
         sessionSnapshot === getSessionIdentitySnapshot()
+      loadingRef.current = true
       loadingMoreRef.current = false
       setLoadingMore(false)
       setLoading(true)
@@ -723,29 +681,28 @@ function StoriesAdminSession({
         })
         if (!isCurrent()) return
         const data = Array.isArray(response.data) ? response.data : []
+        const collected: StoryItem[] = []
+        const seenIds = new Set<string>()
+        for (const item of data) {
+          if (seenIds.has(item.id)) continue
+          seenIds.add(item.id)
+          collected.push(item)
+        }
+        let offset = data.length
+        let exhausted = data.length < STORIES_PAGE_SIZE
         const desiredCount = Math.min(
           Math.max(targetCount ?? STORIES_PAGE_SIZE, STORIES_PAGE_SIZE),
-          MAX_STORIES_OFFSET
+          MAX_STORIES_OFFSET + STORIES_MAX_PAGE_LIMIT
         )
-        const collected = [...data]
-        const seenIds = new Set(collected.map((item) => item.id))
-        let exhausted = data.length < STORIES_PAGE_SIZE
-        while (
-          !exhausted &&
-          collected.length < desiredCount &&
-          collected.length < MAX_STORIES_OFFSET
-        ) {
-          const requestLimit = Math.min(
-            STORIES_MAX_PAGE_LIMIT,
-            desiredCount - collected.length,
-            MAX_STORIES_OFFSET - collected.length
-          )
+        while (!exhausted && collected.length < desiredCount && offset <= MAX_STORIES_OFFSET) {
+          const requestLimit = Math.min(STORIES_MAX_PAGE_LIMIT, desiredCount - collected.length)
           const nextResponse = await apiClient.get<StoryItem[]>("/stories/all", {
-            params: { limit: requestLimit, offset: collected.length },
+            params: { limit: requestLimit, offset },
             headers: { "Cache-Control": "no-cache, no-store" },
           })
           if (!isCurrent()) return
           const page = Array.isArray(nextResponse.data) ? nextResponse.data : []
+          offset += page.length
           const unique = page.filter((item) => {
             if (seenIds.has(item.id)) return false
             seenIds.add(item.id)
@@ -758,11 +715,14 @@ function StoriesAdminSession({
         }
         loadedCountRef.current = collected.length
         setStories(collected)
-        setHasMore(!exhausted && collected.length <= MAX_STORIES_OFFSET)
+        setHasMore(!exhausted && offset <= MAX_STORIES_OFFSET)
       } catch (error: unknown) {
         if (isCurrent()) setListError(getErrorMessage(error, t("stories:errors.loadFailed")))
       } finally {
-        if (isCurrent()) setLoading(false)
+        if (isCurrent()) {
+          loadingRef.current = false
+          setLoading(false)
+        }
       }
     },
     [t, sessionSnapshot]
@@ -772,6 +732,7 @@ function StoriesAdminSession({
     if (
       !mounted.current ||
       loading ||
+      loadingRef.current ||
       loadingMoreRef.current ||
       sessionSnapshot !== getSessionIdentitySnapshot()
     ) {
@@ -830,8 +791,7 @@ function StoriesAdminSession({
     }
 
   const handleFormDateChange = (field: "publishedAt" | "expiresAt") => (value: string) => {
-    const zoneField = field === "publishedAt" ? "publishedAtTimeZone" : "expiresAtTimeZone"
-    setFormState((prev) => ({ ...prev, [field]: value, [zoneField]: timeZone }))
+    setFormState((prev) => ({ ...prev, [field]: normalizeStoryDateInput(value, timeZone) }))
   }
 
   const clearForm = () => {
@@ -859,11 +819,7 @@ function StoriesAdminSession({
       setFormError(t("stories:errors.required"))
       return
     }
-    const dates = resolveStoryDates(
-      { value: formState.publishedAt, timeZone: formState.publishedAtTimeZone },
-      { value: formState.expiresAt, timeZone: formState.expiresAtTimeZone },
-      timeZone
-    )
+    const dates = resolveStoryDates(formState.publishedAt, formState.expiresAt, timeZone)
     if ("error" in dates) {
       setFormError(t(dates.error))
       return
@@ -993,7 +949,7 @@ function StoriesAdminSession({
                   <TextField
                     label={t("stories:form.publishedAt")}
                     type="datetime-local"
-                    value={formatEventDateInput(formState.publishedAt, timeZone)}
+                    value={formatStoryDateInput(formState.publishedAt, timeZone)}
                     fullWidth
                     disabled={submitting}
                     onChange={(event) => handleFormDateChange("publishedAt")(event.target.value)}
@@ -1001,7 +957,7 @@ function StoriesAdminSession({
                   <TextField
                     label={t("stories:form.expiresAt")}
                     type="datetime-local"
-                    value={formatEventDateInput(formState.expiresAt, timeZone)}
+                    value={formatStoryDateInput(formState.expiresAt, timeZone)}
                     fullWidth
                     disabled={submitting}
                     onChange={(event) => handleFormDateChange("expiresAt")(event.target.value)}

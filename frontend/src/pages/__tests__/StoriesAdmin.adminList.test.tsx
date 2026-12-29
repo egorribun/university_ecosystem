@@ -666,6 +666,63 @@ describe("StoriesAdmin admin list", () => {
     ).toBeInTheDocument()
   })
 
+  it("advances the refresh offset by server page size when an overlapping duplicate appears", async () => {
+    const allStories = Array.from({ length: 105 }, (_, index) =>
+      makeStory({
+        id: `story-${index + 1}`,
+        title: `Campus story ${index + 1}`,
+      })
+    )
+    const story100 = allStories[99]!
+    const story105 = allStories[104]!
+    const updatedStory105 = { ...story105, is_active: false }
+    mocks.getStories
+      .mockResolvedValueOnce({ data: allStories.slice(0, 100) })
+      .mockResolvedValueOnce({ data: allStories.slice(100, 105) })
+      .mockResolvedValueOnce({ data: allStories.slice(0, 100) })
+      .mockResolvedValueOnce({ data: [story100, ...allStories.slice(100, 104)] })
+      .mockResolvedValueOnce({ data: [updatedStory105] })
+
+    renderStoriesAdmin()
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*100$/ })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.loadMore }))
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*105$/ })
+    ).toBeInTheDocument()
+
+    const card105 = await findStoryCard(story105.title)
+    fireEvent.click(within(card105).getByRole("button", { name: enStories.list.actions.unpublish }))
+
+    await waitFor(() => {
+      expect(mocks.updateStory).toHaveBeenCalledWith(story105.id, { is_active: false })
+    })
+    await waitFor(() => expect(mocks.getStories).toHaveBeenCalledTimes(5))
+    expect(mocks.getStories).toHaveBeenNthCalledWith(3, "/stories/all", {
+      params: { limit: 100, offset: 0 },
+      headers: { "Cache-Control": "no-cache, no-store" },
+    })
+    expect(mocks.getStories).toHaveBeenNthCalledWith(4, "/stories/all", {
+      params: { limit: 5, offset: 100 },
+      headers: { "Cache-Control": "no-cache, no-store" },
+    })
+    expect(mocks.getStories).toHaveBeenNthCalledWith(5, "/stories/all", {
+      params: { limit: 1, offset: 105 },
+      headers: { "Cache-Control": "no-cache, no-store" },
+    })
+
+    const refreshedCard105 = await findStoryCard(story105.title)
+    await waitFor(() => {
+      expectVisibleAccessibleStatus(refreshedCard105, enStories.list.status.unpublished)
+    })
+    expect(
+      screen.getByRole("heading", { level: 2, name: /^All stories\s*105$/ })
+    ).toBeInTheDocument()
+  })
+
   it.each([
     {
       locale: "ru" as const,
