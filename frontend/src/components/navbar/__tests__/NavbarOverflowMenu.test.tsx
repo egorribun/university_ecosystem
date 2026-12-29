@@ -5,7 +5,7 @@
  * null render, open/close toggle, Escape + outside-pointerdown close,
  * item click → go() + close, active styling.
  */
-import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { act, createEvent, fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { Home } from "lucide-react"
@@ -159,6 +159,36 @@ describe("NavbarOverflowMenu", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
   })
 
+  it("closes when focus leaves the menu container", async () => {
+    const user = userEvent.setup()
+    await renderWithRouter({
+      ui: () => (
+        <nav>
+          <NavbarOverflowMenu
+            items={items}
+            isActive={() => false}
+            go={vi.fn()}
+            prefersReducedMotion={true}
+            isCompact={false}
+          />
+          <button type="button">Outside</button>
+        </nav>
+      ),
+      extraRoutes,
+      authProvider: false,
+    })
+    const trigger = screen.getByRole("button", { name: "More navigation" })
+    const outside = screen.getByRole("button", { name: "Outside" })
+    await user.click(trigger)
+    expect(screen.getByRole("menuitem", { name: "News" })).toHaveFocus()
+
+    act(() => outside.focus())
+
+    expect(outside).toHaveFocus()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+  })
+
   it("marks active items via data-active and highlights the trigger", async () => {
     await renderMenu({ isActive: (to: string) => to === "/news" })
     const trigger = screen.getByRole("button")
@@ -204,5 +234,37 @@ describe("NavbarOverflowMenu", () => {
     await user.click(screen.getByRole("button"))
     expect(fireEvent.keyDown(document, { key: "Escape" })).toBe(false)
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+  })
+
+  it.each([
+    ["ctrl", { ctrlKey: true }],
+    ["meta", { metaKey: true }],
+    ["shift", { shiftKey: true }],
+    ["alt", { altKey: true }],
+    ["non-primary button", { button: 1 }],
+  ])("leaves %s menuitem clicks to the browser", async (_label, init) => {
+    const user = userEvent.setup()
+    const props = await renderMenu()
+    await user.click(screen.getByRole("button"))
+    const link = screen.getByRole("menuitem", { name: "Events" })
+
+    const event = createEvent.click(link, { ...init, cancelable: true })
+    fireEvent(link, event)
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(props.go).not.toHaveBeenCalled()
+  })
+
+  it("ignores already-prevented menuitem clicks", async () => {
+    const user = userEvent.setup()
+    const props = await renderMenu()
+    await user.click(screen.getByRole("button"))
+    const link = screen.getByRole("menuitem", { name: "Events" })
+
+    const event = createEvent.click(link, { cancelable: true })
+    event.preventDefault()
+    fireEvent(link, event)
+
+    expect(props.go).not.toHaveBeenCalled()
   })
 })
