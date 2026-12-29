@@ -615,3 +615,24 @@ describe("useMapWeather — provider wall-clock seconds", () => {
     ])
   })
 })
+
+describe("useMapWeather — invalid current temperature", () => {
+  it.each([
+    ["null", null],
+    ["a non-numeric string", "bad"],
+  ])("surfaces an error when current temperature_2m is %s", async (_label, temperature) => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        current: { temperature_2m: temperature, weather_code: 0, is_day: 1 },
+      }),
+    } as Response)
+
+    const client = newClient()
+    const { result } = renderHook(() => useMapWeather(), { wrapper: wrapper(client) })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.data).toBeUndefined()
+  })
+})
