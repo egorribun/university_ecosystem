@@ -6552,6 +6552,7 @@
     },
     "/api/v1/auth/mfa/totp": {
       "get": {
+        "deprecated": true,
         "description": "List Totp Enrollments",
         "operationId": "list_totp_enrollments_api_v1_auth_mfa_totp_get",
         "responses": {
