@@ -903,6 +903,9 @@ services:
   file-processor:
     # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
     profiles: ["temporal"]
+    # Stopping may take 10 s for running gRPC calls and 5 s for the last traces;
+    # the default of 10 s would kill the process before that.
+    stop_grace_period: 20s
     build:
       context: .
       dockerfile: services/file-processor/Dockerfile
