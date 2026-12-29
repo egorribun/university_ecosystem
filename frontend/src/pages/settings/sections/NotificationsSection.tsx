@@ -100,138 +100,142 @@ export function NotificationsSection({
         title={t("settings:notifications.push.title")}
         subtitle={t("settings:notifications.push.subtitle")}
       >
-        {pushInitializing ? (
-          <div className="flex items-center gap-2 py-2">
-            <div className="animate-pulse w-4 h-4 rounded-full bg-(--border-strong)" />
-            <span className="text-sm text-text-secondary">
-              {t("settings:notifications.loading")}
-            </span>
-          </div>
-        ) : !pushSupported ? (
-          <p className="text-sm text-text-secondary">{t("settings:notifications.notSupported")}</p>
-        ) : permissionDenied ? (
-          <div className="flex flex-col gap-2">
-            <div className="flex items-start gap-2.5">
-              <Bell className="w-5 h-5 shrink-0 text-warning-text" />
-              <div className="flex flex-col gap-1">
-                <p className="text-sm font-semibold text-text-secondary">
-                  {t("settings:notifications.status", { status: permissionText })}
-                </p>
-                {/* Only the browser can lift the block, so say where to do it. */}
-                <p className="text-sm text-text-secondary">
-                  {t("settings:notifications.blocked.description")}
-                </p>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-col">
-              <label className="m-0 flex h-11 items-center gap-2.5 cursor-pointer">
-                <SwitchControl
-                  checked={notificationsEnabled}
-                  onChange={handleNotificationsToggle}
-                  disabled={pushBusy || pushInitializing || !confirmedUserId}
-                  aria-label={t("settings:notifications.toggles.notifications.aria")}
-                />
-                <span className="font-semibold text-text-primary">
-                  {t("settings:notifications.toggles.notifications.label")}
-                </span>
-              </label>
-              {/* The switch stays on and disabled while the browser registers with its
-                  push service; this line says why. The region is always mounted so
-                  screen readers announce its text when it appears. */}
-              <div role="status" className="text-sm text-text-secondary">
-                {connectText ? (
-                  <span className="flex items-center gap-2">
-                    <span
-                      aria-hidden="true"
-                      className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-(--border-strong) motion-reduce:animate-none"
-                    />
-                    {connectText}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-
-            <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
-              <legend className="mb-1 font-semibold text-text-primary">
-                {t("settings:notifications.topics.legend")}
-              </legend>
-              <p className="text-sm text-text-secondary">
-                {notificationsEnabled
-                  ? t("settings:notifications.topics.hint")
-                  : t("settings:notifications.topics.disabledHint")}
-              </p>
-              {topicsFetching ? (
-                <p role="status" className="text-sm text-text-secondary">
-                  {t("settings:notifications.loading")}
-                </p>
-              ) : topicsError ? (
-                <div className="flex flex-col gap-2">
-                  <Alert severity="error">{t("settings:notifications.topics.loadError")}</Alert>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => void refetchTopics({ cancelRefetch: false })}
-                  >
-                    {t("common:statuses.tryAgain")}
-                  </Button>
-                </div>
-              ) : null}
-              {topicKeys.map((topic) => (
-                <label
-                  key={topic}
-                  className="m-0 flex min-h-(--min-h-touch) items-center gap-2.5 cursor-pointer"
-                >
-                  <SwitchControl
-                    checked={topicState[topic]}
-                    onChange={handleTopicToggle(topic)}
-                    disabled={pushBusy || pushInitializing || !topicsReady}
-                    aria-label={topicLabels[topic]}
-                  />
-                  <span className="text-text-primary">{topicLabels[topic]}</span>
-                </label>
-              ))}
-            </fieldset>
-
-            <label className="m-0 flex min-h-(--min-h-touch) items-center gap-2.5 cursor-pointer">
-              <SwitchControl
-                checked={dndEnabled}
-                onChange={onDndToggle}
-                disabled={dndSaving || !confirmedUserId}
-                aria-label={t("settings:notifications.toggles.dnd.aria")}
-              />
-              <span className="font-semibold text-text-primary">
-                {t("settings:notifications.toggles.dnd.label")}
+        <div className="flex flex-col gap-4">
+          {pushInitializing ? (
+            <div className="flex items-center gap-2 py-2">
+              <div className="animate-pulse w-4 h-4 rounded-full bg-(--border-strong)" />
+              <span className="text-sm text-text-secondary">
+                {t("settings:notifications.loading")}
               </span>
-            </label>
-
-            {/* The time pickers keep their compact width instead of filling the row. */}
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <TextField
-                type="time"
-                label={t("settings:dnd.start")}
-                value={dndStart}
-                onChange={onDndStartChange}
-                onBlur={onDndStartBlur}
-                disabled={!dndEnabled || dndSaving || !confirmedUserId}
-                size="sm"
-                fullWidth={false}
-              />
-              <TextField
-                type="time"
-                label={t("settings:dnd.end")}
-                value={dndEnd}
-                onChange={onDndEndChange}
-                onBlur={onDndEndBlur}
-                disabled={!dndEnabled || dndSaving || !confirmedUserId}
-                size="sm"
-                fullWidth={false}
-              />
             </div>
+          ) : !pushSupported ? (
+            <p className="text-sm text-text-secondary">
+              {t("settings:notifications.notSupported")}
+            </p>
+          ) : permissionDenied ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-start gap-2.5">
+                <Bell className="w-5 h-5 shrink-0 text-warning-text" />
+                <div className="flex flex-col gap-1">
+                  <p className="text-sm font-semibold text-text-secondary">
+                    {t("settings:notifications.status", { status: permissionText })}
+                  </p>
+                  {/* Only the browser can lift the block, so say where to do it. */}
+                  <p className="text-sm text-text-secondary">
+                    {t("settings:notifications.blocked.description")}
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col">
+                <label className="m-0 flex h-11 items-center gap-2.5 cursor-pointer">
+                  <SwitchControl
+                    checked={notificationsEnabled}
+                    onChange={handleNotificationsToggle}
+                    disabled={pushBusy || pushInitializing || !confirmedUserId}
+                    aria-label={t("settings:notifications.toggles.notifications.aria")}
+                  />
+                  <span className="font-semibold text-text-primary">
+                    {t("settings:notifications.toggles.notifications.label")}
+                  </span>
+                </label>
+                {/* The switch stays on and disabled while the browser registers with its
+                    push service; this line says why. The region is always mounted so
+                    screen readers announce its text when it appears. */}
+                <div role="status" className="text-sm text-text-secondary">
+                  {connectText ? (
+                    <span className="flex items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-(--border-strong) motion-reduce:animate-none"
+                      />
+                      {connectText}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
+                <legend className="mb-1 font-semibold text-text-primary">
+                  {t("settings:notifications.topics.legend")}
+                </legend>
+                <p className="text-sm text-text-secondary">
+                  {notificationsEnabled
+                    ? t("settings:notifications.topics.hint")
+                    : t("settings:notifications.topics.disabledHint")}
+                </p>
+                {topicsFetching ? (
+                  <p role="status" className="text-sm text-text-secondary">
+                    {t("settings:notifications.loading")}
+                  </p>
+                ) : topicsError ? (
+                  <div className="flex flex-col gap-2">
+                    <Alert severity="error">{t("settings:notifications.topics.loadError")}</Alert>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void refetchTopics({ cancelRefetch: false })}
+                    >
+                      {t("common:statuses.tryAgain")}
+                    </Button>
+                  </div>
+                ) : null}
+                {topicKeys.map((topic) => (
+                  <label
+                    key={topic}
+                    className="m-0 flex min-h-(--min-h-touch) items-center gap-2.5 cursor-pointer"
+                  >
+                    <SwitchControl
+                      checked={topicState[topic]}
+                      onChange={handleTopicToggle(topic)}
+                      disabled={pushBusy || pushInitializing || !topicsReady}
+                      aria-label={topicLabels[topic]}
+                    />
+                    <span className="text-text-primary">{topicLabels[topic]}</span>
+                  </label>
+                ))}
+              </fieldset>
+            </>
+          )}
+
+          <label className="m-0 flex min-h-(--min-h-touch) items-center gap-2.5 cursor-pointer">
+            <SwitchControl
+              checked={dndEnabled}
+              onChange={onDndToggle}
+              disabled={dndSaving || !confirmedUserId}
+              aria-label={t("settings:notifications.toggles.dnd.aria")}
+            />
+            <span className="font-semibold text-text-primary">
+              {t("settings:notifications.toggles.dnd.label")}
+            </span>
+          </label>
+
+          {/* The time pickers keep their compact width instead of filling the row. */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <TextField
+              type="time"
+              label={t("settings:dnd.start")}
+              value={dndStart}
+              onChange={onDndStartChange}
+              onBlur={onDndStartBlur}
+              disabled={!dndEnabled || dndSaving || !confirmedUserId}
+              size="sm"
+              fullWidth={false}
+            />
+            <TextField
+              type="time"
+              label={t("settings:dnd.end")}
+              value={dndEnd}
+              onChange={onDndEndChange}
+              onBlur={onDndEndBlur}
+              disabled={!dndEnabled || dndSaving || !confirmedUserId}
+              size="sm"
+              fullWidth={false}
+            />
           </div>
-        )}
+        </div>
       </AccordionSection>
     </SectionCard>
   )
