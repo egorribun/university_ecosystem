@@ -247,6 +247,9 @@ export default function ForgotPassword() {
                           setEmailSuggestion(null)
                         }}
                         className={cn(authLinkClassName, "text-left text-sm")}
+                        // The confirmation names the field's address, so the
+                        // field must keep the one that is being sent.
+                        disabled={controlsDisabled}
                       >
                         {t("auth:messages.emailSuggestion", {
                           suggestion: emailSuggestion,
