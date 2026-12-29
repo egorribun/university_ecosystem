@@ -9,6 +9,7 @@ const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }))
 
 vi.mock("@/api/client", () => ({ default: { get: mockGet } }))
 
+import { etagCache } from "@/api/interceptors/etagCache"
 import {
   createDashboardStoriesQueryKey,
   createDashboardStoriesQueryOptions,
@@ -35,17 +36,22 @@ describe("useDashboardStories contracts", () => {
   beforeEach(() => {
     mockGet.mockReset()
     localStorage.clear()
+    etagCache.delete("dashboard:stories:en")
+    etagCache.delete("dashboard:stories:ru")
     globalThis.__ssrLangGetter__ = undefined
   })
 
   afterEach(() => {
     localStorage.clear()
+    etagCache.delete("dashboard:stories:en")
+    etagCache.delete("dashboard:stories:ru")
     globalThis.__ssrLangGetter__ = undefined
   })
 
-  it("returns an empty list instead of Russian cached stories on an English 304 without cache", async () => {
+  it("rejects and clears the stale ETag on an English 304 without cache even when Russian stories are cached", async () => {
     const client = new QueryClient()
     client.setQueryData(ruStoriesKey, [makeStory("ru-only")])
+    etagCache.set("dashboard:stories:en", '"stale-en"')
     const options = createDashboardStoriesQueryOptions(client, "en")
     mockGet.mockResolvedValueOnce({ status: 304, data: undefined })
 
@@ -56,7 +62,8 @@ describe("useDashboardStories contracts", () => {
         signal: new AbortController().signal,
         meta: undefined,
       })
-    ).resolves.toEqual([])
+    ).rejects.toThrow("Received 304 Not Modified without cached dashboard stories")
+    expect(etagCache.get("dashboard:stories:en")).toBeUndefined()
   })
 
   it("rejects instead of falling back to Russian cached stories when an English request fails", async () => {
