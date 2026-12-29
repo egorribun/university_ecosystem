@@ -467,13 +467,22 @@ func TestPresenceReapStopsWhenContextIsCanceled(t *testing.T) {
 	_, err := store.ZAdd(presenceTestIndexKey, float64(time.Now().Add(-time.Minute).UnixMilli()), userID)
 	require.NoError(t, err)
 	reporter := &recordingReporter{}
-	tracker := newPresenceTracker(presenceRedis(t, store.Addr()), reporter, slog.New(slog.NewTextHandler(io.Discard, nil)), connectedElsewhere)
+	rdb := presenceRedis(t, store.Addr())
+	var zrangeCalls atomic.Int32
+	rdb.AddHook(callbackHook{onCmd: func(_ context.Context, cmd goredis.Cmder) error {
+		if strings.EqualFold(cmd.Name(), "zrange") {
+			zrangeCalls.Add(1)
+		}
+		return nil
+	}})
+	tracker := newPresenceTracker(rdb, reporter, slog.New(slog.NewTextHandler(io.Discard, nil)), connectedElsewhere)
 	require.NotNil(t, tracker)
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 	tracker.reap(canceled)
 
+	assert.Zero(t, zrangeCalls.Load())
 	assert.Empty(t, reporter.sizes())
 	members, err := store.ZMembers(presenceTestIndexKey)
 	require.NoError(t, err)
