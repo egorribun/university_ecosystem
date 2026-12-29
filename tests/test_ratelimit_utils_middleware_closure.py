@@ -199,7 +199,7 @@ async def test_middleware_redis_failure_uses_stricter_memory_fallback(monkeypatc
     assert sent[0]["status"] == 429
     headers = sent[0]["headers"]
     assert all(name == name.lower() for name, _value in headers)
-    assert dict(headers)[b"x-ratelimit-limit"] == b"4"
+    assert dict(headers)[b"x-ratelimit-limit"] == b"2"
 
 
 @pytest.mark.asyncio
