@@ -148,10 +148,6 @@ spec:
             {{- end }}
             - name: EVENT_FILE_SCANNER_ENABLED
               value: {{ .Values.backend.config.eventFileScannerEnabled | quote }}
-            - name: EVENT_FILE_SCANNER_HOST
-              value: {{ .Values.backend.config.eventFileScannerHost | quote }}
-            - name: EVENT_FILE_SCANNER_PORT
-              value: {{ .Values.backend.config.eventFileScannerPort | quote }}
             {{- with .Values.backend.config.campusTimezone }}
             # Event notifications format their times in the API's campus zone.
             - name: CAMPUS_TIMEZONE

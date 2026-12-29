@@ -3618,7 +3618,7 @@ def test_cache_redis_subchart_propagates_global_image_pull_secrets(
         assert "imagePullSecrets" not in pod_spec
 
 
-def test_backend_and_outbox_wire_clamav_scanner_host_port_and_network_policy() -> None:
+def test_only_the_backend_wires_the_clamav_endpoint_and_egress() -> None:
     """INFRA-004: Helm exposes ClamAV host/port and allows TCP 3310 egress on backend-policy."""
     resources = _render_staging(
         "--set-string",
@@ -3627,15 +3627,19 @@ def test_backend_and_outbox_wire_clamav_scanner_host_port_and_network_policy() -
         "backend.config.eventFileScannerPort=3311",
         release_name="clamav-contract",
     )
-    for component in ("backend", "outbox-worker"):
+    endpoint = {
+        "EVENT_FILE_SCANNER_HOST": "clamav.security.svc.cluster.local",
+        "EVENT_FILE_SCANNER_PORT": "3311",
+    }
+    # Only the API scans uploads: the outbox worker has no way out to clamd.
+    for component, expected in (("backend", endpoint), ("outbox-worker", {})):
         deployment = _component_resource(resources, "Deployment", component)
         env = {
             item["name"]: item.get("value")
             for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]
         }
         assert env["EVENT_FILE_SCANNER_ENABLED"] == "true"
-        assert env["EVENT_FILE_SCANNER_HOST"] == "clamav.security.svc.cluster.local"
-        assert env["EVENT_FILE_SCANNER_PORT"] == "3311"
+        assert {name: env[name] for name in endpoint if name in env} == expected
 
     backend_policy = next(
         resource

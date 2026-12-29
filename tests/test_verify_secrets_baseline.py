@@ -139,6 +139,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_OWNERONE_PINS") or {}),
         **(globals().get("_AUDITENUM_PINS") or {}),
         **(globals().get("_DOWNRESET_PINS") or {}),
+        **(globals().get("_SIXDAYS_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -94848,6 +94849,8 @@ def _ownerone_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _ownerone_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer sixdays layer restores its exact predecessor first.
+    actual = _sixdays_source_if_current(path, actual)
     # The newer downreset layer restores its exact predecessor first.
     actual = _downreset_source_if_current(path, actual)
     if (
@@ -94860,7 +94863,9 @@ def _ownerone_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _ownerone_live_bytes(path: str) -> bytes:
-    return _downreset_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    return _downreset_source_if_current(
+        path, _sixdays_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    )
 
 
 @pytest.mark.parametrize("path", sorted(_OWNERONE_PINS))
@@ -95191,3 +95196,126 @@ def test_eventnotice_rejects_an_unreviewed_edit(
 
 
 # --- eventnotice layer: end ---
+
+
+# --- sixdays layer: begin ---
+# The registry of dynamic backend keys in the i18n scanner no longer names
+# Sunday, as no lesson is stored on that day, and the outbox worker of the chart
+# no longer gets the scanner endpoint that nothing in it reads. This restore-only
+# layer gives the older layers the exact previous bytes.
+# path -> (exact predecessor digest, exact current digest)
+_SIXDAYS_PINS = {
+    "frontend/scripts/i18n-scanner.mjs": (
+        bytes.fromhex(
+            "9e 0e e2 02 cd 45 37 a3 61 cc ae 2d 4a df 51 2d"
+            " 7d ce 0c c0 02 2c 35 97 f7 3e 15 fa 30 9f d5 bb"
+        ),
+        bytes.fromhex(
+            "b0 a1 2a 30 07 07 2c a6 fb 91 4c 36 13 2a 5f dd"
+            " 38 7c bd c0 a6 12 fb 44 33 61 d6 52 69 06 a8 72"
+        ),
+    ),
+    "tests/test_helm_staging_contract.py": (
+        bytes.fromhex(
+            "b5 1f 53 74 60 81 08 98 ff 4b 68 28 03 98 1c 0c"
+            " 22 5f 15 7d 74 e1 92 ff 29 44 d0 37 0c fd 26 b8"
+        ),
+        bytes.fromhex(
+            "31 aa 05 a7 d9 0f 6d a0 a3 af ac 12 28 34 16 b1"
+            " ab 40 6f ec ea 93 a5 c6 c4 5e 15 2d b0 5a 2b f9"
+        ),
+    ),
+}
+_SIXDAYS_HUNKS = {
+    "frontend/scripts/i18n-scanner.mjs": bytes.fromhex(
+        "78 da 8b 8e 36 31 d5 31 d4 89 56 52 00 82 18 a5 e2 e4 8c d4 94 d2 9c 54 bd f2 d4 d4"
+        " ec 94 c4 4a bd e2 d2 3c 20 15 a3 a4 a3 14 1b 1b 0b 00 2e 76 0e 2e"
+    ),
+    "tests/test_helm_staging_contract.py": bytes.fromhex(
+        "78 da 8d 8e dd 6a 02 31 10 85 5f 65 98 2b 85 b8 74 dd 22 b4 60 41 64 8b 82 ac 45 a5"
+        " 37 9b 10 62 1c e9 62 4c 24 c9 ae f5 ed 1b 7f 4a 6f 7b 60 6e 66 ce 7c e7 d4 75 31 1a"
+        " 3e b1 9c d5 b8 a3 3d 44 0a 51 6e 95 3e 90 dd 49 95 c6 b5 71 eb be e5 b9 f1 24 b5 51"
+        " 47 d5 c9 a0 95 b5 e4 e5 97 4b de 93 f3 f1 66 b4 14 cf ce 1f d2 c2 34 fa d2 eb c3 e0"
+        " 0d 2a 67 e9 15 85 60 d7 90 17 36 4a 21 90 b4 77 1e b4 3b 9e d2 d5 46 68 2c f4 38 3e"
+        " 32 39 32 e0 78 0f 1d 5c 79 e4 39 f6 7f 19 cf f9 ad 28 3c a4 42 20 1f 81 6c 57 73 2c"
+        " 3f cb 6a 23 df e7 8b 52 ae a7 93 aa 2a 57 72 b6 5c 6f 38 0a 18 8f 13 f3 5e 3e 0b a4"
+        " 5b df c4 4b 16 3a 9d 69 d3 86 48 3e 33 4e 2b c3 11 d9 bf d1 1f cb d5 1f ba 28 f2 3c"
+        " 7d 0b 21 7e 00 3f 49 6b 09"
+    ),
+}
+
+
+def _sixdays_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SIXDAYS_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_SIXDAYS_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _sixdays_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SIXDAYS_PINS
+        and hashlib.sha256(actual).digest() == _SIXDAYS_PINS[path][1]
+    ):
+        return _sixdays_source_predecessor(path, actual)
+    return actual
+
+
+def _sixdays_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_SIXDAYS_PINS))
+def test_sixdays_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _SIXDAYS_PINS[path]
+    live = _sixdays_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _sixdays_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _sixdays_source_predecessor(path, restored) == restored
+    assert _sixdays_source_if_current(path, live) == restored
+    assert _sixdays_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _sixdays_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _ownerone_source_if_current(path, live) == _ownerone_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_SIXDAYS_PINS))
+def test_sixdays_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _sixdays_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _sixdays_source_predecessor(path, changed)
+    previous, _current = _SIXDAYS_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _SIXDAYS_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _sixdays_source_predecessor(path, changed)
+
+
+def test_sixdays_leaves_other_sources_alone() -> None:
+    assert _sixdays_source_predecessor("unrelated", b"same") == b"same"
+    assert _sixdays_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- sixdays layer: end ---
