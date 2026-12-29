@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios"
 import { I18nextProvider } from "react-i18next"
@@ -10,6 +10,7 @@ import type { NewsItem } from "@/api/news"
 import enCommon from "@/i18n/locales/en/common.json"
 import enNews from "@/i18n/locales/en/news.json"
 import { createLazyI18n, type NamespaceMap } from "@/tests/helpers/lazyI18n"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const apiMocks = vi.hoisted(() => ({
   createNews: vi.fn(),
@@ -449,5 +450,155 @@ describe("NewsFormDialog edge behaviors", () => {
       title_en: undefined,
       content_en: undefined,
     })
+  })
+
+  it("allows submitting immediately after closing and reopening while an earlier submission is pending", async () => {
+    const user = userEvent.setup()
+    const firstSubmission = deferred<{ data: NewsItem }>()
+    apiMocks.createNews
+      .mockImplementationOnce(() => firstSubmission.promise)
+      .mockResolvedValueOnce(makeCreatedNewsResponse())
+
+    const { props, rerenderWithProps } = renderDialog()
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Initial draft")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Initial body")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+    await waitFor(() => expect(apiMocks.createNews).toHaveBeenCalledTimes(1))
+
+    rerenderWithProps({ open: false })
+    rerenderWithProps({ open: true })
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Replacement draft")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Replacement body")
+    const publishButton = screen.getByRole("button", { name: enNews.actions.publish })
+    await waitFor(() => expect(publishButton).toBeEnabled())
+    await user.click(publishButton)
+
+    await waitFor(() => expect(apiMocks.createNews).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      firstSubmission.resolve(makeCreatedNewsResponse())
+      await firstSubmission.promise
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+    expect(props.onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("ignores a stale submission that resolves after closing and reopening", async () => {
+    const user = userEvent.setup()
+    const firstSubmission = deferred<{ data: NewsItem }>()
+    apiMocks.createNews.mockImplementationOnce(() => firstSubmission.promise)
+    etagCache.set("/api/v1/news", '"v1"')
+
+    const { props, queryClient, rerenderWithProps } = renderDialog()
+    const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Pending draft")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Pending body")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+    await waitFor(() => expect(apiMocks.createNews).toHaveBeenCalledTimes(1))
+
+    rerenderWithProps({ open: false })
+    rerenderWithProps({ open: true })
+
+    await act(async () => {
+      firstSubmission.resolve(makeCreatedNewsResponse())
+      await firstSubmission.promise
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(props.onClose).not.toHaveBeenCalled()
+    expect(invalidateQueries).not.toHaveBeenCalled()
+    expect(etagCache.get("/api/v1/news")).toBe('"v1"')
+  })
+
+  it("ignores a stale submission that rejects after closing and reopening", async () => {
+    const user = userEvent.setup()
+    const firstSubmission = deferred<{ data: NewsItem }>()
+    apiMocks.createNews.mockImplementationOnce(() => firstSubmission.promise)
+
+    const { props, rerenderWithProps } = renderDialog()
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Pending failure")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Pending body")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+    await waitFor(() => expect(apiMocks.createNews).toHaveBeenCalledTimes(1))
+
+    rerenderWithProps({ open: false })
+    rerenderWithProps({ open: true })
+
+    const settled = firstSubmission.promise.catch(() => undefined)
+    await act(async () => {
+      firstSubmission.reject(new Error("Stale failure"))
+      await settled
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(props.onClose).not.toHaveBeenCalled()
+  })
+
+  it("ignores stale submission resolution and rejection after unmount", async () => {
+    const user = userEvent.setup()
+    const resolvedAfterUnmount = deferred<{ data: NewsItem }>()
+    apiMocks.createNews.mockImplementationOnce(() => resolvedAfterUnmount.promise)
+    etagCache.set("/api/v1/news", '"v1"')
+
+    const first = renderDialog()
+    const invalidateQueries = vi.spyOn(first.queryClient, "invalidateQueries")
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Unmount resolve")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Pending body")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+    await waitFor(() => expect(apiMocks.createNews).toHaveBeenCalledTimes(1))
+
+    first.unmount()
+    await act(async () => {
+      resolvedAfterUnmount.resolve(makeCreatedNewsResponse())
+      await resolvedAfterUnmount.promise
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(first.props.onClose).not.toHaveBeenCalled()
+    expect(invalidateQueries).not.toHaveBeenCalled()
+    expect(etagCache.get("/api/v1/news")).toBe('"v1"')
+
+    const rejectedAfterUnmount = deferred<{ data: NewsItem }>()
+    apiMocks.createNews.mockImplementationOnce(() => rejectedAfterUnmount.promise)
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const second = renderDialog()
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Unmount reject")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Pending body")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+    await waitFor(() => expect(apiMocks.createNews).toHaveBeenCalledTimes(2))
+
+    second.unmount()
+    const settled = rejectedAfterUnmount.promise.catch(() => undefined)
+    await act(async () => {
+      rejectedAfterUnmount.reject(new Error("Unmounted failure"))
+      await settled
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(second.props.onClose).not.toHaveBeenCalled()
+    expect(consoleError).not.toHaveBeenCalled()
   })
 })

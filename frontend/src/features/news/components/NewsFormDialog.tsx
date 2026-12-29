@@ -87,6 +87,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const submittingRef = useRef(false)
+  const openingRef = useRef(0)
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
@@ -106,6 +107,8 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
 
   // Reset form when dialog opens and cancel any upload when it closes
   useEffect(() => {
+    openingRef.current += 1
+    submittingRef.current = false
     if (open) {
       reset()
       setSubmitError(null)
@@ -114,7 +117,14 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
     }
   }, [open, reset, cancelUpload])
 
-  useEffect(() => cancelUpload, [cancelUpload])
+  useEffect(
+    () => () => {
+      openingRef.current += 1
+      submittingRef.current = false
+      cancelUpload()
+    },
+    [cancelUpload]
+  )
 
   const handleClose = useCallback(() => {
     cancelUpload()
@@ -159,7 +169,11 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
     [t]
   )
 
-  const onSubmit = async (data: NewsFormValues, telemetryContext: CapturedTelemetryContext) => {
+  const onSubmit = async (
+    data: NewsFormValues,
+    telemetryContext: CapturedTelemetryContext,
+    opening: number
+  ) => {
     setSubmitError(null)
     try {
       let image_url: string | undefined
@@ -180,7 +194,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
           if (uploadAbortRef.current === controller) uploadAbortRef.current = null
           setImageLoading(false)
         }
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || openingRef.current !== opening) return
       }
 
       await telemetryContext.run(() =>
@@ -193,11 +207,14 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
         })
       )
 
+      if (openingRef.current !== opening) return
+
       resetEtagCache()
       void telemetryContext.run(() => queryClient.invalidateQueries({ queryKey: ["news", "list"] }))
 
       onClose()
     } catch (error) {
+      if (openingRef.current !== opening) return
       setSubmitError(resolveCreateError(error))
     }
   }
@@ -206,9 +223,10 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
     event.preventDefault()
     if (submittingRef.current) return
     submittingRef.current = true
+    const opening = openingRef.current
     const telemetryContext = captureActiveTelemetryContext()
-    return handleSubmit((data) => onSubmit(data, telemetryContext))(event).finally(() => {
-      submittingRef.current = false
+    return handleSubmit((data) => onSubmit(data, telemetryContext, opening))(event).finally(() => {
+      if (openingRef.current === opening) submittingRef.current = false
     })
   }
 
