@@ -16,7 +16,12 @@ from nats.aio.client import Client as NATS
 from nats.errors import BadSubscriptionError
 from nats.js import JetStreamContext
 from nats.js.api import RetentionPolicy, StorageType, StreamConfig
-from nats.js.errors import BadRequestError, NotFoundError, ServiceUnavailableError
+from nats.js.errors import (
+    BadRequestError,
+    NoStreamResponseError,
+    NotFoundError,
+    ServiceUnavailableError,
+)
 from opentelemetry import propagate, trace
 from opentelemetry.trace import SpanKind
 from prometheus_client import Counter
@@ -171,10 +176,16 @@ _CLIENT_CLOSE_TIMEOUT_S = 2.0
 _WORKER_RETRY_DELAY_S = 1.0
 _IN_PROGRESS_INTERVAL_S = 10.0
 _DEAD_SUBSCRIPTION_ERROR_MARKERS = (
-    "409",
     "consumer deleted",
     "consumer not found",
     "stream not found",
+)
+_WORKER_TRANSIENT_CONNECT_ERRORS = (
+    OSError,
+    nats.errors.NoServersError,
+    ServiceUnavailableError,
+    nats.errors.NoRespondersError,
+    nats.errors.ConnectionClosedError,
 )
 
 
@@ -186,7 +197,7 @@ def _is_dead_subscription_error(exc: Exception) -> bool:
             nats.errors.ConnectionClosedError,
             BadSubscriptionError,
             NotFoundError,
-            BadRequestError,
+            NoStreamResponseError,
         ),
     ):
         return True
@@ -279,20 +290,20 @@ class NatsTaskBroker:
             if self._nc is not None and self._js is not None:
                 return
 
-            try:
-                nc = self._nc
-                if nc is not None:
-                    if getattr(nc, "is_connected", False):
-                        async with asyncio.timeout_at(deadline):
-                            js = nc.jetstream()
-                            await self._ensure_streams(js)
-                            self._js = js
-                            _logger.info(
-                                "Re-provisioned NATS JetStream (5 file-backed streams)"
-                            )
-                        return
-                    await self._close_unlocked()
+            nc = self._nc
+            if nc is not None:
+                if getattr(nc, "is_connected", False):
+                    async with asyncio.timeout_at(deadline):
+                        js = nc.jetstream()
+                        await self._ensure_streams(js)
+                        self._js = js
+                        _logger.info(
+                            "Re-provisioned NATS JetStream (5 file-backed streams)"
+                        )
+                    return
+                await self._close_unlocked()
 
+            try:
                 # Keep a client reference before awaiting its initial connection so
                 # cancellation can close its socket and any reconnect machinery.
                 client = NATS()
@@ -422,6 +433,12 @@ class NatsTaskBroker:
         """Close NATS connection without racing an in-flight initialization."""
         async with self._connect_lock:
             await self._close_unlocked()
+
+    async def _close_if_same(self, client: NATS | None) -> None:
+        """Close a failed client only if no newer connection replaced it."""
+        async with self._connect_lock:
+            if self._nc is client:
+                await self._close_unlocked()
 
     async def _close_unlocked(self) -> None:
         client = self._nc
@@ -852,44 +869,40 @@ class NatsTaskBroker:
         sub: JetStreamContext.PullSubscription | None = None
         while True:
             if sub is None:
-                try:
-                    if self._js is None:
+                if self._js is None:
+                    failed_nc = self._nc
+                    try:
                         await self.connect()
-                    js = cast("JetStreamContext", self._js)
+                    except asyncio.CancelledError:
+                        raise
+                    except _WORKER_TRANSIENT_CONNECT_ERRORS as exc:
+                        if isinstance(exc, nats.errors.ConnectionClosedError):
+                            await self._close_if_same(failed_nc)
+                        _logger.warning(
+                            "NATS task worker connection failed; retrying",
+                            error_type=type(exc).__name__,
+                            retry_delay_seconds=_WORKER_RETRY_DELAY_S,
+                        )
+                        await asyncio.sleep(_WORKER_RETRY_DELAY_S)
+                        continue
+                js = cast("JetStreamContext", self._js)
+                failed_nc = self._nc
+                try:
                     sub = await js.pull_subscribe(
                         subject=f"{self._subject_prefix}.>",
                         durable="python-worker",
                     )
                 except asyncio.CancelledError:
                     raise
-                except (
-                    OSError,
-                    ConnectionError,
-                    TimeoutError,
-                    nats.errors.NoServersError,
-                    ServiceUnavailableError,
-                    nats.errors.NoRespondersError,
-                    BadSubscriptionError,
-                    NotFoundError,
-                    BadRequestError,
-                    nats.errors.Error,
-                ) as exc:
+                except (*_WORKER_TRANSIENT_CONNECT_ERRORS, nats.errors.Error) as exc:
                     is_dead_sub = _is_dead_subscription_error(exc)
                     if not is_dead_sub and not isinstance(
-                        exc,
-                        (
-                            OSError,
-                            ConnectionError,
-                            TimeoutError,
-                            nats.errors.NoServersError,
-                            ServiceUnavailableError,
-                            nats.errors.NoRespondersError,
-                        ),
+                        exc, _WORKER_TRANSIENT_CONNECT_ERRORS
                     ):
                         raise
                     if isinstance(exc, nats.errors.ConnectionClosedError):
-                        self._nc = None
-                    if is_dead_sub:
+                        await self._close_if_same(failed_nc)
+                    elif is_dead_sub:
                         self._js = None
                     _logger.warning(
                         "NATS task worker connection failed; retrying",
@@ -900,6 +913,7 @@ class NatsTaskBroker:
                     continue
                 _logger.info("NATS Task Worker started (batch_size=%d)", _batch_size)
             heartbeat_task: asyncio.Task[None] | None = None
+            failed_nc = self._nc
             try:
                 msgs = await sub.fetch(_batch_size, timeout=5)
                 pending = dict(enumerate(msgs))
@@ -1055,8 +1069,16 @@ class NatsTaskBroker:
                     heartbeat_task.cancel()
                 if _is_dead_subscription_error(exc):
                     if isinstance(exc, nats.errors.ConnectionClosedError):
-                        self._nc = None
-                    self._js = None
+                        await self._close_if_same(failed_nc)
+                    else:
+                        try:
+                            await sub.unsubscribe()
+                        except (OSError, nats.errors.Error) as unsub_exc:
+                            _logger.debug(
+                                "nats_stale_subscription_unsubscribe_failed: error_type=%s",
+                                type(unsub_exc).__name__,
+                            )
+                        self._js = None
                     sub = None
                     _logger.warning(
                         "NATS pull subscription lost; reconnecting",
