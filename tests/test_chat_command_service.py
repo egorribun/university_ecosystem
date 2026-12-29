@@ -1237,6 +1237,28 @@ class TestGroupMemberManagement:
         assert calls.index("select_group_heir") < calls.index("set_group_owner")
 
     @pytest.mark.asyncio
+    async def test_an_owner_still_leaves_when_no_heir_is_found(self):
+        # The roster is locked, so a remaining member normally guarantees an
+        # heir. Without one no owner is written and the removal still commits.
+        owner = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.remove_participant = AsyncMock(return_value=1)
+        uow.chats.select_group_heir = AsyncMock(return_value=None)
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        p1, p2, p3, p4 = _patch_member_caches()
+        with p1, p2, p3, p4:
+            await svc.remove_participant(chat.id, owner, owner.id, "en")
+
+        uow.chats.select_group_heir.assert_awaited_once_with(chat.id, owner.id)
+        uow.chats.set_group_owner.assert_not_awaited()
+        uow.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
     async def test_a_member_leaving_or_removed_keeps_the_owner(self):
         owner = _mock_user()
         member = _mock_user()

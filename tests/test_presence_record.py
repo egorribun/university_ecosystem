@@ -174,6 +174,41 @@ async def test_without_redis_everybody_is_offline_and_one_line_is_logged(
 
 
 @pytest.mark.asyncio
+async def test_the_return_of_the_record_is_logged_once_and_rearms_the_warning(
+    record: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reachable = False
+
+    async def sometimes() -> Any:
+        if not reachable:
+            raise RedisConnectionError("scripted outage")
+        return record
+
+    monkeypatch.setattr("app.deps.cache.get_cache_client", sometimes)
+    monkeypatch.setattr(presence_service, "_record_available", True)
+    user_id = uuid.uuid4()
+    await _entry(record, user_id, 60, "hub-a")
+
+    with structlog.testing.capture_logs() as logs:
+        during = [await presence_service.is_online(user_id) for _ in range(2)]
+        reachable = True
+        after = [await presence_service.is_online(user_id) for _ in range(2)]
+        reachable = False
+        await presence_service.is_online(user_id)
+
+    assert (during, after) == ([False, False], [True, True])
+    assert [
+        (line["log_level"], line["event"])
+        for line in logs
+        if line["event"].startswith("presence_record_")
+    ] == [
+        ("warning", "presence_record_unavailable"),
+        ("info", "presence_record_available"),
+        ("warning", "presence_record_unavailable"),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_a_batch_of_audiences_holds_only_people_sharing_a_chat(
     db_session: Any, user_factory: Any
 ) -> None:
