@@ -202,3 +202,16 @@ def test_mvp_tenant_schema_never_accepts_more_than_the_settings_model() -> None:
     assert pattern.fullmatch(TENANT.upper()) is not None
     blank = AppGeneralSettings(environment="testing", mvp_tenant_id="")
     assert blank.mvp_tenant_id is None
+
+
+def test_configuration_reference_mvp_tenant_row_names_both_workers() -> None:
+    lines = (
+        (CHART.parents[1] / "CONFIGURATION.md").read_text(encoding="utf-8").splitlines()
+    )
+    (row,) = [line for line in lines if line.startswith("| `MVP_TENANT_ID` |")]
+
+    assert (
+        "The Helm chart renders it for the backend and both workers from "
+        "`backend.config.mvpTenantId`"
+    ) in row
+    assert "for the backend and the outbox worker" not in row
