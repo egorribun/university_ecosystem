@@ -845,9 +845,6 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		c.Next()
 	})
 
-	// Request metrics. They stay behind the limiter and in front of sign-in.
-	router.Use(middleware.RequestMetrics(cfg.AllowedOrigins))
-
 	// Admin/Metrics separation
 	public := router.Group("/")
 	public.GET("/health", handlers.HealthHandler)

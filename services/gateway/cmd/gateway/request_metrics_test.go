@@ -29,9 +29,9 @@ func (b *zeroBody) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// The request metrics run in front of sign-in. A request nobody signed must not
-// have its body read there, and what a client writes as method, path or Host
-// must not become metric series of its own.
+// Unsigned requests must not have their body read before sign-in, client-chosen
+// method, path, or Host values must not appear in /metrics, and the legacy gin_*
+// request metrics must not be exported.
 func TestRouterMetricsNeitherReadAnUnsignedBodyNorLetTheClientNameSeries(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
@@ -72,8 +72,8 @@ func TestRouterMetricsNeitherReadAnUnsignedBodyNorLetTheClientNameSeries(t *test
 	assert.NotContains(t, exported, "probe-path")
 	assert.NotContains(t, exported, "probe-host")
 	assert.NotContains(t, exported, "PROBE")
-	assert.Regexp(t, `gin_requests_total\{code="401",handler="[^"]+",host="other",method="POST",url="/api/v1/\*path"\}`, exported)
-	assert.Regexp(t, `gin_requests_total\{code="404",handler="[^"]+",host="other",method="other",url="unmatched"\}`, exported)
-	assert.Contains(t, exported, "gin_request_size_bytes_sum")
-	assert.Contains(t, exported, `gin_request_duration_seconds_count{code="404",method="other",url="unmatched"}`)
+	assert.NotContains(t, exported, "gin_requests_total")
+	assert.NotContains(t, exported, "gin_request_duration_seconds")
+	assert.NotContains(t, exported, "gin_request_size_bytes")
+	assert.NotContains(t, exported, "gin_response_size_bytes")
 }
