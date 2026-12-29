@@ -367,3 +367,19 @@ def test_production_gateway_and_ws_hub_share_allowed_origins_without_tls_drift()
 
     assert four_gateway["ALLOWED_ORIGINS"] == three_gateway["ALLOWED_ORIGINS"]
     assert four_ws_hub["ALLOWED_ORIGINS"] == three_ws_hub["ALLOWED_ORIGINS"]
+
+
+def test_live_overlay_gateway_and_ws_hub_share_allowed_origins() -> None:
+    gateway_env = _merged_service_environment(
+        "gateway", "docker-compose.full.yml", "docker-compose.live.yml"
+    )
+    ws_hub_env = _merged_service_environment(
+        "ws-hub", "docker-compose.full.yml", "docker-compose.live.yml"
+    )
+
+    assert "ALLOWED_ORIGINS" in gateway_env
+    assert "ALLOWED_ORIGINS" in ws_hub_env
+    assert gateway_env["ALLOWED_ORIGINS"] == ws_hub_env["ALLOWED_ORIGINS"]
+    origins = str(gateway_env["ALLOWED_ORIGINS"])
+    assert "LIVE_BASE_URL" in origins
+    assert "http://localhost" in origins
