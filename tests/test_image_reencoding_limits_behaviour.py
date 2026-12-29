@@ -310,7 +310,8 @@ def test_strip_image_metadata_webp_defaults_when_optional_info_absent() -> None:
         "icc_profile": None,
         "save_all": False,
         "duration": [0],
-        "lossless": True,
+        "lossless": False,
+        "quality": 85,
         "method": 6,
         "exif": b"",
         "xmp": b"",
@@ -352,6 +353,60 @@ def test_strip_image_metadata_webp_preserves_explicit_animation_info() -> None:
         "icc_profile": None,
         "save_all": True,
         "duration": [25, 55],
+        "lossless": False,
+        "quality": 85,
+        "method": 6,
+        "exif": b"",
+        "xmp": b"",
+        "loop": 5,
+        "background": (10, 20, 30, 255),
+    }
+    with Image.open(BytesIO(cleaned)) as decoded:
+        assert decoded.format == "WEBP"
+        assert decoded.size == (3, 2)
+        assert decoded.n_frames == 2
+        assert decoded.info["loop"] == 5
+
+
+def test_strip_image_metadata_webp_preserves_lossless_container_without_quality() -> (
+    None
+):
+    """Lossless VP8L WebP input stays lossless without forcing a lossy quality."""
+    opened = _OpenedImage(
+        image_format="WEBP",
+        frames=[
+            (Image.new("RGB", (3, 2), "red"), {"duration": 25}),
+            (Image.new("RGB", (3, 2), "blue"), {"duration": 55}),
+        ],
+        info={"loop": 5, "background": (10, 20, 30, 255)},
+    )
+    lossless_container = (
+        b"RIFF"
+        + (16).to_bytes(4, "little")
+        + b"WEBPVP8L"
+        + (4).to_bytes(4, "little")
+        + b"data"
+    )
+
+    with (
+        patch.object(images_module.Image, "open", return_value=opened),
+        patch.object(
+            Image.Image, "save", autospec=True, wraps=Image.Image.save
+        ) as save_spy,
+    ):
+        cleaned = images_module.strip_image_metadata(
+            lossless_container, content_type="image/webp"
+        )
+
+    assert save_spy.call_count == 1
+    save_options = dict(save_spy.call_args.kwargs)
+    extra_frames = save_options.pop("append_images")
+    assert len(extra_frames) == 1
+    assert save_options == {
+        "format": "WEBP",
+        "icc_profile": None,
+        "save_all": True,
+        "duration": [25, 55],
         "lossless": True,
         "method": 6,
         "exif": b"",
@@ -359,6 +414,7 @@ def test_strip_image_metadata_webp_preserves_explicit_animation_info() -> None:
         "loop": 5,
         "background": (10, 20, 30, 255),
     }
+    assert "quality" not in save_options
     with Image.open(BytesIO(cleaned)) as decoded:
         assert decoded.format == "WEBP"
         assert decoded.size == (3, 2)
