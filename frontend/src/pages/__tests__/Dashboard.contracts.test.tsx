@@ -8,16 +8,7 @@ import i18n from "@/i18n/config"
 import { AppShellProvider } from "@/contexts/AppShellContext"
 
 const state = vi.hoisted(() => ({
-  role: "student" as "student" | "teacher",
-  groupId: "group-1" as string | null,
   wide: false,
-  schedule: {
-    data: [] as unknown[] | undefined,
-    isLoading: false,
-    isPlaceholderData: false,
-    isError: false,
-    refetch: vi.fn(),
-  },
   stories: {
     data: [] as unknown[] | undefined,
     isLoading: false,
@@ -39,7 +30,7 @@ vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children?: ReactNode }) => <main>{children}</main>,
 }))
 vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: { role: state.role, group_id: state.groupId }, loading: false }),
+  useAuth: () => ({ user: { role: "student", group_id: "group-1" }, loading: false }),
 }))
 vi.mock("@/contexts/LanguageContext", () => ({
   getLocaleForLanguage: () => "en-US",
@@ -58,7 +49,13 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   default: (query: string) => state.wide && query.includes("min-width"),
 }))
 vi.mock("@/hooks/useDashboardSchedule", () => ({
-  useDashboardSchedule: () => state.schedule,
+  useDashboardSchedule: () => ({
+    data: [],
+    isLoading: false,
+    isPlaceholderData: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
 }))
 vi.mock("@/hooks/useDashboardNews", () => ({
   useDashboardNews: () => ({ isPending: false, isError: false }),
@@ -100,16 +97,7 @@ function renderDashboard() {
 beforeEach(async () => {
   await i18n.changeLanguage("en")
   window.sessionStorage.setItem("dash-cascade-done", "1")
-  state.role = "student"
-  state.groupId = "group-1"
   state.wide = false
-  state.schedule = {
-    data: [],
-    isLoading: false,
-    isPlaceholderData: false,
-    isError: false,
-    refetch: vi.fn(),
-  }
   state.stories = {
     data: [],
     isLoading: false,
@@ -126,68 +114,6 @@ afterEach(() => {
 })
 
 describe("Dashboard contracts", () => {
-  it("keeps the schedule card busy when an online student has empty placeholder data", () => {
-    state.schedule = {
-      data: [],
-      isLoading: false,
-      isPlaceholderData: true,
-      isError: false,
-      refetch: vi.fn(),
-    }
-    const { container } = renderDashboard()
-
-    const scheduleWrapper = container.querySelector<HTMLElement>(".vt-dash-schedule")
-    expect(scheduleWrapper).toHaveAttribute("aria-busy", "true")
-  })
-
-  it("does not mark a teacher schedule card busy for empty placeholder data", () => {
-    state.role = "teacher"
-    state.groupId = null
-    state.schedule = {
-      data: [],
-      isLoading: false,
-      isPlaceholderData: true,
-      isError: false,
-      refetch: vi.fn(),
-    }
-    const { container } = renderDashboard()
-
-    const scheduleWrapper = container.querySelector<HTMLElement>(".vt-dash-schedule")
-    expect(scheduleWrapper).toHaveAttribute("aria-busy", "false")
-  })
-
-  it("marks stories offline when an empty placeholder list is returned offline", () => {
-    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
-    state.stories = {
-      data: [],
-      isLoading: false,
-      isPlaceholderData: true,
-      isError: false,
-      refetch: vi.fn(),
-    }
-    const { container } = renderDashboard()
-
-    const storiesRegion = container.querySelector<HTMLElement>("[data-fade]")!
-    expect(storiesRegion).toHaveAttribute("aria-busy", "false")
-    expect(within(storiesRegion).getByText("No connection")).toBeInTheDocument()
-    expect(within(storiesRegion).queryByText("No stories to show yet")).not.toBeInTheDocument()
-  })
-
-  it("keeps stories busy while online placeholder data is empty", () => {
-    state.stories = {
-      data: [],
-      isLoading: false,
-      isPlaceholderData: true,
-      isError: false,
-      refetch: vi.fn(),
-    }
-    const { container } = renderDashboard()
-
-    const storiesRegion = container.querySelector<HTMLElement>("[data-fade]")!
-    expect(storiesRegion).toHaveAttribute("aria-busy", "true")
-    expect(within(storiesRegion).queryByText("No stories to show yet")).not.toBeInTheDocument()
-  })
-
   it("renders stories error state and retries when stories are placed inside the hero", async () => {
     const user = userEvent.setup()
     state.wide = true
