@@ -124,7 +124,6 @@ export function createDeferredOverlayStore(): DeferredOverlayStore {
       if (
         !event.altKey &&
         !event.shiftKey &&
-        !event.repeat &&
         (event.metaKey || event.ctrlKey) &&
         (event.code === "KeyK" || event.key.toLowerCase() === "k")
       ) {

@@ -146,7 +146,6 @@ describe("deferred real SearchDialog shortcut intent", () => {
   })
 
   it.each([
-    ["repeated", { key: "k", ctrlKey: true, repeat: true }],
     ["Shift-modified", { key: "k", ctrlKey: true, shiftKey: true }],
     ["Alt-modified", { key: "k", ctrlKey: true, altKey: true }],
   ])("does not capture %s Ctrl+K as search intent", async (_kind, init) => {
@@ -159,5 +158,22 @@ describe("deferred real SearchDialog shortcut intent", () => {
     expect(event.defaultPrevented).toBe(false)
     await waitFor(() => expect(readiness).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("captures repeated Ctrl+K as search intent before overlays mount", async () => {
+    await renderDeferredSearch()
+    expect(readiness).not.toHaveBeenCalled()
+
+    const event = createEvent.keyDown(document, {
+      key: "k",
+      ctrlKey: true,
+      repeat: true,
+      cancelable: true,
+    })
+    fireEvent(document, event)
+
+    expect(event.defaultPrevented).toBe(true)
+    await waitFor(() => expect(readiness).toHaveBeenCalledTimes(1))
+    await expectSearchFocused()
   })
 })

@@ -790,7 +790,6 @@ describe("SearchDialog user behavior", () => {
   })
 
   it.each([
-    ["repeated", { key: "k", ctrlKey: true, repeat: true }],
     ["Shift-modified", { key: "k", ctrlKey: true, shiftKey: true }],
     ["Alt-modified", { key: "k", ctrlKey: true, altKey: true }],
   ])("ignores a %s Ctrl+K shortcut when closed", async (_kind, init) => {
@@ -802,7 +801,21 @@ describe("SearchDialog user behavior", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
-  it("ignores a repeated Ctrl+K shortcut while the dialog is open", async () => {
+  it("prevents the browser shortcut for repeated Ctrl+K when closed without opening", async () => {
+    await renderSearch()
+    const event = createEvent.keyDown(document, {
+      key: "k",
+      ctrlKey: true,
+      repeat: true,
+      cancelable: true,
+    })
+    fireEvent(document, event)
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("prevents the browser shortcut for repeated Ctrl+K while the dialog is open without closing", async () => {
     await renderSearch()
     openSearch()
     expect(screen.getByRole("dialog")).toBeInTheDocument()
@@ -815,7 +828,7 @@ describe("SearchDialog user behavior", () => {
     })
     fireEvent(document, event)
 
-    expect(event.defaultPrevented).toBe(false)
+    expect(event.defaultPrevented).toBe(true)
     expect(screen.getByRole("dialog")).toBeInTheDocument()
   })
 })
