@@ -145,6 +145,62 @@ describe("private API session isolation", () => {
     ])
   })
 
+  it("stores revalidated private stats offline for the same session only and refuses no-cache", async () => {
+    api.setSessionHash("session-a")
+    const scopeA = api.getSessionCacheScope()
+    expect(scopeA).not.toBeNull()
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ attendance: 92 }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "private, max-age=0, must-revalidate",
+          ETag: '"stats-v1"',
+        },
+      })
+    )
+    const online = await request("/api/v1/stats/attendance?period=30d")
+    expect(await online.text()).toBe(JSON.stringify({ attendance: 92 }))
+    expect(online.headers.get("ETag")).toBe('"stats-v1"')
+    expect(
+      entries.get(`api-cache:${scopeA}`)?.has("https://app.test/api/v1/stats/attendance?period=30d")
+    ).toBe(true)
+
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"))
+    const offlineSame = await request("/api/v1/stats/attendance?period=30d")
+    expect(await offlineSame.text()).toBe(JSON.stringify({ attendance: 92 }))
+    expect(offlineSame.headers.get("ETag")).toBe('"stats-v1"')
+
+    api.setSessionHash("session-b")
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"))
+    await expect(request("/api/v1/stats/attendance?period=30d")).rejects.toThrow()
+
+    api.setSessionHash("session-a")
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ attendance: 88 }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "private, no-cache",
+          ETag: '"stats-v2"',
+        },
+      })
+    )
+    const uncacheable = await request("/api/v1/stats/grades?period=30d")
+    expect(await uncacheable.text()).toBe(JSON.stringify({ attendance: 88 }))
+    expect(
+      [...entries.values()].every(
+        (cache) => !cache.has("https://app.test/api/v1/stats/grades?period=30d")
+      )
+    ).toBe(true)
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"))
+    await expect(request("/api/v1/stats/grades?period=30d")).rejects.toThrow()
+
+    await api.clearSessionCaches()
+    expect(entries.size).toBe(0)
+  })
+
   it("keeps two protected requests in flight across a same-session page bootstrap", async () => {
     localStorage.clear()
     vi.spyOn(cryptoWorker, "pbkdf2").mockImplementation(async ({ value }) => `hash-${value}`)
