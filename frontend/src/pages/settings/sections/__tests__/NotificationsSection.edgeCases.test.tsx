@@ -167,4 +167,50 @@ describe("NotificationsSection edge cases", () => {
     expect(pushMocks.refetchTopics).toHaveBeenCalledWith({ cancelRefetch: false })
     expect(failedNamespaces).toEqual([])
   })
+
+  it.each<{
+    scenario: string
+    pushInitializing?: boolean
+    pushSupported?: boolean
+    notificationPermission?: NotificationPermission
+    permissionText?: string
+  }>([
+    { scenario: "push is initializing", pushInitializing: true },
+    { scenario: "push is unsupported", pushSupported: false },
+    {
+      scenario: "notification permission is denied",
+      notificationPermission: "denied",
+      permissionText: "blocked",
+    },
+  ])(
+    "keeps quiet hours rendered, enabled, and interactive when $scenario",
+    async ({ pushInitializing, pushSupported, notificationPermission, permissionText }) => {
+      if (pushInitializing !== undefined) pushMocks.pushInitializing = pushInitializing
+      if (pushSupported !== undefined) pushMocks.pushSupported = pushSupported
+      if (notificationPermission !== undefined) {
+        pushMocks.notificationPermission = notificationPermission
+      }
+      if (permissionText !== undefined) pushMocks.permissionText = permissionText
+
+      const { props, failedNamespaces } = await renderLazySection()
+
+      const dndSwitch = screen.getByRole("switch", {
+        name: enSettings.notifications.toggles.dnd.aria,
+      })
+      const startInput = screen.getByLabelText(enSettings.dnd.start)
+      const endInput = screen.getByLabelText(enSettings.dnd.end)
+
+      expect(dndSwitch).toBeInTheDocument()
+      expect(dndSwitch).toBeEnabled()
+      expect(startInput).toBeInTheDocument()
+      expect(startInput).toBeEnabled()
+      expect(endInput).toBeInTheDocument()
+      expect(endInput).toBeEnabled()
+
+      fireEvent.click(dndSwitch)
+      expect(props.onDndToggle).toHaveBeenCalledOnce()
+      expect(props.onDndToggle).toHaveBeenCalledWith(expect.anything(), false)
+      expect(failedNamespaces).toEqual([])
+    }
+  )
 })

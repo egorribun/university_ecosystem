@@ -14,6 +14,7 @@ export function SettingsNotifications({ setSnackbar }: SettingsNotificationsProp
     dndStart,
     dndEnd,
     dndSaving,
+    dndToggleSaving,
     handleDndToggle,
     handleDndStartChange,
     handleDndStartBlur,
@@ -29,6 +30,7 @@ export function SettingsNotifications({ setSnackbar }: SettingsNotificationsProp
         dndStart={dndStart}
         dndEnd={dndEnd}
         dndSaving={dndSaving || identityPending}
+        dndToggleDisabled={dndToggleSaving || identityPending}
         onDndToggle={handleDndToggle}
         onDndStartChange={handleDndStartChange}
         onDndStartBlur={handleDndStartBlur}

@@ -95,7 +95,7 @@
   "statuses": {
     "loading": "Загрузка…",
     "saving": "Сохранение…",
-    "uploading": "Выгрузка…",
+    "uploading": "Загрузка…",
     "publishing": "Публикация…",
     "error": "Что-то пошло не так",
     "noConnection": "Нет соединения",

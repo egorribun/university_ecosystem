@@ -153,7 +153,9 @@ const mockEnsurePushSubscription = vi.fn<
     requestPermission?: boolean
   }) => Promise<PushSubscription | null>
 >(async () => null)
-const mockSetPushConsent = vi.fn<(value: boolean) => void>(() => undefined)
+const mockSetPushConsent = vi.fn<(value: boolean, options?: { explicit?: boolean }) => void>(
+  () => undefined
+)
 const mockGetPersistedTopics = vi.fn<(opts?: { userId?: string | null }) => string[] | undefined>(
   () => undefined
 )
@@ -171,7 +173,8 @@ vi.mock("@/push/subscribe", () => ({
     registration?: ServiceWorkerRegistration
     requestPermission?: boolean
   }) => mockEnsurePushSubscription(opts),
-  setPushConsent: (value: boolean) => mockSetPushConsent(value),
+  setPushConsent: (value: boolean, options?: { explicit?: boolean }) =>
+    mockSetPushConsent(value, options),
   getPersistedTopics: (opts?: { userId?: string | null }) => mockGetPersistedTopics(opts),
   getOwnedPushSubscription: (userId: string | null) => mockGetOwnedPushSubscription(userId),
   setPersistedTopics: (topics: string[] | null, opts?: { userId?: string | null }) =>

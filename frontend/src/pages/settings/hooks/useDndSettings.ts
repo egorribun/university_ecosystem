@@ -49,6 +49,7 @@ export interface UseDndSettingsReturn {
   dndStart: string
   dndEnd: string
   dndSaving: boolean
+  dndToggleSaving: boolean
   handleDndToggle: (event: ChangeEvent<HTMLInputElement>, checked: boolean) => void
   handleDndStartChange: (event: ChangeEvent<HTMLInputElement>) => void
   handleDndStartBlur: (event: FocusEvent<HTMLInputElement>) => void
@@ -65,6 +66,12 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
 
   const [draft, setDraft] = useState(() => draftFromUser(null))
   const [dndSaving, setDndSaving] = useState(false)
+  const [dndToggleSaving, setDndToggleSaving] = useState(false)
+  // Tracks in-flight writes synchronously so same-tick handlers cannot race,
+  // and queues a toggle made during a time blur so it runs once the blur settles.
+  const savingRef = useRef(false)
+  const toggleSavingRef = useRef(false)
+  const pendingToggleRef = useRef<{ enabled: boolean; start: string; end: string } | null>(null)
   // Zones already sent (or refused) for an account, so none is retried in a loop.
   const reportedZonesRef = useRef(new Set<string>())
   const userId = user?.id
@@ -87,96 +94,149 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
     }
   }
 
-  const persistDnd = async (nextEnabled: boolean, nextStart: string, nextEnd: string) => {
+  const persistDnd = async (
+    nextEnabled: boolean,
+    nextStart: string,
+    nextEnd: string,
+    isToggle: boolean
+  ) => {
     const isCurrent = captureOperation()
-    if (!isCurrent()) return
-    const normalizedStart = nextStart.trim()
-    const normalizedEnd = nextEnd.trim()
-    const previous = user?.preferences
-    const previousEnabled = Boolean(previous?.dnd_enabled)
-    const previousStart = toInputTime(previous?.dnd_start)
-    const previousEnd = toInputTime(previous?.dnd_end)
 
-    // Validate range when enabling
-    if (nextEnabled && (!normalizedStart || !normalizedEnd)) {
-      setSnackbar({ text: t("settings:dnd.validation.missingRange"), severity: "warning" })
-      setDraft(draftFromUser(user))
-      return
+    let baseUser = user
+    let enabled = nextEnabled
+    let start = nextStart
+    let end = nextEnd
+    let currentIsToggle = isToggle
+
+    const takePendingToggle = () => {
+      const queued = pendingToggleRef.current
+      if (queued === null) return false
+      pendingToggleRef.current = null
+      enabled = queued.enabled
+      start = queued.start
+      end = queued.end
+      currentIsToggle = true
+      return true
     }
 
-    // Skip if no changes
-    if (
-      nextEnabled === previousEnabled &&
-      (!nextEnabled || (normalizedStart === previousStart && normalizedEnd === previousEnd))
-    ) {
-      return
-    }
-
-    setDndSaving(true)
+    let active = true
     try {
-      const browserZone = getBrowserTimeZone()
-      const zone =
-        nextEnabled && !previousEnabled && browserZone !== previous?.timezone ? browserZone : null
-      const response = await putQuietHours(
-        nextEnabled
-          ? {
-              dnd_enabled: true,
-              dnd_start: toServerTime(normalizedStart),
-              dnd_end: toServerTime(normalizedEnd),
+      while (active) {
+        active = false
+        const normalizedStart = start.trim()
+        const normalizedEnd = end.trim()
+        const previous = baseUser?.preferences
+        const previousEnabled = Boolean(previous?.dnd_enabled)
+        const previousStart = toInputTime(previous?.dnd_start)
+        const previousEnd = toInputTime(previous?.dnd_end)
+
+        // Validate range when enabling
+        if (enabled && (!normalizedStart || !normalizedEnd)) {
+          setSnackbar({ text: t("settings:dnd.validation.missingRange"), severity: "warning" })
+          setDraft(draftFromUser(baseUser))
+          return
+        }
+
+        // Skip if no changes
+        if (
+          enabled === previousEnabled &&
+          (!enabled || (normalizedStart === previousStart && normalizedEnd === previousEnd))
+        ) {
+          return
+        }
+
+        savingRef.current = true
+        setDndSaving(true)
+        if (currentIsToggle) {
+          toggleSavingRef.current = true
+          setDndToggleSaving(true)
+        }
+
+        try {
+          const browserZone = getBrowserTimeZone()
+          const zone =
+            enabled && !previousEnabled && browserZone !== previous?.timezone ? browserZone : null
+          const response = await putQuietHours(
+            enabled
+              ? {
+                  dnd_enabled: true,
+                  dnd_start: toServerTime(normalizedStart),
+                  dnd_end: toServerTime(normalizedEnd),
+                }
+              : { dnd_enabled: false, dnd_start: null, dnd_end: null },
+            zone
+          )
+          if (!isCurrent() || response.data.id !== userId) return
+          baseUser = response.data
+          setUser(response.data)
+          if (takePendingToggle()) {
+            active = true
+            continue
+          }
+          setDraft(draftFromUser(response.data))
+
+          let message: string
+          if (enabled === previousEnabled) message = t("settings:dnd.snackbar.updated")
+          else if (enabled) message = t("settings:dnd.snackbar.enabled")
+          else message = t("settings:dnd.snackbar.disabled")
+
+          setSnackbar({ text: message, severity: "success" })
+        } catch (error: unknown) {
+          if (!isCurrent()) return
+          if (takePendingToggle()) {
+            active = true
+            continue
+          }
+          let message = t("settings:dnd.snackbar.updateFailed")
+
+          if (isAxiosError(error)) {
+            const detail = (error.response?.data as { detail?: unknown } | undefined)?.detail
+            if (typeof detail === "string") {
+              message = detail
+            } else if (Array.isArray(detail)) {
+              const collected = detail
+                .map((item: unknown) =>
+                  item && typeof item === "object" && "msg" in item
+                    ? String((item as { msg?: unknown }).msg)
+                    : ""
+                )
+                .filter(Boolean)
+                .join("; ")
+              message = collected || message
             }
-          : { dnd_enabled: false, dnd_start: null, dnd_end: null },
-        zone
-      )
-      if (!isCurrent() || response.data.id !== user?.id) return
-      setUser(response.data)
-      setDraft(draftFromUser(response.data))
+          }
 
-      let message: string
-      if (nextEnabled === previousEnabled) message = t("settings:dnd.snackbar.updated")
-      else if (nextEnabled) message = t("settings:dnd.snackbar.enabled")
-      else message = t("settings:dnd.snackbar.disabled")
-
-      setSnackbar({ text: message, severity: "success" })
-    } catch (error: unknown) {
-      if (!isCurrent()) return
-      let message = t("settings:dnd.snackbar.updateFailed")
-
-      if (isAxiosError(error)) {
-        const detail = (error.response?.data as { detail?: unknown } | undefined)?.detail
-        if (typeof detail === "string") {
-          message = detail
-        } else if (Array.isArray(detail)) {
-          const collected = detail
-            .map((item: unknown) =>
-              item && typeof item === "object" && "msg" in item
-                ? String((item as { msg?: unknown }).msg)
-                : ""
-            )
-            .filter(Boolean)
-            .join("; ")
-          message = collected || message
+          setSnackbar({ text: message, severity: "error" })
+          setDraft(draftFromUser(baseUser))
         }
       }
-
-      setSnackbar({ text: message, severity: "error" })
-      setDraft(draftFromUser(user))
     } finally {
-      if (isCurrent()) setDndSaving(false)
+      if (isCurrent()) {
+        savingRef.current = false
+        toggleSavingRef.current = false
+        pendingToggleRef.current = null
+        setDndSaving(false)
+        setDndToggleSaving(false)
+      }
     }
   }
 
   const handleDndToggle = (_: ChangeEvent<HTMLInputElement>, checked: boolean) => {
-    if (dndSaving || !captureOperation()()) return
+    if (toggleSavingRef.current || !captureOperation()()) return
 
-    if (checked) {
-      const start = draft.start || DEFAULT_DND_START
-      const end = draft.end || DEFAULT_DND_END
-      setDraft({ enabled: true, start, end })
-      void persistDnd(true, start, end)
-    } else {
-      setDraft((current) => ({ ...current, enabled: false }))
-      void persistDnd(false, draft.start, draft.end)
+    const start = checked ? draft.start || DEFAULT_DND_START : draft.start
+    const end = checked ? draft.end || DEFAULT_DND_END : draft.end
+    setDraft(
+      checked ? { enabled: true, start, end } : (current) => ({ ...current, enabled: false })
+    )
+
+    if (savingRef.current) {
+      pendingToggleRef.current = { enabled: checked, start, end }
+      toggleSavingRef.current = true
+      setDndToggleSaving(true)
+      return
     }
+    void persistDnd(checked, start, end, true)
   }
 
   const handleDndStartChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -184,10 +244,10 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
   }
 
   const handleDndStartBlur = (event: FocusEvent<HTMLInputElement>) => {
-    if (!draft.enabled || dndSaving || !captureOperation()()) return
+    if (!draft.enabled || savingRef.current || !captureOperation()()) return
     const value = event.currentTarget.value.trim()
     setDraft((current) => ({ ...current, start: value }))
-    void persistDnd(true, value, draft.end)
+    void persistDnd(true, value, draft.end, false)
   }
 
   const handleDndEndChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -195,20 +255,32 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
   }
 
   const handleDndEndBlur = (event: FocusEvent<HTMLInputElement>) => {
-    if (!draft.enabled || dndSaving || !captureOperation()()) return
+    if (!draft.enabled || savingRef.current || !captureOperation()()) return
     const value = event.currentTarget.value.trim()
     setDraft((current) => ({ ...current, end: value }))
-    void persistDnd(true, draft.start, value)
+    void persistDnd(true, draft.start, value, false)
   }
 
   useEffect(() => {
+    savingRef.current = false
+    toggleSavingRef.current = false
+    pendingToggleRef.current = null
     setDndSaving(false)
+    setDndToggleSaving(false)
   }, [captureOperation])
 
-  // Sync local state with user on mount and when user changes
+  // Sync local state with the server DND fields so unrelated user updates
+  // (such as reporting the browser time zone) do not overwrite an edited range.
+  const serverEnabled = Boolean(user?.preferences?.dnd_enabled)
+  const serverStart = toInputTime(user?.preferences?.dnd_start)
+  const serverEnd = toInputTime(user?.preferences?.dnd_end)
   useEffect(() => {
-    setDraft(draftFromUser(user))
-  }, [user])
+    setDraft({
+      enabled: serverEnabled,
+      start: serverStart || (serverEnabled ? DEFAULT_DND_START : ""),
+      end: serverEnd || (serverEnabled ? DEFAULT_DND_END : ""),
+    })
+  }, [userId, serverEnabled, serverStart, serverEnd])
 
   // Quiet hours are wall-clock times: the server needs this browser's zone to
   // know when they apply. Turning them on sends the zone with the range (see
@@ -238,6 +310,7 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
     dndStart: draft.start,
     dndEnd: draft.end,
     dndSaving,
+    dndToggleSaving,
     handleDndToggle,
     handleDndStartChange,
     handleDndStartBlur,

@@ -220,3 +220,15 @@ describe("i18n locales total key count parity", () => {
     })
   }
 })
+
+describe("ru common upload status wording", () => {
+  it("uses Загрузка… for statuses.uploading", () => {
+    const ruCommon = readJson(path.join(LOCALES_ROOT, "ru", "common.json"))
+    const statuses = ruCommon["statuses"]
+    const uploading =
+      statuses && typeof statuses === "object" && !Array.isArray(statuses)
+        ? statuses["uploading"]
+        : undefined
+    expect(uploading).toBe("Загрузка…")
+  })
+})

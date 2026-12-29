@@ -114,6 +114,8 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const [topicState, setTopicState] = useState<Record<NotificationTopicKey, boolean>>(() => ({
     ...DEFAULT_NOTIFICATION_TOPICS,
   }))
+  const [pushSubscription, setPushSubscription] = useState<PushSubscription | null>(null)
+  const [pendingTopicsOwner, setPendingTopicsOwner] = useState<string | null>(null)
   // Hydrate during render: server data wins; the cached mirror is only a
   // placeholder for a newly confirmed account until the server responds.
   const topicSource = serverTopics ?? confirmedUserId
@@ -124,17 +126,20 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const topicStateRef = useRef(topicState)
   const pendingTopicWritesRef = useRef(0)
   const topicWriteTailRef = useRef<Promise<void>>(Promise.resolve())
+  const hasPendingForUser = pendingTopicsOwner !== null && pendingTopicsOwner === confirmedUserId
   if (topicSource !== appliedTopicSource && topicWriteCount === 0) {
     setAppliedTopicSource(topicSource)
-    setTopicState(
-      toTopicState(
-        serverTopics
-          ? serverTopics.has_preferences
-            ? serverTopics.topics
-            : NOTIFICATION_TOPIC_KEYS
-          : (getPersistedTopics({ userId: confirmedUserId }) ?? NOTIFICATION_TOPIC_KEYS)
+    if (!hasPendingForUser || pushSubscription !== null) {
+      setTopicState(
+        toTopicState(
+          serverTopics
+            ? serverTopics.has_preferences
+              ? serverTopics.topics
+              : NOTIFICATION_TOPIC_KEYS
+            : (getPersistedTopics({ userId: confirmedUserId }) ?? NOTIFICATION_TOPIC_KEYS)
+        )
       )
-    )
+    }
   }
   // Topics chosen while notifications are off are sent explicitly on enable.
   const pendingExplicitTopicsRef = useRef<string[] | undefined>(undefined)
@@ -142,7 +147,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const droppedEndpointRef = useRef<string | undefined>(undefined)
   const [pushSupported, setPushSupported] = useState(true)
   const [notificationPermission, setNotificationPermission] = useState(readNotificationPermission)
-  const [pushSubscription, setPushSubscription] = useState<PushSubscription | null>(null)
   const [pushBusy, setPushBusy] = useState(false)
   const [pushConnectStatus, setPushConnectStatus] = useState<PushConnectStatus>("idle")
   const [pushInitializing, setPushInitializing] = useState(true)
@@ -261,6 +265,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         return
       }
       // The endpoint is bound now: reflect that before any topic update.
+      droppedEndpointRef.current = undefined
       setPushSubscription(subscription)
       setPushConsent(true)
       const pendingTopics = pendingExplicitTopicsRef.current
@@ -268,6 +273,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         try {
           await updatePushTopics(subscription.endpoint, pendingTopics)
           pendingExplicitTopicsRef.current = undefined
+          setPendingTopicsOwner(null)
         } catch (error) {
           logError("Failed to update topics", error)
           invalidatePushQueries()
@@ -301,7 +307,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
 
     if (!isPushSupported()) {
       setPushSubscription(null)
-      setPushConsent(false)
+      setPushConsent(false, { explicit: true })
       setOptimisticEnabled(null)
       return
     }
@@ -316,7 +322,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       const subscription = await registration.pushManager.getSubscription()
       if (!subscription) {
         setPushSubscription(null)
-        setPushConsent(false)
+        setPushConsent(false, { explicit: true })
         notify({ text: t("notifications:messages.disabled"), severity: "success" })
         invalidatePushQueries()
         return
@@ -328,19 +334,23 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       } catch (error) {
         logError("Failed to unsubscribe push", error)
       }
+      let serverDeleted = !endpoint
       if (endpoint) {
         try {
           await deleteSubscription(endpoint)
+          serverDeleted = true
         } catch (error) {
           logWarning("Failed to delete push subscription on server", error)
         }
       }
       setPushSubscription(null)
-      setPushConsent(false)
-      if (unsubscribed || !endpoint) {
+      setPushConsent(false, { explicit: true })
+      if (unsubscribed && serverDeleted) {
         notify({ text: t("notifications:messages.disabled"), severity: "success" })
+      } else if (unsubscribed) {
+        notify({ text: t("notifications:messages.disabledLocal"), severity: "warning" })
       } else {
-        notify({ text: t("notifications:messages.disabledLocal"), severity: "info" })
+        notify({ text: t("notifications:messages.disableFailed"), severity: "warning" })
       }
       invalidatePushQueries()
     } catch (error) {
@@ -370,6 +380,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       setTopicState(nextState)
       if (!pushSubscription) {
         pendingExplicitTopicsRef.current = topicsToSend
+        setPendingTopicsOwner(confirmedUserId)
         return
       }
       pendingTopicWritesRef.current += 1
@@ -405,6 +416,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       }
     },
     [
+      confirmedUserId,
       invalidatePushQueries,
       pushBusy,
       pushSubscription,
@@ -481,9 +493,11 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       // what it held before: an answer older than the question says nothing.
       const askedAt = Date.now()
       const { data, dataUpdatedAt, isError } = await refetchTopics({ cancelRefetch: false })
+      if (!active) return
       const registered = data?.device_fingerprints
       if (isError || !registered || dataUpdatedAt < askedAt) return
-      if (registered.includes(await endpointFingerprint(subscription.endpoint))) return
+      const fingerprint = await endpointFingerprint(subscription.endpoint)
+      if (!active || registered.includes(fingerprint)) return
       droppedEndpointRef.current = subscription.endpoint
       // Only the subscription that was asked about: the user may have made a new one since.
       setPushSubscription((current) => (current === subscription ? null : current))
@@ -499,6 +513,8 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         setPushInitializing(true)
         // A topic choice belongs to the account that made it.
         pendingExplicitTopicsRef.current = undefined
+        setPendingTopicsOwner(null)
+        droppedEndpointRef.current = undefined
         // Read-only: mounting preferences never writes to the server, and a
         // browser endpoint enabled by another account is not this user's.
         const subscription = await getOwnedPushSubscription(confirmedUserId)

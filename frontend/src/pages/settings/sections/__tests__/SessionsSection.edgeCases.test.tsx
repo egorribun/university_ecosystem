@@ -86,8 +86,9 @@ describe("SessionsSection edge cases", () => {
       screen.getByText("IP 203.0.113.42 • Last seen formatted 2026-01-02T00:00:00Z")
     ).toBeInTheDocument()
     expect(
-      screen.getByText("IP 198.51.100.7 • Last seen formatted 2026-02-01T12:00:00Z • Revoked")
+      screen.getByText("IP 198.51.100.7 • Revoked formatted 2026-02-01T12:00:00Z")
     ).toBeInTheDocument()
+    expect(screen.queryByText(/Last seen.*2026-02-01/)).not.toBeInTheDocument()
     expect(failedNamespaces).toEqual([])
   })
 

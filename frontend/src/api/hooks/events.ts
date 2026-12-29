@@ -20,6 +20,7 @@ import type { AllEventsApiV1EventsGetData } from "@/api/generated/types.gen"
 import type { Event } from "@/types/Event"
 import type { PaginatedResponse } from "@/types/Pagination"
 import type { ResolvedLang } from "@/ssrTheme"
+import { eventsListLegacyKey } from "@/utils/accountLocalData"
 import { StorageItem } from "@/utils/storage"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import {
@@ -306,7 +307,7 @@ export const useEventsListQuery = (
     // implementation from silently bypassing the typed fallback below.
     // Reject ownerless legacy snapshots; they cannot establish who may read them.
     const storage = new StorageItem<Event[]>(
-      `events:list:account:${encodeURIComponent(owner)}:${normalized.language}:${activity}`
+      eventsListLegacyKey(owner, normalized.language, activity)
     )
     const items = storage.get()
     if (!Array.isArray(items) || items.length === 0) return undefined

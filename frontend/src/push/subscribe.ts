@@ -9,6 +9,7 @@ import { getConfirmedUserId, waitForConfirmedUserId } from "@/stores/authIdentit
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { StorageItem, pushConsentStorage, pushOwnerStorage, pushSubStorage } from "@/utils/storage"
+import { PUSH_TOPICS_KEY, prunePushTopicsStorage } from "@/utils/accountLocalData"
 import { PushSubscribeTimeoutError, type PushConnectOptions } from "./pushConnect"
 import { installPushSubscriptionChangeListener } from "./subscriptionChange"
 
@@ -19,7 +20,7 @@ const PUSH_TOPICS_STORAGE_VERSION = 2
 // Logout must not hang on a slow push unbind; the server remains authoritative.
 const PUSH_RELEASE_TIMEOUT_MS = 3_000
 
-const pushTopicsStorage = new StorageItem<unknown>("push:last_topics")
+const pushTopicsStorage = new StorageItem<unknown>(PUSH_TOPICS_KEY)
 
 const SERVICE_WORKER_READY_TIMEOUT_MS = 2000
 let cachedVapidPublicKey: string | null | undefined
@@ -249,9 +250,11 @@ export function hasPushConsent(): boolean {
   return pushConsentStorage.get() === "granted"
 }
 
-export function setPushConsent(consented: boolean): void {
+export function setPushConsent(consented: boolean, options?: { explicit?: boolean }): void {
   if (consented) {
     pushConsentStorage.set("granted")
+  } else if (options?.explicit) {
+    pushConsentStorage.set("denied")
   } else {
     pushConsentStorage.remove()
   }
@@ -271,8 +274,8 @@ export async function recoverPushConsentFromBrowser(
 ): Promise<boolean> {
   if (!isPushSupported()) return false
 
-  // Already have consent, nothing to recover
-  if (hasPushConsent()) return false
+  // Already have consent, or the user explicitly turned push off here.
+  if (hasPushConsent() || pushConsentStorage.get() === "denied") return false
 
   // Browser permission not granted, can't recover
   if (Notification.permission !== "granted") return false
@@ -742,7 +745,9 @@ export async function syncPushForConfirmedIdentity({
   if (browserOwner !== owner) {
     // Only a normal boot/login sync may retire a foreign account's binding;
     // a worker notice is not an authorization to alter it.
-    if (browserOwner !== null && !subscriptionChange) await retireForeignSubscription(registration)
+    if (browserOwner !== null && !subscriptionChange) {
+      await retireForeignSubscription(registration, owner)
+    }
     return null
   }
   // A cached profile does not prove which account the session cookie
@@ -771,10 +776,14 @@ export async function syncPushForConfirmedIdentity({
  * this endpoint on the server (e.g. its session expired without logout).
  * Revoke the endpoint itself so its notifications stop arriving here.
  */
-async function retireForeignSubscription(registration?: ServiceWorkerRegistration) {
+async function retireForeignSubscription(
+  registration: ServiceWorkerRegistration | undefined,
+  keepOwner: string | null
+) {
   pushOwnerStorage.remove()
   pushSubStorage.remove()
   setPushConsent(false)
+  prunePushTopicsStorage(keepOwner)
   const subscription = await getExistingPushSubscription(registration)
   await subscription?.unsubscribe().catch((error: unknown) => {
     logWarning("Failed to retire another account's push subscription", error)

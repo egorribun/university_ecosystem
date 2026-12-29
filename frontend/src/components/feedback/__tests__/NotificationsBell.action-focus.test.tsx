@@ -280,4 +280,46 @@ describe("NotificationsBell action focus and error alert", () => {
       panel.remove()
     }
   })
+
+  it("closes the dialog and restores focus to the bell trigger after retrying a failed clear", async () => {
+    const user = userEvent.setup()
+    let resolveRetry!: () => void
+    const retryPromise = new Promise<void>((resolve) => {
+      resolveRetry = resolve
+    })
+    const retryMutationFailure = vi.fn().mockReturnValue(retryPromise)
+
+    useNotificationsMock.mockReturnValue(
+      createNotificationsState({
+        mutationFailures: [
+          {
+            ownerId: "user-1",
+            ownerRevision: 1,
+            failureKey: JSON.stringify(["user-1", 1, "clear", null]),
+            attemptId: 1,
+            mutationSequence: 1,
+            operation: "clear",
+          },
+        ],
+        retryMutationFailure,
+      })
+    )
+
+    render(<NotificationsBell />)
+    const trigger = screen.getByRole("button", { name: "Open notifications" })
+    await user.click(trigger)
+
+    expect(screen.getByRole("dialog", { name: "Notifications" })).toBeInTheDocument()
+    const retryButton = screen.getByRole("button", { name: "Try again: Clear" })
+    await user.click(retryButton)
+    expect(retryMutationFailure).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolveRetry()
+      await retryPromise
+    })
+
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
 })

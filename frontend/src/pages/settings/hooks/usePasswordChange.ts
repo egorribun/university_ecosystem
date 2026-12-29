@@ -92,7 +92,14 @@ export function usePasswordChange({
     )
   }, [passwordError, passwordErrorOnNew, t])
 
-  const confirmPasswordMessage = isNewPasswordError ? null : passwordError
+  const confirmPasswordMessage =
+    passwordError !== null &&
+    [
+      t("settings:security.password.errors.confirmRequired"),
+      t("settings:security.password.errors.mismatch"),
+    ].includes(passwordError)
+      ? passwordError
+      : null
 
   const handlePasswordSubmit = useCallback(
     async (options?: { skipStepUp?: boolean }) => {
@@ -186,7 +193,7 @@ export function usePasswordChange({
             if (detail === t("settings:security.password.errors.currentInvalid")) {
               setCurrentPasswordError(detail)
               handled = true
-            } else {
+            } else if (detail === t("settings:security.password.errors.same")) {
               setPasswordError(detail)
               handled = true
             }

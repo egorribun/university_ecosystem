@@ -6,8 +6,10 @@ import {
   clearRetiredLocalStorage,
   eventQrKey,
   eventRegistrationKey,
+  eventsListLegacyKey,
   isStaleLessonNoteKey,
   newsListKey,
+  pushEducationDismissKey,
   recentSearchesKey,
 } from "../accountLocalData"
 
@@ -189,11 +191,203 @@ describe("clearAccountLocalStorage", () => {
   })
 
   it("does nothing where storage is blocked", () => {
+    localStorage.setItem("unrelated", "1")
     vi.spyOn(Storage.prototype, "key").mockImplementation(() => {
       throw new DOMException("blocked", "SecurityError")
     })
 
-    expect(() => clearAccountLocalStorage(null)).not.toThrow()
+    expect(clearAccountLocalStorage(null)).toBe(false)
+  })
+
+  describe("push education dismissal key", () => {
+    it("removes another account's dismissal while keeping the staying account's, then clears it on sign-out", () => {
+      localStorage.setItem(pushEducationDismissKey("A"), "1700000000000")
+      localStorage.setItem(pushEducationDismissKey("B"), "1700000000001")
+
+      clearAccountLocalStorage("B")
+
+      expect(localStorage.getItem(pushEducationDismissKey("A"))).toBeNull()
+      expect(localStorage.getItem(pushEducationDismissKey("B"))).toBe("1700000000001")
+
+      clearAccountLocalStorage(null)
+
+      expect(localStorage.getItem(pushEducationDismissKey("B"))).toBeNull()
+    })
+  })
+
+  describe("legacy events list snapshot", () => {
+    const legacyEventsKey = (owner: string) => eventsListLegacyKey(owner, "ru", "active")
+
+    it("removes another account's legacy events snapshot while keeping the staying account's", () => {
+      localStorage.setItem(legacyEventsKey("A"), "[]")
+      localStorage.setItem(legacyEventsKey("B"), "[]")
+
+      clearAccountLocalStorage("B")
+
+      expect(remainingKeys()).toEqual([legacyEventsKey("B")])
+    })
+
+    it.each(["1", "12", "a/b", "a%2Fb"])(
+      "keeps only owner %s's legacy events snapshot among look-alike owners",
+      (staying) => {
+        for (const owner of ["1", "12", "a/b", "a%2Fb"]) {
+          localStorage.setItem(legacyEventsKey(owner), "[]")
+        }
+
+        clearAccountLocalStorage(staying)
+
+        expect(remainingKeys()).toEqual([legacyEventsKey(staying)])
+      }
+    )
+
+    it("removes every legacy events snapshot on sign-out", () => {
+      localStorage.setItem(legacyEventsKey("A"), "[]")
+      localStorage.setItem(legacyEventsKey("B"), "[]")
+      localStorage.setItem(legacyEventsKey("a/b"), "[]")
+      localStorage.setItem(legacyEventsKey("a%2Fb"), "[]")
+
+      clearAccountLocalStorage(null)
+
+      expect(localStorage.length).toBe(0)
+    })
+  })
+
+  describe("push last topics pruning", () => {
+    const PUSH_TOPICS_KEY = "push:last_topics"
+
+    it("drops other accounts and shared topics while keeping the staying account's topics", () => {
+      localStorage.setItem(
+        PUSH_TOPICS_KEY,
+        JSON.stringify({
+          version: 2,
+          shared: ["news.published"],
+          perUser: { A: ["news.published"], B: ["events.published"] },
+        })
+      )
+
+      expect(clearAccountLocalStorage("B")).toBe(true)
+      expect(JSON.parse(localStorage.getItem(PUSH_TOPICS_KEY) ?? "null")).toEqual({
+        version: 2,
+        perUser: { B: ["events.published"] },
+      })
+    })
+
+    it("removes push last topics completely when nobody stays", () => {
+      localStorage.setItem(
+        PUSH_TOPICS_KEY,
+        JSON.stringify({
+          version: 2,
+          shared: ["news.published"],
+          perUser: { B: ["events.published"] },
+        })
+      )
+
+      expect(clearAccountLocalStorage(null)).toBe(true)
+      expect(localStorage.getItem(PUSH_TOPICS_KEY)).toBeNull()
+    })
+
+    it("reports nothing removed when push last topics is absent", () => {
+      expect(clearAccountLocalStorage("B")).toBe(false)
+      expect(localStorage.getItem(PUSH_TOPICS_KEY)).toBeNull()
+    })
+
+    it("leaves push last topics untouched when explicitly kept", () => {
+      const raw = JSON.stringify({
+        version: 2,
+        shared: ["news.published"],
+        perUser: { A: ["news.published"], B: ["events.published"] },
+      })
+      localStorage.setItem(PUSH_TOPICS_KEY, raw)
+
+      expect(clearAccountLocalStorage("B", PUSH_TOPICS_KEY)).toBe(false)
+      expect(localStorage.getItem(PUSH_TOPICS_KEY)).toBe(raw)
+    })
+
+    it("returns false when only the staying account's topics are present", () => {
+      const raw = JSON.stringify({
+        version: 2,
+        perUser: { B: ["events.published"] },
+      })
+      localStorage.setItem(PUSH_TOPICS_KEY, raw)
+
+      expect(clearAccountLocalStorage("B")).toBe(false)
+      expect(localStorage.getItem(PUSH_TOPICS_KEY)).toBe(raw)
+    })
+
+    it("removes invalid JSON stored under push last topics", () => {
+      localStorage.setItem(PUSH_TOPICS_KEY, "{invalid")
+
+      expect(clearAccountLocalStorage("B")).toBe(true)
+      expect(localStorage.getItem(PUSH_TOPICS_KEY)).toBeNull()
+    })
+
+    it("removes a legacy array stored under push last topics", () => {
+      localStorage.setItem(PUSH_TOPICS_KEY, JSON.stringify(["news.published"]))
+
+      expect(clearAccountLocalStorage("B")).toBe(true)
+      expect(localStorage.getItem(PUSH_TOPICS_KEY)).toBeNull()
+    })
+
+    it.each([
+      "null",
+      "42",
+      "{}",
+      JSON.stringify({ perUser: "bad" }),
+      JSON.stringify({ perUser: [] }),
+    ])("removes malformed push last topics payload %s", (raw) => {
+      localStorage.setItem(PUSH_TOPICS_KEY, raw)
+
+      expect(clearAccountLocalStorage("B")).toBe(true)
+      expect(localStorage.getItem(PUSH_TOPICS_KEY)).toBeNull()
+    })
+
+    it.each(["shared", "topics"])(
+      "drops %s even when only the staying account's entry exists",
+      (field) => {
+        localStorage.setItem(
+          PUSH_TOPICS_KEY,
+          JSON.stringify({
+            version: 2,
+            [field]: ["news.published"],
+            perUser: { B: ["events.published"] },
+          })
+        )
+
+        expect(clearAccountLocalStorage("B")).toBe(true)
+        expect(JSON.parse(localStorage.getItem(PUSH_TOPICS_KEY) ?? "null")).toEqual({
+          version: 2,
+          perUser: { B: ["events.published"] },
+        })
+      }
+    )
+
+    it("removes push last topics when the staying account has no entry", () => {
+      localStorage.setItem(
+        PUSH_TOPICS_KEY,
+        JSON.stringify({
+          version: 2,
+          perUser: { A: ["news.published"] },
+        })
+      )
+
+      expect(clearAccountLocalStorage("B")).toBe(true)
+      expect(localStorage.getItem(PUSH_TOPICS_KEY)).toBeNull()
+    })
+
+    it("returns false without throwing when reading push last topics is blocked", () => {
+      localStorage.setItem(
+        PUSH_TOPICS_KEY,
+        JSON.stringify({
+          version: 2,
+          perUser: { A: ["news.published"] },
+        })
+      )
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+        throw new DOMException("blocked", "SecurityError")
+      })
+
+      expect(clearAccountLocalStorage("B")).toBe(false)
+    })
   })
 })
 

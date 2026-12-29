@@ -1127,7 +1127,7 @@ describe("usePushPreferences", () => {
       await result.current.disableNotifications()
     })
 
-    expect(mockSetPushConsent).toHaveBeenCalledWith(false)
+    expect(mockSetPushConsent).toHaveBeenCalledWith(false, { explicit: true })
     expect(onNotify).not.toHaveBeenCalled()
   })
 
@@ -1161,7 +1161,7 @@ describe("usePushPreferences", () => {
       await result.current.disableNotifications()
     })
 
-    expect(mockSetPushConsent).toHaveBeenCalledWith(false)
+    expect(mockSetPushConsent).toHaveBeenCalledWith(false, { explicit: true })
     expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({ text: "notifications:messages.disabled", severity: "success" })
     )
@@ -1193,7 +1193,7 @@ describe("usePushPreferences", () => {
     await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(2))
   })
 
-  it("disableNotifications: an endpoint-free subscription disables locally without deletion", async () => {
+  it("disableNotifications: an endpoint-free subscription warns when unsubscribe returns false", async () => {
     const sub = {
       endpoint: "",
       unsubscribe: vi.fn(async () => false),
@@ -1210,11 +1210,35 @@ describe("usePushPreferences", () => {
 
     expect(mockDeleteSubscription).not.toHaveBeenCalled()
     expect(onNotify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "notifications:messages.disableFailed",
+        severity: "warning",
+      })
+    )
+  })
+
+  it("disableNotifications: an endpoint-free subscription disables cleanly when unsubscribe returns true", async () => {
+    const sub = {
+      endpoint: "",
+      unsubscribe: vi.fn(async () => true),
+    }
+    mockResolveServiceWorkerRegistration.mockResolvedValue({
+      pushManager: { getSubscription: vi.fn(async () => sub) },
+    } as unknown as ServiceWorkerRegistration)
+    const onNotify = vi.fn()
+    const { result } = renderHook(() => usePushPreferences({ onNotify }), { wrapper })
+
+    await act(async () => {
+      await result.current.disableNotifications()
+    })
+
+    expect(mockDeleteSubscription).not.toHaveBeenCalled()
+    expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({ text: "notifications:messages.disabled", severity: "success" })
     )
   })
 
-  it("disableNotifications: unsubscribe throws + delete throws → disabledLocal + logging (250-271)", async () => {
+  it("disableNotifications: unsubscribe throws + delete throws → disableFailed + logging (250-271)", async () => {
     mockIsPushSupported.mockReturnValue(true)
     const sub = {
       endpoint: "https://endpoint",
@@ -1238,11 +1262,11 @@ describe("usePushPreferences", () => {
       "Failed to delete push subscription on server",
       expect.anything()
     )
-    // unsubscribed=false but endpoint truthy → disabledLocal info (263-264)
+    // unsubscribed=false and delete failed -> disableFailed warning
     expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({
-        text: "notifications:messages.disabledLocal",
-        severity: "info",
+        text: "notifications:messages.disableFailed",
+        severity: "warning",
       })
     )
   })
@@ -2060,5 +2084,255 @@ describe("usePushPreferences", () => {
 
     expect(result.current.topicLabels["news.published"]).toBe(`ru:${label}`)
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+  })
+
+  it("keeps pending topic toggles visible across a server refetch while push is off", async () => {
+    installNotification("granted")
+    mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as PushSubscription)
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    })
+    const stableWrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+    mockFetchPushTopics.mockResolvedValue(
+      serverTopics(true, ["news.published", "schedule.changed"])
+    )
+    const { result, rerender } = renderHook(() => usePushPreferences(), { wrapper: stableWrapper })
+    await waitFor(() => expect(result.current.topicsReady).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    await act(async () => {
+      await result.current.handleTopicToggle("news.published")(unusedEvent, false)
+    })
+
+    mockFetchPushTopics.mockResolvedValue(serverTopics(true, ["system.release"]))
+    let refetched: Awaited<ReturnType<typeof result.current.refetchTopics>> | undefined
+    await act(async () => {
+      refetched = await result.current.refetchTopics({ cancelRefetch: false })
+    })
+
+    expect(refetched?.data?.topics).toEqual(["system.release"])
+    expect(mockSetPersistedTopics).toHaveBeenLastCalledWith(["system.release"], { userId: "7" })
+    rerender()
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+    expect(result.current.topicState).toEqual(topicStateOf(["schedule.changed"]))
+
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+
+    expect(mockUpdatePushTopics).toHaveBeenCalledWith("https://x", ["schedule.changed"])
+  })
+
+  it("warns about a partial disable when deleting the subscription on the server fails", async () => {
+    const sub = {
+      endpoint: "https://endpoint",
+      unsubscribe: vi.fn(async () => true),
+    }
+    mockResolveServiceWorkerRegistration.mockResolvedValue({
+      pushManager: { getSubscription: vi.fn(async () => sub) },
+    } as unknown as ServiceWorkerRegistration)
+    mockDeleteSubscription.mockRejectedValue(new Error("delete fail"))
+    const onNotify = vi.fn()
+    const { result } = await renderReady({ onNotify })
+
+    await act(async () => {
+      await result.current.disableNotifications()
+    })
+
+    expect(onNotify).toHaveBeenCalledWith({
+      text: "notifications:messages.disabledLocal",
+      severity: "warning",
+    })
+  })
+
+  it("warns about a failed disable when browser unsubscribe returns false", async () => {
+    const sub = {
+      endpoint: "https://endpoint",
+      unsubscribe: vi.fn(async () => false),
+    }
+    mockResolveServiceWorkerRegistration.mockResolvedValue({
+      pushManager: { getSubscription: vi.fn(async () => sub) },
+    } as unknown as ServiceWorkerRegistration)
+    mockDeleteSubscription.mockResolvedValue(undefined)
+    const onNotify = vi.fn()
+    const { result } = await renderReady({ onNotify })
+
+    await act(async () => {
+      await result.current.disableNotifications()
+    })
+
+    expect(onNotify).toHaveBeenCalledWith({
+      text: "notifications:messages.disableFailed",
+      severity: "warning",
+    })
+  })
+
+  it("does not carry a replaced endpoint from a previous account whose topics resolve late", async () => {
+    installNotification("granted")
+    mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+    mockEnsurePushSubscription.mockResolvedValue({
+      endpoint: "https://push.example/new",
+    } as PushSubscription)
+    let resolveUser7Topics!: (value: PushTopicsResponse) => void
+    mockFetchPushTopics
+      .mockImplementationOnce(
+        () =>
+          new Promise<PushTopicsResponse>((resolve) => {
+            resolveUser7Topics = resolve
+          })
+      )
+      .mockReturnValue(never())
+    mockGetExistingPushSubscription
+      .mockResolvedValueOnce({ endpoint: THIS_BROWSER })
+      .mockResolvedValue(null)
+    const { result } = renderHook(() => usePushPreferences(), { wrapper })
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    act(() => {
+      setIdentity(8)
+    })
+    await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    await act(async () => {
+      resolveUser7Topics({ ...serverTopics(false), device_fingerprints: ["000000000000"] })
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+
+    expect(mockEnsurePushSubscription).toHaveBeenCalledOnce()
+    expect(
+      (mockEnsurePushSubscription.mock.calls.at(-1)?.[0] as { droppedEndpoint?: string })
+        ?.droppedEndpoint
+    ).toBeUndefined()
+  })
+
+  it("does not carry a replaced endpoint from a previous account whose digest resolves late", async () => {
+    installNotification("granted")
+    mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+    mockEnsurePushSubscription.mockResolvedValue({
+      endpoint: "https://push.example/new",
+    } as PushSubscription)
+    let resolveDigest!: (value: ArrayBuffer) => void
+    const digestPromise = new Promise<ArrayBuffer>((resolve) => {
+      resolveDigest = resolve
+    })
+    const digest = vi.spyOn(crypto.subtle, "digest").mockReturnValue(digestPromise)
+    try {
+      mockGetExistingPushSubscription
+        .mockResolvedValueOnce({ endpoint: THIS_BROWSER })
+        .mockResolvedValue(null)
+      mockFetchPushTopics
+        .mockResolvedValueOnce({
+          ...serverTopics(false),
+          device_fingerprints: ["000000000000"],
+        })
+        .mockReturnValue(never())
+      const { result } = renderHook(() => usePushPreferences(), { wrapper })
+      await waitFor(() => expect(digest).toHaveBeenCalledTimes(1))
+
+      act(() => {
+        setIdentity(8)
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        resolveDigest(new Uint8Array(32).fill(0xaa).buffer)
+        await digestPromise
+      })
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+
+      expect(mockEnsurePushSubscription).toHaveBeenCalledOnce()
+      expect(
+        (mockEnsurePushSubscription.mock.calls.at(-1)?.[0] as { droppedEndpoint?: string })
+          ?.droppedEndpoint
+      ).toBeUndefined()
+    } finally {
+      digest.mockRestore()
+    }
+  })
+
+  it("skips the device fingerprint check when unmounted while topics are pending", async () => {
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      let resolveTopics!: (value: PushTopicsResponse) => void
+      mockFetchPushTopics.mockImplementationOnce(
+        () =>
+          new Promise<PushTopicsResponse>((resolve) => {
+            resolveTopics = resolve
+          })
+      )
+      mockGetExistingPushSubscription.mockResolvedValueOnce({ endpoint: THIS_BROWSER })
+      const { result, unmount } = renderHook(() => usePushPreferences(), { wrapper })
+      await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      unmount()
+      await act(async () => {
+        resolveTopics({ ...serverTopics(false), device_fingerprints: ["000000000000"] })
+      })
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(digest).not.toHaveBeenCalled()
+    } finally {
+      digest.mockRestore()
+    }
+  })
+
+  it("clears the replaced endpoint after enabling notifications succeeds", async () => {
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      installNotification("granted")
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValue({
+        endpoint: "https://push.example/new",
+      } as PushSubscription)
+      const { result } = await renderOwned(async () => ({
+        ...serverTopics(false),
+        device_fingerprints: ["000000000000"],
+      }))
+      await deviceCheckRan(digest)
+      expect(result.current.notificationsEnabled).toBe(false)
+
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+
+      expect(mockEnsurePushSubscription).toHaveBeenCalledTimes(2)
+      expect(
+        (mockEnsurePushSubscription.mock.calls[0]?.[0] as { droppedEndpoint?: string })
+          ?.droppedEndpoint
+      ).toBe(THIS_BROWSER)
+      expect(
+        (mockEnsurePushSubscription.mock.calls[1]?.[0] as { droppedEndpoint?: string })
+          ?.droppedEndpoint
+      ).toBeUndefined()
+    } finally {
+      digest.mockRestore()
+    }
   })
 })

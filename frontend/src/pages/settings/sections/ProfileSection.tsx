@@ -258,6 +258,7 @@ export function ProfileSection({
           message={feedbackMessage}
           severity={feedbackSeverity}
           autoHideDuration={2600}
+          anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
           onClose={form.closeSnackbar}
         >
           <Alert onClose={form.closeSnackbar} severity={feedbackSeverity}>

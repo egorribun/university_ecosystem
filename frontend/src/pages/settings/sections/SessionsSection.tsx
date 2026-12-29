@@ -86,16 +86,15 @@ export function SessionsSection({
             {sortedSessions.map((session) => {
               const isRevoked = Boolean(session.revoked_at)
               const lastSeen = session.last_seen_at ?? session.created_at
-              const timelineSource = session.revoked_at ?? lastSeen
-              const timeline = t("settings:sessions.lastSeen.value", {
-                value: formatSessionTimestamp(timelineSource),
-              })
+              const timeline = session.revoked_at
+                ? `${t("settings:sessions.status.revoked")} ${formatSessionTimestamp(session.revoked_at)}`
+                : t("settings:sessions.lastSeen.value", {
+                    value: formatSessionTimestamp(lastSeen),
+                  })
               const ipLabel = session.ip_address
                 ? t("settings:sessions.ipAddress", { ip: session.ip_address })
                 : t("settings:sessions.ipUnknown")
-              const meta = [ipLabel, timeline]
-              if (isRevoked) meta.push(t("settings:sessions.status.revoked"))
-              const details = meta.join(" • ")
+              const details = [ipLabel, timeline].join(" • ")
               const statusLabel = session.is_current
                 ? t("settings:sessions.status.current")
                 : isRevoked
