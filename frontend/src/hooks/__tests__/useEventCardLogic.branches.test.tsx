@@ -934,7 +934,7 @@ describe("useEventCardLogic registration seed", () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it("ignores late handleDelete failure after unmount", async () => {
+  it("settles a late handleDelete failure after unmount without throwing or calling onChange", async () => {
     const onChange = vi.fn()
     let rejectDelete!: (error: Error) => void
     mockApiDelete.mockReturnValueOnce(
