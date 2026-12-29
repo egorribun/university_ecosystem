@@ -2577,4 +2577,48 @@ describe("dashboard stories cache invalidation", () => {
       revokeObjectUrl.mockRestore()
     }
   })
+
+  it("invalidates dashboard stories without refetching when unmounted during create", async () => {
+    const pendingCreate = deferred<{ id: string }>()
+    mocks.createStory.mockReturnValueOnce(pendingCreate.promise)
+    const { client, invalidateSpy, unmount } = renderWithQueryClient()
+    let unmounted = false
+    try {
+      await screen.findByText("stories:list.empty")
+      expect(mocks.getStories).toHaveBeenCalledTimes(1)
+
+      fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+        target: { value: "Unmounted create story" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+        target: { value: "Unmounted create text" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.publishedAt"), {
+        target: { value: "2026-08-01T10:00" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.expiresAt"), {
+        target: { value: "2026-08-02T10:00" },
+      })
+      fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
+
+      await waitFor(() => expect(mocks.createStory).toHaveBeenCalledOnce())
+      unmount()
+      unmounted = true
+      await act(async () => {
+        pendingCreate.resolve({ id: "created-after-unmount" })
+        await pendingCreate.promise
+        await Promise.resolve()
+      })
+
+      await waitFor(() =>
+        expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({
+          queryKey: ["dashboard", "stories"],
+        })
+      )
+      expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(true)
+      expect(mocks.getStories).toHaveBeenCalledTimes(1)
+    } finally {
+      if (!unmounted) unmount()
+    }
+  })
 })

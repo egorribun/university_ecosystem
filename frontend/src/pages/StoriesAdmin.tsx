@@ -778,7 +778,7 @@ function StoriesAdminSession({
   }, [fetchStories, isAdmin])
 
   const refreshAfterChange = useCallback(() => {
-    if (!mounted.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
+    if (sessionSnapshot !== getSessionIdentitySnapshot()) return
     void queryClient.invalidateQueries({ queryKey: ["dashboard", "stories"] })
     void fetchStories()
   }, [fetchStories, queryClient, sessionSnapshot])
@@ -860,10 +860,11 @@ function StoriesAdminSession({
           is_active: true,
         })
       )
-      if (!mounted.current || !isCurrentSession()) return
+      if (!isCurrentSession()) return
+      void telemetryContext.run(refreshAfterChange)
+      if (!mounted.current) return
       clearForm()
       setFormSuccess(t("stories:form.success"))
-      void telemetryContext.run(refreshAfterChange)
     } catch (error: unknown) {
       if (mounted.current && isCurrentSession()) {
         setFormError(getErrorMessage(error, t("stories:errors.createFailed")))
