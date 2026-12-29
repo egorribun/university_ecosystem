@@ -52,15 +52,15 @@ func TestUpgradeOriginChecks_AllowOnlyExplicitOrigins(t *testing.T) {
 	t.Cleanup(func() { SetAllowedOrigins(nil) })
 
 	noOrigin := httptest.NewRequest(http.MethodGet, "/ws", nil)
-	assert.True(t, upgrader.CheckOrigin(noOrigin))
+	assert.True(t, isUpgradeOriginAllowed(noOrigin))
 
 	configured := httptest.NewRequest(http.MethodGet, "/ws", nil)
 	configured.Header.Set("Origin", "https://allowed.example")
-	assert.True(t, upgrader.CheckOrigin(configured))
+	assert.True(t, isUpgradeOriginAllowed(configured))
 
 	unknown := httptest.NewRequest(http.MethodGet, "/ws", nil)
 	unknown.Header.Set("Origin", "https://blocked.example")
-	assert.False(t, upgrader.CheckOrigin(unknown))
+	assert.False(t, isUpgradeOriginAllowed(unknown))
 }
 
 func TestUpgradeHandlers_RejectEmptyValidatedUser(t *testing.T) {

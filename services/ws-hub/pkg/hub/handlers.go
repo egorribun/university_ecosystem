@@ -35,13 +35,8 @@ const (
 const wsUpgradeBufferSize = 1024
 
 var (
-	allowedOrigins []string
-	originsMu      sync.RWMutex
-	upgrader       = websocket.Upgrader{
-		ReadBufferSize:  wsUpgradeBufferSize,
-		WriteBufferSize: wsUpgradeBufferSize,
-		CheckOrigin:     isUpgradeOriginAllowed,
-	}
+	allowedOrigins                    []string
+	originsMu                         sync.RWMutex
 	validateUpgradeTicketIdentityFunc = func(h *Hub, ctx context.Context, ticket string) (upgradeTicketIdentity, error) {
 		return h.validateUpgradeTicketIdentity(ctx, ticket)
 	}
@@ -260,7 +255,7 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, cfg *confi
 
 	// Reject requests that can never be upgraded before consuming the one-time
 	// ticket. Otherwise a blocked origin or a full hub can burn a valid ticket.
-	if upgrader.CheckOrigin != nil && !upgrader.CheckOrigin(r) {
+	if !isUpgradeOriginAllowed(r) {
 		AuthFailuresTotal.WithLabelValues("origin_rejected").Inc()
 		h.logWarn(setupCtx, "WebSocket connection rejected: origin not allowed")
 		http.Error(w, "Forbidden", http.StatusForbidden)
