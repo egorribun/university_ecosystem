@@ -7,6 +7,7 @@
 import { useCallback, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 import { useEventsListQuery } from "@/api/hooks/events"
+import { logError } from "@/app/logger"
 import { parseBuildingRoom } from "@/utils/buildingIcons"
 import { getCampusBuildings, type BuildingId, type CampusBuilding } from "@/data/campusBuildings"
 
@@ -35,14 +36,20 @@ export function useMapEvents(): {
   events: MapEvent[]
   hasMoreEvents: boolean
   isLoadingMoreEvents: boolean
+  isError: boolean
+  isFetchNextPageError: boolean
   loadMoreEvents: () => void
+  refetch: () => void
 } {
   const { i18n } = useTranslation()
   const {
     events: rawEvents,
     hasNextPage,
     isFetchingNextPage,
+    isError,
+    isFetchNextPageError,
     fetchNextPage,
+    refetch,
   } = useEventsListQuery({
     language: i18n.language,
     is_active: true,
@@ -84,13 +91,24 @@ export function useMapEvents(): {
   }, [rawEvents, i18n.language])
 
   const loadMoreEvents = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false })
+    if (hasNextPage && !isFetchingNextPage) {
+      void Promise.resolve(fetchNextPage({ cancelRefetch: false })).catch((err) =>
+        logError("[map:events:loadMore]", err)
+      )
+    }
   }, [fetchNextPage, hasNextPage, isFetchingNextPage])
+
+  const refetchEvents = useCallback(() => {
+    void Promise.resolve(refetch()).catch((err) => logError("[map:events:refetch]", err))
+  }, [refetch])
 
   return {
     events,
     hasMoreEvents: Boolean(hasNextPage),
     isLoadingMoreEvents: isFetchingNextPage,
+    isError: Boolean(isError),
+    isFetchNextPageError: Boolean(isFetchNextPageError),
     loadMoreEvents,
+    refetch: refetchEvents,
   }
 }

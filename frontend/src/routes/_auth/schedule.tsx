@@ -3,6 +3,7 @@ import * as v from "valibot"
 import { scheduleGroupsQueryOptions, pageScheduleQueryOptions } from "@/api/hooks/schedule"
 import { currentUserQueryOptions } from "@/api/hooks/users"
 import { scheduleSearchSchema } from "@/features/schedule/schema"
+import { resolveLoaderLang } from "@/utils/loaderLang"
 
 // TanStack Start code-splits route components and preloads the matched
 // route chunk before hydration, so the page is imported statically, as in
@@ -37,7 +38,7 @@ export const Route = createFileRoute("/_auth/schedule")({
     ) {
       await context.queryClient
         .ensureQueryData({
-          ...pageScheduleQueryOptions(userResult.value.group_id),
+          ...pageScheduleQueryOptions(userResult.value.group_id, false, resolveLoaderLang()),
           retry: false,
         })
         .catch(() => undefined)

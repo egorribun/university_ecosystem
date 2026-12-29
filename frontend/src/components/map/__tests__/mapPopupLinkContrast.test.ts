@@ -105,3 +105,11 @@ describe.each(["light", "dark"])("map popup contrast in %s mode", (theme) => {
     expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.5)
   })
 })
+
+describe("map popup link target size", () => {
+  it("gives popup links a 24px minimum height and hit padding", () => {
+    expect(link.get("min-height")).toBe("24px")
+    expect(link.get("padding")).toBe("6px 8px")
+    expect(link.get("margin-inline")).toBe("-8px")
+  })
+})

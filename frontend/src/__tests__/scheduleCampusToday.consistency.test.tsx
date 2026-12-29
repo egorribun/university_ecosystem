@@ -143,7 +143,7 @@ function modelBrowserClock(instant: Date) {
 function newScheduleClient(): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
   client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: GROUP_ID, name: "ЗИ-301" }])
-  client.setQueryData(pageScheduleQueryOptions(GROUP_ID).queryKey, LESSONS)
+  client.setQueryData(pageScheduleQueryOptions(GROUP_ID, false, "en").queryKey, LESSONS)
   return client
 }
 

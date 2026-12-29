@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { eventDetailQueryOptions } from "@/api/hooks/events"
 import { newsDetailQueryOptions } from "@/api/hooks/news"
+import { pageScheduleQueryOptions } from "@/api/hooks/schedule"
 import { sessionsQueryOptions } from "@/api/hooks/sessions"
 import { currentUserQueryOptions } from "@/api/hooks/users"
 import { Route as EventsDetailRoute } from "../_auth/events.$id"
@@ -252,6 +253,27 @@ describe("Route Loaders & validateSearch validation", () => {
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
         expect.objectContaining({ queryKey: ["schedule", "lessons", "group-999"] })
       )
+    })
+
+    it("passes the resolved loader language to pageScheduleQueryOptions", async () => {
+      const loader = ScheduleRoute.options.loader as (args: unknown) => Promise<void>
+      mockQueryClient.ensureQueryData = vi
+        .fn()
+        .mockImplementation((options: { queryKey: unknown[]; queryFn: () => Promise<unknown> }) => {
+          if (options.queryKey[0] === "user") {
+            return Promise.resolve({ id: "user-123", group_id: "group-999" })
+          }
+          return options.queryFn()
+        })
+
+      window.localStorage.setItem("ue:language", "en")
+      await loader({ context: { queryClient: mockQueryClient } })
+      expect(pageScheduleQueryOptions).toHaveBeenCalledWith("group-999", false, "en")
+
+      vi.mocked(pageScheduleQueryOptions).mockClear()
+      window.localStorage.clear()
+      await loader({ context: { queryClient: mockQueryClient } })
+      expect(pageScheduleQueryOptions).toHaveBeenCalledWith("group-999", false, "ru")
     })
   })
 

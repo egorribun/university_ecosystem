@@ -45,7 +45,9 @@ export const anonymousScheduleQueryKey = (groupId: string) =>
 type AnonymousScheduleGroupsQueryKey = typeof anonymousScheduleGroupsQueryKey
 type AnonymousActiveScheduleQueryKey = ReturnType<typeof anonymousScheduleQueryKey>
 type SchedulePageQueryKey =
-  ActiveScheduleQueryKey | InactiveScheduleQueryKey | AnonymousActiveScheduleQueryKey
+  | readonly [...ActiveScheduleQueryKey, string]
+  | InactiveScheduleQueryKey
+  | readonly [...AnonymousActiveScheduleQueryKey, string]
 
 /** Kept in sync with `useScheduleData`'s historical values. */
 const QUERY_STALE_TIME_MS = 60_000
@@ -101,8 +103,8 @@ export const pageScheduleQueryOptions = (
 ) => ({
   queryKey: (groupId != null
     ? anonymous
-      ? anonymousScheduleQueryKey(groupId)
-      : scheduleQueryKey(groupId)
+      ? ([...anonymousScheduleQueryKey(groupId), language] as const)
+      : ([...scheduleQueryKey(groupId), language] as const)
     : (["schedule", "group", "none"] as const)) as SchedulePageQueryKey,
   queryFn: async ({ signal }: QueryFunctionContext<SchedulePageQueryKey>): Promise<Lesson[]> => {
     if (groupId == null) return []

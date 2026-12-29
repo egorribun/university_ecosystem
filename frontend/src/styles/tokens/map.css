@@ -485,6 +485,9 @@
 
 .map-popup-link {
   display: inline-block;
+  min-height: 24px;
+  padding: 6px 8px;
+  margin-inline: -8px;
   font-size: 11px;
   font-weight: 600;
   color: var(--map-popup-link-color);

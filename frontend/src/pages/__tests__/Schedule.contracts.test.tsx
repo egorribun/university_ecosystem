@@ -92,7 +92,7 @@ function renderSchedule(lessons: Lesson[], timeZone = "UTC") {
   })
   activeClient = client
   client.setQueryData(scheduleGroupsQueryOptions().queryKey, [GROUP])
-  client.setQueryData(pageScheduleQueryOptions(GROUP.id).queryKey, lessons)
+  client.setQueryData(pageScheduleQueryOptions(GROUP.id, false, "en").queryKey, lessons)
   const i18n = createSyncI18n(
     { en: { schedule: enSchedule, common: enCommon } },
     { language: "en", ns: ["schedule", "common"], defaultNS: "common" }
@@ -160,7 +160,7 @@ describe("Schedule contracts", () => {
 
     expect(
       client
-        .getQueryData<Lesson[]>(pageScheduleQueryOptions(GROUP.id).queryKey)
+        .getQueryData<Lesson[]>(pageScheduleQueryOptions(GROUP.id, false, "en").queryKey)
         ?.map((lesson) => lesson.id)
     ).toEqual(["lesson-2"])
 
@@ -173,7 +173,7 @@ describe("Schedule contracts", () => {
     )
     expect(
       client
-        .getQueryData<Lesson[]>(pageScheduleQueryOptions(GROUP.id).queryKey)
+        .getQueryData<Lesson[]>(pageScheduleQueryOptions(GROUP.id, false, "en").queryKey)
         ?.map((lesson) => lesson.id)
     ).toEqual(["lesson-1", "lesson-2"])
   })
@@ -194,9 +194,7 @@ describe("Schedule contracts", () => {
     await user.click(screen.getByRole("button", { name: enSchedule.toolbar.settings }))
     let panel = await screen.findByRole("dialog", { name: enSchedule.settings.title })
     await user.click(within(panel).getByRole("button", { name: enSchedule.toolbar.export }))
-    expect(
-      within(panel).getByRole("menuitem", { name: enSchedule.export.googleCalendar })
-    ).toBeDisabled()
+    expect(screen.getByRole("menuitem", { name: enSchedule.export.googleCalendar })).toBeDisabled()
     await user.keyboard("{Escape}")
     await user.click(within(panel).getByRole("button", { name: enSchedule.buttons.close }))
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
@@ -206,7 +204,7 @@ describe("Schedule contracts", () => {
     await user.click(screen.getByRole("button", { name: enSchedule.toolbar.settings }))
     panel = await screen.findByRole("dialog", { name: enSchedule.settings.title })
     await user.click(within(panel).getByRole("button", { name: enSchedule.toolbar.export }))
-    const calendarItem = within(panel).getByRole("menuitem", {
+    const calendarItem = screen.getByRole("menuitem", {
       name: enSchedule.export.googleCalendar,
     })
     expect(calendarItem).toBeEnabled()

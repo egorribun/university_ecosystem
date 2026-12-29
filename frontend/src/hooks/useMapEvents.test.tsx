@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import { I18nextProvider } from "react-i18next"
 
 import { createI18nInstance } from "@/i18n/config"
+import * as logger from "@/app/logger"
 import { useMapEvents } from "./useMapEvents"
 import * as campusData from "@/data/campusBuildings"
 
@@ -47,7 +48,10 @@ const mockEventsState = vi.hoisted(() => ({
   events: [] as unknown[],
   hasNextPage: false,
   isFetchingNextPage: false,
+  isError: false,
+  isFetchNextPageError: false,
   fetchNextPage: vi.fn(),
+  refetch: vi.fn(),
 }))
 
 vi.mock("@/api/hooks/events", () => ({
@@ -55,7 +59,10 @@ vi.mock("@/api/hooks/events", () => ({
     events: mockEventsState.events,
     hasNextPage: mockEventsState.hasNextPage,
     isFetchingNextPage: mockEventsState.isFetchingNextPage,
+    isError: mockEventsState.isError,
+    isFetchNextPageError: mockEventsState.isFetchNextPageError,
     fetchNextPage: mockEventsState.fetchNextPage,
+    refetch: mockEventsState.refetch,
   }),
 }))
 
@@ -70,7 +77,10 @@ afterEach(() => {
   mockEventsState.events = []
   mockEventsState.hasNextPage = false
   mockEventsState.isFetchingNextPage = false
+  mockEventsState.isError = false
+  mockEventsState.isFetchNextPageError = false
   mockEventsState.fetchNextPage = vi.fn()
+  mockEventsState.refetch = vi.fn()
 })
 
 describe("useMapEvents — empty", () => {
@@ -425,5 +435,54 @@ describe("useMapEvents — building resolution", () => {
       ["blank-original", "ПА-201"],
       ["blank-localized", "Main Building 305"],
     ])
+  })
+})
+
+describe("useMapEvents — error state", () => {
+  it("returns isError and calls refetch while handling a rejection", async () => {
+    const error = new Error("network down")
+    const logErrorSpy = vi.spyOn(logger, "logError").mockImplementation(() => {})
+    const refetch = vi.fn().mockRejectedValueOnce(error)
+    mockEventsState.isError = true
+    mockEventsState.refetch = refetch
+    stubEventsHook([])
+
+    const client = newClient()
+    const { result } = renderHook(() => useMapEvents(), {
+      wrapper: wrapper(client),
+    })
+
+    expect(result.current.isError).toBe(true)
+    expect(result.current.isFetchNextPageError).toBe(false)
+    await act(async () => {
+      result.current.refetch()
+      await Promise.resolve()
+    })
+    expect(refetch).toHaveBeenCalledOnce()
+    expect(logErrorSpy).toHaveBeenCalledWith(expect.anything(), error)
+  })
+
+  it("returns isFetchNextPageError and handles a fetchNextPage rejection", async () => {
+    const error = new Error("next page failed")
+    const logErrorSpy = vi.spyOn(logger, "logError").mockImplementation(() => {})
+    const fetchNextPage = vi.fn().mockRejectedValueOnce(error)
+    mockEventsState.isError = true
+    mockEventsState.isFetchNextPageError = true
+    mockEventsState.fetchNextPage = fetchNextPage
+    stubEventsHook([], true)
+
+    const client = newClient()
+    const { result } = renderHook(() => useMapEvents(), {
+      wrapper: wrapper(client),
+    })
+
+    expect(result.current.isError).toBe(true)
+    expect(result.current.isFetchNextPageError).toBe(true)
+    await act(async () => {
+      result.current.loadMoreEvents()
+      await Promise.resolve()
+    })
+    expect(fetchNextPage).toHaveBeenCalledOnce()
+    expect(logErrorSpy).toHaveBeenCalledWith(expect.anything(), error)
   })
 })

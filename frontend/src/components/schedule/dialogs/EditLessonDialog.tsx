@@ -22,6 +22,7 @@ import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 interface EditLessonDialogProps {
   lessonTypeOptions: { value: string; label: string }[]
   toBackendLessonType: (val?: string | null) => string
+  toLessonTypeId?: (val?: string | null) => string
   applyScheduleUpdate: (
     updater: (prev: Lesson[]) => Lesson[]
   ) => ScheduleUpdateReceipt | Lesson[] | undefined | void
@@ -99,16 +100,19 @@ export function updateLessonParity(lesson: Lesson, value: string): Lesson {
 export function buildLessonUpdatePayload(
   lesson: Lesson,
   lessonType: string,
-  original?: Lesson | null
+  original?: Lesson | null,
+  normalizeLessonType?: (val?: string | null) => string
 ): ScheduleUpdate {
   const teacherId = lesson.teacher_id ?? null
   const edited = (read: (from: Lesson) => unknown) => !original || read(lesson) !== read(original)
+  const normalizeType = (from: Lesson) =>
+    normalizeLessonType ? normalizeLessonType(from.lesson_type) : from.lesson_type
   return {
     ...(original && teacherId !== (original.teacher_id ?? null) ? { teacher_id: teacherId } : {}),
     subject: edited((from) => from.subject) ? lesson.subject : undefined,
     teacher: edited((from) => from.teacher ?? "") ? lesson.teacher : undefined,
     room: edited((from) => from.room ?? "") ? lesson.room : undefined,
-    lesson_type: edited((from) => from.lesson_type) ? lessonType : undefined,
+    lesson_type: edited(normalizeType) ? lessonType : undefined,
     start_time: edited(getTimeStr) ? lesson.start_time : undefined,
     end_time: edited(getEndTimeStr) ? lesson.end_time : undefined,
     parity: edited((from) => from.parity) ? lesson.parity : undefined,
@@ -192,6 +196,7 @@ export function createRollbackUpdater(
 export function EditLessonDialog({
   lessonTypeOptions,
   toBackendLessonType,
+  toLessonTypeId,
   applyScheduleUpdate,
   refresh,
 }: EditLessonDialogProps) {
@@ -241,7 +246,8 @@ export function EditLessonDialog({
         buildLessonUpdatePayload(
           editLesson,
           toBackendLessonType(editLesson.lesson_type),
-          selectedLesson
+          selectedLesson,
+          toLessonTypeId
         )
       ).some((value) => value !== undefined),
     saving: savingHere,
@@ -275,7 +281,7 @@ export function EditLessonDialog({
       setSavingSessionId(sessionId)
       await api.patch(
         `/schedule/${optimisticId}`,
-        buildLessonUpdatePayload(lesson, backendLessonType, selectedLesson)
+        buildLessonUpdatePayload(lesson, backendLessonType, selectedLesson, toLessonTypeId)
       )
       showSnackbar(t("schedule:snackbar.updated"))
       if (receipt && !receipt.isCurrent()) {
@@ -431,7 +437,11 @@ export function EditLessonDialog({
                   <Select
                     id="edit-lesson-type"
                     aria-labelledby="edit-lesson-type-label"
-                    value={editLesson.lesson_type || ""}
+                    value={
+                      toLessonTypeId
+                        ? toLessonTypeId(editLesson.lesson_type)
+                        : editLesson.lesson_type || ""
+                    }
                     onValueChange={handleLessonTypeChange}
                     options={lessonTypeOptions}
                     placeholder={t("schedule:form.lessonType")}

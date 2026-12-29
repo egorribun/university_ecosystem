@@ -37,10 +37,12 @@ type Actions = { settings: string[]; opened: string[]; deleted: string[]; shortc
 function ScheduleWithNavigation({
   actions,
   enabled,
+  resetKey,
   children,
 }: {
   actions: Actions
   enabled: boolean
+  resetKey?: string | number
   children?: ReactNode
 }) {
   const { activeDialog, selectedLesson, addDay, openDialog } = useSchedulePage()
@@ -50,6 +52,7 @@ function ScheduleWithNavigation({
     rowCount: rows.length,
     colCount: weekdays.length,
     todayColIdx: 1,
+    resetKey,
     enabled: enabled && activeDialog === null,
     onSelect: (row, col) => setActiveCell({ row, col }),
     onClear: () => setActiveCell(null),
@@ -109,8 +112,9 @@ function ScheduleWithNavigation({
 }
 async function renderSchedule({
   enabled = true,
+  resetKey,
   children,
-}: { enabled?: boolean; children?: ReactNode } = {}) {
+}: { enabled?: boolean; resetKey?: string | number; children?: ReactNode } = {}) {
   const actions: Actions = { settings: [], opened: [], deleted: [], shortcuts: [] },
     i18n = createInstance()
   await i18n.init({
@@ -118,16 +122,30 @@ async function renderSchedule({
     resources: { en: { schedule: enSchedule, common: enCommon } },
     interpolation: { escapeValue: false },
   })
-  render(
+  const renderResult = render(
     <I18nextProvider i18n={i18n}>
       <SchedulePageProvider>
-        <ScheduleWithNavigation actions={actions} enabled={enabled}>
+        <ScheduleWithNavigation actions={actions} enabled={enabled} resetKey={resetKey}>
           {children}
         </ScheduleWithNavigation>
       </SchedulePageProvider>
     </I18nextProvider>
   )
-  return { actions, user: userEvent.setup() }
+  return {
+    actions,
+    user: userEvent.setup(),
+    rerenderResetKey: (nextResetKey: string | number) => {
+      renderResult.rerender(
+        <I18nextProvider i18n={i18n}>
+          <SchedulePageProvider>
+            <ScheduleWithNavigation actions={actions} enabled={enabled} resetKey={nextResetKey}>
+              {children}
+            </ScheduleWithNavigation>
+          </SchedulePageProvider>
+        </I18nextProvider>
+      )
+    },
+  }
 }
 async function tabTo(user: ReturnType<typeof userEvent.setup>, target: HTMLElement) {
   for (let step = 0; step < 10 && document.activeElement !== target; step++) await user.tab()
@@ -285,5 +303,16 @@ describe("schedule Enter ownership", () => {
     expect(screen.getByLabelText("Grid selection")).toHaveTextContent("0,1")
     await user.keyboard("{Escape}")
     expect(screen.getByLabelText("Grid selection")).toHaveTextContent("none")
+  })
+
+  it("resets active cell selection when resetKey changes", async () => {
+    const { user, rerenderResetKey } = await renderSchedule({ resetKey: "group-1" })
+    await user.keyboard("{ArrowRight}")
+    expect(screen.getByLabelText("Grid selection")).toHaveTextContent("0,1")
+
+    rerenderResetKey("group-2")
+    await user.keyboard("{ArrowDown}")
+
+    expect(screen.getByLabelText("Grid selection")).toHaveTextContent("0,0")
   })
 })

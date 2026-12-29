@@ -301,7 +301,10 @@
     "badgeLabel_one": "{{count}} мероприятие",
     "badgeLabel_few": "{{count}} мероприятия",
     "badgeLabel_many": "{{count}} мероприятий",
-    "badgeLabel_other": "{{count}} мероприятий"
+    "badgeLabel_other": "{{count}} мероприятий",
+    "loadError": "Не удалось загрузить мероприятия на карте.",
+    "loadMoreError": "Не удалось загрузить дополнительные мероприятия.",
+    "retry": "Повторить"
   },
   "shortcuts": {
     "title": "Горячие клавиши",

@@ -79,8 +79,8 @@ describe("anonymous schedule-by-group reads", () => {
     const client = makeClient()
     const apiGet = vi.spyOn(api, "get")
 
-    expect(options.queryKey).toEqual(anonymousScheduleQueryKey(groupId))
-    expect(options.queryKey).not.toEqual(scheduleQueryKey(groupId))
+    expect(options.queryKey).toEqual([...anonymousScheduleQueryKey(groupId), "en"])
+    expect(options.queryKey).not.toEqual([...scheduleQueryKey(groupId), "en"])
     expect(options.meta).toEqual({ persist: false })
     await expect(client.fetchQuery({ ...options, retry: false })).resolves.toEqual([lesson])
 
@@ -296,7 +296,7 @@ describe("anonymous schedule-by-group reads", () => {
     const options = pageScheduleQueryOptions(groupId)
     const client = makeClient()
 
-    expect(options.queryKey).toEqual(scheduleQueryKey(groupId))
+    expect(options.queryKey).toEqual([...scheduleQueryKey(groupId), "ru"])
     expect(options.meta).toBeUndefined()
     await expect(client.fetchQuery({ ...options, retry: false })).resolves.toEqual([lesson])
 
