@@ -177,6 +177,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
     opening: number,
     ownsSession: () => boolean
   ) => {
+    if (openingRef.current !== opening || !ownsSession()) return
     setSubmitError(null)
     try {
       let image_url: string | undefined

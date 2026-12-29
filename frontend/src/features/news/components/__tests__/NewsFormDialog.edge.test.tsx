@@ -689,4 +689,84 @@ describe("NewsFormDialog edge behaviors", () => {
 
     expect(apiMocks.createNews).not.toHaveBeenCalled()
   })
+
+  const makePendingPngFile = () => {
+    const headerBuffer = deferred<ArrayBuffer>()
+    const file = new File([PNG_BYTES], "pending.png", { type: "image/png" })
+    const realSlice = file.slice.bind(file)
+    const sliceSpy = vi.spyOn(file, "slice").mockImplementation((start, end, contentType) => {
+      const slice = realSlice(start, end, contentType)
+      vi.spyOn(slice, "arrayBuffer").mockReturnValueOnce(headerBuffer.promise)
+      return slice
+    })
+    const resolveValidHeader = () => {
+      const buffer = new ArrayBuffer(PNG_BYTES.byteLength)
+      new Uint8Array(buffer).set(PNG_BYTES)
+      headerBuffer.resolve(buffer)
+    }
+    return { file, sliceSpy, headerBuffer, resolveValidHeader }
+  }
+
+  it("does not upload or create news when closed and reopened during async image validation on submit", async () => {
+    const user = userEvent.setup()
+    const { file, sliceSpy, headerBuffer, resolveValidHeader } = makePendingPngFile()
+
+    const { rerenderWithProps } = renderDialog()
+    const fileInput = document.querySelector('input[type="file"][name="image"]') as HTMLInputElement
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Reopen during validation")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Pending body")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    await user.upload(fileInput, file)
+    await waitFor(() => expect(sliceSpy).toHaveBeenCalledTimes(1))
+
+    const form = document.getElementById("news-form")
+    if (!form) throw new Error("Expected news form")
+    fireEvent.submit(form)
+
+    rerenderWithProps({ open: false })
+    rerenderWithProps({ open: true })
+
+    await act(async () => {
+      resolveValidHeader()
+      await headerBuffer.promise
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+
+    expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
+    expect(apiMocks.createNews).not.toHaveBeenCalled()
+  })
+
+  it("does not upload or create news when the session epoch changes during async image validation on submit", async () => {
+    const user = userEvent.setup()
+    const { file, sliceSpy, headerBuffer, resolveValidHeader } = makePendingPngFile()
+
+    renderDialog()
+    const fileInput = document.querySelector('input[type="file"][name="image"]') as HTMLInputElement
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Session change during validation")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Pending body")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    await user.upload(fileInput, file)
+    await waitFor(() => expect(sliceSpy).toHaveBeenCalledTimes(1))
+
+    const form = document.getElementById("news-form")
+    if (!form) throw new Error("Expected news form")
+    fireEvent.submit(form)
+
+    invalidateSessionEpoch()
+
+    await act(async () => {
+      resolveValidHeader()
+      await headerBuffer.promise
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+
+    expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
+    expect(apiMocks.createNews).not.toHaveBeenCalled()
+  })
 })
