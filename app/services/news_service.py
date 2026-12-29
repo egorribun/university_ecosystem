@@ -212,57 +212,57 @@ class NewsService:
         *,
         locale: str | None = None,
     ) -> NewsCommentDTO:
-        try:
-            comment = await self.repo.create_comment(
-                news_id, user_id, content, locale=locale
-            )
-            result = NewsCommentDTO.model_validate(comment)
-            async with self.uow:
+        async with self.uow:
+            try:
+                comment = await self.repo.create_comment(
+                    news_id, user_id, content, locale=locale
+                )
+                result = NewsCommentDTO.model_validate(comment)
                 await self.uow.commit()
-        except IntegrityError as exc:
-            await self.uow.rollback()
-            if await self.repo.get(news_id) is None:
-                raise LookupError("news_not_found") from exc
-            raise
+            except IntegrityError as exc:
+                await self.uow.rollback()
+                if await self.repo.get(news_id) is None:
+                    raise LookupError("news_not_found") from exc
+                raise
         return result
 
     async def update_comment(
         self, comment_id: uuid.UUID, user_id: uuid.UUID, content: str
     ) -> NewsCommentDTO:
-        comment_obj = await self.repo.get_comment(comment_id)
-        if not comment_obj:
-            raise LookupError("comment_not_found")
-        if comment_obj.user_id != user_id:
-            raise PermissionError("forbidden")
-        try:
-            updated = await self.repo.update_comment(comment_obj, content)
-            result = NewsCommentDTO.model_validate(updated)
-            async with self.uow:
+        async with self.uow:
+            comment_obj = await self.repo.get_comment(comment_id)
+            if not comment_obj:
+                raise LookupError("comment_not_found")
+            if comment_obj.user_id != user_id:
+                raise PermissionError("forbidden")
+            try:
+                updated = await self.repo.update_comment(comment_obj, content)
+                result = NewsCommentDTO.model_validate(updated)
                 await self.uow.commit()
-        except (IntegrityError, StaleDataError) as exc:
-            await self.uow.rollback()
-            if await self.repo.get_comment(comment_id) is None:
-                raise LookupError("comment_not_found") from exc
-            raise
+            except (IntegrityError, StaleDataError) as exc:
+                await self.uow.rollback()
+                if await self.repo.get_comment(comment_id) is None:
+                    raise LookupError("comment_not_found") from exc
+                raise
         return result
 
     async def delete_comment(
         self, comment_id: uuid.UUID, user_id: uuid.UUID, is_admin: bool = False
     ) -> None:
-        comment = await self.repo.get_comment(comment_id)
-        if not comment:
-            raise LookupError("comment_not_found")
-        if comment.user_id != user_id and not is_admin:
-            raise PermissionError("forbidden")
-        try:
-            await self.repo.delete_comment(comment)
-            async with self.uow:
+        async with self.uow:
+            comment = await self.repo.get_comment(comment_id)
+            if not comment:
+                raise LookupError("comment_not_found")
+            if comment.user_id != user_id and not is_admin:
+                raise PermissionError("forbidden")
+            try:
+                await self.repo.delete_comment(comment)
                 await self.uow.commit()
-        except (IntegrityError, StaleDataError) as exc:
-            await self.uow.rollback()
-            if await self.repo.get_comment(comment_id) is None:
-                raise LookupError("comment_not_found") from exc
-            raise
+            except (IntegrityError, StaleDataError) as exc:
+                await self.uow.rollback()
+                if await self.repo.get_comment(comment_id) is None:
+                    raise LookupError("comment_not_found") from exc
+                raise
 
     async def get_interactions(
         self,
