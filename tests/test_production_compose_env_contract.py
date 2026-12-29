@@ -303,3 +303,67 @@ def test_production_ws_hub_accepts_the_public_frontend_origins(
         "https://www.campus.synthetic.invalid",
     }
     assert "localhost" not in origins
+
+
+def _merged_service_environment(service_name: str, *files: str) -> dict[str, Any]:
+    merged: dict[str, Any] = {}
+    for relative_path in files:
+        service = _compose(relative_path)["services"].get(service_name)
+        if not service:
+            continue
+        merged = _merged_environment({"environment": merged}, service)
+    return merged
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        ("docker-compose.yml",),
+        ("docker-compose.yml", "docker-compose.go.yml"),
+        ("docker-compose.full.yml",),
+    ],
+)
+def test_gateway_and_ws_hub_share_allowed_origins_across_dev_stacks(
+    files: tuple[str, ...],
+) -> None:
+    gateway_env = _merged_service_environment("gateway", *files)
+    ws_hub_env = _merged_service_environment("ws-hub", *files)
+
+    assert "ALLOWED_ORIGINS" in gateway_env
+    assert "ALLOWED_ORIGINS" in ws_hub_env
+    assert gateway_env["ALLOWED_ORIGINS"] == ws_hub_env["ALLOWED_ORIGINS"]
+    origin_list = [
+        origin.strip() for origin in str(gateway_env["ALLOWED_ORIGINS"]).split(",")
+    ]
+    assert "http://localhost" in origin_list
+    assert "http://localhost:5173" in origin_list
+
+
+def test_production_gateway_and_ws_hub_share_allowed_origins_without_tls_drift() -> (
+    None
+):
+    three_files = (
+        "docker-compose.yml",
+        "docker-compose.go.yml",
+        "docker-compose.prod.yml",
+    )
+    four_files = (*three_files, "docker-compose.prod-tls.yml")
+
+    three_gateway = _merged_service_environment("gateway", *three_files)
+    three_ws_hub = _merged_service_environment("ws-hub", *three_files)
+    four_gateway = _merged_service_environment("gateway", *four_files)
+    four_ws_hub = _merged_service_environment("ws-hub", *four_files)
+
+    for label, gateway_env, ws_hub_env in (
+        ("three-file", three_gateway, three_ws_hub),
+        ("four-file", four_gateway, four_ws_hub),
+    ):
+        assert "ALLOWED_ORIGINS" in gateway_env, label
+        assert "ALLOWED_ORIGINS" in ws_hub_env, label
+        assert gateway_env["ALLOWED_ORIGINS"] == ws_hub_env["ALLOWED_ORIGINS"], label
+        origins = str(gateway_env["ALLOWED_ORIGINS"])
+        assert "FRONTEND_ORIGIN" in origins, label
+        assert "FRONTEND_ORIGINS" in origins, label
+
+    assert four_gateway["ALLOWED_ORIGINS"] == three_gateway["ALLOWED_ORIGINS"]
+    assert four_ws_hub["ALLOWED_ORIGINS"] == three_ws_hub["ALLOWED_ORIGINS"]

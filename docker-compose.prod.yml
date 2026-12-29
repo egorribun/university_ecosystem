@@ -933,6 +933,7 @@ services:
     environment:
       VITE_ENVIRONMENT: production
       GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:?Set GATEWAY_TRUSTED_PROXIES to the Caddy address on the public network for production}
+      ALLOWED_ORIGINS: ${FRONTEND_ORIGIN:?Set FRONTEND_ORIGIN for production},${FRONTEND_ORIGINS:?Set FRONTEND_ORIGINS for production}
 
   # The hub matches the WebSocket Origin header exactly against ALLOWED_ORIGINS
   # and otherwise falls back to localhost-only defaults, which reject every

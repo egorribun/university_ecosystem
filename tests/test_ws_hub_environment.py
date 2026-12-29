@@ -150,3 +150,30 @@ def test_trusted_proxies_are_operator_supplied_and_default_loopback_only(
     assert ws_hub_env["TRUSTED_PROXIES"] == (
         "$" + "{WS_HUB_TRUSTED_PROXIES:-127.0.0.1,::1}"
     )
+
+
+def test_gateway_allowed_origins_matches_ws_hub(ws_hub_env: dict[str, str]) -> None:
+    """Gateway and ws-hub must accept the same ALLOWED_ORIGINS list."""
+    compose = _load_compose(COMPOSE_FILE)
+    services = compose["services"]
+    assert isinstance(services, dict)
+    gateway = services.get("gateway")
+    assert isinstance(gateway, dict), "gateway service must exist"
+    env = gateway.get("environment")
+    assert env is not None, "gateway service must have environment block"
+    if isinstance(env, list):
+        gateway_env: dict[str, str] = {}
+        for entry in env:
+            if "=" in entry:
+                key, value = entry.split("=", 1)
+                gateway_env[key] = value
+            else:
+                gateway_env[entry] = ""
+    else:
+        assert isinstance(env, dict), (
+            f"gateway environment must be dict or list, got {type(env)}"
+        )
+        gateway_env = {k: str(v) for k, v in env.items()}
+
+    assert "ALLOWED_ORIGINS" in gateway_env
+    assert gateway_env["ALLOWED_ORIGINS"] == ws_hub_env["ALLOWED_ORIGINS"]
