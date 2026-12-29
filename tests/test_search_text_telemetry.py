@@ -99,6 +99,12 @@ HIDDEN_REFERER = "http://testserver/news?tab=1&q=REDACTED&faq=2"
         ("next=/events?search%3Dalice%26page%3D2", "next=/events?search%3DREDACTED"),
         ("next=/events?search%253Dalice", "next=/events?search%253DREDACTED"),
         ("next=/events?search=R%26D&page=2", "next=/events?search=REDACTED&page=2"),
+        ("search%3Dalice", "search%3DREDACTED"),
+        ("q%3Dalice&page=2", "q%3DREDACTED&page=2"),
+        (
+            "next=/events?search%2525253Dalice",
+            "next=/events?search%2525253DREDACTED",
+        ),
         # Five times over is past the bound.
         (
             "redirect=%252525252Fnews%252525253Fq%252525253Danna",
@@ -121,6 +127,7 @@ _FIVE_MB = 5 * 1024 * 1024
     [
         ("x=%3Fq%3D", "a"),
         ("x=%3Fq%3D", "%25"),
+        ("x=?q%25", "%25"),
         ("", "%25"),
         ("", "q=&"),
         ("", "?q=a&"),

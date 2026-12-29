@@ -70,7 +70,7 @@ def redact_query(query: str) -> str:
         name, separator, _ = pair.partition("=")
         if separator and unquote_plus(name).lower() in SEARCH_TEXT_PARAMETERS:
             pairs[index] = f"{name}=REDACTED"
-    plain = _ADDRESS_PARAMETER.sub(_HIDDEN, "&".join(pairs))
+    plain = _ADDRESS_PARAMETER.sub(_HIDDEN, f"?{'&'.join(pairs)}")[1:]
     return _mark_cut(_ENCODED_PARAMETER.sub(_HIDDEN, plain), query)
 
 
