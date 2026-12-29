@@ -531,7 +531,7 @@ func TestRunServers_GRPCListenFailure(t *testing.T) {
 		cfg := &config.Config{
 			GRPCPort: "-1",
 		}
-		if err := runServers(context.Background(), nil, nil, nil, cfg, discardLogger()); err != nil {
+		if err := runServers(context.Background(), nil, nil, newMetricsServer(cfg), cfg, discardLogger()); err != nil {
 			os.Exit(1)
 		}
 		return
