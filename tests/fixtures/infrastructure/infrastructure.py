@@ -176,13 +176,6 @@ async def configure_rate_limit(_rate_limit_redis_client):
     ratelimit_module.set_rate_limit_client_factory(None)
 
 
-@pytest.fixture
-def mock_background_tasks():
-    """Mock out background tasks and migrations."""
-    # Add other mocks from conftest.py...
-    yield
-
-
 @pytest_asyncio.fixture
 async def app():
     # Dishka's FastAPI integration stores the application container on

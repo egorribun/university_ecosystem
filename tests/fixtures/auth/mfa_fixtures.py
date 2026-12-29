@@ -70,8 +70,3 @@ async def user_with_totp(user_factory, mfa_totp_enrollment_factory):
     # Attach secret to user object temporarily for easy access in tests
     user._totp_secret = secret
     return user
-
-
-@pytest_asyncio.fixture
-async def test_mfa_challenge(user_with_totp, mfa_challenge_factory):
-    return await mfa_challenge_factory(user_with_totp)
