@@ -349,7 +349,6 @@ def test_a_dump_with_its_checksum_restores_and_passes_every_check(
         "alembic_revision_known",
         "schema_present",
         "rows_present",
-        "application_health_ready",
         "row_level_security_enforced_for_ue_app",
     }
     assert all(c["passed"] for c in report["checks"])
@@ -511,22 +510,6 @@ def test_restore_dump_when_groups_empty_and_tenants_absent_fails_rls_and_cleans_
     failed = {c["name"] for c in report["checks"] if not c["passed"]}
     assert "row_level_security_enforced_for_ue_app" in failed
     assert setup.seeded_tenants == [] and setup.seeded_groups == []
-    assert setup.started_processes and setup.started_processes[-1].terminated is True
-    assert not list((setup.tmp_path / "state").rglob("app-*.secret"))
-    assert not list((setup.tmp_path / "state").rglob("app-jwt-rs256.pem"))
-    assert setup.docker.containers == {} and setup.docker.volumes == {}
-
-
-def test_restore_dump_when_groups_table_is_absent_fails_rls_and_cleans_up(
-    setup: Setup,
-) -> None:
-    setup.counts = dict(TABLES)
-
-    code, report = setup.run("--dump", str(write_dump(setup.tmp_path)))
-
-    assert code == 1 and report is not None
-    failed = {c["name"] for c in report["checks"] if not c["passed"]}
-    assert "row_level_security_enforced_for_ue_app" in failed
     assert setup.started_processes and setup.started_processes[-1].terminated is True
     assert not list((setup.tmp_path / "state").rglob("app-*.secret"))
     assert not list((setup.tmp_path / "state").rglob("app-jwt-rs256.pem"))

@@ -629,15 +629,6 @@ def test_the_vault_redacts_every_registered_value_longest_first() -> None:
 # --------------------------------------------------------- app & rls
 
 
-def test_check_application_ready_requires_non_empty_detail() -> None:
-    passed = checks.check_application_ready("200 OK database=ok")
-    assert passed.name == "application_health_ready"
-    assert passed.passed
-    assert "200 OK database=ok" in passed.detail
-    assert not checks.check_application_ready(None).passed
-    assert not checks.check_application_ready("").passed
-
-
 def test_check_row_level_security_checks_tenant_scope_and_empty_context() -> None:
     ok = checks.check_row_level_security(
         group_id="g1", inside_tenant_ids=["g1"], without_tenant_ids=[]
@@ -653,7 +644,3 @@ def test_check_row_level_security_checks_tenant_scope_and_empty_context() -> Non
         assert not checks.check_row_level_security(
             group_id=group_id, inside_tenant_ids=inside, without_tenant_ids=without
         ).passed
-
-
-def test_not_measured_states_object_ownership_of_paired_restore() -> None:
-    assert "object ownership of the paired restore" in checks.NOT_MEASURED

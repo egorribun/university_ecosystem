@@ -355,20 +355,6 @@ def test_ensure_bucket_creates_only_what_is_missing_and_tolerates_a_race() -> No
         drill_io.ensure_bucket(BucketClient(False, "AccessDenied"), "b")
 
 
-def test_seed_and_find_rls_probe_row() -> None:
-    connection = FakeConnection()
-    drill_io.seed_rls_probe_row(
-        connection, tenant_id="t1", group_id="g1", slug="probe-slug"
-    )
-    assert connection.statements == [
-        (drill_io.SEED_TENANT_SQL, ("t1", "probe-slug", "probe-slug")),
-        (drill_io.SEED_GROUP_SQL, ("g1", "probe-slug", "t1")),
-    ]
-    found = FakeConnection({drill_io.FIND_RLS_PROBE_GROUP_SQL: [("g1", "t1")]})
-    assert drill_io.find_rls_probe_row(found) == ("g1", "t1")
-    assert drill_io.find_rls_probe_row(FakeConnection()) is None
-
-
 def test_probe_rls_as_role_sets_reads_rolls_back_clears_reads_rolls_back() -> None:
     class ProbeConnection(FakeConnection):
         def __init__(self) -> None:

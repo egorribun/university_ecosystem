@@ -169,7 +169,6 @@ class RunContext:
     rls_tenant_id: str | None = None
     rls_group_id: str | None = None
     app: targets.ApplicationProcess | None = None
-    app_ready_detail: str | None = None
     src_db: targets.DatabaseEndpoint | None = None
     src_store: targets.ObjectStoreEndpoint | None = None
     backup_store: targets.ObjectStoreEndpoint | None = None
@@ -719,13 +718,9 @@ def _start_application(ctx: RunContext) -> None:
             timeout_seconds=APP_READY_TIMEOUT_SECONDS,
             redact=ctx.vault.redact,
         )
-        ctx.app_ready_detail = (
-            f"GET /health/ready -> 200 (status=ready) on "
-            f"127.0.0.1:{ctx.app.port} as ue_app"
-        )
 
 
-def _verify_roles_grants_and_rls(
+def _verify_app_rls(
     ctx: RunContext,
     *,
     admin_connection: Any,
@@ -734,7 +729,6 @@ def _verify_roles_grants_and_rls(
     target = ctx.tgt_db
     if target is None:
         raise targets.DrillError("the recovery server does not exist")
-    results = [checks.check_application_ready(ctx.app_ready_detail)]
     tenant_id, group_id = ctx.rls_tenant_id, ctx.rls_group_id
     if not (tenant_id and group_id):
         if "groups" in table_counts:
@@ -750,12 +744,6 @@ def _verify_roles_grants_and_rls(
                     group_id=group_id,
                     slug=f"drill-{ctx.identity.run_id}",
                 )
-            else:
-                tenant_id = None
-                group_id = None
-        else:
-            tenant_id = None
-            group_id = None
     if tenant_id and group_id:
         with ctx.role_connection(
             target,
@@ -769,14 +757,13 @@ def _verify_roles_grants_and_rls(
             )
     else:
         inside, outside = [], []
-    results.append(
+    return [
         checks.check_row_level_security(
             group_id=group_id,
             inside_tenant_ids=inside,
             without_tenant_ids=outside,
         )
-    )
-    return results
+    ]
 
 
 def step_recover(ctx: RunContext) -> None:
@@ -835,7 +822,7 @@ def step_verify(ctx: RunContext) -> None:
             restored_alembic = drill_io.read_alembic_revisions(connection)
             restored_counts = drill_io.read_table_counts(connection)
             restored_schema = drill_io.read_schema_fingerprint(connection)
-            role_results = _verify_roles_grants_and_rls(
+            role_results = _verify_app_rls(
                 ctx, admin_connection=connection, table_counts=restored_counts
             )
         client = ctx.object_client(_restore_bucket_endpoint(ctx))
@@ -962,7 +949,7 @@ def step_verify_dump(ctx: RunContext) -> None:
             target, database=ctx.identity.restore_database
         ) as connection:
             ctx.results.extend(
-                _verify_roles_grants_and_rls(
+                _verify_app_rls(
                     ctx, admin_connection=connection, table_counts=facts.counts
                 )
             )

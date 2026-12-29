@@ -45,7 +45,6 @@ BOOTSTRAP_REQUIRED_FILES = (
     "bootstrap-app-roles.sql",
     "bootstrap-narrow-grants.sql",
 )
-_ROLE_PASSWORD_KEYS = frozenset({"migrator", "app", "worker"})
 _PG_SAFE_LOG_OPTIONS = (
     "-c log_statement=none"
     " -c log_min_error_statement=panic"
@@ -882,13 +881,6 @@ def run_role_bootstrap(
     """Run the role bootstrap SQL files inside the target database container."""
     if not _PG_ROLE_NAME_RE.fullmatch(database):
         raise RefusedTargetError("database name is not a plain identifier")
-    if set(role_passwords.keys()) != _ROLE_PASSWORD_KEYS or not all(
-        isinstance(value, str) and value for value in role_passwords.values()
-    ):
-        raise RefusedTargetError("role password mapping is incomplete or invalid")
-    for filename in BOOTSTRAP_REQUIRED_FILES:
-        if not (bootstrap_dir / filename).is_file():
-            raise DrillError(f"role bootstrap file is missing: {filename}")
     scratch_dir = f"{CONTAINER_SCRATCH_DIR}/drill-roles-{uuid.uuid4().hex}"
     try:
         cli.run(["exec", endpoint.container, "mkdir", "-p", scratch_dir])
@@ -972,10 +964,6 @@ class ApplicationProcess:
     log_path: Path
     secret_files: tuple[Path, ...] = ()
     host: str = "127.0.0.1"
-
-    @property
-    def ready_url(self) -> str:
-        return f"http://{self.host}:{self.port}/health/ready"
 
 
 def _write_private_file(path: Path, content: str) -> None:

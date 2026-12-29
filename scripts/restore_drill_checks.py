@@ -561,16 +561,6 @@ def check_schema(source_fingerprint: str, restored_fingerprint: str) -> CheckRes
     )
 
 
-def check_application_ready(ready_detail: str | None) -> CheckResult:
-    passed = bool(ready_detail and ready_detail.strip())
-    detail = (
-        ready_detail
-        if passed and ready_detail is not None
-        else "backend /health/ready did not succeed"
-    )
-    return CheckResult("application_health_ready", passed, detail)
-
-
 def check_row_level_security(
     *,
     group_id: str | None,

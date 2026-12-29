@@ -224,9 +224,10 @@ target. One run:
    reported as behind, because the `migrations` service upgrades it at start),
    `schema_present` and `rows_present`, records the exact row count of every
    table in the report (`profile.table_row_counts`) so an operator can compare
-   tables with the source, and verifies `application_health_ready` and
+   tables with the source, and verifies
    `row_level_security_enforced_for_ue_app` (roles, memberships, and grants are
-   enforced by the `bootstrap_roles` stage). For
+   enforced by the `bootstrap_roles` stage; the recorded `start_application`
+   stage shows that the application came up). For
    `row_level_security_enforced_for_ue_app`, the drill uses an existing
    `public.groups` row with a non-null `tenant_id` when present; otherwise, if
    `tenants` and `groups` exist, it seeds one throwaway probe tenant and group
@@ -294,7 +295,6 @@ explains why.
 | `restored_object_count_matches_manifest` | The bucket and the manifest disagree. |
 | `table_row_counts_match_source`, `schema_matches_source` | Another table or the schema (columns, indexes, constraints) differs from the source. |
 | `encrypted_field_*`, `plaintext_not_stored` | The field is unreadable with the right key, readable with a wrong one, unreadable through a key ring that lists another key first, or stored in clear. |
-| `application_health_ready` | The backend started under `ENVIRONMENT=testing` with `ue_app` did not return HTTP 200 with `{"status": "ready"}` from `GET /health/ready`. |
 | `row_level_security_enforced_for_ue_app` | As `ue_app`, reading with `app.current_tenant` set failed to return the probed group row (the seeded row in `run`, or in `restore-dump` an existing `public.groups` row with a non-null `tenant_id` when present and a throwaway row seeded after recording `profile.table_row_counts` otherwise), or reading without a tenant returned a row. |
 
 A run is evidence for its own source revision, profile and the Docker host only.

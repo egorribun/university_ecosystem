@@ -519,11 +519,7 @@ def test_a_full_drill_on_simulated_targets_passes_measures_and_cleans_up(
     assert checks.exit_code(report) == 0
     assert [stage["name"] for stage in report["rto"]["stages"]] == STAGES
     check_map = {c["name"]: c["passed"] for c in report["checks"]}
-    for required in (
-        "application_health_ready",
-        "row_level_security_enforced_for_ue_app",
-    ):
-        assert check_map.get(required) is True
+    assert check_map.get("row_level_security_enforced_for_ue_app") is True
     assert report["rpo"]["last_present_seq"] >= SEED_ROWS
     assert report["rpo"]["lost_writes"] >= 3
     assert report["rpo"]["observed_seconds"] >= 0

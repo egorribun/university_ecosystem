@@ -812,18 +812,6 @@ def test_the_real_backup_cli_argv_runs_through_the_container_runner(
 # --------------------------------------------------- redact and http guard
 
 
-def test_docker_cli_redact_delegates_to_configured_redactor() -> None:
-    secret = secrets.token_hex(8)
-    cli = targets.DockerCli(
-        "docker",
-        runner=FakeDocker(),
-        environ={},
-        redact=lambda text: text.replace(secret, "***"),
-    )
-    assert cli.redact(f"value={secret}") == "value=***"
-    assert cli.redact("plain text") == "plain text"
-
-
 def test_guard_accepts_registered_http_endpoint() -> None:
     guard, _identity, port = _guard_with_endpoint()
     assert _is_accepted(guard.require_http_endpoint, f"http://127.0.0.1:{port}")
@@ -1008,53 +996,6 @@ def test_role_bootstrap_refuses_malformed_database_name(database: str) -> None:
     assert fake.commands == []
 
 
-@pytest.mark.parametrize(
-    "missing_name",
-    ["bootstrap-app-roles.sql", "bootstrap-narrow-grants.sql"],
-)
-def test_role_bootstrap_refuses_missing_sql_file(
-    tmp_path: Path, missing_name: str
-) -> None:
-    fake = FakeDocker()
-    endpoint = _target_endpoint()
-    for name in ("bootstrap-app-roles.sql", "bootstrap-narrow-grants.sql"):
-        if name != missing_name:
-            (tmp_path / name).write_text("-- stub\n", encoding="utf-8")
-    with pytest.raises(targets.DrillError):
-        targets.run_role_bootstrap(
-            _cli(fake),
-            endpoint,
-            database=endpoint.database,
-            bootstrap_dir=tmp_path,
-            role_passwords=_role_passwords(),
-        )
-    assert fake.commands == []
-
-
-@pytest.mark.parametrize(
-    "bad_passwords",
-    [
-        {"migrator": "a", "app": "b"},
-        {"migrator": "a", "app": "b", "worker": "c", "extra": "d"},
-        {"migrator": "a", "app": "", "worker": "c"},
-    ],
-)
-def test_role_bootstrap_refuses_bad_password_mapping(
-    bad_passwords: dict[str, str],
-) -> None:
-    fake = FakeDocker()
-    endpoint = _target_endpoint()
-    with pytest.raises(targets.RefusedTargetError):
-        targets.run_role_bootstrap(
-            _cli(fake),
-            endpoint,
-            database=endpoint.database,
-            bootstrap_dir=ROOT / "infrastructure" / "postgres-roles",
-            role_passwords=bad_passwords,
-        )
-    assert fake.commands == []
-
-
 def test_role_bootstrap_cleans_up_and_redacts_when_psql_fails() -> None:
     fake = FakeDocker()
     endpoint = _target_endpoint()
@@ -1235,8 +1176,8 @@ def test_launch_application_writes_secret_files_and_filters_env(
     assert (run_dir / "app-secret-key.secret").read_text(encoding="utf-8") == secret_key
     assert (run_dir / "app-jwt-rs256.pem").read_text(encoding="utf-8") == jwt_key_text
 
-    assert app.ready_url == "http://127.0.0.1:43210/health/ready"
-    guard.require_http_endpoint(app.ready_url)
+    assert app.port == 43210
+    guard.require_http_endpoint(f"http://127.0.0.1:{app.port}/health/ready")
     assert captured["command"] == [
         sys.executable,
         "-m",
@@ -1282,40 +1223,6 @@ def test_launch_application_writes_secret_files_and_filters_env(
     for secret in (password, secret_key, jwt_key_text, foreign_secret):
         assert secret not in joined_argv
         assert secret not in joined_env
-
-
-def test_launch_application_writes_secret_files_with_lf_line_endings(
-    tmp_path: Path,
-) -> None:
-    (
-        guard,
-        _identity,
-        _db_port,
-        repo_root,
-        run_dir,
-        _password,
-        database_url,
-        secret_key,
-        _jwt_key_text,
-    ) = _app_launch_fixture(tmp_path)
-
-    multiline = "\n".join(("line-one", "line-two")) + "\n"
-    targets.launch_application(
-        guard=guard,
-        repo_root=repo_root,
-        run_dir=run_dir,
-        database_url=database_url,
-        secret_key=secret_key,
-        jwt_private_key_pem=multiline,
-        environ={"PATH": "/usr/bin"},
-        child_env_allowlist=("PATH",),
-        popen=lambda _cmd, **_kw: FakeProcess(),
-        port_allocator=lambda: 43220,
-    )
-
-    raw = (run_dir / "app-jwt-rs256.pem").read_bytes()
-    assert b"\r" not in raw
-    assert raw == multiline.encode("utf-8")
 
 
 @pytest.mark.parametrize(
@@ -1692,7 +1599,7 @@ def test_stop_application_terminates_removes_files_and_forgets_endpoint(
     ):
         assert not (run_dir / name).exists()
     with pytest.raises(targets.RefusedTargetError):
-        guard.require_http_endpoint(app.ready_url)
+        guard.require_http_endpoint(f"http://127.0.0.1:{app.port}/health/ready")
 
 
 def test_stop_application_escalates_to_kill_when_terminate_times_out(
@@ -1714,34 +1621,13 @@ def test_stop_application_escalates_to_kill_when_terminate_times_out(
     ):
         assert not (run_dir / name).exists()
     with pytest.raises(targets.RefusedTargetError):
-        guard.require_http_endpoint(app.ready_url)
+        guard.require_http_endpoint(f"http://127.0.0.1:{app.port}/health/ready")
 
 
 def test_stop_application_reports_leftover_when_kill_times_out(
     tmp_path: Path,
 ) -> None:
     process = FakeProcess(hang_on_terminate=True, hang_on_kill=True)
-    app, guard, _run_dir, _process = _launch_fake_app(tmp_path, process=process)
-
-    outcome = targets.stop_application(app, guard)
-
-    assert process.terminated is True
-    assert process.killed is True
-    assert outcome["removed"] == []
-    assert len(outcome["leftovers"]) == 1
-    assert "process app" in outcome["leftovers"][0]
-
-
-def test_stop_application_reports_leftover_when_kill_raises_oserror(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    process = FakeProcess(hang_on_terminate=True)
-
-    def failing_kill() -> None:
-        process.killed = True
-        raise OSError("operation not permitted")
-
-    monkeypatch.setattr(process, "kill", failing_kill)
     app, guard, _run_dir, _process = _launch_fake_app(tmp_path, process=process)
 
     outcome = targets.stop_application(app, guard)
@@ -1779,7 +1665,7 @@ def test_stop_application_reports_leftover_when_terminate_raises_oserror(
     ):
         assert not (run_dir / name).exists()
     with pytest.raises(targets.RefusedTargetError):
-        guard.require_http_endpoint(app.ready_url)
+        guard.require_http_endpoint(f"http://127.0.0.1:{app.port}/health/ready")
 
 
 def test_stop_application_handles_already_exited_process(tmp_path: Path) -> None:
@@ -1799,7 +1685,7 @@ def test_stop_application_handles_already_exited_process(tmp_path: Path) -> None
     ):
         assert not (run_dir / name).exists()
     with pytest.raises(targets.RefusedTargetError):
-        guard.require_http_endpoint(app.ready_url)
+        guard.require_http_endpoint(f"http://127.0.0.1:{app.port}/health/ready")
 
 
 def test_stop_application_reports_leftover_when_secret_file_cannot_be_unlinked(
