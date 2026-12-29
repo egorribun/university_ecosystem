@@ -520,7 +520,9 @@ async def test_created_lesson_is_checked_and_recorded_for_the_audit_trail() -> N
         )
 
     require.assert_awaited_once_with(uow.session, teacher_id, tenant_id=tenant_id)
-    uow.schedules.get_conflict_candidates.assert_awaited_once_with(group_id, "Dr. Ada")
+    uow.schedules.get_conflict_candidates.assert_awaited_once_with(
+        group_id, "Dr. Ada", teacher_id=teacher_id
+    )
     factory.return_value.record_domain_event.assert_awaited_once_with(
         uow.session,
         event_type="SCHEDULE_CREATED",
@@ -567,3 +569,80 @@ async def test_moved_lesson_is_checked_and_recorded_with_both_states() -> None:
         },
         actor_id=actor_id,
     )
+
+
+@pytest.mark.asyncio
+async def test_create_schedule_forwards_teacher_id_to_conflict_lookup() -> None:
+    group_id, teacher_id, tenant_id, creator_id = (uuid.uuid4() for _ in range(4))
+    created = _make_schedule(group_id)
+    uow = _make_uow()
+    uow.schedules.create = AsyncMock(return_value=created)
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[])
+    data = schemas.ScheduleCreate(
+        group_id=group_id,
+        subject="Physics",
+        teacher="Dr. Ada",
+        teacher_id=teacher_id,
+        weekday="monday",
+        start_time=datetime(2026, 9, 1, 9, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 1, 10, 30, tzinfo=UTC),
+    )
+
+    with (
+        patch(f"{_MODULE}.require_teacher_account", AsyncMock()),
+        patch("app.services.audit_service.get_secure_audit_service") as factory,
+    ):
+        factory.return_value.record_domain_event = AsyncMock()
+        await ScheduleService(uow, optimizer).create_schedule(
+            data, creator_id=creator_id, tenant_id=tenant_id
+        )
+
+    uow.schedules.get_conflict_candidates.assert_awaited_once_with(
+        group_id, "Dr. Ada", teacher_id=teacher_id
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_omitted_teacher_id_forwards_existing_link() -> None:
+    group_id, existing_teacher_id = uuid.uuid4(), uuid.uuid4()
+    current = _make_schedule(group_id)
+    current.teacher_id = existing_teacher_id
+    updated = _make_schedule(group_id, schedule_id=current.id, room="202")
+    updated.teacher_id = existing_teacher_id
+    uow = _make_uow()
+    uow.schedules.get_for_update_fresh = AsyncMock(return_value=current)
+    uow.schedules.update = AsyncMock(return_value=updated)
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[])
+    data = schemas.ScheduleUpdate(room="202")
+
+    with patch("app.services.audit_service.get_secure_audit_service") as factory:
+        factory.return_value.record_domain_event = AsyncMock()
+        await ScheduleService(uow, optimizer).update_schedule(current.id, data)
+
+    uow.schedules.get_conflict_candidates.assert_awaited_once_with(
+        group_id, "Dr. Ada", teacher_id=existing_teacher_id
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_explicit_null_teacher_id_clears_link_in_conflict_lookup() -> (
+    None
+):
+    group_id, existing_teacher_id = uuid.uuid4(), uuid.uuid4()
+    current = _make_schedule(group_id)
+    current.teacher_id = existing_teacher_id
+    updated = _make_schedule(group_id, schedule_id=current.id)
+    uow = _make_uow()
+    uow.schedules.get_for_update_fresh = AsyncMock(return_value=current)
+    uow.schedules.update = AsyncMock(return_value=updated)
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[])
+    data = schemas.ScheduleUpdate(teacher_id=None)
+
+    with patch("app.services.audit_service.get_secure_audit_service") as factory:
+        factory.return_value.record_domain_event = AsyncMock()
+        await ScheduleService(uow, optimizer).update_schedule(current.id, data)
+
+    uow.schedules.get_conflict_candidates.assert_awaited_once_with(group_id, "Dr. Ada")

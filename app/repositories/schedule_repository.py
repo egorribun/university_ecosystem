@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import func, or_, select, text
 
 import app.models as models
 from app.repositories.base import BaseRepository
@@ -75,7 +75,11 @@ class ScheduleRepository(
         )
 
     async def get_conflict_candidates(
-        self, group_id: uuid.UUID, teacher: str | Sequence[str] | None
+        self,
+        group_id: uuid.UUID,
+        teacher: str | Sequence[str] | None,
+        *,
+        teacher_id: uuid.UUID | None = None,
     ) -> Sequence[ScheduleDTO]:
         """Read every row relevant to a conflict check, bypassing the display limit.
 
@@ -84,13 +88,16 @@ class ScheduleRepository(
         so conflict checks use a fresh unbounded database query.
         """
         criteria = [self.model.group_id == group_id]
-        teachers: tuple[str, ...]
-        if isinstance(teacher, str):
-            teachers = (teacher,) if teacher else ()
-        else:
-            teachers = tuple(name for name in teacher or () if name)
-        if teachers:
-            criteria.append(self.model.teacher.in_(teachers))
+        raw_teachers = (teacher,) if isinstance(teacher, str) else (teacher or ())
+        normalized_teachers = tuple(
+            cleaned for name in raw_teachers if (cleaned := name.strip().lower())
+        )
+        if normalized_teachers:
+            criteria.append(
+                func.lower(func.trim(self.model.teacher)).in_(normalized_teachers)
+            )
+        if teacher_id is not None:
+            criteria.append(self.model.teacher_id == teacher_id)
 
         stmt = (
             select(self.model)

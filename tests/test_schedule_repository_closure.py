@@ -255,6 +255,6 @@ async def test_conflict_candidates_accept_multiple_teacher_names():
     assert candidates == [dto]
     statement = str(repo.db.execute.await_args.args[0])
     assert "schedule.group_id" in statement
-    assert "schedule.teacher IN" in statement
+    assert "lower(trim(schedule.teacher)) IN" in statement
     assert " OR " in statement
     assert "LIMIT" not in statement.upper()
