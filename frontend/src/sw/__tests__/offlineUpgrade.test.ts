@@ -3,12 +3,7 @@ import { openDB, unwrap } from "idb"
 import { IDBFactory } from "fake-indexeddb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import {
-  initOfflineQueue,
-  processPendingNavigations,
-  storePendingNavigation,
-  STORES,
-} from "../offline"
+import { initOfflineQueue, processOfflineQueues, storePendingNavigation, STORES } from "../offline"
 import { REPLAY_LEASE_STORE } from "../replayLease"
 
 const DB_NAME = "notification-interactions"
@@ -297,7 +292,7 @@ describe("offline database upgrade", () => {
 
     const observer = observeDatabaseConnections()
     let pendingUpgrade: ReturnType<typeof openDB> | undefined
-    const pendingReplay = processPendingNavigations()
+    const pendingReplay = processOfflineQueues()
     const replaySettled = pendingReplay.then(
       () => null,
       (error: unknown) => error

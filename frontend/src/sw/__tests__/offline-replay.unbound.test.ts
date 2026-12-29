@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   initOfflineQueue,
-  processPendingReports,
+  processOfflineQueues,
   readPendingReports,
   addRecord,
   STORES,
@@ -53,11 +53,11 @@ describe("replay never sends an unbound record", () => {
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
 
-    await processPendingReports()
+    await processOfflineQueues()
     expect(fetchMock).not.toHaveBeenCalled()
 
     onlineSpy.mockReturnValue(true)
-    await processPendingReports()
+    await processOfflineQueues()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -77,7 +77,7 @@ describe("replay never sends an unbound record", () => {
     vi.stubGlobal("fetch", fetchMock)
 
     await enqueue({ label: "success", idempotencyKey: "key-success" })
-    await processPendingReports()
+    await processOfflineQueues()
 
     expect(await readPendingReports()).toEqual([
       expect.objectContaining({ label: "success", retryCount: 0 }),
@@ -100,7 +100,7 @@ describe("replay never sends an unbound record", () => {
     vi.stubGlobal("fetch", fetchMock)
 
     await enqueue({ label: "failed", idempotencyKey: "key-failed" })
-    await processPendingReports()
+    await processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(closeMock).not.toHaveBeenCalled()
@@ -123,7 +123,7 @@ describe("replay never sends an unbound record", () => {
     await enqueue({ label: "network-error", idempotencyKey: "key-network" })
     await enqueue({ label: "exhausted", idempotencyKey: "key-exhausted", retryCount: 5 })
 
-    await processPendingReports()
+    await processOfflineQueues()
 
     const remaining = await readPendingReports()
     expect(remaining.map((record) => record.label)).toEqual([
@@ -143,7 +143,7 @@ describe("replay never sends an unbound record", () => {
       vi.stubGlobal("fetch", fetchMock)
       await enqueue({ label: `status-${status}`, idempotencyKey: `key-${status}` })
 
-      await processPendingReports()
+      await processOfflineQueues()
 
       const remaining = await readPendingReports()
       expect(fetchMock).not.toHaveBeenCalled()
@@ -162,7 +162,7 @@ describe("replay never sends an unbound record", () => {
       payload: { value: "payload" },
     })
 
-    await processPendingReports()
+    await processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(await readPendingReports()).toEqual([

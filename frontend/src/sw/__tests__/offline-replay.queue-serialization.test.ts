@@ -3,13 +3,7 @@ import { IDBFactory } from "fake-indexeddb"
 import { openDB } from "idb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import {
-  initOfflineQueue,
-  processOfflineQueues,
-  processPendingReports,
-  processPendingNavigations,
-  STORES,
-} from "../offline"
+import { initOfflineQueue, processOfflineQueues, STORES } from "../offline"
 
 vi.mock("../logger", () => ({ warn: vi.fn(), error: vi.fn() }))
 vi.mock("idb", async (importOriginal) => {
@@ -126,9 +120,9 @@ describe(": overlapping worker queue triggers", () => {
     })
     vi.stubGlobal("__openDbOverride__", open)
 
-    const first = processPendingReports()
-    const second = processPendingNavigations()
-    const third = processPendingReports()
+    const first = processOfflineQueues()
+    const second = processOfflineQueues()
+    const third = processOfflineQueues()
     try {
       await vi.waitFor(() => expect(open).toHaveBeenCalledOnce())
       await new Promise((resolve) => setTimeout(resolve, 100))

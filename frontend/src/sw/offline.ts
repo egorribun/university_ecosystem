@@ -785,11 +785,3 @@ function replayHeaders(
     ...(record.idempotencyKey ? { "Idempotency-Key": record.idempotencyKey } : {}),
   }
 }
-
-export function processPendingNavigations(): Promise<void> {
-  return processOfflineQueues()
-}
-
-export function processPendingReports(): Promise<void> {
-  return processOfflineQueues()
-}

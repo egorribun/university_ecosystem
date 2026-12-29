@@ -1,7 +1,7 @@
 import { IDBFactory } from "fake-indexeddb"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { initPushHandlers } from "../push"
-import { processPendingNavigations, readPendingNavigations, readPendingReports } from "../offline"
+import { processOfflineQueues, readPendingNavigations, readPendingReports } from "../offline"
 
 vi.mock("../logger", () => ({ warn: vi.fn() }))
 
@@ -83,7 +83,7 @@ it.each([false, true])(
     clients.openWindow.mockResolvedValue({})
     // The window no longer vouches for the session, so the bound records must stay queued.
     clients.matchAll.mockResolvedValue([windowAnswering(null)])
-    await processPendingNavigations()
+    await processOfflineQueues()
 
     expect(clients.openWindow).not.toHaveBeenCalled()
     // The click POST itself was attempted once; the refused replay pass attempted nothing more.

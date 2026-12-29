@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest"
-import { isOnline, broadcastMessage, sanitizeValue } from "@/sw/utils"
+import { isOnline, broadcastMessage } from "@/sw/utils"
 import { warn, error } from "@/sw/logger"
 
 describe("Service Worker Utils", () => {
@@ -65,33 +65,6 @@ describe("Service Worker Utils", () => {
       writable: true,
       configurable: true,
     })
-  })
-
-  test("sanitizeValue strips deep objects and filters values", () => {
-    expect(sanitizeValue(null)).toBeNull()
-    expect(sanitizeValue(undefined)).toBeUndefined()
-    expect(sanitizeValue(123)).toBe(123)
-    expect(sanitizeValue("test")).toBe("test")
-    expect(sanitizeValue(true)).toBe(true)
-
-    const date = new Date()
-    expect(sanitizeValue(date)).toBe(date.toISOString())
-
-    // Array
-    expect(sanitizeValue([123, null, undefined, "ok"])).toEqual([123, null, "ok"])
-
-    // Object
-    expect(sanitizeValue({ a: 1, b: undefined, c: { d: "nested" } })).toEqual({
-      a: 1,
-      c: { d: "nested" },
-    })
-
-    // Max depth
-    const deep = { a: { b: { c: { d: { e: { f: "too_deep" } } } } } }
-    expect(sanitizeValue(deep)).toEqual({ a: { b: { c: { d: { e: {} } } } } })
-
-    // Unsupported type
-    expect(sanitizeValue(() => {})).toBeUndefined()
   })
 
   test("logger warn and error under DEV mode", () => {

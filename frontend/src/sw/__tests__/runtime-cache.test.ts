@@ -48,8 +48,6 @@ vi.mock("../offline", () => ({
   readPendingNavigations: vi.fn(),
   storePendingReport: vi.fn(),
   readPendingReports: vi.fn(),
-  processPendingNavigations: vi.fn(),
-  processPendingReports: vi.fn(),
   sanitizeReportPayload: vi.fn(),
 }))
 

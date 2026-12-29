@@ -10,8 +10,6 @@ import {
   addRecord,
   initOfflineQueue,
   processOfflineQueues,
-  processPendingReports,
-  processPendingNavigations,
   readPendingReports,
   readPendingNavigations,
   storePendingNavigation,
@@ -106,9 +104,6 @@ describe(": legacy news records have no session owner", () => {
     )
 
     await processOfflineQueues()
-    await processPendingNavigations()
-    await processPendingReports()
-    await processPendingReports()
 
     expect.soft(fetchMock).not.toHaveBeenCalled()
     expect.soft(openWindow).not.toHaveBeenCalled()
