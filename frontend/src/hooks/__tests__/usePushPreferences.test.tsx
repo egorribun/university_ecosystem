@@ -1248,12 +1248,15 @@ describe("usePushPreferences", () => {
         throw new Error("unsub fail")
       }),
     }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
     mockResolveServiceWorkerRegistration.mockResolvedValue({
       pushManager: { getSubscription: vi.fn(async () => sub) },
-    } as any)
+    } as unknown as ServiceWorkerRegistration)
     mockDeleteSubscription.mockRejectedValue(new Error("delete fail"))
     const onNotify = vi.fn()
     const { result } = renderHook(() => usePushPreferences({ onNotify }), { wrapper })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
       await result.current.disableNotifications()
@@ -1264,6 +1267,8 @@ describe("usePushPreferences", () => {
       "Failed to delete push subscription on server",
       expect.anything()
     )
+    expect(result.current.notificationsEnabled).toBe(true)
+    expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
     // unsubscribed=false and delete failed -> disableFailed warning
     expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1271,6 +1276,33 @@ describe("usePushPreferences", () => {
         severity: "warning",
       })
     )
+  })
+
+  it("keeps push enabled and consent intact when unsubscribe returns false and server deletion fails", async () => {
+    const sub = {
+      endpoint: "https://endpoint",
+      unsubscribe: vi.fn(async () => false),
+    }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
+    mockResolveServiceWorkerRegistration.mockResolvedValue({
+      pushManager: { getSubscription: vi.fn(async () => sub) },
+    } as unknown as ServiceWorkerRegistration)
+    mockDeleteSubscription.mockRejectedValue(new Error("delete fail"))
+    const onNotify = vi.fn()
+    const { result } = await renderReady({ onNotify })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    await act(async () => {
+      await result.current.disableNotifications()
+    })
+
+    expect(result.current.notificationsEnabled).toBe(true)
+    expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+    expect(onNotify).toHaveBeenCalledWith({
+      text: "notifications:messages.disableFailed",
+      severity: "warning",
+    })
   })
 
   it("disableNotifications: outer error → disableFailed + logError (267-271)", async () => {
@@ -2149,17 +2181,22 @@ describe("usePushPreferences", () => {
       endpoint: "https://endpoint",
       unsubscribe: vi.fn(async () => true),
     }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
     mockResolveServiceWorkerRegistration.mockResolvedValue({
       pushManager: { getSubscription: vi.fn(async () => sub) },
     } as unknown as ServiceWorkerRegistration)
     mockDeleteSubscription.mockRejectedValue(new Error("delete fail"))
     const onNotify = vi.fn()
     const { result } = await renderReady({ onNotify })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
       await result.current.disableNotifications()
     })
 
+    expect(result.current.notificationsEnabled).toBe(false)
+    expect(mockSetPushConsent).toHaveBeenCalledWith(false, { explicit: true })
     expect(onNotify).toHaveBeenCalledWith({
       text: "notifications:messages.disabledLocal",
       severity: "warning",
@@ -2171,17 +2208,22 @@ describe("usePushPreferences", () => {
       endpoint: "https://endpoint",
       unsubscribe: vi.fn(async () => false),
     }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
     mockResolveServiceWorkerRegistration.mockResolvedValue({
       pushManager: { getSubscription: vi.fn(async () => sub) },
     } as unknown as ServiceWorkerRegistration)
     mockDeleteSubscription.mockResolvedValue(undefined)
     const onNotify = vi.fn()
     const { result } = await renderReady({ onNotify })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
       await result.current.disableNotifications()
     })
 
+    expect(result.current.notificationsEnabled).toBe(false)
+    expect(mockSetPushConsent).toHaveBeenCalledWith(false, { explicit: true })
     expect(onNotify).toHaveBeenCalledWith({
       text: "notifications:messages.disableFailed",
       severity: "warning",

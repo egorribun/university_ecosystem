@@ -359,8 +359,10 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         }
         if (!isSameOwner()) return
       }
-      setPushSubscription(null)
-      setPushConsent(false, { explicit: true })
+      if (unsubscribed || serverDeleted) {
+        setPushSubscription(null)
+        setPushConsent(false, { explicit: true })
+      }
       if (unsubscribed && serverDeleted) {
         notify({ text: t("notifications:messages.disabled"), severity: "success" })
       } else if (unsubscribed) {
