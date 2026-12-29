@@ -328,6 +328,36 @@ async def test_a_draft_goes_while_row_security_filters_the_session(
 
 
 @pytest.mark.asyncio
+async def test_an_event_switched_on_by_an_earlier_release_is_no_draft_afterwards(
+    db_session: AsyncSession,
+) -> None:
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(days=5)
+    draft = await repo.create(_draft_data("Switched on by an old pod", old_time))
+    # The earlier release does not know the column: it moves only the switch.
+    await db_session.execute(
+        sa.update(Event).where(Event.id == draft.id).values(is_active=True)
+    )
+    await db_session.commit()
+
+    await repo.update(draft.id, {"is_active": False})
+    await db_session.commit()
+
+    key = _event_key(draft.id)
+    backend = _Backend([StoredObject(key, old_time)])
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session, backend=backend, now=NOW
+    )
+
+    assert deleted == 0
+    assert backend.deleted == []
+    assert await _event_ids(db_session) == {draft.id}
+    row = await db_session.get(Event, draft.id, populate_existing=True)
+    assert row is not None
+    assert row.is_published is True
+
+
+@pytest.mark.asyncio
 async def test_draft_published_right_before_or_during_cleanup_is_kept(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -90,6 +90,11 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         was_active = bool(existing.is_active)
         was_unpublished = existing.is_published is False
         data = {k: v for k, v in obj_in.items() if k != "is_published"}
+        if was_active and was_unpublished:
+            # An event that is on is no draft. An earlier release switches one on
+            # without noting it, and the clean-up of abandoned drafts would
+            # delete it once it is switched off again.
+            data["is_published"] = True
         claimed_first_publish = False
         if data.get("is_active") is True and was_unpublished:
             claimed = await self.db.execute(
