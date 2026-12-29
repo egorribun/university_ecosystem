@@ -985,3 +985,62 @@ async def test_generate_reminders_chunks_large_group_and_dedupe_in_lists(
     assert len(notified_users) == group_count
     assert set(notified_users) == set(user_by_group.values())
     assert count == group_count
+
+
+@pytest.mark.asyncio
+async def test_generate_reminders_dedupes_across_window_exceeding_four_hours(
+    db_session: AsyncSession,
+    user_factory: _UserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.notifications import delivery as notification_delivery
+
+    monkeypatch.setattr(schedule_reminders.settings, "campus_timezone", "UTC")
+    lesson_start = dt.datetime(2026, 1, 5, 12, 0, tzinfo=dt.UTC)
+    first_call_at = lesson_start - dt.timedelta(minutes=299)
+    second_call_at = lesson_start - dt.timedelta(minutes=50)
+
+    clock = SimpleNamespace(**vars(dt))
+    clock.datetime = _FixedDateTime
+    monkeypatch.setattr(notification_delivery, "dt", clock)
+    _freeze_clock(monkeypatch, first_call_at)
+
+    group = Group(name="Wide-Window-Group")
+    db_session.add(group)
+    await db_session.flush()
+    user = await user_factory(is_active=True, group_id=group.id)
+    user_id = user.id
+
+    lesson = Schedule(
+        group_id=group.id,
+        subject="Chemistry",
+        weekday="monday",
+        parity="both",
+        start_time=dt.datetime(1970, 1, 5, 12, 0, tzinfo=dt.UTC),
+        end_time=dt.datetime(1970, 1, 5, 13, 30, tzinfo=dt.UTC),
+    )
+    db_session.add(lesson)
+    await db_session.commit()
+
+    first_created = await schedule_reminders.generate_schedule_reminders(
+        db_session, window_minutes=300
+    )
+    assert first_created == 1
+    await db_session.commit()
+
+    _freeze_clock(monkeypatch, second_call_at)
+    second_created = await schedule_reminders.generate_schedule_reminders(
+        db_session, window_minutes=300
+    )
+    assert second_created == 0
+
+    rows = (
+        (
+            await db_session.execute(
+                select(Notification).where(Notification.user_id == user_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1

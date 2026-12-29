@@ -534,7 +534,9 @@ async def _generate_schedule_reminders(
     if not any(group_users.values()):
         return 0
 
-    dup_since = now_utc - dt.timedelta(hours=4)
+    dup_since = now_utc - max(
+        dt.timedelta(hours=4), dt.timedelta(minutes=window_minutes + 1)
+    )
     all_user_ids = {uid for users in group_users.values() for uid in users}
     existing_by_dedupe: dict[tuple[str, uuid.UUID | None], set[uuid.UUID]] = (
         defaultdict(set)
