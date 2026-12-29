@@ -88,6 +88,7 @@ export function NavbarOverflowMenu({
         type="button"
         whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
         transition={prefersReducedMotion ? { duration: 0 } : springSoft}
+        onMouseDown={(event) => event.preventDefault()}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="menu"
