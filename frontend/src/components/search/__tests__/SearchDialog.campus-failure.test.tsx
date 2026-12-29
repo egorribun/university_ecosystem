@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SearchDialog } from "@/components/search/SearchDialog"
 import { useAuthStore } from "@/stores/useAuthStore"
+import type { UserState } from "@/types/Auth"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -56,6 +57,10 @@ describe("search dialog: campus data that cannot be fetched", () => {
   })
 
   it("reports it, offers to try again and keeps the other sources", async () => {
+    useAuthStore.setState({
+      user: { id: "user-1", role: "student" } as UserState,
+      loading: false,
+    })
     render(
       <QueryClientProvider client={new QueryClient()}>
         <SearchDialog />

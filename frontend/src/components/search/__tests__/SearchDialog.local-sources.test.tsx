@@ -812,6 +812,9 @@ describe("search dialog: the typed text belongs to its account", () => {
     useAuthStore.setState({ user: null, loading: true })
     const { input } = renderDialog()
     type(input, "zzzz")
+    await pause()
+
+    expect(requestedUrls()).toEqual([])
 
     act(() => signIn())
     await screen.findByText("No matching results")
