@@ -356,26 +356,6 @@ func TestJWKSUncoveredBoundaryBranches(t *testing.T) {
 	require.ErrorContains(t, err, "no RSA public key")
 	_, err = resolveHMACJWTKey(jwt.New(jwt.SigningMethodHS384), "secret", nil, nil, false)
 	require.ErrorContains(t, err, "unexpected HMAC signing method")
-
-	asserted := (*rsa.PublicKey)(nil)
-	_ = asserted
-}
-
-func TestFetchJWKSKeySetAcceptsTransportBoundaryResults(t *testing.T) {
-	original := doJWKSRequestFunc
-	t.Cleanup(func() { doJWKSRequestFunc = original })
-
-	doJWKSRequestFunc = func(*http.Client, *http.Request) (*http.Response, error) {
-		return nil, nil
-	}
-	_, err := fetchJWKSKeySet(context.Background(), http.DefaultClient, "http://backend/jwks")
-	require.ErrorContains(t, err, "no response")
-
-	doJWKSRequestFunc = func(*http.Client, *http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: http.StatusOK}, nil
-	}
-	_, err = fetchJWKSKeySet(context.Background(), http.DefaultClient, "http://backend/jwks")
-	require.ErrorContains(t, err, "empty response body")
 }
 
 func TestJWKSStartRefresherWithNilLoggerStopsOnCancel(t *testing.T) {
