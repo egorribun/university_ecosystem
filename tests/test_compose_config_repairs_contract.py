@@ -68,3 +68,47 @@ def test_observability_backend_matches_loki_compose_service() -> None:
         ].get("OTEL_SERVICE_NAME")
         == "backend"
     )
+
+
+def test_full_notifications_worker_sets_otel_exporters_and_service_name() -> None:
+    env = _compose("docker-compose.full.yml")["services"]["notifications-worker"].get(
+        "environment", {}
+    )
+
+    assert env.get("OTEL_TRACES_EXPORTER") == "none"
+    assert env.get("OTEL_METRICS_EXPORTER") == "none"
+    assert env.get("OTEL_LOGS_EXPORTER") == "none"
+    assert env.get("OTEL_SERVICE_NAME") == "notifications-worker"
+
+
+def test_full_backend_and_outbox_worker_set_otel_service_names() -> None:
+    services = _compose("docker-compose.full.yml")["services"]
+
+    assert (
+        services["backend"].get("environment", {}).get("OTEL_SERVICE_NAME") == "backend"
+    )
+    assert (
+        services["outbox-worker"].get("environment", {}).get("OTEL_SERVICE_NAME")
+        == "outbox-worker"
+    )
+
+
+def test_base_backend_disables_otel_logs_and_metrics() -> None:
+    env = _compose("docker-compose.yml")["services"]["backend"].get("environment", {})
+
+    assert env.get("ENABLE_OTEL_LOGS") == "false"
+    assert env.get("ENABLE_OTEL_METRICS") == "false"
+
+
+def test_base_notifications_worker_configures_otel_endpoint_and_exporters() -> None:
+    env = _compose("docker-compose.yml")["services"]["notifications-worker"].get(
+        "environment", {}
+    )
+
+    assert env.get("OTEL_EXPORTER_OTLP_ENDPOINT") == "http://tempo:4317"
+    assert env.get("OTEL_SERVICE_NAME") == "notifications-worker"
+    assert env.get("ENABLE_OTEL_LOGS") == "false"
+    assert env.get("ENABLE_OTEL_METRICS") == "false"
+    assert env.get("OTEL_TRACES_EXPORTER") == "none"
+    assert env.get("OTEL_METRICS_EXPORTER") == "none"
+    assert env.get("OTEL_LOGS_EXPORTER") == "none"
