@@ -185,12 +185,12 @@ export function EventEditDialog({
   }, [])
 
   useEffect(() => {
-    if (open && pendingSaveFile !== null && newImage === pendingSaveFile) {
-      setPendingSaveFile(null)
-      setCheckingImage(false)
-      submittingRef.current = false
-      if (canSubmit) onSave(startUpload())
-    }
+    if (!open || pendingSaveFile === null) return
+    const matched = newImage === pendingSaveFile
+    setPendingSaveFile(null)
+    setCheckingImage(false)
+    submittingRef.current = false
+    if (matched && canSubmit) onSave(startUpload())
   }, [open, pendingSaveFile, newImage, canSubmit, onSave, startUpload])
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
