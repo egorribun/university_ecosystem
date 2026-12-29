@@ -50,10 +50,11 @@ export function EventAboutEditor({
   const [draft, setDraft] = useState(baseline)
   const [saving, setSaving] = useState(false)
   const sectionRef = useRef<HTMLHeadingElement | null>(null)
-  const savedVersionRef = useRef<{
+  const savedRef = useRef<{
     eventId: string
     baseVersion: string | null | undefined
     nextVersion: string
+    texts: Partial<Record<"en" | "ru", string>>
   } | null>(null)
   // What the textarea was filled from: the text and the version it was read at.
   const [opened, setOpened] = useState<AboutText>({ text: baseline, version: event.version })
@@ -64,14 +65,20 @@ export function EventAboutEditor({
   }, [event.id, language])
   const conflict = useEditConflict(loadLatest)
 
+  // What this editor saved while the page still shows the version from before.
+  const savedSinceRefresh = () => {
+    const saved = savedRef.current
+    return saved?.eventId === event.id && saved.baseVersion === event.version ? saved : null
+  }
+
   const handleEdit = () => {
-    const saved = savedVersionRef.current
-    const nextVersion =
-      saved !== null && saved.eventId === event.id && saved.baseVersion === event.version
-        ? saved.nextVersion
-        : event.version
-    setDraft(baseline)
-    setOpened({ text: baseline, version: nextVersion })
+    const saved = savedSinceRefresh()
+    const next = {
+      text: saved?.texts[language] ?? baseline,
+      version: saved ? saved.nextVersion : event.version,
+    }
+    setDraft(next.text)
+    setOpened(next)
     conflict.clear()
     setEditing(true)
   }
@@ -96,10 +103,11 @@ export function EventAboutEditor({
         )
       )
       if (typeof response?.data?.version === "string" && response.data.version.length > 0) {
-        savedVersionRef.current = {
+        savedRef.current = {
           eventId: event.id,
           baseVersion: event.version,
           nextVersion: response.data.version,
+          texts: { ...savedSinceRefresh()?.texts, [language]: text.trim() },
         }
       }
       setEditing(false)
