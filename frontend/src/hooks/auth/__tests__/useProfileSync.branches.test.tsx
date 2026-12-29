@@ -2232,7 +2232,7 @@ describe("useProfileSync — cross-tab sync effect", () => {
     await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
 
     // The challenge of this tab's open step-up dialog.
-    const own = { ticket: "own-ticket", methods: ["totp"], reason: "step-up" } as any
+    const own = { ticket: "own-ticket", methods: ["totp"], reason: "step-up" } as never
     await act(async () => {
       result.current.updatePendingMfa(own, { broadcast: false })
     })
@@ -2321,7 +2321,7 @@ describe("useProfileSync — cross-tab sync effect", () => {
     const view = renderProfileSync({ signingKey: mockSigningKey })
     await waitFor(() => expect(channels).toHaveLength(1))
     await act(async () => {
-      view.result.current.updatePendingMfa({ ticket: "own", methods: [] } as any, {
+      view.result.current.updatePendingMfa({ ticket: "own", methods: [] } as never, {
         broadcast: false,
       })
     })
@@ -2353,7 +2353,7 @@ describe("useProfileSync — cross-tab sync effect", () => {
     const view = renderProfileSync({ signingKey: mockSigningKey })
     await waitFor(() => expect(channels).toHaveLength(1))
 
-    const local = { ticket: "local", methods: [] } as any
+    const local = { ticket: "local", methods: [] } as never
     await act(async () => {
       view.result.current.updatePendingMfa(local, { broadcast: false })
       view.result.current.updatePendingMfa(null, { broadcast: false })
@@ -3085,6 +3085,11 @@ describe("useProfileSync — cross-tab sync effect", () => {
     expect(result.current.pendingMfa).toMatchObject({
       ticket: "channel-error",
     })
+    // Only the end of a challenge is announced to other tabs.
+    await act(async () => {
+      result.current.updatePendingMfa(null)
+    })
+    expect(result.current.pendingMfa).toBeNull()
     unmount()
   })
 
