@@ -364,6 +364,43 @@ describe("service-worker expiration metadata cleanup", () => {
     expect(await readMetadataCacheNames()).not.toContain(retiredCacheName)
   })
 
+  it("skips cache-hit timestamp updates when logout lands right before updating metadata", async () => {
+    api.setSessionHash("hash-hit-ended")
+    const scope = api.getSessionCacheScope()
+    expect(scope).toBeTruthy()
+    const retiredCacheName = `api-cache:${scope}`
+    const url = "https://app.test/api/v1/events/private"
+    await seedCache(retiredCacheName, url)
+    fetchMock.mockRejectedValueOnce(new Error("offline"))
+
+    let clearPromise: Promise<void> | undefined
+    const originalGet = Headers.prototype.get
+    const headerSpy = vi.spyOn(Headers.prototype, "get").mockImplementation(function (
+      this: Headers,
+      name: string
+    ) {
+      if (!clearPromise && name.toLowerCase() === "date") {
+        clearPromise = api.clearSessionCaches()
+      }
+      return originalGet.call(this, name)
+    })
+    const updateSpy = vi.spyOn(CacheExpirationCtor.prototype, "updateTimestamp")
+
+    try {
+      const { responsePromise, waits } = runRouteRequest(url)
+      await responsePromise
+      await Promise.all(waits)
+      await clearPromise
+    } finally {
+      headerSpy.mockRestore()
+    }
+
+    expect(clearPromise).toBeDefined()
+    expect(updateSpy).not.toHaveBeenCalled()
+    expect(await storage.keys()).not.toContain(retiredCacheName)
+    expect(await readMetadataCacheNames()).not.toContain(retiredCacheName)
+  })
+
   it("leaves no cache bucket or expiration metadata when a cache-hit expiration sweep finishes after logout", async () => {
     api.setSessionHash("hash-hit-expire")
     const scope = api.getSessionCacheScope()

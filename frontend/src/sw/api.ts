@@ -89,7 +89,7 @@ function sessionExpirationPlugin(cacheName: string, ownsNow: () => boolean): Exp
     const isFresh = isResponseDateFresh(cachedResponse)
     const updateDone = (async () => {
       try {
-        if (isFresh) await expiration.updateTimestamp(request.url)
+        if (isFresh && ownsNow()) await expiration.updateTimestamp(request.url)
         if (ownsNow()) await expiration.expireEntries()
       } catch {
         // Missing or blocked IndexedDB must not turn a cache hit into an unhandled rejection.
