@@ -516,6 +516,58 @@ describe("NewsCardEditDialog", () => {
     }
   })
 
+  it("keeps the previous preview URL alive until a replacement image passes validation", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:first")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      let resolveBuffer!: (buffer: ArrayBuffer) => void
+      const pendingBuffer = new Promise<ArrayBuffer>((resolve) => {
+        resolveBuffer = resolve
+      })
+      const firstFile = new File([PNG_BYTES], "first.png", { type: "image/png" })
+      const secondFile = new File([PNG_BYTES], "second.png", { type: "image/png" })
+      vi.spyOn(secondFile, "slice").mockReturnValue({
+        arrayBuffer: () => pendingBuffer,
+      } as Blob)
+
+      render(<NewsCardEditDialog {...baseProps} />)
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      fireEvent.change(fileInput, { target: { files: [firstFile] } })
+
+      await waitFor(() =>
+        expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
+          "src",
+          "blob:first"
+        )
+      )
+
+      createObjectURL.mockReturnValue("blob:second")
+      fireEvent.change(fileInput, { target: { files: [secondFile] } })
+
+      await act(async () => {
+        for (let i = 0; i < 6; i += 1) await Promise.resolve()
+      })
+      expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:first")
+      expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
+        "src",
+        "blob:first"
+      )
+
+      resolveBuffer(PNG_BYTES.buffer.slice(0))
+
+      await waitFor(() =>
+        expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
+          "src",
+          "blob:second"
+        )
+      )
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:first")
+    } finally {
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
+  })
+
   it("logs API failures and still clears image-loading state after upload failure", async () => {
     const user = userEvent.setup()
     const uploadError = new Error("upload failed")

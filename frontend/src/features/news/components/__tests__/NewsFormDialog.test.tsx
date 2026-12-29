@@ -347,6 +347,44 @@ describe("NewsFormDialog", () => {
     expect(createObjectURL).not.toHaveBeenCalled()
   })
 
+  it("keeps the previous preview URL alive until a replacement image passes validation", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:first")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pendingBuffer = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const firstFile = new File([PNG_BYTES], "first.png", { type: "image/png" })
+    const secondFile = new File([PNG_BYTES], "second.png", { type: "image/png" })
+    vi.spyOn(secondFile, "slice").mockReturnValue({
+      arrayBuffer: () => pendingBuffer,
+    } as Blob)
+
+    renderWithProviders(<NewsFormDialog {...defaultProps} />)
+    const imageInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    fireEvent.change(imageInput, { target: { files: [firstFile] } })
+
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: /new cover/i })).toHaveAttribute("src", "blob:first")
+    )
+
+    createObjectURL.mockReturnValue("blob:second")
+    fireEvent.change(imageInput, { target: { files: [secondFile] } })
+
+    await act(async () => {
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:first")
+    expect(screen.getByRole("img", { name: /new cover/i })).toHaveAttribute("src", "blob:first")
+
+    resolveBuffer(PNG_BYTES.buffer.slice(0))
+
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: /new cover/i })).toHaveAttribute("src", "blob:second")
+    )
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:first")
+  })
+
   it("asks the browser to focus the cover input when the cover is the only invalid field on submit", async () => {
     // The picker only offers the accepted formats, but "All files" gets past it.
     const user = userEvent.setup({ applyAccept: false })

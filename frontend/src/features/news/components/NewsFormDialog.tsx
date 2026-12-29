@@ -100,21 +100,21 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
       return
     }
     let cancelled = false
-    let url: string | null = null
     void checkImageUpload(imageFile).then((refusal) => {
       if (cancelled) return
-      if (refusal) {
-        setImagePreview(null)
-        return
-      }
-      url = URL.createObjectURL(imageFile)
-      setImagePreview(url)
+      setImagePreview(refusal ? null : URL.createObjectURL(imageFile))
     })
     return () => {
       cancelled = true
-      if (url) URL.revokeObjectURL(url)
     }
   }, [imageFile])
+
+  useEffect(
+    () => () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview)
+    },
+    [imagePreview]
+  )
 
   // Reset form when dialog opens and cancel any upload when it closes
   useEffect(() => {
