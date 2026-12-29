@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/nats-io/nats.go"
@@ -323,15 +325,42 @@ func TestSetupHub_PropagatesInjectedSPIFFEConfigurationError(t *testing.T) {
 	assert.Nil(t, h)
 }
 
+type syncLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func TestRunServer_ReportsHTTPShutdownError(t *testing.T) {
 	resetBootstrapSeams(t)
 	wantShutdown := errors.New("http shutdown failed")
-	shutdownHTTPServerFunc = func(*http.Server, context.Context) error { return wantShutdown }
+	var shutdownCalls int
+	shutdownHTTPServerFunc = func(*http.Server, context.Context) error {
+		shutdownCalls++
+		return wantShutdown
+	}
 	quit := make(chan os.Signal, 1)
 	quit <- os.Interrupt
 	cfg := &config.Config{Port: "0"}
-	h := mustNewTestHub(t, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, cfg, nil)
-	assert.NoError(t, runServer(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), h, http.NewServeMux(), quit))
+	var logBuf syncLogBuffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	h := mustNewTestHub(t, nil, logger, nil, cfg, nil)
+	assert.NoError(t, runServer(cfg, logger, h, http.NewServeMux(), quit))
+	assert.Equal(t, 1, shutdownCalls)
+	logs := logBuf.String()
+	assert.Contains(t, logs, "Server forced to shutdown")
+	assert.Contains(t, logs, wantShutdown.Error())
 }
 
 type errorResponseWriter struct {
@@ -382,9 +411,16 @@ func TestSetupHandlers_ReadinessReadyEncodeFailure(t *testing.T) {
 	healthRedisPingFunc = func(context.Context, *redis.Client) error { return nil }
 	healthJWKSReadyFunc = func(*hub.Hub) bool { return true }
 
-	h := mustNewTestHub(t, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, &config.Config{}, nil)
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	h := mustNewTestHub(t, nil, logger, nil, &config.Config{}, nil)
 	mux := http.NewServeMux()
-	setupHandlers(mux, h, &config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
+	setupHandlers(mux, h, &config.Config{}, logger, nil, nil)
 	writer := &errorResponseWriter{header: make(http.Header)}
 	mux.ServeHTTP(writer, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
+	assert.Equal(t, http.StatusOK, writer.status)
+	assert.Equal(t, 1, writer.writes)
+	logs := logBuf.String()
+	assert.Contains(t, logs, "Failed to encode readiness response")
+	assert.Contains(t, logs, "response write failed")
 }
