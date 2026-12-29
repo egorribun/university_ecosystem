@@ -7,6 +7,7 @@
 import { useCallback, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 import { useEventsListQuery } from "@/api/hooks/events"
+import { useMinuteClock } from "@/hooks/useMinuteClock"
 import { parseBuildingRoom } from "@/utils/buildingIcons"
 import { getCampusBuildings, type BuildingId, type CampusBuilding } from "@/data/campusBuildings"
 
@@ -38,6 +39,7 @@ export function useMapEvents(): {
   loadMoreEvents: () => void
 } {
   const { i18n } = useTranslation()
+  const nowMs = useMinuteClock()
   const {
     events: rawEvents,
     hasNextPage,
@@ -55,6 +57,9 @@ export function useMapEvents(): {
     const result: MapEvent[] = []
 
     for (const event of rawEvents) {
+      const endsAtMs = Date.parse(event.ends_at)
+      if (!Number.isNaN(endsAtMs) && endsAtMs <= nowMs) continue
+
       const parseSource =
         nonBlank(event.location_original) ?? nonBlank(event.location) ?? nonBlank(event.location_en)
       if (!parseSource) continue
@@ -81,7 +86,7 @@ export function useMapEvents(): {
     }
 
     return result
-  }, [rawEvents, i18n.language])
+  }, [rawEvents, i18n.language, nowMs])
 
   const loadMoreEvents = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false })

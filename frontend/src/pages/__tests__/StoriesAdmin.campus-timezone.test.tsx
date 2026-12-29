@@ -218,7 +218,8 @@ describe("StoriesAdmin campus wall times", () => {
         expect.objectContaining({
           published_at: expected.publishedAt,
           expires_at: expected.expiresAt,
-        })
+        }),
+        { signal: expect.any(AbortSignal) }
       )
 
       // The refreshed list returns the stored instants: same wall values, same campus date.
@@ -285,7 +286,8 @@ describe("StoriesAdmin campus wall times", () => {
         expect.objectContaining({
           published_at: "2026-12-01T21:30:00.000Z",
           expires_at: "2026-12-01T22:30:00.000Z",
-        })
+        }),
+        { signal: expect.any(AbortSignal) }
       )
     )
     const card = await screen.findByRole("article")

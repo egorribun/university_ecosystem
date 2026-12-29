@@ -394,12 +394,12 @@ describe("NewsCard — state orchestration", () => {
     })
   })
 
-  it("rerenders when identity props change but ignores interaction counters", async () => {
+  it("rerenders when identity or interaction props change", async () => {
     const onChange = vi.fn()
     const { rerender } = render(<NewsCard {...baseProps} onChange={onChange} />)
     await waitFor(() => expect(mocks.viewRender).toHaveBeenCalled())
 
-    const identityChanges: Array<[string, unknown]> = [
+    const propChanges: Array<[string, unknown]> = [
       ["id", "news-2"],
       ["title", "A new title"],
       ["title_en", "A new English title"],
@@ -407,12 +407,15 @@ describe("NewsCard — state orchestration", () => {
       ["content_en", "A new English body"],
       ["created_at", "2026-08-04T12:00:00Z"],
       ["image_url", "/new-image.png"],
+      ["likes_count", 99],
+      ["comments_count", 77],
+      ["is_liked", true],
       ["version", "v2"],
       ["onChange", vi.fn()],
       ["priority", false],
     ]
 
-    for (const [key, value] of identityChanges) {
+    for (const [key, value] of propChanges) {
       const before = mocks.viewRender.mock.calls.length
       const changedProps = { ...baseProps, onChange, [key]: value } as NewsCardProps
       rerender(<NewsCard {...changedProps} />)
@@ -422,13 +425,6 @@ describe("NewsCard — state orchestration", () => {
       rerender(<NewsCard {...baseProps} onChange={onChange} />)
       await waitFor(() => expect(mocks.viewRender.mock.calls.length).toBeGreaterThan(changed))
     }
-
-    const beforeCounters = mocks.viewRender.mock.calls.length
-    rerender(
-      <NewsCard {...baseProps} onChange={onChange} likes_count={99} comments_count={77} is_liked />
-    )
-    await Promise.resolve()
-    expect(mocks.viewRender.mock.calls.length).toBe(beforeCounters)
   })
 
   it("handles successful admin delete and edit callbacks", async () => {

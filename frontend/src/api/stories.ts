@@ -18,14 +18,21 @@ export class StoryCoverUploadError extends Error {
   }
 }
 
-export function createStory(payload: StoryCreatePayload) {
-  return createStoryApiV1StoriesPost({ body: payload, throwOnError: true })
+type StoryRequestOptions = { signal?: AbortSignal }
+
+export function createStory(payload: StoryCreatePayload, options?: StoryRequestOptions) {
+  return createStoryApiV1StoriesPost({
+    body: payload,
+    ...(options?.signal ? { signal: options.signal } : {}),
+    throwOnError: true,
+  })
 }
 
-export const updateStory = (id: string, data: StoryUpdatePayload) =>
+export const updateStory = (id: string, data: StoryUpdatePayload, options?: StoryRequestOptions) =>
   updateStoryApiV1StoriesStoryIdPatch({
     path: { story_id: id },
     body: data,
+    ...(options?.signal ? { signal: options.signal } : {}),
     throwOnError: true,
   })
 
@@ -35,9 +42,10 @@ export const deleteStory = (id: string) =>
     throwOnError: true,
   })
 
-export async function uploadStoryCover(file: File) {
+export async function uploadStoryCover(file: File, options?: StoryRequestOptions) {
   const { data } = await uploadStoryCoverApiV1StoriesUploadCoverPost({
     body: { file },
+    ...(options?.signal ? { signal: options.signal } : {}),
     throwOnError: true,
   })
   if (!data) throw new StoryCoverUploadError()

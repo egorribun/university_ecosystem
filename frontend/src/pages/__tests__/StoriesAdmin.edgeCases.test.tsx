@@ -483,7 +483,8 @@ describe("StoriesAdmin edge cases", () => {
         short_text_en: "English body",
         cta_url: "https://example.test/trimmed",
         is_active: true,
-      })
+      }),
+      { signal: expect.any(AbortSignal) }
     )
     expect(screen.getByRole("status")).toHaveTextContent("Story created successfully.")
     expect(submitButton).toBeEnabled()

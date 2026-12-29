@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { isAxiosError } from "axios"
 import api, { fetchAnonymousNewsInteractions, isValidAnonymousNewsCursor } from "@/api/client"
 import {
@@ -257,6 +257,12 @@ function withRestoredComment(
   }
 }
 
+function interactionQueryKey(newsId: string, anonymous: boolean) {
+  return anonymous
+    ? (["news", newsId, "anonymous-interactions"] as const)
+    : (["news", newsId, "interactions"] as const)
+}
+
 interface NewsInteractionOptions {
   /**
    * Summary already known from the news payload. It is shown at once, but it
@@ -275,10 +281,67 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
   const { user } = useAuth()
   const { anonymous: inferredAnonymous } = useAnonymousReadMode()
   const anonymous = options.anonymousRead ?? inferredAnonymous
-  const queryKey = anonymous
-    ? (["news", newsId, "anonymous-interactions"] as const)
-    : (["news", newsId, "interactions"] as const)
+  const queryKey = interactionQueryKey(newsId, anonymous)
   const seed = options.initialData
+  const loadComments = options.loadComments
+  const hasSeed = seed !== undefined
+  const seedLikes = seed?.likes_count
+  const seedComments = seed?.comments_count
+  const seedIsLiked = seed?.is_liked
+  const prevSeedRef = useRef<{
+    newsId: string
+    anonymous: boolean
+    likes?: number
+    comments?: number
+    isLiked?: boolean
+  } | null>(null)
+
+  useEffect(() => {
+    if (loadComments !== false || !hasSeed) {
+      prevSeedRef.current = null
+      return
+    }
+    const nextIsLiked = anonymous ? false : seedIsLiked
+    const prev = prevSeedRef.current
+    if (prev === null || prev.newsId !== newsId || prev.anonymous !== anonymous) {
+      prevSeedRef.current = {
+        newsId,
+        anonymous,
+        likes: seedLikes,
+        comments: seedComments,
+        isLiked: nextIsLiked,
+      }
+      return
+    }
+    if (
+      prev.likes === seedLikes &&
+      prev.comments === seedComments &&
+      prev.isLiked === nextIsLiked
+    ) {
+      return
+    }
+    prevSeedRef.current = {
+      newsId,
+      anonymous,
+      likes: seedLikes,
+      comments: seedComments,
+      isLiked: nextIsLiked,
+    }
+    queryClient.setQueryData<InteractionPages>(
+      interactionQueryKey(newsId, anonymous),
+      (current) =>
+        current &&
+        mapPages(current, (page) => {
+          if (page.pendingLikes?.length || page.pendingComments?.length) return page
+          return {
+            ...page,
+            ...(seedLikes !== undefined && { likes_count: seedLikes }),
+            ...(seedComments !== undefined && { comments_count: seedComments }),
+            ...(nextIsLiked !== undefined && { is_liked: nextIsLiked }),
+          }
+        })
+    )
+  }, [anonymous, hasSeed, loadComments, newsId, queryClient, seedComments, seedIsLiked, seedLikes])
 
   const interactionsQuery = useInfiniteQuery({
     queryKey,
@@ -307,8 +370,11 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         }
         interactions = (await response.json()) as NewsInteractions
       } else {
+        const headers: Record<string, string> = {}
+        if (options.language) headers["Accept-Language"] = options.language
+        if (ownWrites.get(newsId)?.()) headers["Cache-Control"] = "no-store"
         const response = await api.get<NewsInteractions>(`/news/${newsId}/interactions`, {
-          ...(ownWrites.get(newsId)?.() && { headers: { "Cache-Control": "no-store" } }),
+          ...(Object.keys(headers).length > 0 && { headers }),
           params: { limit: NEWS_COMMENTS_PAGE_SIZE, ...pagination },
           signal,
         })
@@ -436,10 +502,8 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       // server-bound session and durable idempotency. Let it reject so the UI
       // rolls back and the user is not told an unowned operation was queued.
       requireCurrentSession(ownsSession)
-      await api.post(`/news/${newsId}/like`)
-    },
-    onSuccess: (_data, { ownsSession }) => {
-      ownWrites.set(newsId, ownsSession)
+      const res = await api.post<{ is_liked?: boolean } | undefined>(`/news/${newsId}/like`)
+      return res?.data?.is_liked
     },
     onMutate: async ({ ownsSession }) => {
       const write = await beginWrite(ownsSession)
@@ -454,11 +518,37 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       }
       return { ...write, likeId }
     },
+    onSuccess: (serverLiked, { ownsSession }, context) => {
+      ownWrites.set(newsId, ownsSession)
+      if (!ownsSession()) return
+      editCache(context.queryKey, (current) =>
+        mapPages(current, (page) => {
+          if (!page.pendingLikes?.includes(context.likeId)) return page
+          const next =
+            page.pendingLikes.length === 1 &&
+            typeof serverLiked === "boolean" &&
+            page.is_liked !== serverLiked
+              ? flipLike(page)
+              : page
+          return {
+            ...next,
+            pendingLikes: page.pendingLikes.filter((id) => id !== context.likeId),
+          }
+        })
+      )
+    },
     onError: (_err, _variables, context) => {
       if (context?.previous && context.ownsSession()) {
         const { likeId } = context
         editCache(context.queryKey, (data) =>
-          mapPages(data, (page) => (page.pendingLikes?.includes(likeId) ? flipLike(page) : page))
+          mapPages(data, (page) =>
+            page.pendingLikes?.includes(likeId)
+              ? {
+                  ...flipLike(page),
+                  pendingLikes: page.pendingLikes.filter((id) => id !== likeId),
+                }
+              : page
+          )
         )
       }
     },

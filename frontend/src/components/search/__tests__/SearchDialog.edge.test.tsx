@@ -350,6 +350,41 @@ describe("SearchDialog edge behaviors", () => {
     expect(screen.queryByText("No matching results")).not.toBeInTheDocument()
   })
 
+  it("pauses offline without calling /search when the query client defaults to offlineFirst", async () => {
+    onlineManager.setOnline(false)
+    vi.useFakeTimers()
+    apiGetMock.mockRejectedValue(new Error("Network unavailable"))
+    const i18n = createLazyI18n(I18N_RESOURCES)
+    const client = new QueryClient({
+      defaultOptions: { queries: { networkMode: "offlineFirst", retry: false } },
+    })
+    activeClients.push(client)
+
+    const { unmount } = render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={client}>
+          <SearchDialog />
+        </QueryClientProvider>
+      </I18nextProvider>
+    )
+
+    try {
+      const input = openSearch()
+      fireEvent.change(input, { target: { value: "physics" } })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(250)
+      })
+
+      expect(apiGetMock).not.toHaveBeenCalledWith("/search", expect.any(Object))
+      expect(screen.getByRole("status")).toHaveTextContent(enCommon.search.offline)
+      expect(screen.getAllByText(enCommon.search.offline)).toHaveLength(2)
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
   it("labels the loading indicator and shows empty state when no items match", async () => {
     let resolveSearch!: (value: { data: { query: string; results: object } }) => void
     apiGetMock.mockReturnValueOnce(

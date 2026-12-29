@@ -653,7 +653,8 @@ describe("StoriesAdmin", () => {
           is_active: true,
           published_at: expect.any(String),
           expires_at: expect.any(String),
-        })
+        }),
+        { signal: expect.any(AbortSignal) }
       )
     })
     // A success is a polite status, never an alert, and the region speaks it once.
@@ -790,7 +791,9 @@ describe("StoriesAdmin", () => {
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
 
     await waitFor(() => {
-      expect(mocks.uploadStoryCover).toHaveBeenCalledWith(expect.any(File))
+      expect(mocks.uploadStoryCover).toHaveBeenCalledWith(expect.any(File), {
+        signal: expect.any(AbortSignal),
+      })
       expect(mocks.createStory).toHaveBeenCalledWith(
         expect.objectContaining({
           title: "Новая история",
@@ -800,7 +803,8 @@ describe("StoriesAdmin", () => {
           cta_url: "https://example.com/story",
           cover_url: "https://cdn.example/story.png",
           is_active: true,
-        })
+        }),
+        { signal: expect.any(AbortSignal) }
       )
     })
 
@@ -919,7 +923,9 @@ describe("StoriesAdmin", () => {
 
     expect(updateCover).toBeDisabled()
     expect(updateCover).toHaveAttribute("aria-busy", "true")
-    expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(file)
+    expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(file, {
+      signal: expect.any(AbortSignal),
+    })
     expect(mocks.updateStory).not.toHaveBeenCalled()
     fireEvent.click(updateCover)
     expect(mocks.uploadStoryCover).toHaveBeenCalledTimes(1)
@@ -928,9 +934,11 @@ describe("StoriesAdmin", () => {
       pendingUpload.resolve({ url: "https://cdn.example/new.png" })
       await pendingUpload.promise
     })
-    expect(mocks.updateStory).toHaveBeenCalledExactlyOnceWith(story.id, {
-      cover_url: "https://cdn.example/new.png",
-    })
+    expect(mocks.updateStory).toHaveBeenCalledExactlyOnceWith(
+      story.id,
+      { cover_url: "https://cdn.example/new.png" },
+      { signal: expect.any(AbortSignal) }
+    )
     expect(updateCover).toBeDisabled()
     expect(updateCover).toHaveAttribute("aria-busy", "true")
     fireEvent.click(updateCover)
@@ -1040,7 +1048,9 @@ describe("StoriesAdmin", () => {
         "src",
         "blob:retry-cover"
       )
-      expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(file)
+      expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(file, {
+        signal: expect.any(AbortSignal),
+      })
       expect(mocks.updateStory).toHaveBeenCalledTimes(failedStage === "upload" ? 0 : 1)
       expect(mocks.getStories).toHaveBeenCalledTimes(1)
 
@@ -1050,10 +1060,14 @@ describe("StoriesAdmin", () => {
       await waitFor(() => {
         expect(mocks.getStories).toHaveBeenCalledTimes(2)
       })
-      expect(mocks.uploadStoryCover).toHaveBeenNthCalledWith(2, file)
-      expect(mocks.updateStory).toHaveBeenLastCalledWith(story.id, {
-        cover_url: "https://cdn.example/retried.png",
+      expect(mocks.uploadStoryCover).toHaveBeenNthCalledWith(2, file, {
+        signal: expect.any(AbortSignal),
       })
+      expect(mocks.updateStory).toHaveBeenLastCalledWith(
+        story.id,
+        { cover_url: "https://cdn.example/retried.png" },
+        { signal: expect.any(AbortSignal) }
+      )
       expect(screen.queryByRole("alert")).not.toBeInTheDocument()
       expect(screen.queryByAltText("stories:list.coverAlt")).not.toBeInTheDocument()
       expect(updateCover).toBeDisabled()
@@ -1090,10 +1104,14 @@ describe("StoriesAdmin", () => {
     await waitFor(() => expect(updateCover).toBeEnabled())
     fireEvent.click(updateCover)
     await waitFor(() => {
-      expect(mocks.uploadStoryCover).toHaveBeenCalledWith(expect.any(File))
-      expect(mocks.updateStory).toHaveBeenCalledWith(story.id, {
-        cover_url: "https://cdn.example/new.png",
+      expect(mocks.uploadStoryCover).toHaveBeenCalledWith(expect.any(File), {
+        signal: expect.any(AbortSignal),
       })
+      expect(mocks.updateStory).toHaveBeenCalledWith(
+        story.id,
+        { cover_url: "https://cdn.example/new.png" },
+        { signal: expect.any(AbortSignal) }
+      )
     })
 
     const timerInputs = screen.getAllByLabelText("stories:form.publishedAt")
@@ -1246,7 +1264,11 @@ describe("StoriesAdmin", () => {
     fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateCover" }))
 
     await waitFor(() => {
-      expect(mocks.updateStory).toHaveBeenCalledWith(story.id, { cover_url: "" })
+      expect(mocks.updateStory).toHaveBeenCalledWith(
+        story.id,
+        { cover_url: "" },
+        { signal: expect.any(AbortSignal) }
+      )
     })
     expect(revokeObjectUrl).toHaveBeenCalledWith("blob:item-no-url")
     createObjectUrl.mockRestore()
@@ -1303,14 +1325,16 @@ describe("StoriesAdmin", () => {
     fireEvent.click(updateCover)
 
     await waitFor(() =>
-      expect(mocks.updateStory).toHaveBeenCalledWith(story.id, {
-        cover_url: "https://cdn.example/new.png",
-      })
+      expect(mocks.updateStory).toHaveBeenCalledWith(
+        story.id,
+        { cover_url: "https://cdn.example/new.png" },
+        { signal: expect.any(AbortSignal) }
+      )
     )
     createObjectUrl.mockRestore()
   })
 
-  it("finishes an item cover update safely after unmount", async () => {
+  it("aborts an item cover update safely on unmount without updating the story", async () => {
     const pendingUpload = deferred<{ url: string }>()
     vi.spyOn(URL, "createObjectURL").mockReturnValueOnce("blob:pending-item-cover")
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
@@ -1318,26 +1342,32 @@ describe("StoriesAdmin", () => {
     mocks.uploadStoryCover.mockReturnValueOnce(pendingUpload.promise)
 
     const { unmount } = renderStoriesAdmin()
-    expect(await screen.findByText(story.title)).toBeInTheDocument()
-    fireEvent.change(screen.getAllByLabelText("stories:list.actions.pickCover").at(-1)!, {
-      target: { files: [pngFile("pending.png")] },
-    })
-    const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
-    await waitFor(() => expect(updateCover).toBeEnabled())
-    fireEvent.click(updateCover)
-    unmount()
-
-    await act(async () => {
-      pendingUpload.resolve({ url: "https://cdn.example/pending.png" })
-      await pendingUpload.promise
-    })
-    await waitFor(() =>
-      expect(mocks.updateStory).toHaveBeenCalledWith(story.id, {
-        cover_url: "https://cdn.example/pending.png",
+    try {
+      expect(await screen.findByText(story.title)).toBeInTheDocument()
+      fireEvent.change(screen.getAllByLabelText("stories:list.actions.pickCover").at(-1)!, {
+        target: { files: [pngFile("pending.png")] },
       })
-    )
-    expect(mocks.getStories).toHaveBeenCalledTimes(1)
-    vi.restoreAllMocks()
+      const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+      await waitFor(() => expect(updateCover).toBeEnabled())
+      fireEvent.click(updateCover)
+      await waitFor(() => expect(mocks.uploadStoryCover).toHaveBeenCalledOnce())
+      const uploadOptions = mocks.uploadStoryCover.mock.calls[0]?.[1] as
+        { signal?: AbortSignal } | undefined
+      unmount()
+
+      expect(uploadOptions?.signal).toBeInstanceOf(AbortSignal)
+      expect(uploadOptions?.signal?.aborted).toBe(true)
+
+      await act(async () => {
+        pendingUpload.resolve({ url: "https://cdn.example/pending.png" })
+        await pendingUpload.promise
+      })
+      expect(mocks.updateStory).not.toHaveBeenCalled()
+      expect(mocks.getStories).toHaveBeenCalledTimes(1)
+    } finally {
+      pendingUpload.resolve({ url: "https://cdn.example/pending.png" })
+      vi.restoreAllMocks()
+    }
   })
 
   it("finishes form reset safely after unmount", async () => {
@@ -1641,12 +1671,15 @@ describe("StoriesAdmin", () => {
       })
 
       await waitFor(() => {
-        expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(pending.file)
+        expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(pending.file, {
+          signal: expect.any(AbortSignal),
+        })
         expect(mocks.createStory).toHaveBeenCalledWith(
           expect.objectContaining({
             title: "Pending cover story",
             cover_url: "https://cdn.example/pending.png",
-          })
+          }),
+          { signal: expect.any(AbortSignal) }
         )
       })
       expect(await screen.findByRole("status")).toHaveTextContent("stories:form.success")
@@ -1835,9 +1868,11 @@ describe("StoriesAdmin", () => {
         await pendingUpload.promise
       })
       await waitFor(() =>
-        expect(mocks.updateStory).toHaveBeenCalledExactlyOnceWith(story.id, {
-          cover_url: "https://cdn.example/once.png",
-        })
+        expect(mocks.updateStory).toHaveBeenCalledExactlyOnceWith(
+          story.id,
+          { cover_url: "https://cdn.example/once.png" },
+          { signal: expect.any(AbortSignal) }
+        )
       )
       await waitFor(() => expect(updateCover).toBeDisabled())
     } finally {
@@ -1875,10 +1910,14 @@ describe("StoriesAdmin", () => {
       })
 
       await waitFor(() => {
-        expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(second.file)
-        expect(mocks.updateStory).toHaveBeenCalledExactlyOnceWith(story.id, {
-          cover_url: "https://cdn.example/second.png",
+        expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(second.file, {
+          signal: expect.any(AbortSignal),
         })
+        expect(mocks.updateStory).toHaveBeenCalledExactlyOnceWith(
+          story.id,
+          { cover_url: "https://cdn.example/second.png" },
+          { signal: expect.any(AbortSignal) }
+        )
       })
     } finally {
       unmount()
@@ -2033,9 +2072,11 @@ describe("dashboard stories cache invalidation", () => {
       fireEvent.click(updateCover)
 
       await waitFor(() =>
-        expect(mocks.updateStory).toHaveBeenCalledWith(story.id, {
-          cover_url: "https://cdn.example/new.png",
-        })
+        expect(mocks.updateStory).toHaveBeenCalledWith(
+          story.id,
+          { cover_url: "https://cdn.example/new.png" },
+          { signal: expect.any(AbortSignal) }
+        )
       )
       await waitFor(() =>
         expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({

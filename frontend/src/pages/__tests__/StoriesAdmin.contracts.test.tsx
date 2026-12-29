@@ -232,7 +232,9 @@ describe("StoriesAdmin contracts", () => {
       })
 
       await waitFor(() => {
-        expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(newer.file)
+        expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(newer.file, {
+          signal: expect.any(AbortSignal),
+        })
         expect(mocks.createStory).toHaveBeenCalledOnce()
       })
     } finally {

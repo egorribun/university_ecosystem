@@ -924,6 +924,7 @@ class EventService:
             event_record,
             locale,
             participant_count=p_count,
+            files=result.files,
             is_registered=attendance is not None,
             my_qr_token=qr_token,
         )

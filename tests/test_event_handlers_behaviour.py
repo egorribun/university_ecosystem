@@ -224,6 +224,27 @@ async def test_news_created_notification_missing_record_uses_event_tenant_scope(
 
 
 @pytest.mark.asyncio
+async def test_event_created_notification_ignores_hidden_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    event_id = uuid4()
+    event = EventCreated(event_id_entity=event_id, locale="en")
+    hidden_record = SimpleNamespace(id=event_id, is_active=False)
+    db = AsyncMock()
+    db.get = AsyncMock(return_value=hidden_record)
+    notify = AsyncMock()
+    monkeypatch.setattr(event_handlers, "async_session", lambda: _session_factory(db))
+    monkeypatch.setattr(event_handlers, "notify_about_event", notify)
+
+    result = await event_handlers.handle_event_created_notification(event)
+
+    assert result is None
+    db.get.assert_awaited_once_with(models.Event, event_id)
+    notify.assert_not_awaited()
+    db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_set_message_rls_identity_picks_the_lowest_member_of_the_chat() -> None:
     engine = create_engine("sqlite://")
     identities: list[tuple[str, str, int]] = []

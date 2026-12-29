@@ -7,7 +7,7 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query"
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
-import { AxiosHeaders, type AxiosRequestConfig, type AxiosResponse } from "axios"
+import { AxiosError, AxiosHeaders, type AxiosRequestConfig, type AxiosResponse } from "axios"
 import type { PropsWithChildren } from "react"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import api from "@/api/client"
@@ -111,7 +111,7 @@ describe("useNewsInteraction — cursor, pagination, and cache contracts", () =>
       await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
 
       const cancelSpy = vi.spyOn(client, "cancelQueries").mockReturnValueOnce(cancelGate.promise)
-      let pendingMutation!: Promise<void>
+      let pendingMutation!: Promise<boolean | undefined>
       act(() => {
         pendingMutation = result.current.toggleLikeAsync()
       })
@@ -357,6 +357,414 @@ describe("useNewsInteraction — cursor, pagination, and cache contracts", () =>
       expect(client.getQueryState(interactionKey(NEWS_ID))?.error).toMatchObject({
         message: "News interactions cursor contract changed",
       })
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("refreshes the cached summary when initialData changes while loadComments is false", async () => {
+    const get = vi.spyOn(api, "get")
+    const { client, wrapper } = createWrapper()
+    const { result, rerender, unmount } = renderHook(
+      ({ initialData }) =>
+        useNewsInteraction(NEWS_ID, {
+          initialData,
+          loadComments: false,
+        }),
+      {
+        initialProps: {
+          initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+        },
+        wrapper,
+      }
+    )
+    try {
+      expect(result.current.interactions).toMatchObject({
+        likes_count: 5,
+        comments_count: 2,
+        is_liked: false,
+      })
+
+      rerender({
+        initialData: { likes_count: 9, comments_count: 4, is_liked: true },
+      })
+
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          likes_count: 9,
+          comments_count: 4,
+          is_liked: true,
+        })
+      )
+      expect(get).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("preserves cached summaries on mount, switches baselines by id or anonymous mode, and ignores unchanged seeds", async () => {
+    const get = vi.spyOn(api, "get")
+    const { client, wrapper } = createWrapper()
+    client.setQueryData<InfiniteData<NewsInteractions, unknown>>(interactionKey(NEWS_ID), {
+      pages: [{ likes_count: 10, comments_count: 5, is_liked: true, comments: [] }],
+      pageParams: [{ cursor: "start", requiresCursor: false }],
+    })
+    client.setQueryData<InfiniteData<NewsInteractions, unknown>>(interactionKey(OTHER_NEWS_ID), {
+      pages: [{ likes_count: 12, comments_count: 6, is_liked: false, comments: [] }],
+      pageParams: [{ cursor: "start", requiresCursor: false }],
+    })
+    client.setQueryData<InfiniteData<NewsInteractions, unknown>>(
+      ["news", OTHER_NEWS_ID, "anonymous-interactions"],
+      {
+        pages: [{ likes_count: 20, comments_count: 7, is_liked: false, comments: [] }],
+        pageParams: [{ cursor: "start", requiresCursor: false }],
+      }
+    )
+
+    type SeedHookProps = {
+      newsId: string
+      anonymousRead?: boolean
+      initialData: { likes_count?: number; comments_count?: number; is_liked?: boolean }
+    }
+    const { result, rerender, unmount } = renderHook<
+      ReturnType<typeof useNewsInteraction>,
+      SeedHookProps
+    >(
+      ({ newsId, anonymousRead, initialData }) =>
+        useNewsInteraction(newsId, {
+          initialData,
+          loadComments: false,
+          anonymousRead,
+        }),
+      {
+        initialProps: {
+          newsId: NEWS_ID,
+          anonymousRead: false,
+          initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+        },
+        wrapper,
+      }
+    )
+    try {
+      // Initial mount records the seed baseline without overwriting pre-existing cache.
+      expect(result.current.interactions).toMatchObject({
+        likes_count: 10,
+        comments_count: 5,
+        is_liked: true,
+      })
+
+      // Rerender with a new object carrying identical values leaves cache untouched.
+      rerender({
+        newsId: NEWS_ID,
+        anonymousRead: false,
+        initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+      })
+      expect(result.current.interactions).toMatchObject({
+        likes_count: 10,
+        comments_count: 5,
+        is_liked: true,
+      })
+
+      // Switching newsId resets the baseline without overwriting the target article cache.
+      rerender({
+        newsId: OTHER_NEWS_ID,
+        anonymousRead: false,
+        initialData: { likes_count: 1, comments_count: 1, is_liked: true },
+      })
+      expect(result.current.interactions).toMatchObject({
+        likes_count: 12,
+        comments_count: 6,
+        is_liked: false,
+      })
+
+      // Switching anonymous mode resets the baseline without overwriting the anonymous cache.
+      rerender({
+        newsId: OTHER_NEWS_ID,
+        anonymousRead: true,
+        initialData: { likes_count: 2, comments_count: 3, is_liked: true },
+      })
+      expect(result.current.interactions).toMatchObject({
+        likes_count: 20,
+        comments_count: 7,
+        is_liked: false,
+      })
+
+      // Subsequent seed update in anonymous mode applies counts and forces is_liked false.
+      rerender({
+        newsId: OTHER_NEWS_ID,
+        anonymousRead: true,
+        initialData: { likes_count: 25, comments_count: 8, is_liked: true },
+      })
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          likes_count: 25,
+          comments_count: 8,
+          is_liked: false,
+        })
+      )
+
+      // Flipping is_liked alone in anonymous mode keeps nextIsLiked false and leaves cache alone.
+      const setQueryDataSpy = vi.spyOn(client, "setQueryData")
+      rerender({
+        newsId: OTHER_NEWS_ID,
+        anonymousRead: true,
+        initialData: { likes_count: 25, comments_count: 8, is_liked: false },
+      })
+      expect(setQueryDataSpy).not.toHaveBeenCalled()
+      expect(result.current.interactions).toMatchObject({
+        likes_count: 25,
+        comments_count: 8,
+        is_liked: false,
+      })
+      setQueryDataSpy.mockRestore()
+
+      // Partial authenticated seed updates only defined fields; comments_count and is_liked stay intact.
+      rerender({
+        newsId: OTHER_NEWS_ID,
+        anonymousRead: false,
+        initialData: { likes_count: 1, comments_count: 1, is_liked: true },
+      })
+      rerender({
+        newsId: OTHER_NEWS_ID,
+        anonymousRead: false,
+        initialData: { likes_count: 30 },
+      })
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          likes_count: 30,
+          comments_count: 6,
+          is_liked: false,
+        })
+      )
+
+      // Removing the cached entry while initialData is still passed re-seeds the query on rerender.
+      act(() => {
+        client.removeQueries({ queryKey: interactionKey(OTHER_NEWS_ID) })
+      })
+      rerender({
+        newsId: OTHER_NEWS_ID,
+        anonymousRead: false,
+        initialData: { comments_count: 11 },
+      })
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          likes_count: 0,
+          comments_count: 11,
+          is_liked: false,
+        })
+      )
+      expect(get).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("defers initialData seed updates while likes or comments are pending and applies once settled", async () => {
+    const likeGate = deferred<AxiosResponse<{ is_liked: boolean }>>()
+    const commentGate = deferred<AxiosResponse<NewsComment>>()
+    vi.spyOn(api, "post").mockImplementation((url) =>
+      url.endsWith("/like") ? likeGate.promise : commentGate.promise
+    )
+    const { client, wrapper } = createWrapper()
+    const { result, rerender, unmount } = renderHook(
+      ({
+        initialData,
+      }: {
+        initialData: { likes_count?: number; comments_count?: number; is_liked?: boolean }
+      }) =>
+        useNewsInteraction(NEWS_ID, {
+          initialData,
+          loadComments: false,
+        }),
+      {
+        initialProps: {
+          initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+        },
+        wrapper,
+      }
+    )
+    try {
+      let pendingLike!: Promise<boolean | undefined>
+      act(() => {
+        pendingLike = result.current.toggleLikeAsync()
+      })
+      await waitFor(() => expect(result.current.interactions?.is_liked).toBe(true))
+
+      rerender({ initialData: { likes_count: 9, comments_count: 2, is_liked: false } })
+      expect(result.current.interactions).toMatchObject({
+        likes_count: 6,
+        comments_count: 2,
+        is_liked: true,
+      })
+
+      await act(async () => {
+        likeGate.resolve(okResponse({ is_liked: true }))
+        await pendingLike
+      })
+
+      // Only comments_count changes after the like settles; likes_count stays at 6.
+      let pendingComment!: Promise<NewsComment>
+      act(() => {
+        pendingComment = result.current.addComment("Hold seed")
+      })
+      await waitFor(() => expect(result.current.interactions?.comments_count).toBe(3))
+
+      rerender({ initialData: { likes_count: 9, comments_count: 10, is_liked: false } })
+      expect(result.current.interactions).toMatchObject({
+        likes_count: 6,
+        comments_count: 3,
+        is_liked: true,
+      })
+
+      await act(async () => {
+        commentGate.resolve(okResponse(makeComment(50, "Hold seed")))
+        await pendingComment
+      })
+
+      // After pendingComments is replaced with a fresh page (none pending), seed updates apply.
+      act(() => {
+        client.setQueryData<InfiniteData<NewsInteractions, unknown>>(interactionKey(NEWS_ID), {
+          pages: [{ likes_count: 6, comments_count: 3, is_liked: true, comments: [] }],
+          pageParams: [{ cursor: "start", requiresCursor: false }],
+        })
+      })
+      rerender({ initialData: { likes_count: 15, comments_count: 4, is_liked: false } })
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          likes_count: 15,
+          comments_count: 4,
+          is_liked: false,
+        })
+      )
+    } finally {
+      likeGate.resolve(okResponse({ is_liked: true }))
+      commentGate.resolve(okResponse(makeComment(50, "Hold seed")))
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("resets the seed baseline when loadComments changes from false to true and back", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(
+      okResponse<NewsInteractions>({
+        likes_count: 4,
+        is_liked: false,
+        comments: [],
+        comments_count: 1,
+      })
+    )
+    const { client, wrapper } = createWrapper()
+    const { result, rerender, unmount } = renderHook(
+      ({ loadComments }) =>
+        useNewsInteraction(NEWS_ID, {
+          initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+          loadComments,
+        }),
+      {
+        initialProps: { loadComments: false },
+        wrapper,
+      }
+    )
+    try {
+      rerender({ loadComments: true })
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+      expect(result.current.interactions).toMatchObject({
+        likes_count: 4,
+        comments_count: 1,
+        is_liked: false,
+      })
+
+      rerender({ loadComments: false })
+      expect(result.current.interactions).toMatchObject({
+        likes_count: 4,
+        comments_count: 1,
+        is_liked: false,
+      })
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("sends Accept-Language on authenticated interaction reads when language is supplied", async () => {
+    const langNewsId = "00000000-0000-4000-8000-000000000011"
+    const get = vi.spyOn(api, "get").mockResolvedValue(
+      okResponse<NewsInteractions>({
+        likes_count: 0,
+        is_liked: false,
+        comments: [],
+        comments_count: 0,
+      })
+    )
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(
+      () => useNewsInteraction(langNewsId, { language: "en" }),
+      { wrapper }
+    )
+    try {
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+      expect(get).toHaveBeenCalledOnce()
+      const config = get.mock.calls[0]?.[1] as AxiosRequestConfig | undefined
+      expect(config?.headers).toEqual({ "Accept-Language": "en" })
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("merges Accept-Language and Cache-Control headers after an own write", async () => {
+    const writtenNewsId = "00000000-0000-4000-8000-000000000012"
+    const get = vi.spyOn(api, "get").mockResolvedValue(
+      okResponse<NewsInteractions>({
+        likes_count: 1,
+        is_liked: false,
+        comments: [],
+        comments_count: 0,
+      })
+    )
+    vi.spyOn(api, "post").mockResolvedValueOnce(okResponse({ is_liked: true }))
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(
+      () => useNewsInteraction(writtenNewsId, { language: "ru" }),
+      { wrapper }
+    )
+    try {
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+      await act(async () => {
+        await result.current.toggleLikeAsync()
+      })
+      await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+      const secondConfig = get.mock.calls[1]?.[1] as AxiosRequestConfig | undefined
+      expect(secondConfig?.headers).toEqual({
+        "Accept-Language": "ru",
+        "Cache-Control": "no-store",
+      })
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("omits headers when neither language nor an own write is present", async () => {
+    const bareNewsId = "00000000-0000-4000-8000-000000000013"
+    const get = vi.spyOn(api, "get").mockResolvedValue(
+      okResponse<NewsInteractions>({
+        likes_count: 0,
+        is_liked: false,
+        comments: [],
+        comments_count: 0,
+      })
+    )
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(() => useNewsInteraction(bareNewsId), { wrapper })
+    try {
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+      expect(get).toHaveBeenCalledOnce()
+      const config = get.mock.calls[0]?.[1] as AxiosRequestConfig | undefined
+      expect(config?.headers).toBeUndefined()
     } finally {
       unmount()
       client.clear()
@@ -822,6 +1230,394 @@ describe("useNewsInteraction — optimistic mutations and query scoping", () => 
       })
       expect(get).toHaveBeenCalledTimes(2)
     } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("reconciles like state from the server response when loadComments is false", async () => {
+    const get = vi.spyOn(api, "get")
+    const post = vi.spyOn(api, "post").mockResolvedValueOnce(okResponse({ is_liked: false }))
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(
+      () =>
+        useNewsInteraction(NEWS_ID, {
+          initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+          loadComments: false,
+        }),
+      { wrapper }
+    )
+    try {
+      expect(result.current.interactions).toMatchObject({
+        likes_count: 5,
+        comments_count: 2,
+        is_liked: false,
+      })
+
+      await act(async () => {
+        await result.current.toggleLikeAsync()
+      })
+
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          is_liked: false,
+          likes_count: 5,
+          comments_count: 2,
+        })
+      )
+      expect(post).toHaveBeenCalledOnce()
+      expect(post).toHaveBeenCalledWith(`/news/${NEWS_ID}/like`)
+      expect(get).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("keeps the optimistic flip when the server response matches or omits is_liked, and keeps other pending likes", async () => {
+    const firstGate = deferred<AxiosResponse<{ is_liked: boolean }>>()
+    const secondGate = deferred<AxiosResponse<{ is_liked: boolean }>>()
+    const post = vi
+      .spyOn(api, "post")
+      .mockReturnValueOnce(firstGate.promise)
+      .mockReturnValueOnce(secondGate.promise)
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(
+      () =>
+        useNewsInteraction(NEWS_ID, {
+          initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+          loadComments: false,
+        }),
+      { wrapper }
+    )
+    try {
+      let firstLike!: Promise<boolean | undefined>
+      let secondLike!: Promise<boolean | undefined>
+      act(() => {
+        firstLike = result.current.toggleLikeAsync()
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+      act(() => {
+        secondLike = result.current.toggleLikeAsync()
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+
+      // Two flips ran (false -> true -> false); resolving the first as true while
+      // the second is still in flight keeps the optimistic second tap and removes
+      // only the first pending id.
+      await act(async () => {
+        firstGate.resolve(okResponse({ is_liked: true }))
+        await firstLike
+      })
+      expect(result.current.interactions).toMatchObject({
+        is_liked: false,
+        likes_count: 5,
+        comments_count: 2,
+      })
+      const afterFirst = client.getQueryData<
+        InfiniteData<NewsInteractions & { pendingLikes?: string[] }, unknown>
+      >(interactionKey(NEWS_ID))
+      expect(afterFirst?.pages[0]?.pendingLikes).toHaveLength(1)
+
+      await act(async () => {
+        secondGate.resolve(undefined as never)
+        await secondLike
+      })
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          is_liked: false,
+          likes_count: 5,
+          comments_count: 2,
+        })
+      )
+      const afterSecond = client.getQueryData<
+        InfiniteData<NewsInteractions & { pendingLikes?: string[] }, unknown>
+      >(interactionKey(NEWS_ID))
+      expect(afterSecond?.pages[0]?.pendingLikes).toEqual([])
+
+      post.mockResolvedValueOnce({} as AxiosResponse)
+      await act(async () => {
+        await result.current.toggleLikeAsync()
+      })
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          is_liked: true,
+          likes_count: 6,
+          comments_count: 2,
+        })
+      )
+      const afterThird = client.getQueryData<
+        InfiniteData<NewsInteractions & { pendingLikes?: string[] }, unknown>
+      >(interactionKey(NEWS_ID))
+      expect(afterThird?.pages[0]?.pendingLikes).toEqual([])
+    } finally {
+      firstGate.resolve(okResponse({ is_liked: true }))
+      secondGate.resolve(undefined as never)
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("keeps the optimistic second tap during a double-tap race and settles at the confirmed first tap when the second fails", async () => {
+    const firstGate = deferred<AxiosResponse<{ is_liked: boolean }>>()
+    const secondGate = deferred<AxiosResponse<{ is_liked: boolean }>>()
+    const post = vi
+      .spyOn(api, "post")
+      .mockReturnValueOnce(firstGate.promise)
+      .mockReturnValueOnce(secondGate.promise)
+    const { client, wrapper } = createWrapper()
+    const readPendingLikes = () =>
+      client.getQueryData<InfiniteData<NewsInteractions & { pendingLikes?: string[] }, unknown>>(
+        interactionKey(NEWS_ID)
+      )?.pages[0]?.pendingLikes
+    const { result, unmount } = renderHook(
+      () =>
+        useNewsInteraction(NEWS_ID, {
+          initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+          loadComments: false,
+        }),
+      { wrapper }
+    )
+    try {
+      let firstLike!: Promise<boolean | undefined>
+      let secondOutcome!: Promise<unknown>
+      act(() => {
+        firstLike = result.current.toggleLikeAsync()
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          is_liked: true,
+          likes_count: 6,
+          comments_count: 2,
+        })
+      )
+
+      act(() => {
+        secondOutcome = result.current.toggleLikeAsync().catch((error: unknown) => error)
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          is_liked: false,
+          likes_count: 5,
+          comments_count: 2,
+        })
+      )
+
+      await act(async () => {
+        firstGate.resolve(okResponse({ is_liked: true }))
+        await firstLike
+      })
+      expect(result.current.interactions).toMatchObject({
+        is_liked: false,
+        likes_count: 5,
+        comments_count: 2,
+      })
+      expect(readPendingLikes()).toHaveLength(1)
+
+      const networkError = new Error("Network Error")
+      await act(async () => {
+        secondGate.reject(networkError)
+        expect(await secondOutcome).toBe(networkError)
+      })
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          is_liked: true,
+          likes_count: 6,
+          comments_count: 2,
+        })
+      )
+      expect(readPendingLikes()).toEqual([])
+    } finally {
+      firstGate.resolve(okResponse({ is_liked: true }))
+      secondGate.resolve(okResponse({ is_liked: false }))
+      unmount()
+      client.clear()
+    }
+  })
+
+  it.each([
+    { label: "a rejected 500 like request", mode: "reject500" as const },
+    { label: "a like response omitting is_liked", mode: "omitIsLiked" as const },
+  ])("applies refreshed initialData when loadComments is false after $label", async ({ mode }) => {
+    const get = vi.spyOn(api, "get")
+    const failure =
+      mode === "reject500"
+        ? new AxiosError(
+            "Request failed with status code 500",
+            "ERR_BAD_RESPONSE",
+            undefined,
+            undefined,
+            {
+              ...okResponse({}),
+              status: 500,
+              statusText: "Internal Server Error",
+            }
+          )
+        : undefined
+    const post = vi.spyOn(api, "post")
+    if (failure) {
+      post.mockRejectedValueOnce(failure)
+    } else {
+      post.mockResolvedValueOnce(okResponse({}))
+    }
+    const { client, wrapper } = createWrapper()
+    const { result, rerender, unmount } = renderHook(
+      ({
+        initialData,
+      }: {
+        initialData: { likes_count: number; comments_count: number; is_liked: boolean }
+      }) =>
+        useNewsInteraction(NEWS_ID, {
+          initialData,
+          loadComments: false,
+        }),
+      {
+        initialProps: {
+          initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+        },
+        wrapper,
+      }
+    )
+    try {
+      let outcome: unknown
+      await act(async () => {
+        outcome = await result.current.toggleLikeAsync().catch((error: unknown) => error)
+      })
+      if (failure) {
+        expect(outcome).toBe(failure)
+      } else {
+        expect(outcome).toBeUndefined()
+      }
+
+      rerender({
+        initialData: { likes_count: 15, comments_count: 4, is_liked: true },
+      })
+
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          likes_count: 15,
+          comments_count: 4,
+          is_liked: true,
+        })
+      )
+      const page = client.getQueryData<
+        InfiniteData<NewsInteractions & { pendingLikes?: string[] }, unknown>
+      >(interactionKey(NEWS_ID))?.pages[0]
+      expect(page?.pendingLikes).toEqual([])
+      expect(get).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("ignores a server like response when the session changed or pendingLikes was already cleared", async () => {
+    const clearedGate = deferred<AxiosResponse<{ is_liked: boolean }>>()
+    const mismatchIdGate = deferred<AxiosResponse<{ is_liked: boolean }>>()
+    const staleGate = deferred<AxiosResponse<{ is_liked: boolean }>>()
+    const post = vi
+      .spyOn(api, "post")
+      .mockReturnValueOnce(clearedGate.promise)
+      .mockReturnValueOnce(mismatchIdGate.promise)
+      .mockReturnValueOnce(staleGate.promise)
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(
+      () =>
+        useNewsInteraction(NEWS_ID, {
+          initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+          loadComments: false,
+        }),
+      { wrapper }
+    )
+    try {
+      let clearedLike!: Promise<boolean | undefined>
+      act(() => {
+        clearedLike = result.current.toggleLikeAsync()
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+
+      // A refetch replacing the page drops pendingLikes before the like response arrives.
+      act(() => {
+        client.setQueryData<InfiniteData<NewsInteractions, unknown>>(interactionKey(NEWS_ID), {
+          pages: [{ likes_count: 10, comments_count: 2, is_liked: true, comments: [] }],
+          pageParams: [{ cursor: "start", requiresCursor: false }],
+        })
+      })
+      await act(async () => {
+        clearedGate.resolve(okResponse({ is_liked: false }))
+        await clearedLike
+      })
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          is_liked: true,
+          likes_count: 10,
+        })
+      )
+
+      let otherIdLike!: Promise<boolean | undefined>
+      act(() => {
+        otherIdLike = result.current.toggleLikeAsync()
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+
+      // A page holding only another pending like id leaves this page untouched.
+      act(() => {
+        client.setQueryData<InfiniteData<NewsInteractions & { pendingLikes?: string[] }, unknown>>(
+          interactionKey(NEWS_ID),
+          {
+            pages: [
+              {
+                likes_count: 11,
+                comments_count: 2,
+                is_liked: false,
+                comments: [],
+                pendingLikes: ["other-like"],
+              },
+            ],
+            pageParams: [{ cursor: "start", requiresCursor: false }],
+          }
+        )
+      })
+      await act(async () => {
+        mismatchIdGate.resolve(okResponse({ is_liked: true }))
+        await otherIdLike
+      })
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          is_liked: false,
+          likes_count: 11,
+        })
+      )
+      const afterMismatch = client.getQueryData<
+        InfiniteData<NewsInteractions & { pendingLikes?: string[] }, unknown>
+      >(interactionKey(NEWS_ID))
+      expect(afterMismatch?.pages[0]?.pendingLikes).toEqual(["other-like"])
+
+      let staleLike!: Promise<boolean | undefined>
+      act(() => {
+        staleLike = result.current.toggleLikeAsync()
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(3))
+
+      act(() => {
+        invalidateSessionEpoch()
+      })
+      await act(async () => {
+        staleGate.resolve(okResponse({ is_liked: false }))
+        await staleLike
+      })
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          is_liked: true,
+          likes_count: 12,
+        })
+      )
+    } finally {
+      clearedGate.resolve(okResponse({ is_liked: false }))
+      mismatchIdGate.resolve(okResponse({ is_liked: true }))
+      staleGate.resolve(okResponse({ is_liked: false }))
       unmount()
       client.clear()
     }
