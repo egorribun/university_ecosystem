@@ -461,10 +461,14 @@ describe("StoriesAdmin admin list", () => {
       )
 
       await waitFor(() => {
-        expect(mocks.updateStory).toHaveBeenCalledWith(target.id, {
-          published_at: target.published_at,
-          expires_at: newExpiresIso,
-        })
+        expect(mocks.updateStory).toHaveBeenCalledWith(
+          target.id,
+          {
+            published_at: target.published_at,
+            expires_at: newExpiresIso,
+          },
+          { signal: expect.any(AbortSignal) }
+        )
       })
 
       fireEvent.click(within(card).getByRole("button", { name: enCommon.buttons.delete }))
@@ -472,7 +476,9 @@ describe("StoriesAdmin admin list", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: enCommon.buttons.delete }))
 
       await waitFor(() => {
-        expect(mocks.deleteStory).toHaveBeenCalledWith(target.id)
+        expect(mocks.deleteStory).toHaveBeenCalledWith(target.id, {
+          signal: expect.any(AbortSignal),
+        })
       })
     } finally {
       vi.useRealTimers()

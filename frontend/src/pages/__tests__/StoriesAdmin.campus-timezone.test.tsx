@@ -247,19 +247,27 @@ describe("StoriesAdmin campus wall times", () => {
       const save = within(card).getByRole("button", { name: "stories:list.actions.updateTimer" })
       fireEvent.click(save)
       await waitFor(() =>
-        expect(mocks.updateStory).toHaveBeenLastCalledWith("story-night", {
-          published_at: expected.publishedAt,
-          expires_at: expected.expiresAt,
-        })
+        expect(mocks.updateStory).toHaveBeenLastCalledWith(
+          "story-night",
+          {
+            published_at: expected.publishedAt,
+            expires_at: expected.expiresAt,
+          },
+          { signal: expect.any(AbortSignal) }
+        )
       )
 
       fireEvent.change(publishedInput, { target: { value: CAMPUS_MIDNIGHT } })
       fireEvent.click(save)
       await waitFor(() =>
-        expect(mocks.updateStory).toHaveBeenLastCalledWith("story-night", {
-          published_at: expected.midnight,
-          expires_at: expected.expiresAt,
-        })
+        expect(mocks.updateStory).toHaveBeenLastCalledWith(
+          "story-night",
+          {
+            published_at: expected.midnight,
+            expires_at: expected.expiresAt,
+          },
+          { signal: expect.any(AbortSignal) }
+        )
       )
       expect(mocks.updateStory).toHaveBeenCalledTimes(2)
     }

@@ -586,4 +586,116 @@ describe("StoriesAdmin session and upload abort fences", () => {
       queryClient.clear()
     }
   })
+
+  it.each(["save-time", "unpublish", "delete"] as const)(
+    "aborts in-flight %s request when the story card unmounts on session switch",
+    async (action) => {
+      const gate = deferred<void>()
+      mocks.getStories.mockImplementation(async () => ({
+        data: mocks.user?.id === ADMIN_B.id ? [storyB] : [storyA],
+      }))
+      mocks.updateStory.mockReturnValue(gate.promise)
+      mocks.deleteStory.mockReturnValue(gate.promise)
+
+      const { rerender, unmount, queryClient } = renderStoriesAdmin()
+      try {
+        expect(await screen.findByText(storyA.title)).toBeInTheDocument()
+        if (action === "save-time") {
+          fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateTimer" }))
+          await waitFor(() => expect(mocks.updateStory).toHaveBeenCalledOnce())
+        } else if (action === "unpublish") {
+          fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.unpublish" }))
+          await waitFor(() => expect(mocks.updateStory).toHaveBeenCalledOnce())
+        } else {
+          fireEvent.click(screen.getByRole("button", { name: "common:buttons.delete" }))
+          const dialog = await screen.findByRole("alertdialog")
+          fireEvent.click(dialog.querySelector("button")!)
+          await waitFor(() => expect(mocks.deleteStory).toHaveBeenCalledOnce())
+        }
+
+        const options =
+          action === "delete"
+            ? (mocks.deleteStory.mock.calls[0]?.[1] as { signal?: AbortSignal } | undefined)
+            : (mocks.updateStory.mock.calls[0]?.[2] as { signal?: AbortSignal } | undefined)
+
+        act(() => {
+          mocks.user = ADMIN_B
+          invalidateSessionEpoch()
+          rerender(<StoriesAdmin />)
+        })
+        expect(await screen.findByText(storyB.title)).toBeInTheDocument()
+
+        expect(options?.signal).toBeInstanceOf(AbortSignal)
+        expect(options?.signal?.aborted).toBe(true)
+      } finally {
+        gate.resolve(undefined)
+        unmount()
+        queryClient.clear()
+      }
+    }
+  )
+
+  it.each(["submit", "update-cover", "save-time", "unpublish", "delete"] as const)(
+    "blocks %s dispatch when the session already changed before click",
+    async (action) => {
+      mocks.getStories.mockResolvedValue({ data: [storyA] })
+      const { unmount, queryClient } = renderStoriesAdmin()
+      try {
+        expect(await screen.findByText(storyA.title)).toBeInTheDocument()
+
+        if (action === "submit") {
+          fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+            target: { value: "Admin A draft" },
+          })
+          fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+            target: { value: "Draft body" },
+          })
+          fireEvent.change(screen.getAllByLabelText("stories:form.publishedAt")[0]!, {
+            target: { value: "2026-08-01T10:00" },
+          })
+          fireEvent.change(screen.getAllByLabelText("stories:form.expiresAt")[0]!, {
+            target: { value: "2026-08-02T10:00" },
+          })
+        } else if (action === "update-cover") {
+          fireEvent.change(screen.getByLabelText("stories:list.actions.pickCover"), {
+            target: { files: [createPngFile("replacement.png")] },
+          })
+          await waitFor(() =>
+            expect(
+              screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+            ).toBeEnabled()
+          )
+        } else if (action === "delete") {
+          fireEvent.click(screen.getByRole("button", { name: "common:buttons.delete" }))
+          await screen.findByRole("alertdialog")
+        }
+
+        // Rotate the session epoch without rerendering the page yet (cross-tab race).
+        invalidateSessionEpoch()
+
+        if (action === "submit") {
+          fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
+        } else if (action === "update-cover") {
+          fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateCover" }))
+        } else if (action === "save-time") {
+          fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateTimer" }))
+        } else if (action === "unpublish") {
+          fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.unpublish" }))
+        } else {
+          const dialog = screen.getByRole("alertdialog")
+          fireEvent.click(dialog.querySelector("button")!)
+        }
+
+        await flushMicrotasks()
+
+        expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+        expect(mocks.createStory).not.toHaveBeenCalled()
+        expect(mocks.updateStory).not.toHaveBeenCalled()
+        expect(mocks.deleteStory).not.toHaveBeenCalled()
+      } finally {
+        unmount()
+        queryClient.clear()
+      }
+    }
+  )
 })

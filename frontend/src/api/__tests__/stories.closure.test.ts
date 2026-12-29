@@ -92,6 +92,7 @@ describe("stories API wrappers", () => {
 
     await createStory(createPayload as never, { signal: controller.signal })
     await updateStory("story-1", updatePayload as never, { signal: controller.signal })
+    await deleteStory("story-1", { signal: controller.signal })
     await uploadStoryCover(file, { signal: controller.signal })
 
     expect(generated.createStoryApiV1StoriesPost).toHaveBeenCalledWith({
@@ -102,6 +103,11 @@ describe("stories API wrappers", () => {
     expect(generated.updateStoryApiV1StoriesStoryIdPatch).toHaveBeenCalledWith({
       path: { story_id: "story-1" },
       body: updatePayload,
+      signal: controller.signal,
+      throwOnError: true,
+    })
+    expect(generated.deleteStoryApiV1StoriesStoryIdDelete).toHaveBeenCalledWith({
+      path: { story_id: "story-1" },
       signal: controller.signal,
       throwOnError: true,
     })

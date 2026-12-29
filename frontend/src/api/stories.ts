@@ -36,9 +36,10 @@ export const updateStory = (id: string, data: StoryUpdatePayload, options?: Stor
     throwOnError: true,
   })
 
-export const deleteStory = (id: string) =>
+export const deleteStory = (id: string, options?: StoryRequestOptions) =>
   deleteStoryApiV1StoriesStoryIdDelete({
     path: { story_id: id },
+    ...(options?.signal ? { signal: options.signal } : {}),
     throwOnError: true,
   })
 

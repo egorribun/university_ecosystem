@@ -236,7 +236,7 @@ function StoryAdminItem({
   } = useStoryCoverUpload((refusal) => setActionError(refusal ? t(refusal) : null))
   const [updatingCover, setUpdatingCover] = useState(false)
   const updatingCoverRef = useRef(false)
-  const coverControllerRef = useRef<AbortController | null>(null)
+  const controllersRef = useRef<Set<AbortController>>(new Set())
   const mounted = useRef(false)
   const [unpublishing, setUnpublishing] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -244,9 +244,11 @@ function StoryAdminItem({
 
   useIsomorphicLayoutEffect(() => {
     mounted.current = true
+    const controllers = controllersRef.current
     return () => {
       mounted.current = false
-      coverControllerRef.current?.abort()
+      for (const controller of controllers) controller.abort()
+      controllers.clear()
     }
   }, [])
 
@@ -275,6 +277,7 @@ function StoryAdminItem({
   const statusVariant = storyStatus === "unpublished" ? "outline" : "solid"
 
   const handleTimeSave = async () => {
+    if (!isCurrentSession()) return
     setActionError(null)
     const dates = resolveStoryDates(publishedAt, expiresAt, timeZone, {
       startsAt: story.published_at,
@@ -284,30 +287,37 @@ function StoryAdminItem({
       setActionError(t(dates.error))
       return
     }
+    const controller = new AbortController()
+    controllersRef.current.add(controller)
+    const isCurrent = () => isCurrentSession() && !controller.signal.aborted
     const telemetryContext = captureActiveTelemetryContext()
     setSavingTime(true)
     try {
       await telemetryContext.run(() =>
-        updateStory(story.id, {
-          published_at: dates.published_at,
-          expires_at: dates.expires_at,
-        })
+        updateStory(
+          story.id,
+          {
+            published_at: dates.published_at,
+            expires_at: dates.expires_at,
+          },
+          { signal: controller.signal }
+        )
       )
-      if (!isCurrentSession()) return
+      if (!isCurrent()) return
       telemetryContext.run(onRefresh)
     } catch (error: unknown) {
-      if (isCurrentSession())
-        setActionError(getErrorMessage(error, t("stories:errors.updateFailed")))
+      if (isCurrent()) setActionError(getErrorMessage(error, t("stories:errors.updateFailed")))
     } finally {
+      controllersRef.current.delete(controller)
       if (mounted.current) setSavingTime(false)
     }
   }
 
   const handleCoverUpdate = async (selectedCover: File) => {
-    if (updatingCoverRef.current) return
+    if (updatingCoverRef.current || !isCurrentSession()) return
     updatingCoverRef.current = true
     const controller = new AbortController()
-    coverControllerRef.current = controller
+    controllersRef.current.add(controller)
     const isCurrent = () => isCurrentSession() && !controller.signal.aborted
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
@@ -336,7 +346,7 @@ function StoryAdminItem({
         setActionError(getErrorMessage(error, t("stories:errors.coverUpdateFailed")))
       }
     } finally {
-      coverControllerRef.current = null
+      controllersRef.current.delete(controller)
       if (mounted.current) {
         updatingCoverRef.current = false
         setUpdatingCover(false)
@@ -345,36 +355,48 @@ function StoryAdminItem({
   }
 
   const handleUnpublish = async () => {
+    if (!isCurrentSession()) return
+    const controller = new AbortController()
+    controllersRef.current.add(controller)
+    const isCurrent = () => isCurrentSession() && !controller.signal.aborted
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
     setUnpublishing(true)
     try {
-      await telemetryContext.run(() => updateStory(story.id, { is_active: false }))
-      if (!isCurrentSession()) return
+      await telemetryContext.run(() =>
+        updateStory(story.id, { is_active: false }, { signal: controller.signal })
+      )
+      if (!isCurrent()) return
       telemetryContext.run(onRefresh)
     } catch (error: unknown) {
-      if (isCurrentSession()) {
+      if (isCurrent()) {
         setActionError(getErrorMessage(error, t("stories:errors.unpublishFailed")))
       }
     } finally {
+      controllersRef.current.delete(controller)
       if (mounted.current) setUnpublishing(false)
     }
   }
 
   const executeDelete = async () => {
+    if (!isCurrentSession()) return
+    const controller = new AbortController()
+    controllersRef.current.add(controller)
+    const isCurrent = () => isCurrentSession() && !controller.signal.aborted
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
     setDeleting(true)
     try {
-      await telemetryContext.run(() => deleteStory(story.id))
-      if (!isCurrentSession()) return
+      await telemetryContext.run(() => deleteStory(story.id, { signal: controller.signal }))
+      if (!isCurrent()) return
       telemetryContext.run(onRefresh)
       setShowDeleteConfirm(false)
     } catch (error: unknown) {
-      if (isCurrentSession()) {
+      if (isCurrent()) {
         setActionError(getErrorMessage(error, t("stories:errors.deleteFailed")))
       }
     } finally {
+      controllersRef.current.delete(controller)
       if (mounted.current) setDeleting(false)
     }
   }
@@ -683,7 +705,7 @@ function StoriesAdminSession({
   }
 
   const handleSubmit = async () => {
-    if (submittingRef.current) return
+    if (submittingRef.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
     setFormError(null)
     setFormSuccess(null)
     const titleRu = formState.titleRu.trim()
@@ -697,6 +719,7 @@ function StoriesAdminSession({
       setFormError(t(dates.error))
       return
     }
+    if (!mounted.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
     const controller = new AbortController()
     submitControllerRef.current = controller
     const isCurrent = () =>
@@ -747,7 +770,7 @@ function StoriesAdminSession({
     } catch (error: unknown) {
       if (isCurrent()) setFormError(getErrorMessage(error, t("stories:errors.createFailed")))
     } finally {
-      submitControllerRef.current = null
+      if (submitControllerRef.current === controller) submitControllerRef.current = null
       if (mounted.current) {
         submittingRef.current = false
         setSubmitting(false)

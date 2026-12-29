@@ -235,7 +235,11 @@ describe("StoriesAdmin", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.unpublish" }))
     await waitFor(() => {
-      expect(mocks.updateStory).toHaveBeenCalledWith(story.id, { is_active: false })
+      expect(mocks.updateStory).toHaveBeenCalledWith(
+        story.id,
+        { is_active: false },
+        { signal: expect.any(AbortSignal) }
+      )
     })
 
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.delete" }))
@@ -243,7 +247,9 @@ describe("StoriesAdmin", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "common:buttons.delete" }).at(-1)!)
 
     await waitFor(() => {
-      expect(mocks.deleteStory).toHaveBeenCalledWith(story.id)
+      expect(mocks.deleteStory).toHaveBeenCalledWith(story.id, {
+        signal: expect.any(AbortSignal),
+      })
     })
   })
 
@@ -1155,10 +1161,14 @@ describe("StoriesAdmin", () => {
     mocks.updateStory.mockResolvedValueOnce(undefined)
     fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateTimer" }))
     await waitFor(() => {
-      expect(mocks.updateStory).toHaveBeenCalledWith(story.id, {
-        published_at: localDateTimeToIso("2026-08-01T10:00"),
-        expires_at: localDateTimeToIso("2026-08-02T10:00"),
-      })
+      expect(mocks.updateStory).toHaveBeenCalledWith(
+        story.id,
+        {
+          published_at: localDateTimeToIso("2026-08-01T10:00"),
+          expires_at: localDateTimeToIso("2026-08-02T10:00"),
+        },
+        { signal: expect.any(AbortSignal) }
+      )
     })
 
     mocks.updateStory.mockRejectedValueOnce({})
@@ -2099,7 +2109,11 @@ describe("dashboard stories cache invalidation", () => {
     fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.unpublish" }))
 
     await waitFor(() =>
-      expect(mocks.updateStory).toHaveBeenCalledWith(story.id, { is_active: false })
+      expect(mocks.updateStory).toHaveBeenCalledWith(
+        story.id,
+        { is_active: false },
+        { signal: expect.any(AbortSignal) }
+      )
     )
     await waitFor(() =>
       expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({
@@ -2118,7 +2132,11 @@ describe("dashboard stories cache invalidation", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole("button", { name: "common:buttons.delete" }).at(-1)!)
 
-    await waitFor(() => expect(mocks.deleteStory).toHaveBeenCalledWith(story.id))
+    await waitFor(() =>
+      expect(mocks.deleteStory).toHaveBeenCalledWith(story.id, {
+        signal: expect.any(AbortSignal),
+      })
+    )
     await waitFor(() =>
       expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({
         queryKey: ["dashboard", "stories"],
