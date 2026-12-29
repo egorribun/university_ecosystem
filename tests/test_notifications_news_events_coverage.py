@@ -111,7 +111,6 @@ async def test_notify_about_comment_sends_to_admins(fake_create, admin_ids):
     assert kwargs["title"]
     assert kwargs["body"]
     assert kwargs["url"]
-    assert kwargs["tag"]
 
 
 @pytest.mark.asyncio
@@ -260,7 +259,6 @@ async def test_notify_about_news_template_and_no_users_paths(
     assert result == 3
     kwargs = fake_create.await_args.kwargs
     assert kwargs["url"] == "/news"
-    assert kwargs["tag"] == "news"
     assert kwargs["payload_data"]["custom"] == "value"
     assert kwargs["payload_data"]["category"] == "news"
 
@@ -346,7 +344,6 @@ async def test_notify_about_event_template_and_missing_optional_fields(
     kwargs = fake_create.await_args.kwargs
     assert kwargs["title"] == "Template title"
     assert kwargs["url"] == "/custom-event"
-    assert kwargs["tag"] == "custom-event"
     assert kwargs["payload_data"]["custom"] == "value"
 
     monkeypatch.setattr(

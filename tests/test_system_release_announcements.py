@@ -213,7 +213,6 @@ async def test_announcement_delivery_call_is_exact(db_session, user_factory) -> 
         },
         "type": "system.message",
         "url": "/",
-        "tag": "system.release:1.4.0",
         "dedupe_key": "system.release:1.4.0",
         "payload_data": {"category": "system", "version": "1.4.0"},
         "user_ids": [member.id],

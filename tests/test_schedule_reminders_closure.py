@@ -174,7 +174,6 @@ async def test_generate_reminders_deduplicates_and_skips_invalid_rows(monkeypatc
     assert create.await_args.kwargs["body"] == "body"
     assert create.await_args.kwargs["title_translations"] == {"en": "title-s2"}
     assert create.await_args.kwargs["body_translations"] == {"en": "body"}
-    assert create.await_args.kwargs["tag"] == "tag-s2"
     assert create.await_args.kwargs["actions"] == [
         {"action": "open-schedule", "title": "Open schedule", "url": "/schedule"}
     ]
@@ -777,7 +776,7 @@ async def test_due_lessons_are_handed_over_once_per_group_with_students(
         due,
         occurrence_at=dt.datetime(2026, 7, 23, 1, 0, tzinfo=ZoneInfo("Europe/Moscow")),
     )
-    title, body, tag, data, titles, bodies, dedupe = expected
+    title, body, _tag, data, titles, bodies, dedupe = expected
     assert data["startsAt"] == "2026-07-23T01:00:00+03:00"
     assert sent == {
         "title": title,
@@ -786,7 +785,6 @@ async def test_due_lessons_are_handed_over_once_per_group_with_students(
         "body_translations": bodies,
         "type": "schedule.reminder",
         "url": "/schedule",
-        "tag": tag,
         "dedupe_key": dedupe,
         "actions": [
             {"action": "open-schedule", "title": "Open schedule", "url": "/schedule"}

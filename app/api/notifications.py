@@ -691,7 +691,7 @@ async def check_schedule_and_generate(
         for (
             title,
             body,
-            tag,
+            _tag,
             data_payload,
             title_translations,
             body_translations,
@@ -712,7 +712,6 @@ async def check_schedule_and_generate(
                 body_translations=body_translations,
                 type="schedule.reminder",
                 url=url,
-                tag=tag,
                 dedupe_key=key_for_dedupe,
                 payload_data=data_payload,
                 actions=[
