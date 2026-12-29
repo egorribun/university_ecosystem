@@ -52,6 +52,10 @@ env/
 **/artifacts/
 **/.root-*/
 
+# Files that a local run stores. The image keeps the directory empty: Docker copies
+# its content into a new volume, and two containers that do so at once collide.
+app/static/
+
 # Local databases and secrets
 .temporal-bootstrap/
 **/.temporal-bootstrap/

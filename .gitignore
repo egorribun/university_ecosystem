@@ -401,7 +401,8 @@ native/rust_ext/fuzz/artifacts/
 # operating status, and durable procedures in the tracked documentation indexes.
 memory/
 
-# Test runtime static files
+# Files that a local run or a test stores
+app/static/
 app/test-static/
 
 # Go services temporary coverage, middleware, and telemetry logs
