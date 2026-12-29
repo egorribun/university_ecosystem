@@ -2756,12 +2756,27 @@ func (h *Hub) applyCacheInvalidation(
 		}
 		CacheInvalidationsTotal.Inc()
 	} else if h.authClient != nil {
+		var invalidationErr error
 		if !runAuthorizationCallback(func() {
+			if invalidator, ok := h.authClient.(RoomAuthCacheInvalidator); ok {
+				invalidationErr = invalidator.InvalidateRoomAuthorization(ctx, payload.Data.UserID, payload.Data.RoomID)
+				return
+			}
 			h.authClient.Invalidate(payload.Data.UserID, payload.Data.RoomID)
 		}) {
 			err := errors.New("authorization cache invalidation panicked")
 			h.Logger.ErrorContext(ctx, "Cache invalidation failed; retrying", "err", err)
 			span.RecordError(err)
+			safeNakWithDelay(msg, 5*time.Second)
+			return false
+		}
+		if invalidationErr != nil {
+			errorType := fmt.Sprintf("%T", invalidationErr)
+			h.Logger.ErrorContext(ctx, "Cache invalidation failed; retrying", "error_type", errorType)
+			span.AddEvent(semconv.ExceptionEventName, trace.WithAttributes(
+				semconv.ExceptionType(errorType),
+				semconv.ExceptionMessage("authorization cache invalidation failed"),
+			))
 			safeNakWithDelay(msg, 5*time.Second)
 			return false
 		}

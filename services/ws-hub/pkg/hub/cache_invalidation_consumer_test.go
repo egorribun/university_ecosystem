@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 )
@@ -258,4 +259,96 @@ func TestRevocationConsumerFailureFailsSubscriptionClosed(t *testing.T) {
 	defer cancel()
 	require.ErrorIs(t, h.SubscribeToNATS(ctx), wantErr)
 	require.Equal(t, 2, calls, "the revocation consumer is created after the live consumer")
+}
+
+// TestApplyCacheInvalidation_NAKsWhenRedisDeleteFails verifies that a signed
+// pure cache invalidation is NAKed for retry and does not advance
+// CacheInvalidationsTotal when deleting or scanning the shared Redis L2 cache
+// fails.
+func TestApplyCacheInvalidation_NAKsWhenRedisDeleteFails(t *testing.T) {
+	secret := rand.Text()
+	const userID = "11111111-1111-1111-1111-111111111111"
+	const roomID = "22222222-2222-2222-2222-222222222222"
+
+	cases := []struct {
+		name      string
+		roomID    string
+		seedKey   string
+		timestamp uint64
+	}{
+		{
+			name:      "single room delete failure",
+			roomID:    roomID,
+			seedKey:   "auth:perms:" + userID + ":" + roomID,
+			timestamp: 1,
+		},
+		{
+			name:      "wildcard scan failure",
+			roomID:    "",
+			seedKey:   "auth:perms:" + userID + ":" + roomID,
+			timestamp: 2,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			oldAck, oldNak, oldTerm := jetStreamAckFunc, jetStreamNakFunc, jetStreamTermFunc
+			t.Cleanup(func() {
+				jetStreamAckFunc, jetStreamNakFunc, jetStreamTermFunc = oldAck, oldNak, oldTerm
+			})
+
+			acks, terms := 0, 0
+			var nakDelays []time.Duration
+			jetStreamAckFunc = func(*nats.Msg) error {
+				acks++
+				return nil
+			}
+			jetStreamNakFunc = func(_ *nats.Msg, delay time.Duration) error {
+				nakDelays = append(nakDelays, delay)
+				return nil
+			}
+			jetStreamTermFunc = func(*nats.Msg) error {
+				terms++
+				return nil
+			}
+
+			mr, rc := newMiniredisClient(t)
+			require.NoError(t, mr.Set(tc.seedKey, "1"))
+			auth := mustNewTestAuthClient(t, "http://unused.invalid", "", rc)
+			mr.Close()
+
+			h := newNatsTestHub(auth, secret, 10)
+			h.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+			msg := &nats.Msg{
+				Subject: "cache.invalidate",
+				Data: signedInvalidationPayload(t, secret, invalidationData{
+					EvictRoom: false,
+					RoomID:    tc.roomID,
+					Timestamp: tc.timestamp,
+					UserID:    userID,
+				}),
+			}
+
+			before := testutil.ToFloat64(CacheInvalidationsTotal)
+			h.handleCacheInvalidation(context.Background())(msg)
+			after := testutil.ToFloat64(CacheInvalidationsTotal)
+
+			require.Zero(t, acks, "failed Redis invalidation must not be acknowledged")
+			require.Zero(t, terms, "failed Redis invalidation must not be terminated")
+			require.Equal(t, []time.Duration{5 * time.Second}, nakDelays,
+				"failed Redis invalidation must be NAKed with a 5s retry delay")
+			require.Equal(t, before, after,
+				"CacheInvalidationsTotal must not increment when Redis invalidation fails")
+		})
+	}
+}
+
+func TestInternalAPIAuthClient_InvalidateRoomAuthorizationRejectsInvalidUUID(t *testing.T) {
+	auth := mustNewTestAuthClient(t, "http://unused.invalid", "", nil)
+	require.NoError(t, auth.InvalidateRoomAuthorization(context.Background(), "not-a-uuid", ""))
+	require.NoError(t, auth.InvalidateRoomAuthorization(
+		context.Background(),
+		"11111111-1111-1111-1111-111111111111",
+		"not-a-uuid",
+	))
 }
