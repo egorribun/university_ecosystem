@@ -546,3 +546,22 @@ describe("angles inside one long name", () => {
     expect(searched).toBeLessThanOrEqual(2 * source.length)
   })
 })
+
+describe("attribute quotes, nested tag names, and comments", () => {
+  it.each([
+    ['List<B> <foo<b "> </b>', 'List&lt;B> &lt;foo<b "> </b>'],
+    [
+      'List<B> <custom-tag title="</b>" hidden> </b>',
+      'List<B> &lt;custom-tag title="</b>" hidden> </b>',
+    ],
+    ['List<B> <custom-tag title="</b>" hidden>', 'List&lt;B> &lt;custom-tag title="</b>" hidden>'],
+    ["<a<b<script>x", "<a<b<script>x"],
+    ["List<B> <a<b<script></b></script>x", "List&lt;B> <a<b<script></b></script>x"],
+    ["<ab<div<x>y", "<ab&lt;div&lt;x>y"],
+    ["List<B> <!-- </b>", "List&lt;B> <!-- </b>"],
+    ['List<B> <div title="<!--"></b>', 'List<B> <div title="<!--"></b>'],
+    ["List<B> <!-- </b> -->", "List&lt;B> <!-- </b> -->"],
+  ])("handles %j accurately", (source, expected) => {
+    expect(escapeTextAngles(source)).toBe(expected)
+  })
+})
