@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { I18nextProvider } from "react-i18next"
 
+import * as logger from "@/app/logger"
 import { createI18nInstance } from "@/i18n/config"
 import { useMapEvents } from "./useMapEvents"
 import * as campusData from "@/data/campusBuildings"
@@ -478,5 +479,36 @@ describe("useMapEvents — error state", () => {
       result.current.loadMoreEvents()
     })
     expect(fetchNextPage).toHaveBeenCalledOnce()
+  })
+
+  it("does not re-log the same error instance after a transient null error, but logs a new error", () => {
+    const logErrorSpy = vi.spyOn(logger, "logError").mockImplementation(() => {})
+    const firstError = new Error("events failure")
+    const secondError = new Error("distinct events failure")
+    const client = newClient()
+
+    mockEventsState.error = firstError
+    mockEventsState.isError = true
+    const { rerender } = renderHook(() => useMapEvents(), {
+      wrapper: wrapper(client),
+    })
+    expect(logErrorSpy).toHaveBeenCalledTimes(1)
+    expect(logErrorSpy).toHaveBeenNthCalledWith(1, "[map:events]", firstError)
+
+    mockEventsState.error = null
+    mockEventsState.isError = false
+    rerender()
+    expect(logErrorSpy).toHaveBeenCalledTimes(1)
+
+    mockEventsState.error = firstError
+    mockEventsState.isError = true
+    rerender()
+    expect(logErrorSpy).toHaveBeenCalledTimes(1)
+
+    mockEventsState.error = secondError
+    mockEventsState.isError = true
+    rerender()
+    expect(logErrorSpy).toHaveBeenCalledTimes(2)
+    expect(logErrorSpy).toHaveBeenNthCalledWith(2, "[map:events]", secondError)
   })
 })

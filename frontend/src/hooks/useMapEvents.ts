@@ -57,14 +57,12 @@ export function useMapEvents(): {
     limit: 50,
   })
 
-  const lastLoggedErrorRef = useRef<Error | null>(null)
+  const loggedErrorsRef = useRef<WeakSet<Error> | null>(null)
   useEffect(() => {
-    if (!error) {
-      lastLoggedErrorRef.current = null
-      return
-    }
-    if (lastLoggedErrorRef.current === error) return
-    lastLoggedErrorRef.current = error
+    if (!error) return
+    loggedErrorsRef.current ??= new WeakSet()
+    if (loggedErrorsRef.current.has(error)) return
+    loggedErrorsRef.current.add(error)
     logError("[map:events]", error)
   }, [error])
 
