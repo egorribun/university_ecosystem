@@ -62,10 +62,16 @@ def test_push_subscription_output_handles_empty_and_legacy_topics_values():
 
 def test_push_subscription_update_and_delete_accept_none_endpoints_and_topics():
     update = PushSubscriptionTopicsUpdate(endpoint=None, topics=None)
+    omitted_update = PushSubscriptionTopicsUpdate()
+    blank_update = PushSubscriptionTopicsUpdate(endpoint="   ", topics=None)
     delete = PushSubscriptionDelete(endpoint=None)
 
-    assert update.endpoint == ""
+    assert update.endpoint is None
     assert update.topics == []
+    assert omitted_update.endpoint is None
+    assert omitted_update.topics == []
+    assert blank_update.endpoint == ""
+    assert blank_update.topics == []
     assert delete.endpoint == ""
 
     normalized_update = PushSubscriptionTopicsUpdate(

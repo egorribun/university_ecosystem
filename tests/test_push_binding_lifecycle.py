@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import Response
 from sqlalchemy import select, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError
@@ -765,3 +766,130 @@ async def test_only_a_change_of_owner_is_logged_without_the_endpoint(
     assert subscription.binding_version is None
     assert subscription.user_agent is None
     assert subscription.topics == ["news"]
+
+
+@pytest.mark.asyncio
+async def test_topic_patch_without_endpoint_locks_owner_before_synchronizing(
+    db_session, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = await user_factory()
+    user_id = user.id
+    original_execute = db_session.execute
+    events: list[tuple[str, str]] = []
+
+    async def record(statement, *args, **kwargs):
+        if isinstance(statement, Select) and statement._for_update_arg is not None:
+            events.append(
+                ("lock", str(statement.compile(dialect=postgresql.dialect())))
+            )
+        elif "user_push_topics" in str(statement):
+            events.append(("topics", str(statement)))
+        return await original_execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "execute", record)
+    result = await call_injected(
+        notifications.update_subscription_topics,
+        payload=PushSubscriptionTopicsUpdate(topics=["news.published"]),
+        request=_request(),
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+    assert isinstance(result, Response)
+    assert result.status_code == 204
+    assert result.body == b""
+    locks = [sql for kind, sql in events if kind == "lock"]
+    assert len(locks) == 1
+    assert "FROM users" in locks[0] and "FOR UPDATE" in locks[0]
+    assert events[0][0] == "lock"
+    assert any(kind == "topics" for kind, _ in events)
+    assert (
+        await original_execute(
+            select(UserPushTopic.topics)
+            .where(UserPushTopic.user_id == user_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one() == ["news.published"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("sqlstate", "fail_count", "expected_attempts", "expected_rollbacks"),
+    [
+        ("40P01", 1, 2, 1),
+        ("40P01", 3, 3, 3),
+        ("08006", 1, 1, 0),
+    ],
+    ids=["deadlock-once", "deadlock-exhausted", "non-deadlock"],
+)
+async def test_topic_patch_without_endpoint_deadlock_retries_and_propagates(
+    db_session,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlstate: str,
+    fail_count: int,
+    expected_attempts: int,
+    expected_rollbacks: int,
+) -> None:
+    user = await user_factory()
+    user_id = user.id
+    error = _database_error(sqlstate)
+    attempts = 0
+    original_commit = db_session.commit
+
+    async def failing_commit() -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= fail_count:
+            raise error
+        await original_commit()
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+    rollback = AsyncMock(wraps=db_session.rollback)
+    monkeypatch.setattr(db_session, "rollback", rollback)
+    monkeypatch.setattr(notifications.asyncio, "sleep", AsyncMock())
+
+    with captured_log_events(notifications) as entries:
+        if fail_count < expected_attempts:
+            result = await call_injected(
+                notifications.update_subscription_topics,
+                payload=PushSubscriptionTopicsUpdate(topics=["news.published"]),
+                request=_request(),
+                user=user,
+                provides={"AsyncDatabaseSession": db_session},
+            )
+            assert isinstance(result, Response)
+            assert result.status_code == 204
+            assert (
+                await db_session.execute(
+                    select(UserPushTopic.topics)
+                    .where(UserPushTopic.user_id == user_id)
+                    .execution_options(populate_existing=True)
+                )
+            ).scalar_one() == ["news.published"]
+        else:
+            with pytest.raises(OperationalError) as raised:
+                await call_injected(
+                    notifications.update_subscription_topics,
+                    payload=PushSubscriptionTopicsUpdate(topics=["news.published"]),
+                    request=_request(),
+                    user=user,
+                    provides={"AsyncDatabaseSession": db_session},
+                )
+            assert raised.value is error
+
+    assert attempts == expected_attempts
+    assert rollback.await_count == expected_rollbacks
+    logged = [
+        {key: value for key, value in entry.items() if key != "extra"}
+        | entry.get("extra", {})
+        for entry in entries
+    ]
+    assert logged == [
+        {
+            "event": "push.topics.deadlock",
+            "log_level": "warning",
+            "attempt": n,
+            "endpoint_fingerprint": None,
+        }
+        for n in range(1, expected_rollbacks + 1)
+    ]
