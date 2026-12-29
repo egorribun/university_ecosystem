@@ -56,6 +56,8 @@ def _setup_pass(
     data: _Data,
     *,
     write_report: bool = True,
+    killed_name: str | None = _KILLED_NAME,
+    rounds: dict[str, dict[str, float]] | None = None,
 ) -> tuple[Any, Path]:
     monkeypatch.chdir(tmp_path)
     mutants_dir = tmp_path / "mutants"
@@ -74,9 +76,10 @@ def _setup_pass(
         run()
 
     def confirm(_names: list[str], _seconds: int, pg_report: Path) -> None:
-        data.exit_code_by_key[_KILLED_NAME] = 1
+        if killed_name is not None:
+            data.exit_code_by_key[killed_name] = 1
         if write_report:
-            pg_report.write_text(json.dumps({"rounds": {}}), encoding="utf-8")
+            pg_report.write_text(json.dumps({"rounds": rounds or {}}), encoding="utf-8")
 
     monkeypatch.setattr(pg, "server", _Server)
     monkeypatch.setattr(pg, "prepare_databases", lambda _url: {"A": "b"})
@@ -174,20 +177,36 @@ def test_server_cleans_up_client_and_container_on_run_and_reload_errors(
     ]
 
 
-def test_unrun_clamps_negative_seconds_to_zero() -> None:
-    unrun = pg._unrun(
-        {"killed": [], "survived": [_SURVIVOR_NAME], "no_verdict": []},
-        {
-            _SURVIVOR_NAME: {
-                "mapped_tests": 3,
-                "mapped_seconds": 2.0,
-                "run_tests": 1,
-                "run_seconds": 5.0,
-            }
-        },
+def test_unrun_clamps_negative_seconds_to_zero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    data = _Data([_SURVIVOR_NAME])
+    rounds = {
+        _SURVIVOR_NAME: {
+            "mapped_tests": 3,
+            "mapped_seconds": 2.0,
+            "run_tests": 1,
+            "run_seconds": 5.0,
+        }
+    }
+    confirm, _ = _setup_pass(
+        monkeypatch, tmp_path, data, killed_name=None, rounds=rounds
+    )
+    monkeypatch.setattr(pg, "drop_databases", lambda _url, _env: None)
+    report = tmp_path / "confirmation.json"
+
+    pg.run_postgres_pass(
+        [_SURVIVOR_NAME],
+        cli=_Cli(data),
+        confirm=confirm,
+        box_seconds=600,
+        report_path=report,
     )
 
-    assert unrun == {_SURVIVOR_NAME: {"tests": 2, "seconds": 0.0}}
+    outcomes = json.loads(
+        report.with_name("postgres-pass.json").read_text(encoding="utf-8")
+    )
+    assert outcomes["unrun"] == {_SURVIVOR_NAME: {"tests": 2, "seconds": 0.0}}
 
 
 def test_run_postgres_pass_restores_stats_when_pg_report_missing(
@@ -210,7 +229,14 @@ def test_run_postgres_pass_restores_stats_when_pg_report_missing(
 
 
 @pytest.mark.parametrize("port", [0, 65536])
-def test_validate_server_url_rejects_out_of_range_ports(port: int) -> None:
+def test_server_rejects_out_of_range_ports(
+    monkeypatch: pytest.MonkeyPatch, port: int
+) -> None:
     url = f"postgresql://test:{_PASSWORD}@127.0.0.1:{port}/postgres"
-    with pytest.raises(ValueError):
-        pg._validate_server_url(url)
+    monkeypatch.setenv(pg.SERVER_URL_ENV, url)
+    monkeypatch.setattr(
+        pg, "_wait_for_server", lambda _url: pytest.fail("should not wait")
+    )
+
+    with pytest.raises(ValueError, match="MUTMUT_POSTGRES_SERVER_URL"), pg.server():
+        pytest.fail("invalid server URL must not yield")
