@@ -68,7 +68,7 @@ func TestNewClientConstructsDefaultAndExplicitConfigurations(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, defaultClient)
 	assert.Equal(t, "university.ecosystem", defaultClient.trustDomain.String())
-	assert.NotNil(t, defaultClient.Source())
+	assert.NotNil(t, defaultClient.source)
 
 	explicitClient, err := NewClient(
 		context.Background(),

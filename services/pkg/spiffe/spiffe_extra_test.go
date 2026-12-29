@@ -14,9 +14,6 @@ func TestUninitializedClient(t *testing.T) {
 	if err := client.Close(); err != nil {
 		t.Errorf("expected nil error closing nil client, got %v", err)
 	}
-	if src := client.Source(); src != nil {
-		t.Errorf("expected nil source for nil client, got %v", src)
-	}
 
 	if _, err := client.ServerTLSConfig(); err == nil {
 		t.Errorf("expected error from ServerTLSConfig on nil client")
