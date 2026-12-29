@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import { cn } from "@/utils/cn"
+import { WidgetErrorBoundary } from "@/components/error/WidgetErrorBoundary"
 import { NavbarLogo } from "./NavbarLogo"
 import { NavbarActions } from "./NavbarActions"
 import { useNavbarLogic } from "./useNavbarLogic"
@@ -8,6 +9,9 @@ import { useNavbarMorph } from "./useNavbarMorph"
 
 const loadMobileMenu = () => import("./MobileMenu")
 const MobileMenu = lazy(loadMobileMenu)
+const preloadMobileMenu = () => {
+  void loadMobileMenu().catch(() => undefined)
+}
 
 /**
  * Navbar — sticky, FIXED HEIGHT in all states.
@@ -62,7 +66,7 @@ const Navbar = () => {
     if (typeof idleWindow.requestIdleCallback === "function") {
       const handle = idleWindow.requestIdleCallback(
         () => {
-          void loadMobileMenu()
+          preloadMobileMenu()
         },
         { timeout: 2_000 }
       )
@@ -71,7 +75,7 @@ const Navbar = () => {
       }
     }
     const timer = window.setTimeout(() => {
-      void loadMobileMenu()
+      preloadMobileMenu()
     }, 200)
     return () => {
       window.clearTimeout(timer)
@@ -119,18 +123,24 @@ const Navbar = () => {
 
       {isMobile &&
         (shouldMountMobileMenu ? (
-          <Suspense fallback={null}>
-            <MobileMenu
-              isOpen={mobileMenu}
-              onClose={() => setMobileMenu(false)}
-              menuLinks={menuLinks}
-              isActive={isActive}
-              go={go}
-              user={user}
-              isAuth={Boolean(isAuth)}
-              prefersReducedMotion={prefersReducedMotion}
-            />
-          </Suspense>
+          <WidgetErrorBoundary
+            widgetName="mobile-menu"
+            fallback={<div id="mobile-drawer" hidden />}
+            onError={() => setMobileMenu(false)}
+          >
+            <Suspense fallback={null}>
+              <MobileMenu
+                isOpen={mobileMenu}
+                onClose={() => setMobileMenu(false)}
+                menuLinks={menuLinks}
+                isActive={isActive}
+                go={go}
+                user={user}
+                isAuth={Boolean(isAuth)}
+                prefersReducedMotion={prefersReducedMotion}
+              />
+            </Suspense>
+          </WidgetErrorBoundary>
         ) : (
           <div id="mobile-drawer" hidden />
         ))}
