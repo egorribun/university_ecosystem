@@ -34,9 +34,6 @@ document marks it `deprecated` because the next change removes it: the website
 reads `totp_enrollments` of the profile instead. The routes that enrol, cancel
 and disable an authenticator stay.
 
-Marked `deprecated` on 2026-12-26: `GET /api/v1/admin/feature-flags` (GitOps via
-`FEATURE_FLAG_CONFIG_PATH`); `PATCH /api/v1/admin/feature-flags/{name}` is omitted from OpenAPI and returns 405.
-
 ## Removed in 1.1 (2026-12-28)
 
 These operations are gone. The OpenAPI document marked them `deprecated` one
@@ -269,3 +266,13 @@ marked `deprecated` in the change before the removal. Their old addresses are
 answered like any other request without an operation of its own: HTTP 404.
 Administrators keep `DELETE /api/v1/users/{user_id}`. This exception is limited to
 these two operations and does not authorize other breaking v1 changes.
+
+## One-time v1 removal exception: feature flags (2026-12-27)
+
+The owner decided to remove feature flags completely
+([ADR-009](adr/ADR-009-openfeature-feature-flags.md)). No flag had ever been
+registered and no behaviour depended on one. `GET /api/v1/admin/feature-flags`
+and `PATCH /api/v1/admin/feature-flags/{name}` are no longer served and no
+replacement is offered. Their old addresses are answered like any other request
+without an operation of its own: HTTP 404. This exception is limited to these
+two operations and does not authorize other breaking v1 changes.
