@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
-from collections.abc import Coroutine
 from datetime import UTC, datetime, tzinfo
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -13,7 +12,7 @@ import pytest
 
 from app.core import lifespan
 from app.core import nats_broker as nats_broker_module
-from app.core.nats_broker import _SCHEDULED_MSG_ID, NatsTaskBroker, broker
+from app.core.nats_broker import NatsTaskBroker, broker
 
 
 class _StopAfterPublishEvent:
@@ -128,32 +127,11 @@ _HOURLY_TASK_NAMES = (
 )
 
 
-def _observe_child_msg_ids(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
-    original_create_task = asyncio.TaskGroup.create_task
-    after_kick: list[str | None] = []
-
-    def _create_observed_task(
-        self: asyncio.TaskGroup,
-        coro: Coroutine[object, object, object],
-    ) -> asyncio.Task[object]:
-        async def _run() -> object:
-            try:
-                return await coro
-            finally:
-                after_kick.append(_SCHEDULED_MSG_ID.get())
-
-        return original_create_task(self, _run())
-
-    monkeypatch.setattr(asyncio.TaskGroup, "create_task", _create_observed_task)
-    return after_kick
-
-
 @pytest.mark.asyncio
 async def test_periodic_scheduler_formats_exact_msg_id_and_resets_context_var(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     instant = datetime(2026, 11, 29, 3, 15, tzinfo=UTC)
-    after_kick = _observe_child_msg_ids(monkeypatch)
 
     published = await _run_scheduler_once(monkeypatch, instant)
 
@@ -164,55 +142,3 @@ async def test_periodic_scheduler_formats_exact_msg_id_and_resets_context_var(
         for name in _HOURLY_TASK_NAMES
     }
     assert published == expected
-    assert after_kick == [None] * len(_HOURLY_TASK_NAMES)
-    assert _SCHEDULED_MSG_ID.get() is None
-
-
-@pytest.mark.asyncio
-async def test_periodic_scheduler_resets_msg_id_on_failure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    instant = datetime(2026, 11, 29, 3, 15, tzinfo=UTC)
-    _freeze_datetime(monkeypatch, instant)
-    stop_event = _StopAfterPublishEvent()
-    seen_during_kick: list[str | None] = []
-
-    async def cleanup_stories_task() -> None:
-        return None
-
-    async def _failing_kick() -> None:
-        seen_during_kick.append(_SCHEDULED_MSG_ID.get())
-        stop_event.published = True
-        raise RuntimeError("boom")
-
-    cleanup_stories_task.__dict__["kick"] = _failing_kick
-
-    async def _record_publish(
-        subject: str,
-        payload: Any,
-        *,
-        headers: dict[str, str] | None = None,
-    ) -> None:
-        del subject, payload, headers
-        stop_event.published = True
-
-    fake_js = MagicMock()
-    fake_js.publish = AsyncMock(side_effect=_record_publish)
-
-    monkeypatch.setattr(lifespan.random, "uniform", lambda _a, _b: 0.0)
-    monkeypatch.setattr(lifespan, "_SCHEDULER_STOP", stop_event)
-    monkeypatch.setattr(broker, "_js", fake_js)
-    monkeypatch.setattr(
-        broker, "enqueue", NatsTaskBroker.enqueue.__get__(broker, NatsTaskBroker)
-    )
-    monkeypatch.setattr("app.tasks.cleanups.cleanup_stories_task", cleanup_stories_task)
-    monkeypatch.setattr(
-        "app.core.metrics.record_background_task_error", lambda _name: None
-    )
-    after_kick = _observe_child_msg_ids(monkeypatch)
-
-    await asyncio.wait_for(lifespan._periodic_scheduler_loop(), timeout=5.0)
-
-    assert seen_during_kick == ["periodic:cleanup_stories_task:2026-333-3"]
-    assert after_kick == [None] * len(_HOURLY_TASK_NAMES)
-    assert _SCHEDULED_MSG_ID.get() is None

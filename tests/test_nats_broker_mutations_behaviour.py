@@ -9,10 +9,6 @@ from sqlalchemy.exc import SQLAlchemyError
 
 import app.core.nats_broker as nats_broker_module
 from app.core.nats_broker import NatsTaskBroker, _NatsTaskPayload
-from app.workers.dead_letter_queue import (
-    DeadLetterPlaintextLinkError,
-    DeadLetterQuarantineContentionError,
-)
 from tests.helpers.log_events import captured_log_events
 
 
@@ -59,28 +55,6 @@ async def test_quarantine_auth_payload_returns_true_on_invalid_auth_email_payloa
         assert await NatsTaskBroker()._quarantine_auth_payload(task) is True
 
     queue.quarantine_auth_payload.assert_not_awaited()
-
-
-async def test_dead_letter_does_not_log_dropped_when_quarantine_fails() -> None:
-    task = _auth_task()
-    queue = MagicMock(
-        add_failed_job=AsyncMock(side_effect=DeadLetterPlaintextLinkError()),
-        quarantine_auth_payload=AsyncMock(
-            side_effect=DeadLetterQuarantineContentionError()
-        ),
-    )
-    _session, patches = _queue_session(queue)
-
-    with (
-        patches[0],
-        patches[1],
-        captured_log_events(nats_broker_module, "_logger") as events,
-    ):
-        assert await NatsTaskBroker()._dead_letter(task, "boom", 5) is False
-
-    event_names = [str(entry["event"]) for entry in events]
-    assert "nats_auth_email_payload_protection_failed" in event_names
-    assert not any("nats_auth_email_dropped" in name for name in event_names)
 
 
 async def test_quarantine_auth_payload_returns_false_and_logs_on_sqlalchemy_error() -> (

@@ -1,4 +1,4 @@
-"""Behaviour checks for backup restore bucket guards and same-second naming."""
+"""Behaviour checks for backup same-second manifest naming."""
 
 from __future__ import annotations
 

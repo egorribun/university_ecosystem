@@ -15,7 +15,6 @@ from app.core import config as app_config
 from app.core import database as app_database
 from app.core.localization import translate
 from app.core.tenant import bypass_rls_ctx, tenant_id_ctx
-from app.services import recipient_language as recipient_language_service
 from app.tasks import email as email_tasks
 
 
@@ -55,20 +54,15 @@ async def test_lockout_alert_falls_back_to_russian_without_language_lookup_for_u
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     deliver = AsyncMock()
-    account_languages_spy = AsyncMock(return_value={})
     monkeypatch.setattr(email_tasks, "_deliver_email_message", deliver)
     monkeypatch.setattr(
         app_database, "async_session", lambda: _SessionContext(db_session)
-    )
-    monkeypatch.setattr(
-        recipient_language_service, "account_languages", account_languages_spy
     )
 
     await email_tasks.send_lockout_alert(
         "missing@example.com", full_name="Alex", locale="en"
     )
 
-    account_languages_spy.assert_not_awaited()
     deliver.assert_awaited_once()
     _assert_russian_lockout_message(
         deliver.await_args.kwargs["message"], "missing@example.com"

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import uuid
-from datetime import UTC, datetime, timedelta, tzinfo
-from types import SimpleNamespace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -16,33 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import notifications as api
 from app.models import Group, Notification, Schedule
-from app.services.notifications import delivery as notification_delivery
 from tests.conftest import call_injected
-
-
-def _make_frozen_clock(instant: datetime) -> tuple[type[datetime], SimpleNamespace]:
-    class _DatetimeMeta(type):
-        def __instancecheck__(cls, value: object) -> bool:
-            return isinstance(value, datetime)
-
-    class _Clock(datetime, metaclass=_DatetimeMeta):
-        @classmethod
-        def now(cls, tz: tzinfo | None = None) -> datetime:
-            if tz is None:
-                return instant.replace(tzinfo=None)
-            return instant.astimezone(tz)
-
-    clock = SimpleNamespace(**vars(dt))
-    clock.datetime = _Clock
-    return _Clock, clock
-
-
-def _freeze_clock(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
-    clock_cls, clock = _make_frozen_clock(instant)
-    monkeypatch.setattr(api, "datetime", clock_cls)
-    monkeypatch.setattr(notification_delivery, "dt", clock)
-    monkeypatch.setattr(notification_delivery, "_is_push_configured", lambda: False)
-    monkeypatch.setattr(api.settings, "campus_timezone", "UTC")
+from tests.test_check_schedule_dedupe_and_locks import _freeze_clock
 
 
 def _english_request() -> Request:
