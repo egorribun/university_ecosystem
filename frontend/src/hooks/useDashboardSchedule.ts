@@ -9,8 +9,8 @@ import type { User } from "@/types/User"
 export type DashboardLesson = {
   id: string /*: was `number` — API ScheduleOut returns string */
   subject: string
-  teacher: string
-  room: string
+  teacher: string | null
+  room: string | null
   lesson_type: string
   /** The server's localized name for lesson_type. */
   lesson_type_display?: string | null

@@ -279,6 +279,16 @@ export const ScheduleCard = memo(function ScheduleCard({
             {todayLessons.map((l) => {
               const isCurrent = l === currentLesson
               const isNext = l === nextLessonToDisplay
+              const teacher = l.teacher?.trim() ?? ""
+              const room = l.room?.trim() ?? ""
+              const metaLabel =
+                teacher && room
+                  ? t("dashboard:lessonMeta", { teacher, room })
+                  : teacher
+                    ? teacher
+                    : room
+                      ? t("dashboard:lessonRoom", { room })
+                      : ""
               return (
                 <li
                   key={l.id}
@@ -327,9 +337,7 @@ export const ScheduleCard = memo(function ScheduleCard({
                           l.lesson_type_display
                         )}
                       />
-                      <span className="opacity-heavy">
-                        {t("dashboard:lessonMeta", { teacher: l.teacher, room: l.room })}
-                      </span>
+                      {metaLabel ? <span className="opacity-heavy">{metaLabel}</span> : null}
                     </div>
                     {isCurrent ? (
                       <ProgressBar
