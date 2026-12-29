@@ -92,6 +92,7 @@ const {
       getDayLabel: (value) => value,
       getLessonTypeColor: () => "#3366ff",
       applyScheduleUpdate: vi.fn(),
+      captureScheduleReceipt: vi.fn(),
       currentLesson: null,
       nextLesson: null,
       nowTick: new Date("2024-03-25T08:00:00.000Z"),

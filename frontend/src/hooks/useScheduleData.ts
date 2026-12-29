@@ -389,14 +389,30 @@ export function useScheduleData() {
   )
 
   // ── Optimistic updates ─────────────────────────────
+  const captureScheduleReceipt = useCallback(():
+    Pick<ScheduleUpdateReceipt, "isCurrent" | "invalidate"> | undefined => {
+    if (!scheduleKey) return undefined
+    const scope = scheduleQueryScope
+    const revision = scope?.revision()
+    if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return undefined
+    if (scope && revision !== undefined && !scope.isCurrent(revision)) return undefined
+    return {
+      isCurrent: () => Boolean(scope && revision !== undefined && scope.isCurrent(revision)),
+      invalidate: async () => {
+        if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: scheduleKey, exact: true }),
+          queryClient.invalidateQueries({ queryKey: OWN_LESSONS_QUERY_KEY }),
+        ])
+      },
+    }
+  }, [scheduleKey, queryClient, scheduleQueryScope, isHydrated, anonymous, confirmedOwner])
+
   const applyScheduleUpdate = useCallback(
     (updater: (prev: Lesson[]) => Lesson[]): ScheduleUpdateReceipt | undefined => {
-      if (!scheduleKey) return undefined
-      const scope = scheduleQueryScope
-      const revision = scope?.revision()
-      if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return undefined
-      if (scope && revision !== undefined && !scope.isCurrent(revision)) return undefined
-      const schedule = queryClient.setQueryData<Lesson[]>(scheduleKey, (prev) => {
+      const receipt = captureScheduleReceipt()
+      if (!receipt) return undefined
+      const schedule = queryClient.setQueryData<Lesson[]>(scheduleKey!, (prev) => {
         const base = Array.isArray(prev) ? [...prev] : []
         return normalizeLessons(updater(base))
       })
@@ -404,25 +420,10 @@ export function useScheduleData() {
 
       return {
         schedule,
-        isCurrent: () => Boolean(scope && revision !== undefined && scope.isCurrent(revision)),
-        invalidate: async () => {
-          if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return
-          await Promise.all([
-            queryClient.invalidateQueries({ queryKey: scheduleKey, exact: true }),
-            queryClient.invalidateQueries({ queryKey: OWN_LESSONS_QUERY_KEY }),
-          ])
-        },
+        ...receipt,
       }
     },
-    [
-      scheduleKey,
-      queryClient,
-      normalizeLessons,
-      scheduleQueryScope,
-      isHydrated,
-      anonymous,
-      confirmedOwner,
-    ]
+    [captureScheduleReceipt, scheduleKey, queryClient, normalizeLessons]
   )
 
   const refresh = useCallback(() => {
@@ -480,6 +481,7 @@ export function useScheduleData() {
     error: groupsQuery.error ?? scheduleQuery.error ?? null,
     refresh,
     applyScheduleUpdate,
+    captureScheduleReceipt,
 
     // Config (from useScheduleConfig)
     weekdayConfigs: config.weekdayConfigs,

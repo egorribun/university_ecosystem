@@ -16,6 +16,7 @@ import {
 import { TeacherAccountField } from "@/components/schedule/dialogs/TeacherAccountField"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
 import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
+import type { ScheduleUpdateReceipt } from "@/hooks/useScheduleData"
 import { changedFields } from "@/utils/changedFields"
 
 interface AddLessonDialogProps {
@@ -24,6 +25,7 @@ interface AddLessonDialogProps {
   lessonTypeOptions: { value: string; label: string }[]
   lessonTypeConfigs: LessonTypeConfig[]
   refresh: () => void
+  captureScheduleReceipt?: () => Pick<ScheduleUpdateReceipt, "isCurrent" | "invalidate"> | undefined
 }
 
 /** Recurring lessons use the reference week 1970-01-05..11 in campus wall time.
@@ -137,6 +139,7 @@ export function AddLessonDialog({
   lessonTypeOptions,
   lessonTypeConfigs,
   refresh,
+  captureScheduleReceipt,
 }: AddLessonDialogProps) {
   const { t } = useTranslation(["schedule", "common"])
   const dialogTitleId = useId()
@@ -223,11 +226,16 @@ export function AddLessonDialog({
       group_id: selectedGroupId,
     }
 
+    const receipt = captureScheduleReceipt?.()
     try {
       setAddingSessionId(sessionId)
       await api.post("/schedule", payload)
       showSnackbar(t("schedule:snackbar.added"))
-      refresh()
+      if (receipt && !receipt.isCurrent()) {
+        void receipt.invalidate()
+      } else {
+        refresh()
+      }
       if (isDialogSessionCurrent(sessionId)) {
         closeDialog()
         setAddFields(resetAddLessonTextFields)
