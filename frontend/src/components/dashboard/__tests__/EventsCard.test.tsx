@@ -31,6 +31,7 @@ const {
       isLoading: boolean
       isFetching: boolean
       isError?: boolean
+      refetch?: () => unknown
     },
   },
   mockNavigate: vi.fn(),
@@ -96,12 +97,16 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/contexts/LanguageContext", () => ({
   useLanguage: () => ({ language: "en", setLanguage: vi.fn() }),
 }))
-vi.mock("@/contexts/CampusTimezoneContext", () => ({
-  useCampusTimezone: () =>
+vi.mock("@/contexts/CampusTimezoneContext", () => {
+  const readCampusZone = () =>
     campusZone.current === undefined
       ? Intl.DateTimeFormat().resolvedOptions().timeZone
-      : campusZone.current,
-}))
+      : campusZone.current
+  return {
+    useCampusTimezone: readCampusZone,
+    useCampusDisplayTimezone: readCampusZone,
+  }
+})
 vi.mock("@/hooks/useDashboardEvents", () => ({
   useDashboardEvents: () => eventsState.current,
   prefetchDashboardEvents: mockPrefetchDashboardEvents,
@@ -189,6 +194,27 @@ describe("EventsCard", () => {
     expect(screen.getByText("dashboard:events.empty")).toBeInTheDocument()
     expect(screen.queryByText("common:statuses.noConnection")).not.toBeInTheDocument()
     onLine.mockRestore()
+  })
+
+  it("shows no connection instead of a skeleton when offline without a display timezone", () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    const refetch = vi.fn()
+    eventsState.current = { ...eventsState.current, refetch }
+    campusZone.current = null
+    try {
+      renderCard()
+
+      expect(screen.getByText("common:statuses.noConnection")).toBeInTheDocument()
+      expect(screen.getByText("dashboard:events.heading").closest("[aria-busy]")).toHaveAttribute(
+        "aria-busy",
+        "false"
+      )
+      expect(screen.queryByRole("presentation")).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "common:statuses.tryAgain" }))
+      expect(refetch).toHaveBeenCalledOnce()
+    } finally {
+      onLine.mockRestore()
+    }
   })
 
   it("does not mount perpetual decorative animations", () => {

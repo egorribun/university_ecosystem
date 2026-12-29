@@ -56,7 +56,7 @@ def test_set_headers_and_period_resolution(monkeypatch):
         "authorization",
     }
     assert response.headers["Content-Language"] == "ru"
-    assert response.headers["Cache-Control"] == "private, max-age=42"
+    assert response.headers["Cache-Control"] == "private, no-cache"
     assert response.headers["ETag"] == "formatted:abc"
 
     no_etag = Response()

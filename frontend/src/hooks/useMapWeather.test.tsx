@@ -554,8 +554,8 @@ describe("useMapWeather — defensive API handling", () => {
       json: async () => ({
         current: FIXTURE_API_RESPONSE.current,
         hourly: {
-          time: ["", "2026-05-15T14:00"],
-          temperature_2m: [],
+          time: ["", "2026-05-15T14:00", "2026-05-15T15:00"],
+          temperature_2m: [10, 12],
           weather_code: [],
         },
       }),
@@ -566,7 +566,7 @@ describe("useMapWeather — defensive API handling", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(result.current.data?.hourlyForecast).toEqual([
-      { hour: 14, temperature: 0, condition: "clear" },
+      { hour: 14, temperature: 12, condition: "clear" },
     ])
   })
 
@@ -653,9 +653,9 @@ describe("useMapWeather — nullable optional provider fields", () => {
           uv_index: null,
         },
         hourly: {
-          time: ["2026-05-15T13:00"],
-          temperature_2m: [null],
-          weather_code: [null],
+          time: ["2026-05-15T13:00", "2026-05-15T14:00", "2026-05-15T15:00"],
+          temperature_2m: [null, 0, 14.6],
+          weather_code: [1, null, 2],
         },
       }),
     } as Response)
@@ -669,7 +669,10 @@ describe("useMapWeather — nullable optional provider fields", () => {
       windSpeed: 0,
       humidity: 0,
       uvIndex: 0,
-      hourlyForecast: [{ hour: 13, temperature: 0, condition: "clear" }],
+      hourlyForecast: [
+        { hour: 14, temperature: 0, condition: "clear" },
+        { hour: 15, temperature: 15, condition: "cloudy" },
+      ],
     })
   })
 

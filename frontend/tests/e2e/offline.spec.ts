@@ -71,10 +71,11 @@ test.describe("PWA offline support", () => {
         // document's offline event. Dispatch the browser contract explicitly
         // after navigation so this assertion is deterministic.
         await page.evaluate(() => window.dispatchEvent(new Event("offline")))
-        const offlineIndicator = page.getByTestId("offline-indicator-toast")
-        await expect(offlineIndicator).toBeVisible({
+        const offlineBanner = page.getByTestId("offline-banner")
+        await expect(offlineBanner).toBeVisible({
           timeout: OFFLINE_TEST_TIMEOUTS.elementVisible,
         })
+        await expect(page.getByTestId("offline-indicator-toast")).not.toBeVisible()
 
         // Explicitly check the fallback page too
         await page.goto("/offline.html", { waitUntil: "domcontentloaded" })
@@ -203,8 +204,9 @@ test.describe("PWA offline support", () => {
       })
 
       // Wait for offline indicator to appear
-      const offlineToast = page.getByTestId("offline-indicator-toast")
-      await expect(offlineToast).toBeVisible({ timeout: OFFLINE_TEST_TIMEOUTS.toastVisible })
+      const offlineBanner = page.getByTestId("offline-banner")
+      await expect(offlineBanner).toBeVisible({ timeout: OFFLINE_TEST_TIMEOUTS.toastVisible })
+      await expect(page.getByTestId("offline-indicator-toast")).not.toBeVisible()
 
       // Go back online
       await context.setOffline(false)
@@ -213,6 +215,7 @@ test.describe("PWA offline support", () => {
       })
 
       // Check for "Back online" message
+      await expect(offlineBanner).not.toBeVisible({ timeout: OFFLINE_TEST_TIMEOUTS.toastVisible })
       const onlineToast = page.getByTestId("offline-indicator-toast")
       await expect(onlineToast).toBeVisible({ timeout: OFFLINE_TEST_TIMEOUTS.toastVisible })
 

@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react"
 import type { ReactNode } from "react"
+import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const useTranslationMock = vi.hoisted(() =>
@@ -16,6 +17,7 @@ vi.mock("react-i18next", () => ({
 
 import { DateBullet } from "@/components/dashboard/DateBullet"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
+import { mockBrowserTimeZone } from "@/tests/helpers/browserTimeZone"
 
 const renderInCampusTimezone = (element: ReactNode) =>
   render(<CampusTimezoneProvider timeZone="Europe/Istanbul">{element}</CampusTimezoneProvider>)
@@ -90,12 +92,25 @@ describe("DateBullet closure branches", () => {
     expect(screen.getByText("--")).toHaveClass("text-[0.6875rem]")
   })
 
-  it("does not substitute the browser timezone when campus configuration is absent", () => {
-    render(<DateBullet date="2026-06-15T14:30:00Z" locale="en-US" />)
+  it("falls back to the browser timezone when campus configuration is absent", () => {
+    const browser = mockBrowserTimeZone("Europe/Istanbul")
+    try {
+      render(<DateBullet date="2026-06-15T14:30:00Z" locale="en-US" />)
 
-    expect(screen.getByText("—")).toBeInTheDocument()
-    expect(screen.getByText("--")).toBeInTheDocument()
-    expect(screen.getByText("—").parentElement).toHaveAccessibleDescription("dateUnknown")
+      expect(screen.getByText("15")).toBeInTheDocument()
+      expect(screen.getByText("Jun")).toBeInTheDocument()
+      expect(screen.getByText("15").parentElement).toHaveAccessibleDescription(/17:30/)
+    } finally {
+      browser.restore()
+    }
+  })
+
+  it("keeps the unknown-date fallback during server render when campus configuration is absent", () => {
+    const html = renderToString(<DateBullet date="2026-06-15T14:30:00Z" locale="en-US" />)
+
+    expect(html).toContain(">—</span>")
+    expect(html).toContain(">--</span>")
+    expect(html).toContain(">dateUnknown</span>")
   })
 
   it("formats the accessible date description in the configured campus timezone", () => {

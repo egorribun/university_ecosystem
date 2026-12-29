@@ -20,7 +20,7 @@ import { prefetchEventsListQuery, EVENTS_PAGE_SIZE } from "@/api/hooks/events"
 import { useLanguage } from "@/contexts/LanguageContext"
 import { useQueryClient } from "@tanstack/react-query"
 import { toDate } from "@/utils/date"
-import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { formatCampusDate, getCampusDateKey, shiftCampusDateKey } from "@/utils/campusTimezone"
 import { DateBullet } from "./DateBullet"
 import {
@@ -82,7 +82,7 @@ const EventsCardContent = memo(function EventsCardContent({
   const dateDescriptionId = useId()
   const { language } = useLanguage()
   const queryClient = useQueryClient()
-  const timeZone = useCampusTimezone()
+  const timeZone = useCampusDisplayTimezone()
   const clock = useMinuteClock()
   const campusToday = getCampusDateKey(new Date(clock), timeZone)
   // Migrated from framer-motion's `useReducedMotion()` (jsdom-
@@ -98,8 +98,9 @@ const EventsCardContent = memo(function EventsCardContent({
   const isOnline = useOnlineStatus()
   const offline =
     !isOnline &&
-    events.length === 0 &&
-    (dashboardEventsQuery.isPending || dashboardEventsQuery.isError)
+    (events.length === 0
+      ? dashboardEventsQuery.isPending || dashboardEventsQuery.isError
+      : !campusToday)
   // A failed fetch must not read as "no events today" (same contract as ScheduleCard).
   const eventsQueryFailed = !offline && dashboardEventsQuery.isError
   const awaitingTimezone = !offline && !eventsQueryFailed && events.length > 0 && !campusToday

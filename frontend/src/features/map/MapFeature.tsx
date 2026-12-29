@@ -141,7 +141,7 @@ export function MapFeature() {
       setRequestedPlace(place)
       if (place.kind === "poi") {
         setSelectedBuilding(null)
-      } else if (!isFullscreen) {
+      } else {
         setSelectedBuilding(place.building)
         setSelectedFloor(place.floor)
         setSelectedRoom(place.room)
@@ -207,7 +207,6 @@ export function MapFeature() {
       const fullscreen = isViewportFullscreen()
       setIsFullscreen(fullscreen)
       if (fullscreen) {
-        setSelectedBuilding(null)
         setShowShortcuts(false)
       }
     }
@@ -216,15 +215,11 @@ export function MapFeature() {
   }, [isViewportFullscreen])
 
   /* ── Building selection ── */
-  const handleBuildingClick = useCallback(
-    (letter: BuildingId) => {
-      if (isViewportFullscreen()) return
-      setSelectedBuilding(letter)
-      setSelectedFloor(1)
-      setSelectedRoom(null)
-    },
-    [isViewportFullscreen]
-  )
+  const handleBuildingClick = useCallback((letter: BuildingId) => {
+    setSelectedBuilding(letter)
+    setSelectedFloor(1)
+    setSelectedRoom(null)
+  }, [])
 
   const handleFloorChange = useCallback((floor: number) => {
     setSelectedFloor(floor)
@@ -242,15 +237,11 @@ export function MapFeature() {
   }, [])
 
   /* ── Navigate to a specific room (from search or schedule) ── */
-  const navigateToRoom = useCallback(
-    (letter: BuildingId, floor: number, roomId: string) => {
-      if (isViewportFullscreen()) return
-      setSelectedBuilding(letter)
-      setSelectedFloor(floor)
-      setSelectedRoom(roomId)
-    },
-    [isViewportFullscreen]
-  )
+  const navigateToRoom = useCallback((letter: BuildingId, floor: number, roomId: string) => {
+    setSelectedBuilding(letter)
+    setSelectedFloor(floor)
+    setSelectedRoom(roomId)
+  }, [])
 
   /* ── Escape key → close sidebar ── */
   useEffect(() => {
@@ -386,7 +377,7 @@ export function MapFeature() {
             </div>
 
             {/* Sidebar — desktop: inline panel, mobile: bottom sheet */}
-            {currentBuilding && (
+            {currentBuilding && !isFullscreen && (
               <MapSidebar
                 building={currentBuilding}
                 floor={currentFloor}
