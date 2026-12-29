@@ -660,6 +660,7 @@
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
       "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
         "FromDishka[EventService]",
         "inject"
       ],
@@ -1632,7 +1633,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 126,
+    "canonical_dishka": 124,
     "public_no_db": 10,
     "worker_internal": 3
   }
