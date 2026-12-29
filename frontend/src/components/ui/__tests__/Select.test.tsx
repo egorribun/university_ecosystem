@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { Select, type SelectOption } from "../Select"
+import { Select } from "../Select"
 
 const translationNamespaceSpy = vi.hoisted(() => vi.fn())
 const motionPropsSpy = vi.hoisted(() => vi.fn())
@@ -72,7 +72,7 @@ vi.mock("react-i18next", () => ({
   },
 }))
 
-const OPTIONS: SelectOption[] = [
+const OPTIONS: React.ComponentProps<typeof Select>["options"] = [
   { value: "apple", label: "Apple" },
   { value: "banana", label: "Banana" },
   { value: "cherry", label: "Cherry" },
