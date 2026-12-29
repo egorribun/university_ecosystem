@@ -91,6 +91,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
 
   const [draft, setDraft] = useState<EventDraft>(INITIAL_DRAFT)
   const [selectedImage, setSelectedImage] = useState<File | null>(null)
+  const [imageResetKey, setImageResetKey] = useState(0)
   const [preview, setPreview] = useState<string | null>(null)
   const [createdEventId, setCreatedEventId] = useState<string | null>(null)
   const [imageUploadFailed, setImageUploadFailed] = useState(false)
@@ -207,6 +208,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     cancelUpload()
     setDraft(INITIAL_DRAFT)
     setSelectedImage(null)
+    setImageResetKey((current) => current + 1)
     setCreatedEventId(null)
     setImageUploadFailed(false)
     setCreationFailed(false)
@@ -371,6 +373,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
         <DialogContent className="pt-4">
           <EventFormFields
             language={language}
+            imageResetKey={imageResetKey}
             values={{
               title: draft[draftKey("title")],
               event_type: draft[draftKey("event_type")],

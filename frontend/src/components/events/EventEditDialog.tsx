@@ -70,7 +70,7 @@ export function EventEditDialog({
   const descriptionId = useId()
   const uploadAbortRef = useRef<AbortController | null>(null)
   const pendingImageCheckRef = useRef<Promise<File | null> | null>(null)
-  const submittingRef = useRef(false)
+  const submittedCheckRef = useRef<Promise<File | null> | null>(null)
   const openSessionRef = useRef(0)
   const [pendingSaveFile, setPendingSaveFile] = useState<File | null>(null)
   const [checkingImage, setCheckingImage] = useState(false)
@@ -83,6 +83,14 @@ export function EventEditDialog({
 
   const handlePendingImageCheck = useCallback((pending: Promise<File | null> | null) => {
     pendingImageCheckRef.current = pending
+    if (
+      pending !== null &&
+      submittedCheckRef.current !== null &&
+      submittedCheckRef.current !== pending
+    ) {
+      submittedCheckRef.current = null
+      setCheckingImage(false)
+    }
   }, [])
 
   useEffect(() => {
@@ -91,7 +99,7 @@ export function EventEditDialog({
       setPendingSaveFile(null)
       setCheckingImage(false)
       pendingImageCheckRef.current = null
-      submittingRef.current = false
+      submittedCheckRef.current = null
     }
   }, [open])
 
@@ -189,25 +197,25 @@ export function EventEditDialog({
     const matched = newImage === pendingSaveFile
     setPendingSaveFile(null)
     setCheckingImage(false)
-    submittingRef.current = false
+    submittedCheckRef.current = null
     if (matched && canSubmit) onSave(startUpload())
   }, [open, pendingSaveFile, newImage, canSubmit, onSave, startUpload])
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!canSave || submittingRef.current) return
+    if (!canSave || submittedCheckRef.current !== null) return
     const pendingCheck = pendingImageCheckRef.current
     if (pendingCheck === null) {
       onSave(startUpload())
       return
     }
-    submittingRef.current = true
+    submittedCheckRef.current = pendingCheck
     setCheckingImage(true)
     const session = openSessionRef.current
     void pendingCheck.then((checkedFile) => {
-      if (openSessionRef.current !== session) return
+      if (openSessionRef.current !== session || submittedCheckRef.current !== pendingCheck) return
       if (checkedFile === null) {
-        submittingRef.current = false
+        submittedCheckRef.current = null
         setCheckingImage(false)
         return
       }

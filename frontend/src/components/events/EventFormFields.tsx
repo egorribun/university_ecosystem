@@ -50,6 +50,8 @@ type EventFormFieldsProps = {
   errors: EventFormErrors
   disabled: boolean
   image: EventFormImage
+  /** Changing this cancels pending image checks and clears refusal state. */
+  imageResetKey?: number
   /** Dialog description, read by assistive technology when the dialog opens. */
   descriptionId: string
   description: string
@@ -76,6 +78,7 @@ export function EventFormFields({
   errors,
   disabled,
   image,
+  imageResetKey,
   descriptionId,
   description,
   notice,
@@ -90,6 +93,16 @@ export function EventFormFields({
   useEffect(() => {
     onPendingCheckRef.current = onPendingCheck
   }, [onPendingCheck])
+
+  const previousImageResetKeyRef = useRef(imageResetKey)
+  useEffect(() => {
+    if (previousImageResetKeyRef.current === imageResetKey) return
+    previousImageResetKeyRef.current = imageResetKey
+    pickIdRef.current += 1
+    activePendingRef.current = null
+    setImageRefusal(null)
+    onPendingCheckRef.current?.(null)
+  }, [imageResetKey])
 
   useEffect(
     () => () => {
@@ -277,7 +290,7 @@ export function EventFormFields({
                   void pending.finally(() => {
                     if (activePendingRef.current === pending) {
                       activePendingRef.current = null
-                      image.onPendingCheck?.(null)
+                      onPendingCheckRef.current?.(null)
                     }
                   })
                 }}
