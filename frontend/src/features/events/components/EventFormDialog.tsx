@@ -13,6 +13,9 @@ import { logError } from "@/app/logger"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 
 function raceUpload<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(new DOMException("Upload aborted", "AbortError"))
+  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(new DOMException("Upload aborted", "AbortError"))
     signal.addEventListener("abort", onAbort, { once: true })

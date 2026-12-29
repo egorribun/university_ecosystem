@@ -128,7 +128,6 @@ export function useEventFilterPopover({
                 label={t("events:filters.location")}
                 value={location}
                 onChange={(event) => onLocationChange(event.target.value)}
-                fullWidth
               />
             )}
 
