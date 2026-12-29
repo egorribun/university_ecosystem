@@ -134,12 +134,12 @@ export function ForwardModal({
             transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             // `relative` paints the panel above the absolutely positioned
             // backdrop, so pointer hits reach the destinations (see NewChatModal).
-            className="relative w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"
+            className="relative flex max-h-[calc(100dvh-2rem)] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"
           >
             <p id={`${titleId}-desc`} className="sr-only">
               {t("messenger:forwardTo")}
             </p>
-            <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
               <h3 id={titleId} className="text-lg font-semibold tracking-tight text-text-primary">
                 {t("messenger:forwardTo")}
               </h3>
@@ -153,7 +153,7 @@ export function ForwardModal({
               </button>
             </div>
 
-            <div className="p-6">
+            <div className="min-h-0 overflow-y-auto p-6">
               {contacts.length > 0 ? (
                 <div className="mb-3">
                   <TextField

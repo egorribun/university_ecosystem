@@ -212,6 +212,8 @@ export function applyReadFrame(
       if (m.sender_id === frame.user_id) return m
       const createdAtEpoch = messageEpochMicroseconds(m.created_at)
       if (createdAtEpoch === null || createdAtEpoch > readAtEpoch) return m
+      const existingReadAtEpoch = m.read_at ? messageEpochMicroseconds(m.read_at) : null
+      if (existingReadAtEpoch !== null && readAtEpoch < existingReadAtEpoch) return m
       return { ...m, read_status: true, read_at: frame.read_at }
     }),
   }
@@ -571,6 +573,7 @@ export function useChatWebSocket({
   // render cache. Keep transport deduplication independent and bounded for the
   // complete authenticated hook session, including reconnects.
   const seenMessageIdsRef = useRef<Set<string>>(new Set())
+  const suppressedEchoesRef = useRef<Map<string, Set<string>>>(new Map())
   const seenMessageSessionRef = useRef(currentUserId)
 
   // Invalidate old-account callbacks during commit, before passive reconnect effects.
@@ -579,6 +582,7 @@ export function useChatWebSocket({
       accountEpochRef.current += 1
       clearReplayCheckpoints(seenMessageSessionRef.current)
       seenMessageIdsRef.current.clear()
+      suppressedEchoesRef.current.clear()
       replayRestRecoveryRef.clear()
       pendingRevocationChecksRef.current.clear()
       seenMessageSessionRef.current = currentUserId
@@ -606,6 +610,46 @@ export function useChatWebSocket({
   }, [])
 
   useEffect(() => retainReplayCheckpoints(currentUserId), [currentUserId])
+
+  useEffect(() => {
+    const suppressedEchoes = suppressedEchoesRef.current
+    const unsubscribe = queryClient.getMutationCache().subscribe(() => {
+      if (suppressedEchoes.size === 0 || !transportEnabledRef.current) return
+      const pendingChatIds = new Set<string>()
+      for (const mutation of queryClient
+        .getMutationCache()
+        .findAll({ mutationKey: SEND_MESSAGE_MUTATION_KEY, status: "pending" })) {
+        const variables = mutation.state.variables as { chatId?: unknown } | undefined
+        if (variables?.chatId !== undefined) pendingChatIds.add(String(variables.chatId))
+      }
+      for (const [chatId, messageIds] of [...suppressedEchoes.entries()]) {
+        if (pendingChatIds.has(chatId)) continue
+        suppressedEchoes.delete(chatId)
+        const items =
+          queryClient.getQueryData<MessagesListResponse>(["messages", chatId])?.items ?? []
+        if ([...messageIds].some((id) => !items.some((message) => message.id === id))) {
+          void queryClient.invalidateQueries({
+            queryKey: ["messages", chatId],
+            refetchType: "active",
+          })
+          void queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" })
+        }
+      }
+    })
+    return () => {
+      unsubscribe()
+      if (suppressedEchoes.size === 0) return
+      const pendingChatIds = [...suppressedEchoes.keys()]
+      suppressedEchoes.clear()
+      for (const chatId of pendingChatIds) {
+        void queryClient.invalidateQueries({
+          queryKey: ["messages", chatId],
+          refetchType: "none",
+        })
+      }
+      void queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
+    }
+  }, [queryClient])
 
   const sendRoomJoin = useConstant(
     () =>
@@ -1229,8 +1273,13 @@ export function useChatWebSocket({
                 if (
                   selfAuthored &&
                   isPendingSendEcho(queryClient, validated.chat_id, validated.message.content)
-                )
+                ) {
+                  const suppressed =
+                    suppressedEchoesRef.current.get(validated.chat_id) ?? new Set<string>()
+                  suppressed.add(validated.message.id)
+                  suppressedEchoesRef.current.set(validated.chat_id, suppressed)
                   break
+                }
 
                 // `validated.message` is the Valibot `ParsedMessage`
                 // (attachments/sender validated shape-only as Record<string,unknown>);
@@ -1282,6 +1331,7 @@ export function useChatWebSocket({
               }
 
               case "typing": {
+                if (validated.user_id === currentUserId) break
                 // Per-chat cap replaces global 100 cap (was).
                 // Global cap starved low-activity chats when many chats were active.
                 const MAX_TYPING_PER_CHAT = 20

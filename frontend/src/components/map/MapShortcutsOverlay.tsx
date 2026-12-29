@@ -91,7 +91,7 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
               aria-modal="true"
               aria-labelledby={titleId}
               aria-describedby={descId}
-              className="relative w-full max-w-[24rem] overflow-hidden rounded-xl border border-border-subtle bg-surface p-6 shadow-xs"
+              className="relative w-full max-w-[24rem] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border border-border-subtle bg-surface p-6 shadow-xs"
               initial={reducedMotionInitial(prefersReduced, { scale: 0.95, y: 8 })}
               animate={{ scale: 1, y: 0 }}
               exit={reducedMotionExit(prefersReduced, { scale: 0.95, y: 8 })}

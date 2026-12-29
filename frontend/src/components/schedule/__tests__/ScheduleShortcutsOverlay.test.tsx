@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi } from "vitest"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -33,6 +34,14 @@ describe("ScheduleShortcutsOverlay", () => {
     expect(screen.getByText("schedule:shortcuts.today")).toBeInTheDocument()
     expect(screen.getByText("Enter")).toBeInTheDocument()
     expect(screen.getByText("Esc")).toBeInTheDocument()
+  })
+
+  it("caps dialog height to the viewport and allows vertical scrolling", () => {
+    render(<ScheduleShortcutsOverlay {...baseProps} />)
+
+    const dialog = screen.getByRole("dialog", { name: "schedule:shortcuts.title" })
+    expectBaseUtility(dialog, "max-height", "calc(100dvh - 2rem)")
+    expectBaseUtility(dialog, "overflow-y", "auto")
   })
 
   it("uses the spring transition when reduced motion is disabled", () => {

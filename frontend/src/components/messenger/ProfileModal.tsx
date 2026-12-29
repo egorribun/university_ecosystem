@@ -73,7 +73,7 @@ export function ProfileModal({ user, onClose }: ProfileModalProps) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={reducedMotionTransition(prefersReducedMotion, undefined)}
-            className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4"
+            className="fixed inset-0 z-modal flex items-center justify-center bg-drawer-overlay p-4"
             role="presentation"
             onClick={onClose}
           >
@@ -91,13 +91,13 @@ export function ProfileModal({ user, onClose }: ProfileModalProps) {
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={reducedMotionExit(prefersReducedMotion, { scale: 0.92, opacity: 0, y: 20 })}
               transition={reducedMotionTransition(prefersReducedMotion, undefined)}
-              className="z-modal w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
+              className="relative z-modal flex max-h-[calc(100dvh-2rem)] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
               onClick={(event) => event.stopPropagation()}
             >
               <span id={`${titleId}-desc`} className="sr-only">
                 {t("messenger:profile")}
               </span>
-              <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
+              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
                 <h3 id={titleId} className="min-w-0 truncate text-lg font-semibold tracking-tight">
                   {user?.full_name || t("messenger:profile")}
                 </h3>
@@ -122,7 +122,7 @@ export function ProfileModal({ user, onClose }: ProfileModalProps) {
                 </m.button>
               </div>
 
-              <div className="p-6">
+              <div className="min-h-0 overflow-y-auto p-6">
                 {user && (
                   <div className="flex flex-col gap-6">
                     <div className="flex flex-col items-center text-center">
