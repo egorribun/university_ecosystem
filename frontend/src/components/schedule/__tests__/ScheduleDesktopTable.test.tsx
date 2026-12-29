@@ -20,6 +20,7 @@ import { fireEvent, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import postcss, { type AnyNode, type Rule } from "postcss"
 import type { ComponentProps } from "react"
+import ts from "typescript"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ScheduleDesktopTable } from "@/components/schedule/ScheduleDesktopTable"
@@ -73,6 +74,51 @@ const LESSON_WED_1: Lesson = {
 const ALL_LESSONS: Lesson[] = [LESSON_MON_1, LESSON_MON_2, LESSON_WED_1]
 
 type Props = ComponentProps<typeof ScheduleDesktopTable>
+
+function jsxClassTokens(opening: ts.JsxOpeningLikeElement): string[] {
+  for (const attr of opening.attributes.properties) {
+    if (!ts.isJsxAttribute(attr) || !ts.isIdentifier(attr.name) || attr.name.text !== "className") {
+      continue
+    }
+    const init = attr.initializer
+    if (init && ts.isStringLiteral(init)) {
+      return init.text.trim().split(/\s+/).filter(Boolean)
+    }
+    if (
+      init &&
+      ts.isJsxExpression(init) &&
+      init.expression &&
+      ts.isStringLiteralLike(init.expression)
+    ) {
+      return init.expression.text.trim().split(/\s+/).filter(Boolean)
+    }
+  }
+  return []
+}
+
+function findJsxElement(
+  root: ts.Node,
+  tagName: string,
+  requiredClasses: readonly string[]
+): ts.JsxElement | undefined {
+  let match: ts.JsxElement | undefined
+  const visit = (node: ts.Node) => {
+    if (match) return
+    if (ts.isJsxElement(node)) {
+      const opening = node.openingElement
+      if (ts.isIdentifier(opening.tagName) && opening.tagName.text === tagName) {
+        const classes = jsxClassTokens(opening)
+        if (requiredClasses.every((token) => classes.includes(token))) {
+          match = node
+          return
+        }
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(root)
+  return match
+}
 
 const scheduleCss = postcss.parse(
   readFileSync(resolve(process.cwd(), "src/styles/tokens/schedule.css"), "utf8")
@@ -329,14 +375,38 @@ describe("ScheduleDesktopTable", () => {
     }
   })
 
-  it("fits six day columns beside the mini-calendar at a 1440px viewport", () => {
+  it("fits six day columns beside the mini-calendar at a 1440px viewport", async () => {
     // Layout budget of pages/Schedule.tsx at the lg breakpoint: page padding
     // lg:px-14 (3.5rem per side), lg:gap-6 (1.5rem) and the lg:w-56 (14rem)
     // calendar aside, plus a 17px classic scrollbar.
     const schedulePage = readFileSync(resolve(process.cwd(), "src/pages/Schedule.tsx"), "utf8")
-    expect(schedulePage).toContain("px-4 sm:px-6 md:px-10 lg:px-14")
-    expect(schedulePage).toContain('className="flex gap-4 lg:gap-6"')
-    expect(schedulePage).toContain('className="hidden w-48 shrink-0 md:block lg:w-56"')
+    const scheduleAst = ts.createSourceFile(
+      "Schedule.tsx",
+      schedulePage,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX
+    )
+    const themeRoot = findJsxElement(scheduleAst, "div", [
+      "schedule-theme",
+      "px-4",
+      "sm:px-6",
+      "md:px-10",
+      "lg:px-14",
+    ])
+    expect(themeRoot).toBeDefined()
+    if (!themeRoot) throw new Error("Schedule page is missing the schedule-theme root div")
+    const layoutRow = findJsxElement(themeRoot, "div", ["flex", "gap-4", "lg:gap-6"])
+    expect(layoutRow).toBeDefined()
+    if (!layoutRow) throw new Error("Schedule page is missing the flex layout row")
+    const calendarAside = findJsxElement(layoutRow, "aside", [
+      "hidden",
+      "w-48",
+      "shrink-0",
+      "md:block",
+      "lg:w-56",
+    ])
+    expect(calendarAside).toBeDefined()
     const rem = 16
     const wrapperWidth = 1440 - 17 - 2 * 3.5 * rem - 1.5 * rem - 14 * rem
 
@@ -348,11 +418,9 @@ describe("ScheduleDesktopTable", () => {
     const columnMin = length(tokens.get("--sched-grid-col-min"), "px")
     const header = length(tokens.get("--sched-grid-header-w"), "rem")
     // The grid is a flat surface framed by Tailwind's 1px `border`.
-    const tableSource = readFileSync(
-      resolve(process.cwd(), "src/components/schedule/ScheduleDesktopTable.tsx"),
-      "utf8"
-    )
-    expect(tableSource).toContain("rounded-xl border border-border-subtle bg-surface")
+    await renderTable(baseProps())
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    expect(grid).toHaveClass("rounded-xl", "border", "border-border-subtle", "bg-surface")
     const border = 1
     const days = 6
     const gridWidth = (min: number) => header + days * min + 2 * border
