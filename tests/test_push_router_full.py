@@ -20,6 +20,7 @@ from app.core.config import settings
 from app.models import PushSubscription, UserPushTopic
 from app.models.users import UserPreferences
 from app.routers import notifications as notifications_router
+from app.services import webpush as webpush_module
 from app.services.push_topics import get_allowed_topics
 from app.services.webpush import ANNOUNCEMENT_KEY, WebPushResult
 
@@ -668,6 +669,67 @@ class TestSendTest:
         assert data[ANNOUNCEMENT_KEY] != "fake-key"
         for reserved_key in ("notificationId", "type", "topic", "url"):
             assert reserved_key not in data
+
+    @pytest.mark.asyncio
+    async def test_send_test_strips_caller_action_urls_and_uses_action_definitions(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        alice = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=alice)
+        target_uuid = alice.id
+        target_id = str(target_uuid)
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_delivery(_subscription, payload):
+            captured_payloads.append(dict(payload))
+            return WebPushResult(
+                subscription_id=uuid.uuid4(),
+                endpoint="https://push.example.com/synthetic-action-urls",
+                user_id=target_uuid,
+                status="sent",
+            )
+
+        async def ignore_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            "app.services.push_service._deliver_to_subscription", capture_delivery
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", ignore_result_processing
+        )
+
+        headers = await _login(async_client, admin.email)
+        response = await async_client.post(
+            "/push/test",
+            json={
+                "title": "Action URL guard",
+                "topic": "system",
+                "user_id": target_id,
+                "actions": [{"action": "open", "title": "Open", "url": "/schedule"}],
+                "data": {
+                    "actionUrls": {"open": "/spoofed"},
+                    "custom": "kept",
+                },
+            },
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert len(captured_payloads) == 1
+        delivered_payload = captured_payloads[0]
+        data = delivered_payload["data"]
+        assert isinstance(data, dict)
+        assert "actionUrls" not in data
+        assert data["custom"] == "kept"
+        wire, _meta = webpush_module._normalize_payload(delivered_payload)
+        assert wire["data"]["actionUrls"] == {"open": "/schedule"}
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("extra_body", [{}, {"data": {}}], ids=["omitted", "empty"])
