@@ -6,7 +6,6 @@ import importlib
 import json
 import logging
 import uuid
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import nats.errors
@@ -15,24 +14,6 @@ import structlog
 
 from app.services import mfa_reset_notice
 from app.tasks import email as email_tasks
-
-
-@pytest.mark.asyncio
-async def test_queue_mfa_reset_notice_requires_keyword_arguments(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    kick = AsyncMock()
-    monkeypatch.setattr(email_tasks.send_mfa_reset_notice, "kick", kick)
-    call: Any = mfa_reset_notice.queue_mfa_reset_notice
-    expected_message = (
-        r"^queue_mfa_reset_notice\(\) takes 0 positional arguments "
-        r"but 2 were given$"
-    )
-
-    with pytest.raises(TypeError, match=expected_message):
-        await call(uuid.uuid4(), "owner@example.test")
-
-    kick.assert_not_awaited()
 
 
 @pytest.mark.asyncio

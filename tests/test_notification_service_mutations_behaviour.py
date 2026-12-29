@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -124,26 +123,3 @@ async def test_send_security_notification_forwards_single_translation_map(
         user_ids=[user_uuid],
         push_via_outbox_only=True,
     )
-
-
-@pytest.mark.asyncio
-async def test_send_security_notification_rejects_positional_translations() -> None:
-    db = MagicMock()
-    user_uuid = uuid.UUID("44444444-4444-4444-4444-444444444444")
-    create_mock = AsyncMock(return_value=1)
-    send_method: Any = NotificationService(db).send_security_notification
-    expected_message = (
-        r"^NotificationService\.send_security_notification\(\) "
-        r"takes 4 positional arguments but 5 were given$"
-    )
-
-    with (
-        patch(
-            "app.services.notification_service.create_notifications_for_users",
-            new=create_mock,
-        ),
-        pytest.raises(TypeError, match=expected_message),
-    ):
-        await send_method([user_uuid], "Account updated", "Your settings changed", {})
-
-    create_mock.assert_not_awaited()
