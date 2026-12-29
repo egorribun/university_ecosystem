@@ -21,6 +21,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.dialects.postgresql import asyncpg as pg_asyncpg
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from app.services import partition_manager as manager
@@ -147,7 +148,10 @@ class _Database:
         values = statement.compile().construct_params(parameters or {})
         query = " ".join(str(statement).split()).lower()
         if query.startswith("delete "):
-            self.operations.append(("delete", query, dict(values)))
+            compiled = statement.compile(dialect=pg_asyncpg.dialect())
+            self.operations.append(
+                ("delete", str(compiled).lower(), dict(compiled.params))
+            )
             return _Rows([])
         if not query.startswith("select"):
             raise ProgrammingError(query, values, Exception("syntax error"))
@@ -935,13 +939,13 @@ async def test_deliveries_partition_and_cross_month_rows_are_removed_before_noti
         if kind == "delete" and 'from "public"."notification_deliveries"' in query
     ]
     assert len(prior_deletes) == 1
-    _, params = prior_deletes[0]
-    normalized_bounds = {
-        manager._normalise_partition_timestamp(value)
+    query, params = prior_deletes[0]
+    assert "::timestamp with time zone" in query
+    assert all(
+        isinstance(value, datetime) and value.tzinfo is not None
         for value in params.values()
-        if isinstance(value, str)
-    } | {value for value in params.values() if isinstance(value, datetime)}
-    assert normalized_bounds == {
+    )
+    assert set(params.values()) == {
         datetime(2020, 1, 1, tzinfo=UTC),
         datetime(2020, 2, 1, tzinfo=UTC),
     }

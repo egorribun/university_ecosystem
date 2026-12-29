@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import DateTime, cast, column, delete, text
+from sqlalchemy import DateTime, bindparam, column, delete, text
 from sqlalchemy import table as sql_table
 from sqlalchemy.exc import OperationalError as SAOperationalError
 from sqlalchemy.exc import ProgrammingError as SAProgrammingError
@@ -393,18 +393,22 @@ async def _prune_expired_partition(
                             quoted_name("notification_deliveries", True),
                             schema=quoted_name(candidate.parent_schema, True),
                         )
-                        notification_created_at: Any = column("notification_created_at")
+                        notification_created_at: Any = column(
+                            "notification_created_at", DateTime(timezone=True)
+                        )
                         await conn.execute(
                             delete(deliveries_table).where(
                                 notification_created_at
-                                >= cast(
-                                    start_bound,
-                                    DateTime(timezone=True),
+                                >= bindparam(
+                                    "start_bound",
+                                    _normalise_partition_timestamp(start_bound),
+                                    type_=DateTime(timezone=True),
                                 ),
                                 notification_created_at
-                                < cast(
-                                    end_bound,
-                                    DateTime(timezone=True),
+                                < bindparam(
+                                    "end_bound",
+                                    _normalise_partition_timestamp(end_bound),
+                                    type_=DateTime(timezone=True),
                                 ),
                             )
                         )
