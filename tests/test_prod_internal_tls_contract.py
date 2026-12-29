@@ -126,6 +126,17 @@ def test_proxy_trust_reaches_the_gateway_and_hub_in_both_stacks(
         )
 
 
+def test_allowed_origins_match_between_gateway_and_ws_hub_in_both_stacks(
+    renders: dict[str, dict[str, Any]],
+) -> None:
+    for name in ("three", "four"):
+        model = renders[name]
+        gateway_origins = _service(model, "gateway")["environment"]["ALLOWED_ORIGINS"]
+        ws_hub_origins = _service(model, "ws-hub")["environment"]["ALLOWED_ORIGINS"]
+        assert gateway_origins == ws_hub_origins, name
+        assert "localhost" not in gateway_origins, name
+
+
 @pytest.mark.parametrize(
     "missing", ["GATEWAY_TRUSTED_PROXIES", "WS_HUB_TRUSTED_PROXIES"]
 )

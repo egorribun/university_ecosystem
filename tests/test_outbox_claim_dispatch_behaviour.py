@@ -1051,13 +1051,16 @@ async def test_persist_event_outcome_dlq_success_and_poison_pill_metrics(
             dispatch_exc=outbox.PermanentOutboxError("bad"),
             last_error="bad",
         )
-        assert outbox._OUTBOX_BATCH_RETRY_PENDING.get() is True
+        assert outbox._OUTBOX_BATCH_RETRY_PENDING.get() is False
     finally:
         outbox._OUTBOX_BATCH_RETRY_PENDING.reset(token)
 
-    assert deferred_poison == 1
+    assert deferred_poison == 0
     assert db_poison.commit_calls == 1
     assert row_poison.error_count == 5
+    assert row_poison.status == "failed"
+    assert row_poison.processed_at is not None
+    assert row_poison.processed_at.tzinfo is UTC
     assert dlq_total.calls == []
     assert processed.calls == [
         ({"event_type": "auth.mfa_email.requested", "status": "failed"}, 1)

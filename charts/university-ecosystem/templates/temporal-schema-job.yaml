@@ -96,8 +96,22 @@ spec:
               SQL_PASSWORD="$(cat /run/secrets/{{ $secretName }}/db-password)"
               export SQL_PASSWORD
               for database in temporal:temporal temporal_visibility:visibility; do
-                temporal-sql-tool --db "${database%%:*}" setup-schema -v 0.0
-                temporal-sql-tool --db "${database%%:*}" update-schema -d "/etc/temporal/schema/postgresql/v12/${database##*:}/versioned"
+                db="${database%%:*}"
+                dir="/etc/temporal/schema/postgresql/v12/${database##*:}/versioned"
+                if ! out="$(temporal-sql-tool --db "$db" update-schema -d "$dir" 2>&1)"; then
+                  case "$out" in
+                    *schema_version*does\ not\ exist*|*42P01*)
+                      temporal-sql-tool --db "$db" setup-schema -v 0.0
+                      temporal-sql-tool --db "$db" update-schema -d "$dir"
+                      ;;
+                    *)
+                      printf '%s\n' "$out" >&2
+                      exit 1
+                      ;;
+                  esac
+                elif [ -n "$out" ]; then
+                  printf '%s\n' "$out"
+                fi
               done
           env:
             - name: SQL_PLUGIN

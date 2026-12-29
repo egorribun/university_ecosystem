@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import func, select, update
 
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.models import Notification
 from app.models.chat import Chat, ChatReadReceipt, Message, chat_participants
 from app.repositories.chat_repository import ChatRepository
@@ -333,6 +334,56 @@ async def test_heir_is_none_when_nobody_else_is_in_the_group(db_session, user_fa
     assert await repo.select_group_heir(dto.id, creator.id) is None
     # An unknown chat has no members either.
     assert await repo.select_group_heir(uuid.uuid4(), creator.id) is None
+
+
+@pytest.mark.asyncio
+async def test_erased_member_is_never_chosen_as_group_heir(db_session, user_factory):
+    owner = await user_factory()
+    erased_earlier = await user_factory(
+        is_active=False, hashed_password=ANONYMIZED_USER_CREDENTIAL
+    )
+    active = await user_factory()
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(owner, "Team", [erased_earlier, active])
+    base = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    await _set_joined_at(db_session, dto.id, owner.id, base)
+    await _set_joined_at(
+        db_session, dto.id, erased_earlier.id, base + timedelta(hours=1)
+    )
+    await _set_joined_at(db_session, dto.id, active.id, base + timedelta(hours=2))
+
+    assert await repo.select_group_heir(dto.id, owner.id) == active.id
+
+
+@pytest.mark.asyncio
+async def test_deactivated_but_not_erased_member_can_still_inherit_group(
+    db_session, user_factory
+):
+    owner = await user_factory()
+    deactivated_earlier = await user_factory(is_active=False)
+    active = await user_factory()
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(owner, "Team", [deactivated_earlier, active])
+    base = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    await _set_joined_at(db_session, dto.id, owner.id, base)
+    await _set_joined_at(
+        db_session, dto.id, deactivated_earlier.id, base + timedelta(hours=1)
+    )
+    await _set_joined_at(db_session, dto.id, active.id, base + timedelta(hours=2))
+
+    assert await repo.select_group_heir(dto.id, owner.id) == deactivated_earlier.id
+
+
+@pytest.mark.asyncio
+async def test_heir_is_none_when_only_erased_members_remain(db_session, user_factory):
+    owner = await user_factory()
+    erased_only = await user_factory(
+        is_active=False, hashed_password=ANONYMIZED_USER_CREDENTIAL
+    )
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(owner, "Team", [erased_only])
+
+    assert await repo.select_group_heir(dto.id, owner.id) is None
 
 
 @pytest.mark.asyncio

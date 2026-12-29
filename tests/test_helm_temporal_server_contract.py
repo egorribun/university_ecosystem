@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -647,3 +650,220 @@ def test_first_start_creates_the_namespace_with_a_live_admin_profile(
 
 def test_neither_credential_working_fails_the_start(tmp_path: Path) -> None:
     assert _run_namespace_init(tmp_path) == 1
+
+
+_COMPOSE_TAG_RE = re.compile(
+    r"(?m)^([ \t]*(?:-[ \t]+|[^#\r\n:]+:[ \t]+))"
+    r"!(?:override|reset)(?=[ \t]|$)"
+)
+
+_STUB_TEMPORAL_SQL_TOOL = """#!/bin/sh
+set -eu
+
+db=""
+subcmd=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --db)
+      if [ "$#" -lt 2 ]; then
+        printf '%s\\n' "ERROR: missing value for --db" >&2
+        exit 2
+      fi
+      db="$2"
+      shift 2
+      ;;
+    --db=*)
+      db="${1#--db=}"
+      shift
+      ;;
+    setup-schema|update-schema)
+      subcmd="$1"
+      shift
+      ;;
+    --plugin|--ep|-p|-u|--pw|-d|-v|--tls-ca-file)
+      if [ "$#" -ge 2 ]; then
+        shift 2
+      else
+        shift
+      fi
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
+
+if [ -z "$db" ] || [ -z "$subcmd" ]; then
+  printf '%s\\n' "ERROR: expected --db <name> and setup-schema|update-schema" >&2
+  exit 2
+fi
+
+printf '%s:%s\\n' "$db" "$subcmd" >> "$STUB_STATE_DIR/calls.log"
+
+case "$subcmd" in
+  update-schema)
+    if [ "${STUB_MODE:-}" = "connection_error" ]; then
+      printf '%s\\n' "ERROR: connection refused" >&2
+      exit 1
+    fi
+    if [ -f "$STUB_STATE_DIR/$db.initialized" ]; then
+      exit 0
+    fi
+    msg='ERROR: relation "schema_version" does not exist (SQLSTATE 42P01)'
+    printf '%s\\n' "$msg" >&2
+    exit 1
+    ;;
+  setup-schema)
+    if [ -f "$STUB_STATE_DIR/$db.initialized" ]; then
+      msg='ERROR: relation "schema_version" already exists (SQLSTATE 42P07)'
+      printf '%s\\n' "$msg" >&2
+      exit 1
+    fi
+    : > "$STUB_STATE_DIR/$db.initialized"
+    exit 0
+    ;;
+esac
+"""
+
+
+def _posix_sh() -> str:
+    shell = shutil.which("sh")
+    if shell:
+        return shell
+    git_sh = Path(r"C:\Program Files\Git\bin\sh.exe")
+    if git_sh.exists():
+        return str(git_sh)
+    raise AssertionError("POSIX sh is required to run schema bootstrap scripts")
+
+
+def _compose_bootstrap_script(filename: str) -> str:
+    text = (ROOT / filename).read_text(encoding="utf-8")
+    cleaned = _COMPOSE_TAG_RE.sub(r"\1", text)
+    compose = yaml.safe_load(cleaned)
+    assert isinstance(compose, dict)
+    command = compose["services"]["temporal-admin-tools"]["command"]
+    assert isinstance(command, list) and command
+    script = command[0]
+    assert isinstance(script, str)
+    return script.replace("$$", "$")
+
+
+async def _run_with_env(args: list[str], env: dict[str, str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *args,
+        env=env,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
+    except TimeoutError:
+        process.kill()
+        await process.wait()
+        raise
+    assert process.returncode is not None
+    return process.returncode, stdout.decode("utf-8"), stderr.decode("utf-8")
+
+
+def _run_bootstrap(
+    script: str,
+    bin_dir: Path,
+    state_dir: Path,
+    *,
+    sql_credential: str,
+    stub_mode: str = "",
+) -> tuple[int, str, str]:
+    env = os.environ.copy()
+    existing_path = env.get("PATH", "")
+    env["PATH"] = (
+        f"{bin_dir}{os.pathsep}{existing_path}" if existing_path else str(bin_dir)
+    )
+    env["STUB_STATE_DIR"] = state_dir.as_posix()
+    env["STUB_MODE"] = stub_mode
+    env["SQL_USER"] = "ue_temporal"
+    env["SQL_PASSWORD"] = sql_credential
+    args = [_posix_sh(), "-c", script.replace("\r\n", "\n")]
+    if sys.platform == "win32":
+        return asyncio.run(
+            _run_with_env(args, env), loop_factory=asyncio.ProactorEventLoop
+        )
+    return asyncio.run(_run_with_env(args, env))
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["helm", "docker-compose.yml", "docker-compose.full.yml"],
+)
+def test_schema_bootstrap_is_idempotent_and_propagates_errors(
+    source: str,
+    rendered: list[dict[str, Any]],
+    tmp_path: Path,
+) -> None:
+    password_file = tmp_path / "db-password"
+    password_file.write_text(f"stub-{tmp_path.name}", encoding="utf-8", newline="\n")
+    sql_credential = password_file.read_text(encoding="utf-8")
+
+    if source == "helm":
+        job = _one(rendered, "Job", "ue-university-ecosystem-temporal-schema")
+        script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
+        secret_path = f"{STORE_DIR}/db-password"
+        assert secret_path in script
+        script = script.replace(secret_path, shlex.quote(password_file.as_posix()))
+    else:
+        script = _compose_bootstrap_script(source)
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "temporal-sql-tool"
+    stub.write_text(_STUB_TEMPORAL_SQL_TOOL, encoding="utf-8", newline="\n")
+    stub.chmod(0o755)
+
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    calls_log = state_dir / "calls.log"
+
+    first_rc, _, first_err = _run_bootstrap(
+        script, bin_dir, state_dir, sql_credential=sql_credential
+    )
+    assert first_rc == 0, first_err
+    first_calls = calls_log.read_text(encoding="utf-8").splitlines()
+    for db in ("temporal", "temporal_visibility"):
+        assert (state_dir / f"{db}.initialized").exists()
+        assert [line for line in first_calls if line.startswith(f"{db}:")] == [
+            f"{db}:update-schema",
+            f"{db}:setup-schema",
+            f"{db}:update-schema",
+        ]
+    assert len(first_calls) == 6
+
+    calls_log.write_text("", encoding="utf-8", newline="\n")
+    second_rc, _, second_err = _run_bootstrap(
+        script, bin_dir, state_dir, sql_credential=sql_credential
+    )
+    assert second_rc == 0, second_err
+    second_calls = calls_log.read_text(encoding="utf-8").splitlines()
+    assert not [call for call in second_calls if call.endswith(":setup-schema")]
+    assert second_calls == [
+        "temporal:update-schema",
+        "temporal_visibility:update-schema",
+    ]
+
+    error_state_dir = tmp_path / "state-error"
+    error_state_dir.mkdir()
+    error_rc, _, error_err = _run_bootstrap(
+        script,
+        bin_dir,
+        error_state_dir,
+        sql_credential=sql_credential,
+        stub_mode="connection_error",
+    )
+    assert error_rc != 0
+    assert "connection refused" in error_err
+    error_calls_log = error_state_dir / "calls.log"
+    error_calls = (
+        error_calls_log.read_text(encoding="utf-8").splitlines()
+        if error_calls_log.exists()
+        else []
+    )
+    assert error_calls
+    assert not [call for call in error_calls if call.endswith(":setup-schema")]

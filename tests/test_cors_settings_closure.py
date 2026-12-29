@@ -139,6 +139,26 @@ class TestCorsSettingsClosure:
         ]
         assert settings.trusted_proxies_list == ["10.0.0.1"]
 
+    def test_default_cors_allow_and_expose_headers(self):
+        settings = CorsSettingsMixin()
+
+        assert {
+            "Cache-Control",
+            "Idempotency-Key",
+            "If-Match",
+            "If-None-Match",
+            "X-CSRF-Token",
+        }.issubset(settings.cors_allow_headers_list)
+        assert {
+            "ETag",
+            "Retry-After",
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+            "X-RateLimit-Reset",
+            "x-request-id",
+            "x-trace-id",
+        }.issubset(settings.cors_expose_headers_list)
+
     def test_internal_auth_token_is_required_for_non_development(self, monkeypatch):
         monkeypatch.setenv("ENVIRONMENT", "production")
         monkeypatch.setenv("AUDIT_LOG_SECRET", "a" * 32)  # pragma: allowlist secret

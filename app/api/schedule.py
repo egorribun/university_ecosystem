@@ -36,7 +36,7 @@ from app.api.validation import (
     raise_http_error,
     require_teacher_or_admin,
 )
-from app.auth.rbac import PermissionChecker
+from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
 from app.core.localization import resolve_locale, translate_lesson_type
 from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import sensitive_route_limit
@@ -243,6 +243,21 @@ async def add_teacher_link(
     return schemas.TeacherLinkOut(linked=linked)
 
 
+async def _can_see_schedule_creators(
+    user: models.User | None, checker: PermissionChecker
+) -> bool:
+    if user is None:
+        return False
+    if user.role == UserRole.TEACHER:
+        return True
+    if user.role == UserRole.ADMIN:
+        try:
+            return await checker.check_admin(str(user.id), user=user)
+        except SpiceDBUnavailableError:
+            return False
+    return False
+
+
 @router.get("/{id}", response_model=list[schemas.ScheduleOut])
 @inject
 async def get_schedule(
@@ -252,6 +267,7 @@ async def get_schedule(
     query_bus: FromDishka[QueryBus],
     user: models.User | None = Depends(get_current_user_optional_from_dishka),
     if_none_match: str | None = Header(default=None),
+    checker: PermissionChecker = Depends(get_permission_checker),
 ) -> list[schemas.ScheduleOut] | Response:
     locale = resolve_locale(request=request, user=user)
     _get_vary_helper()(response, "Accept-Language")
@@ -262,9 +278,8 @@ async def get_schedule(
         group_id=id,
         locale=locale,
         if_none_match=if_none_match,
-        # Only the staff who can change lessons need to know who created them.
-        include_creator_id=user is not None
-        and user.role in (UserRole.ADMIN, UserRole.TEACHER),
+        # Only teachers and SpiceDB-verified admins see who created lessons.
+        include_creator_id=await _can_see_schedule_creators(user, checker),
     )
     result = await query_bus.execute(query)
 

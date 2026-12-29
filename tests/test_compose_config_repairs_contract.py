@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from tests.test_production_compose_env_contract import _ComposeLoader
 
@@ -112,3 +120,131 @@ def test_base_notifications_worker_configures_otel_endpoint_and_exporters() -> N
     assert env.get("OTEL_TRACES_EXPORTER") == "none"
     assert env.get("OTEL_METRICS_EXPORTER") == "none"
     assert env.get("OTEL_LOGS_EXPORTER") == "none"
+
+
+async def _run_probe(args: list[str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *args,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=15)
+    except TimeoutError:
+        process.kill()
+        await process.wait()
+        raise
+    assert process.returncode is not None
+    return process.returncode, stdout.decode("utf-8"), stderr.decode("utf-8")
+
+
+def _notifications_healthcheck_test(compose_spec: str) -> list[str]:
+    if "+" in compose_spec:
+        base_path, overlay_path = compose_spec.split("+", 1)
+        base_hc = _compose(base_path)["services"]["notifications-worker"].get(
+            "healthcheck", {}
+        )
+        overlay_hc = _compose(overlay_path)["services"]["notifications-worker"].get(
+            "healthcheck", {}
+        )
+        healthcheck = {**base_hc, **overlay_hc}
+    else:
+        healthcheck = _compose(compose_spec)["services"]["notifications-worker"][
+            "healthcheck"
+        ]
+    test_cmd = healthcheck["test"]
+    assert isinstance(test_cmd, list)
+    return test_cmd
+
+
+def _run_healthcheck_probe(
+    script: str, payload: dict[str, Any]
+) -> tuple[int, str, str]:
+    body = json.dumps(payload).encode("utf-8")
+
+    class _Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path != "/healthz":
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        patched_script = script.replace(
+            "127.0.0.1:9101", f"127.0.0.1:{server.server_port}"
+        )
+        args = [sys.executable, "-c", patched_script]
+        if sys.platform == "win32":
+            return asyncio.run(_run_probe(args), loop_factory=asyncio.ProactorEventLoop)
+        return asyncio.run(_run_probe(args))
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+@pytest.mark.parametrize(
+    "compose_spec",
+    [
+        "docker-compose.yml",
+        "docker-compose.full.yml",
+        "docker-compose.prod.yml",
+        "docker-compose.yml+docker-compose.prod.yml",
+    ],
+)
+@pytest.mark.parametrize(
+    ("case", "expected_rc"),
+    [
+        ("degraded_no_success", 1),
+        ("stale_success", 1),
+        ("boolean_last_success", 1),
+        ("healthy", 0),
+    ],
+)
+def test_notifications_worker_healthcheck_validates_payload(
+    compose_spec: str,
+    case: str,
+    expected_rc: int,
+) -> None:
+    probe_cmd = _notifications_healthcheck_test(compose_spec)
+    assert len(probe_cmd) == 4
+    assert probe_cmd[:3] == ["CMD", "python", "-c"]
+    script = probe_cmd[3]
+    assert "127.0.0.1:9101" in script
+
+    now = time.time()
+    payloads: dict[str, dict[str, Any]] = {
+        "degraded_no_success": {
+            "status": "degraded",
+            "last_run": now,
+            "last_success": None,
+        },
+        "stale_success": {
+            "status": "ok",
+            "last_run": now,
+            "last_success": now - 1000,
+        },
+        "boolean_last_success": {
+            "status": "ok",
+            "last_run": now,
+            "last_success": True,
+        },
+        "healthy": {
+            "status": "ok",
+            "last_run": now,
+            "last_success": now,
+        },
+    }
+    rc, _, stderr = _run_healthcheck_probe(script, payloads[case])
+    assert rc == expected_rc, f"{compose_spec} {case}: rc={rc}, stderr={stderr!r}"

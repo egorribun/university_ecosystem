@@ -217,6 +217,7 @@ services:
       # Comma-delimited exact proxy IPs/CIDRs. Empty fails closed and uses the
       # immediate peer; never set this to a broad RFC1918 or cluster range.
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES:-}"
+      ALLOWED_ORIGINS: "http://localhost,http://localhost:8081,http://localhost:3000,http://localhost:5173"
       BACKEND_URL: http://backend:8000
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - set in .env file}@valkey:6379/3
       REVOCATION_REDIS_URL: redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - set in .env file}@revocation-valkey:6379/0
@@ -264,6 +265,7 @@ services:
       WS_HUB_PORT: "8081"
       # Trust only operator-supplied proxy peers; the default remains loopback-only.
       TRUSTED_PROXIES: "${WS_HUB_TRUSTED_PROXIES:-127.0.0.1,::1}"
+      ALLOWED_ORIGINS: "http://localhost,http://localhost:8081,http://localhost:3000,http://localhost:5173"
       NATS_URL: nats://${NATS_PASSWORD:?NATS_PASSWORD is required - set in .env file}@nats:4222
       REDIS_URL: valkey:6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required - set in .env file}
@@ -357,7 +359,7 @@ services:
       - service_net
       - public
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=4)"]
+      test: ["CMD", "python", "-c", "import json, time, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=4); seen = json.load(r).get('last_success'); r.close(); raise SystemExit(0 if isinstance(seen, (int, float)) and not isinstance(seen, bool) and time.time() - seen < 900 else 1)"]
       interval: 30s
       timeout: 5s
       start_period: 30s
@@ -742,12 +744,24 @@ services:
       - |
         set -e
         echo "[temporal-admin-tools] Bootstrapping temporal + temporal_visibility schemas..."
-        # temporal DB
-        temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db temporal setup-schema -v 0.0
-        temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db temporal update-schema -d /etc/temporal/schema/postgresql/v12/temporal/versioned
-        # temporal_visibility DB
-        temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db temporal_visibility setup-schema -v 0.0
-        temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db temporal_visibility update-schema -d /etc/temporal/schema/postgresql/v12/visibility/versioned
+        for spec in temporal:temporal temporal_visibility:visibility; do
+          db="$${spec%%:*}"
+          dir="/etc/temporal/schema/postgresql/v12/$${spec##*:}/versioned"
+          if ! out="$$(temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db "$$db" update-schema -d "$$dir" 2>&1)"; then
+            case "$$out" in
+              *schema_version*does\ not\ exist*|*42P01*)
+                temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db "$$db" setup-schema -v 0.0
+                temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db "$$db" update-schema -d "$$dir"
+                ;;
+              *)
+                printf '%s\n' "$$out" >&2
+                exit 1
+                ;;
+            esac
+          elif [ -n "$$out" ]; then
+            printf '%s\n' "$$out"
+          fi
+        done
         echo "[temporal-admin-tools] Schema bootstrap complete."
     depends_on:
       postgres-databases-init:
