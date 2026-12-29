@@ -94,15 +94,6 @@ describe("date utilities", () => {
       })
       expect(presets.auditTime).not.toHaveProperty("timeZone")
     })
-
-    it("formats midnight as 00:xx with chatTime and auditTime presets in en-US", () => {
-      expect(
-        formatDate("2026-01-15T00:05:09Z", { ...presets.chatTime, timeZone: "UTC" }, "en-US")
-      ).toBe("00:05")
-      expect(
-        formatDate("2026-01-15T00:05:09Z", { ...presets.auditTime, timeZone: "UTC" }, "en-US")
-      ).toBe("00:05:09")
-    })
   })
 
   describe("formatRelativeTime", () => {

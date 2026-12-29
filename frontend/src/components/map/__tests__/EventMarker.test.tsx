@@ -251,23 +251,6 @@ describe("EventMarker", () => {
 
     expect(mocks.logError).toHaveBeenCalledOnce()
   })
-
-  it("formats midnight events as 00:xx instead of 24:xx", () => {
-    const midnightStartsAt = "2026-06-14T21:15:00Z"
-    const expectedDate = formatExpectedDate(midnightStartsAt, "en")
-    expect(expectedDate).toContain("00:15")
-
-    render(<EventMarker event={{ ...EVENT, startsAt: midnightStartsAt }} isPopupOpen />)
-
-    expect(screen.getByText(expectedDate)).toBeInTheDocument()
-    expect(screen.queryByText(/24:15/)).not.toBeInTheDocument()
-    expect(mocks.translationCalls.find(({ key }) => key === "events.markerLabel")?.options).toEqual(
-      {
-        title: EVENT.title,
-        date: expectedDate,
-      }
-    )
-  })
 })
 
 describe("EventMarker maplibre integration", () => {

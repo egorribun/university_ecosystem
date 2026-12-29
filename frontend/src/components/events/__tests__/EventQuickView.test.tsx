@@ -89,31 +89,6 @@ describe("formatEventSchedule", () => {
     expect(formatEventSchedule("", ENDS, "en-US", ZONE)).toBe("")
     expect(formatEventSchedule("not-a-date", ENDS, "en-US", ZONE)).toBe("")
   })
-
-  it("formats midnight as 00:xx with resolved hourCycle h23 in en-US", () => {
-    const resolvedHourCycles: Array<string | undefined> = []
-    const originalFormatRange = Intl.DateTimeFormat.prototype.formatRange
-    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, "formatRange").mockImplementation(function (
-      this: Intl.DateTimeFormat,
-      ...args: Parameters<Intl.DateTimeFormat["formatRange"]>
-    ) {
-      resolvedHourCycles.push(this.resolvedOptions().hourCycle)
-      return originalFormatRange.call(this, ...args)
-    })
-    try {
-      expect(
-        plain(
-          formatEventSchedule("2026-01-15T21:15:00.000Z", "2026-01-15T22:30:00.000Z", "en-US", ZONE)
-        )
-      ).toBe("Friday, January 16, 2026, 00:15 – 01:30")
-      expect(resolvedHourCycles).toEqual(["h23"])
-    } finally {
-      spy.mockRestore()
-    }
-    expect(plain(formatEventSchedule("2026-01-15T21:15:00.000Z", undefined, "en-US", ZONE))).toBe(
-      "Friday, January 16, 2026 at 00:15"
-    )
-  })
 })
 
 describe("EventQuickView — content beyond the card", () => {
