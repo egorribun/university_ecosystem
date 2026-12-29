@@ -85,7 +85,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   // A close asked for while the new name is saved happens once the server has it.
   const [closeRequested, setCloseRequested] = useState(false)
   // A name being typed is lost with the panel.
-  const { requestClose, confirmation, asking } = useDiscardConfirmation({
+  const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty:
       nameDraft !== null &&
@@ -123,18 +123,16 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
     if (!open) return
     const handler = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        // Ignore Escape while another trap is above this panel. The panel's own discard
-        // question is one, and it also closes on a key that comes from no other dialog.
-        const from = (event.target as Partial<Element>).closest?.('[role="dialog"]')
-        const elsewhere = Boolean(from) && !containerRef.current?.contains(from!)
-        if (event.defaultPrevented || (trapPausedRef.current && (!asking || elsewhere))) return
+        // Ignore Escape while another trap is above this panel: the discard question,
+        // which closes itself, or another dialog.
+        if (event.defaultPrevented || trapPausedRef.current) return
         event.preventDefault()
         requestClose()
       }
     }
     document.addEventListener("keydown", handler)
     return () => document.removeEventListener("keydown", handler)
-  }, [open, asking, containerRef, requestClose])
+  }, [open, requestClose])
 
   // Reset transient sub-state when the panel closes.
   useEffect(() => {
@@ -402,8 +400,8 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                       const online = Object.hasOwn(presenceMap, id)
                         ? presenceMap[id]?.active
                         : false
-                      // Owner can kick anyone but themselves; everyone can leave (self).
-                      const canRemove = isSelf || (isOwner && !isMemberOwner)
+                      // The owner removes anyone, everyone leaves by themselves.
+                      const canRemove = isSelf || isOwner
                       return (
                         <li
                           key={id}

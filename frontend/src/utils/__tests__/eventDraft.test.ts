@@ -69,4 +69,16 @@ describe("draftAsShown", () => {
       title: "Open day",
     })
   })
+
+  it("clears instant dates when the campus timezone is unavailable", () => {
+    const shown = draftAsShown(
+      { starts_at: "2035-05-04T09:30:00Z", ends_at: "2035-05-04T11:30:00Z" },
+      null
+    )
+
+    expect(shown).toEqual({
+      starts_at: "",
+      ends_at: "",
+    })
+  })
 })
