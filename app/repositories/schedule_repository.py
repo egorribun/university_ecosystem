@@ -92,10 +92,16 @@ class ScheduleRepository(
         normalized_teachers = tuple(
             cleaned for name in raw_teachers if (cleaned := name.strip().lower())
         )
+        is_sqlite = self.db.get_bind().dialect.name == "sqlite"
         if normalized_teachers:
-            criteria.append(
-                func.lower(func.trim(self.model.teacher)).in_(normalized_teachers)
-            )
+            if is_sqlite:
+                # SQLite's built-in lower() is ASCII-only; fetch named rows and
+                # apply Unicode case folding below so Cyrillic matches cleanly.
+                criteria.append(self.model.teacher.is_not(None))
+            else:
+                criteria.append(
+                    func.lower(func.trim(self.model.teacher)).in_(normalized_teachers)
+                )
         if teacher_id is not None:
             criteria.append(self.model.teacher_id == teacher_id)
 
@@ -106,7 +112,20 @@ class ScheduleRepository(
             .execution_options(populate_existing=True)
         )
         result = await self.db.execute(stmt)
-        return [self._to_dto(item) for item in result.scalars().all()]
+        rows = result.scalars().all()
+        if is_sqlite and normalized_teachers:
+            target_names = set(normalized_teachers)
+            rows = [
+                item
+                for item in rows
+                if item.group_id == group_id
+                or (teacher_id is not None and item.teacher_id == teacher_id)
+                or (
+                    isinstance(item.teacher, str)
+                    and item.teacher.strip().lower() in target_names
+                )
+            ]
+        return [self._to_dto(item) for item in rows]
 
     async def get_for_update_fresh(
         self, schedule_id: uuid.UUID | str

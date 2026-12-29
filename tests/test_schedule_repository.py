@@ -308,3 +308,57 @@ async def test_conflict_candidates_match_teacher_name_case_and_whitespace_insens
     )
 
     assert [row.id for row in candidates] == [matched.id]
+
+
+async def test_conflict_candidates_match_unicode_teacher_names_on_sqlite(db_session):
+    group_a = models.Group(name="Group A")
+    group_b = models.Group(name="Group B")
+    db_session.add_all([group_a, group_b])
+    await db_session.flush()
+
+    matched_ivanov = models.Schedule(
+        group_id=group_a.id,
+        subject="Linear Algebra",
+        teacher="  Иванов И.И.  ",
+        teacher_id=None,
+        weekday="wednesday",
+        start_time=datetime(2026, 9, 3, 9, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 3, 10, 30, tzinfo=UTC),
+    )
+    unrelated_petrov = models.Schedule(
+        group_id=group_a.id,
+        subject="Physics",
+        teacher="Петров П.П.",
+        teacher_id=None,
+        weekday="wednesday",
+        start_time=datetime(2026, 9, 3, 11, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 3, 12, 30, tzinfo=UTC),
+    )
+    unrelated_none = models.Schedule(
+        group_id=group_a.id,
+        subject="Seminar",
+        teacher=None,
+        teacher_id=None,
+        weekday="wednesday",
+        start_time=datetime(2026, 9, 3, 13, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 3, 14, 30, tzinfo=UTC),
+    )
+    group_b_lesson = models.Schedule(
+        group_id=group_b.id,
+        subject="Chemistry",
+        teacher="Сидоров С.С.",
+        teacher_id=None,
+        weekday="wednesday",
+        start_time=datetime(2026, 9, 3, 15, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 3, 16, 30, tzinfo=UTC),
+    )
+    db_session.add_all(
+        [matched_ivanov, unrelated_petrov, unrelated_none, group_b_lesson]
+    )
+    await db_session.flush()
+
+    repo = ScheduleRepository(db_session)
+    expected_ids = {group_b_lesson.id, matched_ivanov.id}
+    for teacher_query in ("Иванов И.И.", "иванов и.и.", "  ИВАНОВ И.И.  "):
+        candidates = await repo.get_conflict_candidates(group_b.id, teacher_query)
+        assert {row.id for row in candidates} == expected_ids
