@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import sys
 import tomllib
 from pathlib import Path
@@ -58,6 +59,27 @@ def test_minio_runtime_exception_is_required_by_the_cutover_entrypoint(
     monkeypatch.setitem(sys.modules, "minio", None)
     with pytest.raises(ModuleNotFoundError, match="minio"):
         s3_cutover_preflight._client_from_environment("SOURCE", allow_http=False)
+
+
+def test_psycopg_runtime_exception_is_required_by_the_backup_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project()
+    dependencies = project["project"]["dependencies"]
+    assert any(dep.startswith("psycopg[binary]>=") for dep in dependencies)
+    assert "psycopg" in project["tool"]["deptry"]["per_rule_ignores"]["DEP002"]
+    # The production backup agent runs from the backend image, which installs no
+    # dev group. A client replacement must remove the exception with the import.
+    source = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    compose = yaml.safe_load(source.replace("!reset", "").replace("!override", ""))
+    agent = compose["services"]["backup-agent"]
+    assert agent["build"]["dockerfile"] == "backend.Dockerfile"
+    assert agent["command"] == ["python", "-m", "scripts.backup_agent", "run"]
+    monkeypatch.setitem(sys.modules, "psycopg", None)
+    monkeypatch.delitem(sys.modules, "scripts.backup_agent", raising=False)
+    monkeypatch.delitem(sys.modules, "scripts.backup_db", raising=False)
+    with pytest.raises(ModuleNotFoundError, match="psycopg"):
+        importlib.import_module("scripts.backup_agent")
 
 
 def test_uvloop_runtime_exception_is_required_by_the_server_workers() -> None:

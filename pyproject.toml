@@ -512,7 +512,9 @@ known_first_party = ["app"]
 # image by docs/runbooks/s3-seaweedfs-cutover.md; it must remain in --no-dev installs.
 # uvloop - event loop of the server workers: app.server.spiffe_worker.BackendWorker
 # keeps uvicorn's loop="auto", which imports uvloop whenever it is installed.
-DEP002 = ["aiosqlite", "email-validator", "gunicorn", "minio", "protobuf", "python-dotenv", "python-multipart", "uvloop"]
+# psycopg - scripts/backup_db.py, imported by the backup-agent service of
+# docker-compose.prod.yml, which runs in the backend image (--no-dev install).
+DEP002 = ["aiosqlite", "email-validator", "gunicorn", "minio", "protobuf", "psycopg", "python-dotenv", "python-multipart", "uvloop"]
 # Framework internals imported alongside the frameworks that pin them.
 DEP003 = ["pydantic_core"]
 
