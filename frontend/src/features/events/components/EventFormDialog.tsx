@@ -3,6 +3,7 @@
  * Full create/edit unification will come in Phase 2 when card decomposition
  * brings the edit flow into the feature layer.
  */
+import { useRef } from "react"
 import {
   EventCreateDialog,
   EventImageAttachError,
@@ -37,21 +38,25 @@ interface EventFormDialogProps {
 }
 
 export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFormDialogProps) => {
+  const publishAttemptedIdsRef = useRef<Set<string>>(new Set())
+  const refreshAfterCreate = async (
+    telemetryContext: ReturnType<typeof captureActiveTelemetryContext>
+  ) => {
+    try {
+      await telemetryContext.run(onSuccess)
+    } catch (err) {
+      // The create already committed. Refresh failures must not keep the
+      // form open as though the create request itself had failed.
+      logError("[EventFormDialog] refresh after create failed:", err)
+    }
+  }
+
   return (
     <EventCreateDialog
       open={open}
       onClose={onClose}
       onCreated={async (draft, options?: EventCreateSubmitOptions) => {
         const telemetryContext = captureActiveTelemetryContext()
-        const refreshAfterCreate = async () => {
-          try {
-            await telemetryContext.run(onSuccess)
-          } catch (err) {
-            // The create already committed. Refresh failures must not keep the
-            // form open as though the create request itself had failed.
-            logError("[EventFormDialog] refresh after create failed:", err)
-          }
-        }
 
         const imageFile = options?.imageFile
         const createdInThisSubmit = !options?.createdEventId
@@ -120,9 +125,11 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
             if (!normalizedImageUrl) {
               throw new Error("Image upload returned an empty URL")
             }
+            publishAttemptedIdsRef.current.add(eventId)
             await telemetryContext.run(() =>
               api.patch(`/events/${eventId}`, { image_url: normalizedImageUrl, is_active: true })
             )
+            publishAttemptedIdsRef.current.delete(eventId)
           } catch (err) {
             logError("[EventFormDialog] event image attach failed:", err)
             throw new EventImageAttachError(eventId, err)
@@ -130,17 +137,40 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
         } else if (!createdInThisSubmit && eventId) {
           try {
             const { default: api } = await import("@/api/client")
+            publishAttemptedIdsRef.current.add(eventId)
             await telemetryContext.run(() => api.patch(`/events/${eventId}`, { is_active: true }))
+            publishAttemptedIdsRef.current.delete(eventId)
           } catch (err) {
             logError("[EventFormDialog] publish event failed:", err)
             throw err
           }
         }
 
-        await refreshAfterCreate()
+        await refreshAfterCreate(telemetryContext)
       }}
       onDiscardCreatedEvent={async (targetEventId) => {
         const telemetryContext = captureActiveTelemetryContext()
+        if (publishAttemptedIdsRef.current.has(targetEventId)) {
+          const { isAxiosError } = await import("axios")
+          let confirmedDraft = false
+          try {
+            const { default: api } = await import("@/api/client")
+            await telemetryContext.run(() => api.get(`/events/${targetEventId}`))
+          } catch (probeErr) {
+            if (isAxiosError(probeErr) && probeErr.response?.status === 404) {
+              confirmedDraft = true
+              publishAttemptedIdsRef.current.delete(targetEventId)
+            } else {
+              logError("[EventFormDialog] discard probe failed:", probeErr)
+              return
+            }
+          }
+          if (!confirmedDraft) {
+            publishAttemptedIdsRef.current.delete(targetEventId)
+            await refreshAfterCreate(telemetryContext)
+            return
+          }
+        }
         try {
           const { deleteEventApiV1EventsEventIdDelete } = await import("@/api/generated")
           await telemetryContext.run(() =>

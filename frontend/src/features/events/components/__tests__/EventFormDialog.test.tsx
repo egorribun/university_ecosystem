@@ -1,5 +1,6 @@
 import { act, render } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { AxiosError, AxiosHeaders } from "axios"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { CreateEventPayload } from "@/api/events"
 import { EventImageAttachError } from "@/components/events/EventCreateDialog"
@@ -9,6 +10,7 @@ type CapturedProps = {
   open: boolean
   onClose: () => void
   onCreated: (draft: CreateEventPayload, options?: EventCreateSubmitOptions) => Promise<void>
+  onDiscardCreatedEvent?: (eventId: string) => Promise<void>
   language: "ru" | "en"
 }
 
@@ -16,7 +18,9 @@ const mocks = vi.hoisted(() => ({
   props: undefined as CapturedProps | undefined,
   createEvent: vi.fn(),
   uploadEventImage: vi.fn(),
+  apiGet: vi.fn(),
   apiPatch: vi.fn(),
+  deleteEvent: vi.fn(),
   logError: vi.fn(),
 }))
 
@@ -39,8 +43,12 @@ vi.mock("@/api/events", () => ({
 }))
 vi.mock("@/api/client", () => ({
   default: {
+    get: mocks.apiGet,
     patch: mocks.apiPatch,
   },
+}))
+vi.mock("@/api/generated", () => ({
+  deleteEventApiV1EventsEventIdDelete: mocks.deleteEvent,
 }))
 vi.mock("@/app/logger", () => ({ logError: mocks.logError }))
 
@@ -54,12 +62,52 @@ const draft: CreateEventPayload = {
   ends_at: "2026-08-14T11:00:00Z",
 }
 
+const makeHttpError = (status: number, statusText: string) =>
+  new AxiosError(statusText, undefined, undefined, undefined, {
+    data: {},
+    status,
+    statusText,
+    headers: new AxiosHeaders(),
+    config: { headers: new AxiosHeaders() },
+  })
+
+const resetHoistedMocks = () => {
+  mocks.props = undefined
+  mocks.createEvent.mockReset()
+  mocks.uploadEventImage.mockReset()
+  mocks.apiGet.mockReset()
+  mocks.apiPatch.mockReset()
+  mocks.deleteEvent.mockReset()
+  mocks.logError.mockReset()
+}
+
+const prepareTimedOutImagePublish = async () => {
+  const timeoutError = new Error("timeout of 8000ms exceeded")
+  const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+  mocks.createEvent.mockResolvedValueOnce({ id: "evt-1" })
+  mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example/evt.png")
+  mocks.apiPatch.mockRejectedValueOnce(timeoutError)
+
+  await expect(
+    mocks.props?.onCreated(draft, { imageFile: file, createdEventId: null })
+  ).rejects.toMatchObject({ name: "EventImageAttachError", eventId: "evt-1" })
+  expect(mocks.apiPatch).toHaveBeenCalledWith("/events/evt-1", {
+    image_url: "https://cdn.example/evt.png",
+    is_active: true,
+  })
+}
+
 describe("EventFormDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.props = undefined
+    resetHoistedMocks()
     mocks.uploadEventImage.mockResolvedValue("https://cdn.example.com/event-cover.png")
     mocks.apiPatch.mockResolvedValue({ data: {} })
+    mocks.deleteEvent.mockResolvedValue({ data: undefined })
+  })
+
+  afterEach(() => {
+    resetHoistedMocks()
   })
 
   it("forwards dialog props and preserves the current scroll anchor after creation", async () => {
@@ -281,5 +329,109 @@ describe("EventFormDialog", () => {
       refreshError
     )
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("keeps a live event and calls onSuccess when discarding after a lost image publish patch", async () => {
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    mocks.apiGet.mockResolvedValueOnce({ data: { id: "evt-1" } })
+
+    render(<EventFormDialog open onClose={onClose} onSuccess={onSuccess} language="en" />)
+    await prepareTimedOutImagePublish()
+
+    const onDiscard = mocks.props?.onDiscardCreatedEvent
+    expect(onDiscard).toBeDefined()
+    await act(async () => {
+      await onDiscard?.("evt-1")
+    })
+
+    expect(mocks.apiGet).toHaveBeenCalledWith("/events/evt-1")
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(onSuccess).toHaveBeenCalledOnce()
+  })
+
+  it("deletes a still-hidden draft when discarding after a lost image publish patch", async () => {
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    mocks.apiGet.mockRejectedValueOnce(makeHttpError(404, "Not found"))
+
+    render(<EventFormDialog open onClose={onClose} onSuccess={onSuccess} language="en" />)
+    await prepareTimedOutImagePublish()
+
+    const onDiscard = mocks.props?.onDiscardCreatedEvent
+    expect(onDiscard).toBeDefined()
+    await act(async () => {
+      await onDiscard?.("evt-1")
+    })
+
+    expect(mocks.apiGet).toHaveBeenCalledWith("/events/evt-1")
+    expect(mocks.deleteEvent).toHaveBeenCalledOnce()
+    expect(mocks.deleteEvent).toHaveBeenCalledWith({
+      path: { event_id: "evt-1" },
+      throwOnError: true,
+    })
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("does not delete or refresh when probing after a lost image publish patch returns 500", async () => {
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    mocks.apiGet.mockRejectedValueOnce(makeHttpError(500, "Internal Server Error"))
+
+    render(<EventFormDialog open onClose={onClose} onSuccess={onSuccess} language="en" />)
+    await prepareTimedOutImagePublish()
+
+    const onDiscard = mocks.props?.onDiscardCreatedEvent
+    expect(onDiscard).toBeDefined()
+    await act(async () => {
+      await onDiscard?.("evt-1")
+    })
+
+    expect(mocks.apiGet).toHaveBeenCalledWith("/events/evt-1")
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("does not delete or refresh when probing after a lost image publish patch hits a network error", async () => {
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    mocks.apiGet.mockRejectedValueOnce(new Error("Network Error"))
+
+    render(<EventFormDialog open onClose={onClose} onSuccess={onSuccess} language="en" />)
+    await prepareTimedOutImagePublish()
+
+    const onDiscard = mocks.props?.onDiscardCreatedEvent
+    expect(onDiscard).toBeDefined()
+    await act(async () => {
+      await onDiscard?.("evt-1")
+    })
+
+    expect(mocks.apiGet).toHaveBeenCalledWith("/events/evt-1")
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("keeps a live event and calls onSuccess when discarding after a lost clear-image publish patch", async () => {
+    const timeoutError = new Error("timeout of 8000ms exceeded")
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    mocks.apiPatch.mockRejectedValueOnce(timeoutError)
+    mocks.apiGet.mockResolvedValueOnce({ data: { id: "evt-1" } })
+
+    render(<EventFormDialog open onClose={onClose} onSuccess={onSuccess} language="en" />)
+    await expect(
+      mocks.props?.onCreated(draft, { imageFile: null, createdEventId: "evt-1" })
+    ).rejects.toBe(timeoutError)
+    expect(mocks.apiPatch).toHaveBeenCalledWith("/events/evt-1", { is_active: true })
+
+    const onDiscard = mocks.props?.onDiscardCreatedEvent
+    expect(onDiscard).toBeDefined()
+    await act(async () => {
+      await onDiscard?.("evt-1")
+    })
+
+    expect(mocks.apiGet).toHaveBeenCalledWith("/events/evt-1")
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(onSuccess).toHaveBeenCalledOnce()
   })
 })
