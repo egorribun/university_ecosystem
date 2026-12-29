@@ -26,8 +26,6 @@ datasources:
     editable: false
     jsonData:
       httpMethod: GET
-      serviceMap:
-        datasourceUid: prometheus
       nodeGraph:
         enabled: true
       tracesToLogs:
@@ -39,8 +37,6 @@ datasources:
         spanEndTimeShift: '1h'
         filterByTraceID: true
         filterBySpanID: true
-      tracesToMetrics:
-        datasourceUid: prometheus
 
   # Loki - Log Aggregation
   - name: Loki
