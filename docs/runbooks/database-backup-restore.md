@@ -647,11 +647,11 @@ name.
    restore temporal_visibility ue_temporal ue_temporal $D/temporal_visibility-<stamp>.dump
    ```
 
-   If a previous run failed after `createdb` created `${1}_restored`, retrying
-   step 4 fails with `ERROR: database "${1}_restored" already exists` because
+   If a previous run failed after `createdb` created `<database>_restored`, retrying
+   step 4 fails with `ERROR: database "<database>_restored" already exists` because
    this procedure drops nothing automatically. Inspect the incomplete scratch
-   database first, then manually drop it (`DROP DATABASE "${1}_restored";`) or
-   rename it (`ALTER DATABASE "${1}_restored" RENAME TO ...;`) before running
+   database first, then manually drop it (`DROP DATABASE "<database>_restored";`) or
+   rename it (`ALTER DATABASE "<database>_restored" RENAME TO ...;`) before running
    `restore` again.
 
    On the same server compare `SELECT count(*)` of a few large tables and
