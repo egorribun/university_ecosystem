@@ -643,4 +643,115 @@ describe("EventAboutEditor - somebody else saved first", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(screen.getByRole("textbox")).toHaveValue(baseEvent.about_en)
   })
+
+  it("reopens with the version returned by a successful save after refresh fails, then adopts a newer parent version", async () => {
+    const user = userEvent.setup()
+    mockPatch
+      .mockReset()
+      .mockResolvedValueOnce({ status: 200, data: { version: "v2" } })
+      .mockResolvedValueOnce({ status: 200, data: { version: "v2" } })
+      .mockResolvedValueOnce({ status: 200, data: { version: "v4" } })
+    const onUpdate = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error("refresh failed"))
+      .mockResolvedValue(undefined)
+    const onError = vi.fn()
+    const onSuccess = vi.fn()
+    const { rerender } = render(
+      <EventAboutEditor
+        {...baseProps}
+        event={{ ...baseEvent, version: "v1" }}
+        onUpdate={onUpdate}
+        onError={onError}
+        onSuccess={onSuccess}
+      />
+    )
+
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    const firstBox = screen.getByRole("textbox")
+    await user.clear(firstBox)
+    await user.type(firstBox, "First update")
+    await user.click(save())
+
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith("events:detail.messages.aboutUpdateFailed")
+    )
+    expect(mockPatch).toHaveBeenNthCalledWith(
+      1,
+      "/events/evt-1",
+      { about_en: "First update" },
+      { headers: { "If-Match": '"v1"' } }
+    )
+
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    const secondBox = screen.getByRole("textbox")
+    await user.clear(secondBox)
+    await user.type(secondBox, "Second update")
+    await user.click(save())
+
+    await waitFor(() => expect(mockPatch).toHaveBeenCalledTimes(2))
+    expect(mockPatch).toHaveBeenNthCalledWith(
+      2,
+      "/events/evt-1",
+      { about_en: "Second update" },
+      { headers: { "If-Match": '"v2"' } }
+    )
+    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument())
+
+    rerender(
+      <EventAboutEditor
+        {...baseProps}
+        event={{ ...baseEvent, version: "v3" }}
+        onUpdate={onUpdate}
+        onError={onError}
+        onSuccess={onSuccess}
+      />
+    )
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    const thirdBox = screen.getByRole("textbox")
+    await user.clear(thirdBox)
+    await user.type(thirdBox, "Third update")
+    await user.click(save())
+
+    await waitFor(() => expect(mockPatch).toHaveBeenCalledTimes(3))
+    expect(mockPatch).toHaveBeenNthCalledWith(
+      3,
+      "/events/evt-1",
+      { about_en: "Third update" },
+      { headers: { "If-Match": '"v3"' } }
+    )
+  })
+
+  it("reopens with the texts it saved while the page still holds the earlier version", async () => {
+    const user = userEvent.setup()
+    mockPatch
+      .mockReset()
+      .mockResolvedValueOnce({ status: 200, data: { version: "v2" } })
+      .mockResolvedValueOnce({ status: 200, data: { version: "v3" } })
+    const event = { ...baseEvent, version: "v1" }
+    const edit = () => user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    const replaceWith = async (text: string) => {
+      await edit()
+      await user.clear(screen.getByRole("textbox"))
+      await user.type(screen.getByRole("textbox"), text)
+      await user.click(save())
+      await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument())
+    }
+    // The refresh resolves without a newer event, as a refetch that failed does.
+    const { rerender } = render(<EventAboutEditor {...baseProps} event={event} />)
+
+    await replaceWith("English update")
+    rerender(<EventAboutEditor {...baseProps} event={event} language="ru" />)
+    await replaceWith("Новый текст")
+    rerender(<EventAboutEditor {...baseProps} event={event} />)
+    await edit()
+
+    expect(screen.getByRole("textbox")).toHaveValue("English update")
+    expect(mockPatch).toHaveBeenNthCalledWith(
+      2,
+      "/events/evt-1",
+      { about: "Новый текст" },
+      { headers: { "If-Match": '"v2"' } }
+    )
+  })
 })

@@ -889,7 +889,7 @@ export const useMessengerController = () => {
   // --- Computed ---
 
   const activeChat = useMemo(() => {
-    if (!selectedChatId) return null
+    if (!selectedChatId || singleChatData === null) return null
     const inList = chats.find((c) => c.id === selectedChatId)
     const detail =
       projectedSingleChat && projectedSingleChat.id === selectedChatId ? projectedSingleChat : null
@@ -902,7 +902,7 @@ export const useMessengerController = () => {
         : inList
     }
     return detail
-  }, [selectedChatId, chats, projectedSingleChat])
+  }, [selectedChatId, singleChatData, chats, projectedSingleChat])
 
   const singleChatStatus: "loading" | "error" | "unavailable" | null =
     !selectedChatId || activeChat

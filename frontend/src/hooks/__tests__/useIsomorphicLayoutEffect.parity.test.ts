@@ -11,6 +11,7 @@ const SSR_LAYOUT_EFFECT_FILES = [
   "src/components/schedule/ScheduleMiniCalendar.tsx",
   "src/hooks/useEventRegistration.ts",
   "src/components/stories/useStoryPlayback.ts",
+  "src/components/map/MapLibreMap.tsx",
 ] as const
 
 function inspectLayoutEffectUsage(source: string, fileName: string) {

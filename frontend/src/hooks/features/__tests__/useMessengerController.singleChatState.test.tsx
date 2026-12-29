@@ -258,4 +258,30 @@ describe("useMessengerController single-chat loading state", () => {
       onlineManager.setOnline(true)
     }
   })
+
+  it.each([403, 404])(
+    "hides a stale listed group chat and marks it unavailable on HTTP %i denial",
+    async (status) => {
+      const staleGroup: Chat = {
+        ...directChat,
+        chat_type: "group",
+        name: "Stale group",
+      }
+      mocks.chatApi.getChats.mockResolvedValue({
+        items: [staleGroup],
+        has_more: false,
+        next_cursor: null,
+      })
+      mocks.chatApi.getChat.mockRejectedValue(httpError(status))
+      mocks.chatApi.getMessages.mockRejectedValue(httpError(status))
+      mocks.chatApi.markRead.mockRejectedValue(httpError(status))
+
+      const { client, result, unmount } = renderController()
+
+      await waitFor(() => expect(client.getQueryData(["chats", "chat-1"])).toBeNull())
+      expect(result.current.activeChat).toBeNull()
+      expect(result.current.singleChatStatus).toBe("unavailable")
+      unmount()
+    }
+  )
 })

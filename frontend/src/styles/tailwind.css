@@ -149,7 +149,6 @@
   --animate-msg-typing: msg-typing var(--motion-duration-typing, 1.4s) ease-in-out infinite;
 
   /* Easing */
-  --ease-back-out: var(--ease-back-out);
   --ease-premium: var(--ease-premium);
 
   /* Dashboard Specialized Gradients & Effects */

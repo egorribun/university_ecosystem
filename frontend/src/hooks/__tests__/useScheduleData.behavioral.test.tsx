@@ -577,6 +577,43 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
     expect(result.current.error).toBeNull()
     expect(client.getQueryState(scheduleGroupsQueryOptions().queryKey)?.status).not.toBe("error")
   })
+
+  it("rejects receipt checks, receipt invalidation, and refresh after same-tab session epoch invalidation", async () => {
+    setSessionGeneration("gen-same")
+    acceptBrowserSessionGeneration()
+    const owner = makeUser({ id: "owner-epoch", role: "student", group_id: "group-a" })
+    useAuthStore.setState({ user: owner, loading: false })
+
+    const client = makeClient()
+    const scheduleKey = pageScheduleQueryOptions("group-a", false, "en").queryKey
+    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
+    client.setQueryData(scheduleKey, [makeLesson({ id: "l-epoch", group_id: "group-a" })])
+
+    const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
+    expect(result.current.selectedGroup).toBe("group-a")
+
+    let receipt: ScheduleUpdateReceipt | undefined
+    act(() => {
+      receipt = result.current.applyScheduleUpdate((rows) => rows)
+    })
+    expect(receipt?.isCurrent()).toBe(true)
+
+    const staleRefresh = result.current.refresh
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+
+    act(() => {
+      invalidateSessionEpoch()
+    })
+
+    expect(receipt?.isCurrent()).toBe(false)
+    await act(async () => {
+      await receipt?.invalidate()
+    })
+    act(() => {
+      staleRefresh()
+    })
+    expect(invalidateSpy).not.toHaveBeenCalled()
+  })
 })
 
 describe("useScheduleData — parity, role selection, scope, and offline persistence", () => {

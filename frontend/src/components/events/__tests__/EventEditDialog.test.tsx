@@ -781,4 +781,74 @@ describe("EventEditDialog", () => {
     fireEvent.submit(form)
     expect(onSave).toHaveBeenCalledTimes(1)
   })
+
+  it("clears the pending check latch when a replacement image finishes before the first check", async () => {
+    const makeDeferredFile = (name: string) => {
+      let resolveBuffer!: (buffer: ArrayBuffer) => void
+      const pending = new Promise<ArrayBuffer>((resolve) => {
+        resolveBuffer = resolve
+      })
+      const file = new File([PNG_BYTES], name, { type: "image/png" })
+      vi.spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+      return { file, pending, resolveBuffer }
+    }
+
+    const onSave = vi.fn()
+    const StatefulWrapper = () => {
+      const [currentDraft, setCurrentDraft] = useState(draft)
+      const [newImage, setNewImage] = useState<File | null>(null)
+      return (
+        <EventEditDialog
+          {...createProps({ onSave })}
+          draft={currentDraft}
+          openedDraft={draft}
+          setDraft={setCurrentDraft}
+          newImage={newImage}
+          setNewImage={setNewImage}
+          previewUrl={newImage ? `blob:${newImage.name}` : null}
+        />
+      )
+    }
+
+    render(<StatefulWrapper />)
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const form = saveButton().closest("form")!
+    const speakerField = screen.getByLabelText("events:form.speaker")
+    const cancelButton = screen.getByRole("button", { name: "common:buttons.cancel" })
+
+    const first = makeDeferredFile("first.png")
+    const second = makeDeferredFile("second.png")
+    fireEvent.change(input, { target: { files: [first.file] } })
+    fireEvent.submit(form)
+
+    expect(speakerField).toBeDisabled()
+    expect(cancelButton).toBeDisabled()
+    expect(onSave).not.toHaveBeenCalled()
+
+    fireEvent.change(input, { target: { files: [second.file] } })
+    await act(async () => {
+      second.resolveBuffer(PNG_BYTES.buffer.slice(0))
+      await second.pending
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    await waitFor(() => expect(cancelButton).toBeEnabled())
+    expect(speakerField).toBeEnabled()
+    expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:second.png")
+    expect(onSave).not.toHaveBeenCalled()
+
+    fireEvent.submit(form)
+    expect(onSave).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      first.resolveBuffer(PNG_BYTES.buffer.slice(0))
+      await first.pending
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(cancelButton).toBeEnabled()
+    expect(speakerField).toBeEnabled()
+    expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:second.png")
+  })
 })

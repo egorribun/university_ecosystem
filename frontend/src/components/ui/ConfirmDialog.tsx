@@ -49,7 +49,7 @@ export function ConfirmDialog({
   const wasLoadingRef = useRef(isLoading)
   useEffect(() => {
     const wasLoading = wasLoadingRef.current
-    wasLoadingRef.current = isLoading
+    wasLoadingRef.current = open ? isLoading : false
     if (!open || !isClient) return
     const dialog = dialogRef.current!
     if (isLoading) {
