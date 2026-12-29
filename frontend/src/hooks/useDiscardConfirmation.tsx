@@ -54,11 +54,16 @@ export function useDiscardConfirmation({
   const discardedRef = useRef(false)
   useEffect(() => {
     askingRef.current = asking
+    if (!open || saving) {
+      cancel()
+      discardedRef.current = false
+      return
+    }
     if (asking || !discardedRef.current) return
     discardedRef.current = false
     onClose()
     proceed()
-  }, [asking, onClose, proceed])
+  }, [asking, cancel, onClose, open, proceed, saving])
 
   const keepEditing = () => {
     cancel()
