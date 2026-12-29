@@ -107,8 +107,8 @@ describe("Event description references during animated transitions", () => {
       const isSecondWeekEvent = row.getAttribute("data-event-key") === "week-event-2"
       expect(button).toHaveAccessibleDescription(
         isSecondWeekEvent
-          ? "Published on November 09, 2026 at 11:45 11:45 Room 205"
-          : "Published on November 08, 2026 at 10:30 10:30 Room 204"
+          ? "Starts on November 09, 2026 at 11:45 11:45 Room 205"
+          : "Starts on November 08, 2026 at 10:30 10:30 Room 204"
       )
     }
   })

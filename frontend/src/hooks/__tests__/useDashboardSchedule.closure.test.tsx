@@ -1,6 +1,7 @@
 import { createElement, type PropsWithChildren } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, renderHook, waitFor } from "@testing-library/react"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const { mockGet } = vi.hoisted(() => ({
@@ -20,6 +21,7 @@ import type { User } from "@/types/User"
 import type { UserState } from "@/types/Auth"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { etagCache } from "@/api/interceptors/etagCache"
+import { createI18nInstance } from "@/i18n/config"
 
 const studentRole = "student" as User["role"]
 const adminRole = "admin" as User["role"]
@@ -78,7 +80,7 @@ describe("useDashboardSchedule closure", () => {
       "/schedule/group-1",
       expect.objectContaining({
         signal: controller.signal,
-        etagCacheKey: "schedule:group:group-1",
+        etagCacheKey: "schedule:group:group-1:ru",
       })
     )
     const requestConfig = mockGet.mock.calls[0]?.[1] as {
@@ -190,16 +192,16 @@ describe("useDashboardSchedule edge contracts", () => {
     const client = createClient()
     const options = createScheduleQueryOptions(client, studentRole, 42)
     client.setQueryData(options.queryKey, [lesson])
-    etagCache.set("schedule:group:42", '"schedule-etag-v1"')
+    etagCache.set("schedule:group:42:ru", '"schedule-etag-v1"')
 
     mockGet.mockResolvedValueOnce({ status: 304, data: [] })
     await expect(options.queryFn(queryContext())).resolves.toEqual([lesson])
-    expect(etagCache.get("schedule:group:42")).toBe('"schedule-etag-v1"')
+    expect(etagCache.get("schedule:group:42:ru")).toBe('"schedule-etag-v1"')
 
     client.removeQueries({ queryKey: options.queryKey })
     mockGet.mockResolvedValueOnce({ status: 304, data: [] })
     await expect(options.queryFn(queryContext())).rejects.toThrow("304 Not Modified")
-    expect(etagCache.get("schedule:group:42")).toBeUndefined()
+    expect(etagCache.get("schedule:group:42:ru")).toBeUndefined()
   })
 
   it("rethrows aborted requests even when cached schedule data is present", async () => {
@@ -245,6 +247,83 @@ describe("useDashboardSchedule edge contracts", () => {
         default: { get: mockGet },
       }))
       vi.resetModules()
+    }
+  })
+
+  it("uses distinct query and etag cache keys per language and refetches on language change", async () => {
+    const client = createClient()
+    const ruOptions = createScheduleQueryOptions(client, studentRole, "group-1", false, "ru")
+    const enOptions = createScheduleQueryOptions(client, studentRole, "group-1", false, "en")
+
+    expect(ruOptions.queryKey).not.toEqual(enOptions.queryKey)
+
+    mockGet.mockResolvedValueOnce({ status: 200, data: [lesson] })
+    mockGet.mockResolvedValueOnce({
+      status: 200,
+      data: [{ ...lesson, lesson_type_display: "Lecture" }],
+    })
+
+    await ruOptions.queryFn(queryContext())
+    await enOptions.queryFn(queryContext())
+
+    expect(mockGet).toHaveBeenNthCalledWith(
+      1,
+      "/schedule/group-1",
+      expect.objectContaining({
+        etagCacheKey: expect.stringContaining(":ru"),
+      })
+    )
+    expect(mockGet).toHaveBeenNthCalledWith(
+      2,
+      "/schedule/group-1",
+      expect.objectContaining({
+        etagCacheKey: expect.stringContaining(":en"),
+      })
+    )
+
+    mockGet.mockReset()
+    const hookClient = createClient()
+    const i18n = createI18nInstance("ru")
+    const ruLessons: DashboardLesson[] = [{ ...lesson, lesson_type_display: "Лекция" }]
+    const enLessons: DashboardLesson[] = [{ ...lesson, lesson_type_display: "Lecture" }]
+    mockGet.mockResolvedValueOnce({ status: 200, data: ruLessons })
+    mockGet.mockResolvedValueOnce({ status: 200, data: enLessons })
+
+    useAuthStore.setState({ user: { id: "dashboard-test-user" } as UserState, loading: false })
+    try {
+      const { result } = renderHook(() => useDashboardSchedule(studentRole, "group-lang"), {
+        wrapper: ({ children }) =>
+          createElement(
+            I18nextProvider,
+            { i18n },
+            createElement(Wrapper, { client: hookClient }, children)
+          ),
+      })
+
+      await waitFor(() => expect(result.current.data).toEqual(ruLessons))
+
+      await act(async () => {
+        await i18n.changeLanguage("en")
+      })
+
+      await waitFor(() => expect(result.current.data).toEqual(enLessons))
+      expect(mockGet).toHaveBeenCalledTimes(2)
+      expect(mockGet).toHaveBeenNthCalledWith(
+        1,
+        "/schedule/group-lang",
+        expect.objectContaining({
+          etagCacheKey: expect.stringContaining(":ru"),
+        })
+      )
+      expect(mockGet).toHaveBeenNthCalledWith(
+        2,
+        "/schedule/group-lang",
+        expect.objectContaining({
+          etagCacheKey: expect.stringContaining(":en"),
+        })
+      )
+    } finally {
+      act(() => useAuthStore.setState({ user: null, loading: true }))
     }
   })
 })

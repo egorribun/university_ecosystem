@@ -594,4 +594,25 @@ describe("AdminUsersFeature behavioral contracts", () => {
     })
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
+
+  it("invalidates admin users and teacher accounts after deleting a user", async () => {
+    const { user, queryClient } = renderFeature()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const table = await screen.findByRole("table")
+
+    await user.click(
+      within(getDesktopRow(table, "Carol Teacher")).getByRole("button", { name: "Delete user" })
+    )
+    const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }))
+
+    await waitFor(() => {
+      expect(apiDeleteMock).toHaveBeenCalledExactlyOnceWith("/users/u-teacher")
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["admin", "users"] })
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["schedule", "teacher-accounts"] })
+    })
+  })
 })

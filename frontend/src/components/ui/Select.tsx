@@ -248,8 +248,8 @@ const Select = ({
           "flex min-h-12 w-full items-center justify-between gap-2 rounded-lg border px-4 py-2 text-left transition-colors duration-base",
           "border-(--input-border) bg-surface",
           "hover:border-(--input-border-hover)",
-          "focus:outline-none focus:ring-4 focus:ring-brand/[calc(var(--opacity-subtle)*100%)]",
-          isOpen && "border-brand ring-4 ring-brand/[calc(var(--opacity-subtle)*100%)]",
+          "focus-ring-premium focus-visible:border-brand",
+          isOpen && "border-brand shadow-focus",
           !selectedOption && "text-text-tertiary",
           // Disabled keeps its label at 4.5:1 on a flat fill instead of fading.
           disabled &&
@@ -307,12 +307,11 @@ const Select = ({
                     tabIndex={-1}
                     onMouseEnter={() => setActiveIndex(index)}
                     onMouseDown={(event) => {
-                      // Keep focus on the trigger for every button; only the
-                      // primary button selects.
+                      // Keep focus on the trigger for every button.
                       event.preventDefault()
-                      if (event.button !== 0) return
-                      selectOption(index)
                     }}
+                    onClick={() => selectOption(index)}
+                    onKeyDown={handleKeyDown}
                     className={cn(
                       "flex min-h-11 w-full cursor-pointer items-center rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-fast",
                       isSelected

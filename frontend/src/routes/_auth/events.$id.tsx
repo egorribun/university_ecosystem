@@ -11,8 +11,9 @@ import { resolveLoaderLang } from "@/utils/loaderLang"
 import EventDetail from "@/pages/EventDetail"
 
 function EventDetailRoute() {
+  const { id } = Route.useParams()
   return (
-    <FeatureErrorBoundary>
+    <FeatureErrorBoundary key={id}>
       <Suspense
         fallback={
           <div className="events-theme flex min-h-(--h-hero-md) w-full items-center justify-center">

@@ -89,7 +89,7 @@ export function ConfirmDialog({
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.9, opacity: 0, y: 20 })}
               transition={reducedMotionTransition(prefersReducedMotion, undefined)}
-              className="w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-md"
+              className="w-full max-w-[28rem] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border border-border-subtle bg-surface text-text-primary shadow-md"
             >
               <div className="flex flex-col gap-4 p-6 sm:p-8">
                 <h3 id={titleId} className="text-xl font-semibold tracking-tight">

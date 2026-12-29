@@ -5,6 +5,7 @@ export interface BuildingStructure {
   structureId: string
   tags: MapCategory[]
   geoCoords: [number, number]
+  floorCount?: number
   floors: Array<{
     floor: number
     rooms: Array<{

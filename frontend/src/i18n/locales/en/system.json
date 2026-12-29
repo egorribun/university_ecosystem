@@ -67,5 +67,10 @@
     "description": "It seems this page hasn't been cached yet. Please connect to the internet to load the data.",
     "retry": "Try again",
     "backHome": "Back to Home"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "description": "This page does not exist. Return to the home page.",
+    "home": "Go Home"
   }
 }

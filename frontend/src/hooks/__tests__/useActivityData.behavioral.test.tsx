@@ -348,8 +348,8 @@ describe("useActivityData behavioral contracts", () => {
                 period_key: "90d",
                 recent: oldestFirstAttendance,
               },
-              grades: null,
-              participation: null,
+              grades: { average: 0, scale: "5", trend: 0, recent: [] },
+              participation: { events: 0, hours: 0, groups: 0, trend: 0, recent: [] },
             }
           )
         },
@@ -417,7 +417,7 @@ describe("useActivityData behavioral contracts", () => {
                 period_key: "90d",
                 recent: cappedAttendance,
               },
-              grades: null,
+              grades: { average: 0, scale: "5", trend: 0, recent: [] },
               participation: {
                 events: 5,
                 hours: 10,
@@ -472,4 +472,36 @@ describe("useActivityData behavioral contracts", () => {
       }
     )
   })
+
+  it.each<{ label: string; summary: ActivitySummaryEnvelope }>([
+    {
+      label: "attendance",
+      summary: { ...emptySummary(), attendance: null },
+    },
+    {
+      label: "grades",
+      summary: { ...emptySummary(), grades: null },
+    },
+    {
+      label: "participation",
+      summary: { ...emptySummary(), participation: null },
+    },
+  ])(
+    "marks earlier heatmap days unknown when the $label section is missing",
+    async ({ summary }) => {
+      await withActivityHook(
+        {
+          seed: (client) => {
+            client.setQueryData<ActivitySummaryEnvelope>(
+              activityQueryKey({ period: "90d", language: "en" }),
+              summary
+            )
+          },
+        },
+        ({ result }) => {
+          expect(result.current.heatmapCoveredFrom).toBe("9999-12-31")
+        }
+      )
+    }
+  )
 })

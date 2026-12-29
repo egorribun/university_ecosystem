@@ -218,7 +218,8 @@ describe("Select — rendering & ARIA", () => {
     expect(closed.className).toContain("flex min-h-12 w-full")
     expect(closed.className).toContain("hover:border-(--input-border-hover)")
     expect(closed.className).not.toMatch(/glass|backdrop-blur/)
-    expect(closed.className).toContain("focus:outline-none focus:ring-4")
+    expect(closed).toHaveClass("focus-ring-premium", "focus-visible:border-brand")
+    expect(closed.className).not.toContain("ring-brand/[calc(var(--opacity-subtle)*100%)]")
     // Disabled swaps the field boundary, fill and placeholder tone for the
     // flat disabled pair instead of fading the whole control.
     expect(closed.className).toContain(
@@ -232,9 +233,8 @@ describe("Select — rendering & ARIA", () => {
     view.rerender(<Select id="sel" options={OPTIONS} value="apple" />)
     fireEvent.click(trigger())
     const opened = trigger()
-    expect(opened.className).toContain(
-      "border-brand ring-4 ring-brand/[calc(var(--opacity-subtle)*100%)]"
-    )
+    expect(opened).toHaveClass("border-brand", "shadow-focus")
+    expect(opened.className).not.toContain("ring-brand/[calc(var(--opacity-subtle)*100%)]")
     expect(opened.className).not.toContain("shadow-glow-primary")
     expect(opened.querySelector("svg")).toHaveClass("h-4", "w-4", "rotate-180")
     expect(screen.getByRole("listbox").className).toContain("absolute z-dropdown")
@@ -434,17 +434,26 @@ describe("Select — selection", () => {
     expect(trigger()).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByRole("option", { name: "Apple" })).toHaveAttribute("aria-selected", "true")
 
-    fireEvent.mouseDown(option, { button: 0 })
+    fireEvent.click(option)
     expect(onValueChange).toHaveBeenCalledExactlyOnceWith("banana")
     expect(trigger()).toHaveAttribute("aria-expanded", "false")
   })
 
-  it("calls onValueChange and closes when an option is chosen via mousedown", () => {
+  it("calls onValueChange and closes when an option is chosen via click", () => {
     const onValueChange = vi.fn()
     renderSelect({ onValueChange })
     fireEvent.click(trigger())
-    fireEvent.mouseDown(screen.getByText("Banana"))
+    fireEvent.click(screen.getByText("Banana"))
     expect(onValueChange).toHaveBeenCalledWith("banana")
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
+  })
+
+  it("calls onValueChange and closes when an option is chosen via click without mousedown", () => {
+    const onValueChange = vi.fn()
+    renderSelect({ onValueChange })
+    fireEvent.click(trigger())
+    fireEvent.click(screen.getByRole("option", { name: "Banana" }))
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith("banana")
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
   })
 
@@ -467,7 +476,7 @@ describe("Select — selection", () => {
   it("does not require a callback when selecting a valid option", () => {
     renderSelect()
     fireEvent.click(trigger())
-    expect(() => fireEvent.mouseDown(screen.getByText("Banana"))).not.toThrow()
+    expect(() => fireEvent.click(screen.getByText("Banana"))).not.toThrow()
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
   })
 
@@ -483,7 +492,7 @@ describe("Select — selection", () => {
     view.rerender(<Select id="sel" options={nextOptions} value="mango" onValueChange={second} />)
     fireEvent.click(trigger())
     expect(trigger()).toHaveAttribute("aria-activedescendant", "sel-option-1")
-    fireEvent.mouseDown(screen.getByRole("option", { name: "Mango" }))
+    fireEvent.click(screen.getByRole("option", { name: "Mango" }))
     expect(first).not.toHaveBeenCalled()
     expect(second).toHaveBeenCalledWith("mango")
   })

@@ -9,8 +9,8 @@ import type { User } from "@/types/User"
 export type DashboardLesson = {
   id: string /*: was `number` — API ScheduleOut returns string */
   subject: string
-  teacher: string
-  room: string
+  teacher: string | null
+  room: string | null
   lesson_type: string
   /** The server's localized name for lesson_type. */
   lesson_type_display?: string | null
@@ -25,22 +25,26 @@ type ScheduleQueryKey = readonly [
   "schedule",
   User["role"] | null | undefined,
   string | number | null | undefined,
+  string,
 ]
 type AnonymousScheduleQueryKey = readonly [
   "dashboard",
   "anonymous-schedule",
   string | number | null | undefined,
+  string,
 ]
 type DashboardScheduleQueryKey = ScheduleQueryKey | AnonymousScheduleQueryKey
 
 const createScheduleQueryKey = (
   role: User["role"] | null | undefined,
-  groupId: string | number | null | undefined
-): ScheduleQueryKey => ["dashboard", "schedule", role, groupId]
+  groupId: string | number | null | undefined,
+  language: string
+): ScheduleQueryKey => ["dashboard", "schedule", role, groupId, language]
 
 const createAnonymousScheduleQueryKey = (
-  groupId: string | number | null | undefined
-): AnonymousScheduleQueryKey => ["dashboard", "anonymous-schedule", groupId]
+  groupId: string | number | null | undefined,
+  language: string
+): AnonymousScheduleQueryKey => ["dashboard", "anonymous-schedule", groupId, language]
 
 const ensureLessons = (payload: unknown): DashboardLesson[] => {
   if (!Array.isArray(payload)) {
@@ -66,8 +70,8 @@ export const createScheduleQueryOptions = (
   language = "ru"
 ) => {
   const queryKey: DashboardScheduleQueryKey = anonymous
-    ? createAnonymousScheduleQueryKey(groupId)
-    : createScheduleQueryKey(role, groupId)
+    ? createAnonymousScheduleQueryKey(groupId, language)
+    : createScheduleQueryKey(role, groupId, language)
 
   return {
     queryKey,
@@ -86,7 +90,7 @@ export const createScheduleQueryOptions = (
         return ensureLessons(await response.json())
       }
 
-      const etagKey = `schedule:group:${groupId}`
+      const etagKey = `schedule:group:${groupId}:${language}`
       try {
         const response = await api.get<DashboardLesson[]>(`/schedule/${groupId}`, {
           signal,

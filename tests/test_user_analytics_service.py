@@ -487,18 +487,18 @@ def test_attendance_recent_tie_break_never_compares_row_objects(
     now = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
     window_start = now - timedelta(days=30)
     previous_start = window_start - timedelta(days=30)
-    shared_registration = datetime(2026, 9, 29, 10, 0, tzinfo=UTC)
+    shared_start = datetime(2026, 9, 29, 9, 0, tzinfo=UTC)
     rows = [
         UserAttendanceRow(
-            starts_at=datetime(2026, 9, 28, 9, 0, tzinfo=UTC),
+            starts_at=shared_start,
             title="First Registered",
-            registered_at=shared_registration,
+            registered_at=datetime(2026, 9, 28, 10, 0, tzinfo=UTC),
             is_registered=True,
         ),
         UserAttendanceRow(
-            starts_at=datetime(2026, 9, 29, 9, 0, tzinfo=UTC),
+            starts_at=shared_start,
             title="Second Registered",
-            registered_at=shared_registration,
+            registered_at=datetime(2026, 9, 29, 10, 0, tzinfo=UTC),
             is_registered=True,
         ),
     ]
@@ -513,6 +513,47 @@ def test_attendance_recent_tie_break_never_compares_row_objects(
     assert [item["course"] for item in payload["recent"]] == [
         "First Registered",
         "Second Registered",
+    ]
+
+
+def test_attendance_recent_orders_by_event_start_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "campus_timezone", "UTC")
+    now = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
+    window_start = now - timedelta(days=30)
+    previous_start = window_start - timedelta(days=30)
+    rows = [
+        UserAttendanceRow(
+            starts_at=datetime(2026, 9, 29, 10, 0, tzinfo=UTC),
+            title="Newest Event",
+            registered_at=datetime(2026, 9, 1, 8, 0, tzinfo=UTC),
+            is_registered=True,
+        ),
+        *[
+            UserAttendanceRow(
+                starts_at=datetime(2026, 9, 24 - index, 10, 0, tzinfo=UTC),
+                title=f"Earlier Event {index}",
+                registered_at=datetime(2026, 9, 25 + index, 8, 0, tzinfo=UTC),
+                is_registered=True,
+            )
+            for index in range(5)
+        ],
+    ]
+    service = _service_with_repo(_StubStatsRepository())
+    payload = service._attendance_payload(
+        rows,
+        now=now,
+        window_start=window_start,
+        previous_start=previous_start,
+        cache_period_key="30d",
+    )
+    assert [item["course"] for item in payload["recent"]] == [
+        "Newest Event",
+        "Earlier Event 0",
+        "Earlier Event 1",
+        "Earlier Event 2",
+        "Earlier Event 3",
     ]
 
 

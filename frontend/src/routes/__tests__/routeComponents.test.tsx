@@ -21,13 +21,20 @@ describe("Route Components", () => {
   it("renders EventsDetailRoute successfully using lazy import", async () => {
     const Component = EventsDetailRoute.options.component as any
     expect(Component).toBeDefined()
+    const paramsSpy = vi
+      .spyOn(EventsDetailRoute, "useParams")
+      .mockReturnValue({ id: "1" } as ReturnType<typeof EventsDetailRoute.useParams>)
 
-    render(<Component />)
+    try {
+      render(<Component />)
 
-    // Wait for the lazy component to be rendered
-    await waitFor(() => {
-      expect(screen.getByTestId("lazy-event-detail")).toBeInTheDocument()
-    })
+      // Wait for the lazy component to be rendered
+      await waitFor(() => {
+        expect(screen.getByTestId("lazy-event-detail")).toBeInTheDocument()
+      })
+    } finally {
+      paramsSpy.mockRestore()
+    }
   })
 
   it("renders ScheduleRoute successfully using lazy import", async () => {

@@ -583,7 +583,6 @@ export function MapSidebar({
     return (
       <BodyPortal className="map-theme">
         <div
-          key={scrollKey}
           ref={sheetRef}
           role="dialog"
           aria-modal="true"
@@ -615,6 +614,7 @@ export function MapSidebar({
             <div className="w-10 h-1 rounded-full bg-[var(--text-tertiary)] opacity-30" />
           </div>
           <div
+            key={scrollKey}
             className={`flex-1 min-h-0 ${sheetReady ? "overflow-y-auto" : "overflow-hidden"} scrollbar-hide`}
           >
             {content}

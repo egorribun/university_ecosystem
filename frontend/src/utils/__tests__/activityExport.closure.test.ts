@@ -395,7 +395,10 @@ describe("activityExport closure", () => {
 
     await expect(exportActivityAsPng(element)).resolves.toEqual({ success: true })
 
-    expect(mockToPng).toHaveBeenCalledWith(element, { pixelRatio: 2 })
+    expect(mockToPng).toHaveBeenCalledWith(element, {
+      pixelRatio: 2,
+      filter: expect.any(Function),
+    })
     const anchor = createElement.mock.results.at(-1)?.value as HTMLAnchorElement
     expect(anchor.getAttribute("href")).toBe("data:image/png;base64,test")
     expect(anchor.download).toBe("activity.png")
@@ -412,7 +415,10 @@ describe("activityExport closure", () => {
 
     await expect(exportActivityAsPdf(element)).resolves.toEqual({ success: true })
 
-    expect(mockToPng).toHaveBeenCalledWith(element, { pixelRatio: 2 })
+    expect(mockToPng).toHaveBeenCalledWith(element, {
+      pixelRatio: 2,
+      filter: expect.any(Function),
+    })
     expect(mockJsPDF).toHaveBeenCalledWith({ orientation: "landscape", unit: "mm", format: "a4" })
     expect(pdf.setFontSize.mock.calls).toEqual([[14], [8]])
     expect(pdf.text.mock.calls).toEqual([
@@ -459,5 +465,42 @@ describe("activityExport closure", () => {
       error: "Image load failed",
     })
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  const expectPrintHiddenFilter = () => {
+    expect(mockToPng).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      expect.objectContaining({ filter: expect.any(Function) })
+    )
+    const options = mockToPng.mock.calls[0]?.[1] as { filter: (node: Node) => boolean }
+    const hiddenElement = document.createElement("div")
+    hiddenElement.className = "print:hidden"
+    const visibleElement = document.createElement("div")
+    const textNode = document.createTextNode("label")
+
+    expect(options.filter(hiddenElement)).toBe(false)
+    expect(options.filter(visibleElement)).toBe(true)
+    expect(options.filter(textNode)).toBe(true)
+  }
+
+  it("excludes print:hidden nodes when exporting PNG", async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+    try {
+      await expect(exportActivityAsPng(document.createElement("section"))).resolves.toEqual({
+        success: true,
+      })
+      expectPrintHiddenFilter()
+    } finally {
+      click.mockRestore()
+    }
+  })
+
+  it("excludes print:hidden nodes when exporting PDF", async () => {
+    stubMicrotaskImage(380, 190)
+
+    await expect(exportActivityAsPdf(document.createElement("section"))).resolves.toEqual({
+      success: true,
+    })
+    expectPrintHiddenFilter()
   })
 })

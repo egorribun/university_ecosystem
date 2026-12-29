@@ -1772,3 +1772,74 @@ describe("MapLibreMap requested place", () => {
     expect(latestPoi(poi.id)!.isPopupOpen).toBe(true)
   })
 })
+
+describe("MapLibreMapComponent popup lifecycle", () => {
+  it("closes an open building popup when selectedBuilding is cleared", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />
+    )
+
+    fireEvent.click(screen.getByTestId("building-open-ГУК"))
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding={null} />)
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
+  })
+
+  it("closes an open building popup when selectedBuilding switches to another building", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />
+    )
+
+    fireEvent.click(screen.getByTestId("building-open-ГУК"))
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ПА" />)
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
+  })
+
+  it("closes an open building popup when its category is hidden and shown again", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} activeCategory="all" />
+    )
+
+    fireEvent.click(screen.getByTestId("building-open-ГУК"))
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} activeCategory="sports" />)
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} activeCategory="all" />)
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
+  })
+
+  it("keeps an open building popup when selectedBuilding matches it", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding={null} />
+    )
+
+    fireEvent.click(screen.getByTestId("building-open-ГУК"))
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />)
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
+  })
+
+  it("passes mapReady to MapControls once the map becomes ready", () => {
+    const frames = captureReadinessFrames()
+    try {
+      const map = makeMap()
+      map.loaded.mockReturnValue(false)
+      render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
+      expect(renderedOverlayProps.controls.at(-1)?.mapReady).toBe(false)
+
+      map.loaded.mockReturnValue(true)
+      frames.runFrame()
+      expect(renderedOverlayProps.controls.at(-1)?.mapReady).toBe(true)
+    } finally {
+      frames.restore()
+    }
+  })
+})

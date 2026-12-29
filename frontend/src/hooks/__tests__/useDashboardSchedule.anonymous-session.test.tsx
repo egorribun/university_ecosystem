@@ -12,8 +12,8 @@ import { useDashboardSchedule, type DashboardLesson } from "../useDashboardSched
 
 const groupId = "00000000-0000-0000-0000-000000000001"
 const generationStorageKey = "ecosystem.session.generation.v1"
-const accountKey = ["dashboard", "schedule", "student", groupId] as const
-const anonymousKey = ["dashboard", "anonymous-schedule", groupId] as const
+const getAccountKey = () => ["dashboard", "schedule", "student", groupId, i18n.language] as const
+const getAnonymousKey = () => ["dashboard", "anonymous-schedule", groupId, i18n.language] as const
 const accountLesson = { id: "private-account-lesson", subject: "Account A" } as DashboardLesson
 const publicLesson = {
   id: "public-lesson",
@@ -72,6 +72,8 @@ afterEach(() => {
 describe("anonymous Dashboard schedule", () => {
   it("uses a credentialless public key during logout-inflight and never exposes account A schedule data", async () => {
     const client = makeClient()
+    const accountKey = getAccountKey()
+    const anonymousKey = getAnonymousKey()
     client.setQueryData(accountKey, [accountLesson])
     window.document.cookie = "session_cookie=successor-account-b; path=/"
     publishGeneration("generation-b", "hash-b")
@@ -130,7 +132,7 @@ describe("anonymous Dashboard schedule", () => {
 
     renderHook(() => useDashboardSchedule("student", 42), { wrapper: wrapperFor(client) })
 
-    const anonymousKey = ["dashboard", "anonymous-schedule", 42] as const
+    const anonymousKey = ["dashboard", "anonymous-schedule", 42, i18n.language] as const
     await waitFor(() => expect(client.getQueryState(anonymousKey)?.status).toBe("success"))
     expect(client.getQueryData(anonymousKey)).toEqual([])
     expect(fetchMock).not.toHaveBeenCalled()
@@ -140,6 +142,8 @@ describe("anonymous Dashboard schedule", () => {
   it("surfaces an unavailable public schedule without falling back to account data", async () => {
     publishGeneration("generation-b", "hash-b")
     const client = makeClient()
+    const accountKey = getAccountKey()
+    const anonymousKey = getAnonymousKey()
     client.setQueryData(accountKey, [accountLesson])
     const fetchMock = vi.fn<typeof fetch>(async () => new Response("unavailable", { status: 503 }))
     vi.stubGlobal("fetch", fetchMock)

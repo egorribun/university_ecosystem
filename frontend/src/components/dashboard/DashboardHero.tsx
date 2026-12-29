@@ -104,11 +104,7 @@ export function DashboardHero({
                   {t("common:aria.loadingGreeting")}
                 </span>
               )}
-              <div
-                className="flex min-h-[40px] flex-wrap items-center gap-x-4 gap-y-2"
-                role="status"
-                aria-live="polite"
-              >
+              <div className="flex min-h-[40px] flex-wrap items-center gap-x-4 gap-y-2">
                 <Badge
                   size="sm"
                   className="shrink-0 text-text-primary"

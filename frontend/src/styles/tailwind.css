@@ -579,6 +579,12 @@
   :focus-visible {
     scroll-margin-top: calc(var(--navbar-h-scrolled, 4.5rem) + 1rem);
   }
+
+  @media (width < 48rem) {
+    :focus-visible {
+      scroll-margin-bottom: calc(var(--bottom-nav-h, 4rem) + var(--safe-area-bottom, 0px) + 1rem);
+    }
+  }
 }
 
 @layer components {

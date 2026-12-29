@@ -125,6 +125,7 @@ export function MapFeature() {
   })
 
   /* ── A place opened from the search dialog (?place=) ── */
+  const [isFullscreen, setIsFullscreen] = useState(false)
   const [appliedPlace, setAppliedPlace] = useState<string>()
   const [requestedPlace, setRequestedPlace] = useState<MapPlace | null>(null)
   if (urlParams.place !== appliedPlace) {
@@ -137,7 +138,7 @@ export function MapFeature() {
       setRequestedPlace(place)
       if (place.kind === "poi") {
         setSelectedBuilding(null)
-      } else {
+      } else if (!isFullscreen) {
         setSelectedBuilding(place.building)
         setSelectedFloor(place.floor)
         setSelectedRoom(place.room)
@@ -191,12 +192,36 @@ export function MapFeature() {
     []
   )
 
+  /* ── Fullscreen overlay isolation ── */
+  const isViewportFullscreen = useCallback(
+    () =>
+      document.fullscreenElement !== null && document.fullscreenElement === mapViewportRef.current,
+    []
+  )
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      const fullscreen = isViewportFullscreen()
+      setIsFullscreen(fullscreen)
+      if (fullscreen) {
+        setSelectedBuilding(null)
+        setShowShortcuts(false)
+      }
+    }
+    document.addEventListener("fullscreenchange", onFullscreenChange)
+    return () => document.removeEventListener("fullscreenchange", onFullscreenChange)
+  }, [isViewportFullscreen])
+
   /* ── Building selection ── */
-  const handleBuildingClick = useCallback((letter: BuildingId) => {
-    setSelectedBuilding(letter)
-    setSelectedFloor(1)
-    setSelectedRoom(null)
-  }, [])
+  const handleBuildingClick = useCallback(
+    (letter: BuildingId) => {
+      if (isViewportFullscreen()) return
+      setSelectedBuilding(letter)
+      setSelectedFloor(1)
+      setSelectedRoom(null)
+    },
+    [isViewportFullscreen]
+  )
 
   const handleFloorChange = useCallback((floor: number) => {
     setSelectedFloor(floor)
@@ -214,11 +239,15 @@ export function MapFeature() {
   }, [])
 
   /* ── Navigate to a specific room (from search or schedule) ── */
-  const navigateToRoom = useCallback((letter: BuildingId, floor: number, roomId: string) => {
-    setSelectedBuilding(letter)
-    setSelectedFloor(floor)
-    setSelectedRoom(roomId)
-  }, [])
+  const navigateToRoom = useCallback(
+    (letter: BuildingId, floor: number, roomId: string) => {
+      if (isViewportFullscreen()) return
+      setSelectedBuilding(letter)
+      setSelectedFloor(floor)
+      setSelectedRoom(roomId)
+    },
+    [isViewportFullscreen]
+  )
 
   /* ── Escape key → close sidebar ── */
   useEffect(() => {
@@ -247,8 +276,12 @@ export function MapFeature() {
   useMapKeyboardShortcuts({
     onSelectBuilding: handleBuildingClick,
     onToggleFullscreen: handleToggleFullscreen,
-    onFocusSearch: () => searchInputRef.current?.focus(),
-    onToggleShortcuts: () => setShowShortcuts((prev) => !prev),
+    onFocusSearch: () => {
+      if (!isViewportFullscreen()) searchInputRef.current?.focus()
+    },
+    onToggleShortcuts: () => {
+      if (!isViewportFullscreen()) setShowShortcuts((prev) => !prev)
+    },
   })
 
   /* ── Selected building/floor data ── */

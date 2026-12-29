@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react"
+import type { HTMLAttributes, ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const translations: Record<string, string> = {
@@ -13,6 +14,39 @@ vi.mock("react-i18next", () => ({
   }),
 }))
 
+vi.mock("framer-motion", () => ({
+  AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  m: {
+    div: function MotionDiv({
+      children,
+      initial: _initial,
+      animate: _animate,
+      exit: _exit,
+      transition: _transition,
+      variants: _variants,
+      ...props
+    }: HTMLAttributes<HTMLDivElement> & {
+      children?: ReactNode
+      initial?: unknown
+      animate?: unknown
+      exit?: unknown
+      transition?: unknown
+      variants?: unknown
+    }) {
+      return <div {...props}>{children}</div>
+    },
+  },
+}))
+
+vi.mock("@tanstack/react-router", () => ({
+  useRouter: () => undefined,
+}))
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  default: () => false,
+}))
+
+import Layout from "@/components/Layout"
 import { OfflineIndicator } from "../OfflineIndicator"
 
 function setOnline(value: boolean) {
@@ -34,14 +68,20 @@ describe("OfflineIndicator announcements", () => {
 
     render(
       <>
-        <div data-testid="offline-banner" />
+        <Layout>
+          <div />
+        </Layout>
         <OfflineIndicator />
       </>
     )
 
-    const statusRegion = screen.getByRole("status")
+    const statusRegion = screen
+      .getAllByRole("status")
+      .find((node) => !node.hasAttribute("data-testid"))
+    expect(statusRegion).toBeDefined()
     expect(statusRegion).toBeEmptyDOMElement()
-    expect(screen.queryByText("You're offline")).not.toBeInTheDocument()
+    expect(screen.getByTestId("offline-banner")).toHaveTextContent("You're offline")
+    expect(screen.queryByTestId("offline-indicator-toast")).not.toBeInTheDocument()
 
     setOnline(true)
     act(() => {
@@ -49,6 +89,39 @@ describe("OfflineIndicator announcements", () => {
     })
 
     expect(statusRegion).toHaveTextContent("Back online")
+  })
+
+  it("shows only one offline status region when transitioning offline alongside Layout and still announces recovery", () => {
+    setOnline(true)
+    render(
+      <>
+        <Layout>
+          <div />
+        </Layout>
+        <OfflineIndicator />
+      </>
+    )
+
+    setOnline(false)
+    act(() => {
+      window.dispatchEvent(new Event("offline"))
+    })
+
+    const offlineStatuses = screen
+      .getAllByRole("status")
+      .filter((node) => node.textContent?.includes("You're offline"))
+    expect(offlineStatuses).toHaveLength(1)
+    expect(screen.queryByTestId("offline-indicator-toast")).not.toBeInTheDocument()
+
+    setOnline(true)
+    act(() => {
+      window.dispatchEvent(new Event("online"))
+    })
+
+    const onlineStatuses = screen
+      .getAllByRole("status")
+      .filter((node) => node.textContent?.includes("Back online"))
+    expect(onlineStatuses).toHaveLength(1)
   })
 
   it("mounts an empty status live region before publishing the initial offline announcement", () => {

@@ -1,6 +1,26 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { useLayoutEffect } from "react"
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
+
+type FocusTrapModule = typeof import("focus-trap")
+
+// Keep the real focus-trap lifecycle and keyboard handling; jsdom has no layout.
+vi.mock("focus-trap", async (importOriginal) => {
+  const actual = await importOriginal<FocusTrapModule>()
+  return {
+    ...actual,
+    createFocusTrap: (
+      container: Parameters<typeof actual.createFocusTrap>[0],
+      options: Parameters<typeof actual.createFocusTrap>[1]
+    ) =>
+      actual.createFocusTrap(container, {
+        ...options,
+        tabbableOptions: { ...options?.tabbableOptions, displayCheck: "none" },
+      }),
+  }
+})
+
 import { AppShellProvider } from "@/contexts/AppShellContext"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { MapSidebar } from "@/components/map/MapSidebar"
@@ -33,6 +53,27 @@ const THREE_FLOOR_BUILDING: CampusBuilding = {
   floorCount: 3,
   floors: [FLOOR_1, FLOOR_2, FLOOR_3],
   geoCoords: [55.71405, 37.81165],
+}
+
+const SECOND_FLOOR_1: BuildingFloor = {
+  floor: 1,
+  rooms: [{ id: "PA-101", number: "101", name: "Auditorium 101", type: "lecture" }],
+}
+
+const SECOND_BUILDING: CampusBuilding = {
+  letter: "ПА",
+  structureId: "bldg. 5",
+  name: "Lecture Hall Building",
+  description: "Large auditoriums for lectures and exams.",
+  address: "99 Ryazansky Prospekt, bldg. 5",
+  hours: { weekday: "08:00–21:00", saturday: "09:00–17:00", sunday: "Closed" },
+  amenities: ["Wi-Fi"],
+  tags: ["study"],
+  colorVar: "var(--color-amber-500)",
+  colorHex: "#f59e0b",
+  floorCount: 1,
+  floors: [SECOND_FLOOR_1],
+  geoCoords: [55.71385, 37.81245],
 }
 
 const ORIGINAL_INNER_HEIGHT = window.innerHeight
@@ -257,5 +298,111 @@ describe("MapSidebar bottom sheet snapping and floor keyboard navigation", () =>
 
     expect(committed[0]).toContain("overflow-hidden")
     vi.useRealTimers()
+  })
+
+  it("traps Tab inside the mobile sheet and closes it on Escape", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(
+      <>
+        <button type="button">Outside action</button>
+        <AppShellProvider>
+          <CampusTimezoneProvider timeZone="Europe/Moscow">
+            <MapSidebar
+              building={THREE_FLOOR_BUILDING}
+              floor={FLOOR_1}
+              selectedFloor={1}
+              selectedRoom={null}
+              onFloorChange={vi.fn()}
+              onRoomClick={vi.fn()}
+              onClose={onClose}
+              isMobile
+            />
+          </CampusTimezoneProvider>
+        </AppShellProvider>
+      </>
+    )
+
+    const outside = screen.getByRole("button", { name: "Outside action" })
+    const dialog = screen.getByRole("dialog")
+    const handle = screen.getByRole("slider", { name: "Drag to resize panel" })
+    handle.focus()
+
+    await user.tab()
+    expect(screen.getByRole("button", { name: "Close sidebar" })).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole("radio", { name: "1" })).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole("button", { name: /GUK-101/ })).toHaveFocus()
+    await user.tab()
+    expect(handle).toHaveFocus()
+    expect(outside).not.toHaveFocus()
+    expect(dialog.contains(document.activeElement)).toBe(true)
+
+    await user.keyboard("{Escape}")
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the mobile sheet dialog and focus trap intact when switching buildings", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    function SheetHarness({ building, floor }: { building: CampusBuilding; floor: BuildingFloor }) {
+      return (
+        <>
+          <button type="button">Outside action</button>
+          <AppShellProvider>
+            <CampusTimezoneProvider timeZone="Europe/Moscow">
+              <MapSidebar
+                building={building}
+                floor={floor}
+                selectedFloor={1}
+                selectedRoom={null}
+                onFloorChange={vi.fn()}
+                onRoomClick={vi.fn()}
+                onClose={onClose}
+                isMobile
+              />
+            </CampusTimezoneProvider>
+          </AppShellProvider>
+        </>
+      )
+    }
+
+    const view = render(<SheetHarness building={THREE_FLOOR_BUILDING} floor={FLOOR_1} />)
+    const initialDialog = screen.getByRole("dialog")
+    const initialScroll = initialDialog.querySelector(".scrollbar-hide")
+    expect(initialScroll).not.toBeNull()
+
+    const initialHandle = screen.getByRole("slider", { name: "Drag to resize panel" })
+    initialHandle.focus()
+    await user.tab()
+    await user.tab()
+    await user.tab()
+    await user.tab()
+    expect(initialHandle).toHaveFocus()
+
+    view.rerender(<SheetHarness building={SECOND_BUILDING} floor={SECOND_FLOOR_1} />)
+
+    const nextDialog = screen.getByRole("dialog")
+    const nextScroll = nextDialog.querySelector(".scrollbar-hide")
+    expect(nextDialog).toBe(initialDialog)
+    expect(nextScroll).not.toBeNull()
+    expect(nextScroll).not.toBe(initialScroll)
+
+    const outside = screen.getByRole("button", { name: "Outside action" })
+    const nextHandle = screen.getByRole("slider", { name: "Drag to resize panel" })
+    nextHandle.focus()
+
+    await user.tab()
+    expect(screen.getByRole("button", { name: "Close sidebar" })).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole("button", { name: /PA-101/ })).toHaveFocus()
+    await user.tab()
+    expect(nextHandle).toHaveFocus()
+    expect(outside).not.toHaveFocus()
+    expect(nextDialog.contains(document.activeElement)).toBe(true)
+
+    await user.keyboard("{Escape}")
+    expect(onClose).toHaveBeenCalledOnce()
   })
 })

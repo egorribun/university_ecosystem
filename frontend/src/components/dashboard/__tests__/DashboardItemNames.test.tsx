@@ -99,8 +99,8 @@ describe.each(["en", "ru"])("Dashboard item names in %s", (language) => {
     expect(button).toHaveAccessibleName("Open laboratory")
     expect(button).toHaveAccessibleDescription(
       language === "en"
-        ? "Published on November 08, 2026 at 10:30 10:30 Room 204"
-        : "Опубликовано: 08 ноября 2026 г. в 10:30 10:30 Room 204"
+        ? "Starts on November 08, 2026 at 10:30 10:30 Room 204"
+        : "Начало: 08 ноября 2026 г. в 10:30 10:30 Room 204"
     )
     fireEvent.click(button)
     expect(state.navigate).toHaveBeenCalledWith({ to: "/events/$id", params: { id: "event-1" } })

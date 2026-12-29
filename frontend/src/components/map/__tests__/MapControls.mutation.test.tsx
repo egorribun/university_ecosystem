@@ -27,6 +27,9 @@ interface MapFixture {
     easeTo: ReturnType<typeof vi.fn>
     flyTo: ReturnType<typeof vi.fn>
     getContainer: ReturnType<typeof vi.fn>
+    getPitch: ReturnType<typeof vi.fn>
+    on: ReturnType<typeof vi.fn>
+    off: ReturnType<typeof vi.fn>
     zoomIn: ReturnType<typeof vi.fn>
     zoomOut: ReturnType<typeof vi.fn>
   }
@@ -43,10 +46,16 @@ function createMapFixture(): MapFixture {
     value: requestFullscreen,
   })
 
+  let pitch = 45
   const map = {
-    easeTo: vi.fn(),
+    easeTo: vi.fn((opts?: { pitch?: number }) => {
+      if (typeof opts?.pitch === "number") pitch = opts.pitch
+    }),
     flyTo: vi.fn(),
     getContainer: vi.fn(() => container),
+    getPitch: vi.fn(() => pitch),
+    on: vi.fn(),
+    off: vi.fn(),
     zoomIn: vi.fn(),
     zoomOut: vi.fn(),
   }
@@ -199,12 +208,17 @@ describe("MapControls mutation contracts", () => {
     render(<MapControls mapRef={unavailableRef} />)
     await user.click(screen.getByRole("button", { name: "controls.fullscreen" }))
 
-    expect(getMap).toHaveBeenCalledOnce()
+    expect(getMap).toHaveBeenCalledTimes(2)
   })
 
   it("keeps fullscreen safe when the map container or fullscreen root is unavailable", async () => {
     const user = userEvent.setup()
-    const noContainerMap = { getContainer: vi.fn(() => null) }
+    const noContainerMap = {
+      getContainer: vi.fn(() => null),
+      getPitch: vi.fn(() => 0),
+      on: vi.fn(),
+      off: vi.fn(),
+    }
     const noContainerRef = {
       current: { getMap: vi.fn(() => noContainerMap) },
     } as unknown as MutableRefObject<MapRef | null>
@@ -213,7 +227,12 @@ describe("MapControls mutation contracts", () => {
     unmount()
 
     const outsideContainer = document.createElement("div")
-    const outsideMap = { getContainer: vi.fn(() => outsideContainer) }
+    const outsideMap = {
+      getContainer: vi.fn(() => outsideContainer),
+      getPitch: vi.fn(() => 0),
+      on: vi.fn(),
+      off: vi.fn(),
+    }
     const outsideRef = {
       current: { getMap: vi.fn(() => outsideMap) },
     } as unknown as MutableRefObject<MapRef | null>

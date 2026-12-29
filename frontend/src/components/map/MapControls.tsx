@@ -28,6 +28,7 @@ import {
 interface MapControlsProps {
   mapRef: React.MutableRefObject<MapRef | null>
   initialPitch?: number
+  mapReady?: boolean
 }
 
 type MapInstance = ReturnType<MapRef["getMap"]>
@@ -46,11 +47,14 @@ const NOOP_MAP_CONTAINER = {
   closest: () => NOOP_FULLSCREEN_CONTAINER,
 } as unknown as HTMLElement
 
+const NOOP = () => undefined
+
 const NOOP_MAP = {
-  zoomIn: () => undefined,
-  zoomOut: () => undefined,
-  easeTo: () => undefined,
-  flyTo: () => undefined,
+  zoomIn: NOOP,
+  zoomOut: NOOP,
+  easeTo: NOOP,
+  flyTo: NOOP,
+  getPitch: () => 0,
   getContainer: () => NOOP_MAP_CONTAINER,
 } as unknown as MapInstance
 
@@ -60,7 +64,7 @@ function resolveMap(mapRef: React.MutableRefObject<MapRef | null>) {
   return (mapRef.current ?? NOOP_MAP_REF).getMap() ?? NOOP_MAP
 }
 
-export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
+export function MapControls({ mapRef, initialPitch = 45, mapReady }: MapControlsProps) {
   const { t } = useTranslation("map")
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [is3D, setIs3D] = useState(initialPitch > 0)
@@ -94,11 +98,11 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
   }, [mapRef, prefersReducedMotion])
 
   const togglePitch = useCallback(() => {
-    const newPitch = is3D ? 0 : 45
     const map = resolveMap(mapRef)
+    const newPitch = map.getPitch() > 0 ? 0 : 45
     map.easeTo({ pitch: newPitch, duration: prefersReducedMotion ? 0 : 400 })
-    setIs3D(!is3D)
-  }, [mapRef, is3D, prefersReducedMotion])
+    setIs3D(newPitch > 0)
+  }, [mapRef, prefersReducedMotion])
 
   const recenter = useCallback(() => {
     const map = resolveMap(mapRef)
@@ -111,6 +115,20 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
     })
     setIs3D(true)
   }, [mapRef, prefersReducedMotion])
+
+  /* Sync 3D/2D affordance when pitch changes outside button clicks */
+  useEffect(() => {
+    const map = mapRef.current?.getMap()
+    if (!map) return
+    const syncPitch = () => setIs3D(map.getPitch() > 0)
+    syncPitch()
+    map.on("pitch", syncPitch)
+    map.on("pitchend", syncPitch)
+    return () => {
+      map.off("pitch", syncPitch)
+      map.off("pitchend", syncPitch)
+    }
+  }, [mapRef, mapReady])
 
   /* Sync state when user exits fullscreen via Esc (bypasses button click) */
   useEffect(

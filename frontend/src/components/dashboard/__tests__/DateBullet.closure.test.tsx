@@ -112,4 +112,21 @@ describe("DateBullet closure branches", () => {
     expect(container.querySelector(".h-12.w-12.min-h-12.min-w-12")).toBeInTheDocument()
     expect(container.querySelector(".h-10.w-10")).not.toBeInTheDocument()
   })
+
+  it("uses ariaDatePublished by default and ariaDateStarts when requested", () => {
+    const { unmount } = renderInCampusTimezone(
+      <DateBullet date="2026-06-15T14:30:00Z" locale="en-US" />
+    )
+    expect(screen.getByText("15").parentElement).toHaveAccessibleDescription(
+      /^ariaDatePublished:June 15, 2026/
+    )
+    unmount()
+
+    renderInCampusTimezone(
+      <DateBullet date="2026-06-15T14:30:00Z" locale="en-US" labelKey="ariaDateStarts" />
+    )
+    expect(screen.getByText("15").parentElement).toHaveAccessibleDescription(
+      /^ariaDateStarts:June 15, 2026/
+    )
+  })
 })

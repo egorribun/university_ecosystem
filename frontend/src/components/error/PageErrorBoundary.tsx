@@ -116,7 +116,7 @@ export function PageErrorFallback({
 
 /** Inner component that uses hooks */
 function PageErrorBoundaryInner({ children }: PageErrorBoundaryProps) {
-  const locationKey = useRouterState({ select: (s) => s.location.pathname })
+  const locationKey = useRouterState({ select: (s) => s.location.href })
   const navigate = useNavigate()
 
   return (

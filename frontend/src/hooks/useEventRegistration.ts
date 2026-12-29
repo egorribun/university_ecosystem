@@ -62,8 +62,10 @@ export function useEventRegistration({
 
   // The dashboard widget lists events under its own query key, outside ["events"].
   const refreshEventLists = () => {
-    void queryClient?.invalidateQueries({ queryKey: ["events"] })
-    if (queryClient) void invalidateDashboardEvents(queryClient)
+    if (!queryClient) return
+    void queryClient.invalidateQueries({ queryKey: ["events"] })
+    void queryClient.invalidateQueries({ queryKey: ["activity"] })
+    void invalidateDashboardEvents(queryClient)
   }
   const [isRegistered, setIsRegistered] = useState(initialRegistered ?? false)
   const [participantCount, setParticipantCount] = useState(initialParticipantCount)
