@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import secrets
 import subprocess
 import sys
@@ -963,6 +964,36 @@ def test_role_bootstrap_stages_runs_psql_with_env_secrets_and_cleans_up() -> Non
         assert value not in all_argv
 
 
+def test_role_bootstrap_stages_entry_sql_with_lf_line_endings() -> None:
+    fake = FakeDocker()
+    endpoint = _target_endpoint()
+    passwords = _role_passwords()
+    captured: list[bytes] = []
+    original = fake.__call__
+
+    def capture_cp(command: list[str], **kwargs: Any) -> Any:
+        if (
+            len(command) >= 4
+            and command[1] == "cp"
+            and command[3].endswith("/entry.sql")
+        ):
+            captured.append(Path(command[2]).read_bytes())
+        return original(command, **kwargs)
+
+    cli = targets.DockerCli("docker", runner=capture_cp, environ={})
+    targets.run_role_bootstrap(
+        cli,
+        endpoint,
+        database=endpoint.database,
+        bootstrap_dir=ROOT / "infrastructure" / "postgres-roles",
+        role_passwords=passwords,
+    )
+
+    assert len(captured) == 1
+    assert b"\r" not in captured[0]
+    assert b"\\ir bootstrap-app-roles.sql\n" in captured[0]
+
+
 @pytest.mark.parametrize("database", ["bad;db", "Mixed", "", "1bad", "a b"])
 def test_role_bootstrap_refuses_malformed_database_name(database: str) -> None:
     fake = FakeDocker()
@@ -1252,6 +1283,65 @@ def test_launch_application_writes_secret_files_and_filters_env(
     for secret in (password, secret_key, jwt_key_text, foreign_secret):
         assert secret not in joined_argv
         assert secret not in joined_env
+
+
+def test_launch_application_writes_secret_files_with_lf_line_endings(
+    tmp_path: Path,
+) -> None:
+    (
+        guard,
+        _identity,
+        _db_port,
+        repo_root,
+        run_dir,
+        _password,
+        database_url,
+        secret_key,
+        _jwt_key_text,
+    ) = _app_launch_fixture(tmp_path)
+
+    multiline = "\n".join(("line-one", "line-two")) + "\n"
+    targets.launch_application(
+        guard=guard,
+        repo_root=repo_root,
+        run_dir=run_dir,
+        database_url=database_url,
+        secret_key=secret_key,
+        jwt_private_key_pem=multiline,
+        environ={"PATH": "/usr/bin"},
+        child_env_allowlist=("PATH",),
+        popen=lambda _cmd, **_kw: FakeProcess(),
+        port_allocator=lambda: 43220,
+    )
+
+    raw = (run_dir / "app-jwt-rs256.pem").read_bytes()
+    assert b"\r" not in raw
+    assert raw == multiline.encode("utf-8")
+
+
+def test_write_private_file_closes_fd_when_fdopen_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[tuple[Path, int, int]] = []
+    closed: list[int] = []
+
+    def fake_open(path: Path, flags: int, mode: int) -> int:
+        opened.append((path, flags, mode))
+        return 999
+
+    def failing_fdopen(*_args: Any, **_kwargs: Any) -> Any:
+        raise OSError("fdopen failed")
+
+    monkeypatch.setattr(os, "open", fake_open)
+    monkeypatch.setattr(os, "fdopen", failing_fdopen)
+    monkeypatch.setattr(os, "close", closed.append)
+
+    target = tmp_path / "private.secret"
+    with pytest.raises(OSError, match="fdopen failed"):
+        targets._write_private_file(target, "value")
+
+    assert len(opened) == 1
+    assert closed == [999]
 
 
 @pytest.mark.parametrize(

@@ -894,7 +894,7 @@ def run_role_bootstrap(
         cli.run(["exec", endpoint.container, "mkdir", "-p", scratch_dir])
         with tempfile.TemporaryDirectory() as local_dir:
             entry_path = Path(local_dir) / "entry.sql"
-            entry_path.write_text(_BOOTSTRAP_ENTRY_SQL, encoding="utf-8")
+            entry_path.write_text(_BOOTSTRAP_ENTRY_SQL, encoding="utf-8", newline="\n")
             cli.run(
                 [
                     "cp",
@@ -980,7 +980,12 @@ class ApplicationProcess:
 
 def _write_private_file(path: Path, content: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+    try:
+        handle = os.fdopen(fd, "w", encoding="utf-8", newline="\n")
+    except BaseException:
+        os.close(fd)
+        raise
+    with handle:
         handle.write(content)
     with contextlib.suppress(OSError):
         path.chmod(0o600)
