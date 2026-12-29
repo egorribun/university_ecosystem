@@ -723,6 +723,8 @@ export const requestStepUpApiV1AuthMfaStepUpPost = <ThrowOnError extends boolean
  * List Totp Enrollments
  *
  * List Totp Enrollments
+ *
+ * @deprecated
  */
 export const listTotpEnrollmentsApiV1AuthMfaTotpGet = <ThrowOnError extends boolean = false>(
   options?: Options<ListTotpEnrollmentsApiV1AuthMfaTotpGetData, ThrowOnError>

@@ -4543,3 +4543,16 @@ belonged to them. The newest layer of `tests/test_verify_secrets_baseline.py`
 puts them back for older layers. The inventory is 232 baseline identities, 524
 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record is not
 scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-29
+
+### Dead `infra/` ownership entry removed
+
+On 2026-12-29 the owner approved removing the `infra/` entry of
+`quality/ownership-mapping.json`. The folder was removed earlier: it held only
+`infra/oss-fuzz`, which left with the unused native sanitizer
+([ADR-044](ADR-044-retire-unused-native-sanitizer.md)), so the entry matched no
+file. `infrastructure/`, `k8s/` and `charts/` keep their own entries. No check
+gets weaker: no threshold, tier 0 rule, required context or disposition changes.
+The newest layer of `tests/test_verify_secrets_baseline.py` restores the exact
+predecessor bytes of this record.

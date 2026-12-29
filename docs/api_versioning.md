@@ -27,6 +27,13 @@ defined in [`app/core/versioning.py`](../app/core/versioning.py).
 - Infrastructure endpoints must keep stable paths unless every in-repository
   and deployed consumer is migrated together.
 
+## Marked for removal (2026-12-29)
+
+`GET /api/v1/auth/mfa/totp` is still served and behaves as before. The OpenAPI
+document marks it `deprecated` because the next change removes it: the website
+reads `totp_enrollments` of the profile instead. The routes that enrol, cancel
+and disable an authenticator stay.
+
 ## Removed in 1.1 (2026-12-28)
 
 These operations are gone. The OpenAPI document marked them `deprecated` one

@@ -2040,7 +2040,7 @@ export const handlers = [
 
     const resultArray = [
       [await getLivenessHealthLiveGet200Response(), { status: 200 }],
-      [undefined, { status: 429 }],
+      [undefined, { status: 400 }],
     ] as [any, { status: number }][];
 
     const [body, init] =
@@ -2064,7 +2064,7 @@ export const handlers = [
 
     const resultArray = [
       [await getReadyHealthReadyGet200Response(), { status: 200 }],
-      [undefined, { status: 429 }],
+      [undefined, { status: 400 }],
     ] as [any, { status: number }][];
 
     const [body, init] =
