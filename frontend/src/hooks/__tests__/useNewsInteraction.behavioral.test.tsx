@@ -846,6 +846,71 @@ describe("useNewsInteraction — cursor, pagination, and cache contracts", () =>
       }
     }
   )
+
+  it.each(["rejected", "succeeded"] as const)(
+    "clears pendingComments after a %s comment so feed summary refreshes resume",
+    async (outcome) => {
+      const commentNewsId =
+        outcome === "rejected"
+          ? "00000000-0000-4000-8000-000000000031"
+          : "00000000-0000-4000-8000-000000000032"
+      const post = vi.spyOn(api, "post")
+      const failure = new Error("Comment failed")
+      if (outcome === "rejected") {
+        post.mockRejectedValueOnce(failure)
+      } else {
+        post.mockResolvedValueOnce(okResponse(makeComment(77, "Saved note")))
+      }
+      const { client, wrapper } = createWrapper()
+      const { result, rerender, unmount } = renderHook(
+        ({
+          initialData,
+        }: {
+          initialData: { likes_count: number; comments_count: number; is_liked: boolean }
+        }) =>
+          useNewsInteraction(commentNewsId, {
+            initialData,
+            loadComments: false,
+          }),
+        {
+          initialProps: {
+            initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+          },
+          wrapper,
+        }
+      )
+      try {
+        let settled: unknown
+        await act(async () => {
+          settled = await result.current.addComment("Note").catch((error: unknown) => error)
+        })
+        if (outcome === "rejected") {
+          expect(settled).toBe(failure)
+        } else {
+          expect(settled).toMatchObject({ content: "Saved note" })
+        }
+
+        const pageAfter = client.getQueryData<
+          InfiniteData<NewsInteractions & { pendingComments?: string[] }, unknown>
+        >(interactionKey(commentNewsId))?.pages[0]
+        expect(pageAfter?.pendingComments ?? []).toEqual([])
+
+        rerender({
+          initialData: { likes_count: 12, comments_count: 7, is_liked: true },
+        })
+        await waitFor(() =>
+          expect(result.current.interactions).toMatchObject({
+            likes_count: 12,
+            comments_count: 7,
+            is_liked: true,
+          })
+        )
+      } finally {
+        unmount()
+        client.clear()
+      }
+    }
+  )
 })
 
 describe("useNewsInteraction — optimistic mutations and query scoping", () => {
