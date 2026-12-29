@@ -243,6 +243,9 @@ describe("ProfileSection closure", () => {
     expect(onEditEnd).toHaveBeenCalledOnce()
     const feedback = screen.getByTestId("profile-save-feedback")
     expect(feedback).toHaveTextContent("profile:snackbar.profileUpdated")
+    const toast = feedback.querySelector(".fixed.z-toast")
+    expect(toast).toHaveClass("right-8", "md:bottom-8")
+    expect(toast).not.toHaveClass("left-8", "top-1/2")
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.close" }))
     // Closing removes the toast and empties the live region.
     expect(feedback.textContent).toBe("")
