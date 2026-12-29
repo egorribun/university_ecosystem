@@ -91,7 +91,7 @@ async def list_sessions(
     session_service: FromDishka[SessionService],
     user_id: uuid.UUID | None = None,
 ) -> list[schemas.ActiveSessionOut]:
-    locale = resolve_locale(request=request, user=current_user)
+    locale = resolve_locale(request=request)
     user_repo = UserRepository(db)
     target_user_id, _ = await _resolve_target_user(
         user_repo=user_repo,
@@ -122,7 +122,7 @@ async def revoke_session(
     current_user: User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> schemas.ActiveSessionOut:
-    locale = resolve_locale(request=request, user=current_user)
+    locale = resolve_locale(request=request)
     session = await session_service.get_session_by_id(session_id)
     if session is None:
         raise_http_error(
@@ -158,7 +158,7 @@ async def revoke_other_sessions(
     checker: PermissionChecker = Depends(get_permission_checker),
     user_id: uuid.UUID | None = None,
 ) -> schemas.SessionBulkRevokeOut:
-    locale = resolve_locale(request=request, user=current_user)
+    locale = resolve_locale(request=request)
     user_repo = UserRepository(db)
     target_user_id, _ = await _resolve_target_user(
         user_repo=user_repo,

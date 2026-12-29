@@ -42,15 +42,24 @@ def test_the_key_may_be_passed_by_name_and_is_required():
                 {"type": "http", "headers": [], "query_string": b"lang=ru"}
             )
         },
-        {"user": SimpleNamespace(preferred_locale="ru")},
         {"locale": "ru"},
     ],
-    ids=["request", "user", "explicit"],
+    ids=["request", "explicit"],
 )
 def test_the_language_comes_from_each_source(source):
     assert (
         formatting.translate("notifications.default_title", **source)
         == (formatting.TRANSLATIONS["notifications.default_title"]["ru"])
+    )
+
+
+def test_translate_ignores_user_locale_attributes():
+    assert (
+        formatting.translate(
+            "notifications.default_title",
+            user=SimpleNamespace(preferred_locale="ru"),
+        )
+        == formatting.TRANSLATIONS["notifications.default_title"]["en"]
     )
 
 

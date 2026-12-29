@@ -103,7 +103,7 @@ async def _issue_email_challenge_for_session(
             session_identifier=str(session.id),
             client_fingerprint=extract_request_fingerprint(request),
             client_ip=resolve_client_ip(request) or "unknown",
-            locale=resolve_locale(request=request, user=user),
+            locale=resolve_locale(request=request),
         )
         await db.commit()
     except RateLimitExceeded as exc:
@@ -227,7 +227,7 @@ async def start_totp_enrollment_endpoint(
         user=user,
         label=label,
         reuse_existing=reuse_existing,
-        locale=resolve_locale(request=request, user=user),
+        locale=resolve_locale(request=request),
     )
     await db.commit()
     await db.refresh(enrollment)
@@ -278,7 +278,7 @@ async def confirm_totp_enrollment(
             db,
             enrollment=enrollment,
             code=payload.code,
-            locale=resolve_locale(request=request, user=user),
+            locale=resolve_locale(request=request),
         )
     except HTTPException:
         audit.log(
@@ -456,7 +456,7 @@ async def generate_recovery_codes_endpoint(
                 "error": "mfa_step_up_required",
                 "message": translate(
                     "errors.auth.mfa_step_up_required",
-                    locale=resolve_locale(request=request, user=user),
+                    locale=resolve_locale(request=request),
                 ),
             },
         ) from exc
@@ -490,7 +490,7 @@ async def request_step_up(
     login_service: FromDishka[LoginService],
     user: User = Depends(get_current_user_from_dishka),
 ) -> auth_schemas.PendingMfaResponse:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     session: ActiveSession | None = getattr(request.state, "active_session", None)
 
     capabilities = await login_service._resolve_mfa_capabilities(user)

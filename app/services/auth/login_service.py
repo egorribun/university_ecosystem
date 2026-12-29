@@ -61,7 +61,7 @@ class LoginService:
             locale=locale,
         )
 
-        user_locale = resolve_locale(request=request, user=user)
+        user_locale = resolve_locale(request=request)
 
         # 2. Check MFA requirements
         mfa_response = await self.mfa_coord.check_and_issue_challenges(

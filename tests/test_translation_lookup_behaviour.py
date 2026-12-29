@@ -98,13 +98,13 @@ def test_resolve_locale_falls_through_invalid_query_param_and_missing_query_para
         headers=[(b"accept-language", b"en")],
     )
     user = SimpleNamespace(preferred_language="ru")
-    assert resolve_locale(request=request_with_unknown, user=user) == "ru"
+    assert resolve_locale(request=request_with_unknown, user=user) == "en"
 
     adapter = SimpleNamespace(headers=Headers({"Accept-Language": "ru"}))
     assert resolve_locale(request=adapter, default="en") == "ru"
 
 
-def test_resolve_locale_respects_user_attribute_precedence() -> None:
+def test_resolve_locale_ignores_user_attributes() -> None:
     assert (
         resolve_locale(
             user=SimpleNamespace(
@@ -114,7 +114,7 @@ def test_resolve_locale_respects_user_attribute_precedence() -> None:
                 language="en",
             )
         )
-        == "ru"
+        == "en"
     )
     assert (
         resolve_locale(
@@ -125,7 +125,7 @@ def test_resolve_locale_respects_user_attribute_precedence() -> None:
                 language="en",
             )
         )
-        == "ru"
+        == "en"
     )
     assert (
         resolve_locale(
@@ -136,9 +136,9 @@ def test_resolve_locale_respects_user_attribute_precedence() -> None:
                 language="en",
             )
         )
-        == "ru"
+        == "en"
     )
-    assert resolve_locale(user=SimpleNamespace(language="ru")) == "ru"
+    assert resolve_locale(user=SimpleNamespace(language="ru")) == "en"
 
 
 def test_resolve_locale_accept_language_parsing_boundaries() -> None:

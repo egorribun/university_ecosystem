@@ -89,7 +89,7 @@ def translate(
 
     from .core import DEFAULT_LOCALE, resolve_locale
 
-    resolved = resolve_locale(locale=locale, request=request, user=user)
+    resolved = resolve_locale(locale=locale, request=request)
     entry = TRANSLATIONS.get(translation_key)
 
     text: str | None = None

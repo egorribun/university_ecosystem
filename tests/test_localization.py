@@ -1,6 +1,6 @@
 from starlette.datastructures import Headers, QueryParams
 
-from app.core.localization import resolve_locale, translate
+from app.core.localization import core, resolve_locale, translate
 
 
 class _DummyRequest:
@@ -20,11 +20,12 @@ def test_resolve_locale_prefers_query_param_over_header():
     assert resolve_locale(request=request) == "ru"
 
 
-def test_resolve_locale_uses_user_preference():
+def test_resolve_locale_ignores_user_attributes():
     request = _DummyRequest(headers={"Accept-Language": "en-US"})
     user = _DummyUser(preferred_locale="ru")
 
-    assert resolve_locale(request=request, user=user) == "ru"
+    assert resolve_locale(request=request, user=user) == "en"
+    assert not hasattr(core, "_USER_ATTR_KEYS")
 
 
 def test_translate_falls_back_to_english():

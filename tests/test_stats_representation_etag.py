@@ -131,7 +131,7 @@ async def test_stats_http_locale_change_returns_new_body_and_preserves_vary(
     switched = await async_client.get(
         url,
         headers={
-            "Accept-Language": "en",
+            "Accept-Language": "ru",
             "If-None-Match": warm.headers["etag"],
         },
     )
@@ -143,7 +143,7 @@ async def test_stats_http_locale_change_returns_new_body_and_preserves_vary(
     unchanged = await async_client.get(
         url,
         headers={
-            "Accept-Language": "en",
+            "Accept-Language": "ru",
             "If-None-Match": switched.headers["etag"],
         },
     )

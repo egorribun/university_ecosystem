@@ -34,7 +34,7 @@ class _SearchDependencies(Provider):
 
 
 @pytest.mark.asyncio
-async def test_unified_search_prefers_user_locale_over_accept_language_header(
+async def test_unified_search_uses_accept_language_header_over_user_attribute(
     async_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -68,5 +68,5 @@ async def test_unified_search_prefers_user_locale_over_accept_language_header(
             app.dependency_overrides[get_current_user_from_dishka] = previous_override
 
     assert response.status_code == 200
-    news_search.assert_awaited_once_with("session", english=True, limit=10)
-    event_search.assert_awaited_once_with("session", english=True, limit=10)
+    news_search.assert_awaited_once_with("session", english=False, limit=10)
+    event_search.assert_awaited_once_with("session", english=False, limit=10)

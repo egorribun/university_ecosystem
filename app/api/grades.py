@@ -52,7 +52,7 @@ async def assign_grade(
     user: Annotated[models.User, Depends(get_current_user_from_dishka)],
     checker: Annotated[PermissionChecker, Depends(get_permission_checker)],
 ) -> schemas.GradeOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     require_teacher_or_admin(user, locale)
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)
@@ -87,7 +87,7 @@ async def modify_grade(
     user: Annotated[models.User, Depends(get_current_user_from_dishka)],
     checker: Annotated[PermissionChecker, Depends(get_permission_checker)],
 ) -> schemas.GradeOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     require_teacher_or_admin(user, locale)
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)

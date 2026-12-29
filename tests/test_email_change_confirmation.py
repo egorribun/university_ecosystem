@@ -275,7 +275,7 @@ async def test_a_missing_account_is_reported_by_its_identifier(db_session) -> No
     [
         ("ru", None, _INVALID_RU),
         ("en", None, _INVALID_EN),
-        ("ru", "en", _INVALID_EN),
+        ("ru", "en", _INVALID_RU),
     ],
 )
 @pytest.mark.parametrize(

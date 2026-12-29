@@ -63,7 +63,7 @@ def test_real_request_uses_default_when_header_has_no_acceptable_candidate(heade
     assert core.resolve_locale(request=request, default="ru") == "ru"
 
 
-def test_explicit_query_and_user_preferences_still_precede_header():
+def test_explicit_and_query_precede_header_while_user_is_ignored():
     request = _request("ru;q=0,en;q=1", query=b"lang=ru")
     assert core.resolve_locale("en", request=request) == "en"
     assert core.resolve_locale(request=request) == "ru"
@@ -72,7 +72,7 @@ def test_explicit_query_and_user_preferences_still_precede_header():
             request=_request("ru;q=0,en;q=1"),
             user=SimpleNamespace(preferred_locale="ru"),
         )
-        == "ru"
+        == "en"
     )
 
 

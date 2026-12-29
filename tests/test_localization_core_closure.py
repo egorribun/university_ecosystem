@@ -74,19 +74,19 @@ class _BrokenParams:
         raise (AttributeError if key == "lang" else TypeError)("broken")
 
 
-def test_resolve_locale_handles_broken_query_params_and_user_preferences():
+def test_resolve_locale_handles_broken_query_params_and_ignores_user():
     request = SimpleNamespace(query_params=_BrokenParams())
     user = SimpleNamespace(preferred_locale=None, preferred_language="ru")
-    assert core.resolve_locale(request=request, user=user) == "ru"
+    assert core.resolve_locale(request=request, user=user) == "en"
 
 
-def test_resolve_locale_uses_user_attribute_order_and_accept_language():
+def test_resolve_locale_ignores_user_attributes_and_uses_accept_language():
     user = SimpleNamespace(preferred_locale="", preferred_language="en-US", locale="ru")
     request = SimpleNamespace(
         query_params=None,
         headers={"Accept-Language": "ru;q=0.9,en-US;q=0.8"},
     )
-    assert core.resolve_locale(request=request, user=user) == "en"
+    assert core.resolve_locale(request=request, user=user) == "ru"
 
     no_user = SimpleNamespace(
         query_params=None, headers={"Accept-Language": "ru;q=0.9"}

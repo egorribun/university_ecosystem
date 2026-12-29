@@ -138,7 +138,7 @@ async def _reset_user_mfa(
         try:
             stats = await mfa.reset_user_mfa(session, user=user)
             if notify and stats.changed:
-                locale = resolve_locale(user=user)
+                locale = resolve_locale()
                 titles = {
                     code: translate("notifications.mfa.reset.title", locale=code)
                     for code in sorted(SUPPORTED_LOCALES)

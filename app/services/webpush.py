@@ -824,8 +824,7 @@ def _webpush_replacement_header(
 
 
 def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
-    user = getattr(sub, "user", None)
-    locale = resolve_locale(user=user)
+    locale = resolve_locale()
     normalized_payload, meta = _normalize_payload(data, locale=locale)
     ttl = _resolve_ttl(meta)
     headers: dict[str, str | int | float] = {"TTL": str(ttl)}
