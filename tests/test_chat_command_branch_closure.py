@@ -82,9 +82,7 @@ async def test_send_message_returns_reloaded_message_from_idempotency_cache(
             AsyncMock(return_value=False),
         ),
     ):
-        result = await ChatMessageDispatcher(
-            uow, MagicMock(), MagicMock()
-        ).send_message(
+        result = await ChatMessageDispatcher(uow, MagicMock()).send_message(
             chat_id, user, "ignored", [], "en", idempotency_key="same-request"
         )
 
@@ -118,7 +116,7 @@ async def test_send_message_cached_result_rechecks_membership_before_message_rea
         ),
     ):
         with pytest.raises(HTTPException) as denied:
-            await ChatMessageDispatcher(uow, MagicMock(), MagicMock()).send_message(
+            await ChatMessageDispatcher(uow, MagicMock()).send_message(
                 chat_id,
                 user,
                 "ignored",
@@ -296,7 +294,7 @@ async def test_send_message_does_not_recreate_deleted_cached_message():
         ),
     ):
         with pytest.raises(HTTPException) as exc:
-            await ChatMessageDispatcher(uow, MagicMock(), MagicMock()).send_message(
+            await ChatMessageDispatcher(uow, MagicMock()).send_message(
                 chat.id, user, "new message", [], "en", idempotency_key="retry"
             )
 
@@ -321,7 +319,7 @@ async def test_send_message_phase2_failure_without_files_or_idempotency_key():
     attachments.cleanup_files = AsyncMock()
 
     with pytest.raises(RuntimeError, match="db unavailable"):
-        await ChatMessageDispatcher(uow, attachments, MagicMock()).send_message(
+        await ChatMessageDispatcher(uow, attachments).send_message(
             chat.id, user, "message", [], "en"
         )
 

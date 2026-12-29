@@ -32,7 +32,7 @@ export const getRawHtmlTag = (
   return {
     name,
     closing: match[1] === "/",
-    selfClosing: !match[1] && /\/\s*>$/.test(source),
+    selfClosing: !match[1] && /(^<\s*[a-z][a-z\d:-]*|[\s"'])\/\s*>$/i.test(source),
   }
 }
 

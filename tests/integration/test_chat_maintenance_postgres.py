@@ -418,7 +418,7 @@ async def test_attachment_fk_insert_waits_for_maintenance_page_lock(
     assert not await storage.exists(existing_url)
 
     dispatcher = ChatMessageDispatcher(
-        uow_from_session(db_session), ChatAttachmentService(), AsyncMock()
+        uow_from_session(db_session), ChatAttachmentService()
     )
     await dispatcher._cleanup_unreferenced_uploaded_files([racing_url])
     assert not await storage.exists(racing_url)

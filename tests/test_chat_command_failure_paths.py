@@ -184,7 +184,7 @@ async def test_send_message_total_size_exceeded(monkeypatch):
     uow.chats.get_by_id = AsyncMock(return_value=chat)
     uow.chats.check_participant = AsyncMock(return_value=True)
 
-    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
     f1, f2 = MagicMock(size=80), MagicMock(size=80)
     with pytest.raises(HTTPException) as excinfo:
@@ -218,7 +218,7 @@ async def test_send_message_existing_idempotency_entry_is_not_overwritten(
     uow.chats.check_participant = AsyncMock(return_value=True)
     key = cs_module._make_idempotency_key(chat.id, user.id, "idem-corrupt")
     await cache.set(key, cached)
-    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
     try:
         with pytest.raises(HTTPException) as exc:
             await dispatcher.send_message(
@@ -249,7 +249,7 @@ async def test_send_message_upload_timeout_maps_to_400(monkeypatch):
     attachment_svc = _mock_attachment_service()
     attachment_svc.process_upload = AsyncMock(side_effect=TimeoutError())
 
-    dispatcher = ChatMessageDispatcher(uow, attachment_svc, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_svc)
 
     with pytest.raises(HTTPException) as excinfo:
         await dispatcher.send_message(
@@ -289,7 +289,7 @@ async def test_send_message_uses_first_original_http_failure_from_upload_group(
 
     attachment_svc = _mock_attachment_service()
     attachment_svc.process_upload = AsyncMock(side_effect=process_upload)
-    dispatcher = ChatMessageDispatcher(uow, attachment_svc, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_svc)
 
     with pytest.raises(HTTPException) as excinfo:
         await dispatcher.send_message(
@@ -337,7 +337,7 @@ async def test_send_message_preserves_mixed_nested_upload_group_and_releases_slo
 
     attachment_svc = _mock_attachment_service()
     attachment_svc.process_upload = AsyncMock(side_effect=process_upload)
-    dispatcher = ChatMessageDispatcher(uow, attachment_svc, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_svc)
 
     try:
         with pytest.raises(ExceptionGroup) as excinfo:
@@ -396,7 +396,7 @@ async def test_send_message_phase1_failure_cleans_partial_uploads_and_slot(
     attachment_svc = _mock_attachment_service()
     attachment_svc.process_upload = AsyncMock(side_effect=_process)
 
-    dispatcher = ChatMessageDispatcher(uow, attachment_svc, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_svc)
 
     with pytest.raises(Exception) as excinfo:
         await dispatcher.send_message(
@@ -430,7 +430,7 @@ async def test_cancelled_reservation_drains_before_real_set_and_cas(
     uow.chats.get_by_id = AsyncMock(return_value=chat)
     uow.chats.check_participant = AsyncMock(return_value=True)
     attachment_service = _mock_attachment_service()
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
     key = cs_module._make_idempotency_key(chat.id, user.id, "cancel-set-ack")
     stored_values = []
     set_started = asyncio.Event()
@@ -516,7 +516,7 @@ async def test_cancelled_reservation_timeout_skips_cas_before_late_set(
     uow.chats.get_by_id = AsyncMock(return_value=chat)
     uow.chats.check_participant = AsyncMock(return_value=True)
     attachment_service = _mock_attachment_service()
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
     key = cs_module._make_idempotency_key(chat.id, user.id, "late-set-ack")
     stored_values = []
     set_started = asyncio.Event()
@@ -652,7 +652,7 @@ async def test_send_message_phase1_cancellation_cleans_partial_uploads_and_slot(
     attachment_service = _mock_attachment_service()
     attachment_service.process_upload = AsyncMock(side_effect=process_upload)
     attachment_service.cleanup_files = AsyncMock(side_effect=cleanup_files)
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
     send_task = asyncio.create_task(
         dispatcher.send_message(
             chat.id,
@@ -798,7 +798,7 @@ async def test_cancelled_upload_cleanup_finishes_before_propagating_cancellation
             release_finished.set()
 
     monkeypatch.setattr(cs_module, "_change_idempotency_slot", release_slot)
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
     send_task = asyncio.create_task(
         dispatcher.send_message(
             chat.id,
@@ -939,7 +939,7 @@ async def test_send_message_phase2_failure_cleans_only_unreferenced_files_and_ke
 
     uow.rollback.side_effect = rollback
     uow.session.execute = AsyncMock(side_effect=lookup)
-    dispatcher = ChatMessageDispatcher(uow, attachment_svc, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_svc)
 
     with pytest.raises(ConnectionError, match="commit outcome unknown"):
         await dispatcher.send_message(
@@ -998,7 +998,7 @@ async def test_send_message_ambiguous_commit_keeps_pending_lease_with_real_uow(
 
     session.commit.side_effect = commit_with_lost_acknowledgement
     session.rollback.side_effect = fail_first_rollback
-    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
     try:
         with pytest.raises(ConnectionError, match="commit outcome unknown"):
@@ -1058,7 +1058,7 @@ async def test_send_message_precommit_repository_failure_releases_owned_pending_
     uow.chats.check_participant = AsyncMock(return_value=True)
     repository_error = RuntimeError("repository write failed before commit")
     uow.chats.create_message = AsyncMock(side_effect=repository_error)
-    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
     client_key = "idem-precommit-repository-failure"
 
     try:
@@ -1113,7 +1113,7 @@ async def test_send_message_cache_renewal_failure_preserves_commit_error(
     _capture_create_message(uow)
     commit_error = ConnectionError("commit outcome unknown")
     uow.commit = AsyncMock(side_effect=commit_error)
-    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
     client_key = "idem-renewal-failure"
 
     try:
@@ -1165,7 +1165,7 @@ async def test_send_message_cleanup_failure_preserves_commit_error_and_lease(
     attachment_service.cleanup_files = AsyncMock(
         side_effect=RuntimeError("object-store cleanup failed")
     )
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
 
     try:
         with pytest.raises(ConnectionError, match="commit outcome unknown"):
@@ -1212,7 +1212,7 @@ async def test_send_message_reference_lookup_failure_retains_saved_file(monkeypa
     uow.rollback.side_effect = rollback
     uow.session.execute = AsyncMock(side_effect=lookup)
     attachment_svc = _mock_attachment_service()
-    dispatcher = ChatMessageDispatcher(uow, attachment_svc, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_svc)
 
     with pytest.raises(ConnectionError, match="commit outcome unknown"):
         await dispatcher.send_message(
@@ -1230,7 +1230,7 @@ async def test_cleanup_unreferenced_uploads_skips_database_and_storage_for_empty
 ) -> None:
     uow = _mock_uow()
     attachment_service = _mock_attachment_service()
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
 
     await dispatcher._cleanup_unreferenced_uploaded_files(urls)
 
@@ -1249,7 +1249,7 @@ async def test_cleanup_unreferenced_uploads_retains_all_referenced_urls() -> Non
         return_value=_attachment_reference_result(referenced_urls)
     )
     attachment_service = _mock_attachment_service()
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
 
     await dispatcher._cleanup_unreferenced_uploaded_files(
         [referenced_urls[0], referenced_urls[1], referenced_urls[0]]
@@ -1273,7 +1273,7 @@ async def test_send_message_real_uow_rollback_failure_retains_uploaded_file():
     session.commit.side_effect = ConnectionError("commit acknowledgement lost")
     session.rollback.side_effect = OSError("rollback connection lost")
     attachment_service = _mock_attachment_service()
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
     upload = MagicMock(size=10)
 
     with pytest.raises(ConnectionError, match="commit acknowledgement lost"):
@@ -1312,7 +1312,7 @@ async def test_send_message_fallback_when_reload_missing(monkeypatch):
     created = _capture_create_message(uow)
     uow.chats.get_last_messages = AsyncMock(return_value={})
 
-    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
     result = await dispatcher.send_message(chat.id, user, "Hello fallback", [], "en")
 
     uow.session.refresh.assert_awaited_once_with(created[0])
@@ -1340,7 +1340,7 @@ async def test_forward_messages_reload_gap_raises_404(monkeypatch):
     # Existence checks passed, but the batched load comes back short.
     uow.chats.get_last_messages = AsyncMock(return_value={})
 
-    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
     with pytest.raises(HTTPException) as excinfo:
         await dispatcher.forward_messages(
@@ -1385,7 +1385,7 @@ async def test_forward_messages_degraded_reload_refreshes_orm(monkeypatch):
     uow.chats.add = MagicMock()
     created = _capture_create_message(uow)
 
-    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
     responses = await dispatcher.forward_messages(
         dest_chat.id, user, source_chat_id, [mid], "en"
     )
@@ -1558,7 +1558,7 @@ def _cancellable_static_dispatcher(attachment_service):
     uow.session = AsyncMock()
     uow.commit = AsyncMock()
     uow.rollback = AsyncMock()
-    return ChatMessageDispatcher(uow, attachment_service, MagicMock()), uow, chat, user
+    return ChatMessageDispatcher(uow, attachment_service), uow, chat, user
 
 
 async def _wait_for_static_writer_event(event: threading.Event) -> None:
@@ -1735,7 +1735,7 @@ async def _reservation_cancellation_case(monkeypatch, suffix: str):
     uow.chats.get_by_id = AsyncMock(return_value=chat)
     uow.chats.check_participant = AsyncMock(return_value=True)
     attachment_service = _mock_attachment_service()
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
     key = cs_module._make_idempotency_key(chat.id, user.id, suffix)
     upload = MagicMock(size=10)
 
@@ -2305,7 +2305,7 @@ async def test_cleanup_keeps_only_the_urls_an_attachment_row_owns(
     )
     await db_session.commit()
     attachment_service = _mock_attachment_service()
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
 
     await dispatcher._cleanup_unreferenced_uploaded_files([owned, orphan, "", orphan])
 
@@ -2317,7 +2317,7 @@ async def test_cleanup_retains_files_when_ownership_cannot_be_checked() -> None:
     uow = _mock_uow()
     uow.session.execute = AsyncMock(side_effect=OSError("primary unreachable"))
     attachment_service = _mock_attachment_service()
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
 
     with patch.object(cs_module, "logger") as log:
         await dispatcher._cleanup_unreferenced_uploaded_files(

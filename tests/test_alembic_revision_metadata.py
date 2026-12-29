@@ -189,7 +189,8 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     result = _run_alembic_cli(["history", "--verbose"], _alembic_cli_environment())
 
     assert result.returncode == 0, result.stderr
-    assert "Rev: 202612290004 (head)\nParent: 202612290003\n" in result.stdout
+    assert "Rev: 202612290005 (head)\nParent: 202612290004\n" in result.stdout
+    assert "Rev: 202612290004\nParent: 202612290003\n" in result.stdout
     assert "Rev: 202612290003\nParent: 202612290002\n" in result.stdout
     assert "Rev: 202612290002\nParent: 202612290001\n" in result.stdout
     assert "Rev: 202612290001\nParent: 202612280001\n" in result.stdout
@@ -210,7 +211,7 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     assert "Rev: 202612130001\nParent: 202611200001\n" in result.stdout
     assert "Rev: 202611200001\nParent: 202611020000\n" in result.stdout
     assert "Rev: 202611020000\nParent: <base>\n" in result.stdout
-    assert result.stdout.count("Rev: ") == 21
+    assert result.stdout.count("Rev: ") == 22
 
 
 @pytest.mark.parametrize("environment_name", ["staging", "development"])
@@ -322,6 +323,7 @@ def test_baseline_revision_metadata_is_a_fresh_root() -> None:
         "202612290002_enforce_unique_dm_chat_per_pair.py",
         "202612290003_restrict_schedule_weekday_mon_sat.py",
         "202612290004_drop_superfluous_schema_objects.py",
+        "202612290005_add_notification_deliveries_created_at_index.py",
     ]
 
 

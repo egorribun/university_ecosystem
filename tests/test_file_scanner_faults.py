@@ -44,8 +44,8 @@ def test_scanner_duration_limit_seconds_exceptions() -> None:
         mock_settings.event_file_scanner_max_duration_sec = "invalid"
         assert _scanner_duration_limit_seconds() == 0.0
 
-        # Negative value returns 0.0
-        mock_settings.event_file_scanner_max_duration_sec = -10.0
+        # Zero value returns 0.0
+        mock_settings.event_file_scanner_max_duration_sec = 0.0
         assert _scanner_duration_limit_seconds() == 0.0
 
 

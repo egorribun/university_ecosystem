@@ -61,10 +61,10 @@ def _create_clamd_client() -> Any:
     except ImportError as exc:
         raise FileScannerUnavailableError("python-clamd is not installed") from exc
 
-    timeout = float(getattr(settings, "event_file_scanner_timeout", 30.0) or 30.0)
-    socket_path = getattr(settings, "event_file_scanner_socket", "") or ""
-    host = getattr(settings, "event_file_scanner_host", "127.0.0.1")
-    port = int(getattr(settings, "event_file_scanner_port", 3310) or 3310)
+    timeout = float(settings.event_file_scanner_timeout or 30.0)
+    socket_path = settings.event_file_scanner_socket
+    host = settings.event_file_scanner_host
+    port = int(settings.event_file_scanner_port or 3310)
 
     try:
         if socket_path:
@@ -138,22 +138,16 @@ class _ScanResult:
 
 def _scanner_size_limit_bytes() -> int:
     try:
-        configured = float(getattr(settings, "event_file_scanner_max_size_mb", 0) or 0)
+        configured = float(settings.event_file_scanner_max_size_mb)
     except (TypeError, ValueError):
-        return 0
-    if configured <= 0:
         return 0
     return int(configured * 1024 * 1024)
 
 
 def _scanner_duration_limit_seconds() -> float:
     try:
-        configured = float(
-            getattr(settings, "event_file_scanner_max_duration_sec", 0) or 0
-        )
+        configured = float(settings.event_file_scanner_max_duration_sec)
     except (TypeError, ValueError):
-        return 0.0
-    if configured <= 0:
         return 0.0
     return configured
 
@@ -182,20 +176,16 @@ async def scan_for_malware(
     else:
         return  # type: ignore[unreachable]
 
-    if not getattr(settings, "event_file_scanner_enabled", False):
+    if not settings.event_file_scanner_enabled:
         return
 
-    backend = (
-        (getattr(settings, "event_file_scanner_backend", "clamd") or "clamd")
-        .strip()
-        .lower()
-    )
+    backend = settings.event_file_scanner_backend.strip().lower() or "clamd"
     size_limit = _scanner_size_limit_bytes()
     if size_limit and size_bytes and size_bytes > size_limit:
         raise_http_error(
             status.HTTP_413_CONTENT_TOO_LARGE,
             "errors.files.too_large",
-            locale or "en",
+            locale,
         )
 
     # Check circuit breaker first for fail-fast behavior.
@@ -225,7 +215,7 @@ async def scan_for_malware(
         raise_http_error(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "errors.files.scanner_unavailable",
-            locale or "en",
+            locale,
         )
     except FileScannerPayloadTooLarge as exc:
         logger.warning(
@@ -241,14 +231,14 @@ async def scan_for_malware(
         raise_http_error(
             status.HTTP_413_CONTENT_TOO_LARGE,
             "errors.files.too_large",
-            locale or "en",
+            locale,
         )
     except FileScannerUnavailableError as exc:
         logger.error("File scanner unavailable", error_type=type(exc).__name__)
         raise_http_error(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "errors.files.scanner_unavailable",
-            locale or "en",
+            locale,
         )
 
     # The streaming ClamAV scan reads the upload to EOF. Upload handlers save
@@ -273,7 +263,7 @@ async def scan_for_malware(
                 )
         raise_validation_error(
             "errors.files.infected",
-            locale or "en",
+            locale,
         )
 
 
@@ -336,10 +326,10 @@ async def _scan_upload_with_clamd(
     import struct
 
     start_time = time.perf_counter()
-    timeout = float(getattr(settings, "event_file_scanner_timeout", 30.0) or 30.0)
-    socket_path = getattr(settings, "event_file_scanner_socket", "") or ""
-    host = getattr(settings, "event_file_scanner_host", "127.0.0.1")
-    port = int(getattr(settings, "event_file_scanner_port", 3310) or 3310)
+    timeout = float(settings.event_file_scanner_timeout or 30.0)
+    socket_path = settings.event_file_scanner_socket
+    host = settings.event_file_scanner_host
+    port = int(settings.event_file_scanner_port or 3310)
 
     try:
         async with asyncio.timeout(timeout):
@@ -432,14 +422,10 @@ async def _run_scan(
 async def check_file_scanner_health() -> None:
     """Verify that the configured scanner responds without uploading data."""
 
-    if not getattr(settings, "event_file_scanner_enabled", False):
+    if not settings.event_file_scanner_enabled:
         return
 
-    backend = (
-        (getattr(settings, "event_file_scanner_backend", "clamd") or "clamd")
-        .strip()
-        .lower()
-    )
+    backend = settings.event_file_scanner_backend.strip().lower() or "clamd"
 
     if backend == "clamd":
         await asyncio.to_thread(_check_clamd_health)

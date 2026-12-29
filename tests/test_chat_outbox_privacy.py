@@ -53,7 +53,7 @@ async def test_sent_message_text_is_not_copied_into_the_outbox(
         command_service.presence_service, "is_online", AsyncMock(return_value=False)
     )
     dispatcher = command_service.ChatMessageDispatcher(
-        uow_from_session(db_session), MagicMock(), MagicMock()
+        uow_from_session(db_session), MagicMock()
     )
 
     sent = await dispatcher.send_message(chat.id, user, _MESSAGE_TEXT, [], "en")

@@ -40,7 +40,6 @@ from app.repositories.chat_repository import ChatRepository
 from app.repositories.unit_of_work import uow_from_session
 from app.schemas.chat import MessageResponse
 from app.services.chat.attachment_service import ChatAttachmentService
-from app.services.chat.notification_service import ChatNotificationService
 
 _RUN = os.getenv("RUN_INTEGRATION_TESTS") == "1"
 _WAIT_SECONDS = 10
@@ -112,7 +111,6 @@ def _dispatcher(session: AsyncSession) -> command_service.ChatMessageDispatcher:
     return command_service.ChatMessageDispatcher(
         uow_from_session(session),
         ChatAttachmentService(),
-        ChatNotificationService(session),
     )
 
 

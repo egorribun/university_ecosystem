@@ -39,8 +39,6 @@ if TYPE_CHECKING:
     )
     from app.schemas.dtos.chat import AttachmentDTO, MessageDTO
 
-    from .notification_service import ChatNotificationService
-
 from fastapi import HTTPException, status
 from nats.errors import (
     ConnectionClosedError,
@@ -270,13 +268,11 @@ class ChatMessageDispatcher:
         self,
         uow: UnitOfWork,
         attachment_service: AttachmentProcessorProtocol,
-        notification_service: ChatNotificationService,
     ) -> None:
         self.uow = uow
         self.repository = uow.chats
         self.session = uow.session
         self.attachment_service = attachment_service
-        self.notification_service = notification_service
 
     async def _cleanup_unreferenced_uploaded_files(self, urls: list[str]) -> None:
         """Delete failed-transaction files only when no Attachment owns their URL.
@@ -911,12 +907,6 @@ class ChatMessageDispatcher:
                     active=await presence_service.is_online(message.sender_id)
                 ),
             )
-
-        # Notification handling moved to OutboxWorker / EventHandlers
-        # for reliability. Direct call removed.
-        # await self.notification_service.notify_new_message(
-        #     message, chat.participants, user
-        # )
 
         return msg_data
 

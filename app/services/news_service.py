@@ -34,7 +34,7 @@ class NewsService:
         limit: int = 20,
         cursor: str | None = None,
         current_user_id: uuid.UUID | None = None,
-        locale: str = "ru",
+        locale: str,
     ) -> schemas.PaginatedNews:
         from app.utils.pagination import (
             InvalidCursorError,
@@ -68,7 +68,7 @@ class NewsService:
             output.append(self.serialize_news_listing(item, locale))
 
         next_cursor = None
-        if has_more and items_to_process:
+        if has_more:
             last_item = items_to_process[-1]
             next_cursor = encode_datetime_cursor(
                 last_item.news.created_at, str(last_item.news.id)
@@ -276,11 +276,7 @@ class NewsService:
         # Logic from API _serialize_news
         from app.core.localization import localized_text, normalize_locale
 
-        model_out = (
-            record
-            if isinstance(record, schemas.NewsOut)
-            else schemas.NewsOut.model_validate(record)
-        )
+        model_out = schemas.NewsOut.model_validate(record)
         data = model_out.model_dump()
         # An already serialized record holds localized text: keep its version.
         data["version"] = model_out.version or edit_version(

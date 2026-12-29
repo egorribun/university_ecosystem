@@ -788,7 +788,7 @@
     "tests/test_nats_broker_closure.py": 2.261,
     "tests/test_nats_broker_worker_event_scrub_branches.py": 0.647,
     "tests/test_nats_client_auth_handshake_contract.py": 0.022,
-    "tests/test_nats_files_process_stream.py": 0.125,
+    "tests/test_nats_jetstream_streams.py": 0.125,
     "tests/test_nats_fixture_readiness.py": 0.238,
     "tests/test_nats_initial_error_callback_lifecycle_contract.py": 0.244,
     "tests/test_nats_messaging.py": 0.333,

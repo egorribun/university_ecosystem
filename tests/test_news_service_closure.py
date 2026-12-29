@@ -63,7 +63,7 @@ async def test_list_news_uses_cursor_and_builds_next_cursor():
     ]
     cursor = encode_datetime_cursor(second_time, str(second_id))
 
-    result = await service.list_news(limit=1, cursor=cursor)
+    result = await service.list_news(limit=1, cursor=cursor, locale="ru")
 
     assert result.has_more is True
     assert result.next_cursor is not None
@@ -83,7 +83,7 @@ async def test_list_news_rejects_empty_secondary_cursor_before_repository_cast()
     service = NewsService(uow)
 
     with pytest.raises(InvalidCursorError):
-        await service.list_news(limit=1, cursor="0:")
+        await service.list_news(limit=1, cursor="0:", locale="ru")
 
     db.execute.assert_not_awaited()
 
@@ -96,10 +96,10 @@ async def test_list_news_rejects_garbage_cursor_and_allows_empty_cursor():
     repo.list_news.return_value = [_listing(first_time, first_id)]
 
     with pytest.raises(InvalidCursorError):
-        await service.list_news(limit=1, cursor="garbage")
+        await service.list_news(limit=1, cursor="garbage", locale="ru")
     repo.list_news.assert_not_awaited()
 
-    result = await service.list_news(limit=1, cursor="")
+    result = await service.list_news(limit=1, cursor="", locale="ru")
 
     assert len(result.items) == 1
     assert result.items[0].id == first_id
@@ -115,7 +115,7 @@ async def test_list_news_preserves_valid_epoch_uuid_cursor():
     cursor_id = str(uuid4())
     cursor = encode_datetime_cursor(datetime(1970, 1, 1, tzinfo=UTC), cursor_id)
 
-    result = await service.list_news(limit=1, cursor=cursor)
+    result = await service.list_news(limit=1, cursor=cursor, locale="ru")
 
     assert result.has_more is False
     assert repo.list_news.call_args.kwargs["cursor"] == (

@@ -130,7 +130,7 @@ class ChatAttachmentService:
 
         max_size = settings.chat_attachment_max_size_bytes
         if attachment.size < 0 or attachment.size > max_size:
-            raise_http_error(413, "errors.files.too_large", str(locale or "en"))
+            raise_http_error(413, "errors.files.too_large", locale)
 
         backend = file_utils._get_storage_backend()
         if not _is_managed_url(backend, attachment.url):
@@ -171,7 +171,7 @@ class ChatAttachmentService:
             canonical_static_url=True,
         )
         if not isinstance(meta, dict):
-            raise_http_error(500, "errors.chat.attachment_failed", str(locale or "en"))
+            raise_http_error(500, "errors.chat.attachment_failed", locale)
 
         detected_type = str(meta.get("detected_type") or meta.get("content_type"))
         file_type = "file"

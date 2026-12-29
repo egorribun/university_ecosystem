@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
+from app.core.localization import translate
 from app.schemas.dtos.chat import AttachmentDTO
 from app.services.chat import attachment_service
 from app.services.chat.attachment_service import (
@@ -100,19 +101,13 @@ async def test_copies_attachments_at_the_size_boundaries(
 async def test_rejects_invalid_declared_sizes_in_the_callers_locale(
     static_backend, size: int, locale: str | None, expected: str
 ) -> None:
-    rejection = HTTPException(status_code=413)
-
-    with (
-        patch.object(
-            attachment_service, "raise_http_error", side_effect=rejection
-        ) as raise_error,
-        pytest.raises(HTTPException),
-    ):
+    with pytest.raises(HTTPException) as exc_info:
         await ChatAttachmentService().copy_for_forward(
             _attachment(size=size), uuid.uuid4(), locale=locale
         )
 
-    raise_error.assert_called_once_with(413, "errors.files.too_large", expected)
+    assert exc_info.value.status_code == 413
+    assert exc_info.value.detail == translate("errors.files.too_large", locale=expected)
 
 
 @pytest.mark.asyncio

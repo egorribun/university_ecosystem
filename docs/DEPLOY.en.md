@@ -719,7 +719,15 @@ reconciliation proof, and an explicit rollout applies the new values.
   rows. Downgrade recreates the empty table, columns, foreign keys, and
   non-concurrent indexes (omitting `ONLY` on `notification_deliveries` so all
   partitions receive the index), then rebuilds the twelve dropped indexes
-  concurrently.
+  concurrently. If that rebuild is interrupted, drop the index PostgreSQL
+  marked `INVALID` before you run the downgrade again: `IF NOT EXISTS` would
+  keep it.
+- Revision `202612290005` adds an index on
+  `notification_deliveries.notification_created_at`. Each partition gets its own
+  index concurrently (reads and writes continue; lock waits fail after 10
+  seconds, statement timeout 15 minutes) and then joins the parent index. After
+  an interruption run the upgrade again: it drops the unfinished index and
+  builds it anew. Downgrade drops the index.
 - Update the backend before ws-hub. The new ws-hub reports presence to the
   backend ([ADR-067](adr/ADR-067-presence-under-ws-hub.md)); the previous backend
   refuses those reports and still counts them against ws-hub's chat rate limit,

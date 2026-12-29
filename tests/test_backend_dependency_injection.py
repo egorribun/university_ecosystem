@@ -72,13 +72,12 @@ def test_chat_provider():
     db = MagicMock()
     uow = MagicMock()
     attachments = MagicMock()
-    notifications = MagicMock()
     cache = MagicMock()
 
     attachment_service = provider.chat_attachment_service()
     notification_service = provider.chat_ws_notification_service(db)
     query_service = provider.chat_query_service(uow)
-    dispatcher = provider.chat_message_dispatcher(uow, attachments, notifications)
+    dispatcher = provider.chat_message_dispatcher(uow, attachments)
     maintenance = provider.chat_maintenance_service(uow, attachments)
     creation = provider.chat_creation_service(uow, db, cache)
 
@@ -91,7 +90,6 @@ def test_chat_provider():
     assert isinstance(dispatcher, ChatMessageDispatcher)
     assert dispatcher.uow is uow
     assert dispatcher.attachment_service is attachments
-    assert dispatcher.notification_service is notifications
     assert isinstance(maintenance, ChatMaintenanceService)
     assert maintenance.uow is uow
     assert maintenance.attachment_service is attachments

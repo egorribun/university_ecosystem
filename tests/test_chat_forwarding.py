@@ -115,7 +115,7 @@ def _mock_chat() -> MagicMock:
 
 
 def _dispatcher(uow: MagicMock) -> ChatMessageDispatcher:
-    return ChatMessageDispatcher(uow, MagicMock(), AsyncMock())
+    return ChatMessageDispatcher(uow, MagicMock())
 
 
 async def _populate_id_on_create(msg: Any) -> None:
@@ -269,9 +269,9 @@ class TestForwardMessages:
         )
 
         with pytest.raises(HTTPException) as exc:
-            await ChatMessageDispatcher(
-                uow, attachment_service, AsyncMock()
-            ).forward_messages(dest.id, user, source_chat_id, [source.id], locale="en")
+            await ChatMessageDispatcher(uow, attachment_service).forward_messages(
+                dest.id, user, source_chat_id, [source.id], locale="en"
+            )
 
         assert exc.value.status_code == 404
         uow.chats.get_last_messages.assert_awaited_once_with(
@@ -316,7 +316,7 @@ class TestForwardMessages:
             }
         )
         responses = await ChatMessageDispatcher(
-            uow, attachment_service, AsyncMock()
+            uow, attachment_service
         ).forward_messages(dest.id, user, source_chat_id, [src.id], locale="en")
 
         created = uow.chats.create_message.await_args.args[0]
@@ -389,9 +389,9 @@ class TestForwardMessages:
             }
         )
 
-        await ChatMessageDispatcher(
-            uow, attachment_service, AsyncMock()
-        ).forward_messages(dest.id, user, source_chat_id, [src.id], locale="ru")
+        await ChatMessageDispatcher(uow, attachment_service).forward_messages(
+            dest.id, user, source_chat_id, [src.id], locale="ru"
+        )
 
         attachment_service.copy_for_forward.assert_awaited_once_with(
             src_attachment, dest.id, locale="ru"
@@ -548,7 +548,7 @@ class TestForwardMessages:
             ]
         )
         attachment_service.cleanup_files = AsyncMock()
-        dispatcher = ChatMessageDispatcher(uow, attachment_service, AsyncMock())
+        dispatcher = ChatMessageDispatcher(uow, attachment_service)
 
         with pytest.raises(RuntimeError, match="copy failed"):
             await dispatcher.forward_messages(
@@ -588,7 +588,7 @@ class TestForwardMessages:
             }
         )
         attachment_service.cleanup_files = AsyncMock()
-        dispatcher = ChatMessageDispatcher(uow, attachment_service, AsyncMock())
+        dispatcher = ChatMessageDispatcher(uow, attachment_service)
 
         with pytest.raises(RuntimeError, match="commit failed"):
             await dispatcher.forward_messages(
@@ -616,7 +616,7 @@ class TestForwardMessages:
         uow.commit = AsyncMock(side_effect=RuntimeError("commit failed"))
         attachment_service = MagicMock()
         attachment_service.cleanup_files = AsyncMock()
-        dispatcher = ChatMessageDispatcher(uow, attachment_service, AsyncMock())
+        dispatcher = ChatMessageDispatcher(uow, attachment_service)
 
         with pytest.raises(RuntimeError, match="commit failed"):
             await dispatcher.forward_messages(
@@ -650,9 +650,9 @@ class TestForwardMessages:
         attachment_service.copy_for_forward = AsyncMock()
 
         with pytest.raises(HTTPException) as error:
-            await ChatMessageDispatcher(
-                uow, attachment_service, AsyncMock()
-            ).forward_messages(dest.id, user, source_chat_id, [src.id], locale="en")
+            await ChatMessageDispatcher(uow, attachment_service).forward_messages(
+                dest.id, user, source_chat_id, [src.id], locale="en"
+            )
 
         assert error.value.status_code == 400
         attachment_service.copy_for_forward.assert_not_awaited()
@@ -716,7 +716,7 @@ class TestForwardMessages:
         )
 
         responses = await ChatMessageDispatcher(
-            uow, attachment_service, AsyncMock()
+            uow, attachment_service
         ).forward_messages(dest.id, _mock_user(), uuid.uuid4(), [src.id], locale="en")
 
         assert len(responses) == 1
@@ -769,9 +769,9 @@ class TestForwardMessages:
             patch("app.services.chat.command_service.logger") as log,
             pytest.raises(RuntimeError, match="write failed"),
         ):
-            await ChatMessageDispatcher(
-                uow, attachment_service, AsyncMock()
-            ).forward_messages(dest.id, user, source_chat_id, [src.id], locale="en")
+            await ChatMessageDispatcher(uow, attachment_service).forward_messages(
+                dest.id, user, source_chat_id, [src.id], locale="en"
+            )
 
         log.warning.assert_called_once_with(logged_event)
         uow.rollback.assert_awaited_once()
@@ -919,9 +919,9 @@ async def test_forward_commit_failure_cleans_only_unreferenced_copies() -> None:
     attachment_service.cleanup_files = AsyncMock()
 
     with pytest.raises(ConnectionError, match="commit outcome unknown"):
-        await ChatMessageDispatcher(
-            uow, attachment_service, AsyncMock()
-        ).forward_messages(dest.id, user, source_chat_id, [src.id], locale="en")
+        await ChatMessageDispatcher(uow, attachment_service).forward_messages(
+            dest.id, user, source_chat_id, [src.id], locale="en"
+        )
 
     assert order == ["rollback", "reference_lookup"]
     attachment_service.cleanup_files.assert_awaited_once_with([orphan_url])
@@ -965,9 +965,9 @@ async def test_forward_reference_lookup_failure_retains_copied_object() -> None:
     attachment_service.cleanup_files = AsyncMock()
 
     with pytest.raises(ConnectionError, match="commit outcome unknown"):
-        await ChatMessageDispatcher(
-            uow, attachment_service, AsyncMock()
-        ).forward_messages(dest.id, user, source_chat_id, [src.id], locale="en")
+        await ChatMessageDispatcher(uow, attachment_service).forward_messages(
+            dest.id, user, source_chat_id, [src.id], locale="en"
+        )
 
     assert order == ["rollback", "reference_lookup"]
     attachment_service.cleanup_files.assert_not_awaited()

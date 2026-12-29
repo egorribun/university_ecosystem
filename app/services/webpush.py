@@ -1165,13 +1165,7 @@ def coalesce_push_results(results: Sequence[object]) -> list[WebPushResult]:
             order.append(subscription_id)
             selected[subscription_id] = result
             continue
-        previous_raw_status = previous.status
-        previous_status = (
-            previous_raw_status
-            if isinstance(previous_raw_status, str) and previous_raw_status in priority
-            else "error"
-        )
-        if priority[status] > priority[previous_status]:
+        if priority[status] > priority[previous.status]:
             selected[subscription_id] = result
     return [selected[subscription_id] for subscription_id in order]
 

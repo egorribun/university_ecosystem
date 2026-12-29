@@ -142,6 +142,7 @@ async def test_list_news_decodes_ranked_cursor_without_score(
         limit=4,
         cursor=ranked_cursor,
         current_user_id=_USER_ID,
+        locale="ru",
     )
 
     assert repo.list_calls == [
@@ -159,7 +160,7 @@ async def test_list_news_decodes_ranked_cursor_without_score(
 async def test_list_news_truncates_extra_row_sets_cursor_and_uses_ru() -> None:
     service, uow, repo = _make_service(_sample_rows())
 
-    page = await service.list_news(limit=2, current_user_id=_USER_ID)
+    page = await service.list_news(limit=2, current_user_id=_USER_ID, locale="ru")
 
     assert isinstance(page, schemas.PaginatedNews)
     assert repo.list_calls == [
