@@ -80,6 +80,7 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/events", tags=["events"])
 
 _EVENTS_CACHE_CONTROL = "private, max-age=180"
+_EVENTS_LIST_MAX_CACHE_TTL_SECONDS = 30
 
 
 def _fresh_private_event_endpoint(
@@ -238,6 +239,7 @@ async def create_event(
     version_resolver=events_cache_version,
     cache_prefix=_EVENTS_LIST_CACHE_PREFIX,
     cache_control=_EVENTS_CACHE_CONTROL,
+    max_cache_ttl_seconds=_EVENTS_LIST_MAX_CACHE_TTL_SECONDS,
 )
 @inject
 async def all_events(
