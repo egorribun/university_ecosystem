@@ -13,6 +13,7 @@ import { etagCache } from "@/api/interceptors/etagCache"
 import {
   createDashboardEventsQueryKey,
   createDashboardEventsQueryOptions,
+  prefetchDashboardEvents,
   useDashboardEvents,
 } from "@/hooks/useDashboardEvents"
 import type { Event } from "@/types/Event"
@@ -131,5 +132,30 @@ describe("useDashboardEvents contracts", () => {
         etagCacheKey: "dashboard:events:en",
       })
     )
+  })
+
+  it("prefetches events using the explicit language when storage and SSR language are unset", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const event = makeEvent("en-prefetch")
+    mockGet.mockResolvedValueOnce({ status: 200, data: { items: [event] } })
+
+    await prefetchDashboardEvents(client, "en")
+
+    expect(mockGet).toHaveBeenCalledWith(
+      "/events",
+      expect.objectContaining({
+        params: expect.objectContaining({ lang: "en" }),
+      })
+    )
+    expect(client.getQueryData(["dashboard", "events", "en"])).toEqual({
+      items: [
+        {
+          id: event.id,
+          title: event.title,
+          starts_at: event.starts_at,
+          ends_at: event.ends_at,
+        },
+      ],
+    })
   })
 })

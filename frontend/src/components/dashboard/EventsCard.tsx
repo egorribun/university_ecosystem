@@ -107,7 +107,7 @@ const EventsCardContent = memo(function EventsCardContent({
     (!offline && dashboardEventsQuery.isPending && events.length === 0) || awaitingTimezone
 
   const prefetchEventsList = () => {
-    void prefetchDashboardEvents(queryClient)
+    void prefetchDashboardEvents(queryClient, language)
     void prefetchEventsListQuery(queryClient, {
       language,
       is_active: true,
