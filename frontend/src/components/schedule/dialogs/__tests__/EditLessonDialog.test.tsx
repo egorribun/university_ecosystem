@@ -39,7 +39,6 @@ const SAMPLE: Lesson = {
 }
 
 const baseProps = {
-  schedule: [SAMPLE],
   lessonTypeOptions: [
     { value: "lecture", label: "Лекция" },
     { value: "practice", label: "Практика" },

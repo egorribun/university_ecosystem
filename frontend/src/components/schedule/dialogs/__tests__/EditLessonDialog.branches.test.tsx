@@ -126,7 +126,6 @@ const RESPONSE_ROW_UPDATE = {
 function makeBaseProps() {
   const unrelatedLesson = { ...SAMPLE, id: "unrelated" }
   return {
-    schedule: [SAMPLE, unrelatedLesson],
     lessonTypeOptions: [
       { value: "lecture", label: "Лекция" },
       { value: "practice", label: "Практика" },
@@ -439,9 +438,10 @@ describe("EditLessonDialog — branches", () => {
     )
     // applyScheduleUpdate called twice: once for the optimistic write, once for the revert.
     await waitFor(() => expect(props.applyScheduleUpdate).toHaveBeenCalledTimes(2))
+    const initialSchedule = [SAMPLE, { ...SAMPLE, id: "unrelated" }]
     const optimisticUpdater = props.applyScheduleUpdate.mock.calls[0]![0]!
     const rollbackUpdater = props.applyScheduleUpdate.mock.calls[1]![0]!
-    expect(rollbackUpdater(optimisticUpdater(props.schedule))).toEqual(props.schedule)
+    expect(rollbackUpdater(optimisticUpdater(initialSchedule))).toEqual(initialSchedule)
     expect(props.refresh).not.toHaveBeenCalled()
   })
 
@@ -517,7 +517,6 @@ describe("EditLessonDialog — branches", () => {
     })
     const props = {
       ...makeBaseProps(),
-      schedule: cache.current,
       applyScheduleUpdate,
     }
     renderDialog(props)
@@ -555,7 +554,6 @@ describe("EditLessonDialog — branches", () => {
     })
     const props = {
       ...makeBaseProps(),
-      schedule: cache.current,
       applyScheduleUpdate,
     }
     renderDialog(props)
@@ -592,7 +590,6 @@ describe("EditLessonDialog — branches", () => {
     })
     const props = {
       ...makeBaseProps(),
-      schedule: cache.current,
       applyScheduleUpdate,
     }
     renderDialog(props)

@@ -297,7 +297,6 @@ export function AddLessonDialog({
         onClose={requestClose}
         keepTrapOnEscape
         maxWidth="sm"
-        fullWidth
         ariaLabelledBy={dialogTitleId}
         ariaDescribedBy={dialogDescriptionId}
       >

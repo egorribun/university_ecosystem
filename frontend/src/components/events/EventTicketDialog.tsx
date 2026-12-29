@@ -38,7 +38,6 @@ export function EventTicketDialog({ open, onClose, eventId, eventTitle }: EventT
       open={open}
       onClose={onClose}
       maxWidth="xs"
-      fullWidth
       ariaLabelledBy={titleId}
       ariaDescribedBy={descriptionId}
     >

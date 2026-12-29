@@ -20,7 +20,6 @@ import { useSchedulePage } from "@/contexts/SchedulePageContext"
 import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 
 interface EditLessonDialogProps {
-  schedule: Lesson[]
   lessonTypeOptions: { value: string; label: string }[]
   toBackendLessonType: (val?: string | null) => string
   applyScheduleUpdate: (
@@ -354,7 +353,6 @@ export function EditLessonDialog({
         onClose={requestClose}
         keepTrapOnEscape
         maxWidth="sm"
-        fullWidth
         ariaLabelledBy={dialogTitleId}
         ariaDescribedBy={dialogDescriptionId}
       >
