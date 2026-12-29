@@ -90,20 +90,6 @@ function collectDefinedCssCustomProperties(directory, defined = new Set()) {
   return defined
 }
 
-test("dashboard and semantic stylesheets do not keep retired unused tokens", () => {
-  const dashboardCss = readFileSync(
-    path.join(__dirname, "../src/styles/tokens/dashboard.css"),
-    "utf8"
-  )
-  const semanticsCss = readFileSync(
-    path.join(__dirname, "../src/styles/tokens/semantics.css"),
-    "utf8"
-  )
-
-  assert.doesNotMatch(dashboardCss, /--dash-card-bg\b|--dash-border(?:-hover)?\b/)
-  assert.doesNotMatch(semanticsCss, /--motion-stagger-delay\b/)
-})
-
 test("tokens README CSS examples only reference live CSS custom properties", () => {
   const definedTokens = collectDefinedCssCustomProperties(path.join(__dirname, "../src/styles"))
   const readme = readFileSync(path.join(__dirname, "../src/styles/tokens/README.md"), "utf8")

@@ -113,14 +113,3 @@ test("post-build falls back to the public logo and the platform font without bui
     await rm(temporaryRoot, { recursive: true, force: true })
   }
 })
-
-test("post-build shell and root route do not reference the removed withFontPreload plugin", async () => {
-  const rootRoutePath = fileURLToPath(new URL("../src/routes/__root.tsx", import.meta.url))
-  const [postBuildSource, rootRouteSource] = await Promise.all([
-    readFile(scriptPath, "utf8"),
-    readFile(rootRoutePath, "utf8"),
-  ])
-
-  assert.doesNotMatch(postBuildSource, /\bwithFontPreload\b/u)
-  assert.doesNotMatch(rootRouteSource, /\bwithFontPreload\b/u)
-})

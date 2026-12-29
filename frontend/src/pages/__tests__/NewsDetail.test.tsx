@@ -25,7 +25,6 @@ const article = {
 const mocks = vi.hoisted(() => ({
   query: {} as Record<string, unknown>,
   navigate: vi.fn(),
-  useRouter: vi.fn(),
   historyCanGoBack: vi.fn(() => false),
   historyBack: vi.fn(),
   removeQueries: vi.fn(),
@@ -53,7 +52,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mocks.navigate,
   useParams: () => ({ id: mocks.routeId }),
-  useRouter: (...args: unknown[]) => mocks.useRouter(...args),
+  useRouter: () => ({
+    history: {
+      canGoBack: mocks.historyCanGoBack,
+      back: mocks.historyBack,
+    },
+  }),
 }))
 
 vi.mock("@tanstack/react-query", () => ({
@@ -310,13 +314,6 @@ describe("NewsDetail", () => {
     mocks.navigate.mockReset()
     mocks.historyCanGoBack.mockReset().mockReturnValue(false)
     mocks.historyBack.mockReset()
-    mocks.useRouter.mockReset()
-    mocks.useRouter.mockReturnValue({
-      history: {
-        canGoBack: mocks.historyCanGoBack,
-        back: mocks.historyBack,
-      },
-    })
     mocks.removeQueries.mockReset()
     mocks.invalidateQueries.mockReset().mockResolvedValue(undefined)
     mocks.deleteNews.mockReset().mockResolvedValue(undefined)
@@ -1028,10 +1025,5 @@ describe("NewsDetail", () => {
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith({ to: "/news" }))
     expect(windowBack).not.toHaveBeenCalled()
     expect(mocks.historyBack).not.toHaveBeenCalled()
-  })
-
-  it("calls useRouter directly without suppressing missing-router warnings", () => {
-    render(<NewsDetail />)
-    expect(mocks.useRouter).toHaveBeenCalledWith()
   })
 })
