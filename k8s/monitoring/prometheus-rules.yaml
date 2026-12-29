@@ -29,15 +29,6 @@ spec:
             summary: "Outbox events stagnating"
             description: "More than 100 outbox events pending over 5 minutes."
 
-        - alert: SpiceDBLatencyHigh
-          expr: histogram_quantile(0.99, sum by (le) (rate(grpc_server_handling_seconds_bucket{job="spicedb"}[5m]))) > 0.1
-          for: 5m
-          labels:
-            severity: warning
-          annotations:
-            summary: "SpiceDB Latency > 100ms"
-            description: "SpiceDB p99 latency is elevated."
-
         - alert: WebSocketHubMemHigh
           expr: process_resident_memory_bytes{namespace="university-ecosystem", pod=~".*-ws-hub-.*"} > 440401920
           for: 5m

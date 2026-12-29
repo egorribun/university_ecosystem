@@ -119,8 +119,6 @@ spec:
             {{- end }}
             - name: ALLOWED_ORIGINS
               value: {{ join "," .Values.wsHub.config.allowedOrigins | quote }}
-            - name: WS_ALLOWED_ORIGINS
-              value: {{ join "," .Values.wsHub.config.allowedOrigins | quote }}
             - name: TRUSTED_PROXIES
               value: {{ join "," .Values.wsHub.config.trustedProxies | quote }}
             - name: WS_SEND_BUFFER_SIZE
