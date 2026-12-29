@@ -1,14 +1,20 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
+	"log/slog"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/time/rate"
 )
 
 type closeTrackingSession struct {
@@ -93,4 +99,213 @@ func TestStoppedEvictionReadCleanupClosesReservedTransportBeforeShutdownFanout(t
 	h.mu.RLock()
 	require.Empty(t, h.Clients)
 	h.mu.RUnlock()
+}
+
+func reservedCloseState(c *Client) (bool, int) {
+	c.transportCloseStateMu.Lock()
+	defer c.transportCloseStateMu.Unlock()
+	return c.controlCloseRequested, c.controlCloseCode
+}
+
+func TestCancelJoinedReplayForRetry_Reserves1013WithoutRevokingSession(t *testing.T) {
+	h := setupTestHub()
+	tracked := &closeTrackingSession{Session: &revocationTestSession{}}
+	ctx, cancel := context.WithCancel(context.Background())
+
+	var (
+		reservedBeforeCancel bool
+		codeBeforeCancel     int
+		client               *Client
+	)
+	client = &Client{
+		ID:               "retry-client",
+		UserID:           "user-1",
+		SessionJTI:       uuid.NewString(),
+		SessionExpiresAt: time.Now().Add(time.Hour),
+		Conn:             tracked,
+		Rooms:            make(map[string]bool),
+		Send:             make(chan []byte, 1),
+		Hub:              h,
+		ctx:              ctx,
+		cancel: func() {
+			reservedBeforeCancel, codeBeforeCancel = reservedCloseState(client)
+			cancel()
+		},
+	}
+	client.JoinRoom("room-1")
+
+	require.True(t, client.cancelJoinedReplayForRetry("room-1"))
+	require.ErrorIs(t, client.ctx.Err(), context.Canceled)
+	assert.True(t, reservedBeforeCancel, "retry cancellation must reserve the close code before canceling ctx")
+	assert.Equal(t, websocket.CloseTryAgainLater, codeBeforeCancel)
+
+	frame := []byte(`{"type":"chat","room":"room-1","payload":{}}`)
+	err := client.writeQueuedMessage(frame, true)
+	assert.NotErrorIs(t, err, errSessionInactive)
+	assert.False(t, client.sessionRevoked.Load(), "retry cancellation must not mark an active session revoked")
+
+	pumpDone := make(chan struct{})
+	go func() {
+		defer close(pumpDone)
+		client.WritePump()
+	}()
+	select {
+	case <-pumpDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("WritePump did not exit after retry cancellation")
+	}
+
+	reserved, code := reservedCloseState(client)
+	assert.True(t, reserved)
+	assert.Equal(t, websocket.CloseTryAgainLater, code)
+	assert.EqualValues(t, 1, tracked.closeCalls.Load())
+	assert.EqualValues(t, 1, tracked.closeWrites.Load())
+	assert.EqualValues(t, websocket.CloseTryAgainLater, tracked.closeCode.Load())
+	assert.False(t, client.sessionRevoked.Load())
+}
+
+func TestNonRevocationDisconnects_Reserve1013(t *testing.T) {
+	newClient := func(id string) (*Hub, *Client, *closeTrackingSession) {
+		h := setupTestHub()
+		tracked := &closeTrackingSession{Session: &revocationTestSession{}}
+		ctx, cancel := context.WithCancel(context.Background())
+		client := &Client{
+			ID:               id,
+			UserID:           "user-1",
+			SessionJTI:       uuid.NewString(),
+			SessionExpiresAt: time.Now().Add(time.Hour),
+			Conn:             tracked,
+			Rooms:            make(map[string]bool),
+			Send:             make(chan []byte, 1),
+			Hub:              h,
+			ctx:              ctx,
+			cancel:           cancel,
+		}
+		return h, client, tracked
+	}
+
+	assertReservedRetryClose := func(t *testing.T, client *Client, tracked *closeTrackingSession) {
+		t.Helper()
+		assert.ErrorIs(t, client.ctx.Err(), context.Canceled)
+		reserved, code := reservedCloseState(client)
+		assert.True(t, reserved, "disconnect must reserve a close control frame")
+		assert.Equal(t, websocket.CloseTryAgainLater, code)
+		assert.EqualValues(t, 1, tracked.closeCalls.Load())
+		assert.EqualValues(t, 1, tracked.closeWrites.Load())
+		assert.EqualValues(t, websocket.CloseTryAgainLater, tracked.closeCode.Load())
+		assert.False(t, client.sessionRevoked.Load(), "non-revocation disconnect must not mark the session revoked")
+	}
+
+	t.Run("sendReplayJoinError with full send buffer", func(t *testing.T) {
+		_, client, tracked := newClient("replay-join-error-client")
+		client.Send <- []byte(`{"type":"pending"}`)
+
+		client.sendReplayJoinError("room-1", "invalid_resume_token", "resume token is invalid or expired")
+
+		assertReservedRetryClose(t, client, tracked)
+	})
+
+	t.Run("failReplayConnection", func(t *testing.T) {
+		h, client, tracked := newClient("replay-fail-client")
+		h.Unregister = make(chan *Client, 1)
+
+		client.failReplayConnection()
+
+		assertReservedRetryClose(t, client, tracked)
+	})
+
+	t.Run("rejectRateLimitedMessage with full send buffer", func(t *testing.T) {
+		h, client, tracked := newClient("rate-limit-client")
+		h.msgLimiters.Store(client.ID, rate.NewLimiter(0, 0))
+		client.Send <- []byte(`{"type":"pending"}`)
+
+		require.True(t, client.rejectRateLimitedMessage())
+
+		assertReservedRetryClose(t, client, tracked)
+	})
+}
+
+func TestRecheckIdleSession(t *testing.T) {
+	newClient := func(id string) (*Hub, *Client, *closeTrackingSession, context.CancelFunc) {
+		h := setupTestHub()
+		h.Unregister = make(chan *Client, 1)
+		tracked := &closeTrackingSession{Session: &revocationTestSession{}}
+		ctx, cancel := context.WithCancel(context.Background())
+		client := &Client{
+			ID:               id,
+			UserID:           "user-1",
+			SessionJTI:       uuid.NewString(),
+			SessionExpiresAt: time.Now().Add(time.Hour),
+			Conn:             tracked,
+			Rooms:            make(map[string]bool),
+			Send:             make(chan []byte, 1),
+			Hub:              h,
+			ctx:              ctx,
+			cancel:           cancel,
+		}
+		return h, client, tracked, cancel
+	}
+
+	t.Run("canceled context returns false without revoking", func(t *testing.T) {
+		h, client, tracked, cancel := newClient("idle-canceled-client")
+		h.sessionRevocationCheck = func(context.Context, string) error {
+			t.Fatal("revocation check must not run for a canceled context")
+			return nil
+		}
+		cancel()
+
+		assert.False(t, client.recheckIdleSession())
+		assert.False(t, client.sessionRevoked.Load())
+		assert.EqualValues(t, 0, tracked.closeCalls.Load())
+	})
+
+	t.Run("active valid session returns true", func(t *testing.T) {
+		h, client, tracked, cancel := newClient("idle-valid-client")
+		defer cancel()
+		h.sessionRevocationCheck = func(context.Context, string) error {
+			return nil
+		}
+
+		assert.True(t, client.recheckIdleSession())
+		assert.False(t, client.sessionRevoked.Load())
+		assert.EqualValues(t, 0, tracked.closeCalls.Load())
+	})
+
+	t.Run("active revoked session revokes and returns false", func(t *testing.T) {
+		h, client, tracked, cancel := newClient("idle-revoked-client")
+		defer cancel()
+		h.sessionRevocationCheck = func(context.Context, string) error {
+			return errSessionRevoked
+		}
+
+		assert.False(t, client.recheckIdleSession())
+		assert.True(t, client.sessionRevoked.Load())
+		assert.EqualValues(t, 1, tracked.closeCalls.Load())
+		assert.EqualValues(t, sessionRevocationCloseCode, tracked.closeCode.Load())
+	})
+}
+
+func TestCloseTransport_PlainCloseLogsError(t *testing.T) {
+	var logs bytes.Buffer
+	h := setupTestHub()
+	h.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	client := &Client{
+		ID:   "plain-close-error",
+		Hub:  h,
+		Conn: &recordingSession{closeErr: errors.New("close failed")},
+		Send: make(chan []byte, 1),
+		ctx:  context.Background(),
+	}
+
+	client.closeTransport("Failed to close plain session")
+
+	assert.Contains(t, logs.String(), "Failed to close plain session")
+
+	nilConnClient := &Client{
+		ID:   "plain-close-nil-conn",
+		Hub:  h,
+		Send: make(chan []byte, 1),
+		ctx:  context.Background(),
+	}
+	nilConnClient.closeTransport("Failed to close plain session")
 }

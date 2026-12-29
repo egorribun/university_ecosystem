@@ -124,7 +124,7 @@ func TestQueuedRoomWriteStopsWaitingWhenClientContextCancels(t *testing.T) {
 	select {
 	case err := <-writerDone:
 		writerFinished = true
-		require.ErrorIs(t, err, errSessionInactive,
+		require.ErrorIs(t, err, errConnectionClosed,
 			"a queued room frame must stop when its client is canceled behind revocation")
 	case <-time.After(2 * time.Second):
 		t.Fatal("queued room writer ignored client cancellation")

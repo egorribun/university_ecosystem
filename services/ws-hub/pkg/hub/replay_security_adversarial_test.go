@@ -506,7 +506,7 @@ func TestReplayHelpersCoverFailClosedEdgeContracts(t *testing.T) {
 
 		client.failReplayConnection()
 
-		assert.Contains(t, logs.String(), "Failed to close replay session")
+		assert.Contains(t, logs.String(), "Failed to close session connection")
 		require.Same(t, client, <-h.Unregister)
 	})
 
