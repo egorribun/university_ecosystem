@@ -2,15 +2,16 @@
 
 `scripts/restore_drill.py` repeats one disaster-recovery exercise on throwaway
 local containers and measures two numbers: how much acknowledged data a restore
-loses (RPO) and how long it takes to reach a usable restored service (RTO). It
-builds on the paired database/object backup in `scripts/backup_db.py`
+loses (RPO) and how long it takes to reach a working restored application (RTO).
+It builds on the paired database/object backup in `scripts/backup_db.py`
 ([backup runbook](database-backup-restore.md)) and does not replace it.
 
 The drill is prepared for v1.1. Its logic is covered by unit tests that simulate
-Docker, PostgreSQL and S3. No paired `run` on a real Docker daemon has been
-recorded yet, so this document contains no measured result for it; the first real
-run belongs to v1.1 evidence collection. The one real run so far is a
-`restore-dump` sample of 2026-12-20 (see [Restore one Compose dump](#restore-one-compose-dump)).
+Docker, PostgreSQL, S3 and the backend process. No paired `run` on a real Docker
+daemon has been recorded yet, so this document contains no measured result for
+it; the first real run belongs to v1.1 evidence collection. The one real run so
+far is a `restore-dump` sample of 2026-12-20 (see
+[Restore one Compose dump](#restore-one-compose-dump)).
 
 ## Targets
 
@@ -31,7 +32,8 @@ owner decides it, the numbers apply to the drill's synthetic dataset only.
    the names `ue-restore-drill-<run>-<role>`, two ownership labels, memory and
    CPU limits, no restart policy and a port published on `127.0.0.1` only.
 2. **Prepares the source.** Runs `alembic upgrade head` against the new source
-   database, adds the table `restore_drill_writes` and seeds it.
+   database, adds the table `restore_drill_writes` and seeds it, plus one
+   disposable tenant and group row for the row-level security check.
 3. **Keeps a writer running during the backup.** One synthetic, append-only
    writer stores an object (create-only), then commits the row that refers to it.
    Every row carries the object's SHA-256 and a Fernet-encrypted field. A write
@@ -45,13 +47,40 @@ owner decides it, the numbers apply to the drill's synthetic dataset only.
 5. **Simulates the disaster.** Stops the writer, reads reference facts from the
    source (Alembic revision, per-table row counts, schema digest, roles) and
    destroys the source containers and volumes.
-6. **Recovers (timed).** Starts a fresh database, recreates the source's roles as
-   `NOLOGIN` (a real recovery runs `infrastructure/postgres-roles`), creates a
-   fresh bucket, runs `restore_paired_snapshot_from_s3` into a new `restore_*`
-   database and the new bucket, and reads the restored service once (a query and
-   the newest object).
-7. **Verifies (not timed)** and **cleans up**, also when a step failed or the run
-   was interrupted.
+6. **Recovers (timed).** Runs in order: `provision_database` (starts a fresh
+   database), `provision_object_bucket` (creates a fresh bucket),
+   `restore_snapshot` (runs `restore_paired_snapshot_from_s3` into a new
+   `restore_*` database and the new bucket), `bootstrap_roles` (runs the
+   repository's own `infrastructure/postgres-roles/bootstrap-app-roles.sql` and
+   `bootstrap-narrow-grants.sql` inside the recovery container with passwords
+   passed only via environment variables, never command-line arguments; those
+   scripts enforce column-level grants, leaf-partition revocations, and
+   sequence, schema, database, and default privileges inside PostgreSQL at
+   bootstrap time), `usable_probe` (queries the restored database as `ue_app`
+   and checks the newest object), and `start_application` (starts
+   `uvicorn app.main:app` under `ENVIRONMENT=testing` against the restored
+   database using `ue_app` via `DATABASE_URL_FILE` — with in-memory cache and
+   rate limiting, embedded outbox worker, partition management, and OTel
+   disabled, development-mode config validators relaxed, and the lifespan
+   Alembic head check bypassed in testing — until `GET /health/ready` answers
+   HTTP 200 with `{"status": "ready"}`).
+7. **Verifies (not timed)** the restored data and the Alembic revision
+   explicitly (`alembic_head` in `run`, `alembic_revision_known` in
+   `restore-dump`), checks roles and memberships against
+   `infrastructure/postgres-roles/bootstrap-app-roles.sql`, re-verifies
+   table-level `SELECT`, `INSERT`, `UPDATE`, `DELETE`, and `TRUNCATE` grants on
+   non-partition `public` tables against the rules parsed from
+   `bootstrap-app-roles.sql` and `bootstrap-narrow-grants.sql` (in addition to
+   the scripts' own bootstrap-time guards), confirms `/health/ready` answered
+   200, and proves row-level security for `ue_app` (one read with
+   `app.current_tenant` set returns the seeded group row, or in `restore-dump`
+   an existing `public.groups` row with a non-null `tenant_id` when present and
+   a throwaway row otherwise; the same read without a tenant returns nothing).
+   Cleanup always stops the backend process, deletes its temporary secret files
+   (`app-database-url.secret`, `app-secret-key.secret`, `app-jwt-rs256.pem`)
+   and `app.log`, and removes containers and volumes — also after a failure or
+   interrupt. `cleanup --run-id <id>` also removes any leftover application
+   secret files and log from the run directory.
 
 PostgreSQL client tools run inside the pinned PostgreSQL image over the
 container's local socket, so no host installation is needed and the client
@@ -71,9 +100,13 @@ bucket or a database name. Nothing outside the run is ever used.
 - A planned name that already exists, a remote `DOCKER_HOST`, a remote Docker
   context, a missing local image (nothing is ever pulled) and less than 8 GiB of
   free disk all stop the run before anything is created.
-- Secrets (database passwords, object-store keys, Fernet keys) are generated per
-  run, reach containers only through the process environment, and are redacted
-  from all output and from the report.
+- Secrets (database and role passwords, object-store keys, Fernet keys, and
+  ephemeral application keys) are generated per run. Container secrets reach
+  containers only through the process environment, role passwords reach `psql`
+  only via environment variables, and ephemeral application keys reach the
+  backend only via private `0600` files referenced by `*_FILE` environment
+  variables — never via command-line arguments, logs, or reports. All secrets
+  are redacted from output and reports.
 
 ## Preparation
 
@@ -139,10 +172,14 @@ uv run python -m scripts.restore_drill cleanup --run-id <id> --state-dir <state-
 ```
 
 Cleanup reads the state file, which the drill writes before it creates each
-resource, and removes only resources that carry that run's labels. Without the
-state file it refuses. The default state directory is `ue-restore-drill` under
-the operating system's temporary directory, which a reboot or a temp cleaner can
-empty, so give `--state-dir` a durable path when a run may outlive the session.
+resource, removes only resources that carry that run's labels, and removes any
+leftover `app-*.secret`, `app-jwt-rs256.pem`, and `app.log` files from the run
+directory even if Docker reports leftovers. A `SIGKILL`-orphaned `uvicorn`
+process is not tracked in `state.json` and must be stopped manually if one
+survives. Without the state file it refuses. The default state directory is
+`ue-restore-drill` under the operating system's temporary directory, which a
+reboot or a temp cleaner can empty, so give `--state-dir` a durable path when a
+run may outlive the session.
 
 ## Restore one Compose dump
 
@@ -170,25 +207,52 @@ target. One run:
    gets the role `ue_migrator` first (a `NOLOGIN` superuser, like production's
    migration role) and the restore runs `--role=ue_migrator`, so the restored
    objects belong to it and not to the bootstrap login.
-4. Reads the restored database (stage `usable_probe`): at least one table besides
-   `alembic_version` must hold a row.
-5. Checks `alembic_revision_known` (every restored revision belongs to this
-   repository's migration history; a dump behind the head passes and is reported as
-   behind, because the `migrations` service upgrades it at start), `schema_present`
-   and `rows_present`, and records the exact row count of every table in the report
-   (`profile.table_row_counts`) so an operator can compare tables with the source.
-6. Removes the container and its volume.
+4. Runs the repository's `infrastructure/postgres-roles/bootstrap-app-roles.sql`
+   and `bootstrap-narrow-grants.sql` inside the container (stage
+   `bootstrap_roles`), passing passwords only via environment variables.
+   Those scripts enforce column-level grants, leaf-partition revocations, and
+   sequence, schema, database, and default privileges inside PostgreSQL.
+5. Reads exact row counts across every `public` table (including
+   `data_access_logs` partitions revoked from `ue_app`) as the disposable
+   admin login (stage `usable_probe`): at least one table besides
+   `alembic_version` must hold a row. `start_application` and the verification
+   checks below then exercise `ue_app` directly.
+6. Starts `uvicorn app.main:app` under `ENVIRONMENT=testing` against the
+   restored database using `ue_app` via `DATABASE_URL_FILE` (with in-memory
+   cache and rate limiting, embedded outbox worker, partition management, and
+   OTel disabled, development-mode config validators relaxed, and the lifespan
+   Alembic head check bypassed in testing) until `GET /health/ready` answers
+   HTTP 200 with `{"status": "ready"}` (stage `start_application`).
+7. Checks `alembic_revision_known` explicitly (every restored revision belongs
+   to this repository's migration history; a dump behind the head passes and is
+   reported as behind, because the `migrations` service upgrades it at start),
+   `schema_present` and `rows_present`, records the exact row count of every
+   table in the report (`profile.table_row_counts`) so an operator can compare
+   tables with the source, and verifies `roles_match_bootstrap`,
+   `grants_match_bootstrap`, `application_health_ready`, and
+   `row_level_security_enforced_for_ue_app`. For
+   `row_level_security_enforced_for_ue_app`, the drill uses an existing
+   `public.groups` row with a non-null `tenant_id` when present; otherwise, if
+   `tenants` and `groups` exist, it seeds one throwaway probe tenant and group
+   row after recording `profile.table_row_counts` so row-level security can be
+   checked against real policies.
+8. Stops the backend process, deletes its temporary secret files
+   (`app-database-url.secret`, `app-secret-key.secret`, `app-jwt-rs256.pem`) and
+   `app.log`, and removes the container and its volume.
 
-The RTO is the sum of the three stages against the 30-minute target. RPO is not
-measured, because a dump holds no record of the writes made after it: the report
-says `rpo_target=not_measured` and the exit code ignores it. Exit codes: 0 all checks
-passed and the RTO target was met; 1 a check or the restore failed; 2 invalid
-arguments, a missing `--dump` file, or a refused target; 3 the RTO target was
-missed; 4 cleanup left resources behind (finish with `cleanup`, as above).
+The RTO is the sum of the five counted stages (`provision_database`,
+`restore_dump`, `bootstrap_roles`, `usable_probe`, `start_application`) against
+the 30-minute target. RPO is not measured, because a dump holds no record of the
+writes made after it: the report says `rpo_target=not_measured` and the exit
+code ignores it. Exit codes: 0 all checks passed and the RTO target was met; 1 a
+check or the restore failed; 2 invalid arguments, a missing `--dump` file, or a
+refused target; 3 the RTO target was missed; 4 cleanup left resources behind
+(finish with `cleanup`, as above).
 
 A run on 2026-12-20 restored a dump of a sample database (one table, 1234 rows)
-written by the sidecar in 16.8 seconds. That shows the tool and the dump format
-work together on this host; it says nothing about the size, the roles or the
+written by the sidecar in 16.8 seconds, before role bootstrap, application
+startup and row-level security checks were added. That showed the tool and the
+dump format work together on this host; it says nothing about the size or
 timing of production data.
 
 ## Reading the result
@@ -210,21 +274,23 @@ target, because the backup itself takes time: `--backup-interval-hours 24`
 reports `rpo_target=not_met` with a clean integrity verdict (exit code 3). That
 is a finding about the cadence, not a failure of the restore.
 
-**RTO.** The counted stages run in order: `provision_database`,
-`bootstrap_roles`, `provision_object_bucket`, `restore_snapshot` and
-`usable_probe`. `restore_snapshot` is broken down into `download_verify`,
-`preflight_target`, `pg_restore`, `rebase_references`, `upload_objects` and
-`other`. Verification time is in the JSON report but not counted: a real recovery
-would go live after the first successful read. The RTO is reported only when the
-`usable_probe` stage itself succeeded; if a counted stage fails, the report has no
-RTO (`rto_target=not_measured`) and the failure explains why.
+**RTO.** For `run`, the counted stages run in order: `provision_database`,
+`provision_object_bucket`, `restore_snapshot`, `bootstrap_roles`,
+`usable_probe` and `start_application`. `restore_snapshot` is broken down into
+`download_verify`, `preflight_target`, `pg_restore`, `rebase_references`,
+`upload_objects` and `other`. Uncounted stages (such as verification) appear
+under `other_stages` with their durations in the console summary and the JSON
+report: a real recovery would go live once `/health/ready` returns 200. The RTO
+is reported only when `start_application` itself succeeded; if a counted stage
+fails, the report has no RTO (`rto_target=not_measured`) and the failure
+explains why.
 
 **Checks.** Each check is a single pass or fail with its evidence.
 
 | Check | What a failure means |
 | --- | --- |
 | `writer_ran_without_error`, `writer_was_active_during_backup` | The measurement is invalid: the writer failed, or the backup finished before it wrote. |
-| `alembic_head` | Restored, source and repository head differ. |
+| `alembic_head` | Restored, source and repository head differ (checked explicitly because the lifespan Alembic head check is bypassed under `ENVIRONMENT=testing`). |
 | `rows_contiguous`, `no_rows_the_writer_never_made`, `row_checksums_match_ledger` | The restore has a gap, an invented row or a changed row. |
 | `acknowledged_before_backup_are_present` | A write acknowledged before the backup began was lost: data loss beyond the window. |
 | `every_row_has_its_object`, `object_checksums_match_rows` | A row refers to a missing or different object. |
@@ -232,6 +298,10 @@ RTO (`rto_target=not_measured`) and the failure explains why.
 | `restored_object_count_matches_manifest` | The bucket and the manifest disagree. |
 | `table_row_counts_match_source`, `schema_matches_source` | Another table or the schema (columns, indexes, constraints) differs from the source. |
 | `encrypted_field_*`, `plaintext_not_stored` | The field is unreadable with the right key, readable with a wrong one, unreadable through a key ring that lists another key first, or stored in clear. |
+| `roles_match_bootstrap` | Restored roles or memberships do not match `infrastructure/postgres-roles/bootstrap-app-roles.sql`. |
+| `grants_match_bootstrap` | Table-level `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or `TRUNCATE` privileges on non-partition `public` tables do not match the rules parsed from `bootstrap-app-roles.sql` and `bootstrap-narrow-grants.sql` (column-level grants, leaf-partition revocations, and sequence, schema, database, and default privileges are enforced inside PostgreSQL by those scripts at bootstrap time). |
+| `application_health_ready` | The backend started under `ENVIRONMENT=testing` with `ue_app` did not return HTTP 200 with `{"status": "ready"}` from `GET /health/ready`. |
+| `row_level_security_enforced_for_ue_app` | As `ue_app`, reading with `app.current_tenant` set failed to return the probed group row (the seeded row in `run`, or in `restore-dump` an existing `public.groups` row with a non-null `tenant_id` when present and a throwaway row seeded after recording `profile.table_row_counts` otherwise), or reading without a tenant returned a row. |
 
 A run is evidence for its own source revision, profile and the Docker host only.
 Attach the report and the commit to the release or audit record.
@@ -241,15 +311,15 @@ Attach the report and the commit to the release or audit record.
 - That production data or infrastructure can be restored. The dataset is
   synthetic and small, and the Alembic schema is empty apart from the drill's
   own table, so application tables are compared by count and structure only.
-- Everything in the `not_measured` list of each report: detection and decision, retrieval of
-  the real key rings, application roles and grants, application start, DNS,
-  ingress and TLS, transfer from a remote backup location, and real
-  infrastructure provisioning.
+- Everything in the `not_measured` list of each report: detection and decision,
+  retrieval of the real key rings, DNS, ingress, TLS, gateway, workers,
+  frontend services, transfer from a remote backup location, and real
+  infrastructure provisioning. The backend readiness start runs under
+  `ENVIRONMENT=testing` and does not exercise production-mode startup checks
+  (`ENVIRONMENT=production`), DNS, ingress, TLS, gateway, workers, or frontend
+  services.
 - That the production encryption keys are available and correct. The drill uses
   the same primitive (Fernet and MultiFernet) with keys it generates.
-- That the application can use the restored database. The backup CLI dumps with
-  `--no-owner --no-privileges`; ownership and grants for the application roles
-  come from the role bootstrap, which the drill replaces with `NOLOGIN` roles.
 - Behaviour with a writer that updates or deletes, or that commits a row before
   its object is stored; the order the drill assumes is object first, row second.
 - That backups are taken every 12 hours. The Helm cron job is scheduled at
@@ -261,8 +331,9 @@ Attach the report and the commit to the release or audit record.
   [backup metrics and alerts](database-backup-restore.md#metrics-and-alerts).
   `snapshot` still requires the operator to quiesce writers.
 - That a `restore-dump` run restores production data. It restores the file it is
-  given, on a throwaway server, without the real roles, grants, extensions
-  other than those in the pinned image, object storage or the application.
+  given on a throwaway server with the repository's role bootstrap and backend
+  API, without production data, real key rings, extensions other than those in
+  the pinned image, object storage, gateway, workers or frontend services.
 - That a whole Compose backup restores: the SpiceDB and Temporal dumps, the file
   backup and the off-host copy are not covered by any drill command. Their restore
   is the manual
@@ -306,6 +377,7 @@ checklist to time:
   and Temporal databases and the uploaded files are backed up, with a dedicated
   read-only database login, metrics with an alert rule, and an off-host copy that
   stays off until the operator configures it.
+- **Working-application restore (owner decision, 2026-12-29).** A system counts as restored only when the application works with it: real roles and grants are restored through `infrastructure/postgres-roles`, the backend starts with login `ue_app`, `/health/ready` answers 200, row-level security is active for `ue_app`, and RTO is measured to that point.
 
 ## Proposals awaiting an owner decision
 
