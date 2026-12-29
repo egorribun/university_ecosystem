@@ -13,8 +13,10 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
+from app.models import User, UserProfile
 from app.models.chat import (
     Attachment,
     Chat,
@@ -677,3 +679,49 @@ async def test_a_deleted_message_is_not_unread_and_still_dates_its_chat(
     ]
     assert await repo.get_unread_count(direct.id, me.id) == 0
     assert await repo.get_unread_count(group.id, me.id, "group") == 0
+
+
+@pytest.mark.asyncio
+async def test_active_user_lookups_exclude_deactivated_and_erased_accounts(
+    db_session, user_factory, repo
+):
+    with_profile = await user_factory(full_name="Active Member")
+    without_profile = await user_factory()
+    deactivated = await user_factory()
+    erased = await user_factory()
+
+    await db_session.execute(
+        delete(UserProfile).where(UserProfile.user_id == without_profile.id)
+    )
+    await db_session.execute(
+        update(User).where(User.id == deactivated.id).values(is_active=False)
+    )
+    await db_session.execute(
+        update(User)
+        .where(User.id == erased.id)
+        .values(is_active=False, hashed_password=ANONYMIZED_USER_CREDENTIAL)
+    )
+    await db_session.commit()
+
+    found_with_profile = await repo.get_active_user(with_profile.id)
+    found_without_profile = await repo.get_active_user(without_profile.id)
+    found_deactivated = await repo.get_active_user(deactivated.id)
+    found_erased = await repo.get_active_user(erased.id)
+    found_missing = await repo.get_active_user(uuid.uuid4())
+
+    assert found_with_profile is not None
+    assert found_with_profile.id == with_profile.id
+    assert found_without_profile is not None
+    assert found_without_profile.id == without_profile.id
+    assert found_deactivated is None
+    assert found_erased is None
+    assert found_missing is None
+
+    active_users = await repo.get_active_users_by_ids(
+        [with_profile.id, without_profile.id, deactivated.id, erased.id]
+    )
+    assert {user.id for user in active_users} == {
+        with_profile.id,
+        without_profile.id,
+    }
+    assert await repo.get_active_users_by_ids([]) == []

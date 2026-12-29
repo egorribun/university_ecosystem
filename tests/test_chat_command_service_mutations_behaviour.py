@@ -38,6 +38,7 @@ def _make_uow() -> MagicMock:
     uow.chats.update_timestamp_by_id = AsyncMock()
     uow.chats.mark_chat_notifications_read = AsyncMock(return_value=0)
     uow.chats.delete_message_notifications = AsyncMock(return_value=0)
+    uow.chats.delete_chat_notifications_for_user = AsyncMock(return_value=0)
     uow.chats.delete_chat = AsyncMock()
     uow.chats.remove_participant = AsyncMock(return_value=1)
     uow.chats.select_group_heir = AsyncMock(return_value=None)
