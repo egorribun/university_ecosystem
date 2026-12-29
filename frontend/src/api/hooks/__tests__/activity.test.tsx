@@ -20,7 +20,6 @@ const apiMock = vi.hoisted(() => ({
 vi.mock("@/api/client", () => ({ default: apiMock }))
 
 import {
-  ActivitySummaryUnavailableError,
   activityQueryKey,
   activitySummaryOptions,
   useActivitySummaryQuery,
@@ -663,7 +662,6 @@ describe("useActivitySummaryQuery", () => {
     await queryPromise
 
     expect(resolved).toBe(false)
-    expect(caughtError).toBeDefined()
-    expect(caughtError).not.toBeInstanceOf(ActivitySummaryUnavailableError)
+    expect(caughtError).toBe(controller.signal.reason)
   })
 })

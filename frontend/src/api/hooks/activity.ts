@@ -148,7 +148,7 @@ const fetchActivitySummary = async (
     for (const { reason } of rejected) {
       if (isRequestCancellation(reason)) throw reason
     }
-    if (signal?.aborted) throw signal.reason ?? error
+    if (signal?.aborted) throw signal.reason
     for (const { reason } of rejected) {
       const fallbackStatus = isAxiosError(reason) ? reason.response?.status : undefined
       if (fallbackStatus === 401 || fallbackStatus === 403 || fallbackStatus === 429) {
