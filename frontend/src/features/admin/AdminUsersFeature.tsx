@@ -87,13 +87,13 @@ export function AdminUsersFeature() {
   const { dialogId, openStepUpFor, closeStepUp, completeStepUp } = useStepUpAction()
   const actingUserId = userContext?.id
   const { t } = useTranslation("admin")
-  const [userToDelete, setUserToDelete] = useState<string | null>(null)
+  const [userToDelete, setUserToDelete] = useState<AdminUser | null>(null)
   const [deletingMutationScope, setDeletingMutationScope] = useState<MutationScope | null>(null)
   const [mutationErrors, setMutationErrors] = useState<Map<MutationScope, true>>(() => new Map())
   const latestMutationRequestIds = useRef(new Map<MutationScope, number>())
   const nextMutationRequestId = useRef(0)
   const isDeleting =
-    userToDelete !== null && deletingMutationScope === deleteMutationScope(userToDelete)
+    userToDelete !== null && deletingMutationScope === deleteMutationScope(userToDelete.id)
 
   useEffect(() => {
     latestMutationRequestIds.current.clear()
@@ -158,8 +158,8 @@ export function AdminUsersFeature() {
     [beginMutation, openStepUpFor, queryClient, reportMutationError]
   )
 
-  const handleDelete = useCallback((userId: string) => {
-    setUserToDelete(userId)
+  const handleDelete = useCallback((user: AdminUser) => {
+    setUserToDelete(user)
   }, [])
 
   const executeDelete = useCallback(
@@ -171,12 +171,12 @@ export function AdminUsersFeature() {
         await api.delete(`/users/${userId}`)
         if (latestMutationRequestIds.current.get(scope) !== requestId) return
         void invalidateAllAdminUsers(queryClient)
-        setUserToDelete((currentUserId) => (currentUserId === userId ? null : currentUserId))
+        setUserToDelete((currentUser) => (currentUser?.id === userId ? null : currentUser))
       } catch (error) {
         if (!options?.skipStepUp && isStepUpError(error)) {
           // The deletion was already confirmed: close that dialog, verify MFA,
           // then send it once more without asking again.
-          setUserToDelete((currentUserId) => (currentUserId === userId ? null : currentUserId))
+          setUserToDelete((currentUser) => (currentUser?.id === userId ? null : currentUser))
           openStepUpFor(() => executeDelete(userId, { skipStepUp: true }))
           return
         }
@@ -278,10 +278,10 @@ export function AdminUsersFeature() {
             <div className="text-right">
               <button
                 type="button"
-                onClick={() => void handleDelete(row.original.id)}
+                onClick={() => void handleDelete(row.original)}
                 className={deleteButtonClassName}
-                aria-label={t("users.table.deleteUser")}
-                title={t("users.table.deleteUser")}
+                aria-label={t("users.table.deleteUserFor", { name: row.original.full_name })}
+                title={t("users.table.deleteUserFor", { name: row.original.full_name })}
               >
                 <Trash2 className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -435,10 +435,10 @@ export function AdminUsersFeature() {
                     {user.id !== userContext?.id && (
                       <button
                         type="button"
-                        onClick={() => void handleDelete(user.id)}
+                        onClick={() => void handleDelete(user)}
                         className={cn(deleteButtonClassName, "absolute top-3 right-3")}
-                        aria-label={t("users.table.deleteUser")}
-                        title={t("users.table.deleteUser")}
+                        aria-label={t("users.table.deleteUserFor", { name: user.full_name })}
+                        title={t("users.table.deleteUserFor", { name: user.full_name })}
                       >
                         <Trash2 className="h-5 w-5" aria-hidden="true" />
                       </button>
@@ -475,11 +475,11 @@ export function AdminUsersFeature() {
       <ConfirmDialog
         open={userToDelete !== null}
         title={t("users.confirmDelete")}
-        message={t("users.confirmDeleteDescription")}
+        message={t("users.confirmDeleteDescription", { name: userToDelete?.full_name ?? "" })}
         confirmText={t("common:buttons.delete")}
         cancelText={t("common:buttons.cancel")}
         variant="danger"
-        onConfirm={() => void executeDelete(userToDelete!)}
+        onConfirm={() => void executeDelete(userToDelete!.id)}
         onCancel={() => setUserToDelete(null)}
         isLoading={isDeleting}
       />

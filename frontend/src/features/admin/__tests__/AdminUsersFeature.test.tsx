@@ -285,9 +285,11 @@ describe("AdminUsersFeature behavioral contracts", () => {
     expect(within(desktopStudentGroup).getByRole("option", { name: "Beta" })).toHaveValue("g2")
     expect(desktopStudentGroup).toHaveValue("g1")
 
-    const desktopDeleteButton = within(studentRow).getByRole("button", { name: "Delete user" })
-    expect(desktopDeleteButton).toHaveAttribute("aria-label", "Delete user")
-    expect(desktopDeleteButton).toHaveAttribute("title", "Delete user")
+    const desktopDeleteButton = within(studentRow).getByRole("button", {
+      name: "Delete user Alice Student",
+    })
+    expect(desktopDeleteButton).toHaveAttribute("aria-label", "Delete user Alice Student")
+    expect(desktopDeleteButton).toHaveAttribute("title", "Delete user Alice Student")
 
     const unassignedRow = getDesktopRow(table, "Bob Unassigned")
     const unassignedSelect = within(unassignedRow).getByRole("combobox", {
@@ -317,13 +319,15 @@ describe("AdminUsersFeature behavioral contracts", () => {
 
     const currentCard = getMobileCard("Current Admin")
     expect(
-      within(currentCard).queryByRole("button", { name: "Delete user" })
+      within(currentCard).queryByRole("button", { name: /^Delete user/ })
     ).not.toBeInTheDocument()
 
     const studentCard = getMobileCard("Alice Student")
-    const mobileDeleteButton = within(studentCard).getByRole("button", { name: "Delete user" })
-    expect(mobileDeleteButton).toHaveAttribute("aria-label", "Delete user")
-    expect(mobileDeleteButton).toHaveAttribute("title", "Delete user")
+    const mobileDeleteButton = within(studentCard).getByRole("button", {
+      name: "Delete user Alice Student",
+    })
+    expect(mobileDeleteButton).toHaveAttribute("aria-label", "Delete user Alice Student")
+    expect(mobileDeleteButton).toHaveAttribute("title", "Delete user Alice Student")
 
     const mobileGroupSelect = within(studentCard).getByRole("combobox", {
       name: "Group for Alice Student",
@@ -445,12 +449,10 @@ describe("AdminUsersFeature behavioral contracts", () => {
     const table = await screen.findByRole("table")
     const studentRow = getDesktopRow(table, "Alice Student")
 
-    await user.click(within(studentRow).getByRole("button", { name: "Delete user" }))
+    await user.click(within(studentRow).getByRole("button", { name: "Delete user Alice Student" }))
 
     const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
-    expect(dialog).toHaveAccessibleDescription(
-      "Are you sure you want to delete this user? This action cannot be undone."
-    )
+    expect(dialog).toHaveAccessibleDescription(/Alice Student/)
     const confirmButton = within(dialog).getByRole("button", { name: "Delete" })
     const cancelButton = within(dialog).getByRole("button", { name: "Cancel" })
 
@@ -481,7 +483,9 @@ describe("AdminUsersFeature behavioral contracts", () => {
     const table = await screen.findByRole("table")
 
     await user.click(
-      within(getDesktopRow(table, "Alice Student")).getByRole("button", { name: "Delete user" })
+      within(getDesktopRow(table, "Alice Student")).getByRole("button", {
+        name: "Delete user Alice Student",
+      })
     )
     const firstDialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
     await user.click(within(firstDialog).getByRole("button", { name: "Delete" }))
@@ -496,7 +500,9 @@ describe("AdminUsersFeature behavioral contracts", () => {
     // Re-open delete for the exact same user under the new admin before confirming:
     // the prior admin's in-flight scope must have been cleared.
     await user.click(
-      within(getDesktopRow(table, "Alice Student")).getByRole("button", { name: "Delete user" })
+      within(getDesktopRow(table, "Alice Student")).getByRole("button", {
+        name: "Delete user Alice Student",
+      })
     )
     const nextDialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
     const nextConfirmButton = within(nextDialog).getByRole("button", { name: "Delete" })
@@ -558,7 +564,9 @@ describe("AdminUsersFeature behavioral contracts", () => {
     rerenderWithAuth(makeAuthValue(currentAdmin, false, { requireMfa }))
 
     await user.click(
-      within(getDesktopRow(table, "Alice Student")).getByRole("button", { name: "Delete user" })
+      within(getDesktopRow(table, "Alice Student")).getByRole("button", {
+        name: "Delete user Alice Student",
+      })
     )
     const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
     await user.click(within(dialog).getByRole("button", { name: "Delete" }))
@@ -601,7 +609,9 @@ describe("AdminUsersFeature behavioral contracts", () => {
     const table = await screen.findByRole("table")
 
     await user.click(
-      within(getDesktopRow(table, "Carol Teacher")).getByRole("button", { name: "Delete user" })
+      within(getDesktopRow(table, "Carol Teacher")).getByRole("button", {
+        name: "Delete user Carol Teacher",
+      })
     )
     const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
     await user.click(within(dialog).getByRole("button", { name: "Delete" }))
@@ -727,7 +737,7 @@ describe("AdminUsersFeature behavioral contracts", () => {
     expect(screen.getByText("Page 5 of 5")).toBeInTheDocument()
 
     await user.click(
-      within(getDesktopRow(table, "User 41")).getByRole("button", { name: "Delete user" })
+      within(getDesktopRow(table, "User 41")).getByRole("button", { name: "Delete user User 41" })
     )
     const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
     await user.click(within(dialog).getByRole("button", { name: "Delete" }))
