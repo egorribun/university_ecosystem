@@ -342,4 +342,96 @@ describe("stored news bodies", () => {
     expect(estimateReadingTime(stored("unclosed comparison"))).toBe(1)
     expect(estimateReadingTime(`x <y ${"word ".repeat(660)} > tail`)).toBe(3)
   })
+
+  it.each([
+    "List<A>",
+    "List<B>",
+    "List<I>",
+    "List<S>",
+    "List<U>",
+    "List<P>",
+    "List<Q>",
+    "Type<Em>",
+    "Список<A>",
+  ])("keeps word-adjacent bare tag %j visible across render modes and preview", async (token) => {
+    const body = `Use ${token} here.`
+    for (const content of [body, `## Title\n\n${body}`]) {
+      const { container, unmount } = render(<NewsDetailBody content={content} />)
+      expect(container.textContent).toContain(token)
+      expectInert(container)
+      unmount()
+
+      const server = document.createElement("template")
+      server.innerHTML = renderToString(<NewsDetailBody content={content} />)
+      expect(server.content.textContent).toContain(token)
+      expectInert(server.content)
+    }
+
+    expect(markdownToPreviewText(await sanitizeNewsText(body))).toContain(token)
+  })
+
+  it("keeps word-adjacent bare tag visible inside block HTML across render modes and preview", async () => {
+    const body = "<p>Type List<P> here</p>"
+    const markdown = render(<NewsDetailBody content={`## Title\n\n${body}`} />)
+    await waitFor(() => expect(markdown.container.querySelector("p")).not.toBeNull())
+    expect(markdown.container.querySelector("p")?.textContent).toBe("Type List<P> here")
+    expectInert(markdown.container)
+    markdown.unmount()
+
+    const plain = render(<NewsDetailBody content={body} />)
+    expect(plain.container.textContent).toContain("List<P>")
+    expectInert(plain.container)
+    plain.unmount()
+
+    const server = document.createElement("template")
+    server.innerHTML = renderToString(<NewsDetailBody content={`## Title\n\n${body}`} />)
+    expect(server.content.textContent).toContain("List<P>")
+    expectInert(server.content)
+
+    expect(markdownToPreviewText(await sanitizeNewsText(body))).toContain("List<P>")
+  })
+
+  it("renders ordinary bold and italic tags while keeping word-adjacent bare tags visible", async () => {
+    const bold = render(<NewsDetailBody content={"## Title\n\n<b>bold</b>"} />)
+    await waitFor(() => expect(bold.container.querySelector("b")?.textContent).toBe("bold"))
+    expectInert(bold.container)
+    bold.unmount()
+
+    const italic = render(<NewsDetailBody content={"## Title\n\n<i>italic</i>"} />)
+    await waitFor(() => expect(italic.container.querySelector("i")?.textContent).toBe("italic"))
+    expectInert(italic.container)
+    italic.unmount()
+
+    const mixed = render(
+      <NewsDetailBody content={"## Title\n\n<b>Use List<B> and <i>List<I></i></b>"} />
+    )
+    await waitFor(() => expect(mixed.container.querySelector("b i")).not.toBeNull())
+    expect(mixed.container.querySelector("b")?.textContent).toContain("Use List<B> and ")
+    expect(mixed.container.querySelector("b i")?.textContent).toBe("List<I>")
+    expect(mixed.container.textContent).toContain("List<B>")
+    expect(mixed.container.textContent).toContain("List<I>")
+    expectInert(mixed.container)
+    mixed.unmount()
+  })
+
+  it.each([
+    'List<A href="javascript:alert(1)">x</a>',
+    'List<B onclick="alert(1)">x',
+    "List<A<script>alert(1)</script>>",
+    "List<B><script>alert(1)</script>",
+    "List<B></b",
+  ])("keeps dangerous or broken word-adjacent tag %j inert", async (body) => {
+    for (const content of [body, `## Title\n\n${body}`]) {
+      const { container, unmount } = render(<NewsDetailBody content={content} />)
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expectInert(container)
+      unmount()
+
+      const server = document.createElement("template")
+      server.innerHTML = renderToString(<NewsDetailBody content={content} />)
+      expectInert(server.content)
+    }
+  })
 })
