@@ -40,7 +40,7 @@ from app.models.chat import (
 )
 from app.models.domain_events import StoredEvent
 from app.models.users import User
-from app.repositories.chat_repository import ChatRepository, _receipt_utc
+from app.repositories.chat_repository import ChatRepository
 from app.schemas.dtos.chat import ChatDTO
 
 _NOW = datetime.now(UTC)
@@ -982,11 +982,14 @@ async def test_update_timestamp_touches_only_the_named_chat(db_session, user_fac
 
 
 def test_a_receipt_time_keeps_its_instant():
+    repo = ChatRepository(SimpleNamespace())
     naive = datetime(2026, 5, 4, 12, 0)
     aware = datetime(2026, 5, 4, 12, 0, tzinfo=timezone(timedelta(hours=3)))
 
-    assert _receipt_utc(naive) == datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
-    assert _receipt_utc(aware) == datetime(2026, 5, 4, 9, 0, tzinfo=UTC)
+    assert repo._ensure_utc(naive) == datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
+    converted = repo._ensure_utc(aware)
+    assert converted == datetime(2026, 5, 4, 9, 0, tzinfo=UTC)
+    assert converted.tzinfo is UTC
 
 
 def test_a_session_without_a_bind_accessor_has_no_dialect():

@@ -1232,6 +1232,33 @@ describe("private API session isolation", () => {
     }
   )
 
+  it.each([{ cache: "no-store" as const }, { headers: { "Cache-Control": "no-store" } }])(
+    "removes a previously cached 200 when a no-store request receives 404 %j",
+    async (options) => {
+      api.setSessionHash("account-a")
+      await request()
+      expect(entries.size).toBe(1)
+      fetchMock.mockResolvedValueOnce(new Response("missing", { status: 404 }))
+      const response = await request(undefined, options)
+      expect(response.status).toBe(404)
+      expect([...entries.values()].every((cache) => cache.size === 0)).toBe(true)
+    }
+  )
+
+  it.each([{ cache: "no-store" as const }, { headers: { "Cache-Control": "no-store" } }])(
+    "clears session caches when a no-store request receives 401 %j",
+    async (options) => {
+      api.setSessionHash("account-a")
+      await request()
+      expect(entries.size).toBe(1)
+      fetchMock.mockResolvedValueOnce(new Response("unauthorized", { status: 401 }))
+      const response = await request(undefined, options)
+      expect(response.status).toBe(401)
+      expect(api.getSessionHash()).toBeNull()
+      expect(entries.size).toBe(0)
+    }
+  )
+
   it.each([
     { options: { cache: "no-store" as const }, clientId: "client-a" },
     { options: { headers: { "Cache-Control": "no-store" } }, clientId: "client-a" },

@@ -198,3 +198,6 @@ class TestCorsSettingsClosure:
         monkeypatch.setenv("TRUSTED_PROXIES", ",".join(entries))
 
         assert SecuritySettings().trusted_proxies_list == entries
+
+    def test_default_cors_allow_headers_include_cache_control(self):
+        assert "Cache-Control" in CorsSettingsMixin().cors_allow_headers_list

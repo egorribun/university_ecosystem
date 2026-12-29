@@ -206,15 +206,20 @@ export function applyReadFrame(
   if (!old || !frame.read_at) return old
   const readAtEpoch = messageEpochMicroseconds(frame.read_at)
   if (readAtEpoch === null) return old
-  return {
-    ...old,
-    items: old.items.map((m) => {
-      if (m.sender_id === frame.user_id) return m
-      const createdAtEpoch = messageEpochMicroseconds(m.created_at)
-      if (createdAtEpoch === null || createdAtEpoch > readAtEpoch) return m
-      return { ...m, read_status: true, read_at: frame.read_at }
-    }),
-  }
+  let changed = false
+  const items = old.items.map((m) => {
+    if (m.sender_id === frame.user_id) return m
+    const createdAtEpoch = messageEpochMicroseconds(m.created_at)
+    if (createdAtEpoch === null || createdAtEpoch > readAtEpoch) return m
+    const existingReadAtEpoch = m.read_at ? messageEpochMicroseconds(m.read_at) : null
+    if (existingReadAtEpoch !== null && readAtEpoch < existingReadAtEpoch) return m
+    if (m.read_status && existingReadAtEpoch !== null && readAtEpoch === existingReadAtEpoch) {
+      return m
+    }
+    changed = true
+    return { ...m, read_status: true, read_at: frame.read_at }
+  })
+  return changed ? { ...old, items } : old
 }
 
 /** The type of a chat as the list or the detail cache knows it; undefined when neither does. */
@@ -355,6 +360,7 @@ interface ReplayRestRecoveryState {
   refreshing: boolean
   nextAllowedAt: number
   timer: ReturnType<typeof setTimeout> | undefined
+  owns: () => boolean
 }
 
 /**
@@ -495,7 +501,7 @@ export function useChatWebSocket({
     const runPendingRefresh = (chatId: string, state: ReplayRestRecoveryState) => {
       if (rooms.get(chatId) !== state) return
       state.timer = undefined
-      if (!state.pending) {
+      if (!state.pending || !mountedRef.current || !transportEnabledRef.current || !state.owns()) {
         rooms.delete(chatId)
         return
       }
@@ -511,6 +517,7 @@ export function useChatWebSocket({
       state.nextAllowedAt = Date.now() + REPLAY_REST_RESYNC_MIN_INTERVAL_MS
       const earlier = queryClient.getQueryState(["messages", chatId])
       const sharesEarlierRequest = earlier?.fetchStatus === "fetching" && earlier.data === undefined
+      const ownsForRun = state.owns
       void Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["messages", chatId],
@@ -519,7 +526,15 @@ export function useChatWebSocket({
         queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" }),
       ])
         .then(() => {
-          if (!sharesEarlierRequest || rooms.get(chatId) !== state) return
+          if (
+            !sharesEarlierRequest ||
+            rooms.get(chatId) !== state ||
+            !mountedRef.current ||
+            !transportEnabledRef.current ||
+            !ownsForRun()
+          ) {
+            return
+          }
           return queryClient.invalidateQueries({
             queryKey: ["messages", chatId],
             refetchType: "active",
@@ -537,12 +552,13 @@ export function useChatWebSocket({
           state.timer = setTimeout(() => runPendingRefresh(chatId, state), cooldownDelay)
         })
     }
-    const schedule = (chatId: string) => {
+    const schedule = (chatId: string, owns: () => boolean = captureSessionEpoch()) => {
       let state = rooms.get(chatId)
       if (!state) {
-        state = { pending: false, refreshing: false, nextAllowedAt: 0, timer: undefined }
+        state = { pending: false, refreshing: false, nextAllowedAt: 0, timer: undefined, owns }
         rooms.set(chatId, state)
       }
+      state.owns = owns
       state.pending = true
       if (state.refreshing || state.timer !== undefined) return
 
@@ -571,6 +587,9 @@ export function useChatWebSocket({
   // render cache. Keep transport deduplication independent and bounded for the
   // complete authenticated hook session, including reconnects.
   const seenMessageIdsRef = useRef<Set<string>>(new Set())
+  const suppressedEchoesRef = useRef<Map<string, { ids: Set<string>; owns: () => boolean }>>(
+    new Map()
+  )
   const seenMessageSessionRef = useRef(currentUserId)
 
   // Invalidate old-account callbacks during commit, before passive reconnect effects.
@@ -579,6 +598,7 @@ export function useChatWebSocket({
       accountEpochRef.current += 1
       clearReplayCheckpoints(seenMessageSessionRef.current)
       seenMessageIdsRef.current.clear()
+      suppressedEchoesRef.current.clear()
       replayRestRecoveryRef.clear()
       pendingRevocationChecksRef.current.clear()
       seenMessageSessionRef.current = currentUserId
@@ -606,6 +626,58 @@ export function useChatWebSocket({
   }, [])
 
   useEffect(() => retainReplayCheckpoints(currentUserId), [currentUserId])
+
+  useEffect(() => {
+    const suppressedEchoes = suppressedEchoesRef.current
+    const markSuppressedStale = () => {
+      if (suppressedEchoes.size === 0) return
+      const pendingChatIds = [...suppressedEchoes.keys()]
+      suppressedEchoes.clear()
+      for (const chatId of pendingChatIds) {
+        void queryClient.invalidateQueries({
+          queryKey: ["messages", chatId],
+          refetchType: "none",
+        })
+      }
+      void queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
+    }
+    if (!enabled) {
+      markSuppressedStale()
+      return
+    }
+    const unsubscribe = queryClient.getMutationCache().subscribe((event) => {
+      if (
+        suppressedEchoes.size === 0 ||
+        !mountedRef.current ||
+        !transportEnabledRef.current ||
+        event.type !== "updated" ||
+        (event.action.type !== "success" && event.action.type !== "error")
+      ) {
+        return
+      }
+      const pendingChatIds = new Set<string>()
+      for (const mutation of queryClient
+        .getMutationCache()
+        .findAll({ mutationKey: SEND_MESSAGE_MUTATION_KEY, status: "pending" })) {
+        const variables = mutation.state.variables as { chatId?: unknown } | undefined
+        if (variables?.chatId !== undefined) pendingChatIds.add(String(variables.chatId))
+      }
+      for (const [chatId, { ids, owns }] of [...suppressedEchoes.entries()]) {
+        if (pendingChatIds.has(chatId)) continue
+        suppressedEchoes.delete(chatId)
+        if (!owns()) continue
+        const items =
+          queryClient.getQueryData<MessagesListResponse>(["messages", chatId])?.items ?? []
+        if ([...ids].some((id) => !items.some((message) => message.id === id))) {
+          replayRestRecoveryRef.schedule(chatId, owns)
+        }
+      }
+    })
+    return () => {
+      unsubscribe()
+      markSuppressedStale()
+    }
+  }, [queryClient, enabled, currentUserId, replayRestRecoveryRef])
 
   const sendRoomJoin = useConstant(
     () =>
@@ -1229,8 +1301,16 @@ export function useChatWebSocket({
                 if (
                   selfAuthored &&
                   isPendingSendEcho(queryClient, validated.chat_id, validated.message.content)
-                )
+                ) {
+                  const existing = suppressedEchoesRef.current.get(validated.chat_id)
+                  const ids = existing?.owns() ? existing.ids : new Set<string>()
+                  ids.add(validated.message.id)
+                  suppressedEchoesRef.current.set(validated.chat_id, {
+                    ids,
+                    owns: captureSessionEpoch(),
+                  })
                   break
+                }
 
                 // `validated.message` is the Valibot `ParsedMessage`
                 // (attachments/sender validated shape-only as Record<string,unknown>);
@@ -1282,6 +1362,7 @@ export function useChatWebSocket({
               }
 
               case "typing": {
+                if (validated.user_id === currentUserId) break
                 // Per-chat cap replaces global 100 cap (was).
                 // Global cap starved low-activity chats when many chats were active.
                 const MAX_TYPING_PER_CHAT = 20

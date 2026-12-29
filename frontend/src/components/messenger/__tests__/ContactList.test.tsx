@@ -1,4 +1,4 @@
-import { createEvent, render, screen, fireEvent } from "@testing-library/react"
+import { createEvent, render, screen, fireEvent, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
 import { createElement, forwardRef, type ReactNode } from "react"
 
@@ -1068,5 +1068,47 @@ describe("ContactList — populated contacts", () => {
     expect(fireEvent.keyDown(bobRow, { key: "Enter" })).toBe(false)
     expect(fireEvent.keyDown(bobRow, { key: "ArrowDown" })).toBe(false)
     expect(fireEvent.keyDown(bobRow, { key: "End" })).toBe(false)
+  })
+
+  it("keeps non-virtualized list items owned by the list", () => {
+    const contacts = [mockContacts[0]!, mockContacts[1]!]
+    render(<ContactList contacts={contacts} selectedId={null} onSelect={() => {}} />, { wrapper })
+
+    const list = screen.getByRole("list")
+    const items = within(list).getAllByRole("listitem")
+    expect(items.length).toBeGreaterThan(0)
+    for (const item of items) {
+      const parent = item.parentElement
+      const isDirectChild = parent === list
+      const isPresentationalWrapperChild =
+        parent !== null &&
+        ["presentation", "none"].includes(parent.getAttribute("role") ?? "") &&
+        parent.parentElement === list
+      expect(isDirectChild || isPresentationalWrapperChild).toBe(true)
+    }
+  })
+
+  it("keeps virtualized list items owned by the list", () => {
+    // Above the 50-contact virtualization threshold so virtualized rendering is active.
+    const contacts = Array.from({ length: 51 }, (_, index) => ({
+      ...mockContacts[0]!,
+      id: `conversation-${index}`,
+      name: `Conversation ${index}`,
+    }))
+    render(<ContactList contacts={contacts} selectedId={null} onSelect={() => {}} />, { wrapper })
+
+    const list = screen.getByRole("list")
+    const items = within(list).getAllByRole("listitem")
+    expect(items.length).toBeGreaterThan(0)
+    expect(items.length).toBeLessThan(contacts.length)
+    for (const item of items) {
+      const parent = item.parentElement
+      const isDirectChild = parent === list
+      const isPresentationalWrapperChild =
+        parent !== null &&
+        ["presentation", "none"].includes(parent.getAttribute("role") ?? "") &&
+        parent.parentElement === list
+      expect(isDirectChild || isPresentationalWrapperChild).toBe(true)
+    }
   })
 })

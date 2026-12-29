@@ -6,9 +6,11 @@ import asyncio
 import contextlib
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import nats
+import nats.errors
+import nats.js.errors
 import pytest
 
 import app.core.nats_broker as nats_broker_module
@@ -435,3 +437,833 @@ async def test_a_slow_beat_sends_nothing_for_a_message_settled_meanwhile(
     # A beat after the nak would replace its retry delay with the ack wait.
     failing.nak.assert_awaited_once()
     failing.in_progress.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_run_worker_recovers_after_connection_closed_on_fetch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    old_nc = MagicMock()
+    old_nc.is_connected = False
+    old_nc.close = AsyncMock()
+    new_nc = MagicMock()
+    new_nc.is_connected = True
+    new_nc.close = AsyncMock()
+
+    mock_js = AsyncMock()
+    sub1 = AsyncMock()
+    sub2 = AsyncMock()
+    mock_js.pull_subscribe.side_effect = [sub1, sub2]
+
+    broker._nc = old_nc
+    broker._js = mock_js
+
+    msg = _message("worker.recover.closed")
+    handled = asyncio.Event()
+
+    @broker.task(name="worker.recover.closed")
+    async def handler() -> None:
+        handled.set()
+
+    sub1.fetch.side_effect = [
+        nats.errors.ConnectionClosedError(),
+        asyncio.CancelledError(),
+    ]
+    sub2.fetch.side_effect = [[msg], asyncio.CancelledError()]
+
+    connect_state_on_call: list[tuple[object, object]] = []
+
+    async def fake_connect() -> None:
+        connect_state_on_call.append((broker._nc, broker._js))
+        broker._nc = new_nc
+        broker._js = mock_js
+
+    real_sleep = asyncio.sleep
+
+    async def instant_sleep(_delay: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(broker, "connect", fake_connect)
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", instant_sleep)
+
+    with contextlib.suppress(asyncio.CancelledError):
+        await broker.run_worker()
+
+    assert connect_state_on_call == [(None, None)]
+    old_nc.close.assert_awaited_once()
+    assert mock_js.pull_subscribe.await_count == 2
+    assert sub1.fetch.await_count == 1
+    assert handled.is_set()
+    msg.ack.assert_awaited_once()
+    msg.nak.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_run_worker_reprovisions_jetstream_and_resubscribes_after_dead_sub(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    mock_js.add_stream.return_value = None
+    mock_js.update_stream.return_value = None
+    sub1 = AsyncMock()
+    sub2 = AsyncMock()
+    mock_js.pull_subscribe.side_effect = [sub1, sub2]
+
+    mock_nc = MagicMock()
+    mock_nc.is_connected = True
+    mock_nc.jetstream.return_value = mock_js
+    mock_nc.close = AsyncMock()
+
+    broker._nc = mock_nc
+    broker._js = mock_js
+
+    msg = _message("worker.recover.dead_sub")
+    handled = asyncio.Event()
+
+    @broker.task(name="worker.recover.dead_sub")
+    async def handler() -> None:
+        handled.set()
+
+    sub1.fetch.side_effect = [
+        nats.js.errors.ServiceUnavailableError(),
+        asyncio.CancelledError(),
+    ]
+    sub2.fetch.side_effect = [[msg], asyncio.CancelledError()]
+
+    original_connect = broker.connect
+    connect_state_on_call: list[tuple[object, object]] = []
+
+    async def spy_connect() -> None:
+        connect_state_on_call.append((broker._nc, broker._js))
+        await original_connect()
+
+    real_sleep = asyncio.sleep
+
+    async def instant_sleep(_delay: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(broker, "connect", spy_connect)
+    monkeypatch.setattr(
+        nats_broker_module,
+        "NATS",
+        MagicMock(
+            side_effect=AssertionError("expected reuse of connected NATS client")
+        ),
+    )
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", instant_sleep)
+
+    with contextlib.suppress(asyncio.CancelledError):
+        await broker.run_worker()
+
+    assert connect_state_on_call == [(mock_nc, None)]
+    assert broker._nc is mock_nc
+    mock_nc.close.assert_not_awaited()
+    mock_nc.jetstream.assert_called_once()
+    assert mock_js.add_stream.await_count == 5
+    assert mock_js.pull_subscribe.await_count == 2
+    assert sub1.fetch.await_count == 1
+    sub1.unsubscribe.assert_awaited_once()
+    assert handled.is_set()
+    msg.ack.assert_awaited_once()
+    msg.nak.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    ["ack_success", "ack_invalid_payload", "nak_retry"],
+)
+async def test_run_worker_heartbeat_stops_before_settlement(
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    mock_sub = AsyncMock()
+    mock_js.pull_subscribe.return_value = mock_sub
+    broker._js = mock_js
+
+    target_msg = _message(f"worker.settle.{case}")
+    if case == "ack_invalid_payload":
+        target_msg.data = b"{not-json"
+    sibling_msg = _message(f"worker.settle.{case}.sibling")
+    mock_sub.fetch.side_effect = [
+        [target_msg, sibling_msg],
+        asyncio.CancelledError(),
+    ]
+
+    entered_settle = asyncio.Event()
+    release_settle = asyncio.Event()
+    sibling_twice = asyncio.Event()
+    count_at_enter = 0
+    sibling_ticks = 0
+
+    async def fake_settle(*_args: object, **_kwargs: object) -> None:
+        nonlocal count_at_enter
+        count_at_enter = target_msg.in_progress.await_count
+        entered_settle.set()
+        await release_settle.wait()
+
+    async def sibling_in_progress() -> None:
+        nonlocal sibling_ticks
+        if entered_settle.is_set():
+            sibling_ticks += 1
+            if sibling_ticks >= 2:
+                sibling_twice.set()
+
+    settle_mock = target_msg.nak if case == "nak_retry" else target_msg.ack
+    settle_mock.side_effect = fake_settle
+    sibling_msg.in_progress.side_effect = sibling_in_progress
+
+    if case == "ack_success":
+
+        @broker.task(name=f"worker.settle.{case}")
+        async def success_handler() -> None:
+            return None
+
+    elif case == "nak_retry":
+
+        @broker.task(name=f"worker.settle.{case}")
+        async def failing_handler() -> None:
+            raise ValueError("retry later")
+
+    @broker.task(name=f"worker.settle.{case}.sibling")
+    async def sibling_handler() -> None:
+        return None
+
+    monkeypatch.setattr(nats_broker_module, "_IN_PROGRESS_INTERVAL_S", 0.01)
+    monkeypatch.setattr(nats_broker_module, "_MAX_DELIVERIES", 5)
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+
+    worker_task = asyncio.create_task(broker.run_worker())
+    try:
+        await asyncio.wait_for(entered_settle.wait(), timeout=2.0)
+        await asyncio.wait_for(sibling_twice.wait(), timeout=2.0)
+        assert target_msg.in_progress.await_count == count_at_enter
+
+        release_settle.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(worker_task, timeout=2.0)
+    finally:
+        release_settle.set()
+        await _stop(worker_task)
+
+    settle_mock.assert_awaited_once()
+    if case == "nak_retry":
+        target_msg.ack.assert_not_awaited()
+    else:
+        target_msg.nak.assert_not_awaited()
+    target_msg.term.assert_not_awaited()
+    sibling_msg.ack.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_run_worker_heartbeat_keeps_beating_during_dlq_and_stops_before_term(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    mock_sub = AsyncMock()
+    mock_js.pull_subscribe.return_value = mock_sub
+    broker._js = mock_js
+
+    target_msg = _message("worker.settle.term_dlq")
+    target_msg.metadata = SimpleNamespace(num_delivered=3)
+    sibling_msg = _message("worker.settle.term_dlq.sibling")
+    mock_sub.fetch.side_effect = [
+        [target_msg, sibling_msg],
+        asyncio.CancelledError(),
+    ]
+
+    entered_dlq = asyncio.Event()
+    release_dlq = asyncio.Event()
+    target_beat_during_dlq = asyncio.Event()
+    entered_term = asyncio.Event()
+    release_term = asyncio.Event()
+    sibling_twice_during_term = asyncio.Event()
+    count_at_dlq_enter = 0
+    count_at_term_enter = 0
+    sibling_ticks = 0
+
+    async def target_in_progress() -> None:
+        if entered_dlq.is_set() and not entered_term.is_set():
+            target_beat_during_dlq.set()
+
+    async def sibling_in_progress() -> None:
+        nonlocal sibling_ticks
+        if entered_term.is_set():
+            sibling_ticks += 1
+            if sibling_ticks >= 2:
+                sibling_twice_during_term.set()
+
+    async def fake_dead_letter(_payload: object, _error: str, _delivered: int) -> bool:
+        nonlocal count_at_dlq_enter
+        count_at_dlq_enter = target_msg.in_progress.await_count
+        entered_dlq.set()
+        await release_dlq.wait()
+        return True
+
+    async def fake_term() -> None:
+        nonlocal count_at_term_enter
+        count_at_term_enter = target_msg.in_progress.await_count
+        entered_term.set()
+        await release_term.wait()
+
+    target_msg.in_progress.side_effect = target_in_progress
+    sibling_msg.in_progress.side_effect = sibling_in_progress
+    target_msg.term.side_effect = fake_term
+
+    @broker.task(name="worker.settle.term_dlq")
+    async def failing_handler() -> None:
+        raise ValueError("permanent failure")
+
+    @broker.task(name="worker.settle.term_dlq.sibling")
+    async def sibling_handler() -> None:
+        return None
+
+    monkeypatch.setattr(broker, "_dead_letter", fake_dead_letter)
+    monkeypatch.setattr(nats_broker_module, "_IN_PROGRESS_INTERVAL_S", 0.01)
+    monkeypatch.setattr(nats_broker_module, "_MAX_DELIVERIES", 3)
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+
+    worker_task = asyncio.create_task(broker.run_worker())
+    try:
+        await asyncio.wait_for(entered_dlq.wait(), timeout=2.0)
+        await asyncio.wait_for(target_beat_during_dlq.wait(), timeout=2.0)
+        assert target_msg.in_progress.await_count > count_at_dlq_enter
+        assert not entered_term.is_set()
+
+        release_dlq.set()
+        await asyncio.wait_for(entered_term.wait(), timeout=2.0)
+        await asyncio.wait_for(sibling_twice_during_term.wait(), timeout=2.0)
+        assert target_msg.in_progress.await_count == count_at_term_enter
+
+        release_term.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(worker_task, timeout=2.0)
+    finally:
+        release_dlq.set()
+        release_term.set()
+        await _stop(worker_task)
+
+    target_msg.term.assert_awaited_once()
+    target_msg.ack.assert_not_awaited()
+    target_msg.nak.assert_not_awaited()
+    sibling_msg.ack.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_run_worker_closes_disconnected_client_before_reconnecting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    stale_nc = MagicMock()
+    stale_nc.is_connected = False
+    stale_nc.close = AsyncMock()
+    old_js = AsyncMock()
+    sub1 = AsyncMock()
+    old_js.pull_subscribe.return_value = sub1
+
+    fresh_nc = MagicMock()
+    fresh_nc.is_connected = True
+    fresh_nc.connect = AsyncMock()
+    fresh_nc.close = AsyncMock()
+    new_js = AsyncMock()
+    new_js.add_stream = AsyncMock()
+    new_js.update_stream = AsyncMock()
+    sub2 = AsyncMock()
+    new_js.pull_subscribe = AsyncMock(return_value=sub2)
+    fresh_nc.jetstream.return_value = new_js
+
+    broker._nc = stale_nc
+    broker._js = old_js
+
+    msg = _message("worker.recover.stale_client")
+    handled = asyncio.Event()
+
+    @broker.task(name="worker.recover.stale_client")
+    async def handler() -> None:
+        handled.set()
+
+    sub1.fetch.side_effect = [
+        nats.js.errors.ServiceUnavailableError(),
+        asyncio.CancelledError(),
+    ]
+    sub2.fetch.side_effect = [[msg], asyncio.CancelledError()]
+
+    real_sleep = asyncio.sleep
+
+    async def instant_sleep(_delay: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(nats_broker_module, "NATS", MagicMock(return_value=fresh_nc))
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", instant_sleep)
+
+    with contextlib.suppress(asyncio.CancelledError):
+        await broker.run_worker()
+
+    stale_nc.close.assert_awaited_once()
+    fresh_nc.connect.assert_awaited_once()
+    assert broker._nc is fresh_nc
+    assert new_js.pull_subscribe.await_count == 1
+    assert handled.is_set()
+    msg.ack.assert_awaited_once()
+    msg.nak.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "subscribe_error",
+    [
+        pytest.param(
+            nats.js.errors.NotFoundError(code=404, description="stream not found"),
+            id="not_found",
+        ),
+        pytest.param(
+            nats.js.errors.ServiceUnavailableError(),
+            id="service_unavailable",
+        ),
+    ],
+)
+async def test_run_worker_retries_when_pull_subscribe_fails_with_dead_sub_error(
+    monkeypatch: pytest.MonkeyPatch,
+    subscribe_error: Exception,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    mock_js.add_stream.return_value = None
+    mock_js.update_stream.return_value = None
+    sub2 = AsyncMock()
+    mock_js.pull_subscribe.side_effect = [subscribe_error, sub2]
+
+    mock_nc = MagicMock()
+    mock_nc.is_connected = True
+    mock_nc.jetstream.return_value = mock_js
+    mock_nc.close = AsyncMock()
+
+    broker._nc = mock_nc
+    broker._js = mock_js
+
+    msg = _message("worker.subscribe.retry")
+    handled = asyncio.Event()
+
+    @broker.task(name="worker.subscribe.retry")
+    async def handler() -> None:
+        handled.set()
+
+    sub2.fetch.side_effect = [[msg], asyncio.CancelledError()]
+
+    original_connect = broker.connect
+    connect_js_states: list[object] = []
+
+    async def spy_connect() -> None:
+        connect_js_states.append(broker._js)
+        await original_connect()
+
+    real_sleep = asyncio.sleep
+
+    async def instant_sleep(_delay: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(broker, "connect", spy_connect)
+    monkeypatch.setattr(
+        nats_broker_module,
+        "NATS",
+        MagicMock(
+            side_effect=AssertionError("expected reuse of connected NATS client")
+        ),
+    )
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", instant_sleep)
+
+    with contextlib.suppress(asyncio.CancelledError):
+        await broker.run_worker()
+
+    assert mock_js.pull_subscribe.await_count == 2
+    assert connect_js_states == [None]
+    assert handled.is_set()
+    msg.ack.assert_awaited_once()
+    msg.nak.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_run_worker_propagates_non_dead_nats_error_during_subscribe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    mock_js.pull_subscribe.side_effect = [
+        nats.errors.AuthorizationError(),
+        asyncio.CancelledError(),
+    ]
+    broker._js = mock_js
+
+    real_sleep = asyncio.sleep
+
+    async def instant_sleep(_delay: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", instant_sleep)
+
+    with pytest.raises(nats.errors.AuthorizationError):
+        await broker.run_worker()
+
+    assert mock_js.pull_subscribe.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_run_worker_propagates_bad_request_from_connect_without_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    broker._nc = None
+    broker._js = None
+
+    mock_nc = MagicMock()
+    mock_nc.is_connected = True
+    mock_nc.connect = AsyncMock()
+    mock_nc.close = AsyncMock()
+    mock_js = AsyncMock()
+    mock_nc.jetstream.return_value = mock_js
+    mock_js.add_stream.side_effect = [
+        nats.js.errors.BadRequestError(
+            code=400, err_code=10052, description="invalid stream configuration"
+        ),
+        asyncio.CancelledError(),
+    ]
+
+    real_sleep = asyncio.sleep
+
+    async def instant_sleep(_delay: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(nats_broker_module, "NATS", MagicMock(return_value=mock_nc))
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", instant_sleep)
+
+    with pytest.raises(
+        nats.js.errors.BadRequestError, match="invalid stream configuration"
+    ):
+        await broker.run_worker()
+
+    assert mock_js.add_stream.await_count == 1
+    mock_nc.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_run_worker_propagates_bad_request_from_pull_subscribe_without_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    broker._js = mock_js
+    mock_js.pull_subscribe.side_effect = [
+        nats.js.errors.BadRequestError(
+            code=400, err_code=10052, description="invalid consumer configuration"
+        ),
+        asyncio.CancelledError(),
+    ]
+
+    real_sleep = asyncio.sleep
+
+    async def instant_sleep(_delay: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(
+        broker,
+        "connect",
+        AsyncMock(side_effect=AssertionError("expected no reconnect")),
+    )
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", instant_sleep)
+
+    with pytest.raises(
+        nats.js.errors.BadRequestError, match="invalid consumer configuration"
+    ):
+        await broker.run_worker()
+
+    assert mock_js.pull_subscribe.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_run_worker_does_not_reconnect_on_non_dead_api_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_nc = MagicMock(is_connected=True, close=AsyncMock())
+    mock_js = AsyncMock()
+    sub1 = AsyncMock()
+    mock_js.pull_subscribe.return_value = sub1
+    broker._nc = mock_nc
+    broker._js = mock_js
+
+    msg = _message("worker.fetch.non_dead_409")
+    handled = asyncio.Event()
+
+    @broker.task(name="worker.fetch.non_dead_409")
+    async def handler() -> None:
+        handled.set()
+
+    sub1.fetch.side_effect = [
+        nats.js.errors.APIError(code=500, description="Internal Server Error"),
+        [msg],
+        asyncio.CancelledError(),
+    ]
+
+    connect_spy = AsyncMock(wraps=broker.connect)
+    real_sleep = asyncio.sleep
+
+    async def instant_sleep(_delay: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(broker, "connect", connect_spy)
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", instant_sleep)
+
+    with contextlib.suppress(asyncio.CancelledError):
+        await broker.run_worker()
+
+    connect_spy.assert_not_awaited()
+    assert mock_js.pull_subscribe.await_count == 1
+    assert broker._js is mock_js
+    assert handled.is_set()
+    msg.ack.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_run_worker_recovers_when_stale_unsubscribe_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    mock_js.add_stream.return_value = None
+    mock_js.update_stream.return_value = None
+    sub1 = AsyncMock()
+    sub2 = AsyncMock()
+    mock_js.pull_subscribe.side_effect = [sub1, sub2]
+
+    mock_nc = MagicMock(is_connected=True, close=AsyncMock())
+    mock_nc.jetstream.return_value = mock_js
+    broker._nc = mock_nc
+    broker._js = mock_js
+
+    msg = _message("worker.recover.unsub_error")
+    handled = asyncio.Event()
+
+    @broker.task(name="worker.recover.unsub_error")
+    async def handler() -> None:
+        handled.set()
+
+    sub1.fetch.side_effect = [nats.js.errors.ServiceUnavailableError()]
+    sub1.unsubscribe.side_effect = nats.errors.BadSubscriptionError()
+    sub2.fetch.side_effect = [[msg], asyncio.CancelledError()]
+
+    real_sleep = asyncio.sleep
+
+    async def instant_sleep(_delay: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", instant_sleep)
+
+    with contextlib.suppress(asyncio.CancelledError):
+        await broker.run_worker()
+
+    sub1.unsubscribe.assert_awaited_once()
+    assert mock_js.pull_subscribe.await_count == 2
+    assert handled.is_set()
+    msg.ack.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_connect_preserves_live_client_when_stream_reprovisioning_fails() -> None:
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    mock_js.add_stream.side_effect = nats.js.errors.ServiceUnavailableError()
+    mock_nc = MagicMock(is_connected=True, close=AsyncMock())
+    mock_nc.jetstream.return_value = mock_js
+    broker._nc = mock_nc
+    broker._js = None
+
+    with pytest.raises(nats.js.errors.ServiceUnavailableError):
+        await broker.connect()
+
+    mock_nc.close.assert_not_awaited()
+    assert broker._nc is mock_nc
+    assert broker._js is None
+
+
+@pytest.mark.asyncio
+async def test_run_worker_closes_client_when_connect_raises_connection_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    stale_nc = MagicMock(is_connected=True, close=AsyncMock())
+    stale_nc.jetstream.side_effect = nats.errors.ConnectionClosedError()
+
+    fresh_nc = MagicMock(is_connected=True, connect=AsyncMock(), close=AsyncMock())
+    new_js = AsyncMock()
+    new_js.add_stream.return_value = None
+    new_js.update_stream.return_value = None
+    sub2 = AsyncMock()
+    new_js.pull_subscribe.return_value = sub2
+    fresh_nc.jetstream.return_value = new_js
+
+    broker._nc = stale_nc
+    broker._js = None
+
+    msg = _message("worker.connect.closed")
+    handled = asyncio.Event()
+
+    @broker.task(name="worker.connect.closed")
+    async def handler() -> None:
+        handled.set()
+
+    sub2.fetch.side_effect = [[msg], asyncio.CancelledError()]
+
+    real_sleep = asyncio.sleep
+
+    async def instant_sleep(_delay: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(nats_broker_module, "NATS", MagicMock(return_value=fresh_nc))
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", instant_sleep)
+
+    with contextlib.suppress(asyncio.CancelledError):
+        await broker.run_worker()
+
+    stale_nc.close.assert_awaited_once()
+    fresh_nc.connect.assert_awaited_once()
+    assert broker._nc is fresh_nc
+    assert handled.is_set()
+    msg.ack.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["connect", "pull_subscribe"])
+async def test_run_worker_retries_nats_timeout_during_connect_and_subscribe(
+    monkeypatch: pytest.MonkeyPatch,
+    stage: str,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_nc = MagicMock(is_connected=True, close=AsyncMock())
+    mock_nc.connect = AsyncMock()
+    mock_js = AsyncMock()
+    mock_js.add_stream = AsyncMock()
+    mock_js.update_stream = AsyncMock()
+    sub = AsyncMock()
+    mock_nc.jetstream.return_value = mock_js
+
+    msg = _message(f"worker.timeout.{stage}")
+    handled = asyncio.Event()
+
+    @broker.task(name=f"worker.timeout.{stage}")
+    async def handler() -> None:
+        handled.set()
+
+    sub.fetch.side_effect = [[msg], asyncio.CancelledError()]
+
+    if stage == "connect":
+        broker._nc = None
+        broker._js = None
+        mock_js.add_stream.side_effect = [
+            nats.errors.TimeoutError(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ]
+        mock_js.pull_subscribe.return_value = sub
+        monkeypatch.setattr(nats_broker_module, "NATS", MagicMock(return_value=mock_nc))
+    else:
+        broker._nc = mock_nc
+        broker._js = mock_js
+        mock_js.pull_subscribe.side_effect = [nats.errors.TimeoutError(), sub]
+
+    real_sleep = asyncio.sleep
+
+    async def instant_sleep(_delay: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", instant_sleep)
+
+    with contextlib.suppress(asyncio.CancelledError):
+        await broker.run_worker()
+
+    assert handled.is_set()
+    msg.ack.assert_awaited_once()
+    msg.nak.assert_not_awaited()
+    if stage == "connect":
+        assert mock_nc.connect.await_count == 2
+    else:
+        assert mock_js.pull_subscribe.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_run_worker_does_not_close_concurrently_replaced_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    stale_nc = MagicMock(is_connected=False, close=AsyncMock())
+    fresh_nc = MagicMock(is_connected=True, close=AsyncMock())
+    old_js = AsyncMock()
+    new_js = AsyncMock()
+    sub1 = AsyncMock()
+    sub2 = AsyncMock()
+    old_js.pull_subscribe.return_value = sub1
+    new_js.pull_subscribe.return_value = sub2
+
+    broker._nc = stale_nc
+    broker._js = old_js
+
+    msg = _message("worker.recover.replaced")
+    handled = asyncio.Event()
+
+    @broker.task(name="worker.recover.replaced")
+    async def handler() -> None:
+        handled.set()
+
+    async def fetch_with_concurrent_reconnect(
+        *_args: object, **_kwargs: object
+    ) -> list[object]:
+        broker._nc = fresh_nc
+        broker._js = new_js
+        raise nats.errors.ConnectionClosedError()
+
+    sub1.fetch.side_effect = fetch_with_concurrent_reconnect
+    sub2.fetch.side_effect = [[msg], asyncio.CancelledError()]
+
+    real_sleep = asyncio.sleep
+
+    async def instant_sleep(_delay: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(
+        broker,
+        "connect",
+        AsyncMock(
+            side_effect=AssertionError("expected concurrent replacement to be reused")
+        ),
+    )
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", instant_sleep)
+
+    with contextlib.suppress(asyncio.CancelledError):
+        await broker.run_worker()
+
+    stale_nc.close.assert_not_awaited()
+    fresh_nc.close.assert_not_awaited()
+    assert broker._nc is fresh_nc
+    assert handled.is_set()
+    msg.ack.assert_awaited_once()
+    msg.nak.assert_not_awaited()

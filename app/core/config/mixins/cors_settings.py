@@ -35,8 +35,8 @@ class CorsSettingsMixin:
     cors_allow_credentials: bool = True
     cors_allow_methods: str | list[str] = "GET,POST,PUT,PATCH,DELETE,OPTIONS"
     cors_allow_headers: str | list[str] = (
-        "Accept,Accept-Language,Authorization,Content-Language,Content-Type,"
-        "If-Match,Origin,X-Requested-With,x-profile-cache-envelope"
+        "Accept,Accept-Language,Authorization,Cache-Control,Content-Language,"
+        "Content-Type,If-Match,Origin,X-Requested-With,x-profile-cache-envelope"
     )
     cors_expose_headers: str | list[str] = ""
 

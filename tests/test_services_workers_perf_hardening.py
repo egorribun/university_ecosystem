@@ -26,6 +26,7 @@ async def test_svc_016_group_mark_messages_read_uses_atomic_monotonic_upsert() -
     from app.repositories.chat_repository import ChatRepository
 
     executed: list[Any] = []
+    persisted = dt.datetime(2026, 12, 1, 20, 0, tzinfo=dt.UTC)
 
     async def _fake_execute(stmt: Any, *args: Any, **kwargs: Any) -> Any:
         executed.append(stmt)
@@ -34,6 +35,8 @@ async def test_svc_016_group_mark_messages_read_uses_atomic_monotonic_upsert() -
             res.scalar_one_or_none.return_value = None
         elif len(executed) == 2:
             res.scalar_one.return_value = 3
+        elif len(executed) == 3:
+            res.scalar_one.return_value = persisted
         return res
 
     db = MagicMock()
@@ -52,11 +55,13 @@ async def test_svc_016_group_mark_messages_read_uses_atomic_monotonic_upsert() -
     )
     assert affected == 3
     assert isinstance(read_at, dt.datetime)
+    assert read_at == persisted
 
     upsert_sql = str(executed[-1].compile(dialect=postgresql.dialect())).upper()
     assert "ON CONFLICT" in upsert_sql
     assert "DO UPDATE" in upsert_sql
     assert "CASE" in upsert_sql
+    assert "RETURNING" in upsert_sql
 
 
 @pytest.mark.asyncio
@@ -563,12 +568,13 @@ async def test_svc_016_and_027_sqlite_dialect_branches() -> None:
     from app.services.push_topics import upsert_user_topics
 
     executed: list[Any] = []
+    naive_persisted = dt.datetime(2026, 12, 1, 20, 0)
 
     async def _fake_execute(stmt: Any, *args: Any, **kwargs: Any) -> Any:
         executed.append(stmt)
         res = MagicMock()
         res.scalar_one_or_none.return_value = None
-        res.scalar_one.return_value = 0
+        res.scalar_one.return_value = naive_persisted if len(executed) == 3 else 0
         res.all.return_value = []
         return res
 
@@ -580,9 +586,13 @@ async def test_svc_016_and_027_sqlite_dialect_branches() -> None:
 
     repo = ChatRepository(db)
     repo._set_message_rls_user = AsyncMock()
-    await repo.mark_messages_read(uuid.uuid4(), uuid.uuid4(), chat_type="group")
+    read_at, _ = await repo.mark_messages_read(
+        uuid.uuid4(), uuid.uuid4(), chat_type="group"
+    )
     sql_receipt = str(executed[-1].compile(dialect=sqlite.dialect())).upper()
     assert "ON CONFLICT" in sql_receipt
+    assert "RETURNING" in sql_receipt
+    assert read_at == naive_persisted.replace(tzinfo=dt.UTC)
 
     executed.clear()
     await repo._get_chats_for_user_impl(uuid.uuid4(), cursor=None, limit=10)

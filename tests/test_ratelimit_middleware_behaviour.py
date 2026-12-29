@@ -675,3 +675,53 @@ async def test_fallback_limiter_holds_uncounted_requests_without_counting_them(
     assert counted == [200, 200, 429]
     assert after_budget == 429
     assert _fallback_count(reason) == before + 10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["circuit_open", "redis_unavailable"])
+async def test_fallback_reports_effective_halved_limit_in_headers_and_logs(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    breaker = RedisCircuitBreaker(
+        failure_threshold=1 if mode == "circuit_open" else 10,
+        recovery_timeout=60.0,
+    )
+    if mode == "circuit_open":
+        breaker.record_failure()
+    monkeypatch.setattr(middleware_module, "get_circuit_breaker", lambda: breaker)
+
+    middleware = RateLimitMiddleware(
+        _ok_app, storage_backend="redis", limit=10, window_seconds=60
+    )
+    if mode == "redis_unavailable":
+        middleware._strategy = _FailingStrategy(OSError("redis down"))
+
+    first_status, first_headers, _b1 = await _call_middleware(middleware, _http_scope())
+    assert first_status == 200
+    assert first_headers[b"x-ratelimit-limit"] == b"5"
+    assert first_headers[b"x-ratelimit-remaining"] == b"4"
+
+    for _ in range(4):
+        status, headers, _body = await _call_middleware(middleware, _http_scope())
+        assert status == 200
+        assert headers[b"x-ratelimit-limit"] == b"5"
+
+    with captured_log_events(middleware_module) as logs:
+        limited_status, limited_headers, _b6 = await _call_middleware(
+            middleware, _http_scope()
+        )
+
+    assert limited_status == 429
+    assert limited_headers[b"x-ratelimit-limit"] == b"5"
+    assert limited_headers[b"x-ratelimit-remaining"] == b"0"
+
+    exceeded_warnings = [
+        entry
+        for entry in logs
+        if entry.get("log_level") == "warning"
+        and entry.get("event")
+        == "Rate limit exceeded: identifier=%s, path=%s, limit=%d"
+    ]
+    assert len(exceeded_warnings) == 1
+    assert exceeded_warnings[0]["positional_args"][-1] == 5

@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
 import { afterEach, describe, it, expect, vi } from "vitest"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 type MotionProps = Record<string, unknown> & { children?: ReactNode }
 type FocusTrapOptions = { active: boolean; onDeactivate?: () => void }
@@ -201,5 +202,24 @@ describe("MapShortcutsOverlay", () => {
   it("keeps the shortcuts panel at an explicit responsive maximum width", () => {
     render(<MapShortcutsOverlay {...baseProps} />)
     expect(screen.getByRole("dialog")).toHaveClass("w-full", "max-w-[24rem]")
+  })
+
+  it("keeps the header sticky and scrolls the shortcuts dialog within the viewport", () => {
+    render(<MapShortcutsOverlay {...baseProps} />)
+
+    const dialog = screen.getByRole("dialog", { name: "shortcuts.title" })
+    const heading = screen.getByRole("heading", { name: "shortcuts.title" })
+    const header = screen.getByRole("button", { name: "sidebar.close" }).parentElement!
+    const list = dialog.querySelector("dl")!
+
+    expectBaseUtility(dialog, "max-height", "calc(100dvh - 2rem)")
+    expectBaseUtility(dialog, "overflow-y", "auto")
+    expect(dialog).toHaveClass("max-h-[calc(100dvh-2rem)]", "overflow-y-auto")
+    expect(dialog).not.toHaveClass("overflow-hidden")
+    expect(header).toContainElement(heading)
+    expect(header).toHaveClass("sticky", "top-0")
+    expectBaseUtility(header, "position", "sticky")
+    expect(dialog).toContainElement(list)
+    expect(dialog.querySelector('[role="region"]')).toBeNull()
   })
 })
