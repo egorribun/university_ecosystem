@@ -287,8 +287,9 @@ func (s *Server) ProcessFile(ctx context.Context, req *pb.ProcessFileRequest) (*
 }
 
 // mapWorkflowStartError maps Temporal start failures to semantic gRPC status
-// codes with fixed messages so internal details are not leaked, logs each of
-// them as an error, and sanitizes unhandled errors as codes.Internal.
+// codes with fixed messages so internal details are not leaked, returns caller
+// cancellations directly without logging an outage error, logs the remaining
+// failures as errors, and sanitizes unhandled errors as codes.Internal.
 func mapWorkflowStartError(startCtx context.Context, err error) error {
 	grpcCode := status.Convert(err).Code()
 
@@ -305,7 +306,7 @@ func mapWorkflowStartError(startCtx context.Context, err error) error {
 		errors.Is(startCtx.Err(), context.Canceled) ||
 		errors.As(err, &canceledErr) ||
 		grpcCode == codes.Canceled {
-		return temporalOutage(startCtx, err, codes.Canceled, "workflow start canceled")
+		return status.Error(codes.Canceled, "workflow start canceled")
 	}
 
 	var resourceExhaustedErr *serviceerror.ResourceExhausted
@@ -337,8 +338,6 @@ func outageReason(err error, code codes.Code) string {
 	switch {
 	case code == codes.DeadlineExceeded:
 		return "timeout"
-	case code == codes.Canceled:
-		return "canceled"
 	case code == codes.ResourceExhausted:
 		return "resource_exhausted"
 	case code == codes.Internal:
@@ -358,7 +357,7 @@ func isTemporalUnavailableError(err error, grpcCode codes.Code) bool {
 		return true
 	}
 	var netOpErr *net.OpError
-	return errors.As(err, &netOpErr) && netOpErr.Op == "dial" && !errors.Is(err, context.Canceled)
+	return errors.As(err, &netOpErr) && netOpErr.Op == "dial"
 }
 
 func nowUTC(now func() time.Time) time.Time {

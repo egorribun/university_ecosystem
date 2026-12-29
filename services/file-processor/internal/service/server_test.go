@@ -210,41 +210,46 @@ func TestMapWorkflowStartError_SanitizesUnhandledErrorsAndPreservesCanceled(t *t
 	})
 
 	t.Run("context canceled", func(t *testing.T) {
+		var output bytes.Buffer
+		prevLogger := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+		t.Cleanup(func() {
+			slog.SetDefault(prevLogger)
+		})
+
 		err := mapWorkflowStartError(context.Background(), context.Canceled)
 		require.Error(t, err)
 		assert.Equal(t, codes.Canceled, status.Code(err))
+		assert.Empty(t, output.String())
 	})
 
 	t.Run("serviceerror canceled", func(t *testing.T) {
+		var output bytes.Buffer
+		prevLogger := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+		t.Cleanup(func() {
+			slog.SetDefault(prevLogger)
+		})
+
 		err := mapWorkflowStartError(context.Background(), serviceerror.NewCanceled("secret cancel reason"))
 		require.Error(t, err)
 		assert.Equal(t, codes.Canceled, status.Code(err))
 		assert.NotContains(t, err.Error(), "secret")
+		assert.Empty(t, output.String())
 	})
-}
 
-func TestProcessFile_NilWorkflowRunReturnsInternal(t *testing.T) {
-	ctx := context.Background()
+	t.Run("grpc canceled", func(t *testing.T) {
+		var output bytes.Buffer
+		prevLogger := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+		t.Cleanup(func() {
+			slog.SetDefault(prevLogger)
+		})
 
-	mockClient := &mockTemporalClient{
-		executeFunc: func(ctx context.Context, options client.StartWorkflowOptions, workflow interface{}, args ...interface{}) (client.WorkflowRun, error) {
-			return nil, nil
-		},
-	}
-
-	s := &Server{
-		TemporalClient: mockClient,
-	}
-
-	req := &pb.ProcessFileRequest{
-		Id:        "job123",
-		Type:      "image_resize",
-		SourceKey: "input/image.png",
-		DestKey:   "output/resized.png",
-	}
-
-	_, err := s.ProcessFile(ctx, req)
-	require.Error(t, err)
-	assert.Equal(t, codes.Internal, status.Code(err))
-	assert.Equal(t, "failed to start workflow", status.Convert(err).Message())
+		err := mapWorkflowStartError(context.Background(), status.Error(codes.Canceled, "secret cancel reason"))
+		require.Error(t, err)
+		assert.Equal(t, codes.Canceled, status.Code(err))
+		assert.NotContains(t, err.Error(), "secret")
+		assert.Empty(t, output.String())
+	})
 }

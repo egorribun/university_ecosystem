@@ -347,8 +347,8 @@ func TestWorkflowStartOutageIsLoggedAsAnErrorWithoutItsText(t *testing.T) {
 		{"dns", &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: private, Name: private}}, "Unavailable", "dns"},
 		{"timeout", fmt.Errorf("%s: %w", private, context.DeadlineExceeded), "DeadlineExceeded", "timeout"},
 		{"exhausted", &serviceerror.ResourceExhausted{Message: private}, "ResourceExhausted", "resource_exhausted"},
-		// Caller cancellation and unhandled errors are also logged as sanitized statuses.
-		{"caller_left", context.Canceled, "Canceled", "canceled"},
+		// Caller cancellation is not logged; unhandled errors are logged as sanitized statuses.
+		{"caller_left", context.Canceled, "", ""},
 		{"other", errors.New(private), "Internal", "internal"},
 	}
 	for _, tc := range cases {
@@ -363,6 +363,10 @@ func TestWorkflowStartOutageIsLoggedAsAnErrorWithoutItsText(t *testing.T) {
 			})
 
 			require.Error(t, mapWorkflowStartError(t.Context(), tc.err))
+			if tc.code == "" {
+				assert.Empty(t, output.String())
+				return
+			}
 
 			var record map[string]any
 			require.NoError(t, json.Unmarshal(output.Bytes(), &record), "one record: %s", output.String())
