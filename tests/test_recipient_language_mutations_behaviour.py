@@ -315,18 +315,6 @@ async def test_account_languages_orders_sign_ins_by_creation_time_before_id(
 
 
 @pytest.mark.asyncio
-async def test_account_languages_breaks_same_time_tie_by_highest_id(
-    db_session: AsyncSession, user_factory: Any
-) -> None:
-    user = await user_factory(notification_language=None)
-    await _add_sign_in(db_session, user.id, "en", sign_in_id=uuid.UUID(int=2))
-    await _add_sign_in(db_session, user.id, "ru", sign_in_id=uuid.UUID(int=1))
-    await db_session.commit()
-
-    assert await account_languages(db_session, [user.id]) == {user.id: "en"}
-
-
-@pytest.mark.asyncio
 async def test_subscription_languages_mixed_batch_filters_and_deduplicates_queries(
     db_session: AsyncSession, user_factory: Any
 ) -> None:

@@ -410,16 +410,23 @@ async def test_unexpected_error_propagates_without_marking_outage(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("counts", [[1], [1, 0, 1]])
+@pytest.mark.parametrize(
+    ("counts", "expected_error"),
+    [
+        ([1], r"^zip\(\) argument 2 is shorter than argument 1$"),
+        ([1, 0, 1], r"^zip\(\) argument 2 is longer than argument 1$"),
+    ],
+)
 async def test_mismatched_pipeline_count_length_raises_value_error(
     monkeypatch: pytest.MonkeyPatch,
     counts: list[int],
+    expected_error: str,
 ) -> None:
     pipe = _FakePipeline(counts)
     _install_client(monkeypatch, _FakeClient(pipe))
     monkeypatch.setattr(presence_service, "_record_available", True)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=expected_error):
         await presence_service.online_users([uuid.uuid4(), uuid.uuid4()])
 
 

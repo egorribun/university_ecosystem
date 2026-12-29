@@ -484,19 +484,22 @@ def test_send_web_push_sets_session_ends_at_from_start_of_lookup(
         response.status_code = 201
         return response
 
+    for cached in ("VAPID_PRIVATE_KEY", "WEBPUSH_SUBJECT"):
+        webpush.settings.__dict__.pop(cached, None)
     monkeypatch.setattr(webpush.time, "monotonic", lambda: elapsed[0])
-    settings_fields = {
-        "VAPID_" + "PRIVATE" + "_KEY": "fixture-vapid-value",
-        "WEBPUSH_SUBJECT": "mailto:push@example.test",
-    }
-    monkeypatch.setattr(webpush, "settings", SimpleNamespace(**settings_fields))
+    monkeypatch.setattr(webpush.settings, "vapid_private_key", "test-private-key")
+    monkeypatch.setattr(webpush.settings, "vapid_subject", "mailto:push@example.test")
     monkeypatch.setattr(webpush, "validate_and_resolve", slow_resolve)
     monkeypatch.setattr(
         webpush, "_create_pinned_webpush_session", lambda *_args: fake_session
     )
     monkeypatch.setattr(webpush, "webpush", fake_send)
 
-    result = webpush.send_web_push(_make_subscription(), {"title": "Hi"})
+    try:
+        result = webpush.send_web_push(_make_subscription(), {"title": "Hi"})
+    finally:
+        for cached in ("VAPID_PRIVATE_KEY", "WEBPUSH_SUBJECT"):
+            webpush.settings.__dict__.pop(cached, None)
 
     assert result.status == "sent"
     assert seen_ends_at == [110.0]

@@ -112,7 +112,6 @@ async def test_redelivery_push_off_logs_unique_valid_count_and_returns_empty_out
     db.execute = AsyncMock()
     first_id = uuid.uuid4()
     second_id = uuid.uuid4()
-    expected_event = "".join(("web_push_not_configured_redelivery_s", "kipped"))
 
     with captured_log_events(delivery) as events:
         outcome = await delivery.redeliver_notifications(
@@ -133,7 +132,7 @@ async def test_redelivery_push_off_logs_unique_valid_count_and_returns_empty_out
         (entry["log_level"], entry["event"], entry.get("notification_count"))
         for entry in events
         if entry["log_level"] == "info"
-    ] == [("info", expected_event, 2)]
+    ] == [("info", "web_push_not_configured_redelivery_skipped", 2)]
 
 
 @pytest.mark.asyncio

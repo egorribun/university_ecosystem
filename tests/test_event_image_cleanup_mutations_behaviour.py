@@ -507,8 +507,12 @@ async def test_postgresql_queries_cover_retained_tables_and_batching() -> None:
     session.scalar = AsyncMock(return_value=1)
     assert await is_referenced(session, _key_with_part(candidate_part)) is True
     assert session.scalar.await_args is not None
-    ref_sql = str(session.scalar.await_args.args[0].compile(dialect=pg))
+    ref_sql = str(
+        session.scalar.await_args.args[0].compile(
+            dialect=pg, compile_kwargs={"literal_binds": True}
+        )
+    )
     assert ref_sql.count("UNION ALL") == len(expected_tables) - 1
     assert "login_history" in ref_sql
     assert "notification_queue_jobs" in ref_sql
-    assert " LIMIT " in ref_sql
+    assert ref_sql.endswith(" LIMIT 1")

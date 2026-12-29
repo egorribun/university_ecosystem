@@ -598,8 +598,23 @@ async def test_nightly_cleanup_avoids_account_check_for_empty_and_reads_first_er
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tenant_id", "expected_scope"),
+    [
+        pytest.param(
+            uuid.UUID("00000000-0000-4000-8000-000000000042"),
+            ("00000000-0000-4000-8000-000000000042", False),
+            id="configured_tenant",
+        ),
+        pytest.param(None, ("", True), id="no_tenant"),
+    ],
+)
 async def test_nightly_cleanup_sets_and_restores_maintenance_tenant_scope(
-    db_session: AsyncSession, user_factory: Any, monkeypatch: pytest.MonkeyPatch
+    db_session: AsyncSession,
+    user_factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tenant_id: uuid.UUID | None,
+    expected_scope: tuple[str, bool],
 ) -> None:
     living = await user_factory()
     chat_id = await _group_with_file(db_session, author=living)
@@ -618,12 +633,8 @@ async def test_nightly_cleanup_sets_and_restores_maintenance_tenant_scope(
 
     monkeypatch.setattr(ChatRepository, "abandoned_group_chat_ids", spy_list)
     monkeypatch.setattr(ChatRepository, "lock_membership_snapshot", spy_lock)
+    monkeypatch.setattr(settings, "mvp_tenant_id", tenant_id)
 
-    expected_scope = (
-        (str(settings.mvp_tenant_id), False)
-        if settings.mvp_tenant_id is not None
-        else ("", True)
-    )
     tenant_token = tenant_id_ctx.set("")
     bypass_token = bypass_rls_ctx.set(False)
     try:
