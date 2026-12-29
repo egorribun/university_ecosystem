@@ -360,7 +360,7 @@ export function MapLibreMapComponent({
 
   /* ── Close open popup on Escape ── */
   useEffect(() => {
-    if (activePopupId === null) return
+    if (activePopupId === null || activePopupId.startsWith("bldg-")) return
     const handle = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return
       const target = e.target

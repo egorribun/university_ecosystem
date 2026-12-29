@@ -1267,6 +1267,25 @@ describe("MapLibreMap", () => {
     expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
   })
 
+  it("keeps a building popup open on Escape dispatched on document", () => {
+    render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(makeMap())} />)
+
+    fireEvent.click(screen.getByTestId("building-open-ГУК"))
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
+
+    const escapeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      cancelable: true,
+      bubbles: true,
+    })
+    act(() => {
+      document.dispatchEvent(escapeEvent)
+    })
+
+    expect(escapeEvent.defaultPrevented).toBe(false)
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
+  })
+
   it("forwards selection and highlight state only to the matching building", () => {
     const onSelectBuilding = vi.fn()
     render(
