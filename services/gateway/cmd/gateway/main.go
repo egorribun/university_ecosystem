@@ -719,9 +719,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 			"X-Request-ID",
 			"X-CSRF-Token",
 			"X-Requested-With",
-			"X-Tenant-ID",
 			"X-Profile-Cache-Envelope",
-			pb.ProcessingCapabilityHeader,
 		},
 		ExposeHeaders: []string{
 			"X-Request-ID",

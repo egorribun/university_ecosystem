@@ -13,7 +13,6 @@ reach only port 7233.
 | 6933 | Frontend membership | Bound with the frontend address on attached networks; it is not covered by the JWT checks. |
 | 7243 | Frontend HTTP API | Bound with the frontend address on attached networks; HTTP calls forwarded to RPC handlers use the configured authorization. Full Compose publishes this port on host loopback. |
 | 8000 | Prometheus metrics | Bound to `0.0.0.0`; has no Temporal JWT authorization and is used by the container-local health check. It is not host-published in the reviewed Compose profiles. |
-| 7936 | pprof | Configured by port in source; Temporal Server 1.30.7 defaults its omitted host to `localhost`. The runner's intended checks do not include a live probe of this socket. |
 | 6934, 6935, 6936, 6939, 7234, 7235, 7236, 7239, 7246 | Internal service listeners | Bound to `127.0.0.1` inside the Temporal container. These are the nine ports targeted by the runner's peer-negative checks. |
 
 The worker scanner's system client uses `internal-frontend`. That listener has
@@ -66,7 +65,7 @@ before any S3/object-storage request (the Compose `minio` service runs SeaweedFS
 per [ADR-042](../adr/ADR-042-seaweedfs-default-object-storage.md)). Both built-in scanner workflow-start markers appeared,
 with no fatal marker. This confirms scanner startup markers, not scanner polling.
 
-The proof does not cover unlisted ports or a live pprof check on 7936. It is bound
+The proof does not cover unlisted ports. It is bound
 to a separately recorded source snapshot and does not establish hosted required
 checks for the post-CAS source. The earlier retry failed during Go test compilation
 before its test body ran; that separate failed receipt remains preserved and does

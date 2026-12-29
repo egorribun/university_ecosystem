@@ -47,32 +47,3 @@ metadata:
 # automountServiceAccountToken: true in their PodSpec.
 automountServiceAccountToken: false
 {{- end }}
-
----
-# Least-privilege Role: backend pods set automountServiceAccountToken: false
-# and do not call the Kubernetes API (matching k8s/backend/serviceaccount.yaml).
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: {{ .Release.Name }}-backend-role
-  namespace: {{ .Release.Namespace }}
-  labels:
-    {{- include "university-ecosystem.labels" . | nindent 4 }}
-rules: []
-
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: {{ .Release.Name }}-backend-rolebinding
-  namespace: {{ .Release.Namespace }}
-  labels:
-    {{- include "university-ecosystem.labels" . | nindent 4 }}
-subjects:
-  - kind: ServiceAccount
-    name: {{ .Release.Name }}-backend
-    namespace: {{ .Release.Namespace }}
-roleRef:
-  kind: Role
-  name: {{ .Release.Name }}-backend-role
-  apiGroup: rbac.authorization.k8s.io

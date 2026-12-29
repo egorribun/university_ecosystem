@@ -1,7 +1,7 @@
 import os
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 
 
 def generate_uuid7(dt: datetime | None = None) -> uuid.UUID:
@@ -46,15 +46,3 @@ def generate_uuid7(dt: datetime | None = None) -> uuid.UUID:
     )
 
     return uuid.UUID(bytes=uuid_bytes)
-
-
-def extract_timestamp_from_uuid_v7(u: uuid.UUID | str) -> datetime:
-    """
-    Extract creation timestamp from an RFC 9562 UUID v7.
-    """
-    if isinstance(u, str):
-        u = uuid.UUID(u)
-
-    # UUID v7: first 48 bits are timestamp in ms
-    ts_ms = u.int >> 80
-    return datetime.fromtimestamp(ts_ms / 1000.0, tz=UTC)
