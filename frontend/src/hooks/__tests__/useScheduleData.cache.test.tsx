@@ -2165,6 +2165,11 @@ describe("useScheduleData cross-locale cache invalidation", () => {
       expect(view.result.current.schedule).toEqual([lesson])
 
       act(() => {
+        expect(view.result.current.applyScheduleUpdate(() => [])).toBeUndefined()
+      })
+      expect(view.result.current.schedule).toEqual([lesson])
+
+      act(() => {
         view.result.current.setSelectedGroup("group-2")
       })
 

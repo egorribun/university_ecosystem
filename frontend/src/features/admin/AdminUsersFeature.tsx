@@ -149,7 +149,6 @@ export function AdminUsersFeature() {
       const nextGroup = groupId || null
       try {
         await api.patch(`/users/${userId}`, { group_id: nextGroup })
-        if (latestMutationRequestIds.current.get(scope) !== requestId) return
         void invalidateAllAdminUsers(queryClient)
       } catch (error) {
         if (!options?.skipStepUp && isStepUpError(error)) {

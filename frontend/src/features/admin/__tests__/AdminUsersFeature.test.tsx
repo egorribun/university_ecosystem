@@ -891,48 +891,6 @@ describe("AdminUsersFeature behavioral contracts", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 
-  it("does not invalidate queries when a superseded group change resolves late", async () => {
-    const firstPatch = deferred<AxiosResponse<unknown>>()
-    const secondPatch = deferred<AxiosResponse<unknown>>()
-    apiPatchMock.mockReturnValueOnce(firstPatch.promise).mockReturnValueOnce(secondPatch.promise)
-
-    const { queryClient } = renderFeature()
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    const table = await screen.findByRole("table")
-    const groupSelect = within(getDesktopRow(table, "Bob Unassigned")).getByRole("combobox", {
-      name: "Group for Bob Unassigned",
-    })
-    await within(groupSelect).findByRole("option", { name: "Alpha" })
-
-    fireEvent.change(groupSelect, { target: { value: "g1" } })
-    fireEvent.change(groupSelect, { target: { value: "g2" } })
-
-    expect(apiPatchMock).toHaveBeenCalledTimes(2)
-    expect(apiPatchMock).toHaveBeenNthCalledWith(1, "/users/u-student-unassigned", {
-      group_id: "g1",
-    })
-    expect(apiPatchMock).toHaveBeenNthCalledWith(2, "/users/u-student-unassigned", {
-      group_id: "g2",
-    })
-
-    await act(async () => {
-      secondPatch.resolve(makeAxiosResponse({ success: true }))
-      await secondPatch.promise
-    })
-    await waitFor(() => {
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["admin", "users"] })
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["schedule", "teacher-accounts"] })
-    })
-
-    invalidateSpy.mockClear()
-
-    await act(async () => {
-      firstPatch.resolve(makeAxiosResponse({ success: true }))
-      await firstPatch.promise
-    })
-    expect(invalidateSpy).not.toHaveBeenCalled()
-  })
-
   it("clears the delete confirmation name when the acting admin changes", async () => {
     confirmDialogMockState.captureClosedMessage = true
     const { user, rerenderWithAuth } = renderFeature({

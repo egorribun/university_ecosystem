@@ -498,10 +498,15 @@ export function useChatWebSocket({
   } | null>(null)
   const replayRestRecoveryRef = useConstant(() => {
     const rooms = new Map<string, ReplayRestRecoveryState>()
+    const markStale = (chatId: string) => {
+      void queryClient.invalidateQueries({ queryKey: ["messages", chatId], refetchType: "none" })
+      void queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
+    }
     const runPendingRefresh = (chatId: string, state: ReplayRestRecoveryState) => {
       if (rooms.get(chatId) !== state) return
       state.timer = undefined
       if (!state.pending || !mountedRef.current || !transportEnabledRef.current || !state.owns()) {
+        if (state.pending) markStale(chatId)
         rooms.delete(chatId)
         return
       }
@@ -552,7 +557,9 @@ export function useChatWebSocket({
           state.timer = setTimeout(() => runPendingRefresh(chatId, state), cooldownDelay)
         })
     }
-    const schedule = (chatId: string, owns: () => boolean = captureSessionEpoch()) => {
+    // An echo is one known missing message, so it does not wait for the cooldown.
+    const schedule = (chatId: string, echoOwner?: () => boolean) => {
+      const owns = echoOwner ?? (() => true)
       let state = rooms.get(chatId)
       if (!state) {
         state = { pending: false, refreshing: false, nextAllowedAt: 0, timer: undefined, owns }
@@ -560,6 +567,11 @@ export function useChatWebSocket({
       }
       state.owns = owns
       state.pending = true
+      if (echoOwner) {
+        state.nextAllowedAt = 0
+        clearTimeout(state.timer)
+        state.timer = undefined
+      }
       if (state.refreshing || state.timer !== undefined) return
 
       const delay = Math.max(0, state.nextAllowedAt - Date.now())
@@ -567,13 +579,7 @@ export function useChatWebSocket({
     }
     const clear = (markPendingStale = false) => {
       for (const [chatId, state] of rooms) {
-        if (markPendingStale && state.pending) {
-          void queryClient.invalidateQueries({
-            queryKey: ["messages", chatId],
-            refetchType: "none",
-          })
-          void queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
-        }
+        if (markPendingStale && state.pending) markStale(chatId)
         clearTimeout(state.timer)
       }
       rooms.clear()

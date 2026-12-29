@@ -2489,7 +2489,7 @@ describe("dashboard stories cache invalidation", () => {
     }
   })
 
-  it("does not create a story or invalidate dashboard stories when unmounted during cover upload", async () => {
+  it("still publishes the story when the page is left during the cover upload", async () => {
     const pendingUpload = deferred<{ url: string }>()
     const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unmount-upload")
     const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
@@ -2518,17 +2518,25 @@ describe("dashboard stories cache invalidation", () => {
       fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
 
       await waitFor(() => expect(mocks.uploadStoryCover).toHaveBeenCalledOnce())
+      const listLoads = mocks.getStories.mock.calls.length
       unmount()
       unmounted = true
       await act(async () => {
         pendingUpload.resolve({ url: "https://cdn.example/unmount-upload.png" })
         await pendingUpload.promise
-        await Promise.resolve()
       })
 
-      expect(mocks.createStory).not.toHaveBeenCalled()
-      expect(invalidateSpy).not.toHaveBeenCalled()
-      expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(false)
+      await waitFor(() =>
+        expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(true)
+      )
+      expect(mocks.createStory).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          title: "Unmount upload story",
+          cover_url: "https://cdn.example/unmount-upload.png",
+        })
+      )
+      expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({ queryKey: ["dashboard", "stories"] })
+      expect(mocks.getStories).toHaveBeenCalledTimes(listLoads)
     } finally {
       if (!unmounted) unmount()
       createObjectUrl.mockRestore()

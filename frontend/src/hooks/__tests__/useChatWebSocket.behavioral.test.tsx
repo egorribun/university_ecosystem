@@ -924,6 +924,51 @@ describe("pending send echo matching", () => {
     expect(invalidateQueries).not.toHaveBeenCalledWith(
       expect.objectContaining({ refetchType: "active" })
     )
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", CHAT],
+      refetchType: "none",
+    })
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["chats"], refetchType: "none" })
+  })
+
+  it("refetches a second suppressed echo at once, without waiting for the cooldown", async () => {
+    const { socket, queryClient, invalidateQueries } = await connected({
+      currentUserId: "user-a",
+    })
+
+    for (const [index, id] of ["tab2-first", "tab2-second"].entries()) {
+      let resolveSend!: () => void
+      const send = queryClient.getMutationCache().build(queryClient, {
+        mutationKey: SEND_MESSAGE_MUTATION_KEY,
+        mutationFn: () =>
+          new Promise<void>((resolve) => {
+            resolveSend = resolve
+          }),
+      })
+      const sendPromise = send.execute({ chatId: CHAT, content: "" })
+      await flush()
+      act(() =>
+        socket.receive({
+          type: "new_message",
+          chat_id: CHAT,
+          message: makeMessage({ id, chat_id: CHAT, sender_id: "user-a", content: "" }),
+          stream_seq: 12 + index,
+          resume_token: `tok-${12 + index}`,
+        })
+      )
+
+      invalidateQueries.mockClear()
+      await act(async () => {
+        resolveSend()
+        await sendPromise
+      })
+      await flush()
+
+      expect(invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["messages", CHAT],
+        refetchType: "active",
+      })
+    }
   })
 
   it("marks suppressed echoes stale without an active refetch during the unmount layout cleanup window", async () => {

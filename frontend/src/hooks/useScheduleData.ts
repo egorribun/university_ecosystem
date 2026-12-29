@@ -243,6 +243,7 @@ export function useScheduleData() {
         .find(([, data]) => data !== undefined)?.[1]
     },
   })
+  const { isPlaceholderData } = scheduleQuery
   const scheduleQueryScope = useMemo<ScheduleQueryScope | null>(() => {
     if (!scheduleKey) return null
 
@@ -428,6 +429,8 @@ export function useScheduleData() {
 
   const applyScheduleUpdate = useCallback(
     (updater: (prev: Lesson[]) => Lesson[]): ScheduleUpdateReceipt | undefined => {
+      // Kept lessons of another language are on screen: this key holds nothing to edit yet.
+      if (isPlaceholderData) return undefined
       const receipt = captureScheduleReceipt()
       if (!receipt) return undefined
       const schedule = queryClient.setQueryData<Lesson[]>(scheduleKey!, (prev) => {
@@ -441,7 +444,7 @@ export function useScheduleData() {
         ...receipt,
       }
     },
-    [captureScheduleReceipt, scheduleKey, queryClient, normalizeLessons]
+    [isPlaceholderData, captureScheduleReceipt, scheduleKey, queryClient, normalizeLessons]
   )
 
   const refresh = useCallback(() => {

@@ -840,7 +840,8 @@ function StoriesAdminSession({
       let coverUrl: string | null = null
       if (selectedCover) {
         const uploaded = await telemetryContext.run(() => uploadStoryCover(selectedCover))
-        if (!mounted.current || !isCurrentSession()) return
+        // Leaving the page does not stop the publication, a change of the session does.
+        if (!isCurrentSession()) return
         coverUrl = ((uploaded as Record<string, unknown>).url as string | undefined) ?? null
       }
       await telemetryContext.run(() =>
