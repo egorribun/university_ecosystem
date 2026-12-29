@@ -52,7 +52,9 @@ function isSafeRedirectPathname(pathname: string): boolean {
   try {
     const normalized = new URL(pathname, "https://redirect.invalid").pathname
     const decoded = decodeURIComponent(normalized)
-    if (hasUnsafeRedirectChars(decoded)) return false
+    // Dot segments can leave a doubled slash in front (`/..//login`), which
+    // reads as another host and hides the first segment from the check below.
+    if (decoded.startsWith("//") || hasUnsafeRedirectChars(decoded)) return false
     const firstSegment = decoded.split("/")[1]!.toLowerCase()
     return !AUTH_ROUTE_SEGMENTS.has(firstSegment)
   } catch {
