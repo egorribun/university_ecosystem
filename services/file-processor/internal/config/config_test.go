@@ -311,7 +311,7 @@ func TestLoad_UnmarshalErrorIsReturned(t *testing.T) {
 	assert.EqualError(t, err, "synthetic unmarshal failure")
 }
 
-func TestLoad_ReleaseWithoutSPIFFERequiresConventionalMTLSFiles(t *testing.T) {
+func TestLoad_ReleaseAlwaysRequiresConventionalMTLSFiles(t *testing.T) {
 	required := map[string]string{
 		"FP_GRPC_TLS_CERT_FILE":       "FP_GRPC_TLS_CERT_FILE",
 		"FP_GRPC_TLS_KEY_FILE":        "FP_GRPC_TLS_KEY_FILE",
@@ -332,6 +332,8 @@ func TestLoad_ReleaseWithoutSPIFFERequiresConventionalMTLSFiles(t *testing.T) {
 				t.Setenv(name, "/run/secrets/internal-grpc-mtls/value")
 			}
 			t.Setenv(missing, "")
+			// A left-over switch of an older release changes nothing.
+			t.Setenv("FP_SPIFFE_ENABLED", "true")
 
 			cfg, err := Load()
 
