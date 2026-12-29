@@ -1130,6 +1130,41 @@ def test_role_bootstrap_scrubs_passwords_without_cli_redactor(
         assert "ERROR: failed for ***" in message
 
 
+def test_role_bootstrap_scrubs_before_cli_redact_strip_and_truncation() -> None:
+    fake = FakeDocker()
+    endpoint = _target_endpoint()
+    short_secret = secrets.token_hex(6)
+    suffix = secrets.token_hex(6)
+    long_secret = f" {short_secret}-{suffix} "
+    passwords = {**_role_passwords(), "app": long_secret}
+
+    def failing_exec(argv: list[str]) -> Any:
+        if "psql" in argv:
+            return completed(
+                2,
+                stderr=f"{long_secret}" + ("x" * 420) + f"{long_secret}",
+            )
+        return completed(0)
+
+    fake.exec_handler = failing_exec
+    cli = _cli(fake, (short_secret,))
+
+    with pytest.raises(targets.DrillError) as caught:
+        targets.run_role_bootstrap(
+            cli,
+            endpoint,
+            database=endpoint.database,
+            bootstrap_dir=ROOT / "infrastructure" / "postgres-roles",
+            role_passwords=passwords,
+        )
+
+    message = str(caught.value)
+    assert suffix not in message
+    assert short_secret not in message
+    assert long_secret.strip() not in message
+    assert "***" in message
+
+
 def test_role_bootstrap_cleans_up_when_cp_fails() -> None:
     fake = FakeDocker()
     endpoint = _target_endpoint()
@@ -1386,6 +1421,26 @@ def test_write_private_file_closes_fd_when_fdopen_fails(
 
     assert len(opened) == 1
     assert closed == [999]
+
+
+def test_write_private_file_suppresses_ebadf_when_fdopen_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_open(_path: Path, _flags: int, _mode: int) -> int:
+        return 999
+
+    def failing_fdopen(*_args: Any, **_kwargs: Any) -> Any:
+        raise OSError("fdopen failed")
+
+    def failing_close(_fd: int) -> None:
+        raise OSError("bad file descriptor")
+
+    monkeypatch.setattr(os, "open", fake_open)
+    monkeypatch.setattr(os, "fdopen", failing_fdopen)
+    monkeypatch.setattr(os, "close", failing_close)
+
+    with pytest.raises(OSError, match="fdopen failed"):
+        targets._write_private_file(tmp_path / "private.txt", "data")
 
 
 @pytest.mark.parametrize(

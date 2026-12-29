@@ -955,7 +955,7 @@ def run_role_bootstrap(
             timeout=300,
         )
         if result.returncode != 0:
-            cleaned = cli.redact(result.stderr.strip())
+            cleaned = result.stderr
             for secret in sorted(
                 (*role_passwords.values(), endpoint.password),
                 key=len,
@@ -963,7 +963,7 @@ def run_role_bootstrap(
             ):
                 if secret:
                     cleaned = cleaned.replace(secret, "***")
-            tail = cleaned[-400:]
+            tail = cli.redact(cleaned).strip()[-400:]
             raise DrillError(
                 f"role bootstrap failed with exit code {result.returncode}: {tail}"
             )
@@ -991,7 +991,8 @@ def _write_private_file(path: Path, content: str) -> None:
     try:
         handle = os.fdopen(fd, "w", encoding="utf-8", newline="\n")
     except BaseException:
-        os.close(fd)
+        with contextlib.suppress(OSError):
+            os.close(fd)
         raise
     with handle:
         handle.write(content)
