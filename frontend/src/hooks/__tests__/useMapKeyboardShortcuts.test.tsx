@@ -168,18 +168,24 @@ describe("useMapKeyboardShortcuts hook", () => {
     document.body.appendChild(dialog)
     try {
       button.focus()
-      for (const key of ["f", "1", "/"]) {
-        const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+      for (const init of [
+        { key: "f" },
+        { key: "1" },
+        { key: "/" },
+        { key: "/", shiftKey: true, code: "Backslash" },
+      ]) {
+        const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true })
         button.dispatchEvent(event)
         expect(event.defaultPrevented).toBe(false)
       }
       expect(deps.onSelectBuilding).not.toHaveBeenCalled()
       expect(deps.onToggleFullscreen).not.toHaveBeenCalled()
       expect(deps.onFocusSearch).not.toHaveBeenCalled()
+      expect(deps.onToggleShortcuts).not.toHaveBeenCalled()
 
       for (const [key, shiftKey] of [
         ["?", false],
-        ["/", true],
+        ["?", true],
       ] as const) {
         const event = new KeyboardEvent("keydown", {
           key,
@@ -237,12 +243,20 @@ describe("useMapKeyboardShortcuts hook", () => {
     expect(deps.onSelectBuilding).not.toHaveBeenCalled()
     document.body.removeChild(input)
 
-    // Press shift + '/'
+    // Press shift + '/' on a non-US layout
+    deps.onFocusSearch.mockClear()
     deps.onToggleShortcuts.mockClear()
     document.body.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "/", shiftKey: true, bubbles: true })
+      new KeyboardEvent("keydown", {
+        key: "/",
+        shiftKey: true,
+        code: "Backslash",
+        bubbles: true,
+        cancelable: true,
+      })
     )
-    expect(deps.onToggleShortcuts).toHaveBeenCalled()
+    expect(deps.onFocusSearch).toHaveBeenCalled()
+    expect(deps.onToggleShortcuts).not.toHaveBeenCalled()
 
     // Simulate keydown on contenteditable element
     deps.onSelectBuilding.mockClear()

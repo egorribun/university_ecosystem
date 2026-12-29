@@ -49,7 +49,7 @@ export function useMapKeyboardShortcuts(deps: MapKeyboardDeps): void {
         return
       }
 
-      const togglesHelp = e.key === "?" || (e.shiftKey && e.key === "/")
+      const togglesHelp = e.key === "?"
       const dialog = target.closest('dialog, [role="dialog"], [role="alertdialog"]')
       if (dialog && (!togglesHelp || !dialog.hasAttribute("data-map-shortcuts-dialog"))) return
 
@@ -70,7 +70,7 @@ export function useMapKeyboardShortcuts(deps: MapKeyboardDeps): void {
       }
 
       // /: focus search bar
-      if (e.key === "/" && !e.shiftKey) {
+      if (e.key === "/") {
         e.preventDefault()
         onFocusSearch()
         return
