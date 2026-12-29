@@ -118,6 +118,7 @@ describe("NewsDetailHero", () => {
     expect(img.getAttribute("src")).toBeTruthy()
     expect(new URL(img.src).pathname).toBe("/api/v1/img/media/news_images/a.png")
     expect(img.style.objectFit).toBe("contain")
+    expect(img).toHaveAttribute("sizes", "90vw")
     expect(img).toHaveAttribute("loading", "eager")
     expect(img).toHaveAttribute("draggable", "false")
 

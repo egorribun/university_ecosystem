@@ -166,6 +166,7 @@ export function NewsDetailHero({ imageUrl, displayTitle }: NewsDetailHeroProps) 
               alt={displayTitle || t("news:alt.heroFallback")}
               className="relative z-base max-h-[90vh] max-w-[90vw] object-contain rounded-lg select-none"
               style={{ objectFit: "contain" }}
+              sizes="90vw"
               loading="eager"
               draggable={false}
             />
