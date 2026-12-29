@@ -245,7 +245,8 @@ describe("usePushPreferences", () => {
       await act(async () => {
         answer({ ...serverTopics(false), device_fingerprints: [] })
       })
-      await deviceCheckRan(digest)
+      await answerArrived(result)
+      expect(digest).not.toHaveBeenCalled()
       await act(async () => {
         await result.current.handleTopicToggle("news.published")(unusedEvent, false)
       })
