@@ -61,6 +61,8 @@ const STORY_DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
 }
 // Like the server default, a new story lasts 24 hours.
 const STORY_DEFAULT_LIFETIME_MS = 24 * 60 * 60 * 1000
+const STORIES_PAGE_SIZE = 100
+const MAX_STORIES_OFFSET = 100_000
 
 type StoryDateErrorKey = "stories:errors.invalidDate" | "stories:errors.expirationAfterPublish"
 type StoryDates = { published_at: string; expires_at: string } | { error: StoryDateErrorKey }
@@ -570,6 +572,9 @@ function StoriesAdminSession({
   const nowTick = useScheduleClock(isAdmin)
   const [stories, setStories] = useState<StoryItem[]>([])
   const [loading, setLoading] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const loadingMoreRef = useRef(false)
   const [formState, setFormState] = useState<StoryFormState>(() => createInitialFormState())
   const [formError, setFormError] = useState<string | null>(null)
   const {
@@ -601,23 +606,70 @@ function StoriesAdminSession({
       mounted.current &&
       request === latestListRequest.current &&
       sessionSnapshot === getSessionIdentitySnapshot()
+    loadingMoreRef.current = false
+    setLoadingMore(false)
     setLoading(true)
     setListError(null)
     try {
       // Mutations target individual story URLs, so a cached collection can
       // otherwise hide their changes. Bypass both HTTP and service-worker caches.
       const response = await apiClient.get<StoryItem[]>("/stories/all", {
+        params: { limit: STORIES_PAGE_SIZE, offset: 0 },
         headers: { "Cache-Control": "no-cache, no-store" },
       })
       if (!isCurrent()) return
       const data = Array.isArray(response.data) ? response.data : []
       setStories(data)
+      setHasMore(data.length >= STORIES_PAGE_SIZE && data.length < MAX_STORIES_OFFSET)
     } catch (error: unknown) {
       if (isCurrent()) setListError(getErrorMessage(error, t("stories:errors.loadFailed")))
     } finally {
       if (isCurrent()) setLoading(false)
     }
   }, [t, sessionSnapshot])
+
+  const fetchMoreStories = useCallback(async () => {
+    if (
+      !mounted.current ||
+      loading ||
+      loadingMoreRef.current ||
+      sessionSnapshot !== getSessionIdentitySnapshot()
+    ) {
+      return
+    }
+    const request = ++latestListRequest.current
+    const isCurrent = () =>
+      mounted.current &&
+      request === latestListRequest.current &&
+      sessionSnapshot === getSessionIdentitySnapshot()
+    loadingMoreRef.current = true
+    setLoadingMore(true)
+    setListError(null)
+    try {
+      const response = await apiClient.get<StoryItem[]>("/stories/all", {
+        params: { limit: STORIES_PAGE_SIZE, offset: stories.length },
+        headers: { "Cache-Control": "no-cache, no-store" },
+      })
+      if (!isCurrent()) return
+      const data = Array.isArray(response.data) ? response.data : []
+      const existingIds = new Set(stories.map((item) => item.id))
+      const unique = data.filter((item) => !existingIds.has(item.id))
+      const nextStories = unique.length > 0 ? [...stories, ...unique] : stories
+      setStories(nextStories)
+      setHasMore(
+        data.length >= STORIES_PAGE_SIZE &&
+          unique.length > 0 &&
+          nextStories.length < MAX_STORIES_OFFSET
+      )
+    } catch (error: unknown) {
+      if (isCurrent()) setListError(getErrorMessage(error, t("stories:errors.loadFailed")))
+    } finally {
+      if (isCurrent()) {
+        loadingMoreRef.current = false
+        setLoadingMore(false)
+      }
+    }
+  }, [loading, stories, t, sessionSnapshot])
 
   useEffect(() => {
     if (!isAdmin) return
@@ -889,18 +941,33 @@ function StoriesAdminSession({
                 </div>
               )
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {stories.map((story) => (
-                  <StoryAdminItem
-                    key={story.id}
-                    story={story}
-                    nowTick={nowTick}
-                    localeCode={localeCode}
-                    timeZone={timeZone}
-                    onRefresh={refreshAfterChange}
-                  />
-                ))}
-              </div>
+              <>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {stories.map((story) => (
+                    <StoryAdminItem
+                      key={story.id}
+                      story={story}
+                      nowTick={nowTick}
+                      localeCode={localeCode}
+                      timeZone={timeZone}
+                      onRefresh={refreshAfterChange}
+                    />
+                  ))}
+                </div>
+                {hasMore && (
+                  <div className="flex justify-center pt-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={loadingMore || loading}
+                      loading={loadingMore}
+                      onClick={() => void fetchMoreStories()}
+                    >
+                      {t("common:buttons.loadMore")}
+                    </Button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

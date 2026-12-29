@@ -230,6 +230,7 @@ describe("StoriesAdmin", () => {
 
     expect(await screen.findByText(story.title)).toBeInTheDocument()
     expect(mocks.getStories).toHaveBeenCalledWith("/stories/all", {
+      params: { limit: 100, offset: 0 },
       headers: { "Cache-Control": "no-cache, no-store" },
     })
 
@@ -1122,6 +1123,7 @@ describe("StoriesAdmin", () => {
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.refresh" }))
     await waitFor(() =>
       expect(mocks.getStories).toHaveBeenCalledWith("/stories/all", {
+        params: { limit: 100, offset: 0 },
         headers: { "Cache-Control": "no-cache, no-store" },
       })
     )

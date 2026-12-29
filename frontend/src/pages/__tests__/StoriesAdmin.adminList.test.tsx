@@ -291,9 +291,53 @@ describe("StoriesAdmin admin list", () => {
     await findStoryCard(activeStory.title)
 
     expect(mocks.getStories).toHaveBeenCalledWith("/stories/all", {
+      params: { limit: 100, offset: 0 },
       headers: { "Cache-Control": "no-cache, no-store" },
     })
     expect(mocks.getStories).not.toHaveBeenCalledWith("/stories", expect.anything())
+  })
+
+  it("loads additional pages of stories from /stories/all and hides Load more on a short page", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      makeStory({
+        id: `story-${index + 1}`,
+        title: `Campus story ${index + 1}`,
+      })
+    )
+    const extraStory = makeStory({
+      id: "story-101",
+      title: "Campus story 101",
+    })
+    mocks.getStories
+      .mockResolvedValueOnce({ data: firstPage })
+      .mockResolvedValueOnce({ data: [extraStory] })
+
+    renderStoriesAdmin()
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*100$/ })
+    ).toBeInTheDocument()
+    expect(mocks.getStories).toHaveBeenNthCalledWith(1, "/stories/all", {
+      params: { limit: 100, offset: 0 },
+      headers: { "Cache-Control": "no-cache, no-store" },
+    })
+
+    const loadMoreButton = screen.getByRole("button", { name: enCommon.buttons.loadMore })
+    expect(loadMoreButton).toBeInTheDocument()
+    fireEvent.click(loadMoreButton)
+
+    await findStoryCard(extraStory.title)
+    expect(mocks.getStories).toHaveBeenCalledTimes(2)
+    expect(mocks.getStories).toHaveBeenNthCalledWith(2, "/stories/all", {
+      params: { limit: 100, offset: 100 },
+      headers: { "Cache-Control": "no-cache, no-store" },
+    })
+    expect(
+      screen.getByRole("heading", { level: 2, name: /^All stories\s*101$/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: enCommon.buttons.loadMore })
+    ).not.toBeInTheDocument()
   })
 
   it.each([
