@@ -1572,7 +1572,7 @@ async def test_fetch_batch_backlog_count_refresh_and_caching(
 
         # Within interval (115.0 - 110.0 < 10.0) reuses cached _last_pending_count.
         claimed_cached, pending_cached = await worker._fetch_batch()
-        assert claimed_cached == []
+        assert [ev.id for ev in claimed_cached] == [unprocessed.id]
         assert pending_cached == 1
         assert gauge.values == [0, 1]
     finally:

@@ -557,7 +557,6 @@ class OutboxWorker:
                 return [], pending_count
 
             claimed = [_ClaimedEvent.from_stored_event(se) for se in events]
-            _IN_FLIGHT_EVENT_IDS.update(ev.id for ev in claimed)
             return claimed, pending_count
 
     async def _process_claimed_event(self, claimed: _ClaimedEvent) -> int:
@@ -724,6 +723,7 @@ class OutboxWorker:
             ]
             deferred_count = 0
             remaining_in_flight = {ev.id for ev in claimed_events}
+            _IN_FLIGHT_EVENT_IDS.update(remaining_in_flight)
             try:
                 for claimed in claimed_events:
                     if self._stop_requested:
