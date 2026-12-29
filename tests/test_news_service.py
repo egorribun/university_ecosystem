@@ -332,6 +332,7 @@ class _RecordingNewsRepo:
         self.comment_dto: NewsCommentDTO | None = None
         self.get_interactions_calls: list[dict[str, object]] = []
         self.deleted_ids: list[uuid.UUID] = []
+        self.delete_result: bool = True
         self.deleted_comments: list[SimpleNamespace] = []
 
     async def list_news(
@@ -388,8 +389,9 @@ class _RecordingNewsRepo:
         del news_id, updates
         return self.update_result
 
-    async def delete(self, news_id: uuid.UUID) -> None:
+    async def delete(self, news_id: uuid.UUID) -> bool:
         self.deleted_ids.append(news_id)
+        return self.delete_result
 
     async def get_comment(self, comment_id: uuid.UUID) -> SimpleNamespace | None:
         del comment_id
@@ -562,6 +564,19 @@ async def test_delete_news_deletes_exactly_that_news() -> None:
     assert repo.get_calls == [news_id]
     assert repo.deleted_ids == [news_id]
     assert uow.commits == 1
+
+
+@pytest.mark.asyncio
+async def test_delete_news_returns_false_without_commit_when_row_missing() -> None:
+    service, uow, repo = _make_service()
+    news_id = uuid.uuid4()
+    repo.get_result = _make_dto(news_id=news_id)
+    repo.delete_result = False
+
+    assert await service.delete_news(news_id) is False
+    assert repo.get_calls == [news_id]
+    assert repo.deleted_ids == [news_id]
+    assert uow.commits == 0
 
 
 @pytest.mark.asyncio

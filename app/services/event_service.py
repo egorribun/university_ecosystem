@@ -495,6 +495,7 @@ class EventService:
                     event,
                     locale,
                     participant_count=p_count,
+                    files=search_result.files,
                     is_registered=is_registered,
                     my_qr_token=my_qr_token,
                 )
@@ -807,6 +808,9 @@ class EventService:
             self.serialize_event(
                 event,
                 normalized_locale,
+                files=()
+                if isinstance(event, EventDTO)
+                else tuple(EventFileDTO.model_validate(f) for f in event.files),
                 is_registered=True,
                 my_qr_token=attendance_tokens.issue_token(user_attendance),
             )
@@ -881,6 +885,9 @@ class EventService:
                     event,
                     normalized_locale,
                     participant_count=participant_count,
+                    files=()
+                    if isinstance(event, EventDTO)
+                    else tuple(EventFileDTO.model_validate(f) for f in event.files),
                     is_registered=True,
                     my_qr_token=qr_token,
                 )
@@ -924,6 +931,7 @@ class EventService:
             event_record,
             locale,
             participant_count=p_count,
+            files=result.files,
             is_registered=attendance is not None,
             my_qr_token=qr_token,
         )

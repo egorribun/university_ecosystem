@@ -201,11 +201,30 @@ async def test_get_news_handles_anonymous_authenticated_and_missing_rows() -> No
 
 
 async def test_update_news_success_and_missing_paths_invalidate_cache() -> None:
+    from datetime import UTC, datetime
+
+    from app.schemas.dtos.news import NewsInteractionsDTO
+
     handler = inspect.unwrap(news_api.update_news)
     service = AsyncMock()
     updated = _news_record()
+    base_out = news_api.schemas.NewsOut(
+        id=NEWS_ID,
+        title="Title",
+        content="Body",
+        created_at=datetime(2026, 5, 1, tzinfo=UTC),
+    )
+    expected_out = base_out.model_copy(
+        update={"likes_count": 3, "comments_count": 2, "is_liked": True}
+    )
     service.update_news.return_value = updated
-    service.serialize_news = MagicMock(return_value={"id": NEWS_ID})
+    service.get_interactions.return_value = NewsInteractionsDTO(
+        likes_count=3,
+        is_liked=True,
+        comments=[],
+        comments_count=2,
+    )
+    service.serialize_news = MagicMock(return_value=base_out)
     data = MagicMock()
 
     with patch.object(
@@ -219,9 +238,12 @@ async def test_update_news_success_and_missing_paths_invalidate_cache() -> None:
             user=_admin(),
             provides={"NewsService": service},
         )
-    assert result == {"id": NEWS_ID}
+    assert result == expected_out
     service.update_news.assert_awaited_once_with(
         NEWS_ID, data, owner_user_id=uuid.UUID(int=1), if_match=None
+    )
+    service.get_interactions.assert_awaited_once_with(
+        NEWS_ID, uuid.UUID(int=1), limit=0, offset=0
     )
     bump.assert_awaited_once()
 
@@ -242,14 +264,17 @@ async def test_update_news_success_and_missing_paths_invalidate_cache() -> None:
     with patch.object(
         news_api, "_increment_news_list_version", new_callable=AsyncMock
     ) as bump_disabled:
-        assert await call_injected(
-            handler,
-            id=NEWS_ID,
-            request=None,
-            data=None,
-            user=_admin(),
-            provides={"NewsService": service},
-        ) == {"id": NEWS_ID}
+        assert (
+            await call_injected(
+                handler,
+                id=NEWS_ID,
+                request=None,
+                data=None,
+                user=_admin(),
+                provides={"NewsService": service},
+            )
+            == expected_out
+        )
     bump_disabled.assert_awaited_once()
 
 

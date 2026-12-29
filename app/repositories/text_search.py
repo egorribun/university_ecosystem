@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import false, func, literal, literal_column, or_, select
+from sqlalchemy import case, false, func, literal, literal_column, or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.protocols import AsyncDatabaseSession
@@ -45,6 +45,8 @@ _HEADLINE_OPTIONS = f"StartSel={_START}, StopSel={_STOP}, MaxWords=25, MinWords=
 _SUMMARY_LENGTH = 200
 # The longest title or place the database accepts.
 _PLACE_LENGTH = 512
+# ASCII whitespace plus NBSP treated as blank when picking a translation.
+_BLANK_CHARS = " \t\n\r\f\v\u00a0"
 
 
 @dataclass(frozen=True)
@@ -191,7 +193,12 @@ async def best_hits(
 
     def shown(stored: Any, translated: Any) -> Any:
         if english:
-            return func.coalesce(func.nullif(translated, ""), stored, "")
+            non_blank = func.nullif(func.translate(translated, _BLANK_CHARS, ""), "")
+            return func.coalesce(
+                case((non_blank.is_not(None), translated), else_=None),
+                stored,
+                "",
+            )
         return func.coalesce(stored, "")
 
     text_of_body = shown(*body)
