@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
@@ -249,6 +251,30 @@ func TestHandleControlMessage_GuardsAndActionFallbacks(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	cfg := &config.Config{InternalSecret: secret}
 
+	newGuardHub := func(t *testing.T, auth RoomAuthClient, hubCfg *config.Config, id, userID string) (*Hub, *Client, *bytes.Buffer) {
+		t.Helper()
+		var logBuf bytes.Buffer
+		hubLogger := slog.New(slog.NewTextHandler(&logBuf, nil))
+		h := trackTestHub(mustNewTestHub(t, nil, hubLogger, auth, hubCfg, nil))
+		activeBefore := testutil.ToFloat64(ActiveConnections)
+		t.Cleanup(func() { ActiveConnections.Set(activeBefore) })
+		clientCtx, cancelClient := context.WithCancel(context.Background())
+		t.Cleanup(cancelClient)
+		client := &Client{
+			ID:     id,
+			UserID: userID,
+			Hub:    h,
+			Rooms:  make(map[string]bool),
+			Send:   make(chan []byte, 1),
+			Conn:   &recordingSession{},
+			ctx:    clientCtx,
+			cancel: cancelClient,
+		}
+		h.handleRegister(context.Background(), client)
+		t.Cleanup(func() { h.handleUnregister(context.Background(), client) })
+		return h, client, &logBuf
+	}
+
 	t.Run("canceled context drops callback before parsing", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
@@ -260,44 +286,73 @@ func TestHandleControlMessage_GuardsAndActionFallbacks(t *testing.T) {
 	})
 
 	t.Run("empty internal secret fails closed", func(t *testing.T) {
-		h := trackTestHub(mustNewTestHub(t, nil, logger, nil, &config.Config{}, nil))
+		auth := &recordingAuthClient{}
+		h, client, logBuf := newGuardHub(t, auth, &config.Config{}, "client-empty-secret", "user-empty-secret")
 		payload := signedControlPayload(t, secret, testControlData{
 			Action:    "disconnect",
 			Timestamp: 1700000000000,
 			UserID:    "user-empty-secret",
 		})
+		revokedBefore := testutil.ToFloat64(SessionsRevokedTotal)
 
-		assert.NotPanics(t, func() {
-			h.handleControlMessage(context.Background())(&nats.Msg{Data: payload})
-		})
+		h.handleControlMessage(context.Background())(&nats.Msg{Data: payload})
+
+		assert.Equal(t, revokedBefore, testutil.ToFloat64(SessionsRevokedTotal))
+		assert.Empty(t, auth.calls())
+		h.mu.RLock()
+		_, connected := h.Clients[client.ID]
+		h.mu.RUnlock()
+		assert.True(t, connected)
+		assert.Contains(t, logBuf.String(), "ws-hub: internalSecret empty, dropping control event")
 	})
 
 	t.Run("access revoked reason forces disconnect branch", func(t *testing.T) {
-		h := trackTestHub(mustNewTestHub(t, nil, logger, nil, cfg, nil))
+		auth := &recordingAuthClient{}
+		h, client, logBuf := newGuardHub(t, auth, cfg, "client-reason-fallback", "user-reason-fallback")
 		payload := signedControlPayload(t, secret, testControlData{
 			Action:    "refresh",
 			Reason:    "access_revoked",
 			Timestamp: 1700000000000,
 			UserID:    "user-reason-fallback",
 		})
+		revokedBefore := testutil.ToFloat64(SessionsRevokedTotal)
 
-		assert.NotPanics(t, func() {
-			h.handleControlMessage(context.Background())(&nats.Msg{Data: payload})
-		})
+		h.handleControlMessage(context.Background())(&nats.Msg{Data: payload})
+
+		assert.Equal(t, revokedBefore+1, testutil.ToFloat64(SessionsRevokedTotal))
+		assert.Equal(t, [][2]string{{"user-reason-fallback", ""}}, auth.calls())
+		h.mu.RLock()
+		_, connected := h.Clients[client.ID]
+		h.mu.RUnlock()
+		assert.False(t, connected)
+		logged := logBuf.String()
+		assert.Contains(t, logged, "Received valid NATS control event")
+		assert.Contains(t, logged, "Disconnecting active user sessions")
+		assert.Contains(t, logged, "Access Revoked")
 	})
 
 	t.Run("unknown action is ignored after signature validation", func(t *testing.T) {
-		h := trackTestHub(mustNewTestHub(t, nil, logger, nil, cfg, nil))
+		auth := &recordingAuthClient{}
+		h, client, logBuf := newGuardHub(t, auth, cfg, "client-unknown-action", "user-unknown-action")
 		payload := signedControlPayload(t, secret, testControlData{
 			Action:    "rotate_keys",
 			Reason:    "operator_request",
 			Timestamp: 1700000000000,
 			UserID:    "user-unknown-action",
 		})
+		revokedBefore := testutil.ToFloat64(SessionsRevokedTotal)
 
-		assert.NotPanics(t, func() {
-			h.handleControlMessage(context.Background())(&nats.Msg{Data: payload})
-		})
+		h.handleControlMessage(context.Background())(&nats.Msg{Data: payload})
+
+		assert.Equal(t, revokedBefore, testutil.ToFloat64(SessionsRevokedTotal))
+		assert.Equal(t, [][2]string{{"user-unknown-action", ""}}, auth.calls())
+		h.mu.RLock()
+		_, connected := h.Clients[client.ID]
+		h.mu.RUnlock()
+		assert.True(t, connected)
+		logged := logBuf.String()
+		assert.Contains(t, logged, "Received valid NATS control event")
+		assert.Contains(t, logged, "Unknown control action ignored")
 	})
 }
 
