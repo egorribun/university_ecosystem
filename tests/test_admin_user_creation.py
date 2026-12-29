@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -15,6 +16,7 @@ from app.core.exceptions.domain import (
     EntityAlreadyExists,
     PermissionDenied,
 )
+from app.core.exceptions.handlers import domain_exception_handler
 from app.models.enums import UserRole
 from app.repositories.unit_of_work import uow_from_session
 from app.schemas import schemas
@@ -170,3 +172,75 @@ async def test_another_stored_data_conflict_is_a_refused_creation(monkeypatch):
 
     assert refused.value.message == "errors.users.create_failed"
     uow.rollback.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "invite_code", [None, "ADMIN-INVITE"], ids=["without-invite", "with-invite"]
+)
+async def test_creating_an_administrator_is_refused_before_side_effects(
+    monkeypatch, invite_code
+):
+    hash_mock = AsyncMock(return_value=_DIGEST)
+    monkeypatch.setattr(admin_creation, "get_password_hash", hash_mock)
+    uow = MagicMock()
+    uow.session = AsyncMock()
+    uow.commit = AsyncMock()
+    uow.rollback = AsyncMock()
+    uow.users.get_invite_code = AsyncMock()
+    uow.users.create_with_invite = AsyncMock()
+    audit = MagicMock()
+    payload = _new_account(role=UserRole.ADMIN, invite_code=invite_code)
+
+    with pytest.raises(BusinessRuleViolation) as refused:
+        await create_admin_user(uow, audit, payload, MagicMock(), _ADMIN)
+
+    assert refused.value.message == "errors.users.admin_role_change_forbidden"
+    uow.commit.assert_not_awaited()
+    hash_mock.assert_not_awaited()
+    uow.users.get_invite_code.assert_not_awaited()
+    uow.users.create_with_invite.assert_not_awaited()
+    audit.log.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("locale", "expected_detail"),
+    [
+        (
+            "en",
+            "Only the platform operator can grant or remove the administrator role",
+        ),
+        (
+            "ru",
+            "Роль администратора назначает и снимает только оператор платформы",
+        ),
+    ],
+    ids=["en", "ru"],
+)
+async def test_creating_an_administrator_maps_to_localized_bad_request(
+    monkeypatch, locale, expected_detail
+):
+    hash_mock = AsyncMock(return_value=_DIGEST)
+    monkeypatch.setattr(admin_creation, "get_password_hash", hash_mock)
+    uow = MagicMock()
+    uow.session = AsyncMock()
+    uow.commit = AsyncMock()
+    uow.users.create_with_invite = AsyncMock()
+    request = SimpleNamespace(
+        query_params={},
+        headers={"Accept-Language": locale},
+        url=SimpleNamespace(path="/api/v1/users"),
+        state=SimpleNamespace(),
+    )
+
+    with pytest.raises(BusinessRuleViolation) as refused:
+        await create_admin_user(
+            uow,
+            MagicMock(),
+            _new_account(role=UserRole.ADMIN),
+            request,
+            _ADMIN,
+        )
+
+    response = await domain_exception_handler(request, refused.value)
+    assert response.status_code == 400
+    assert json.loads(bytes(response.body))["detail"] == expected_detail
