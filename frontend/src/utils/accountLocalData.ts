@@ -53,8 +53,6 @@ export const pushEducationDismissKey = (userId: string | number) =>
 
 export const eventRegistrationKey = (eventId: string, userId: number | string) =>
   `${EVENT_REGISTRATION_PREFIX}${eventId}:${userId}`
-export const eventQrKey = (eventId: string, userId: number | string | undefined) =>
-  `${EVENT_QR_PREFIX}${eventId}:${userId ?? "anon"}`
 
 // idb-keyval (retired lesson notes; prefix retained so sign-out still wipes older entries)
 const LESSON_NOTE_PREFIX = "schedule:notes:"
