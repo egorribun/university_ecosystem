@@ -2181,4 +2181,129 @@ describe("useScheduleData cross-locale cache invalidation", () => {
       client.clear()
     }
   })
+
+  it("uses the most recently updated cached locale entry as placeholderData", async () => {
+    const client = createQueryClient()
+    const groupId = "group-placeholder-order"
+    const ruKey = pageScheduleQueryOptions(groupId, false, "ru").queryKey
+    const ruRuKey = [...scheduleQueryKey(groupId), "ru-RU"] as const
+    const enUsKey = [...scheduleQueryKey(groupId), "en-US"] as const
+    const oldestLesson: Lesson = {
+      id: "lesson-oldest",
+      group_id: groupId,
+      weekday: "monday",
+      parity: "both",
+      start_time: "09:00",
+      end_time: "10:30",
+      subject: "Oldest locale lesson",
+      teacher: "Teacher",
+      room: "101",
+      lesson_type: "lecture",
+    }
+    const newestLesson: Lesson = {
+      ...oldestLesson,
+      id: "lesson-newest",
+      subject: "Newest locale lesson",
+    }
+    const middleLesson: Lesson = {
+      ...oldestLesson,
+      id: "lesson-middle",
+      subject: "Middle locale lesson",
+    }
+    setAuthFixture({
+      id: "user-placeholder-order",
+      role: "student",
+      group_id: groupId,
+    } as UserState)
+    client.setQueryData(scheduleGroupsQueryOptions(false, "ru").queryKey, [
+      { id: groupId, name: "Group 1" },
+    ])
+    client.setQueryData(ruKey, [oldestLesson], { updatedAt: 1_000 })
+    client.setQueryData(ruRuKey, [newestLesson], { updatedAt: 3_000 })
+    client.setQueryData(enUsKey, [middleLesson], { updatedAt: 2_000 })
+
+    const i18n = createI18nInstance("ru")
+    const testWrapper = ({ children }: { children: ReactNode }) => (
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      </I18nextProvider>
+    )
+    apiGetMock.mockImplementation(() => new Promise(() => {}))
+    const view = renderHook(() => useScheduleData(), { wrapper: testWrapper })
+    try {
+      await waitFor(() => {
+        expect(view.result.current.selectedGroup).toBe(groupId)
+        expect(view.result.current.rawSchedule).toEqual([oldestLesson])
+      })
+
+      await act(async () => {
+        await i18n.changeLanguage("en")
+      })
+
+      expect(view.result.current.rawSchedule).toEqual([newestLesson])
+    } finally {
+      view.unmount()
+      client.clear()
+    }
+  })
+
+  it("reports isScheduleSettled false while showing placeholderData even when fetchStatus is idle", async () => {
+    const client = createQueryClient()
+    const groupId = "group-placeholder-settled"
+    const ruKey = pageScheduleQueryOptions(groupId, false, "ru").queryKey
+    const enKey = pageScheduleQueryOptions(groupId, false, "en").queryKey
+    const ruLesson: Lesson = {
+      id: "lesson-placeholder-ru",
+      group_id: groupId,
+      weekday: "monday",
+      parity: "both",
+      start_time: "09:00",
+      end_time: "10:30",
+      subject: "Russian lesson",
+      teacher: "Teacher",
+      room: "101",
+      lesson_type: "lecture",
+    }
+    setAuthFixture({
+      id: "user-placeholder-settled",
+      role: "student",
+      group_id: groupId,
+    } as UserState)
+    client.setQueryData(scheduleGroupsQueryOptions(false, "ru").queryKey, [
+      { id: groupId, name: "Group 1" },
+    ])
+    client.setQueryData(ruKey, [ruLesson])
+    const i18n = createI18nInstance("ru")
+    const testWrapper = ({ children }: { children: ReactNode }) => (
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      </I18nextProvider>
+    )
+    apiGetMock.mockImplementation(() => new Promise(() => {}))
+    const view = renderHook(() => useScheduleData(), { wrapper: testWrapper })
+    try {
+      await waitFor(() => {
+        expect(view.result.current.selectedGroup).toBe(groupId)
+        expect(view.result.current.isScheduleSettled).toBe(true)
+      })
+
+      await act(async () => {
+        await i18n.changeLanguage("en")
+      })
+      expect(view.result.current.rawSchedule).toEqual([ruLesson])
+
+      await act(async () => {
+        await client.cancelQueries({ queryKey: enKey, exact: true })
+      })
+      await waitFor(() => {
+        expect(client.getQueryState(enKey)?.fetchStatus).toBe("idle")
+      })
+      expect(view.result.current.rawSchedule).toEqual([ruLesson])
+      expect(view.result.current.isScheduleSettled).toBe(false)
+      expect(view.result.current.isOwnScheduleSettled).toBe(false)
+    } finally {
+      view.unmount()
+      client.clear()
+    }
+  })
 })

@@ -238,9 +238,16 @@ export function useScheduleData() {
     queryFn: (context) => runScopedQuery(() => scheduleOptions.queryFn(context)),
     placeholderData: () => {
       if (!scheduleGroupKey) return undefined
-      return queryClient
-        .getQueriesData<Lesson[]>({ queryKey: scheduleGroupKey })
-        .find(([, data]) => data !== undefined)?.[1]
+      let latestData: Lesson[] | undefined
+      let latestUpdatedAt = -Infinity
+      for (const query of queryClient.getQueryCache().findAll({ queryKey: scheduleGroupKey })) {
+        const data = queryClient.getQueryData<Lesson[]>(query.queryKey)
+        if (data !== undefined && query.state.dataUpdatedAt > latestUpdatedAt) {
+          latestData = data
+          latestUpdatedAt = query.state.dataUpdatedAt
+        }
+      }
+      return latestData
     },
   })
   const { isPlaceholderData } = scheduleQuery
@@ -478,7 +485,8 @@ export function useScheduleData() {
     Boolean(visibleUser.group_id) &&
     activeGroupId === visibleUser.group_id
 
-  const isScheduleSettled = scheduleQuery.isSuccess && scheduleQuery.fetchStatus === "idle"
+  const isScheduleSettled =
+    scheduleQuery.isSuccess && scheduleQuery.fetchStatus === "idle" && !isPlaceholderData
 
   // ── Public API (unchanged from pre-refactor) ───────
   return {
