@@ -24,11 +24,6 @@
     --scale-hover: 1.02;
 
     /* Motion System */
-    --motion-slide-sm: 10px;
-    --motion-slide-md: 20px;
-    --motion-slide-lg: 50px;
-    --motion-scale-in: 0.95;
-    --motion-scale-out: 1.05;
     --motion-stagger-medium: 0.08s;
 
     /* Semantic Color Mixtures */

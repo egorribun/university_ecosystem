@@ -50,16 +50,8 @@
     --color-cobalt-600: #2860dc;
     --color-cobalt-950: #1c2438;
 
-    /* Slate — legacy cool greys. The theme no longer uses them; they remain
-       only for feature code that still names them directly. */
-    --color-slate-50: #f8fafc;
-    --color-slate-200: #e2e8f0;
-    --color-slate-300: #cbd5e1;
-    --color-slate-400: #94a3b8;
-
     /* Semantic Primary Palette (Blue/Sky) */
     --color-blue-50: #eff6ff;
-    --color-blue-300: #93c5fd;
     --color-blue-400: #60a5fa;
     --color-blue-500: #3b82f6;
     --color-blue-600: #2563eb;
@@ -193,15 +185,9 @@
 
     /* Extended durations — (restore from previous tokens.ts manual keys) */
     --motion-duration-typing: 1.4s;
-    --motion-duration-shimmer: 1.6s;
-    --motion-nav-transition: 1.2s;
-    --motion-stagger-medium: 0.06s;
 
     /* Delays */
-    --motion-delay-none: 0s;
     --motion-delay-short: 0.1s;
-    --motion-delay-base: 0.15s;
-    --motion-delay-long: 0.2s;
 
     /* Opacities */
     --opacity-faint: 0.05;
