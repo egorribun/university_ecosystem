@@ -79,18 +79,24 @@ const Select = ({
     [baseId]
   )
 
+  const closeListbox = React.useCallback(() => {
+    clearTimeout(typeAheadTimer.current)
+    typeAheadBuffer.current = ""
+    setIsOpen(false)
+  }, [])
+
   // Close on outside click
   React.useEffect(() => {
     if (!isOpen) return
 
     const handleClickOutside = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
+        closeListbox()
       }
     }
     document.addEventListener("mousedown", handleClickOutside)
     return () => document.removeEventListener("mousedown", handleClickOutside)
-  }, [isOpen])
+  }, [isOpen, closeListbox])
 
   // Scroll active option into view
   React.useEffect(() => {
@@ -108,10 +114,6 @@ const Select = ({
     // Focus the selected or first option when opening
     setActiveIndex(selectedIndex === -1 ? (options.length > 0 ? 0 : undefined) : selectedIndex)
   }, [options.length, selectedIndex])
-
-  const closeListbox = () => {
-    setIsOpen(false)
-  }
 
   const selectOption = (index: number | undefined) => {
     if (index === undefined) {
@@ -157,6 +159,10 @@ const Select = ({
         event.preventDefault()
         if (!isOpen) {
           openListbox()
+          break
+        }
+        if (event.key === " " && typeAheadBuffer.current.length > 0) {
+          handleTypeAhead(" ")
           break
         }
         selectOption(activeIndex)
@@ -218,7 +224,7 @@ const Select = ({
         break
       }
       default: {
-        if (event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+        if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
           handleTypeAhead(event.key)
         }
       }
