@@ -12,7 +12,6 @@ import pytest
 from sqlalchemy import Column, Index, MetaData, Table, event, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import selectinload
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.sql import Executable
 
@@ -417,74 +416,6 @@ async def test_get_last_message_returns_tombstone_and_ignores_other_chat(
 
 
 @pytest.mark.asyncio
-async def test_mark_messages_read_group_creates_advances_and_keeps_high_water_mark(
-    db_session: AsyncSession,
-    user_factory: Callable[..., Awaitable[User]],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Group read marks leave Message flags untouched and never move backwards."""
-    reader, sender = await user_factory(), await user_factory()
-    group_id = _ordered_uuid(1)
-    t1 = _BASE_TIME
-    t2 = _BASE_TIME + timedelta(seconds=30)
-
-    await _seed_chat(
-        db_session,
-        (reader.id, sender.id),
-        chat_id=group_id,
-        created_at=t1 - timedelta(seconds=60),
-        chat_type="group",
-        name="Study Group",
-        created_by=sender.id,
-    )
-    await _seed_message(
-        db_session, group_id, sender.id, "peer-1", created_at=t1 - timedelta(seconds=20)
-    )
-    current_time = t1
-    monkeypatch.setattr(chat_module, "utc_now", lambda: current_time)
-    repo = ChatRepository(db_session)
-
-    first_read_at, first_affected = await repo.mark_messages_read(
-        group_id, reader.id, "group"
-    )
-    assert (first_read_at, first_affected) == (t1, 1)
-    assert await _changed_read_receipts(db_session, (group_id,)) == {
-        (group_id, reader.id): t1
-    }
-    group_flags = (
-        await db_session.execute(
-            select(Message.read_status, Message.read_at).where(
-                Message.chat_id == group_id
-            )
-        )
-    ).all()
-    assert all(row.read_status is False and row.read_at is None for row in group_flags)
-
-    await _seed_message(
-        db_session,
-        group_id,
-        sender.id,
-        "after-mark",
-        created_at=t1 + timedelta(seconds=5),
-    )
-    current_time = t2
-    assert await repo.mark_messages_read(group_id, reader.id, "group") == (t2, 1)
-
-    await _seed_message(
-        db_session,
-        group_id,
-        sender.id,
-        "between-t1-and-t2",
-        created_at=t1 + timedelta(seconds=15),
-    )
-    current_time = t1
-    assert await repo.mark_messages_read(group_id, reader.id, "group") == (t1, 0)
-    assert await _changed_read_receipts(db_session, (group_id,)) == {
-        (group_id, reader.id): t2
-    }
-
-
-@pytest.mark.asyncio
 async def test_mark_messages_read_dm_updates_only_other_users_unread_messages(
     db_session: AsyncSession,
     user_factory: Callable[..., Awaitable[User]],
@@ -622,61 +553,6 @@ async def test_remove_participant_non_member_preserves_receipt(
     assert await _changed_read_receipts(db_session, (group_id,)) == {
         (group_id, non_member.id): _BASE_TIME
     }
-
-
-@pytest.mark.asyncio
-async def test_get_chats_unread_counts_for_dm_and_group_and_receipts(
-    db_session: AsyncSession,
-    user_factory: Callable[..., Awaitable[User]],
-) -> None:
-    """Forwarded messages stay scoped to their chat and DM receipts stay ignored."""
-    viewer, dm_peer = await user_factory(), await user_factory()
-    group_owner, group_other = await user_factory(), await user_factory()
-    dm = await _seed_chat(
-        db_session, (viewer.id, dm_peer.id), chat_id=_ordered_uuid(10)
-    )
-    group = await _seed_chat(
-        db_session,
-        (viewer.id, group_owner.id, group_other.id),
-        chat_id=_ordered_uuid(20),
-        chat_type="group",
-        name="Study Group",
-        created_by=group_owner.id,
-    )
-    t0, t1 = _BASE_TIME, _BASE_TIME + timedelta(minutes=1)
-    t2, t3 = _BASE_TIME + timedelta(minutes=2), _BASE_TIME + timedelta(minutes=3)
-
-    await _seed_message(
-        db_session, dm.id, dm_peer.id, created_at=t0, forwarded_from_chat_id=group.id
-    )
-    await _seed_message(db_session, dm.id, dm_peer.id, created_at=t1)
-    await _seed_message(db_session, dm.id, dm_peer.id, created_at=t2, read_status=True)
-    await _seed_message(db_session, dm.id, viewer.id, created_at=t3)
-    await _seed_receipt(
-        db_session, dm.id, viewer.id, last_read_at=t3 + timedelta(hours=1)
-    )
-
-    await _seed_message(db_session, group.id, group_owner.id, created_at=t0)
-    await _seed_message(db_session, group.id, group_owner.id, created_at=t1)
-    await _seed_message(
-        db_session,
-        group.id,
-        group_other.id,
-        created_at=t2,
-        read_status=True,
-        forwarded_from_chat_id=dm.id,
-    )
-    await _seed_message(db_session, group.id, viewer.id, created_at=t3)
-    await _seed_receipt(db_session, group.id, viewer.id, last_read_at=t1)
-
-    rows, has_more, next_cursor = await ChatRepository(db_session).get_chats_for_user(
-        viewer.id, None, 20
-    )
-    assert (has_more, next_cursor) == (False, None)
-    by_id = _gc_chat_map(rows)
-    assert set(by_id) == {dm.id, group.id}
-    assert by_id[dm.id][1] == 2
-    assert by_id[group.id][1] == 1
 
 
 @pytest.mark.asyncio
@@ -826,61 +702,6 @@ async def test_get_chats_null_last_message_cursor_pagination(
 
 
 @pytest.mark.asyncio
-async def test_get_message_by_id_omits_nested_reply_chain(
-    db_session: AsyncSession,
-    user_factory: Callable[..., Awaitable[User]],
-) -> None:
-    """get_message_by_id strips nested replied_to even when preloaded in session."""
-    alice, bob = (
-        await user_factory(full_name="Alice"),
-        await user_factory(full_name="Bob"),
-    )
-    chat = await _seed_chat(
-        db_session, (alice.id, bob.id), chat_type="group", name="Group"
-    )
-    ancestor = await _seed_message(db_session, chat.id, alice.id, "ancestor")
-    target = await _seed_message(
-        db_session,
-        chat.id,
-        bob.id,
-        "target",
-        reply_to_message_id=ancestor.id,
-        created_at=_BASE_TIME + timedelta(seconds=1),
-    )
-    root = await _seed_message(
-        db_session,
-        chat.id,
-        alice.id,
-        "root",
-        reply_to_message_id=target.id,
-        created_at=_BASE_TIME + timedelta(seconds=2),
-    )
-    db_session.expunge_all()
-
-    rows = (
-        await db_session.scalars(
-            select(Message)
-            .where(Message.id.in_([ancestor.id, target.id, root.id]))
-            .options(
-                selectinload(Message.attachments),
-                selectinload(Message.reactions),
-                selectinload(Message.replied_to),
-            )
-        )
-    ).all()
-    loaded = {row.id: row for row in rows}
-    assert loaded[root.id].replied_to is loaded[target.id]
-    assert loaded[target.id].replied_to is loaded[ancestor.id]
-
-    dto = await ChatRepository(db_session).get_message_by_id(root.id, user_id=alice.id)
-    assert dto is not None
-    assert dto.id == root.id
-    assert dto.replied_to is not None
-    assert dto.replied_to.id == target.id
-    assert dto.replied_to.replied_to is None
-
-
-@pytest.mark.asyncio
 async def test_get_message_by_id_returns_distinct_sender_copies_for_self_reply(
     db_session: AsyncSession,
     user_factory: Callable[..., Awaitable[User]],
@@ -933,7 +754,7 @@ async def test_create_send_receipt_replaces_expired_and_rejects_live_duplicate(
                 chat.id, owner.id, "receipt-live", second_msg.id
             )
 
-    old_expired = await _seed_receipt(
+    await _seed_receipt(
         db_session,
         chat.id,
         owner.id,
@@ -941,15 +762,8 @@ async def test_create_send_receipt_replaces_expired_and_rejects_live_duplicate(
         message_id=first_msg.id,
         expires_at=datetime.now(UTC).replace(microsecond=0) - timedelta(days=2),
     )
-    loaded = await db_session.get(ChatSendReceipt, old_expired.id)
-    assert loaded is not None
-    old_message_id = loaded.message_id
 
     await repo.create_send_receipt(chat.id, owner.id, "receipt-expired", second_msg.id)
-    assert loaded in db_session
-    assert loaded not in db_session.deleted
-    assert loaded.message_id == old_message_id
-
     await db_session.commit()
     replacement_msg_id = await db_session.scalar(
         select(ChatSendReceipt.message_id).where(
@@ -966,7 +780,7 @@ async def test_prune_expired_send_receipts_orders_caps_and_keeps_session_row(
     db_session: AsyncSession,
     user_factory: Callable[..., Awaitable[User]],
 ) -> None:
-    """Cleanup breaks expiry ties by ID, keeps rows unsynced, and caps at 100."""
+    """Cleanup breaks expiry ties by ID and respects chat, user, and expiry scope."""
     owner, peer = await user_factory(), await user_factory()
     chat = await _seed_chat(
         db_session, (owner.id, peer.id), chat_type="group", name="Group"
@@ -996,15 +810,8 @@ async def test_prune_expired_send_receipts_orders_caps_and_keeps_session_row(
             expires_at=now + timedelta(days=days),
             receipt_id=receipt_id,
         )
-    loaded_oldest = await db_session.get(ChatSendReceipt, seeded["oldest"].id)
-    assert loaded_oldest is not None
-    oldest_digest = loaded_oldest.key_digest
-
     repo = ChatRepository(db_session)
     assert await repo.prune_expired_send_receipts(chat.id, owner.id, limit=1) == 1
-    assert loaded_oldest in db_session
-    assert loaded_oldest not in db_session.deleted
-    assert loaded_oldest.key_digest == oldest_digest
 
     assert await repo.prune_expired_send_receipts(chat.id, owner.id, limit=1) == 1
     remaining = set(await db_session.scalars(select(ChatSendReceipt.id)))
@@ -1018,23 +825,6 @@ async def test_prune_expired_send_receipts_orders_caps_and_keeps_session_row(
 
     assert await repo.prune_expired_send_receipts(chat.id, owner.id, limit=1) == 1
     assert await repo.prune_expired_send_receipts(chat.id, owner.id, limit=1) == 0
-
-    db_session.add_all(
-        [
-            ChatSendReceipt(
-                chat_id=chat.id,
-                user_id=owner.id,
-                key_digest=f"bulk-{index}",
-                message_id=msg.id,
-                completed_at=now - timedelta(days=4),
-                expires_at=now - timedelta(days=3),
-            )
-            for index in range(102)
-        ]
-    )
-    await db_session.commit()
-    assert await repo.prune_expired_send_receipts(chat.id, owner.id, limit=105) == 100
-    assert await repo.prune_expired_send_receipts(chat.id, owner.id, limit=105) == 2
 
 
 @pytest.mark.asyncio

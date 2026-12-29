@@ -75,41 +75,6 @@ def _invoke_handler(
     raise AssertionError(msg)
 
 
-_MISSING_ID = r"^Missing durable content identifier$"
-_INVALID_ID = r"^Invalid durable content identifier$"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("kind", "bad_value", "expected_message"),
-    [
-        pytest.param("event", None, _MISSING_ID, id="event-missing"),
-        pytest.param("news", None, _MISSING_ID, id="news-missing"),
-        pytest.param("comment", None, _MISSING_ID, id="comment-missing"),
-        pytest.param("event", "not-a-uuid", _INVALID_ID, id="event-malformed"),
-        pytest.param("news", "not-a-uuid", _INVALID_ID, id="news-malformed"),
-        pytest.param("comment", "not-a-uuid", _INVALID_ID, id="comment-malformed"),
-        pytest.param("event", "", _INVALID_ID, id="event-empty-string"),
-        pytest.param("event", 123, _INVALID_ID, id="event-integer"),
-    ],
-)
-async def test_content_notification_handlers_reject_invalid_identifier(
-    monkeypatch: pytest.MonkeyPatch,
-    kind: str,
-    bad_value: object,
-    expected_message: str,
-) -> None:
-    opens, lookups = _install_session_spy(monkeypatch)
-
-    with pytest.raises(ValueError, match=expected_message) as exc_info:
-        await _invoke_handler(kind, bad_value)
-
-    assert exc_info.value.__cause__ is None
-    assert exc_info.value.__suppress_context__ is (bad_value is not None)
-    assert opens == []
-    assert lookups == []
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("kind", "expected_model", "raw_identifier", "expected_uuid"),

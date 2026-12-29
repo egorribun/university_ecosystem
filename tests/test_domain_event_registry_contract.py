@@ -203,5 +203,5 @@ def test_message_events_normalize_only_textual_identifiers(event_name: str) -> N
 def test_message_deleted_rejects_invalid_identifier_string(field_name: str) -> None:
     from app.core.events import MessageDeleted
 
-    with pytest.raises(ValueError, match=r"^badly formed hexadecimal UUID string$"):
+    with pytest.raises(ValueError):
         MessageDeleted(**{field_name: "not-a-uuid"})

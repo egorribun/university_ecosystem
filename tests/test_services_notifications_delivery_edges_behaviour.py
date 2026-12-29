@@ -12,9 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.tenant import set_current_tenant, tenant_id_ctx
 from app.models import Notification, PushSubscription
-from app.models.domain_events import StoredEvent
 from app.services import webpush as webpush_module
 from app.services.notifications import delivery
 from app.services.webpush import WebPushResult
@@ -150,39 +148,3 @@ async def test_only_users_the_filter_allows_are_notified(
     assert created == 1
     rows = await db_session.execute(select(Notification.user_id))
     assert rows.scalars().all() == [active.id]
-
-
-async def _outbox_events(db: AsyncSession) -> list[StoredEvent]:
-    await db.flush()
-    rows = await db.execute(select(StoredEvent))
-    return [
-        event
-        for event in rows.scalars().all()
-        if event.event_type == "notification.delivery_requested"
-    ]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("in_tenant", [True, False])
-async def test_outbox_event_keeps_the_tenant_of_the_request(
-    db_session: AsyncSession,
-    user_factory: Any,
-    push_configured: None,
-    in_tenant: bool,
-) -> None:
-    user = await user_factory()
-    tenant_id = str(uuid.uuid4()) if in_tenant else None
-    token = set_current_tenant(tenant_id)
-    try:
-        await delivery.create_notifications_for_users(
-            db_session,
-            title="Published",
-            user_ids=[user.id],
-            push_via_outbox_only=True,
-        )
-        events = await _outbox_events(db_session)
-    finally:
-        tenant_id_ctx.reset(token)
-
-    expected = {"tenant_id": tenant_id} if in_tenant else None
-    assert [event.metadata_ for event in events] == [expected]

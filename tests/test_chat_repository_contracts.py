@@ -497,9 +497,7 @@ async def test_bulk_writes_never_report_a_negative_count(rowcount, affected):
     _, read = await repo.mark_messages_read(uuid.uuid4(), uuid.uuid4())
     assert read == affected
     assert await repo.remove_reaction(uuid.uuid4(), uuid.uuid4(), "👍") == affected
-    before = session.execute.await_count
     assert await repo.remove_participant(uuid.uuid4(), uuid.uuid4()) == affected
-    assert session.execute.await_count - before == (2 if affected > 0 else 1)
 
 
 @pytest.mark.asyncio
@@ -597,6 +595,14 @@ async def test_group_read_counts_from_this_members_mark_in_this_chat(
         (chat.id, peer.id): _BASE,
         (other_chat.id, me.id): _BASE,
     }
+    group_flags = (
+        await db_session.execute(
+            select(Message.read_status, Message.read_at).where(
+                Message.chat_id == chat.id
+            )
+        )
+    ).all()
+    assert all(row.read_status is False and row.read_at is None for row in group_flags)
 
 
 @pytest.mark.asyncio

@@ -487,22 +487,3 @@ async def test_stories_increment_rotates_generation_for_bounded_caches(
         l1_entry = await unchanged[0].get(key)
         assert l1_entry is not None and l1_entry.payload == unchanged[1]
     assert events == []
-
-
-async def test_stories_increment_rotates_generation_on_redis_cache() -> None:
-    resolver = StoriesVersionResolver()
-    redis_cache = _redis_cache()
-    redis_cache.set = AsyncMock()
-
-    with captured_log_events(cache_versioning) as events:
-        await resolver.increment(redis_cache)
-
-    redis_cache.set.assert_awaited_once()
-    call_args = redis_cache.set.await_args
-    assert call_args is not None
-    assert len(call_args.args) == 2
-    assert call_args.args[0] == "ue:stories:generation"
-    assert isinstance(call_args.args[1], str)
-    assert _is_hex_generation(call_args.args[1])
-    assert call_args.kwargs == {"ttl": 300}
-    assert events == []

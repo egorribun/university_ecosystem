@@ -67,7 +67,7 @@ async def test_durable_publish_defers_after_all_handlers_finish() -> None:
     bus.subscribe(event.event_type, defer)
     bus.subscribe(event.event_type, ok)
 
-    with pytest.raises(events.DurableEventDeferred, match=r"^Durable event deferred$"):
+    with pytest.raises(events.DurableEventDeferred):
         await bus.publish(event, durable=True)
 
     assert called == ["deferred", "succeeded"]

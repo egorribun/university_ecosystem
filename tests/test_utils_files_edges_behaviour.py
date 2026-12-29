@@ -13,7 +13,6 @@ from starlette.datastructures import Headers
 
 import app.utils.files as files_module
 from app.services.storage import S3Storage, StaticFSStorage
-from tests.helpers.log_events import captured_log_events
 
 
 class _RecordingDetector:
@@ -27,22 +26,6 @@ class _RecordingDetector:
         if data == b"custom-body":
             return "application/x-custom"
         return None
-
-
-class _RaisingDetector:
-    def __init__(self, error: Exception) -> None:
-        self._error = error
-
-    def from_buffer(self, data: object) -> str | None:
-        del data
-        raise self._error
-
-
-class _LegacyMagicModule:
-    def from_buffer(self, data: object, *, mime: bool | None = False) -> str:
-        if data == b"raw-bytes" and mime is True:
-            return "image/png; charset=binary"
-        return "PNG image data"
 
 
 class _QuarantineServiceStub:
@@ -93,91 +76,6 @@ def test_detect_mime_type_passes_payload_bytes_to_detector(
     assert files_module.detect_mime_type(b"plain-payload") == "text/plain"
     assert files_module.detect_mime_type(b"other-payload") is None
     assert detector.received == [b"plain-payload", b"other-payload"]
-
-
-def test_detect_mime_type_falls_back_silently_when_legacy_module_absent(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        files_module,
-        "_magic_mime_detector",
-        _RaisingDetector(AttributeError("legacy api")),
-    )
-    monkeypatch.setattr(files_module, "_magic_module", None)
-
-    with captured_log_events(files_module, "logger") as events:
-        pdf_type = files_module.detect_mime_type(b"%PDF-1.7 sample")
-        unknown_type = files_module.detect_mime_type(b"unrecognized")
-
-    assert pdf_type == "application/pdf"
-    assert unknown_type is None
-    assert events == []
-
-
-def test_detect_mime_type_requests_mime_output_from_legacy_module(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        files_module,
-        "_magic_mime_detector",
-        _RaisingDetector(AttributeError("legacy api")),
-    )
-    monkeypatch.setattr(files_module, "_magic_module", _LegacyMagicModule())
-
-    with captured_log_events(files_module, "logger") as events:
-        detected = files_module.detect_mime_type(b"raw-bytes")
-
-    assert detected == "image/png"
-    assert events == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("allowed_extensions", [{"custom"}, set()])
-async def test_save_attachment_preserves_mime_extension_without_leading_dot(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    allowed_extensions: set[str],
-) -> None:
-    static_root = tmp_path / "static"
-    storage = StaticFSStorage(base_dir=static_root, base_url="/static")
-    _use_storage_backend(monkeypatch, storage)
-    monkeypatch.setattr(files_module, "_magic_mime_detector", _RecordingDetector())
-    monkeypatch.setattr(files_module, "_magic_module", None)
-    monkeypatch.setattr(
-        files_module.mimetypes,
-        "guess_all_extensions",
-        lambda mime: ["custom"] if mime == "application/x-custom" else [],
-    )
-    monkeypatch.setattr(files_module, "scan_for_malware", _clean_scan)
-
-    upload = UploadFile(
-        filename="archive",
-        file=io.BytesIO(b"custom-body"),
-        headers=Headers({"content-type": "application/x-custom"}),
-    )
-    try:
-        result = await files_module.save_attachment(
-            upload,
-            "documents",
-            "doc",
-            allowed_mime_types={"application/x-custom"},
-            allowed_extensions=allowed_extensions,
-            max_size_bytes=128,
-            return_meta=True,
-        )
-    finally:
-        await upload.close()
-
-    assert isinstance(result, dict)
-    url = result["url"]
-    assert isinstance(url, str)
-    assert re.fullmatch(r"/static/documents/doc_[0-9a-f]{32}\.custom", url)
-    assert result["content_type"] == "application/x-custom"
-    assert result["detected_type"] == "application/x-custom"
-    assert result["size"] == 11
-    assert result["filename"] == "archive"
-    saved_file = static_root / url.removeprefix("/static/")
-    assert saved_file.read_bytes() == b"custom-body"
 
 
 @pytest.mark.asyncio

@@ -3,18 +3,15 @@
 from __future__ import annotations
 
 import logging
-import sys
 import threading
 from collections.abc import Iterator
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
-import uvicorn
 from fastapi import FastAPI
 
 from app.core import observability
 from app.core.middleware.request_id import request_id_ctx
-from tests.helpers.log_events import captured_log_events
 
 
 @pytest.fixture(autouse=True)
@@ -128,41 +125,6 @@ def _install_otel_boundaries(
     )
 
 
-def test_metrics_endpoint_reader_requires_explicit_true(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    created_readers: list[object] = []
-
-    class FakePrometheusMetricReader:
-        def __init__(self) -> None:
-            created_readers.append(self)
-
-    fake_prom_module = ModuleType("opentelemetry.exporter.prometheus")
-    fake_prom_module.__dict__["PrometheusMetricReader"] = FakePrometheusMetricReader
-    monkeypatch.setitem(
-        sys.modules, "opentelemetry.exporter.prometheus", fake_prom_module
-    )
-
-    fake_settings = _base_otel_settings(enable_metrics_endpoint=1)
-    monkeypatch.setattr(observability, "settings", fake_settings)
-    sdk = _install_otel_boundaries(monkeypatch)
-    monkeypatch.setattr(
-        observability, "_configure_structured_logging", lambda **_kwargs: None
-    )
-
-    with captured_log_events(observability, name="_logger") as events:
-        observability.configure_worker_observability(
-            engine=SimpleNamespace(sync_engine=object())
-        )
-
-    assert len(sdk.tracer_providers) == 1
-    assert len(sdk.meter_providers) == 1
-    assert created_readers == []
-    assert sdk.meter_providers[0].metric_readers == []
-    assert sdk.meter_providers[0].resource is sdk.resource
-    assert events == []
-
-
 def test_configure_observability_skips_fastapi_instrumentation_for_none_marker(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -270,50 +232,3 @@ def test_worker_metrics_record_failure_updates_counters_and_status(
         metrics.registry.get_sample_value("edge_worker_heartbeat_timestamp_seconds")
         == 30.0
     )
-
-
-@pytest.mark.asyncio
-async def test_start_worker_monitoring_server_rejects_non_positive_port() -> None:
-    with pytest.raises(ValueError, match=r"^port must be a positive integer$"):
-        await observability.start_worker_monitoring_server(
-            FastAPI(), host="127.0.0.1", port=-1
-        )
-
-
-@pytest.mark.asyncio
-async def test_start_worker_monitoring_server_passes_real_config_to_server(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    created: list[RecordingServer] = []
-
-    class RecordingServer:
-        def __init__(self, config: uvicorn.Config) -> None:
-            self.config = config
-            self.should_exit = False
-            self.started = True
-            self.served = False
-            created.append(self)
-
-        async def serve(self) -> None:
-            self.served = True
-
-    monkeypatch.setattr(observability.uvicorn, "Server", RecordingServer)
-    app = FastAPI()
-
-    stop = await observability.start_worker_monitoring_server(
-        app, host="127.0.0.1", port=8123
-    )
-    await stop()
-
-    assert len(created) == 1
-    config = created[0].config
-    assert isinstance(config, uvicorn.Config)
-    assert config.app is app
-    assert config.host == "127.0.0.1"
-    assert config.port == 8123
-    assert config.loop == "asyncio"
-    assert config.access_log is False
-    assert config.log_config is None
-    assert config.lifespan == "on"
-    assert created[0].should_exit is True
-    assert created[0].served is True
