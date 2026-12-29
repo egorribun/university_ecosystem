@@ -562,9 +562,24 @@ async def test_resend_cooldown_rotates_revision_and_invalidates_old_code(
     test_user: User,
     otp_service: EmailOtpService,
 ) -> None:
-    first = await _issue(otp_service, db_session, test_user)
-    with pytest.raises(MfaOtpCooldown):
-        await otp_service.resend(
+    with patch.object(
+        email_otp_module, "_generate_otp", side_effect=["123456", "654321"]
+    ):
+        first = await _issue(otp_service, db_session, test_user)
+        with pytest.raises(MfaOtpCooldown):
+            await otp_service.resend(
+                db_session,
+                challenge_token=first.challenge_token,
+                user_id=test_user.id,
+                flow="login",
+                session_identifier=SESSION,
+                client_fingerprint=FINGERPRINT,
+                client_ip=IP,
+                locale="ru",
+                now=NOW + timedelta(seconds=59),
+            )
+
+        rotated = await otp_service.resend(
             db_session,
             challenge_token=first.challenge_token,
             user_id=test_user.id,
@@ -573,24 +588,12 @@ async def test_resend_cooldown_rotates_revision_and_invalidates_old_code(
             client_fingerprint=FINGERPRINT,
             client_ip=IP,
             locale="ru",
-            now=NOW + timedelta(seconds=59),
+            now=NOW + timedelta(seconds=60),
         )
-
-    rotated = await otp_service.resend(
-        db_session,
-        challenge_token=first.challenge_token,
-        user_id=test_user.id,
-        flow="login",
-        session_identifier=SESSION,
-        client_fingerprint=FINGERPRINT,
-        client_ip=IP,
-        locale="ru",
-        now=NOW + timedelta(seconds=60),
-    )
     assert rotated.challenge_id == first.challenge_id
     assert rotated.revision == 2
     assert rotated.challenge_token != first.challenge_token
-    assert rotated.otp != first.otp or rotated.revision == 2
+    assert rotated.otp != first.otp
     assert rotated.expires_at == NOW + timedelta(seconds=660)
 
     with pytest.raises(MfaOtpRejected):
@@ -605,6 +608,18 @@ async def test_resend_cooldown_rotates_revision_and_invalidates_old_code(
             client_ip=IP,
             now=NOW + timedelta(seconds=61),
         )
+    with pytest.raises(MfaOtpRejected):
+        await otp_service.verify(
+            db_session,
+            challenge_token=rotated.challenge_token,
+            code=first.otp,
+            user_id=test_user.id,
+            flow="login",
+            session_identifier=SESSION,
+            client_fingerprint=FINGERPRINT,
+            client_ip=IP,
+            now=NOW + timedelta(seconds=62),
+        )
     await otp_service.verify(
         db_session,
         challenge_token=rotated.challenge_token,
@@ -614,7 +629,7 @@ async def test_resend_cooldown_rotates_revision_and_invalidates_old_code(
         session_identifier=SESSION,
         client_fingerprint=FINGERPRINT,
         client_ip=IP,
-        now=NOW + timedelta(seconds=62),
+        now=NOW + timedelta(seconds=63),
     )
 
 
