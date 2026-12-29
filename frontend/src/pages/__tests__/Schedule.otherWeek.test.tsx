@@ -43,7 +43,6 @@ vi.mock("@/api/client", () => ({
 }))
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => auth.value }))
 vi.mock("@/contexts/AuthBootstrapContext", () => ({ useAuthBootstrapPending: () => false }))
-vi.mock("@/hooks/useLessonNotes", () => ({ useLessonNotesMap: () => new Map() }))
 vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }))

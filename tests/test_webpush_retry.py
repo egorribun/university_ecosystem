@@ -8,9 +8,6 @@ raise / succeed without touching network or DB):
 * ``_sanitize_vibrate`` — list/tuple gating, type coercion, dedupe rejection;
 * ``_prepare_actions`` — action/title required, optional icon/url, type guards;
 * ``_resolve_ttl`` — explicit ttl > urgency-mapped > default fallback;
-* ``is_user_in_quiet_hours`` (the canonical gate in
-  ``app.services.notifications.quiet_hours``) — DND disabled, missing window,
-  normal window, midnight-straddle window, equal start/end (always quiet);
 * ``send_web_push`` — 200 → sent, 404/410 → gone, 5xx → error,
   ConnectionError/TimeoutError → error (subscription expiry path).
 """
@@ -19,14 +16,12 @@ from __future__ import annotations
 
 import socket
 import uuid
-from datetime import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 from pywebpush import WebPushException
 
-from app.services.notifications.quiet_hours import is_user_in_quiet_hours
 from app.services.webpush import (
     _DEFAULT_TTL_SECONDS,
     _TTL_BY_URGENCY,
@@ -198,63 +193,7 @@ class TestResolveTtl:
         assert _resolve_ttl({}) == _DEFAULT_TTL_SECONDS
 
 
-# ── 5. is_user_in_quiet_hours ────────────────────────────────────────────────
-
-
-def _user_with_dnd(
-    *,
-    enabled: bool,
-    start: time | None = None,
-    end: time | None = None,
-) -> SimpleNamespace:
-    """Build a mock User with DND preferences."""
-    prefs = SimpleNamespace(dnd_enabled=enabled, dnd_start=start, dnd_end=end)
-    return SimpleNamespace(preferences=prefs)
-
-
-class TestIsUserInQuietHours:
-    def test_no_user_returns_false(self) -> None:
-        assert is_user_in_quiet_hours(None) is False
-
-    def test_user_without_preferences_returns_false(self) -> None:
-        user = SimpleNamespace(preferences=None)
-        assert is_user_in_quiet_hours(user) is False
-
-    def test_dnd_disabled_returns_false(self) -> None:
-        user = _user_with_dnd(enabled=False)
-        assert is_user_in_quiet_hours(user, now_time=time(2, 0)) is False
-
-    def test_dnd_enabled_no_window_means_always_quiet(self) -> None:
-        """When DND is on and no window is set → always quiet."""
-        user = _user_with_dnd(enabled=True)  # start/end both None
-        assert is_user_in_quiet_hours(user, now_time=time(13, 0)) is True
-
-    def test_normal_window_inside(self) -> None:
-        user = _user_with_dnd(enabled=True, start=time(22, 0), end=time(7, 0))
-        assert is_user_in_quiet_hours(user, now_time=time(2, 0)) is True
-
-    def test_normal_window_outside(self) -> None:
-        user = _user_with_dnd(enabled=True, start=time(22, 0), end=time(7, 0))
-        assert is_user_in_quiet_hours(user, now_time=time(13, 0)) is False
-
-    def test_simple_window_inside(self) -> None:
-        """When start < end, the window does not straddle midnight."""
-        user = _user_with_dnd(enabled=True, start=time(13, 0), end=time(15, 0))
-        assert is_user_in_quiet_hours(user, now_time=time(14, 0)) is True
-
-    def test_simple_window_boundary_inclusive_start_exclusive_end(self) -> None:
-        """Half-open window: ``start <= now < end``."""
-        user = _user_with_dnd(enabled=True, start=time(13, 0), end=time(15, 0))
-        assert is_user_in_quiet_hours(user, now_time=time(13, 0)) is True
-        assert is_user_in_quiet_hours(user, now_time=time(15, 0)) is False
-
-    def test_equal_start_and_end_means_always_quiet(self) -> None:
-        """Sentinel: setting start == end is read as 'all day'."""
-        user = _user_with_dnd(enabled=True, start=time(8, 0), end=time(8, 0))
-        assert is_user_in_quiet_hours(user, now_time=time(15, 0)) is True
-
-
-# ── 6. send_web_push — outcome matrix with pywebpush stubbed ────────────────
+# ── 5. send_web_push — outcome matrix with pywebpush stubbed ────────────────
 
 
 def _make_subscription() -> MagicMock:

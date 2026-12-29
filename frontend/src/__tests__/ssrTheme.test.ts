@@ -63,7 +63,7 @@ describe("extractThemeFromRequest", () => {
   })
   it("decodes URL-encoded value", () => {
     // setThemeCookie uses encodeURIComponent on value
-    const req = new Request("http://x", { headers: { cookie: "ue-mode=dark" } })
+    const req = new Request("http://x", { headers: { cookie: "ue-mode=%64ark" } })
     expect(extractThemeFromRequest(req)).toBe("dark")
   })
   it("falls back safely when reading headers throws", () => {

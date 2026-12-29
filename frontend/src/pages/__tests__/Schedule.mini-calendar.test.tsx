@@ -157,10 +157,6 @@ vi.mock("@/hooks/useOnlineStatus", () => ({
   useOnlineStatus: () => mediaState.online,
 }))
 
-vi.mock("@/hooks/useLessonNotes", () => ({
-  useLessonNotesMap: () => new Map<string, boolean>(),
-}))
-
 vi.mock("@/hooks/useScheduleURLSync", () => ({
   useScheduleURLSync: vi.fn(),
 }))
