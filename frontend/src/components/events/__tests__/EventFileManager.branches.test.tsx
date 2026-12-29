@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
@@ -673,5 +674,92 @@ describe("EventFileManager branches", () => {
     })
 
     expect(props.onError).toHaveBeenCalledWith("events:detail.messages.fileAddFailed")
+  })
+
+  it("formats an Axios 422 array detail as a renderable string", async () => {
+    const onError = vi.fn()
+    function ErrorConsumer() {
+      const [errorMessage, setErrorMessage] = useState<string | null>(null)
+      return (
+        <>
+          <EventFileManager
+            {...makeProps({
+              onError: (msg) => {
+                onError(msg)
+                setErrorMessage(msg)
+              },
+            })}
+          />
+          {errorMessage !== null && <div data-testid="upload-error-consumer">{errorMessage}</div>}
+        </>
+      )
+    }
+
+    const file = makeFile("invalid.pdf")
+    mocks.post.mockRejectedValueOnce(
+      Object.assign(new Error("validation failed"), {
+        isAxiosError: true,
+        response: {
+          status: 422,
+          data: {
+            detail: [{ type: "missing", loc: ["body", "file"], msg: "Field required" }],
+          },
+        },
+      })
+    )
+    render(<ErrorConsumer />)
+
+    await withFormFile(file, async () => {
+      selectFileViaInput(file)
+      submitForm()
+      await flushAction()
+    })
+
+    expect(onError).toHaveBeenCalledOnce()
+    const message: unknown = onError.mock.calls[0]?.[0]
+    expect(typeof message).toBe("string")
+    expect(message).toMatch(/Field required|events:detail\.messages\.fileAddFailed/)
+    expect(screen.getByTestId("upload-error-consumer")).toHaveTextContent(String(message))
+  })
+
+  it("passes an Axios 422 string detail through unchanged to onError and JSX consumer", async () => {
+    const onError = vi.fn()
+    function ErrorConsumer() {
+      const [errorMessage, setErrorMessage] = useState<string | null>(null)
+      return (
+        <>
+          <EventFileManager
+            {...makeProps({
+              onError: (msg) => {
+                onError(msg)
+                setErrorMessage(msg)
+              },
+            })}
+          />
+          {errorMessage !== null && <div data-testid="upload-error-consumer">{errorMessage}</div>}
+        </>
+      )
+    }
+
+    const file = makeFile("unsupported.exe")
+    mocks.post.mockRejectedValueOnce(
+      Object.assign(new Error("validation failed"), {
+        isAxiosError: true,
+        response: {
+          status: 422,
+          data: { detail: "Unsupported file format" },
+        },
+      })
+    )
+    render(<ErrorConsumer />)
+
+    await withFormFile(file, async () => {
+      selectFileViaInput(file)
+      submitForm()
+      await flushAction()
+    })
+
+    expect(onError).toHaveBeenCalledExactlyOnceWith("Unsupported file format")
+    expect(screen.getByTestId("upload-error-consumer")).toHaveTextContent("Unsupported file format")
   })
 })

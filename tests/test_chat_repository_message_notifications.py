@@ -13,11 +13,15 @@ from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
 from app.core.chat_notification_keys import (
+    CHAT_MESSAGE_NOTIFICATION_TYPE,
+    CHAT_REPLY_NOTIFICATION_TYPE,
     chat_message_dedupe_key,
+    chat_notification_url,
     chat_reply_dedupe_key,
 )
 from app.core.tenant import set_current_tenant, tenant_id_ctx
 from app.models import Notification
+from app.models.chat import Chat
 from app.repositories.chat_repository import ChatRepository
 
 
@@ -154,3 +158,81 @@ async def test_postgres_delete_without_a_tenant_relies_on_the_row_policy_alone()
 
     sql = str(session.execute.await_args.args[0].compile(dialect=postgresql.dialect()))
     assert "tenant_id" not in sql
+
+
+@pytest.mark.asyncio
+async def test_deletes_only_one_members_notifications_for_this_chat(
+    db_session, user_factory
+):
+    owner = await user_factory()
+    kept = await user_factory()
+    removed = await user_factory()
+    chat = Chat(
+        chat_type="group",
+        name="Study",
+        created_by=owner.id,
+        participants=[owner, kept, removed],
+    )
+    other_chat = Chat(
+        chat_type="group",
+        name="Other",
+        created_by=owner.id,
+        participants=[owner, removed],
+    )
+    db_session.add_all([chat, other_chat])
+    await db_session.commit()
+
+    here = chat_notification_url(chat.id)
+    elsewhere = chat_notification_url(other_chat.id)
+    doomed = [
+        _entry(
+            removed.id,
+            CHAT_MESSAGE_NOTIFICATION_TYPE,
+            here,
+            chat_message_dedupe_key(uuid.uuid4()),
+        ),
+        _entry(
+            removed.id,
+            CHAT_REPLY_NOTIFICATION_TYPE,
+            here,
+            chat_reply_dedupe_key(uuid.uuid4()),
+        ),
+    ]
+    untouched = [
+        _entry(
+            kept.id,
+            CHAT_MESSAGE_NOTIFICATION_TYPE,
+            here,
+            chat_message_dedupe_key(uuid.uuid4()),
+        ),
+        _entry(
+            kept.id,
+            CHAT_REPLY_NOTIFICATION_TYPE,
+            here,
+            chat_reply_dedupe_key(uuid.uuid4()),
+        ),
+        _entry(removed.id, "news", here, "news:1"),
+        _entry(
+            removed.id,
+            CHAT_MESSAGE_NOTIFICATION_TYPE,
+            elsewhere,
+            chat_message_dedupe_key(uuid.uuid4()),
+        ),
+        _entry(
+            removed.id,
+            CHAT_REPLY_NOTIFICATION_TYPE,
+            elsewhere,
+            chat_reply_dedupe_key(uuid.uuid4()),
+        ),
+    ]
+    db_session.add_all([*doomed, *untouched])
+    await db_session.commit()
+    untouched_ids = {entry.id for entry in untouched}
+
+    deleted = await ChatRepository(db_session).delete_chat_notifications_for_user(
+        chat.id, removed.id
+    )
+    await db_session.commit()
+
+    assert deleted == 2
+    assert await _remaining(db_session) == untouched_ids

@@ -213,7 +213,11 @@ class UserProfileService:
         # Fetch ORM user WITH child relations eager-loaded + row-locked
         # (noload twin-bug — see update_user_profile above).
         db_user = await self.repo.get_orm_for_update_with_relations(user_id)
-        if not db_user:
+        if not db_user or (
+            not db_user.is_active
+            and db_user.profile is not None
+            and db_user.profile.status == "deleted"
+        ):
             raise EntityNotFound("User", user_id)
 
         # Global admin access is the operator-managed SpiceDB grant

@@ -64,7 +64,7 @@ class ChatCreationService:
         if participant_id == user.id:
             raise_validation_error("errors.chat.self_chat", locale)
 
-        participant = await self.repository.get_user(participant_id)
+        participant = await self.repository.get_active_user(participant_id)
         ensure_exists(participant, "users", locale)
         assert participant is not None  # noqa: S101
 
@@ -201,7 +201,9 @@ class ChatCreationService:
                 max_members=settings.chat_group_max_members,
             )
 
-        found = {m.id: m for m in await self.repository.get_users_by_ids(member_ids)}
+        found = {
+            m.id: m for m in await self.repository.get_active_users_by_ids(member_ids)
+        }
         members: list[User] = []
         for pid in member_ids:
             member = found.get(pid)

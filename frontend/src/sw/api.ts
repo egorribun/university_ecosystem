@@ -298,6 +298,18 @@ function isPublicImageProxy(url: URL, request: Request): boolean {
   )
 }
 
+function isUncachedPrivateApiPath(pathname: string): boolean {
+  return (
+    pathname === "/api/v1/search" ||
+    pathname === "/api/v1/users" ||
+    pathname.startsWith("/api/v1/users/") ||
+    pathname.startsWith("/api/v1/admin/") ||
+    pathname.startsWith("/api/v1/push/admin/") ||
+    /^\/api\/v1\/chats\/[^/]+\/attachments\//.test(pathname) ||
+    /^\/api\/v1\/events\/[^/]+\/files\//.test(pathname)
+  )
+}
+
 export function initApiCaching() {
   registerRoute(
     ({ url, request }) =>
@@ -324,11 +336,12 @@ export function initApiCaching() {
       const lineage = sessionLineage
       const scope = currentSessionScope
       // Fail closed until this worker receives a confirmed session identity.
-      // A search answer names the user's own chats and is never stored.
+      // Private searches, admin/user PII routes, and private file downloads are
+      // never cached and bypass the 6s strategy timeout.
       if (
         !confirmed ||
         !scope ||
-        new URL(request.url).pathname === "/api/v1/search" ||
+        isUncachedPrivateApiPath(new URL(request.url).pathname) ||
         request.cache === "no-store" ||
         /\bno-store\b/i.test(String(request.headers.get("Cache-Control")))
       ) {

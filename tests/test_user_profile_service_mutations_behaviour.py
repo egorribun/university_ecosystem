@@ -89,6 +89,8 @@ async def test_admin_update_user_mfa_reset_sends_both_localized_texts(
         id=user_id,
         email="owner@example.test",
         group_id=None,
+        is_active=True,
+        profile=None,
     )
     updated_user = SimpleNamespace(id=user_id, email="owner@example.test")
     profile_service.repo.get_orm_for_update_with_relations.return_value = db_user

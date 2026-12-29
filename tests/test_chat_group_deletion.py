@@ -9,6 +9,7 @@ proven in tests/integration/test_chat_membership_http_postgres.py.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -308,3 +309,73 @@ async def test_a_database_error_on_one_group_does_not_stop_the_next(
     assert await _files_to_clean(db_session, refused) == []
     assert await _left_of(db_session, following) == (0, 0, 0, 0)
     assert _outcome(logs) == [("error", _FAILED, ()), ("info", _REMOVED, (1,))]
+
+
+@pytest.mark.asyncio
+async def test_erasing_owner_hands_group_to_earliest_living_member(
+    db_session: Any, user_factory: Any
+) -> None:
+    owner = await _erased(user_factory)
+    old_erased = await _erased(user_factory)
+    heir = await user_factory()
+    other = await user_factory()
+    chat = Chat(chat_type="group", name="study group", created_by=owner.id)
+    db_session.add(chat)
+    await db_session.flush()
+    await db_session.execute(
+        chat_participants.insert(),
+        [
+            {
+                "chat_id": chat.id,
+                "user_id": owner.id,
+                "joined_at": datetime(2026, 1, 1, 0, 0, tzinfo=UTC),
+            },
+            {
+                "chat_id": chat.id,
+                "user_id": old_erased.id,
+                "joined_at": datetime(2026, 1, 1, 0, 1, tzinfo=UTC),
+            },
+            {
+                "chat_id": chat.id,
+                "user_id": heir.id,
+                "joined_at": datetime(2026, 1, 1, 0, 2, tzinfo=UTC),
+            },
+            {
+                "chat_id": chat.id,
+                "user_id": other.id,
+                "joined_at": datetime(2026, 1, 1, 0, 3, tzinfo=UTC),
+            },
+        ],
+    )
+    await db_session.commit()
+
+    await delete_groups_left_by_erased_account(db_session, owner.id)
+    await db_session.commit()
+
+    created_by = await db_session.scalar(
+        select(Chat.created_by).where(Chat.id == chat.id)
+    )
+    assert created_by == heir.id
+    roster = set(
+        (
+            await db_session.scalars(
+                select(chat_participants.c.user_id).where(
+                    chat_participants.c.chat_id == chat.id
+                )
+            )
+        ).all()
+    )
+    assert roster == {owner.id, old_erased.id, heir.id, other.id}
+
+    # Erasing a non-owner member leaves the current owner unchanged.
+    other.is_active = False
+    other.hashed_password = ANONYMIZED_USER_CREDENTIAL
+    await db_session.commit()
+
+    await delete_groups_left_by_erased_account(db_session, other.id)
+    await db_session.commit()
+
+    created_by_after_member_erasure = await db_session.scalar(
+        select(Chat.created_by).where(Chat.id == chat.id)
+    )
+    assert created_by_after_member_erasure == heir.id

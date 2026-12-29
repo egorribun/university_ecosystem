@@ -1252,6 +1252,9 @@ class ChatMaintenanceService:
         # The recipients' bell entries quote the message's first characters, so
         # they go with it, in the same transaction.
         await self.repository.delete_message_notifications(chat_id, [message_id])
+        attachment_urls = await self.repository.delete_message_attachments(message_id)
+        if attachment_urls:
+            stage_attachment_cleanup_events(self.repository, chat_id, attachment_urls)
 
         async with self.uow:
             await self.uow.commit()
@@ -1447,7 +1450,7 @@ class ChatMaintenanceService:
                     locale,
                     max_members=settings.chat_group_max_members,
                 )
-            target = await self.repository.get_user(new_user_id)
+            target = await self.repository.get_active_user(new_user_id)
             ensure_exists(target, "users", locale)
             added = await self.repository.add_participant(chat_id, new_user_id)
             if added:
@@ -1517,6 +1520,10 @@ class ChatMaintenanceService:
                 affected = 1
             else:
                 affected = await self.repository.remove_participant(
+                    chat_id, target_user_id
+                )
+            if affected and not last_member:
+                await self.repository.delete_chat_notifications_for_user(
                     chat_id, target_user_id
                 )
             if affected and not last_member and snapshot.created_by == target_user_id:

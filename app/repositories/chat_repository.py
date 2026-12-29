@@ -38,6 +38,7 @@ from app.core.events import MessageDeleted, MessageEdited
 from app.core.tenant import capture_tenant_id
 from app.models import Notification, User, UserProfile
 from app.models.chat import (
+    Attachment,
     Chat,
     ChatReadReceipt,
     Message,
@@ -819,6 +820,23 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         )
         return result.scalar_one_or_none()
 
+    async def select_active_group_heir(
+        self, chat_id: uuid.UUID, excluded_user_id: uuid.UUID
+    ) -> uuid.UUID | None:
+        """Return the earliest-joined non-erased member other than ``excluded_user_id``."""
+        result = await self.db.execute(
+            select(chat_participants.c.user_id)
+            .join(User, User.id == chat_participants.c.user_id)
+            .where(
+                chat_participants.c.chat_id == chat_id,
+                chat_participants.c.user_id != excluded_user_id,
+                ~_account_erased(),
+            )
+            .order_by(chat_participants.c.joined_at, chat_participants.c.user_id)
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
     async def any_account_not_erased(self, user_ids: Sequence[uuid.UUID]) -> bool:
         """Return whether any of these members can still be somebody's account.
 
@@ -947,6 +965,34 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             result = await self.db.execute(stmt)
             deleted += max(_rowcount(result), 0)
         return deleted
+
+    async def delete_chat_notifications_for_user(
+        self, chat_id: uuid.UUID, user_id: uuid.UUID
+    ) -> int:
+        """Delete one member's bell entries for this chat. Returns the rowcount."""
+        stmt = delete(Notification).where(
+            Notification.user_id == user_id,
+            Notification.url == chat_notification_url(chat_id),
+            Notification.type.in_(
+                (CHAT_MESSAGE_NOTIFICATION_TYPE, CHAT_REPLY_NOTIFICATION_TYPE)
+            ),
+        )
+        tenant = capture_tenant_id()
+        if tenant is not None and self.db.get_bind().dialect.name == "postgresql":
+            stmt = stmt.where(
+                column("tenant_id", Uuid(as_uuid=True)) == uuid.UUID(str(tenant))
+            )
+        result = await self.db.execute(stmt)
+        return max(_rowcount(result), 0)
+
+    async def delete_message_attachments(self, message_id: uuid.UUID) -> list[str]:
+        """Delete Attachment rows for a message and return their stored URLs."""
+        result = await self.db.execute(
+            delete(Attachment)
+            .where(Attachment.message_id == message_id)
+            .returning(Attachment.url)
+        )
+        return [url for url in result.scalars().all() if url]
 
     async def rename_chat(self, chat_id: uuid.UUID, name: str) -> int:
         """Rename a chat (group display title). Returns affected rowcount.
@@ -1437,6 +1483,28 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         if not user_ids:
             return []
         stmt = select(User).where(User.id.in_(user_ids))
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
+    async def get_active_user(self, user_id: uuid.UUID) -> User | None:
+        """Fetch an active, non-erased User by primary key."""
+        stmt = select(User).where(
+            User.id == user_id,
+            User.is_active.is_(True),
+            ~_account_erased(),
+        )
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_active_users_by_ids(self, user_ids: list[uuid.UUID]) -> list[User]:
+        """Fetch active, non-erased User entities by primary keys."""
+        if not user_ids:
+            return []
+        stmt = select(User).where(
+            User.id.in_(user_ids),
+            User.is_active.is_(True),
+            ~_account_erased(),
+        )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 

@@ -14,14 +14,18 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import Request
 
 from app.auth.security import get_password_hash
 from app.core.config import settings
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.models import PushSubscription, UserPushTopic
-from app.models.users import UserPreferences
+from app.models.users import UserPreferences, UserProfile
 from app.routers import notifications as notifications_router
+from app.schemas.notifications import PushTestRequest
 from app.services.push_topics import get_allowed_topics
 from app.services.webpush import ANNOUNCEMENT_KEY, WebPushResult
+from tests.conftest import call_injected
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -812,6 +816,199 @@ class TestSendTest:
         assert first_data[ANNOUNCEMENT_KEY]
         assert second_data[ANNOUNCEMENT_KEY] == first_data[ANNOUNCEMENT_KEY]
 
+    @pytest.mark.asyncio
+    async def test_default_payload_binds_recipient_user_id(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=target)
+        target_id = target.id
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_deliver(
+            subscriptions, payload, *, topic=None, concurrency=20
+        ):
+            captured_payloads.append(payload)
+            return [
+                WebPushResult(
+                    subscription_id=sub.id,
+                    endpoint=sub.endpoint,
+                    user_id=sub.user_id,
+                    status="sent",
+                )
+                for sub in subscriptions
+            ]
+
+        async def ignore_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            notifications_router, "deliver_push_to_subscriptions", capture_deliver
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", ignore_result_processing
+        )
+
+        headers = await _login(async_client, admin.email)
+        response = await async_client.post(
+            "/push/test",
+            json={"user_id": str(target_id)},
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert response.json()["sent"] == 1
+        assert len(captured_payloads) == 1
+        data = captured_payloads[0]["data"]
+        assert isinstance(data, dict)
+        assert data["recipientUserId"] == str(target_id)
+
+    @pytest.mark.asyncio
+    async def test_typed_payload_preserves_type_and_binds_recipient(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=target)
+        target_id = target.id
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_deliver(
+            subscriptions, payload, *, topic=None, concurrency=20
+        ):
+            captured_payloads.append(payload)
+            return [
+                WebPushResult(
+                    subscription_id=sub.id,
+                    endpoint=sub.endpoint,
+                    user_id=sub.user_id,
+                    status="sent",
+                )
+                for sub in subscriptions
+            ]
+
+        async def ignore_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            notifications_router, "deliver_push_to_subscriptions", capture_deliver
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", ignore_result_processing
+        )
+
+        headers = await _login(async_client, admin.email)
+        response = await async_client.post(
+            "/push/test",
+            json={
+                "title": "Typed Push",
+                "topic": "system",
+                "type": "system.test",
+                "data": {"custom": "value"},
+                "user_id": str(target_id),
+            },
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert response.json()["sent"] == 1
+        assert len(captured_payloads) == 1
+        sent = captured_payloads[0]
+        assert sent["type"] == "system.test"
+        data = sent["data"]
+        assert isinstance(data, dict)
+        assert data["recipientUserId"] == str(target_id)
+        assert data["type"] == "system.test"
+        assert data["custom"] == "value"
+
+    @pytest.mark.asyncio
+    async def test_send_test_does_not_mutate_request_data(
+        self,
+        user_factory,
+        push_subscription_factory,
+        db_session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=target)
+        target_id = target.id
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_deliver(
+            subscriptions, payload, *, topic=None, concurrency=20
+        ):
+            captured_payloads.append(payload)
+            return [
+                WebPushResult(
+                    subscription_id=sub.id,
+                    endpoint=sub.endpoint,
+                    user_id=sub.user_id,
+                    status="sent",
+                )
+                for sub in subscriptions
+            ]
+
+        async def ignore_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            notifications_router, "deliver_push_to_subscriptions", capture_deliver
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", ignore_result_processing
+        )
+
+        original_data: dict[str, object] = {"custom": "value"}
+        request_payload = PushTestRequest(
+            title="Typed Push",
+            topic="system",
+            type="system.test",
+            data=original_data,
+            user_id=target_id,
+        )
+        request = Request(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": "/push/test",
+                "query_string": b"",
+                "headers": [],
+            }
+        )
+
+        summary = await call_injected(
+            notifications_router.send_test,
+            request=request,
+            user=admin,
+            payload=request_payload,
+            provides={"AsyncDatabaseSession": db_session},
+        )
+
+        assert summary.sent == 1
+        assert request_payload.data == {"custom": "value"}
+        assert original_data == {"custom": "value"}
+        assert len(captured_payloads) == 1
+        sent = captured_payloads[0]
+        assert sent["type"] == "system.test"
+        data = sent["data"]
+        assert isinstance(data, dict)
+        assert data["recipientUserId"] == str(target_id)
+        assert data["type"] == "system.test"
+        assert data["custom"] == "value"
+
 
 # ---------------------------------------------------------------------------
 # GET /push/admin/topics/{user_id}
@@ -835,6 +1032,74 @@ class TestAdminGetTopics:
         data = resp.json()
         assert data["user_id"] == str(target.id)
         assert isinstance(data["topics"], list)
+
+    @pytest.mark.asyncio
+    async def test_default_user_without_preference_row_returns_all_allowed_topics(
+        self, async_client: AsyncClient, user_factory, db_session: AsyncSession
+    ):
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=True)
+
+        headers = await _login(async_client, admin.email)
+        resp = await async_client.get(
+            f"/push/admin/topics/{target.id}", headers=headers
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["user_id"] == str(target.id)
+        assert sorted(data["topics"]) == sorted(get_allowed_topics(settings))
+        assert data["updated_at"] is None
+
+    @pytest.mark.asyncio
+    async def test_explicitly_opted_out_user_returns_empty_topics_with_updated_at(
+        self, async_client: AsyncClient, user_factory, db_session: AsyncSession
+    ):
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=True)
+
+        headers = await _login(async_client, admin.email)
+        put_resp = await async_client.put(
+            f"/push/admin/topics/{target.id}",
+            json={"topics": []},
+            headers=headers,
+        )
+        assert put_resp.status_code == 200
+
+        resp = await async_client.get(
+            f"/push/admin/topics/{target.id}", headers=headers
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["topics"] == []
+        assert data["updated_at"] is not None
+
+    @pytest.mark.asyncio
+    async def test_inactive_non_erased_target_returns_ok(
+        self, async_client: AsyncClient, user_factory, db_session: AsyncSession
+    ):
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=False)
+        target_id = target.id
+        profile = (
+            await db_session.execute(
+                select(UserProfile).where(UserProfile.user_id == target_id)
+            )
+        ).scalar_one_or_none()
+        if profile is None:
+            db_session.add(UserProfile(user_id=target_id, status=None))
+        else:
+            profile.status = None
+        await db_session.commit()
+
+        headers = await _login(async_client, admin.email)
+        resp = await async_client.get(
+            f"/push/admin/topics/{target_id}", headers=headers
+        )
+        assert resp.status_code == 200
+        assert resp.json()["user_id"] == str(target_id)
 
     @pytest.mark.asyncio
     async def test_non_admin_forbidden(
@@ -951,6 +1216,59 @@ class TestAdminUpdateTopics:
             headers=headers,
         )
         assert resp.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_erased_target_rejected_on_get_and_put(
+        self, async_client: AsyncClient, user_factory, db_session: AsyncSession
+    ):
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(
+            hashed_password=ANONYMIZED_USER_CREDENTIAL, is_active=False
+        )
+        target_id = target.id
+        profile = (
+            await db_session.execute(
+                select(UserProfile).where(UserProfile.user_id == target_id)
+            )
+        ).scalar_one_or_none()
+        if profile is None:
+            db_session.add(
+                UserProfile(
+                    user_id=target_id, full_name="Deleted User", status="deleted"
+                )
+            )
+        else:
+            profile.status = "deleted"
+        await db_session.commit()
+
+        headers = await _login(async_client, admin.email)
+        get_resp = await async_client.get(
+            f"/push/admin/topics/{target_id}", headers=headers
+        )
+        assert get_resp.status_code == 404
+        assert get_resp.json()["code"] == "user_not_found"
+
+        put_resp = await async_client.put(
+            f"/push/admin/topics/{target_id}",
+            json={"topics": ["system"]},
+            headers=headers,
+        )
+        assert put_resp.status_code == 404
+        assert put_resp.json()["code"] == "user_not_found"
+
+        rows = (
+            (
+                await db_session.execute(
+                    select(UserPushTopic)
+                    .where(UserPushTopic.user_id == target_id)
+                    .execution_options(populate_existing=True)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert rows == []
 
 
 # ---------------------------------------------------------------------------
