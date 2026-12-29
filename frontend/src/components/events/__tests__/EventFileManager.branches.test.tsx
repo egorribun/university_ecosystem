@@ -727,6 +727,10 @@ describe("EventFileManager branches", () => {
       label: "validation array with whitespace msg",
       detail: [{ loc: ["body", "file"], msg: "   " }],
     },
+    {
+      label: "validation array with non-string msg",
+      detail: [{ loc: ["body", "file"], msg: 123 }],
+    },
     { label: "empty validation array detail", detail: [] },
     {
       label: "object detail",
@@ -755,6 +759,35 @@ describe("EventFileManager branches", () => {
     expect(props.onError).toHaveBeenCalledTimes(1)
     expect(props.onError).toHaveBeenCalledWith("events:detail.messages.fileAddFailed")
     expect(screen.getByText("events:detail.upload.errors.failed")).toBeInTheDocument()
+  })
+
+  it("uses the first non-blank validation message from an Axios 422 array", async () => {
+    const props = makeProps()
+    const file = makeFile("second-error.pdf")
+    mocks.post.mockRejectedValueOnce(
+      Object.assign(new Error("validation failed"), {
+        isAxiosError: true,
+        response: {
+          status: 422,
+          data: {
+            detail: [
+              { loc: ["body", "a"], msg: "   " },
+              { loc: ["body", "b"], msg: "Second error" },
+            ],
+          },
+        },
+      })
+    )
+    render(<EventFileManager {...props} />)
+
+    await withFormFile(file, async () => {
+      selectFileViaInput(file)
+      submitForm()
+      await flushAction()
+    })
+
+    expect(props.onError).toHaveBeenCalledTimes(1)
+    expect(props.onError).toHaveBeenCalledWith("Second error")
   })
 
   it("passes an Axios 422 string detail through unchanged to onError and JSX consumer", async () => {
