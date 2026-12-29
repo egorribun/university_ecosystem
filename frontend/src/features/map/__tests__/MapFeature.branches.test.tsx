@@ -910,4 +910,40 @@ describe("MapFeature — fullscreen overlay isolation", () => {
     act(() => ksOptions.current!.onToggleShortcuts())
     expect(screen.getByRole("dialog", { name: "shortcuts.title" })).toBeInTheDocument()
   })
+
+  it("ignores room navigation from search while the map viewport is fullscreen", async () => {
+    renderFeature()
+    await whenMapMounted()
+
+    const viewport = document.querySelector("[data-map-fullscreen-root]")!
+    act(() => dispatchFullscreenChange(viewport))
+
+    act(() => fireEvent.click(screen.getByTestId("search-room")))
+
+    expect(
+      screen.queryByRole("radiogroup", { name: "floorPlan.selectFloor" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
+  })
+
+  it("ignores building place navigation while the map viewport is fullscreen", async () => {
+    const { rerender } = renderFeature()
+    await whenMapMounted()
+
+    const viewport = document.querySelector("[data-map-fullscreen-root]")!
+    act(() => dispatchFullscreenChange(viewport))
+
+    urlState.params = { place: "ГУК" }
+    rerender(
+      <Suspense fallback={null}>
+        <MapFeature />
+      </Suspense>
+    )
+
+    expect(
+      screen.queryByRole("radiogroup", { name: "floorPlan.selectFloor" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
+    expect(urlState.setParams).toHaveBeenCalledWith({ place: undefined })
+  })
 })
