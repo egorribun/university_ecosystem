@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.comment_stripping import strip_hash_comments
+
 ROOT = Path(__file__).resolve().parents[1]
 ROLES_DIR = ROOT / "infrastructure" / "postgres-roles"
 SERVICE_SQL = ROLES_DIR / "bootstrap-service-roles.sql"
@@ -36,18 +38,6 @@ SERVICE_DATABASE_OWNERS = {
 
 def _strip_sql_comments(source: str) -> str:
     return re.sub(r"/\*.*?\*/|--[^\n]*", "", source, flags=re.S)
-
-
-def _strip_shell_comments(source: str) -> str:
-    lines = source.splitlines()
-    active: list[str] = []
-    for index, line in enumerate(lines):
-        if index == 0 and line.startswith("#!"):
-            active.append(line)
-            continue
-        if line.strip() and not line.lstrip().startswith("#"):
-            active.append(line)
-    return "\n".join(active)
 
 
 def _service_sql() -> str:
@@ -150,7 +140,9 @@ def test_environment_script_reads_both_service_passwords() -> None:
 
 
 def test_wrapper_loads_service_passwords_as_file_or_env_secrets() -> None:
-    wrapper = _strip_shell_comments(WRAPPER.read_text(encoding="utf-8"))
+    wrapper = strip_hash_comments(
+        WRAPPER.read_text(encoding="utf-8"), keep_shebang=True
+    )
     assert wrapper.startswith("#!/bin/sh\n")
     consumer = wrapper.index("-f /bootstrap/bootstrap-from-environment.sql")
     for secret_name in ("UE_SPICEDB_DB_PASSWORD", "UE_TEMPORAL_DB_PASSWORD"):
@@ -160,7 +152,9 @@ def test_wrapper_loads_service_passwords_as_file_or_env_secrets() -> None:
 
 
 def test_wrapper_projects_sqlstate_from_both_bootstrap_files() -> None:
-    wrapper = _strip_shell_comments(WRAPPER.read_text(encoding="utf-8"))
+    wrapper = strip_hash_comments(
+        WRAPPER.read_text(encoding="utf-8"), keep_shebang=True
+    )
     assert "'psql:/bootstrap/bootstrap-'*'.sql:'*)" in wrapper
     assert "remainder=${record#psql:/bootstrap/bootstrap-*.sql:}" in wrapper
 

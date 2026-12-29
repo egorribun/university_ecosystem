@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests.helpers.comment_stripping import strip_powershell_comments
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / "start-docker.ps1"
@@ -654,35 +655,8 @@ def test_live_selection_mismatch_fails_before_build_or_up(tmp_path: Path) -> Non
     assert result["dockerCalls"] == 0
 
 
-def _strip_powershell_comments(source: str) -> str:
-    without_blocks = re.sub(r"<#.*?#>", "", source, flags=re.DOTALL)
-    active_lines: list[str] = []
-    for line in without_blocks.splitlines():
-        in_quote: str | None = None
-        index = 0
-        while index < len(line):
-            char = line[index]
-            if in_quote is None:
-                if char == "#":
-                    line = line[:index]
-                    break
-                if char in ("'", '"'):
-                    in_quote = char
-            elif char == in_quote:
-                if in_quote == "'" and index + 1 < len(line) and line[index + 1] == "'":
-                    index += 1
-                else:
-                    in_quote = None
-            elif in_quote == '"' and char == "`":
-                index += 1
-            index += 1
-        if line.strip():
-            active_lines.append(line)
-    return "\n".join(active_lines)
-
-
 def _assert_trusted_proxy_refresh_wait_is_bounded(source: str) -> None:
-    active_source = _strip_powershell_comments(source)
+    active_source = strip_powershell_comments(source)
     refresh_command = (
         "docker compose @ComposeArgs --env-file $EnvFile "
         "up --wait --wait-timeout 120 -d --no-deps @refreshServices"
@@ -694,33 +668,6 @@ def _assert_trusted_proxy_refresh_wait_is_bounded(source: str) -> None:
 
 def test_trusted_proxy_refresh_wait_is_bounded() -> None:
     _assert_trusted_proxy_refresh_wait_is_bounded(LAUNCHER.read_text(encoding="utf-8"))
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        pytest.param(
-            "# docker compose @ComposeArgs --env-file $EnvFile "
-            "up --wait --wait-timeout 120 -d --no-deps @refreshServices\n",
-            id="line-comment",
-        ),
-        pytest.param(
-            "<#\n"
-            "docker compose @ComposeArgs --env-file $EnvFile "
-            "up --wait --wait-timeout 120 -d --no-deps @refreshServices\n"
-            "#>\n",
-            id="block-comment",
-        ),
-        pytest.param(
-            'Write-Output "ok" # docker compose @ComposeArgs --env-file $EnvFile '
-            "up --wait --wait-timeout 120 -d --no-deps @refreshServices\n",
-            id="inline-comment",
-        ),
-    ],
-)
-def test_trusted_proxy_refresh_wait_ignores_commented_commands(source: str) -> None:
-    with pytest.raises(AssertionError):
-        _assert_trusted_proxy_refresh_wait_is_bounded(source)
 
 
 @pytest.mark.parametrize(

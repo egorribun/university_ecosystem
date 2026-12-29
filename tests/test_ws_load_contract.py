@@ -15,6 +15,7 @@ import pytest
 import yaml
 
 from scripts.loadtest import cli, profiles, seed
+from tests.helpers.comment_stripping import strip_hash_comments
 from tests.ws_load_support import resolved_plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -165,15 +166,6 @@ def test_every_accepted_stack_setting_is_documented() -> None:
         assert key in DOC and key in profile_text, key
 
 
-def _strip_shell_comments(script: str) -> str:
-    lines: list[str] = []
-    for line in script.splitlines():
-        if line.lstrip().startswith("#"):
-            continue
-        lines.append(re.sub(r"\s+#.*$", "", line))
-    return "\n".join(lines)
-
-
 def _assert_compose_ports_bind_loopback(compose_text: str) -> None:
     data = yaml.safe_load(compose_text)
     assert isinstance(data, dict)
@@ -204,7 +196,7 @@ def _assert_compose_ports_bind_loopback(compose_text: str) -> None:
 
 
 def test_runner_stops_what_it_starts_and_removes_the_fixture() -> None:
-    runner_code = _strip_shell_comments(RUNNER)
+    runner_code = strip_hash_comments(RUNNER)
     assert re.search(r"trap cleanup EXIT", runner_code)
     assert 'rm -rf "$PRIVATE_DIR"' in runner_code
     assert "--include-system-env-vars=false" in runner_code
@@ -216,7 +208,7 @@ def test_runner_stops_what_it_starts_and_removes_the_fixture() -> None:
 
 
 def test_runner_touches_only_its_own_project() -> None:
-    runner_code = _strip_shell_comments(RUNNER)
+    runner_code = strip_hash_comments(RUNNER)
     assert r"^ue-wsload-[a-z0-9_-]{1,32}$" in runner_code
     assert 'docker compose -p "$PROJECT" down --volumes --remove-orphans' in runner_code
     assert "com.docker.compose.project=$PROJECT" in runner_code

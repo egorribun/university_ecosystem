@@ -3,6 +3,11 @@ import { readFile } from "node:fs/promises"
 import test from "node:test"
 import { URL } from "node:url"
 import ts from "typescript"
+import {
+  findTestCallbackBody,
+  unwrapParens,
+  visitActiveNodes,
+} from "../../scripts/contract-ast.mjs"
 
 const specUrl = new URL("./messenger-membership-revocation.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
@@ -171,107 +176,6 @@ const EXPECTED_ADMISSION_SOCKETS = [
   "remainingSocket",
 ]
 
-function unwrapParens(node) {
-  let current = node
-  while (ts.isParenthesizedExpression(current)) current = current.expression
-  return current
-}
-
-function isAlwaysTrueCondition(expr) {
-  const node = unwrapParens(expr)
-  if (node.kind === ts.SyntaxKind.TrueKeyword) return true
-  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
-    return isAlwaysFalseCondition(node.operand)
-  }
-  return false
-}
-
-function isAlwaysFalseCondition(expr) {
-  const node = unwrapParens(expr)
-  if (node.kind === ts.SyntaxKind.FalseKeyword || node.kind === ts.SyntaxKind.NullKeyword) {
-    return true
-  }
-  if (ts.isNumericLiteral(node) && Number(node.text.replaceAll("_", "")) === 0) return true
-  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
-    return isAlwaysTrueCondition(node.operand)
-  }
-  return false
-}
-
-function visitActiveScenarioNodes(root, visitor) {
-  function visit(node) {
-    if (ts.isFunctionLike(node) && node !== root) return
-    if (ts.isTryStatement(node)) {
-      visit(node.tryBlock)
-      if (node.catchClause) visit(node.catchClause.block)
-      return
-    }
-    if (ts.isIfStatement(node)) {
-      if (isAlwaysFalseCondition(node.expression)) {
-        if (node.elseStatement) visit(node.elseStatement)
-        return
-      }
-      if (isAlwaysTrueCondition(node.expression)) {
-        visit(node.expression)
-        visit(node.thenStatement)
-        return
-      }
-    }
-    if (ts.isConditionalExpression(node)) {
-      if (isAlwaysFalseCondition(node.condition)) {
-        visit(node.whenFalse)
-        return
-      }
-      if (isAlwaysTrueCondition(node.condition)) {
-        visit(node.whenTrue)
-        return
-      }
-    }
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
-      isAlwaysFalseCondition(node.left)
-    ) {
-      visit(node.left)
-      return
-    }
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.BarBarToken &&
-      isAlwaysTrueCondition(node.left)
-    ) {
-      visit(node.left)
-      return
-    }
-    visitor(node)
-    ts.forEachChild(node, visit)
-  }
-  visit(root)
-}
-
-function findRevocationScenarioBody(sourceFile) {
-  let body = null
-  function visit(node) {
-    if (body !== null) return
-    if (ts.isCallExpression(node)) {
-      if (
-        ts.isIdentifier(node.expression) &&
-        node.expression.text === "test" &&
-        node.arguments.length >= 2 &&
-        ts.isStringLiteralLike(node.arguments[0]) &&
-        node.arguments[0].text === REVOCATION_TEST_TITLE &&
-        (ts.isArrowFunction(node.arguments[1]) || ts.isFunctionExpression(node.arguments[1]))
-      ) {
-        body = node.arguments[1].body
-        return
-      }
-    }
-    ts.forEachChild(node, visit)
-  }
-  visit(sourceFile)
-  return body
-}
-
 function readAdmissionGateLoop(node) {
   if (!ts.isForOfStatement(node)) return null
   if (!ts.isVariableDeclarationList(node.initializer)) return null
@@ -345,7 +249,7 @@ function assertRoomAdmissionGate(source) {
     true,
     ts.ScriptKind.TS
   )
-  const scenarioBody = findRevocationScenarioBody(sourceFile)
+  const scenarioBody = findTestCallbackBody(sourceFile, REVOCATION_TEST_TITLE)
   assert.ok(scenarioBody !== null, "the revocation scenario must remain explicit")
 
   // The observation records acknowledgements the hub sends, not frames the page sends.
@@ -380,28 +284,32 @@ function assertRoomAdmissionGate(source) {
   let firstSend = -1
   let firstSendHelper = -1
 
-  visitActiveScenarioNodes(scenarioBody, (node) => {
-    const start = node.getStart(sourceFile)
-    const gate = readAdmissionGateLoop(node)
-    if (gate !== null) gates.push({ start, sockets: gate.sockets })
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === "expectRoomAdmitted"
-    ) {
-      admissionCalls.push(start)
-    }
-    if (isRemainingGotoCall(node) && start > lastGoto) lastGoto = start
-    if (isFirstSendClickCall(node) && (firstSend < 0 || start < firstSend)) firstSend = start
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === "sendGroupTextMessage" &&
-      (firstSendHelper < 0 || start < firstSendHelper)
-    ) {
-      firstSendHelper = start
-    }
-  })
+  visitActiveNodes(
+    scenarioBody,
+    (node) => {
+      const start = node.getStart(sourceFile)
+      const gate = readAdmissionGateLoop(node)
+      if (gate !== null) gates.push({ start, sockets: gate.sockets })
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "expectRoomAdmitted"
+      ) {
+        admissionCalls.push(start)
+      }
+      if (isRemainingGotoCall(node) && start > lastGoto) lastGoto = start
+      if (isFirstSendClickCall(node) && (firstSend < 0 || start < firstSend)) firstSend = start
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "sendGroupTextMessage" &&
+        (firstSendHelper < 0 || start < firstSendHelper)
+      ) {
+        firstSendHelper = start
+      }
+    },
+    { ignoreNestedFunctions: true, ignoreFinally: true }
+  )
 
   assert.equal(gates.length, 1, "every asserted socket must wait for its room admission once")
   assert.equal(admissionCalls.length, 1, "the gate must exist once")

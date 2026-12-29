@@ -14,6 +14,8 @@ import enAuth from "@/i18n/locales/en/auth.json"
 import ruAuth from "@/i18n/locales/ru/auth.json"
 import { dynamicTranslationRegistry } from "@/i18n/registry"
 
+import { unwrapParens, visitActiveNodes } from "../../../../scripts/contract-ast.mjs"
+
 // The forms render a schema message with `t(<expression>)`. The i18n scanner
 // cannot read valibot messages, so it checks such a key only when the
 // registry lists it for that expression. These cases tie every message a
@@ -160,33 +162,6 @@ const producedIssues = (formCase: FormCase) =>
     }))
   )
 
-function unwrapParens(node: ts.Expression): ts.Expression {
-  let current = node
-  while (ts.isParenthesizedExpression(current)) current = current.expression
-  return current
-}
-
-function isAlwaysTrueCondition(expr: ts.Expression): boolean {
-  const node = unwrapParens(expr)
-  if (node.kind === ts.SyntaxKind.TrueKeyword) return true
-  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
-    return isAlwaysFalseCondition(node.operand)
-  }
-  return false
-}
-
-function isAlwaysFalseCondition(expr: ts.Expression): boolean {
-  const node = unwrapParens(expr)
-  if (node.kind === ts.SyntaxKind.FalseKeyword || node.kind === ts.SyntaxKind.NullKeyword) {
-    return true
-  }
-  if (ts.isNumericLiteral(node) && Number(node.text.replaceAll("_", "")) === 0) return true
-  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
-    return isAlwaysTrueCondition(node.operand)
-  }
-  return false
-}
-
 function areExpressionsEquivalent(left: ts.Node, right: ts.Node): boolean {
   const a = ts.isExpression(left) ? unwrapParens(left) : left
   const b = ts.isExpression(right) ? unwrapParens(right) : right
@@ -239,45 +214,8 @@ function hasActiveTranslationCall(source: string, fileName: string, expression: 
   const target = parseExpression(expression)
   let found = false
 
-  const visit = (node: ts.Node) => {
+  visitActiveNodes(sourceFile, (node) => {
     if (found) return
-    if (ts.isIfStatement(node)) {
-      if (isAlwaysFalseCondition(node.expression)) {
-        if (node.elseStatement) visit(node.elseStatement)
-        return
-      }
-      if (isAlwaysTrueCondition(node.expression)) {
-        visit(node.expression)
-        visit(node.thenStatement)
-        return
-      }
-    }
-    if (ts.isConditionalExpression(node)) {
-      if (isAlwaysFalseCondition(node.condition)) {
-        visit(node.whenFalse)
-        return
-      }
-      if (isAlwaysTrueCondition(node.condition)) {
-        visit(node.whenTrue)
-        return
-      }
-    }
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
-      isAlwaysFalseCondition(node.left)
-    ) {
-      visit(node.left)
-      return
-    }
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.BarBarToken &&
-      isAlwaysTrueCondition(node.left)
-    ) {
-      visit(node.left)
-      return
-    }
     if (
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
@@ -286,12 +224,9 @@ function hasActiveTranslationCall(source: string, fileName: string, expression: 
       areExpressionsEquivalent(node.arguments[0]!, target)
     ) {
       found = true
-      return
     }
-    ts.forEachChild(node, visit)
-  }
+  })
 
-  visit(sourceFile)
   return found
 }
 

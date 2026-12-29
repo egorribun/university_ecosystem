@@ -21,6 +21,7 @@ import pytest
 from nats.js.errors import BadRequestError
 
 from app.core.nats_broker import NatsTaskBroker
+from tests.helpers.comment_stripping import strip_js_comments
 
 
 def _mock_nats_client(mock_js: MagicMock) -> MagicMock:
@@ -181,25 +182,8 @@ async def test_connect_cleans_up_partial_connection_for_unrelated_stream_error()
     assert broker._js is None
 
 
-_GO_TOKEN_RE = re.compile(
-    r'"(?:\\.|[^"\\])*"|`[^`]*`|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*[\s\S]*?\*/'
-)
-
-
-def _strip_go_comments(source: str) -> str:
-    def _replace(match: re.Match[str]) -> str:
-        token = match.group(0)
-        if token.startswith("//"):
-            return ""
-        if token.startswith("/*"):
-            return " "
-        return token
-
-    return _GO_TOKEN_RE.sub(_replace, source)
-
-
 def _extract_go_file_process_subject(source: str) -> str:
-    active = _strip_go_comments(source)
+    active = strip_js_comments(source, raw_backticks=True)
     const_matches = re.findall(
         r'\bfileProcessSubject(?:\s+string)?\s*=\s*("[^"]*"|`[^`]*`)[ \t]*(?:;|\r?\n|$)',
         active,

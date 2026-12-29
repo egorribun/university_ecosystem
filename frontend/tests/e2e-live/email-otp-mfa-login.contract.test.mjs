@@ -3,6 +3,11 @@ import { readFile } from "node:fs/promises"
 import test from "node:test"
 import { URL } from "node:url"
 import ts from "typescript"
+import {
+  findTestCallbackBody,
+  unwrapParens,
+  visitActiveNodes,
+} from "../../scripts/contract-ast.mjs"
 
 const specUrl = new URL("./email-otp-mfa-login.live.spec.ts", import.meta.url)
 const verificationSpecUrl = new URL("./email-otp-verification.live.spec.ts", import.meta.url)
@@ -20,94 +25,6 @@ const REQUIRED_MFA_ASSERTIONS = [
   "expect(loginVerification.status()).toBe(200)",
   "test.setTimeout(180000)",
 ]
-
-function unwrapParens(node) {
-  let current = node
-  while (ts.isParenthesizedExpression(current)) current = current.expression
-  return current
-}
-
-function isAlwaysTrueCondition(expr) {
-  const node = unwrapParens(expr)
-  if (node.kind === ts.SyntaxKind.TrueKeyword) return true
-  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
-    return isAlwaysFalseCondition(node.operand)
-  }
-  return false
-}
-
-function isAlwaysFalseCondition(expr) {
-  const node = unwrapParens(expr)
-  if (node.kind === ts.SyntaxKind.FalseKeyword || node.kind === ts.SyntaxKind.NullKeyword) {
-    return true
-  }
-  if (ts.isNumericLiteral(node) && Number(node.text.replaceAll("_", "")) === 0) return true
-  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
-    return isAlwaysTrueCondition(node.operand)
-  }
-  return false
-}
-
-function visitActiveNodes(root, visitor) {
-  function visit(node) {
-    if (ts.isIfStatement(node)) {
-      if (isAlwaysFalseCondition(node.expression)) {
-        if (node.elseStatement) visit(node.elseStatement)
-        return
-      }
-      if (isAlwaysTrueCondition(node.expression)) {
-        visit(node.expression)
-        visit(node.thenStatement)
-        return
-      }
-    }
-    if (ts.isConditionalExpression(node)) {
-      if (isAlwaysFalseCondition(node.condition)) {
-        visit(node.whenFalse)
-        return
-      }
-      if (isAlwaysTrueCondition(node.condition)) {
-        visit(node.whenTrue)
-        return
-      }
-    }
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
-      isAlwaysFalseCondition(node.left)
-    ) {
-      visit(node.left)
-      return
-    }
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.BarBarToken &&
-      isAlwaysTrueCondition(node.left)
-    ) {
-      visit(node.left)
-      return
-    }
-    visitor(node)
-    ts.forEachChild(node, visit)
-  }
-  visit(root)
-}
-
-function findTestCallbackBody(sourceFile, title) {
-  let body = null
-  visitActiveNodes(sourceFile, (node) => {
-    if (body !== null || !ts.isCallExpression(node)) return
-    if (!ts.isIdentifier(node.expression) || node.expression.text !== "test") return
-    if (node.arguments.length < 2) return
-    const firstArg = node.arguments[0]
-    const callback = node.arguments[1]
-    if (!ts.isStringLiteralLike(firstArg) || firstArg.text !== title) return
-    if (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) {
-      body = callback.body
-    }
-  })
-  return body
-}
 
 function assertionKey(call) {
   if (!ts.isPropertyAccessExpression(call.expression) || call.arguments.length !== 1) return null
