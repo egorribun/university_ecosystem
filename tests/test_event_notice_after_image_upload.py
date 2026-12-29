@@ -33,7 +33,6 @@ from app.schemas import schemas
 from app.services import event_handlers
 from app.services.event_service import EventService
 from app.services.notifications.news_events import notify_about_event
-from app.tasks import notifications as notification_tasks
 from app.workers import outbox
 
 
@@ -374,7 +373,6 @@ async def test_notification_entry_points_ignore_inactive_event(
     sessions = async_sessionmaker(db_session.bind, expire_on_commit=False)
     tenant_id = uuid.uuid4()
     monkeypatch.setattr(event_handlers, "async_session", sessions)
-    monkeypatch.setattr(notification_tasks, "async_session", sessions)
     monkeypatch.setattr(settings, "mvp_tenant_id", tenant_id)
 
     await event_handlers.handle_event_created_notification(
@@ -387,9 +385,6 @@ async def test_notification_entry_points_ignore_inactive_event(
         )
     )
     assert await notify_about_event(db_session, record, locale="en") == 0
-    await notification_tasks.enqueue_event_notification_task(
-        record.id, locale="en", tenant_id=tenant_id
-    )
 
     assert await _event_notifications(db_session, record.id) == []
 
