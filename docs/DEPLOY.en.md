@@ -677,12 +677,12 @@ reconciliation proof, and an explicit rollout applies the new values.
 - Revision `202612290002` adds the nullable column `chats.dm_key`
   (`varchar(73)`) without rewriting the table and enforces
   `CHECK (dm_key IS NULL OR chat_type = 'dm')`, added `NOT VALID` and validated
-  in its own step. A batched backfill under `ue_rls_bypass` assigns the key only
-  to the oldest direct chat per pair by `(created_at, id)`; existing duplicate
-  direct chats stay unmerged with `dm_key = NULL`, and direct chats involving an
-  erased account stay `dm_key = NULL` (never backfilled). The partial unique
-  index `uq_chats_dm_key` is built concurrently so writes continue; lock waits
-  fail after 10 seconds, and `statement_timeout = '15min'` spans the entire
+  in its own step. The partial unique index `uq_chats_dm_key` is built
+  concurrently, so writes continue, and then a batched backfill under
+  `ue_rls_bypass` assigns the key only to the oldest direct chat per pair by
+  `(created_at, id)`; existing duplicate direct chats stay unmerged with
+  `dm_key = NULL`, and direct chats involving an erased account stay
+  `dm_key = NULL` (never backfilled). Lock waits fail after 10 seconds, and `statement_timeout = '15min'` spans the entire
   `DO $$` backfill block (not per 1,000-row commit) as well as the index
   statements (re-run safely after an interruption). For a database already at
   `202612290001`, apply it before starting the upgraded application; earlier

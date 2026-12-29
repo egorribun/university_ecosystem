@@ -42,7 +42,7 @@ def test_revision_follows_event_publication_revision() -> None:
     assert not hasattr(migration, "downgrade_policy")
 
 
-def test_upgrade_orders_rls_check_column_not_valid_check_backfill_and_concurrent_index() -> (
+def test_upgrade_orders_rls_check_column_not_valid_check_concurrent_index_and_backfill() -> (
     None
 ):
     statements = _statements(_migration().upgrade)
@@ -71,7 +71,13 @@ def test_upgrade_orders_rls_check_column_not_valid_check_backfill_and_concurrent
         "ALTER TABLE public.chats VALIDATE CONSTRAINT ck_chats_dm_key",
     ]
 
-    backfill = statements[10]
+    # The index comes first: every batch of the backfill looks up the held keys.
+    assert statements[10:12] == [
+        "DROP INDEX CONCURRENTLY IF EXISTS public.uq_chats_dm_key",
+        "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_chats_dm_key "
+        "ON public.chats (dm_key) WHERE dm_key IS NOT NULL",
+    ]
+    backfill = statements[12]
     assert backfill.startswith("DO $$")
     for clause in (
         "row_security_active('public.chats')",
@@ -94,10 +100,7 @@ def test_upgrade_orders_rls_check_column_not_valid_check_backfill_and_concurrent
     ):
         assert clause in backfill
 
-    assert statements[11:] == [
-        "DROP INDEX CONCURRENTLY IF EXISTS public.uq_chats_dm_key",
-        "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_chats_dm_key "
-        "ON public.chats (dm_key) WHERE dm_key IS NOT NULL",
+    assert statements[13:] == [
         "SET lock_timeout = DEFAULT",
         "SET statement_timeout = DEFAULT",
         "BEGIN",

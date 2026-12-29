@@ -4,9 +4,9 @@ Revision ID: 202612290002
 Revises: 202612290001
 
 Adds the nullable ``chats.dm_key`` (``character varying(73)``) column, a
-``CHECK (dm_key IS NULL OR chat_type = 'dm')`` constraint, a batched backfill
-that assigns canonical pair keys to existing direct chats, and the partial
-unique index ``uq_chats_dm_key`` over non-null keys.
+``CHECK (dm_key IS NULL OR chat_type = 'dm')`` constraint, the partial unique
+index ``uq_chats_dm_key`` over non-null keys, and a batched backfill that
+assigns canonical pair keys to existing direct chats.
 
 Each phase is repeatable:
 
@@ -21,18 +21,19 @@ Each phase is repeatable:
   10 second lock wait.
 * Phase 2 (autocommit, ``lock_timeout = 10s``, ``statement_timeout = 15min``,
   restored to ``DEFAULT`` in ``finally``): validates ``ck_chats_dm_key`` under
-  ``SHARE UPDATE EXCLUSIVE`` (reads and writes continue), fills ``dm_key`` in
-  committed batches of 1000 rows (taking row locks only on each batch and
-  releasing them on commit), drops any prior (including invalid)
-  ``uq_chats_dm_key`` concurrently, and builds ``uq_chats_dm_key`` concurrently
-  under ``SHARE UPDATE EXCLUSIVE`` so writes continue throughout.
+  ``SHARE UPDATE EXCLUSIVE`` (reads and writes continue), drops any prior
+  (including invalid) ``uq_chats_dm_key`` concurrently, builds it concurrently
+  under ``SHARE UPDATE EXCLUSIVE``, and then fills ``dm_key`` in committed
+  batches of 1000 rows (taking row locks only on each batch and releasing them
+  on commit). The index comes first because every batch looks up which keys are
+  already held.
 
 Existing duplicate direct chats are left unmerged: only the oldest chat per
 user pair by ``(created_at, id)`` receives ``dm_key``, and later duplicates (as
 well as groups, direct chats involving inactive anonymized accounts, and chats
 whose participant count is not exactly two distinct users) keep ``dm_key = NULL``.
 
-If the revision is interrupted during validation, backfill, or index creation,
+If the revision is interrupted during validation, index creation, or backfill,
 running the upgrade again resumes safely without rewriting filled rows; if a
 key is already held by another row, the candidate row stays ``NULL``.
 
@@ -151,12 +152,12 @@ def upgrade() -> None:
         op.execute("SET statement_timeout = '15min'")
         try:
             op.execute("ALTER TABLE public.chats VALIDATE CONSTRAINT ck_chats_dm_key")
-            op.execute(_BACKFILL_DM_KEYS)
             op.execute("DROP INDEX CONCURRENTLY IF EXISTS public.uq_chats_dm_key")
             op.execute(
                 "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_chats_dm_key "
                 "ON public.chats (dm_key) WHERE dm_key IS NOT NULL"
             )
+            op.execute(_BACKFILL_DM_KEYS)
         finally:
             op.execute("SET lock_timeout = DEFAULT")
             op.execute("SET statement_timeout = DEFAULT")
