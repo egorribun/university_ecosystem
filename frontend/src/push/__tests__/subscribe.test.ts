@@ -532,6 +532,109 @@ describe("subscribe", () => {
       expect(localStorage.getItem("push:last_owner")).toBeNull()
     })
 
+    const createDeferred = <T>() => {
+      let resolve!: (value: T) => void
+      const promise = new Promise<T>((res) => {
+        resolve = res
+      })
+      return { promise, resolve }
+    }
+    const flushRecoveryMicrotasks = async () => {
+      for (let index = 0; index < 50; index += 1) await Promise.resolve()
+    }
+
+    it("does not recover consent or rewrite storage when push is denied during the server write", async () => {
+      const owner = "owner-a"
+      const registration = installRecoverableRegistration(
+        makeRecoverableSub("https://push.example.com/opt-out-during-write")
+      )
+      storageMod.pushOwnerStorage.set(owner)
+      const write = createDeferred<Awaited<ReturnType<typeof saveSubscription>>>()
+      vi.mocked(saveSubscription).mockImplementationOnce(() => write.promise)
+      const subSetSpy = vi.spyOn(storageMod.pushSubStorage, "set")
+      const ownerSetSpy = vi.spyOn(storageMod.pushOwnerStorage, "set")
+
+      try {
+        const recovery = mod.recoverPushConsentFromBrowser(registration, owner)
+        await flushRecoveryMicrotasks()
+        expect(saveSubscription).toHaveBeenCalledOnce()
+
+        mod.setPushConsent(false, { explicit: true })
+        const subBeforeResolve = storageMod.pushSubStorage.get()
+        subSetSpy.mockClear()
+        ownerSetSpy.mockClear()
+
+        write.resolve({} as unknown as Awaited<ReturnType<typeof saveSubscription>>)
+
+        await expect(recovery).resolves.toBe(false)
+        expect(storageMod.pushConsentStorage.get()).toBe("denied")
+        expect(storageMod.pushSubStorage.get()).toEqual(subBeforeResolve)
+        expect(subSetSpy).not.toHaveBeenCalled()
+        expect(ownerSetSpy).not.toHaveBeenCalled()
+      } finally {
+        subSetSpy.mockRestore()
+        ownerSetSpy.mockRestore()
+      }
+    })
+
+    it.each([
+      ["another account", { id: "owner-b" }],
+      ["no active user", null],
+    ])(
+      "does not recover consent or write storage when the active user switches to %s during the server write",
+      async (_label, nextUser) => {
+        const owner = "owner-a"
+        const registration = installRecoverableRegistration(
+          makeRecoverableSub("https://push.example.com/identity-switch-during-write")
+        )
+        storageMod.pushOwnerStorage.set(owner)
+        const write = createDeferred<Awaited<ReturnType<typeof saveSubscription>>>()
+        vi.mocked(saveSubscription).mockImplementationOnce(() => write.promise)
+        const subSetSpy = vi.spyOn(storageMod.pushSubStorage, "set")
+        const ownerSetSpy = vi.spyOn(storageMod.pushOwnerStorage, "set")
+
+        try {
+          const recovery = mod.recoverPushConsentFromBrowser(registration, owner)
+          await flushRecoveryMicrotasks()
+          expect(saveSubscription).toHaveBeenCalledOnce()
+
+          authStore.setState({ user: nextUser, loading: false })
+          write.resolve({} as unknown as Awaited<ReturnType<typeof saveSubscription>>)
+
+          await expect(recovery).resolves.toBe(false)
+          expect(mod.hasPushConsent()).toBe(false)
+          expect(storageMod.pushConsentStorage.get()).toBeNull()
+          expect(storageMod.pushSubStorage.get()).toBeNull()
+          expect(storageMod.pushOwnerStorage.get()).toBe(owner)
+          expect(subSetSpy).not.toHaveBeenCalled()
+          expect(ownerSetSpy).not.toHaveBeenCalled()
+        } finally {
+          subSetSpy.mockRestore()
+          ownerSetSpy.mockRestore()
+        }
+      }
+    )
+
+    it("does not recover consent when push is denied while serializing an already stored subscription", async () => {
+      const owner = "owner-a"
+      const serialized = { endpoint: "https://push.example.com/opt-out-while-serializing" }
+      const subscription = {
+        endpoint: serialized.endpoint,
+        options: { applicationServerKey: mod.urlBase64ToUint8Array(RECOVERY_KEY).buffer },
+        toJSON: () => {
+          mod.setPushConsent(false, { explicit: true })
+          return serialized
+        },
+      }
+      const registration = installRecoverableRegistration(subscription)
+      storageMod.pushOwnerStorage.set(owner)
+      storageMod.pushSubStorage.set(serialized)
+
+      await expect(mod.recoverPushConsentFromBrowser(registration, owner)).resolves.toBe(false)
+      expect(saveSubscription).not.toHaveBeenCalled()
+      expect(storageMod.pushConsentStorage.get()).toBe("denied")
+    })
+
     it("returns false until browser recovery prerequisites are satisfied", async () => {
       vi.stubGlobal("Notification", { permission: "granted" })
       mod.setPushConsent(true)
@@ -2432,6 +2535,54 @@ describe("subscribe", () => {
         })
         expect(saveSubscription).toHaveBeenCalledOnce()
         expect(storedOwner()).toBeNull()
+      })
+
+      it("resolves null without persisting when the active user changes while resolving the VAPID key", async () => {
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "")
+        const keyFetch = deferred<string | null>()
+        vi.mocked(getVapidPublicKey).mockReturnValueOnce(keyFetch.promise)
+        const registration = makeReg(makeSub())
+        setIdentity("7")
+
+        const pending = mod.ensurePushSubscription({ registration, owner: "7" })
+        await flushMicrotasks()
+        expect(getVapidPublicKey).toHaveBeenCalledOnce()
+
+        setIdentity("8")
+        keyFetch.resolve(KEY)
+
+        await expect(pending).resolves.toBeNull()
+        expect(saveSubscription).not.toHaveBeenCalled()
+        expect(storageMod.pushSubStorage.get()).toBeNull()
+        expect(storageMod.pushOwnerStorage.get()).toBeNull()
+      })
+
+      it("resolves null without persisting when the active user changes during the server write for an explicit owner", async () => {
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", KEY)
+        const write = deferred<Awaited<ReturnType<typeof saveSubscription>>>()
+        vi.mocked(saveSubscription).mockImplementationOnce(() => write.promise)
+        const registration = makeReg(makeSub())
+        const subSetSpy = vi.spyOn(storageMod.pushSubStorage, "set")
+        const ownerSetSpy = vi.spyOn(storageMod.pushOwnerStorage, "set")
+        setIdentity("7")
+
+        try {
+          const pending = mod.ensurePushSubscription({ registration, owner: "7" })
+          await flushMicrotasks()
+          expect(saveSubscription).toHaveBeenCalledOnce()
+
+          setIdentity("8")
+          write.resolve({} as unknown as Awaited<ReturnType<typeof saveSubscription>>)
+
+          await expect(pending).resolves.toBeNull()
+          expect(storageMod.pushSubStorage.get()).toBeNull()
+          expect(storageMod.pushOwnerStorage.get()).toBeNull()
+          expect(subSetSpy).not.toHaveBeenCalled()
+          expect(ownerSetSpy).not.toHaveBeenCalled()
+        } finally {
+          subSetSpy.mockRestore()
+          ownerSetSpy.mockRestore()
+        }
       })
     })
 

@@ -204,9 +204,9 @@ async function persistSubscriptionWithBackoff(
   const attempts = Array.from({ length: PERSIST_MAX_ATTEMPTS }, (_, index) => index + 1)
 
   for (const attempt of attempts) {
-    // Queued or retried writes may start after the account changed.
-    if (readActiveUserId() !== owner) throw pushIdentityError()
+    // Queued or retried writes may start after authorization changed.
     if (!stillAuthorized()) return
+    if (readActiveUserId() !== owner) throw pushIdentityError()
     let response: Awaited<ReturnType<typeof saveSubscription>>
     try {
       response = await saveSubscription(payload, topics)
@@ -232,9 +232,9 @@ async function persistSubscriptionWithBackoff(
       await sleep(delay)
       continue
     }
-    // The response is only meaningful for the account that sent it.
-    if (readActiveUserId() !== owner) throw pushIdentityError()
+    // The response is only meaningful while still authorized for the account that sent it.
     if (!stillAuthorized()) return
+    if (readActiveUserId() !== owner) throw pushIdentityError()
     pushSubStorage.set(payload)
     pushOwnerStorage.set(owner)
     // Implicit writes follow the server-side canonical preference and must
@@ -288,9 +288,22 @@ export async function recoverPushConsentFromBrowser(
     if (!(await reg.pushManager.getSubscription())) return false
     // A browser subscription alone does not prove that the authenticated
     // account owns it on the server. Recover consent only after persistence.
-    if (!(await ensurePushSubscription({ registration: reg, owner }))) return false
+    if (!(await ensurePushSubscription({ registration: reg, owner, preserveOptOut: true }))) {
+      return false
+    }
   } catch (error) {
     logWarning("Failed to re-sync recovered push subscription", error)
+    return false
+  }
+
+  const activeOwner = readActiveUserId()
+  if (
+    pushConsentStorage.get() === "denied" ||
+    !activeOwner ||
+    (owner !== undefined
+      ? activeOwner !== owner || pushOwnerStorage.get() !== owner
+      : pushOwnerStorage.get() !== null && pushOwnerStorage.get() !== activeOwner)
+  ) {
     return false
   }
 
@@ -425,6 +438,8 @@ type EnsurePushSubscriptionOptions = {
   requestPermission?: boolean
   /** Abort unless this account is still the confirmed one. */
   owner?: string
+  /** Keep an explicit opt-out and owner binding intact while recovering consent. */
+  preserveOptOut?: boolean
   /** A worker notice must re-read the browser and must not restore consent. */
   subscriptionChange?: boolean
   isCurrentSession?: () => boolean
@@ -527,6 +542,7 @@ export async function ensurePushSubscription(
   const exclusive =
     options?.topics !== undefined ||
     options?.subscriptionChange === true ||
+    options?.preserveOptOut === true ||
     options?.droppedEndpoint !== undefined
   const previous = ensureTail
   if (previous?.owner === owner && !previous.exclusive && !exclusive) {
@@ -554,12 +570,27 @@ async function runEnsurePushSubscription(
   options?: EnsurePushSubscriptionOptions
 ): Promise<PushSubscription | null> {
   const topics = options?.topics
-  const stillAuthorized = () =>
-    !options?.subscriptionChange ||
-    (options.isCurrentSession?.() === true &&
-      readActiveUserId() === owner &&
-      pushOwnerStorage.get() === owner &&
-      hasPushConsent())
+  const stillAuthorized = () => {
+    if (options?.subscriptionChange) {
+      return (
+        options.isCurrentSession?.() === true &&
+        readActiveUserId() === owner &&
+        pushOwnerStorage.get() === owner &&
+        hasPushConsent()
+      )
+    }
+    if (options?.preserveOptOut) {
+      if (pushConsentStorage.get() === "denied") return false
+      if (options.owner !== undefined) {
+        return readActiveUserId() === owner && pushOwnerStorage.get() === owner
+      }
+      return pushOwnerStorage.get() === null || pushOwnerStorage.get() === owner
+    }
+    if (options?.owner !== undefined) {
+      return readActiveUserId() === owner
+    }
+    return true
+  }
   if (!stillAuthorized()) return null
   const reg = await resolveServiceWorkerRegistration(options?.registration)
   if (!stillAuthorized()) return null
