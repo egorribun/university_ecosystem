@@ -310,7 +310,7 @@ describe("usePasswordChange", () => {
       await result.current.handlePasswordSubmit()
     })
 
-    expect(result.current.passwordError).toBe("settings:security.password.failed")
+    expect(result.current.passwordError).toBeNull()
     expect(setSnackbar).toHaveBeenCalledWith({
       text: "settings:security.password.failed",
       severity: "error",
@@ -322,7 +322,7 @@ describe("usePasswordChange", () => {
     error.response = { status: 428 } as AxiosError["response"]
     const openStepUpFor = vi.fn()
     mocks.post.mockRejectedValue(error)
-    const { result } = renderPasswordChange(openStepUpFor)
+    const { result, setSnackbar } = renderPasswordChange(openStepUpFor)
     setValidPasswords(result)
 
     await act(async () => {
@@ -330,7 +330,11 @@ describe("usePasswordChange", () => {
     })
 
     expect(openStepUpFor).not.toHaveBeenCalled()
-    expect(result.current.passwordError).toBe("settings:security.password.failed")
+    expect(result.current.passwordError).toBeNull()
+    expect(setSnackbar).toHaveBeenCalledWith({
+      text: "settings:security.password.failed",
+      severity: "error",
+    })
   })
 
   it("handles classified Axios details without a generic snackbar", async () => {
@@ -376,7 +380,7 @@ describe("usePasswordChange", () => {
     await act(async () => {
       await result.current.handlePasswordSubmit()
     })
-    expect(result.current.passwordError).toBe("Server rejected password")
+    expect(result.current.passwordError).toBeNull()
     expect(result.current.confirmPasswordMessage).toBeNull()
     expect(result.current.isNewPasswordError).toBe(false)
     expect(setSnackbar).toHaveBeenCalledWith({
@@ -404,7 +408,7 @@ describe("usePasswordChange", () => {
         await result.current.handlePasswordSubmit()
       })
 
-      expect(result.current.passwordError).toBe(detail)
+      expect(result.current.passwordError).toBeNull()
       expect(result.current.confirmPasswordMessage).toBeNull()
       expect(result.current.isNewPasswordError).toBe(false)
       expect(result.current.currentPasswordError).toBeNull()
@@ -426,7 +430,7 @@ describe("usePasswordChange", () => {
       await result.current.handlePasswordSubmit()
     })
 
-    expect(result.current.passwordError).toBe("Too short; Too common")
+    expect(result.current.passwordError).toBeNull()
     expect(setSnackbar).toHaveBeenCalledWith({ text: "Too short; Too common", severity: "error" })
   })
 
@@ -462,7 +466,7 @@ describe("usePasswordChange", () => {
       await result.current.handlePasswordSubmit()
     })
 
-    expect(result.current.passwordError).toBe("settings:security.password.failed")
+    expect(result.current.passwordError).toBeNull()
     expect(setSnackbar).toHaveBeenCalledWith({
       text: "settings:security.password.failed",
       severity: "error",
@@ -483,7 +487,7 @@ describe("usePasswordChange", () => {
       await result.current.handlePasswordSubmit()
     })
 
-    expect(result.current.passwordError).toBe("settings:security.password.failed")
+    expect(result.current.passwordError).toBeNull()
     expect(setSnackbar).toHaveBeenCalledWith({
       text: "settings:security.password.failed",
       severity: "error",
@@ -551,7 +555,7 @@ describe("usePasswordChange", () => {
     })
 
     expect(openStepUpFor).not.toHaveBeenCalled()
-    expect(result.current.passwordError).toBe("Server unavailable")
+    expect(result.current.passwordError).toBeNull()
     expect(result.current.confirmPasswordMessage).toBeNull()
     expect(setSnackbar).toHaveBeenCalledWith({ text: "Server unavailable", severity: "error" })
   })
@@ -567,7 +571,7 @@ describe("usePasswordChange", () => {
     })
 
     expect(openStepUpFor).not.toHaveBeenCalled()
-    expect(result.current.passwordError).toBe("settings:security.password.failed")
+    expect(result.current.passwordError).toBeNull()
     expect(result.current.passwordBusy).toBe(false)
     expect(setSnackbar).toHaveBeenCalledWith({
       text: "settings:security.password.failed",
