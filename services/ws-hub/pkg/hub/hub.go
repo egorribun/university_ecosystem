@@ -334,10 +334,12 @@ type Hub struct {
 	stopped atomic.Bool
 	jwksMu  sync.Mutex
 	// natsCallbackMu stands alone (never paired with Hub.mu or Client.mu) and
-	// gates entry into NATS callbacks against shutdown waiting on natsCallbackWG.
+	// gates entry into NATS callbacks against shutdown waiting for
+	// natsCallbacksActive to reach zero via natsCallbacksIdle.
 	natsCallbackMu      sync.Mutex
 	natsCallbacksClosed bool
-	natsCallbackWG      sync.WaitGroup
+	natsCallbacksActive int
+	natsCallbacksIdle   chan struct{}
 	// revocationRedisClient is a distinct durable/noeviction security store. It
 	// holds the one-time upgrade tickets (which replace
 	// JWT-in-Sec-WebSocket-Protocol) and the revoked:jti tombstones; keeping it
@@ -497,8 +499,22 @@ func (h *Hub) enterNATSCallback() bool {
 	if h.natsCallbacksClosed {
 		return false
 	}
-	h.natsCallbackWG.Add(1)
+	h.natsCallbacksActive++
 	return true
+}
+
+func (h *Hub) leaveNATSCallback() {
+	h.natsCallbackMu.Lock()
+	h.natsCallbacksActive--
+	var idle chan struct{}
+	if h.natsCallbacksActive == 0 && h.natsCallbacksIdle != nil {
+		idle = h.natsCallbacksIdle
+		h.natsCallbacksIdle = nil
+	}
+	h.natsCallbackMu.Unlock()
+	if idle != nil {
+		close(idle)
+	}
 }
 
 func (h *Hub) runNATSCallbackWithPanicRecovery(
@@ -510,7 +526,7 @@ func (h *Hub) runNATSCallbackWithPanicRecovery(
 	if !h.enterNATSCallback() {
 		return
 	}
-	defer h.natsCallbackWG.Done()
+	defer h.leaveNATSCallback()
 	completed := false
 	defer func() {
 		if recovered := recover(); !completed || recovered != nil {
@@ -2161,7 +2177,7 @@ func (h *Hub) subscribeKeyRotation(appCtx context.Context) {
 		if !h.enterNATSCallback() {
 			return
 		}
-		defer h.natsCallbackWG.Done()
+		defer h.leaveNATSCallback()
 		h.Logger.InfoContext(appCtx, "JWKS rotation event received — pre-warming cache")
 		h.tryForceRefreshJWKS(appCtx)
 	})
@@ -3478,18 +3494,18 @@ func (h *Hub) drainSubscriptions(ctx context.Context, subs []*nats.Subscription)
 	if !drained {
 		h.Logger.WarnContext(ctx, "NATS subscription drain timed out", "timeout", natsDrainTimeout)
 	}
+	var callbacksDone chan struct{}
 	h.natsCallbackMu.Lock()
 	h.natsCallbacksClosed = true
+	if drained && h.natsCallbacksActive > 0 {
+		callbacksDone = make(chan struct{})
+		h.natsCallbacksIdle = callbacksDone
+	}
 	h.natsCallbackMu.Unlock()
-	if !drained {
+	if !drained || callbacksDone == nil {
 		return
 	}
 
-	callbacksDone := make(chan struct{})
-	go func() {
-		h.natsCallbackWG.Wait()
-		close(callbacksDone)
-	}()
 	select {
 	case <-callbacksDone:
 	case <-drainCtx.Done():

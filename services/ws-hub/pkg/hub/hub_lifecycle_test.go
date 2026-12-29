@@ -731,7 +731,7 @@ func TestSubscribeToNATS_CoreSubscriptionFailuresAndRotationCallback(t *testing.
 		}))
 		t.Cleanup(jwksServer.Close)
 
-		var logBuf bytes.Buffer
+		var logBuf lockedLifecycleLogBuffer
 		h := setupTestHub()
 		t.Cleanup(h.Stop)
 		h.Nats = nc
@@ -744,15 +744,40 @@ func TestSubscribeToNATS_CoreSubscriptionFailuresAndRotationCallback(t *testing.
 		require.NoError(t, h.SubscribeToNATS(context.Background()))
 		require.NotNil(t, rotationHandler)
 		rotationHandler(&nats.Msg{})
+		assert.Equal(t, 1, strings.Count(logBuf.String(), "JWKS rotation event received"))
 		h.Stop()
 
 		assert.GreaterOrEqual(t, hits.Load(), int32(1))
-		assert.Contains(t, logBuf.String(), "JWKS rotation event received")
+		assert.Equal(t, 1, strings.Count(logBuf.String(), "JWKS rotation event received"))
 
 		hitsAfterStop := hits.Load()
 		rotationHandler(&nats.Msg{})
 		assert.Equal(t, hitsAfterStop, hits.Load())
+		assert.Equal(t, 1, strings.Count(logBuf.String(), "JWKS rotation event received"))
 	})
+}
+
+type lockedLifecycleLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedLifecycleLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedLifecycleLogBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
+}
+
+func (b *lockedLifecycleLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 func TestStop_WaitsForInFlightNATSCallback(t *testing.T) {
@@ -958,6 +983,16 @@ func TestStop_TimesOutWaitingForInFlightNATSCallback(t *testing.T) {
 	h.Stop()
 
 	assert.Contains(t, logBuf.String(), "Timed out waiting for in-flight NATS callbacks")
+	h.natsCallbackMu.Lock()
+	idle := h.natsCallbacksIdle
+	h.natsCallbackMu.Unlock()
+	require.NotNil(t, idle)
+	select {
+	case <-idle:
+		t.Fatal("natsCallbacksIdle closed while a NATS callback was still in flight")
+	default:
+	}
+
 	releaseCallback()
 	callbackTimer := time.NewTimer(2 * time.Second)
 	defer callbackTimer.Stop()
@@ -966,6 +1001,20 @@ func TestStop_TimesOutWaitingForInFlightNATSCallback(t *testing.T) {
 	case <-callbackTimer.C:
 		t.Fatal("in-flight NATS callback did not return after release")
 	}
+
+	idleTimer := time.NewTimer(2 * time.Second)
+	defer idleTimer.Stop()
+	select {
+	case <-idle:
+	case <-idleTimer.C:
+		t.Fatal("natsCallbacksIdle did not close after the in-flight NATS callback finished")
+	}
+	h.natsCallbackMu.Lock()
+	remainingIdle := h.natsCallbacksIdle
+	remainingActive := h.natsCallbacksActive
+	h.natsCallbackMu.Unlock()
+	assert.Nil(t, remainingIdle)
+	assert.Zero(t, remainingActive)
 }
 
 func TestStartAdmissionWatcher_CleansFinishedWatchersAndCancelsActiveOnStop(t *testing.T) {
