@@ -624,8 +624,8 @@ describe("NewsCardEditDialog", () => {
 
       await act(async () => {
         resolveBuffer(PNG_BYTES.buffer.slice(0))
-        await Promise.resolve()
-        await Promise.resolve()
+        await pendingBuffer
+        for (let i = 0; i < 10; i += 1) await Promise.resolve()
       })
 
       expect(apiMocks.post).not.toHaveBeenCalled()
@@ -665,7 +665,7 @@ describe("NewsCardEditDialog", () => {
 
       await act(async () => {
         resolvePatch({ data: {} })
-        await Promise.resolve()
+        for (let i = 0; i < 6; i += 1) await Promise.resolve()
       })
 
       expect(onSuccess).not.toHaveBeenCalled()

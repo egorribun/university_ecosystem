@@ -1130,8 +1130,8 @@ describe("NewsDetailEditDialog mutation contracts", () => {
 
       await act(async () => {
         resolveBuffer(PNG_BYTES.buffer.slice(0))
-        await Promise.resolve()
-        await Promise.resolve()
+        await pending
+        for (let i = 0; i < 10; i += 1) await Promise.resolve()
       })
 
       expect(createObjectURL).not.toHaveBeenCalled()

@@ -659,9 +659,11 @@ describe("EventEditDialog", () => {
       fireEvent.change(field, { target: { value: "" } })
       await act(async () => {
         resolveBuffer(PNG_BYTES.buffer.slice(0))
-        await Promise.resolve()
+        await pending
       })
 
+      await waitFor(() => expect(field).toBeEnabled())
+      expect(cancelButton).toBeEnabled()
       expect(onSave).not.toHaveBeenCalled()
     }
   )
@@ -704,7 +706,8 @@ describe("EventEditDialog", () => {
     fireEvent.submit(form)
     await act(async () => {
       resolveBuffer(PNG_BYTES.buffer.slice(0))
-      await Promise.resolve()
+      await pending
+      for (let i = 0; i < 10; i += 1) await Promise.resolve()
     })
 
     expect(screen.getByRole("alertdialog")).toBeInTheDocument()
