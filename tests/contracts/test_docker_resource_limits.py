@@ -83,6 +83,15 @@ def test_docker_context_excludes_quality_caches_and_reports() -> None:
         assert required_patterns <= patterns, name
 
 
+def test_backend_image_keeps_the_shared_static_directory_empty() -> None:
+    """Two containers that fill one new volume from image files collide at creation."""
+    ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    dockerfile = (ROOT / "backend.Dockerfile").read_text(encoding="utf-8")
+
+    assert "app/static/" in ignored
+    assert "mkdir -p /app/cache /app/app/static " in dockerfile
+
+
 def test_mutmut_isolation_copies_all_compose_contract_inputs() -> None:
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     copied_paths = set(config["tool"]["mutmut"]["also_copy"])
