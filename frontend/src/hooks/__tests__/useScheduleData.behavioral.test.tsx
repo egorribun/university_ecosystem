@@ -194,7 +194,7 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
     const pubGroup: ScheduleGroup = { id: "pub-1", name: "Public 1" }
     const initialLesson = makeLesson({ id: "pub-l1", group_id: "pub-1" })
     const extraLesson = makeLesson({ id: "pub-l2", group_id: "pub-1", subject: "Extra" })
-    const anonKey = anonymousScheduleQueryKey("pub-1")
+    const anonKey = [...anonymousScheduleQueryKey("pub-1"), "en"] as const
     client.setQueryData(anonymousScheduleGroupsQueryKey, [pubGroup])
     client.setQueryData(anonKey, [initialLesson])
     useAuthStore.setState({ user: null, loading: false })
@@ -229,7 +229,7 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
     useAuthStore.setState({ user: ownerA, loading: false })
 
     const client = makeClient()
-    const scheduleKey = pageScheduleQueryOptions("group-a").queryKey
+    const scheduleKey = pageScheduleQueryOptions("group-a", false, "en").queryKey
     const lesson = makeLesson({ id: "l-a", group_id: "group-a" })
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
     client.setQueryData(scheduleKey, [lesson])
@@ -349,7 +349,7 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
     useAuthStore.setState({ user: ownerA, loading: false })
     const groups: ScheduleGroup[] = [{ id: "group-a", name: "Group A" }]
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [])
     client.setQueryData(anonymousScheduleGroupsQueryKey, groups)
 
     const { result, rerender } = renderHook(() => useScheduleData(), {
@@ -378,10 +378,10 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
       { id: "group-a", name: "Group A" },
     ]
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [])
     client.setQueryData(anonymousScheduleGroupsQueryKey, groups)
-    client.setQueryData(anonymousScheduleQueryKey("public-first"), [])
-    client.setQueryData(anonymousScheduleQueryKey("group-a"), [])
+    client.setQueryData([...anonymousScheduleQueryKey("public-first"), "en"], [])
+    client.setQueryData([...anonymousScheduleQueryKey("group-a"), "en"], [])
 
     const { result, rerender } = renderHook(() => useScheduleData(), {
       wrapper: clientWrapper(client),
@@ -403,7 +403,7 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
     const ownerA = makeUser({ id: "owner-a", role: "student", group_id: "group-a" })
     useAuthStore.setState({ user: ownerA, loading: false })
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [])
 
     let authOverride: { user: UserState; loading: boolean } = { user: ownerA, loading: false }
     function DynamicWrapper({ children }: PropsWithChildren) {
@@ -439,8 +439,8 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
       { id: "group-2", name: "Group 2" },
     ]
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-1").queryKey, [])
-    client.setQueryData(pageScheduleQueryOptions("group-2").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-1", false, "en").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-2", false, "en").queryKey, [])
 
     const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
     expect(result.current.selectedGroup).toBe("group-1")
@@ -470,7 +470,7 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
       { id: "group-2", name: "Group 2" },
     ])
     for (const id of ["group-1", "group-2", "group-3"]) {
-      client.setQueryData(pageScheduleQueryOptions(id).queryKey, [])
+      client.setQueryData(pageScheduleQueryOptions(id, false, "en").queryKey, [])
     }
     hoisted.apiGet.mockImplementation(() => new Promise(() => undefined))
 
@@ -512,7 +512,7 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
       { id: "group-b", name: "Group B" },
     ]
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [])
     hoisted.apiGet.mockImplementation(() => new Promise(() => undefined))
 
     const committed: Array<{ userId: string | null; group: string | null; loading: boolean }> = []
@@ -608,7 +608,7 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
     useAuthStore.setState({ user: owner, loading: false })
     const client = makeClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [])
 
     let zone = "UTC"
     function ZoneWrapper({ children }: PropsWithChildren) {
@@ -640,8 +640,8 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
       { id: "group-1", name: "Group 1" },
       { id: "group-2", name: "Group 2" },
     ])
-    client.setQueryData(pageScheduleQueryOptions("group-1").queryKey, [])
-    client.setQueryData(pageScheduleQueryOptions("group-2").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-1", false, "en").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-2", false, "en").queryKey, [])
 
     const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
     expect(result.current.selectedGroup).toBe("group-1")
@@ -657,8 +657,8 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
       { id: "group-2", name: "Group 2" },
     ]
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-1").queryKey, [])
-    client.setQueryData(pageScheduleQueryOptions("group-2").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-1", false, "en").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-2", false, "en").queryKey, [])
 
     const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
     await waitFor(() => expect(result.current.isOwnScheduleSettled).toBe(true))
@@ -698,7 +698,7 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
     const owner = makeUser({ id: "owner-exact", role: "student", group_id: "group-1" })
     useAuthStore.setState({ user: owner, loading: false })
     const client = makeClient()
-    const scheduleKey = pageScheduleQueryOptions("group-1").queryKey
+    const scheduleKey = pageScheduleQueryOptions("group-1", false, "en").queryKey
     const initialLesson = makeLesson({ id: "l-1", group_id: "group-1", subject: "Initial" })
     const updatedLesson = makeLesson({ id: "l-1", group_id: "group-1", subject: "Authoritative" })
 
@@ -719,7 +719,7 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
 
     await act(async () => {
       await client.fetchQuery({
-        ...pageScheduleQueryOptions("group-1"),
+        ...pageScheduleQueryOptions("group-1", false, "en"),
         staleTime: 0,
         queryFn: async () => [updatedLesson],
       })
@@ -733,7 +733,7 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
     const client = makeClient()
     const initialLesson = makeLesson({ id: "l-1", group_id: "group-1" })
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-1", name: "G1" }])
-    client.setQueryData(pageScheduleQueryOptions("group-1").queryKey, [initialLesson])
+    client.setQueryData(pageScheduleQueryOptions("group-1", false, "en").queryKey, [initialLesson])
 
     const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
     expect(result.current.selectedGroup).toBe("group-1")
@@ -759,7 +759,7 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
     const client = makeClient()
     const initialLesson = makeLesson({ id: "l-1", group_id: "group-1" })
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-1", name: "G1" }])
-    client.setQueryData(pageScheduleQueryOptions("group-1").queryKey, [initialLesson])
+    client.setQueryData(pageScheduleQueryOptions("group-1", false, "en").queryKey, [initialLesson])
     const invalidateSpy = vi.spyOn(client, "invalidateQueries")
 
     const layoutReceipts: Array<ScheduleUpdateReceipt | undefined> = []
@@ -794,13 +794,15 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
     useAuthStore.setState({ user: ownerA, loading: false })
 
     const client = makeClient()
-    const scheduleKey = pageScheduleQueryOptions(groupId).queryKey
+    const scheduleKey = pageScheduleQueryOptions(groupId, false, "en").queryKey
     const lesson = makeLesson({ id: "l-unresolved", group_id: groupId })
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: groupId, name: "G" }])
     client.setQueryDefaults(scheduleKey, { initialData: [lesson] })
 
     const cache = client.getQueryCache()
-    const queryHash = client.defaultQueryOptions(pageScheduleQueryOptions(groupId)).queryHash
+    const queryHash = client.defaultQueryOptions(
+      pageScheduleQueryOptions(groupId, false, "en")
+    ).queryHash
     const unsubscribe = cache.subscribe((event) => {
       if (event.type === "added" && event.query.queryHash === queryHash) {
         cache.remove(event.query)
@@ -830,8 +832,8 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
       { id: "group-a", name: "A" },
       { id: "group-b", name: "B" },
     ])
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [])
-    client.setQueryData(pageScheduleQueryOptions("group-b").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-b", false, "en").queryKey, [])
 
     const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
     expect(result.current.selectedGroup).toBe("group-a")
@@ -875,7 +877,7 @@ describe("useScheduleData — today boundaries, parity conflicts, and calendar d
     useAuthStore.setState({ user: owner, loading: false })
     const client = makeClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [
       makeLesson({ id: "fri", weekday: "friday" }),
     ])
 
@@ -898,7 +900,7 @@ describe("useScheduleData — today boundaries, parity conflicts, and calendar d
     useAuthStore.setState({ user: owner, loading: false })
     const client = makeClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [
       makeLesson({ id: "sat-lesson", weekday: "saturday" }),
     ])
 
@@ -917,7 +919,7 @@ describe("useScheduleData — today boundaries, parity conflicts, and calendar d
     useAuthStore.setState({ user: owner, loading: false })
     const client = makeClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [
       makeLesson({ id: "both-1", weekday: "monday", parity: "both" }),
       makeLesson({ id: "both-2", weekday: "monday", parity: "both" }),
       makeLesson({ id: "odd-1", weekday: "tuesday", parity: "odd" }),
@@ -960,7 +962,7 @@ describe("useScheduleData — today boundaries, parity conflicts, and calendar d
     useAuthStore.setState({ user: owner, loading: false })
     const client = makeClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [
       makeLesson({ id: "even-1", weekday: "monday", parity: "even" }),
       makeLesson({ id: "even-2", weekday: "monday", parity: "even" }),
     ])
@@ -983,7 +985,7 @@ describe("useScheduleData — today boundaries, parity conflicts, and calendar d
     useAuthStore.setState({ user: owner, loading: false })
     const client = makeClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [
       makeLesson({ id: "thu-lesson", weekday: "thursday", parity: "both" }),
       {
         id: "undefined-weekday",
@@ -1018,8 +1020,8 @@ describe("useScheduleData — today boundaries, parity conflicts, and calendar d
       { id: "group-a", name: "Group A" },
     ]
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, initialGroups)
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [])
-    client.setQueryData(pageScheduleQueryOptions("group-b").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-b", false, "en").queryKey, [])
 
     function HydrationProbe() {
       const { selectedGroup } = useScheduleData()

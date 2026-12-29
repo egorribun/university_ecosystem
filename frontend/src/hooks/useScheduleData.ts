@@ -224,9 +224,9 @@ export function useScheduleData() {
       activeGroupId == null
         ? null
         : anonymous
-          ? anonymousScheduleQueryKey(activeGroupId)
-          : scheduleQueryKey(activeGroupId),
-    [activeGroupId, anonymous]
+          ? ([...anonymousScheduleQueryKey(activeGroupId), translation.language] as const)
+          : ([...scheduleQueryKey(activeGroupId), translation.language] as const),
+    [activeGroupId, anonymous, translation.language]
   )
   const scheduleOptions = pageScheduleQueryOptions(activeGroupId, anonymous, translation.language)
   const scheduleQuery = useQuery({
@@ -495,6 +495,7 @@ export function useScheduleData() {
     defaultLessonType: config.defaultLessonType,
     getLessonTypeColor: config.getLessonTypeColor,
     toBackendLessonType: config.toBackendLessonType,
+    toLessonTypeId: config.toLessonTypeId,
 
     // Time/State (from useScheduleTime)
     todayIdx: shownTodayIdx,

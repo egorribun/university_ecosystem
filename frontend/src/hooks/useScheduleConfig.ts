@@ -233,6 +233,15 @@ export function useScheduleConfig() {
     [lessonTypeById]
   )
 
+  const toLessonTypeId = useCallback(
+    (value?: string | null) => {
+      if (!value) return ""
+      const match = lessonTypeById.get(value) ?? lessonTypeByBackend.get(value)
+      return match?.id ?? value
+    },
+    [lessonTypeByBackend, lessonTypeById]
+  )
+
   return {
     weekdayConfigs,
     weekdayBackend,
@@ -246,5 +255,6 @@ export function useScheduleConfig() {
     defaultLessonType,
     getLessonTypeColor,
     toBackendLessonType,
+    toLessonTypeId,
   }
 }

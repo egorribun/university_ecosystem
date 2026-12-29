@@ -1,4 +1,4 @@
-import { useCallback } from "react"
+import { useCallback, useState } from "react"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import { useTranslation } from "react-i18next"
 import { AnimatePresence, m } from "framer-motion"
@@ -51,6 +51,7 @@ export function ScheduleSettingsPanel({
 }: ScheduleSettingsPanelProps) {
   const { t } = useTranslation(["schedule", "common"])
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const [menuPortalRoot, setMenuPortalRoot] = useState<HTMLDivElement | null>(null)
 
   const weekOffset = useWeekOffset()
   const hiddenWeekdays = useHiddenWeekdays()
@@ -77,6 +78,7 @@ export function ScheduleSettingsPanel({
         {open && (
           <m.div
             key="schedule-settings"
+            ref={dialogRef}
             className="fixed inset-0 z-modal flex items-center justify-center p-4 print:hidden"
             initial={reducedMotionInitial(prefersReduced, { opacity: 0 })}
             animate={{ opacity: 1 }}
@@ -92,7 +94,6 @@ export function ScheduleSettingsPanel({
 
             {/* Dialog */}
             <m.div
-              ref={dialogRef}
               role="dialog"
               aria-modal="true"
               aria-labelledby="settings-panel-title"
@@ -231,6 +232,7 @@ export function ScheduleSettingsPanel({
                     className="w-full"
                     googleCalendarUrl={googleCalendarUrl}
                     googleCalendarDisabledReason={googleCalendarDisabledReason}
+                    portalRoot={menuPortalRoot}
                   />
                 </section>
 
@@ -309,6 +311,7 @@ export function ScheduleSettingsPanel({
                 </section>
               </div>
             </m.div>
+            <div ref={setMenuPortalRoot} />
           </m.div>
         )}
       </AnimatePresence>

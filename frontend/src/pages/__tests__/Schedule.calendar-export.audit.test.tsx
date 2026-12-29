@@ -175,7 +175,7 @@ function openExportMenu() {
   fireEvent.click(screen.getByRole("button", { name: "Open settings" }))
   const dialog = screen.getByRole("dialog")
   fireEvent.click(within(dialog).getByRole("button", { name: /^Export$/ }))
-  return within(dialog).getByRole("menuitem", { name: /Google Calendar/i })
+  return screen.getByRole("menuitem", { name: /Google Calendar/i })
 }
 
 describe("Schedule Google Calendar export — ", () => {
@@ -239,7 +239,7 @@ describe("Schedule Google Calendar export — ", () => {
     expect(useScheduleUIStore.getState().hiddenWeekdays).toEqual([0])
 
     fireEvent.click(within(dialog).getByRole("button", { name: /^Export$/ }))
-    fireEvent.click(within(dialog).getByRole("menuitem", { name: /Google Calendar/i }))
+    fireEvent.click(screen.getByRole("menuitem", { name: /Google Calendar/i }))
 
     expect(open).toHaveBeenCalledTimes(1)
     const call = open.mock.calls.at(0)

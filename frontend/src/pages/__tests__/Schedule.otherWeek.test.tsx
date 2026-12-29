@@ -308,7 +308,7 @@ describe("Schedule — viewing another week", () => {
 
       await inSettings(user, async (panel) => {
         await user.click(within(panel).getByRole("button", { name: "Export" }))
-        const gcalItem = within(panel).getByRole("menuitem", { name: /Google Calendar/i })
+        const gcalItem = screen.getByRole("menuitem", { name: /Google Calendar/i })
         expect(gcalItem).toBeEnabled()
         await user.click(gcalItem)
       })

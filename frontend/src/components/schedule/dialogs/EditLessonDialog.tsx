@@ -22,6 +22,7 @@ import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 interface EditLessonDialogProps {
   lessonTypeOptions: { value: string; label: string }[]
   toBackendLessonType: (val?: string | null) => string
+  toLessonTypeId?: (val?: string | null) => string
   applyScheduleUpdate: (
     updater: (prev: Lesson[]) => Lesson[]
   ) => ScheduleUpdateReceipt | Lesson[] | undefined | void
@@ -192,6 +193,7 @@ export function createRollbackUpdater(
 export function EditLessonDialog({
   lessonTypeOptions,
   toBackendLessonType,
+  toLessonTypeId,
   applyScheduleUpdate,
   refresh,
 }: EditLessonDialogProps) {
@@ -431,7 +433,11 @@ export function EditLessonDialog({
                   <Select
                     id="edit-lesson-type"
                     aria-labelledby="edit-lesson-type-label"
-                    value={editLesson.lesson_type || ""}
+                    value={
+                      toLessonTypeId
+                        ? toLessonTypeId(editLesson.lesson_type)
+                        : editLesson.lesson_type || ""
+                    }
                     onValueChange={handleLessonTypeChange}
                     options={lessonTypeOptions}
                     placeholder={t("schedule:form.lessonType")}

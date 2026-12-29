@@ -87,9 +87,11 @@ it.each(["cold", "cached"] as const)(
     expect(apiGet).not.toHaveBeenCalled()
     // Whatever the request's own cache holds stays on the server.
     await serverClient.fetchQuery(scheduleGroupsQueryOptions())
-    await serverClient.fetchQuery(pageScheduleQueryOptions("group-1"))
+    await serverClient.fetchQuery(pageScheduleQueryOptions("group-1", false, "en"))
     expect(serverClient.getQueryData(scheduleGroupsQueryOptions().queryKey)).toEqual(groups)
-    expect(serverClient.getQueryData(pageScheduleQueryOptions("group-1").queryKey)).toEqual(lessons)
+    expect(
+      serverClient.getQueryData(pageScheduleQueryOptions("group-1", false, "en").queryKey)
+    ).toEqual(lessons)
     const dehydrate = serverRouter.options.dehydrate
     if (!dehydrate) throw new Error("missing router dehydration")
     const transferred = await dehydrate()
@@ -140,7 +142,7 @@ it.each(["cold", "cached"] as const)(
     browserClient.clear()
     if (cacheState === "cached") {
       browserClient.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-      browserClient.setQueryData(pageScheduleQueryOptions("group-1").queryKey, lessons)
+      browserClient.setQueryData(pageScheduleQueryOptions("group-1", false, "en").queryKey, lessons)
     }
     const clientRouter = getRouter()
     const hydrate = clientRouter.options.hydrate as unknown as

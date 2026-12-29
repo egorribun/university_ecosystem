@@ -37,12 +37,12 @@
     --sched-progress-track: color-mix(in srgb, var(--color-sky-400) 12%, transparent);
 
     /* ── Grid ────────────────────────────────────────────── */
-    /* Largest column minimum that fits six days beside the lg:w-56 calendar
+    /* Largest column minimum that fits six days beside the lg:w-[21rem] calendar
        at a 1440px viewport, even with a 17px classic scrollbar:
-       1440 − 17 − 2×3.5rem padding − 1.5rem gap − 14rem aside = 1063px,
-       − 2px grid border − 2.75rem "№" column = 1017px ÷ 6 = 169.5px.
+       1440 − 17 − 2×3.5rem padding − 1.5rem gap − 21rem aside = 951px,
+       − 2px grid border − 2.75rem "№" column = 905px ÷ 6 = 150.8px.
        Narrower layouts keep horizontal scroll with the sticky "№" column. */
-    --sched-grid-col-min: 169px;
+    --sched-grid-col-min: 150px;
     --sched-grid-header-w: 2.75rem;
     --sched-grid-border: color-mix(in srgb, var(--color-stone-300) 30%, transparent);
 
@@ -662,24 +662,11 @@
 
 /* ── Export dropdown ──────────────────────────────────── */
 .sched-export-dropdown {
-  position: absolute;
-  top: calc(100% + 0.25rem);
-  right: 0;
   min-width: 12rem;
+  max-width: calc(100vw - 1rem);
   padding: 0.25rem;
   border-radius: 0.75rem;
-  z-index: var(--z-dropdown, 1000);
-}
-
-/* On mobile, use fixed positioning to avoid parent overflow */
-@media (max-width: 640px) {
-  .sched-export-dropdown {
-    position: fixed;
-    top: auto;
-    right: 1rem;
-    left: auto;
-    max-width: calc(100vw - 2rem);
-  }
+  z-index: var(--z-floating, 1400);
 }
 
 /* ═══════════════════════════════════════════════════════

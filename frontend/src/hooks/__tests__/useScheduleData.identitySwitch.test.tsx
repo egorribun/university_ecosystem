@@ -39,8 +39,8 @@ function wrapper(client: QueryClient) {
 function seededClient(): QueryClient {
   const client = newClient()
   client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-  client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [])
-  client.setQueryData(pageScheduleQueryOptions("group-b").queryKey, [])
+  client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [])
+  client.setQueryData(pageScheduleQueryOptions("group-b", false, "en").queryKey, [])
   return client
 }
 

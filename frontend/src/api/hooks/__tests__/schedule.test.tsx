@@ -167,4 +167,25 @@ describe("pageScheduleQueryOptions queryFn execution", () => {
     const result = await opts.queryFn({ signal: undefined } as never)
     expect(result).toEqual([])
   })
+
+  it("scopes non-empty schedule query keys by language", () => {
+    const authRu = pageScheduleQueryOptions("g1", false, "ru").queryKey
+    const authEn = pageScheduleQueryOptions("g1", false, "en").queryKey
+    const anonRu = pageScheduleQueryOptions("g1", true, "ru").queryKey
+    const anonEn = pageScheduleQueryOptions("g1", true, "en").queryKey
+
+    expect(authRu).not.toEqual(authEn)
+    expect(authRu).toContain("ru")
+    expect(authEn).toContain("en")
+
+    expect(anonRu).not.toEqual(anonEn)
+    expect(anonRu).toContain("ru")
+    expect(anonEn).toContain("en")
+
+    expect(pageScheduleQueryOptions(null, false, "en").queryKey).toEqual([
+      "schedule",
+      "group",
+      "none",
+    ])
+  })
 })

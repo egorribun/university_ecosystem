@@ -5,6 +5,16 @@
 import { useState, useCallback, useRef, useEffect, useId } from "react"
 import { useTranslation } from "react-i18next"
 import { AnimatePresence, m } from "framer-motion"
+import {
+  useFloating,
+  offset,
+  flip,
+  shift,
+  size,
+  autoUpdate,
+  FloatingPortal,
+  FloatingFocusManager,
+} from "@floating-ui/react"
 import { Download, ChevronDown, FileText, Image, FileDown } from "lucide-react"
 import { logError } from "@/app/logger"
 import { Alert } from "@/components/settings"
@@ -20,6 +30,7 @@ interface ExportDropdownProps {
   className?: string
   googleCalendarUrl?: string | null
   googleCalendarDisabledReason?: string
+  portalRoot?: HTMLElement | null
 }
 
 export function getExportMenuNextIndex(
@@ -73,6 +84,7 @@ export function ExportDropdown({
   className,
   googleCalendarUrl,
   googleCalendarDisabledReason,
+  portalRoot,
 }: ExportDropdownProps) {
   const { t } = useTranslation(["schedule"])
   const timeZone = useCampusTimezone()
@@ -84,6 +96,47 @@ export function ExportDropdown({
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const dropdownRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const {
+    refs: { setReference, setFloating },
+    floatingStyles,
+    context,
+  } = useFloating({
+    open,
+    onOpenChange: setOpen,
+    placement: "bottom-end",
+    strategy: "fixed",
+    transform: false,
+    middleware: [
+      offset(8),
+      flip({ padding: 8 }),
+      shift({ padding: 8 }),
+      size({
+        padding: 8,
+        apply({ availableHeight, elements }) {
+          Object.assign(elements.floating.style, {
+            maxHeight: `${Math.max(0, Math.floor(availableHeight))}px`,
+            overflowY: "auto",
+          })
+        },
+      }),
+    ],
+    whileElementsMounted: autoUpdate,
+  })
+  const setTriggerElement = useCallback(
+    (node: HTMLButtonElement | null) => {
+      triggerRef.current = node
+      setReference(node)
+    },
+    [setReference]
+  )
+  const setMenuElement = useCallback(
+    (node: HTMLDivElement | null) => {
+      menuRef.current = node
+      setFloating(node)
+    },
+    [setFloating]
+  )
   const googleCalendarReasonId = useId()
   const googleCalendarReason =
     googleCalendarDisabledReason ?? t("schedule:export.googleCalendarUnavailable")
@@ -92,7 +145,8 @@ export function ExportDropdown({
   useEffect(() => {
     if (!shouldListenForExportMenu(open)) return
     const handleClick = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+      const target = e.target as Node
+      if (!dropdownRef.current?.contains(target) && !menuRef.current?.contains(target)) {
         setOpen(false)
       }
     }
@@ -103,19 +157,21 @@ export function ExportDropdown({
   // Focus the menu on open and keep its keyboard navigation local.
   useEffect(() => {
     if (!shouldListenForExportMenu(open)) return
-    const dropdown = dropdownRef.current!
-    dropdown.querySelector<HTMLElement>(ENABLED_MENU_ITEM)?.focus()
+    const menu = menuRef.current
+    if (!menu) return
+    menu.querySelector<HTMLElement>(ENABLED_MENU_ITEM)?.focus()
     const handleKey = (e: KeyboardEvent) => {
       const focused = document.activeElement as HTMLElement
       if (e.key === "Escape") {
         e.stopPropagation()
+        e.preventDefault()
         setOpen(false)
         triggerRef.current?.focus()
         return
       }
       if (shouldHandleExportMenuKey(e.key)) {
         e.preventDefault()
-        const items = Array.from(dropdown.querySelectorAll<HTMLElement>(ENABLED_MENU_ITEM))
+        const items = Array.from(menu.querySelectorAll<HTMLElement>(ENABLED_MENU_ITEM))
         const idx = items.indexOf(focused)
         const nextIndex = getExportMenuNextIndex(
           idx,
@@ -126,16 +182,17 @@ export function ExportDropdown({
         next?.focus()
       }
     }
-    dropdown.addEventListener("keydown", handleKey)
-    return () => dropdown.removeEventListener("keydown", handleKey)
+    menu.addEventListener("keydown", handleKey)
+    return () => menu.removeEventListener("keydown", handleKey)
   }, [open])
 
   const finishExport = useCallback(() => {
+    const menu = menuRef.current
     const dropdown = dropdownRef.current
     const focused = document.activeElement
     if (
-      dropdown?.querySelector('[role="menu"]') &&
-      (focused === document.body || dropdown.contains(focused))
+      menu &&
+      (focused === document.body || menu.contains(focused) || dropdown?.contains(focused))
     ) {
       triggerRef.current?.focus()
     }
@@ -219,7 +276,7 @@ export function ExportDropdown({
     <div ref={dropdownRef} className={cn("relative z-30", className)}>
       {/* Plain button — no Button wrapper to avoid gap/wrap issues */}
       <button
-        ref={triggerRef}
+        ref={setTriggerElement}
         type="button"
         onPointerDown={(event) => {
           if (open) event.preventDefault()
@@ -249,45 +306,56 @@ export function ExportDropdown({
         <ChevronDown size={11} aria-hidden="true" className={getExportChevronClass(open)} />
       </button>
 
-      <AnimatePresence>
-        {open && (
-          <m.div
-            role="menu"
-            {...menuMotion}
-            className="sched-export-dropdown border border-border-subtle bg-surface shadow-xs"
-            onBlur={(event) => {
-              if (event.relatedTarget === null && exporting !== null) return
-              if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
-            }}
-          >
-            {items.map(({ id, icon: Icon, label, onClick, disabled }) => (
-              <button
-                key={id}
-                type="button"
-                role="menuitem"
-                data-export-format={id}
-                aria-describedby={
-                  id === "gcal" && !googleCalendarUrl ? googleCalendarReasonId : undefined
-                }
-                title={id === "gcal" && !googleCalendarUrl ? googleCalendarReason : undefined}
-                disabled={disabled}
-                onClick={onClick}
-                className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-brand"
+      <FloatingPortal root={portalRoot}>
+        <AnimatePresence>
+          {open && (
+            <FloatingFocusManager
+              context={context}
+              modal={false}
+              initialFocus={-1}
+              returnFocus={false}
+            >
+              <m.div
+                ref={setMenuElement}
+                role="menu"
+                style={floatingStyles}
+                {...menuMotion}
+                className="sched-export-dropdown border border-border-subtle bg-surface shadow-xs"
+                onBlur={(event) => {
+                  if (event.relatedTarget === null && exporting !== null) return
+                  if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+                }}
               >
-                {exporting === id ? (
-                  <div
-                    className="h-4 w-4 animate-spin motion-reduce:animate-none rounded-full border-2 border-current/30 border-t-current"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Icon size={15} className="text-text-secondary" aria-hidden="true" />
-                )}
-                {label}
-              </button>
-            ))}
-          </m.div>
-        )}
-      </AnimatePresence>
+                {items.map(({ id, icon: Icon, label, onClick, disabled }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="menuitem"
+                    data-export-format={id}
+                    aria-describedby={
+                      id === "gcal" && !googleCalendarUrl ? googleCalendarReasonId : undefined
+                    }
+                    title={id === "gcal" && !googleCalendarUrl ? googleCalendarReason : undefined}
+                    disabled={disabled}
+                    onClick={onClick}
+                    className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    {exporting === id ? (
+                      <div
+                        className="h-4 w-4 animate-spin motion-reduce:animate-none rounded-full border-2 border-current/30 border-t-current"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Icon size={15} className="text-text-secondary" aria-hidden="true" />
+                    )}
+                    {label}
+                  </button>
+                ))}
+              </m.div>
+            </FloatingFocusManager>
+          )}
+        </AnimatePresence>
+      </FloatingPortal>
       {open && !googleCalendarUrl && (
         <p id={googleCalendarReasonId} className="sr-only">
           {googleCalendarReason}

@@ -103,6 +103,23 @@ describe("ScheduleSettingsPanel", () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
+  it("portals the export menu outside the settings dialog with fixed positioning", async () => {
+    const user = userEvent.setup()
+    render(
+      <ScheduleSettingsPanel
+        {...baseProps}
+        googleCalendarUrl="https://calendar.google.com/calendar/r/eventedit"
+      />
+    )
+    const dialog = screen.getByRole("dialog", { name: "schedule:settings.title" })
+    const trigger = screen.getByRole("button", { name: "schedule:toolbar.export" })
+    await user.click(trigger)
+
+    const menu = screen.getByRole("menu")
+    expect(dialog.contains(menu)).toBe(false)
+    expect(menu.style.position).toBe("fixed")
+  })
+
   it("fires setCurrentParity when the even parity button is clicked", async () => {
     const user = userEvent.setup()
     const setCurrentParity = vi.fn()
