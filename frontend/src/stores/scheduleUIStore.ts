@@ -8,6 +8,7 @@
 import { create } from "zustand"
 import { devtools, persist } from "zustand/middleware"
 import { useShallow } from "zustand/react/shallow"
+import { isValidWeekOffset } from "@/utils/scheduleUtils"
 
 interface ScheduleUIState {
   /** Current week offset from today (0 = current week) */
@@ -60,7 +61,10 @@ export const useScheduleUIStore = create<ScheduleUIState>()(
       (set) => ({
         ...DEFAULT_STATE,
 
-        setWeekOffset: (offset) => set({ weekOffset: offset }, false, "setWeekOffset"),
+        setWeekOffset: (offset) => {
+          if (!isValidWeekOffset(offset)) return
+          set({ weekOffset: offset }, false, "setWeekOffset")
+        },
 
         nextWeek: () => set((state) => ({ weekOffset: state.weekOffset + 1 }), false, "nextWeek"),
 

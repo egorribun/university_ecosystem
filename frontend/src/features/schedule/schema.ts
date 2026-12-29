@@ -1,11 +1,12 @@
 import * as v from "valibot"
+import { isValidWeekOffset } from "@/utils/scheduleUtils"
 
 /**
  * Schedule route search-param schema — URL-sync.
  *
- * Only `w` (week offset from today) is URL-synced. viewMode / compactMode /
+ * Only `w`, `lesson`, and `group` are URL-synced. compactMode /
  * showPastLessons / hiddenWeekdays stay in Zustand `useScheduleUIStore`
- * because they are user preferences, not shareable view state — +
+ * because they are user preferences, not shareable view state — the store
  * persists them to localStorage for cross-session continuity.
  *
  *   w — signed integer offset from current week (0 = this week, -1 =
@@ -40,14 +41,17 @@ export const scheduleSearchSchema = v.object({
   lesson: v.fallback(v.optional(v.string()), undefined),
   w: v.fallback(
     v.optional(
-      v.union([
-        v.pipe(v.number(), v.integer()),
-        v.pipe(
-          v.string(),
-          v.regex(/^-?\d+$/),
-          v.transform((s) => Number.parseInt(s, 10))
-        ),
-      ])
+      v.pipe(
+        v.union([
+          v.pipe(v.number(), v.integer()),
+          v.pipe(
+            v.string(),
+            v.regex(/^-?\d+$/),
+            v.transform((s) => Number.parseInt(s, 10))
+          ),
+        ]),
+        v.check((offset) => isValidWeekOffset(offset))
+      )
     ),
     undefined
   ),

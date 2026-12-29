@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef } from "react"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
+import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { useURLState } from "@/hooks/useURLState"
 import { useScheduleUIStore } from "@/stores/scheduleUIStore"
+import { getCampusToday } from "@/utils/campusTimezone"
 import { isValidWeekOffset } from "@/utils/scheduleUtils"
 
 const INTEGER_WEEK_PATTERN = /^-?\d+$/
 
-function parseUrlWeek(raw: string): number {
+function parseUrlWeek(raw: string, today: Date): number {
   if (!INTEGER_WEEK_PATTERN.test(raw)) return 0
   const parsed = Number(raw)
-  return parsed !== 0 && isValidWeekOffset(parsed) ? parsed : 0
+  return parsed !== 0 && isValidWeekOffset(parsed, today) ? parsed : 0
 }
 
 /**
@@ -48,6 +50,7 @@ export function useScheduleURLSync(
     lesson?: string
     group?: string
   }>()
+  const timeZone = useCampusTimezone()
   const urlWeek = params.w !== undefined ? String(params.w) : ""
 
   const weekOffset = useScheduleUIStore((state) => state.weekOffset)
@@ -112,7 +115,7 @@ export function useScheduleURLSync(
       lastUrlWeekRef.current = urlWeek
       lastWeekOffsetRef.current = weekOffset
 
-      const initialOffset = parseUrlWeek(urlWeek)
+      const initialOffset = parseUrlWeek(urlWeek, getCampusToday(new Date(), timeZone))
       if (initialOffset !== weekOffset) {
         setWeekOffset(initialOffset)
       }
@@ -125,7 +128,7 @@ export function useScheduleURLSync(
     lastWeekOffsetRef.current = weekOffset
 
     if (urlChanged) {
-      const next = parseUrlWeek(urlWeek)
+      const next = parseUrlWeek(urlWeek, getCampusToday(new Date(), timeZone))
       if (next !== weekOffset) {
         setWeekOffset(next)
       }
@@ -139,5 +142,5 @@ export function useScheduleURLSync(
         setParam("w", expected)
       }
     }
-  }, [urlWeek, weekOffset, setWeekOffset, setParam])
+  }, [urlWeek, weekOffset, setWeekOffset, setParam, timeZone])
 }
