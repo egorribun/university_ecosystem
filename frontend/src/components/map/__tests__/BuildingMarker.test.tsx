@@ -126,6 +126,12 @@ describe("BuildingMarker", () => {
     expect(screen.queryByText("hours.closedNow")).not.toBeInTheDocument()
   })
 
+  it("omits the trailing separator dot when open status is unavailable", () => {
+    markerMocks.timeZone = null
+    const { container } = render(<BuildingMarker {...baseProps} isPopupOpen />)
+    expect(container.querySelectorAll(".map-popup-stats-dot")).toHaveLength(1)
+  })
+
   it("opens its popup clear of the pin as drawn, following the marker offset", () => {
     const { rerender } = render(<BuildingMarker {...baseProps} isPopupOpen />)
     // A hovered 50px pin reaches 55px, plus a 2px gap.

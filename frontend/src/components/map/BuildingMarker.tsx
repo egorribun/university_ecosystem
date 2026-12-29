@@ -226,17 +226,19 @@ export function BuildingMarker({
               <span>{t("tooltip.floors", { count: building.floorCount })}</span>
               <span className="map-popup-stats-dot" />
               <span>{t("sidebar.roomCount", { count: roomCount })}</span>
-              <span className="map-popup-stats-dot" />
               {isBuildingOpenNow !== null && (
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-                    isBuildingOpenNow
-                      ? "bg-success-bg text-success-text"
-                      : "bg-error-bg text-error-text"
-                  }`}
-                >
-                  {isBuildingOpenNow ? t("hours.openNow") : t("hours.closedNow")}
-                </span>
+                <>
+                  <span className="map-popup-stats-dot" />
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                      isBuildingOpenNow
+                        ? "bg-success-bg text-success-text"
+                        : "bg-error-bg text-error-text"
+                    }`}
+                  >
+                    {isBuildingOpenNow ? t("hours.openNow") : t("hours.closedNow")}
+                  </span>
+                </>
               )}
             </div>
 
