@@ -161,7 +161,7 @@ if [ "$guard_required" -eq 1 ]; then
       exit 2
     fi
     has_volume() {
-      printf '%s\n' "$volumes" | grep -Fxq "$1"
+      printf '%s\n' "$volumes" | grep -Fxq -- "$1"
     }
     legacy=
     legacy_sources=
