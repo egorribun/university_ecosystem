@@ -146,6 +146,27 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const conflict = useEditConflict(loadLatest)
   const clearConflict = conflict.clear
 
+  // Handle image preview
+  useEffect(() => {
+    if (!(imageFile instanceof File)) return
+    let cancelled = false
+    const session = openSessionRef.current
+    void checkImageUpload(imageFile).then((refusal) => {
+      if (cancelled || openSessionRef.current !== session) return
+      setImagePreview(refusal ? null : URL.createObjectURL(imageFile))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [imageFile])
+
+  useEffect(
+    () => () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview)
+    },
+    [imagePreview]
+  )
+
   // Reset form when dialog opens with new data, and abort any upload when closed.
   useEffect(() => {
     clearConflict()
@@ -169,26 +190,6 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
       cancelUpload()
     },
     [cancelUpload]
-  )
-
-  // Handle image preview
-  useEffect(() => {
-    if (!(imageFile instanceof File)) return
-    let cancelled = false
-    void checkImageUpload(imageFile).then((refusal) => {
-      if (cancelled) return
-      setImagePreview(refusal ? null : URL.createObjectURL(imageFile))
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [imageFile])
-
-  useEffect(
-    () => () => {
-      if (imagePreview) URL.revokeObjectURL(imagePreview)
-    },
-    [imagePreview]
   )
 
   const discardAndClose = () => {

@@ -347,6 +347,38 @@ describe("NewsFormDialog", () => {
     expect(createObjectURL).not.toHaveBeenCalled()
   })
 
+  it("does not create a preview URL when closed before image validation settles", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:closed-late")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pendingBuffer = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const image = new File([PNG_BYTES], "slow.png", { type: "image/png" })
+    vi.spyOn(image, "slice").mockReturnValue({
+      arrayBuffer: () => pendingBuffer,
+    } as Blob)
+
+    const { rerender, queryClient } = renderWithProviders(<NewsFormDialog {...defaultProps} />)
+    const imageInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    fireEvent.change(imageInput, { target: { files: [image] } })
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <LanguageProvider>
+          <NewsFormDialog {...defaultProps} open={false} />
+        </LanguageProvider>
+      </QueryClientProvider>
+    )
+
+    await act(async () => {
+      resolveBuffer(PNG_BYTES.buffer.slice(0))
+      await pendingBuffer
+      for (let i = 0; i < 10; i += 1) await Promise.resolve()
+    })
+
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
   it("keeps the previous preview URL alive until a replacement image passes validation", async () => {
     const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:first")
     const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)

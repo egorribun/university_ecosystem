@@ -87,6 +87,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const submittingRef = useRef(false)
+  const openSessionRef = useRef(0)
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
@@ -100,8 +101,9 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
       return
     }
     let cancelled = false
+    const session = openSessionRef.current
     void checkImageUpload(imageFile).then((refusal) => {
-      if (cancelled) return
+      if (cancelled || openSessionRef.current !== session) return
       setImagePreview(refusal ? null : URL.createObjectURL(imageFile))
     })
     return () => {
@@ -122,6 +124,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
       reset()
       setSubmitError(null)
     } else {
+      openSessionRef.current += 1
       cancelUpload()
     }
   }, [open, reset, cancelUpload])
