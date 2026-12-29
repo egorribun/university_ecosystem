@@ -213,7 +213,14 @@ async def test_non_enforcing_environments_keep_push_rows_on_mismatch(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("configured", "revoked"),
-    [("development", False), ("testing", False), ("production", True)],
+    [
+        ("development", False),
+        ("testing", False),
+        ("dev", False),
+        ("local", False),
+        ("test", False),
+        ("production", True),
+    ],
 )
 async def test_empty_environment_variable_falls_back_to_settings_environment(
     db_session,
