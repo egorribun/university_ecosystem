@@ -4,9 +4,10 @@ import re
 import secrets
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import Any, Final
 
 from fastapi import HTTPException, UploadFile, status
+from sqlalchemy.sql import Select
 
 from app.core.config import settings
 from app.core.localization import translate
@@ -21,9 +22,6 @@ from app.services.storage import (
     StorageBackend,
     get_storage_backend,
 )
-
-if TYPE_CHECKING:
-    from sqlalchemy.sql import Select
 
 logger = get_logger(__name__)
 
