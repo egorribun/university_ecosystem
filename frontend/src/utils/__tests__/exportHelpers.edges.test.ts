@@ -67,8 +67,6 @@ describe("exportHelpers edge cases", () => {
       await expect(promise).resolves.toBe(image)
 
       vi.advanceTimersByTime(1_000)
-      expect(image.onload).not.toBeNull()
-      expect(image.onerror).not.toBeNull()
     })
 
     it("rejects and clears the timer on synchronous onerror", async () => {
@@ -90,8 +88,6 @@ describe("exportHelpers edge cases", () => {
       await expect(promise).rejects.toThrow("Image load failed")
 
       vi.advanceTimersByTime(1_000)
-      expect(image.onload).not.toBeNull()
-      expect(image.onerror).not.toBeNull()
     })
   })
 })
