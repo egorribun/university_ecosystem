@@ -107,6 +107,28 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   const submittingRef = useRef(false)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const createButtonRef = useRef<HTMLButtonElement>(null)
+  const keepEditingButtonRef = useRef<HTMLButtonElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const restoreFormFocusRef = useRef(false)
+
+  useEffect(() => {
+    if (!open) {
+      restoreFormFocusRef.current = false
+      return
+    }
+    if (discardConfirmationOpen) {
+      keepEditingButtonRef.current?.focus()
+      return
+    }
+    if (restoreFormFocusRef.current) {
+      restoreFormFocusRef.current = false
+      formRef.current
+        ?.querySelector<HTMLElement>(
+          "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])"
+        )
+        ?.focus()
+    }
+  }, [open, discardConfirmationOpen])
 
   const handlePendingImageCheck = useCallback((pending: Promise<File | null> | null) => {
     pendingImageCheckRef.current = pending
@@ -185,6 +207,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     invalidateUploadGeneration(submitGenerationRef)
     pendingImageCheckRef.current = null
     submittingRef.current = false
+    restoreFormFocusRef.current = false
     cancelUpload()
     setDraft(INITIAL_DRAFT)
     setSelectedImage(null)
@@ -206,6 +229,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   }
 
   const keepEditing = () => {
+    restoreFormFocusRef.current = true
     cancelLeave()
     setDiscardConfirmationOpen(false)
   }
@@ -325,7 +349,12 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
             {t("common:dialogs.unsavedChanges.description")}
           </DialogContent>
           <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
-            <Button variant="ghost" onClick={keepEditing} className="w-full sm:w-auto">
+            <Button
+              ref={keepEditingButtonRef}
+              variant="ghost"
+              onClick={keepEditing}
+              className="w-full sm:w-auto"
+            >
               {t("common:buttons.keepEditing")}
             </Button>
             <Button variant="solid" onClick={discardAndClose} className="w-full sm:w-auto">
@@ -335,6 +364,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
         </>
       ) : null}
       <form
+        ref={formRef}
         hidden={discardConfirmationOpen}
         noValidate
         onSubmit={(event) => void handleSubmit(event)}

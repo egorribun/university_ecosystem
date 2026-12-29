@@ -1318,7 +1318,11 @@ describe("EventCreateDialog", () => {
       expect(
         screen.getByRole("dialog", { name: "common:dialogs.unsavedChanges.title" })
       ).toBeInTheDocument()
-      await user.click(screen.getByRole("button", { name: "common:buttons.keepEditing" }))
+      const keepEditingButton = screen.getByRole("button", { name: "common:buttons.keepEditing" })
+      expect(keepEditingButton).toHaveFocus()
+      await user.click(keepEditingButton)
+      const form = document.querySelector("form")!
+      expect(form).toContainElement(document.activeElement as HTMLElement)
 
       await act(async () => {
         valid.resolveBuffer(PNG_BYTES.buffer.slice(0))
