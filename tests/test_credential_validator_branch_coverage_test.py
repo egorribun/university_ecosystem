@@ -117,9 +117,8 @@ async def test_validate_credentials_invalid_user_no_lockout(validator, mocks):
     "app.services.auth.credential_validator.verify_password",
     return_value=False,
 )
-@patch("app.core.localization.resolve_locale", return_value="en")
 async def test_validate_credentials_invalid_password_triggers_lockout(
-    mock_resolve_locale, mock_verify, validator, mocks
+    mock_verify, validator, mocks
 ):
     user = MagicMock(id="123", full_name="John Doe", hashed_password="hash")
     mocks["lockout_service"].get_active_lockout.return_value = None
@@ -151,9 +150,8 @@ async def test_validate_credentials_invalid_password_triggers_lockout(
     "app.services.auth.credential_validator.verify_password",
     return_value=False,
 )
-@patch("app.core.localization.resolve_locale", return_value="en")
 async def test_validate_credentials_invalid_password_no_lockout(
-    mock_resolve_locale, mock_verify, validator, mocks
+    mock_verify, validator, mocks
 ):
     user = MagicMock(id="123", full_name="John Doe", hashed_password="hash")
     mocks["lockout_service"].get_active_lockout.return_value = None
@@ -436,9 +434,9 @@ async def _rejection(validator, request) -> HTTPException:
     return caught.value
 
 
-def _locked_response(error: HTTPException, locale: str = "ru") -> None:
+def _locked_response(error: HTTPException) -> None:
     assert error.status_code == 423
-    assert error.detail == translate("errors.auth.account_locked", locale=locale)
+    assert error.detail == translate("errors.auth.account_locked", locale="ru")
     assert error.headers == {"Retry-After": "300"}
 
 
@@ -536,7 +534,7 @@ async def test_a_wrong_password_for_an_unknown_email_is_audited_and_answered(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("starts_lock", [False, True], ids=["counted", "locking"])
-async def test_a_wrong_password_for_an_account_is_audited_in_its_language(
+async def test_a_wrong_password_for_an_account_is_answered_like_an_unknown_email(
     validator, mocks, starts_lock
 ):
     request = _russian_request()
@@ -565,13 +563,13 @@ async def test_a_wrong_password_for_an_account_is_audited_in_its_language(
         reason="lockout",
         until=_LOCK_UNTIL.isoformat(),
     )
-    # The account's own language wins over the request's for its errors.
+    # The language of the account would tell that the account exists.
     if starts_lock:
-        _locked_response(error, locale="en")
+        _locked_response(error)
         assert mocks["audit"].log.call_args_list == [failure, locked]
     else:
         assert error.status_code == 401
-        assert error.detail == translate("errors.auth.credentials_invalid", locale="en")
+        assert error.detail == translate("errors.auth.credentials_invalid", locale="ru")
         assert mocks["audit"].log.call_args_list == [failure]
 
 
@@ -698,7 +696,6 @@ class _Login:
         self.lockout.get_lockout_message = MagicMock(
             side_effect=lambda locale, until: {
                 ("en", self.lock_until): ("locked", 300),
-                ("ru", self.lock_until): ("locked", 200),
             }[(locale, until)]
         )
         self.validator = CredentialValidator(**self.mocks)
@@ -779,10 +776,10 @@ async def test_a_wrong_password_is_recorded_for_the_account_and_the_device():
 
     refusal = await login.refused(make_test_password())
 
-    # The account's own language answers once the account is known.
+    # The language of the request, not the one of the account.
     assert (refusal.status_code, refusal.detail) == (
         401,
-        translate("errors.auth.credentials_invalid", locale="ru"),
+        translate("errors.auth.credentials_invalid", locale="en"),
     )
     login.lockout.register_failed_attempt.assert_awaited_once_with(
         _EMAIL, 7, _IP, login.claim()
@@ -810,7 +807,7 @@ async def test_the_failure_that_locks_the_account_writes_to_its_owner(
     ) as kick:
         refusal = await login.refused(make_test_password())
 
-    assert (refusal.status_code, refusal.headers) == (423, {"Retry-After": "200"})
+    assert (refusal.status_code, refusal.headers) == (423, {"Retry-After": "300"})
     kick.assert_awaited_once_with(_EMAIL, addressed)
 
 

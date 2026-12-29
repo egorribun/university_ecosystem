@@ -127,7 +127,7 @@ def stored_credentials() -> tuple[str, str]:
 
 
 @pytest.mark.asyncio
-async def test_wrong_password_uses_request_header_locale_without_user_preference(
+async def test_wrong_password_is_refused_audited_and_counted(
     stored_credentials: tuple[str, str],
 ) -> None:
     real_value, stored_hash = stored_credentials
@@ -141,7 +141,7 @@ async def test_wrong_password_uses_request_header_locale_without_user_preference
     ) as record_failure:
         with pytest.raises(HTTPException) as caught:
             await harness.validator.validate_credentials(
-                f"  {_EMAIL.upper()} ", wrong_value, request, "en"
+                f"  {_EMAIL.upper()} ", wrong_value, request, "ru"
             )
 
     error = caught.value
@@ -166,7 +166,7 @@ async def test_wrong_password_uses_request_header_locale_without_user_preference
 
 
 @pytest.mark.asyncio
-async def test_wrong_password_triggering_lockout_uses_request_header_locale(
+async def test_wrong_password_that_starts_the_lock_writes_to_the_owner_once(
     stored_credentials: tuple[str, str],
 ) -> None:
     real_value, stored_hash = stored_credentials
@@ -191,7 +191,7 @@ async def test_wrong_password_triggering_lockout_uses_request_header_locale(
     ):
         with pytest.raises(HTTPException) as caught:
             await harness.validator.validate_credentials(
-                _EMAIL, wrong_value, request, "en"
+                _EMAIL, wrong_value, request, "ru"
             )
 
     error = caught.value
@@ -224,31 +224,6 @@ async def test_wrong_password_triggering_lockout_uses_request_header_locale(
 
 
 @pytest.mark.asyncio
-async def test_wrong_password_uses_query_param_locale_over_user_preference(
-    stored_credentials: tuple[str, str],
-) -> None:
-    real_value, stored_hash = stored_credentials
-    wrong_value = make_test_password(excluding=(real_value,))
-    user = _make_user(hashed_password=stored_hash, preferred_locale="en")
-    request = _make_request(accept_language="en", query_string="lang=ru")
-    harness = _build_harness(user=user)
-
-    with patch(
-        "app.services.auth.credential_validator.metrics.record_login_failure"
-    ) as record_failure:
-        with pytest.raises(HTTPException) as caught:
-            await harness.validator.validate_credentials(
-                _EMAIL, wrong_value, request, "en"
-            )
-
-    error = caught.value
-    assert error.status_code == status.HTTP_401_UNAUTHORIZED
-    assert error.detail == _INVALID_CREDENTIALS_RU
-    assert error.headers == {"WWW-Authenticate": "Bearer"}
-    record_failure.assert_called_once_with(reason="invalid_credentials")
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     (
         "user_locale",
@@ -264,7 +239,7 @@ async def test_wrong_password_uses_query_param_locale_over_user_preference(
             "en",
             False,
             status.HTTP_401_UNAUTHORIZED,
-            _INVALID_CREDENTIALS_RU,
+            _INVALID_CREDENTIALS_EN,
             {"WWW-Authenticate": "Bearer"},
         ),
         (
@@ -272,7 +247,7 @@ async def test_wrong_password_uses_query_param_locale_over_user_preference(
             "ru",
             False,
             status.HTTP_401_UNAUTHORIZED,
-            _INVALID_CREDENTIALS_EN,
+            _INVALID_CREDENTIALS_RU,
             {"WWW-Authenticate": "Bearer"},
         ),
         (
@@ -280,7 +255,7 @@ async def test_wrong_password_uses_query_param_locale_over_user_preference(
             "en",
             True,
             status.HTTP_423_LOCKED,
-            _ACCOUNT_LOCKED_RU,
+            _ACCOUNT_LOCKED_EN,
             {"Retry-After": str(_RETRY_AFTER)},
         ),
         (
@@ -288,12 +263,12 @@ async def test_wrong_password_uses_query_param_locale_over_user_preference(
             "ru",
             True,
             status.HTTP_423_LOCKED,
-            _ACCOUNT_LOCKED_EN,
+            _ACCOUNT_LOCKED_RU,
             {"Retry-After": str(_RETRY_AFTER)},
         ),
     ],
 )
-async def test_wrong_password_uses_user_preference_over_accept_language(
+async def test_wrong_password_answers_in_the_request_language_like_an_unknown_email(
     stored_credentials: tuple[str, str],
     user_locale: str,
     accept_language: str,
@@ -336,30 +311,8 @@ async def test_wrong_password_uses_user_preference_over_accept_language(
     harness.lockout_service.claim_owner_alert.assert_not_awaited()
     if starts_lock:
         harness.lockout_service.get_lockout_message.assert_called_once_with(
-            user_locale, _LOCK_UNTIL
+            accept_language, _LOCK_UNTIL
         )
-
-
-@pytest.mark.asyncio
-async def test_wrong_password_defaults_to_english_when_no_locale_hint_is_present(
-    stored_credentials: tuple[str, str],
-) -> None:
-    real_value, stored_hash = stored_credentials
-    wrong_value = make_test_password(excluding=(real_value,))
-    user = _make_user(hashed_password=stored_hash, preferred_locale=None)
-    request = _make_request()
-    harness = _build_harness(user=user)
-
-    with patch("app.services.auth.credential_validator.metrics.record_login_failure"):
-        with pytest.raises(HTTPException) as caught:
-            await harness.validator.validate_credentials(
-                _EMAIL, wrong_value, request, "ru"
-            )
-
-    error = caught.value
-    assert error.status_code == status.HTTP_401_UNAUTHORIZED
-    assert error.detail == _INVALID_CREDENTIALS_EN
-    assert error.headers == {"WWW-Authenticate": "Bearer"}
 
 
 @pytest.mark.asyncio
@@ -443,7 +396,7 @@ async def test_handle_invalid_password_concurrent_lock_uses_only_request_locale(
     ) as record_failure:
         with pytest.raises(HTTPException) as caught:
             await harness.validator._handle_invalid_password(
-                user, _EMAIL, request, "ru"
+                user, _EMAIL, request, "en"
             )
 
     error = caught.value
