@@ -13,7 +13,7 @@ import {
 export const NEWS_TITLE_MAX_LENGTH = 512
 export const NEWS_CONTENT_MAX_LENGTH = 50_000
 
-export const newsFormSchema = v.object({
+export const newsFormSchema = v.objectAsync({
   title: v.pipe(
     v.string(),
     v.trim(),
@@ -40,12 +40,13 @@ export const newsFormSchema = v.object({
       v.maxLength(NEWS_CONTENT_MAX_LENGTH, "news:form.validation.contentEnMaxLength")
     )
   ),
-  image: v.nullable(
-    v.optional(
-      v.pipe(
+  image: v.nullableAsync(
+    v.optionalAsync(
+      v.pipeAsync(
         v.instance(File),
         v.check(isImageUploadNonEmpty, "common:errors.emptyFile"),
         v.check(isImageUploadType, "news:form.validation.imageFormats"),
+        v.checkAsync(readImageUploadHeader, "news:form.validation.imageFormats"),
         v.check(isImageUploadSize, "news:form.validation.imageMaxSize")
       )
     )
@@ -54,23 +55,4 @@ export const newsFormSchema = v.object({
 
 export type NewsFormValues = v.InferInput<typeof newsFormSchema>
 
-const baseNewsFormResolver = valibotResolver(newsFormSchema)
-
-export const newsFormResolver: Resolver<NewsFormValues> = async (values, context, options) => {
-  const result = await baseNewsFormResolver(values, context, options)
-  if (
-    values.image instanceof File &&
-    isImageUploadNonEmpty(values.image) &&
-    isImageUploadType(values.image) &&
-    !(await readImageUploadHeader(values.image))
-  ) {
-    return {
-      values: {},
-      errors: {
-        ...result.errors,
-        image: { type: "check", message: "news:form.validation.imageFormats" },
-      },
-    }
-  }
-  return result
-}
+export const newsFormResolver: Resolver<NewsFormValues> = valibotResolver(newsFormSchema)

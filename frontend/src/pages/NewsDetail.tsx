@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react"
 import { isAxiosError } from "axios"
-import * as tanstackRouter from "@tanstack/react-router"
+import { useNavigate, useParams, useRouter } from "@tanstack/react-router"
 import { useIsRestoring, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft as ArrowBackIcon, Copy as CopyIcon } from "lucide-react"
 import "@/styles/tokens/news.css"
@@ -47,18 +47,6 @@ import { TIMEOUTS } from "@/config/timeouts"
 import { setNewsHeroId } from "@/utils/newsTransition"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 
-const { useNavigate, useParams } = tanstackRouter
-
-function useMissingRouter() {
-  return undefined
-}
-
-function useActiveRouter() {
-  return tanstackRouter.useRouter({ warn: false })
-}
-
-const useOptionalRouter = "useRouter" in tanstackRouter ? useActiveRouter : useMissingRouter
-
 type NewsSnackbarSeverity = "success" | "error"
 type NewsSnackbarNotice = { message: string; severity: NewsSnackbarSeverity }
 
@@ -72,7 +60,7 @@ export default function NewsDetail() {
 
 function NewsDetailArticle({ id }: { id: string }) {
   const navigate = useNavigate()
-  const router = useOptionalRouter()
+  const router = useRouter()
   const { user } = useAuth()
   const { anonymous } = useAnonymousReadMode()
   const { t } = useTranslation(["news", "common"])
@@ -198,7 +186,7 @@ function NewsDetailArticle({ id }: { id: string }) {
 
   /* ── Handlers ── */
   const goBack = () => {
-    if (router?.history.canGoBack()) router.history.back()
+    if (router.history.canGoBack()) router.history.back()
     else void navigate({ to: "/news" })
   }
 
@@ -220,10 +208,6 @@ function NewsDetailArticle({ id }: { id: string }) {
       setDeleting(false)
       setConfirmDeleteOpen(false)
     }
-  }
-
-  const handleBack = () => {
-    goBack()
   }
 
   /* ── Derived data ── */
@@ -318,7 +302,7 @@ function NewsDetailArticle({ id }: { id: string }) {
                   {t("common:errorBoundary.retry")}
                 </Button>
               )}
-              <Button variant="outline" onClick={handleBack}>
+              <Button variant="outline" onClick={goBack}>
                 {t("common:buttons.back")}
               </Button>
             </div>
@@ -352,7 +336,7 @@ function NewsDetailArticle({ id }: { id: string }) {
 
           <Button
             variant="outline"
-            onClick={handleBack}
+            onClick={goBack}
             leadingIcon={<ArrowBackIcon size={18} />}
             className="mb-6"
           >

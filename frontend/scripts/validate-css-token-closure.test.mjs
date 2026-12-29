@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { spawnSync } from "node:child_process"
@@ -72,4 +72,50 @@ test("accepts global definitions, safe fallbacks, inline definitions, and privat
 test("the frontend source custom-property graph is closed", () => {
   const result = runValidator(path.join(__dirname, "../src"))
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
+})
+
+function collectDefinedCssCustomProperties(directory, defined = new Set()) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const entryPath = path.join(directory, entry.name)
+    if (entry.isDirectory()) {
+      collectDefinedCssCustomProperties(entryPath, defined)
+      continue
+    }
+    if (!entry.isFile() || !entry.name.endsWith(".css")) continue
+    const source = readFileSync(entryPath, "utf8")
+    for (const match of source.matchAll(/--([a-zA-Z0-9-]+)\s*:/g)) {
+      defined.add(`--${match[1]}`)
+    }
+  }
+  return defined
+}
+
+test("dashboard and semantic stylesheets do not keep retired unused tokens", () => {
+  const dashboardCss = readFileSync(
+    path.join(__dirname, "../src/styles/tokens/dashboard.css"),
+    "utf8"
+  )
+  const semanticsCss = readFileSync(
+    path.join(__dirname, "../src/styles/tokens/semantics.css"),
+    "utf8"
+  )
+
+  assert.doesNotMatch(dashboardCss, /--dash-card-bg\b|--dash-border(?:-hover)?\b/)
+  assert.doesNotMatch(semanticsCss, /--motion-stagger-delay\b/)
+})
+
+test("tokens README CSS examples only reference live CSS custom properties", () => {
+  const definedTokens = collectDefinedCssCustomProperties(path.join(__dirname, "../src/styles"))
+  const readme = readFileSync(path.join(__dirname, "../src/styles/tokens/README.md"), "utf8")
+  const missingTokens = new Set()
+
+  for (const blockMatch of readme.matchAll(/```css\r?\n([\s\S]*?)```/g)) {
+    for (const tokenMatch of blockMatch[1].matchAll(/--[a-zA-Z0-9-]+/g)) {
+      const token = tokenMatch[0]
+      if (!definedTokens.has(token)) missingTokens.add(token)
+    }
+  }
+
+  const missing = [...missingTokens].sort()
+  assert.deepEqual(missing, [], `Unknown tokens in README: ${missing.join(", ")}`)
 })

@@ -19,6 +19,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
   useParams: () => ({ id: fixture.newsId }),
+  useRouter: () => ({ history: { canGoBack: () => false, back: vi.fn() } }),
 }))
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: fixture.user }) }))
 vi.mock("@/contexts/LanguageContext", () => ({

@@ -174,8 +174,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   // root's overlapping defaults are emitted only when no page SEO is present.
   // Activity is data-only on the server, so ActivityRootSeoFallback owns its
   // localized first-render metadata until the Activity page hydrates.
-  // Critical font preload remains a post-build responsibility of the
-  // withFontPreload() Vite plugin.
+  // Critical font preload for the static SPA shell is injected post-build by
+  // scripts/post-build-shell.mjs.
   head: ({ matches = [] }) => {
     const hasPageSeo = matches.some(
       (match) => PAGE_SEO_ROUTE_IDS.has(match.routeId.toString()) && match.status === "success"

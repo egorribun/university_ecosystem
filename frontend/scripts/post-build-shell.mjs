@@ -4,12 +4,9 @@
 // before post-process logic in the same process can run.
 //
 // Five things happen here:
-//   1. Inject critical `onest-cyrillic` and `onest-latin` font preloads.
-//      The Vite plugin
-//      `withFontPreload()` in `vite.config.mts` only fires on
-//      `transformIndexHtml`, which TanStack Start's spa shell skips
-//      because it generates the HTML via React SSR. Re-implementing
-//      here prevents a flash of invisible text.
+//   1. Inject critical `onest-cyrillic` and `onest-latin` font preloads
+//      into the prerendered SPA shell so the browser queues them before
+//      CSS parsing and avoids a flash of invisible text.
 //   2. Keep nonce placement at trusted script creation. TanStack's SSR
 //      renderer receives the per-request nonce through RouterOptions.ssr;
 //      this script does not rewrite rendered markup. The two explicitly

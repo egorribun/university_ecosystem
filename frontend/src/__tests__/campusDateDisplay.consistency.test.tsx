@@ -43,6 +43,7 @@ vi.mock("react-i18next", () => ({
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
   useParams: () => ({ id: "news-1" }),
+  useRouter: () => ({ history: { canGoBack: () => false, back: vi.fn() } }),
   Link: ({
     children,
     to: _to,
