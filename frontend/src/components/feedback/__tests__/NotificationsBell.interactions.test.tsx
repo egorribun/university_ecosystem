@@ -284,9 +284,11 @@ describe("NotificationsBell interactions", () => {
       name: `Try again: Mark as read: ${longTitle}`,
     })
 
+    expect(alert).toHaveClass("flex-wrap")
     expect(message).not.toBeNull()
     expect(message).toHaveClass("min-w-0", "break-words")
     expect(retryButton).toHaveClass("max-w-full", "whitespace-normal", "break-words", "text-left")
+    expect(retryButton).not.toHaveClass("shrink-0")
   })
 
   it("blocks unread link clicks while loading without blocking already-read links", () => {
