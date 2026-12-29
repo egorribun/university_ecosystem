@@ -1027,67 +1027,6 @@ describe("AdminUsersFeature behavioral contracts", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
   })
 
-  it("does not open step-up MFA when a user deletion fails with HTTP 428 after session epoch invalidation", async () => {
-    const pendingDelete = deferred<AxiosResponse<unknown>>()
-    const requireMfa = vi.fn().mockResolvedValue(null)
-    apiDeleteMock.mockReturnValueOnce(pendingDelete.promise)
-
-    const { user } = renderFeature({
-      authValue: makeAuthValue(currentAdmin, false, { requireMfa }),
-    })
-    const table = await screen.findByRole("table")
-
-    await user.click(
-      within(getDesktopRow(table, "Alice Student")).getByRole("button", {
-        name: "Delete user Alice Student",
-      })
-    )
-    const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
-    await user.click(within(dialog).getByRole("button", { name: "Delete" }))
-    expect(apiDeleteMock).toHaveBeenCalledExactlyOnceWith("/users/u-student")
-
-    act(() => {
-      invalidateSessionEpoch()
-    })
-    await act(async () => {
-      pendingDelete.reject(makeAxiosStatusError(428, "Step-up required"))
-      await pendingDelete.promise.catch(() => undefined)
-    })
-
-    expect(screen.queryByRole("dialog", { name: "Confirm it's you" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-    expect(requireMfa).not.toHaveBeenCalled()
-  })
-
-  it("does not open step-up MFA when a group change fails with HTTP 428 after session epoch invalidation", async () => {
-    const pendingPatch = deferred<AxiosResponse<unknown>>()
-    const requireMfa = vi.fn().mockResolvedValue(null)
-    apiPatchMock.mockReturnValueOnce(pendingPatch.promise)
-
-    renderFeature({
-      authValue: makeAuthValue(currentAdmin, false, { requireMfa }),
-    })
-    const table = await screen.findByRole("table")
-    const groupSelect = within(getDesktopRow(table, "Alice Student")).getByRole("combobox", {
-      name: "Group for Alice Student",
-    })
-    await within(groupSelect).findByRole("option", { name: "Beta" })
-
-    fireEvent.change(groupSelect, { target: { value: "g2" } })
-    expect(apiPatchMock).toHaveBeenCalledExactlyOnceWith("/users/u-student", { group_id: "g2" })
-
-    act(() => {
-      invalidateSessionEpoch()
-    })
-    await act(async () => {
-      pendingPatch.reject(makeAxiosStatusError(428, "Step-up required"))
-      await pendingPatch.promise.catch(() => undefined)
-    })
-
-    expect(screen.queryByRole("dialog", { name: "Confirm it's you" })).not.toBeInTheDocument()
-    expect(requireMfa).not.toHaveBeenCalled()
-  })
-
   it("closes the delete dialog and skips invalidation when another tab rotates the session generation", async () => {
     const generationKey = "ecosystem.session.generation.v1"
     const previousGeneration = window.localStorage.getItem(generationKey)

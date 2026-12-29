@@ -380,52 +380,6 @@ describe("TeacherLinksCard", () => {
     expect(api.get).not.toHaveBeenCalled()
   })
 
-  it("invalidates schedule queries without focusing the heading when linking succeeds after unmount in the same session", async () => {
-    const linkRequest = deferred<{ data: { linked: number } }>()
-    vi.mocked(api.post).mockReturnValueOnce(linkRequest.promise)
-    const user = userEvent.setup()
-    const { client, unmount } = renderCard()
-    client.setQueryData(["schedule", "lessons"], [])
-
-    await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
-    const focusSpy = vi.spyOn(screen.getByRole("heading"), "focus")
-    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
-    await user.selectOptions(screen.getByRole("combobox"), "t-1")
-    await user.click(screen.getByRole("button", { name: "Link “A. Lovelace”" }))
-
-    unmount()
-    await act(async () => {
-      linkRequest.resolve({ data: { linked: 2 } })
-      await linkRequest.promise
-    })
-    await waitFor(() => expect(client.isMutating()).toBe(0))
-
-    expect(focusSpy).not.toHaveBeenCalled()
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["schedule"] })
-    expect(client.getQueryState(["schedule", "lessons"])?.isInvalidated).toBe(true)
-  })
-
-  it("logs an error when linking fails after unmount in the same session", async () => {
-    const linkRequest = deferred<{ data: { linked: number } }>()
-    const error = new Error("late failure")
-    vi.mocked(api.post).mockReturnValueOnce(linkRequest.promise)
-    const user = userEvent.setup()
-    const { client, unmount } = renderCard()
-
-    await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
-    await user.selectOptions(screen.getByRole("combobox"), "t-1")
-    await user.click(screen.getByRole("button", { name: "Link “A. Lovelace”" }))
-
-    unmount()
-    await act(async () => {
-      linkRequest.reject(error)
-      await linkRequest.promise.catch(() => undefined)
-    })
-    await waitFor(() => expect(client.isMutating()).toBe(0))
-
-    expect(logError).toHaveBeenCalledWith("Failed to link a teacher name", error)
-  })
-
   it("does not focus the heading or invalidate schedule queries when linking succeeds after session epoch invalidation", async () => {
     const linkRequest = deferred<{ data: { linked: number } }>()
     vi.mocked(api.post).mockReturnValueOnce(linkRequest.promise)

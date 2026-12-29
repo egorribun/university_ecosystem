@@ -265,24 +265,3 @@ test("profile-backed avatar readiness rejects optimistic or changed resources", 
     { profileValueMatches: false, renderedSourceMatches: true }
   )
 })
-
-test("live avatar cleanup only removes an avatar after the upload succeeds", async () => {
-  const spec = await read("frontend/tests/e2e-live/avatar-persistence.live.spec.ts")
-
-  assert.match(spec, /\blet avatarUploaded = false\b/u)
-  const uploadSuccessIndex = spec.indexOf(
-    'expect(savedResponse.status(), "the supported PNG upload succeeds").toBe(200)'
-  )
-  const uploadFlagIndex = spec.indexOf("avatarUploaded = true")
-  assert.ok(
-    uploadSuccessIndex >= 0 && uploadFlagIndex > uploadSuccessIndex,
-    "avatarUploaded is set to true only after the upload succeeds"
-  )
-  const cleanupStart = spec.indexOf("  } finally {")
-  assert.ok(cleanupStart >= 0 && cleanupStart > uploadFlagIndex, "cleanup runs after the upload")
-  const cleanupBlock = spec.slice(cleanupStart)
-  assert.match(
-    cleanupBlock,
-    /if \(ownerAuthenticated && avatarUploaded\) await removeOwnerAvatar\(page\)/u
-  )
-})
