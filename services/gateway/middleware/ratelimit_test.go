@@ -3,6 +3,9 @@ package middleware
 import (
 	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -588,4 +591,63 @@ func TestRateLimiter_InMemoryAllow_EvictsExpiredAndPreservesUserBucketsUnderIPFl
 		assert.False(t, rl.inMemoryAllow("ip:default-window"))
 		rl.startFallbackCleanup(ctx)
 	})
+}
+
+func TestRateLimiter_NoUnusedCircuitBreakerConfigFields(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "ratelimit.go", nil, 0)
+	require.NoError(t, err)
+
+	var found []string
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			ts, ok := spec.(*ast.TypeSpec)
+			if !ok || ts.Name.Name != "RateLimiter" {
+				continue
+			}
+			st, ok := ts.Type.(*ast.StructType)
+			if !ok || st.Fields == nil {
+				continue
+			}
+			for _, field := range st.Fields.List {
+				for _, name := range field.Names {
+					if name.Name == "redisCBThreshold" || name.Name == "redisCBCooldown" {
+						found = append(found, name.Name)
+					}
+				}
+			}
+		}
+	}
+	assert.Empty(t, found, "RateLimiter should use the constant circuit-breaker defaults directly")
+}
+
+func TestHandleAuthenticatedMiddleware_NoDeadHealthProbeBranch(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "ratelimit.go", nil, 0)
+	require.NoError(t, err)
+
+	found := false
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "handleAuthenticatedMiddleware" || fn.Body == nil {
+			continue
+		}
+		ast.Inspect(fn.Body, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			ident, ok := call.Fun.(*ast.Ident)
+			if ok && ident.Name == "isHealthProbe" {
+				found = true
+				return false
+			}
+			return true
+		})
+	}
+	assert.False(t, found, "handleAuthenticatedMiddleware only runs on authenticated API/ticket routes and should not branch on isHealthProbe")
 }

@@ -163,16 +163,13 @@ func TestRateLimiter_CircuitBreakerRecoversAfterCooldown(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, rl.Close()) })
 
-	rl.redisCBThreshold = 2
-	rl.redisCBCooldown = 25 * time.Millisecond
-
-	// Simulate an open circuit that expires shortly, then verify a healthy Redis
-	// call succeeds and resets the failure count and deadline.
-	rl.recordRedisFailure(time.Now())
-	rl.recordRedisFailure(time.Now())
-	require.True(t, rl.isRedisCircuitOpen(time.Now()))
-
-	time.Sleep(35 * time.Millisecond)
+	// Simulate an open circuit using the constant threshold and cooldown, then
+	// verify expiry lets a healthy Redis call reset the failure count and deadline.
+	openedAt := time.Now().Add(-defaultRedisCBCooldown - time.Millisecond)
+	for range defaultRedisCBThreshold {
+		rl.recordRedisFailure(openedAt)
+	}
+	require.True(t, rl.isRedisCircuitOpen(openedAt))
 	require.False(t, rl.isRedisCircuitOpen(time.Now()))
 
 	ctx, cancel := context.WithCancel(context.Background())

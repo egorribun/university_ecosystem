@@ -29,11 +29,7 @@ func TestGateway_HealthAndWSRoute(t *testing.T) {
 	testJWTSecret := strings.Repeat("k", 32)
 
 	// 1. Mock ws-hub backend server
-	capturedHeaders := make(http.Header)
 	wsHubServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for k, v := range r.Header {
-			capturedHeaders[k] = v
-		}
 		if strings.HasPrefix(r.URL.Path, "/ws") {
 			w.WriteHeader(http.StatusOK)
 			//nolint:errcheck
