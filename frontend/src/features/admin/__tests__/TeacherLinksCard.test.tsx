@@ -303,7 +303,7 @@ describe("TeacherLinksCard", () => {
     expect(api.get).not.toHaveBeenCalled()
   })
 
-  it("does not focus the heading or invalidate schedule queries when linking succeeds after unmount", async () => {
+  it("invalidates schedule queries without focusing the heading when linking succeeds after unmount in the same session", async () => {
     const linkRequest = deferred<{ data: { linked: number } }>()
     vi.mocked(api.post).mockReturnValueOnce(linkRequest.promise)
     const user = userEvent.setup()
@@ -324,12 +324,13 @@ describe("TeacherLinksCard", () => {
     await waitFor(() => expect(client.isMutating()).toBe(0))
 
     expect(focusSpy).not.toHaveBeenCalled()
-    expect(invalidateSpy).not.toHaveBeenCalled()
-    expect(client.getQueryState(["schedule", "lessons"])?.isInvalidated).toBe(false)
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["schedule"] })
+    expect(client.getQueryState(["schedule", "lessons"])?.isInvalidated).toBe(true)
   })
 
-  it("does not log an error when linking fails after unmount", async () => {
+  it("logs an error when linking fails after unmount in the same session", async () => {
     const linkRequest = deferred<{ data: { linked: number } }>()
+    const error = new Error("late failure")
     vi.mocked(api.post).mockReturnValueOnce(linkRequest.promise)
     const user = userEvent.setup()
     const { client, unmount } = renderCard()
@@ -340,12 +341,12 @@ describe("TeacherLinksCard", () => {
 
     unmount()
     await act(async () => {
-      linkRequest.reject(new Error("late failure"))
+      linkRequest.reject(error)
       await linkRequest.promise.catch(() => undefined)
     })
     await waitFor(() => expect(client.isMutating()).toBe(0))
 
-    expect(logError).not.toHaveBeenCalled()
+    expect(logError).toHaveBeenCalledWith("Failed to link a teacher name", error)
   })
 
   it("does not focus the heading or invalidate schedule queries when linking succeeds after session epoch invalidation", async () => {

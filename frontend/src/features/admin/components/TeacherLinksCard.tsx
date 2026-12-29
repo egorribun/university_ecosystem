@@ -43,13 +43,13 @@ export function TeacherLinksCard() {
       (await api.post<TeacherLinkOut>("/schedule/teacher-links", body)).data,
     onMutate: () => captureSessionEpoch(),
     onSuccess: (_data, _variables, ownsSession) => {
-      if (!mountedRef.current || !ownsSession()) return
+      if (!ownsSession()) return
       // The pressed button leaves with its row; the heading keeps the place.
-      headingRef.current?.focus()
+      if (mountedRef.current) headingRef.current?.focus()
       return queryClient.invalidateQueries({ queryKey: ["schedule"] })
     },
     onError: (error, _variables, ownsSession) => {
-      if (!mountedRef.current || !ownsSession?.()) return
+      if (!ownsSession?.()) return
       logError("Failed to link a teacher name", error)
     },
   })
