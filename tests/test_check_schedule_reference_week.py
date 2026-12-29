@@ -229,10 +229,10 @@ async def test_default_reminder_window_is_six_minutes(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("minutes_ago", "url", "expected"),
-    [(30, "/schedule", 0), (31, "/schedule", 1), (1, "/news", 1)],
-    ids=["within-half-an-hour", "older", "another-page"],
+    [(240, "/schedule", 0), (241, "/schedule", 1), (1, "/news", 1)],
+    ids=["within-four-hours", "older", "another-page"],
 )
-async def test_reminder_is_not_repeated_within_half_an_hour(
+async def test_reminder_is_not_repeated_within_four_hours(
     db_session, user_factory, monkeypatch, minutes_ago: int, url: str, expected: int
 ) -> None:
     now = datetime(2026, 1, 5, 10, tzinfo=UTC)

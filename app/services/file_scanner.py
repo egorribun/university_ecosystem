@@ -25,20 +25,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# Circuit breaker for ClamAV scanner with conservative settings
-_clamav_circuit_breaker = CircuitBreaker(
-    "clamav",
-    config=CircuitBreakerConfig(
-        failure_threshold=3,  # Lower threshold, scanner should be reliable
-        recovery_timeout_seconds=60.0,  # Longer recovery time for service restart
-        success_threshold=1,  # Single success to close
-    ),
-)
-
-
-class FileScannerUnavailableError(RuntimeError):
-    """Raised when the configured malware scanner cannot be reached."""
-
 
 class FileScannerPayloadTooLarge(RuntimeError):
     """Raised when a payload exceeds the configured scanner size limit."""
@@ -49,6 +35,22 @@ class FileScannerPayloadTooLarge(RuntimeError):
         )
         self.size_bytes = size_bytes
         self.limit_bytes = limit_bytes
+
+
+# Circuit breaker for ClamAV scanner with conservative settings
+_clamav_circuit_breaker = CircuitBreaker(
+    "clamav",
+    config=CircuitBreakerConfig(
+        failure_threshold=3,  # Lower threshold, scanner should be reliable
+        recovery_timeout_seconds=60.0,  # Longer recovery time for service restart
+        success_threshold=1,  # Single success to close
+        excluded_exceptions=(FileScannerPayloadTooLarge,),
+    ),
+)
+
+
+class FileScannerUnavailableError(RuntimeError):
+    """Raised when the configured malware scanner cannot be reached."""
 
 
 def _create_clamd_client() -> Any:

@@ -212,10 +212,13 @@ class OutboxWorker:
         auxiliary_tasks = [asyncio.create_task(self._listen_loop())]
         if self.heartbeat_path is not None:
             auxiliary_tasks.append(asyncio.create_task(self._heartbeat_loop()))
-        auxiliary_tasks.append(asyncio.create_task(self._push_loop(push_worker)))
+        push_task = asyncio.create_task(self._push_loop(push_worker))
+        auxiliary_tasks.append(push_task)
 
         try:
             await self._drain()
+            if self._stop_requested:
+                await push_task
         finally:
             # Always cancel auxiliary tasks so the raw asyncpg LISTEN connection
             # is closed and the standalone heartbeat stops during shutdown.
@@ -230,6 +233,8 @@ class OutboxWorker:
 
     async def _push_loop(self, worker: OutboxWorker) -> None:
         """Drain the push events beside the loop that drains everything else."""
+        if worker._stop_requested:
+            return
         worker._is_running = True
         await worker._drain()
 

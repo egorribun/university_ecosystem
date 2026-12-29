@@ -675,7 +675,7 @@ async def check_schedule_and_generate(
                         and_(
                             Notification.user_id == user.id,
                             Notification.url == url,
-                            Notification.created_at >= now - timedelta(hours=1),
+                            Notification.created_at >= now - timedelta(hours=4),
                             or_(*predicates),
                         )
                     )

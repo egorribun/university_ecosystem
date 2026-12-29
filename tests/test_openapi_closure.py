@@ -144,7 +144,7 @@ def test_every_operation_gets_a_tag_and_keeps_what_it_already_says():
 _LINKED_OPERATIONS = {
     "login_api_v1_auth_login_post": {
         "GetCurrentUser": {
-            "operationId": "get_me_api_v1_users_me_get",
+            "operationId": "me_api_v1_users_me_get",
             "description": "Get current user profile after login",
         }
     },
@@ -222,7 +222,7 @@ def test_harden_openapi_schema_injects_all_known_response_links():
         result["paths"]["/api/v1/auth/login"]["post"]["responses"]["200"]["links"][
             "GetCurrentUser"
         ]["operationId"]
-        == "get_me_api_v1_users_me_get"
+        == "me_api_v1_users_me_get"
     )
     assert (
         result["paths"]["/api/v1/events"]["post"]["responses"]["201"]["links"][

@@ -623,9 +623,14 @@ class DeadLetterQueue:
         the bytes. A row that disappears or stops qualifying returns False. Bounded
         attempts that leave a qualifying auth row raise a generic contention error.
         """
+
         for _ in range(_AUTH_QUARANTINE_CAS_ATTEMPTS):
             row = await self._read_auth_row(job_hash)
-            if row is None or not should_quarantine(row.payload):
+            if (
+                row is None
+                or row.payload == _QUARANTINED_AUTH_PAYLOAD
+                or not should_quarantine(row.payload)
+            ):
                 return False
 
             values: dict[str, Any] = {
@@ -650,7 +655,11 @@ class DeadLetterQueue:
         # qualifying. If it still qualifies, expose a generic bounded-contention
         # failure so callers can retry and report it.
         row = await self._read_auth_row(job_hash)
-        if row is None or not should_quarantine(row.payload):
+        if (
+            row is None
+            or row.payload == _QUARANTINED_AUTH_PAYLOAD
+            or not should_quarantine(row.payload)
+        ):
             return False
         raise DeadLetterQuarantineContentionError() from None
 

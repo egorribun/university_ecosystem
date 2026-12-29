@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api.openapi_responses import INVALID_HOST, RATE_LIMITED
+from app.api.openapi_responses import INVALID_HOST
 from app.auth.security import jwt_signing_key_available
 from app.core.config import settings
 from app.core.database import engine, get_pool_health_metrics, wait_db
@@ -218,7 +218,7 @@ async def _probe_storage() -> tuple[str, float]:
         return status_value, latency_seconds
 
 
-@router.get("/health/live", summary="Liveness Probe", responses=RATE_LIMITED)
+@router.get("/health/live", summary="Liveness Probe", responses=INVALID_HOST)
 async def liveness() -> dict[str, str]:
     # Liveness probe MUST NOT check
     # external dependencies.  If the DB is down and K8s restarts all pods,
@@ -437,10 +437,10 @@ async def public_healthz(
 _READY_DB_TIMEOUT_SECONDS: float = 5.0
 
 
-# /ready is exempt from rate limiting (RateLimitMiddleware._HEALTH_PATHS);
-# /health/ready is not.
+# /ready, /health/live, and /health/ready are exempt from rate limiting
+# (RateLimitMiddleware._HEALTH_PATHS).
 @router.get("/ready", summary="Legacy Readiness Check", responses=INVALID_HOST)
-@router.get("/health/ready", summary="Readiness Probe", responses=RATE_LIMITED)
+@router.get("/health/ready", summary="Readiness Probe", responses=INVALID_HOST)
 async def ready() -> dict[str, str]:
     # Return 503 immediately during shutdown
     # so K8s removes this pod from the service endpoints before killing it.

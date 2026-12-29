@@ -71,10 +71,10 @@ class CacheVersionManager:
                         return str(int(raw))
                     except (TypeError, ValueError):
                         pass
-                return "0"
+                return uuid4().hex
             except (RedisError, OSError):
-                logger.debug("Cache version read failed, returning zero")
-            return "0"
+                logger.debug("Cache version read failed, returning uncached generation")
+            return uuid4().hex
         entry = await cache.get(self.generation_key)
         if entry is not None and isinstance(entry.payload, str) and entry.payload:
             return entry.payload
@@ -125,7 +125,7 @@ class CacheVersionManager:
             await cache.set(self.generation_key, uuid4().hex, ttl=0)
 
     async def reset(self, cache: BaseCache | None = None) -> None:
-        """Reset a Redis counter, or rotate an opaque backend generation."""
+        """Advance a Redis counter, or rotate an opaque backend generation."""
         if cache is None:
             cache = get_cache()
         cache = _shared_version_cache(cache)
@@ -135,7 +135,12 @@ class CacheVersionManager:
         if isinstance(cache, RedisCache):
             try:
                 client = await _resolve_redis_client(cache)
-                await client.set(self.version_key, "0")
+                if hasattr(client, "incr"):
+                    await client.incr(self.version_key)
+                else:
+                    raw = await client.get(self.version_key)
+                    val = int(raw) if raw is not None else 0
+                    await client.set(self.version_key, str(val + 1))
             except (RedisError, OSError):
                 logger.warning("Failed to reset cache version")
         else:

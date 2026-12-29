@@ -88,6 +88,7 @@ async def test_event_delete_event_happy_path_returns_true():
 
     uow, repo = _make_mock_uow()
     repo.get = AsyncMock(return_value=mock_event)
+    repo.get_for_edit = AsyncMock(return_value=mock_event)
     repo.get_event_file_urls = AsyncMock(return_value=[])
     repo.delete_event_files = AsyncMock()
     repo.delete = AsyncMock()
@@ -115,6 +116,7 @@ async def test_event_delete_image_oserror_is_non_fatal(caplog):
 
     uow, repo = _make_mock_uow()
     repo.get = AsyncMock(return_value=mock_event)
+    repo.get_for_edit = AsyncMock(return_value=mock_event)
     repo.get_event_file_urls = AsyncMock(return_value=[])
     repo.delete_event_files = AsyncMock()
     repo.delete = AsyncMock()
@@ -148,6 +150,7 @@ async def test_event_delete_file_urls_oserror_each_logged(caplog):
 
     uow, repo = _make_mock_uow()
     repo.get = AsyncMock(return_value=mock_event)
+    repo.get_for_edit = AsyncMock(return_value=mock_event)
     repo.get_event_file_urls = AsyncMock(
         return_value=["http://s.com/a.pdf", "http://s.com/b.pdf"]
     )

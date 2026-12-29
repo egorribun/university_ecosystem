@@ -33,7 +33,7 @@ async def list_audit_logs(
     db: FromDishka[AsyncDatabaseSession],
     secure_audit: FromDishka[SecureAuditService],
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=100_000),
     actor_id: UUID | None = None,
     subject_id: UUID | None = None,
     resource_type: str | None = None,

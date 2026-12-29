@@ -21,6 +21,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.ws.serializers import serialize_message
+from app.core.config import settings
 from app.core.events import (
     _EVENT_REGISTRY,
     EventMetadata,
@@ -122,6 +123,77 @@ class TestEditMessage:
 
         assert exc.value.status_code == 403
         uow.chats.edit_message.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("content", "locale", "expected_detail"),
+        [
+            ("   ", "en", "Message must contain text or attachments"),
+            ("\t\n ", "ru", "Сообщение должно содержать текст или вложения"),
+        ],
+    )
+    async def test_whitespace_only_raises_400_without_repo_call(
+        self, content: str, locale: str, expected_detail: str
+    ) -> None:
+        uow = _mock_uow()
+        user = _mock_user()
+        chat = _mock_chat(user.id)
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.edit_message = AsyncMock(return_value=(datetime.now(UTC), 1))
+
+        with pytest.raises(HTTPException) as exc:
+            await _svc(uow).edit_message(chat.id, uuid.uuid4(), user, content, locale)
+
+        assert (exc.value.status_code, exc.value.detail) == (400, expected_detail)
+        uow.chats.edit_message.assert_not_awaited()
+        uow.commit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("locale", "expected_detail"),
+        [
+            ("en", "The message is too long"),
+            ("ru", "Сообщение слишком длинное"),
+        ],
+    )
+    async def test_content_over_max_length_raises_400_without_repo_call(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        locale: str,
+        expected_detail: str,
+    ) -> None:
+        monkeypatch.setattr(settings, "chat_max_message_length", 5)
+        uow = _mock_uow()
+        user = _mock_user()
+        chat = _mock_chat(user.id)
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.edit_message = AsyncMock(return_value=(datetime.now(UTC), 1))
+
+        with pytest.raises(HTTPException) as exc:
+            await _svc(uow).edit_message(chat.id, uuid.uuid4(), user, "x" * 6, locale)
+
+        assert (exc.value.status_code, exc.value.detail) == (400, expected_detail)
+        uow.chats.edit_message.assert_not_awaited()
+        uow.commit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_content_at_max_length_commits(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "chat_max_message_length", 5)
+        uow = _mock_uow()
+        user = _mock_user()
+        chat = _mock_chat(user.id)
+        message_id = uuid.uuid4()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.edit_message = AsyncMock(return_value=(datetime.now(UTC), 1))
+
+        await _svc(uow).edit_message(chat.id, message_id, user, "x" * 5, "en")
+
+        uow.chats.edit_message.assert_awaited_once_with(
+            message_id, user.id, "x" * 5, chat_id=chat.id
+        )
+        uow.commit.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
