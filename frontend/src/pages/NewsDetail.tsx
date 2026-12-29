@@ -518,7 +518,6 @@ function NewsDetailArticle({ id }: { id: string }) {
         autoHideDuration={2400}
         onClose={() => setSnackbar(null)}
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-        className="z-navbar"
       >
         {snackbar && (
           <Alert severity={snackbar.severity} onClose={() => setSnackbar(null)}>
