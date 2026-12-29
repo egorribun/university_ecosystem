@@ -138,6 +138,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_OWNERNIGHT_PINS") or {}),
         **(globals().get("_OWNERONE_PINS") or {}),
         **(globals().get("_AUDITENUM_PINS") or {}),
+        **(globals().get("_DOWNRESET_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -94845,6 +94846,8 @@ def _ownerone_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _ownerone_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer downreset layer restores its exact predecessor first.
+    actual = _downreset_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _OWNERONE_PINS
@@ -94855,7 +94858,7 @@ def _ownerone_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _ownerone_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    return _downreset_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 @pytest.mark.parametrize("path", sorted(_OWNERONE_PINS))
@@ -94999,3 +95002,123 @@ def test_auditenum_leaves_other_sources_alone() -> None:
 
 
 # --- auditenum layer: end ---
+
+
+# --- downreset layer: begin ---
+# Stopping the stack switches file processing off only where the environment
+# file names it, so -Down adds no line to a file it did not write. This
+# restore-only layer gives the older layer the exact previous bytes.
+# path -> (exact predecessor digest, exact current digest)
+_DOWNRESET_PINS = {
+    "start-docker.ps1": (
+        bytes.fromhex(
+            "1a e2 84 28 0c e8 d6 7b 27 95 8d de 48 39 bf ac"
+            " 4f dc d4 9b d9 ee 72 d0 94 0c 9d 06 73 be 27 de"
+        ),
+        bytes.fromhex(
+            "31 b1 7b a5 88 b8 f0 f8 18 08 bf 52 8b ea 46 a3"
+            " 05 f4 de 91 d3 dc 94 5d c8 52 e5 9d 70 85 b0 9e"
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "62 95 cc 01 c5 9c de 94 26 f7 e6 af f3 00 65 c1"
+            " 42 fd a4 eb 16 c5 7a 91 fe 51 8f 89 c8 f9 0d dd"
+        ),
+        bytes.fromhex(
+            "d3 41 8c 3f 16 c5 a4 3c f7 04 39 9e b4 f7 f0 6a"
+            " ef b3 97 ed ae 4b 9e ce 36 15 df 9f f5 9c 7f 29"
+        ),
+    ),
+}
+_DOWNRESET_HUNKS = {
+    "start-docker.ps1": bytes.fromhex(
+        "78 da 8b 8e 36 36 30 37 d6 31 d4 89 56 52 00 82 cc 34 05 8d 90 d4 e2 12 dd 80 c4 92"
+        " 0c 05 5d 9f cc 92 d4 a2 c4 1c 30 47 c5 35 af cc 2d 33 27 55 01 2c 17 52 59 90 aa e0"
+        " 93 9a 98 a6 a9 50 ad 14 1b 1b 0b 00 f5 ce 16 20"
+    ),
+    "tests/test_docker_startup_contracts.py": bytes.fromhex(
+        "78 da 65 8e 31 0b c2 30 14 84 ff 4a 28 0e 49 89 85 aa d0 3a 38 ea 28 0e 6e 79 69 89"
+        " 25 da 80 26 25 89 2e a5 ff dd 57 ad 0e 7a cb e3 8e fb 1e 27 c4 b2 2c d6 7c c1 45 42"
+        " 50 51 87 58 77 2a b6 f5 4d c5 a6 25 1b e2 75 16 b4 f2 4d 4b 13 fe aa 8c f2 90 98 33"
+        " 40 48 01 e8 78 8e 88 cd 0f 88 01 9c 44 c5 24 e6 b3 ad 7d ec cc 55 4f 96 bd db 3d 15"
+        " 55 3f c8 14 ed 00 f8 50 4a 8e 03 ca 15 cf a7 01 2a 04 ed e3 df 0e 13 88 75 91 ec 9d"
+        " d5 1f a6 f8 32 a3 8c fd 65 b2 8b 77 f7 8e e6 0c 01 f9 04 c1 99 47 15"
+    ),
+}
+
+
+def _downreset_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _DOWNRESET_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_DOWNRESET_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _downreset_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _DOWNRESET_PINS
+        and hashlib.sha256(actual).digest() == _DOWNRESET_PINS[path][1]
+    ):
+        return _downreset_source_predecessor(path, actual)
+    return actual
+
+
+def _downreset_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_DOWNRESET_PINS))
+def test_downreset_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _DOWNRESET_PINS[path]
+    live = _downreset_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _downreset_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _downreset_source_predecessor(path, restored) == restored
+    assert _downreset_source_if_current(path, live) == restored
+    assert _downreset_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _downreset_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _ownerone_source_if_current(path, live) == _ownerone_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_DOWNRESET_PINS))
+def test_downreset_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _downreset_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _downreset_source_predecessor(path, changed)
+    previous, _current = _DOWNRESET_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _DOWNRESET_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _downreset_source_predecessor(path, changed)
+
+
+def test_downreset_leaves_other_sources_alone() -> None:
+    assert _downreset_source_predecessor("unrelated", b"same") == b"same"
+    assert _downreset_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- downreset layer: end ---

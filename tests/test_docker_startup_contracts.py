@@ -3875,13 +3875,13 @@ def test_launcher_down_resets_file_processing_enabled_after_compose_succeeds() -
     assert "exit $composeExitCode" in down_block[failure_start:failure_end]
     after_failure = down_block[failure_end + 1 :]
 
-    test_path_match = re.search(
-        r"if\s*\(\s*Test-Path\b[^)]*\$EnvFile[^)]*\)\s*\{([^{}]*)\}",
+    named_entry_match = re.search(
+        r'if\s*\(\s*Get-EnvEntry\b[^)]*"FILE_PROCESSING_ENABLED"\s*\)\s*\{([^{}]*)\}',
         after_failure,
         re.DOTALL,
     )
-    assert test_path_match is not None
+    assert named_entry_match is not None
     assert (
         'Set-EnvEntry -Path $EnvFile -Key "FILE_PROCESSING_ENABLED" -Value "false"'
-        in test_path_match.group(1)
+        in named_entry_match.group(1)
     )

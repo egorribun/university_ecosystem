@@ -3066,7 +3066,7 @@ if ($Down) {
         Write-Err "Failed to stop containers."
         exit $composeExitCode
     }
-    if (Test-Path -LiteralPath $EnvFile -PathType Leaf) {
+    if (Get-EnvEntry -Path $EnvFile -Key "FILE_PROCESSING_ENABLED") {
         Set-EnvEntry -Path $EnvFile -Key "FILE_PROCESSING_ENABLED" -Value "false"
     }
     Write-Ok "All containers stopped"
