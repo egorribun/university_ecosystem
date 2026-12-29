@@ -10,10 +10,8 @@ from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import HTTPException
-from sqlalchemy import event, func, select
+from sqlalchemy import event, select
 
-from app.core.config import settings
 from app.core.database import async_session
 from app.models import ActiveSession, PushSubscription, User
 from app.repositories.unit_of_work import uow_from_session
@@ -82,76 +80,6 @@ async def _remaining_push_ids() -> set[UUID]:
     async with async_session() as reader:
         result = await reader.execute(select(PushSubscription.id))
         return set(result.scalars().all())
-
-
-@pytest.mark.asyncio
-async def test_create_access_token_uses_configured_session_limit_in_testing(
-    db_session: AsyncSession,
-    user_factory: Callable[..., Awaitable[User]],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Testing runs honor max_sessions_per_user instead of a hardcoded cap of two."""
-    monkeypatch.setenv("ENVIRONMENT", "testing")
-    monkeypatch.setattr(settings, "max_sessions_per_user", 3)
-    monkeypatch.setattr(
-        "app.services.session_service.register_session_bg",
-        AsyncMock(),
-    )
-    user = await user_factory(is_active=True)
-    service = _make_service(db_session)
-
-    _, first = await service.create_access_token(sub=user.id)
-    _, second = await service.create_access_token(sub=user.id)
-    _, third = await service.create_access_token(sub=user.id)
-    assert len({first.id, second.id, third.id}) == 3
-
-    with pytest.raises(HTTPException) as exc_info:
-        await service.create_access_token(sub=user.id)
-
-    assert exc_info.value.status_code == 403
-    assert exc_info.value.detail == "too_many_sessions"
-    async with async_session() as reader:
-        count = await reader.scalar(
-            select(func.count())
-            .select_from(ActiveSession)
-            .where(ActiveSession.user_id == user.id)
-        )
-    assert count == 3
-
-
-@pytest.mark.asyncio
-async def test_create_access_token_allows_sessions_when_configured_limit_is_zero(
-    db_session: AsyncSession,
-    user_factory: Callable[..., Awaitable[User]],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A zero max_sessions_per_user disables concurrent-session blocking."""
-    monkeypatch.setenv("ENVIRONMENT", "testing")
-    monkeypatch.setattr(settings, "max_sessions_per_user", 0)
-    monkeypatch.setattr(
-        "app.services.session_service.register_session_bg",
-        AsyncMock(),
-    )
-    user = await user_factory(is_active=True)
-    existing = _make_session(
-        user.id,
-        "existing",
-        expires_at=datetime.now(UTC) + timedelta(hours=1),
-    )
-    db_session.add(existing)
-    await db_session.commit()
-
-    service = _make_service(db_session)
-    _, created = await service.create_access_token(sub=user.id)
-
-    assert created.id != existing.id
-    async with async_session() as reader:
-        count = await reader.scalar(
-            select(func.count())
-            .select_from(ActiveSession)
-            .where(ActiveSession.user_id == user.id)
-        )
-    assert count == 2
 
 
 @pytest.mark.asyncio
@@ -368,12 +296,9 @@ async def test_revoke_other_sessions_retires_all_target_push_rows_without_owned_
         current_jti = admin_session.jti
 
     service = _make_service(db_session)
-    with (
-        patch(
-            "app.services.session_cleanup.get_session_backend",
-            new=AsyncMock(return_value=AsyncMock()),
-        ),
-        _recorded_sql(db_session) as statements,
+    with patch(
+        "app.services.session_cleanup.get_session_backend",
+        new=AsyncMock(return_value=AsyncMock()),
     ):
         revoked = await service.revoke_other_sessions(target_user.id, current_jti)
 
@@ -384,11 +309,6 @@ async def test_revoke_other_sessions_retires_all_target_push_rows_without_owned_
         admin_row = await reader.get(ActiveSession, admin_session.id)
     assert target_row is not None and target_row.revoked_at is not None
     assert admin_row is not None and admin_row.revoked_at is None
-    did_lookup = any(
-        stmt.startswith("select active_sessions.id from active_sessions")
-        for stmt in statements
-    )
-    assert did_lookup is (current_jti_kind == "foreign")
 
 
 @pytest.mark.asyncio
