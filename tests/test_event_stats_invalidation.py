@@ -139,7 +139,6 @@ def _mock_event_service(
     repo.get.return_value = existing
     repo.get_for_edit.return_value = existing
     repo.update.return_value = updated
-    repo.get_event_file_urls.return_value = []
     repo.delete_event_files.return_value = []
     repo.delete.return_value = True
 

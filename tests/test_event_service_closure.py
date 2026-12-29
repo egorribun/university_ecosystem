@@ -188,7 +188,6 @@ async def test_delete_event_skips_image_cleanup_when_image_is_missing(
         assert await service.delete_event(event.id) is True
 
     repo.get.assert_not_awaited()
-    repo.get_event_file_urls.assert_not_awaited()
     delete_file.assert_not_awaited()
 
 
@@ -297,7 +296,6 @@ async def test_delete_event_keeps_committed_deletion_when_image_storage_fails(
 
     assert deleted is True
     repo.get.assert_not_awaited()
-    repo.get_event_file_urls.assert_not_awaited()
     assert order == ["commit", f"image:{event.id}"]
     repo.delete.assert_awaited_once_with(event.id)
     assert "Failed to safely clean event image" in caplog.text
@@ -598,7 +596,6 @@ async def test_deleted_event_loses_its_row_and_reports_leftovers(
         assert await service.delete_event(event.id) is True
 
     repo.get.assert_not_awaited()
-    repo.get_event_file_urls.assert_not_awaited()
     repo.delete.assert_awaited_once_with(event.id)
     assert [
         (e["event"], e["log_level"], e["exception_type"], e["object_ref"])

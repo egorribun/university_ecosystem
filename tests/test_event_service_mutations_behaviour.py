@@ -502,17 +502,9 @@ async def test_delete_event_locks_and_invalidates_exact_patterns_after_exit() ->
     repo = AsyncMock()
     uow = _TrackingUoW(repo, trace=trace)
 
-    async def get(_event_id: uuid.UUID) -> EventDTO:
-        trace.append(("get", uow.depth))
-        return event
-
     async def get_for_edit(_event_id: uuid.UUID) -> EventDTO:
         trace.append(("get_for_edit", uow.depth))
         return event
-
-    async def get_event_file_urls(_event_id: uuid.UUID) -> list[str]:
-        trace.append(("get_event_file_urls", uow.depth))
-        return []
 
     async def delete_event_files(_event_id: uuid.UUID) -> list[str]:
         trace.append(("delete_event_files", uow.depth))
@@ -522,9 +514,7 @@ async def test_delete_event_locks_and_invalidates_exact_patterns_after_exit() ->
         trace.append(("delete", uow.depth))
         return True
 
-    repo.get.side_effect = get
     repo.get_for_edit.side_effect = get_for_edit
-    repo.get_event_file_urls.side_effect = get_event_file_urls
     repo.delete_event_files.side_effect = delete_event_files
     repo.delete.side_effect = delete
     cache = _RecordingCache(
@@ -539,12 +529,11 @@ async def test_delete_event_locks_and_invalidates_exact_patterns_after_exit() ->
         set_cache_backend(None)
 
     assert deleted is True
+    repo.get.assert_not_awaited()
     assert cache.calls == [("stats:attendance:*", "stats:participation:*")]
     assert trace == [
         ("enter", 1),
-        ("get", 1),
         ("get_for_edit", 1),
-        ("get_event_file_urls", 1),
         ("delete_event_files", 1),
         ("delete", 1),
         ("commit", 1),
@@ -559,9 +548,7 @@ async def test_delete_event_does_not_invalidate_or_clean_files_on_commit_error(
 ) -> None:
     event = _make_dto(image_url="/static/tmp/event_images/kept.png")
     repo = AsyncMock()
-    repo.get.return_value = event
     repo.get_for_edit.return_value = event
-    repo.get_event_file_urls.return_value = ["/static/event_files/kept.pdf"]
     repo.delete_event_files.return_value = ["/static/event_files/other.pdf"]
     uow = _TrackingUoW(repo, commit_error=RuntimeError("commit failed"))
     service = EventService(cast(Any, uow))
@@ -578,6 +565,7 @@ async def test_delete_event_does_not_invalidate_or_clean_files_on_commit_error(
     ):
         await service.delete_event(event.id)
 
+    repo.get.assert_not_awaited()
     assert recording_cache.calls == []
     delete_image.assert_not_awaited()
     delete_file.assert_not_awaited()
@@ -606,10 +594,14 @@ async def test_delete_event_does_not_invalidate_or_clean_files_on_commit_error(
                 event_id=event_id,
                 image_url="/static/tmp/event_images/ignored.png",
             ),
-            "/static/tmp/event_images/fallback.png",
+            "/static/tmp/event_images/ignored.png",
         ),
     ],
-    ids=["locked-orm-fresh-url", "locked-orm-removed-url", "non-orm-uses-initial-url"],
+    ids=[
+        "locked-orm-fresh-url",
+        "locked-orm-removed-url",
+        "locked-dto-uses-locked-url",
+    ],
 )
 async def test_delete_event_uses_locked_orm_image_url_or_falls_back(
     recording_cache: _RecordingCache,
@@ -621,7 +613,6 @@ async def test_delete_event_uses_locked_orm_image_url_or_falls_back(
     repo = AsyncMock()
     repo.get.return_value = event
     repo.get_for_edit.return_value = locked_factory(event.id)
-    repo.get_event_file_urls.return_value = []
     repo.delete_event_files.return_value = []
     uow = _TrackingUoW(repo)
     service = EventService(cast(Any, uow))
@@ -636,6 +627,7 @@ async def test_delete_event_uses_locked_orm_image_url_or_falls_back(
     ):
         assert await service.delete_event(event.id) is True
 
+    repo.get.assert_not_awaited()
     if expected_image is None:
         delete_image.assert_not_awaited()
     else:
@@ -656,10 +648,13 @@ async def test_delete_event_merges_and_deduplicates_file_urls_in_order(
     concurrent_url = "/static/event_files/concurrent.pdf"
     event = _make_dto(image_url=None)
     repo = AsyncMock()
-    repo.get.return_value = event
     repo.get_for_edit.return_value = event
-    repo.get_event_file_urls.return_value = [first_url, shared_url]
-    repo.delete_event_files.return_value = [shared_url, concurrent_url]
+    repo.delete_event_files.return_value = [
+        first_url,
+        shared_url,
+        shared_url,
+        concurrent_url,
+    ]
     service = EventService(cast(Any, _TrackingUoW(repo)))
     removed: list[str] = []
 
@@ -675,5 +670,6 @@ async def test_delete_event_merges_and_deduplicates_file_urls_in_order(
     ):
         assert await service.delete_event(event.id) is True
 
+    repo.get.assert_not_awaited()
     assert removed == [first_url, shared_url, concurrent_url]
     assert recording_cache.calls == [("stats:attendance:*", "stats:participation:*")]

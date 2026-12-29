@@ -91,7 +91,6 @@ async def test_event_delete_event_happy_path_returns_true():
     uow, repo = _make_mock_uow()
     repo.get = AsyncMock(return_value=mock_event)
     repo.get_for_edit = AsyncMock(return_value=mock_event)
-    repo.get_event_file_urls = AsyncMock(return_value=[])
     repo.delete_event_files = AsyncMock(return_value=[])
     repo.delete = AsyncMock()
 
@@ -101,7 +100,6 @@ async def test_event_delete_event_happy_path_returns_true():
         "delete_event MUST return True when event exists and is deleted"
     )
     repo.get.assert_not_awaited()
-    repo.get_event_file_urls.assert_not_awaited()
 
 
 async def test_event_delete_image_oserror_is_non_fatal(caplog):
@@ -121,7 +119,6 @@ async def test_event_delete_image_oserror_is_non_fatal(caplog):
     uow, repo = _make_mock_uow()
     repo.get = AsyncMock(return_value=mock_event)
     repo.get_for_edit = AsyncMock(return_value=mock_event)
-    repo.get_event_file_urls = AsyncMock(return_value=[])
     repo.delete_event_files = AsyncMock(return_value=[])
     repo.delete = AsyncMock()
 
@@ -137,7 +134,6 @@ async def test_event_delete_image_oserror_is_non_fatal(caplog):
 
     assert result is True, "OSError during image cleanup MUST NOT prevent True return"
     repo.get.assert_not_awaited()
-    repo.get_event_file_urls.assert_not_awaited()
 
 
 async def test_event_delete_file_urls_oserror_each_logged(caplog):
@@ -157,9 +153,6 @@ async def test_event_delete_file_urls_oserror_each_logged(caplog):
     uow, repo = _make_mock_uow()
     repo.get = AsyncMock(return_value=mock_event)
     repo.get_for_edit = AsyncMock(return_value=mock_event)
-    repo.get_event_file_urls = AsyncMock(
-        return_value=["http://s.com/a.pdf", "http://s.com/b.pdf"]
-    )
     repo.delete_event_files = AsyncMock(
         return_value=["http://s.com/a.pdf", "http://s.com/b.pdf"]
     )
@@ -182,7 +175,6 @@ async def test_event_delete_file_urls_oserror_each_logged(caplog):
     assert result is True
     assert call_count == 2, "delete_static_file MUST be attempted for each file URL"
     repo.get.assert_not_awaited()
-    repo.get_event_file_urls.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------
