@@ -255,7 +255,7 @@ describe("ScheduleDesktopTable", () => {
     await renderTable(
       baseProps({
         hasToday: false,
-        todayIdx: -1,
+        todayIdx: 0,
         currentLesson: LESSON_MON_1,
         currentProgress: 42,
       })
