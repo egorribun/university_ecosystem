@@ -1469,6 +1469,33 @@ class ChatMaintenanceService:
             await invalidate_chat_participants_cache(chat_id)
             await invalidate_presence_audience_cache(new_user_id, *participant_ids)
 
+            from app.services.ws_hub_client import invalidate_ws_hub_cache
+
+            try:
+                async with asyncio.timeout(_MEMBERSHIP_FAST_PATH_SECONDS):
+                    await invalidate_ws_hub_cache(
+                        str(new_user_id),
+                        str(chat_id),
+                        evict_room=False,
+                    )
+            except (
+                ConnectionError,
+                TimeoutError,
+                OSError,
+                ConnectionClosedError,
+                ConnectionDrainingError,
+                ConnectionReconnectingError,
+                NoRespondersError,
+                NoServersError,
+                StaleConnectionError,
+            ):
+                logger.warning("chat_add_participant_hub_invalidation_deferred")
+            except RuntimeError as error:
+                # The broker uses this exact error when JetStream is unavailable.
+                if str(error) != "NATS JetStream not available":
+                    raise
+                logger.warning("chat_add_participant_hub_invalidation_deferred")
+
     async def remove_participant(
         self,
         chat_id: uuid.UUID,
