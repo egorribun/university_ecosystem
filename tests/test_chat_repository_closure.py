@@ -634,9 +634,6 @@ async def test_participants_receipts_type_and_message() -> None:
     db.execute.return_value = _result(rows=[(USER_ID, NOW)])
     assert await repo.get_read_receipts(CHAT_ID) == [(USER_ID, NOW)]
 
-    db.execute.return_value = _result(scalar_one_or_none="group")
-    assert await repo.get_chat_type(CHAT_ID) == "group"
-
     db.execute.return_value = _result(scalar_one_or_none=None)
     assert await repo.get_message_by_id(CHAT_ID) is None
     message = MessageDTO(

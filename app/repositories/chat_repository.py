@@ -1600,17 +1600,6 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         result = await self.db.execute(stmt)
         return [(row[0], row[1]) for row in result.all()]
 
-    async def get_chat_type(self, chat_id: uuid.UUID) -> str | None:
-        """Single-column chat_type lookup for the WS read handler.
-
-        The dispatcher does not load the chat (only check_participant), so this
-        cheap PK lookup lets mark_messages_read branch DM vs group without the
-        heavier get_by_id selectinload.
-        """
-        return (
-            await self.db.execute(select(Chat.chat_type).where(Chat.id == chat_id))
-        ).scalar_one_or_none()
-
     async def get_message_by_id(
         self,
         message_id: uuid.UUID,

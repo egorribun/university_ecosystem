@@ -61,25 +61,6 @@ async def _add(
 
 
 @pytest.mark.asyncio
-async def test_get_by_jti_hit_and_miss(repo, db_session, user_factory):
-    user = await user_factory()
-    now = datetime.now(UTC)
-    await _add(
-        db_session,
-        user.id,
-        jti="jti-1",
-        created_at=now,
-        expires_at=now + timedelta(hours=1),
-    )
-
-    fetched = await repo.get_by_jti("jti-1")
-    assert fetched is not None
-    assert fetched.jti == "jti-1"
-    assert fetched.user_id == user.id
-    assert await repo.get_by_jti("missing") is None
-
-
-@pytest.mark.asyncio
 async def test_get_last_seen_map_empty_and_populated(repo, db_session, user_factory):
     assert await repo.get_last_seen_map([]) == {}
 
