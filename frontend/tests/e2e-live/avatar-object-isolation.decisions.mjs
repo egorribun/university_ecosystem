@@ -7,8 +7,8 @@ import { deflateSync } from "node:zlib"
 export const MIN_RANDOM_BITS = 128
 
 /** Public image paths that must never serve a private object. */
-export const PUBLIC_IMAGE_ROUTE = "/api/v1/img/"
-export const PUBLIC_STORAGE_ROUTE = "/storage/uploads/"
+const PUBLIC_IMAGE_ROUTE = "/api/v1/img/"
+const PUBLIC_STORAGE_ROUTE = "/storage/uploads/"
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u
 

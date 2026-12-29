@@ -1,8 +1,5 @@
 import { expect, test } from "./test"
 import type { Page } from "@playwright/test"
-import { readFileSync } from "node:fs"
-import { fileURLToPath } from "node:url"
-import path from "node:path"
 
 /**
  * Visual regression tests — pixel-perfect snapshots.
@@ -17,16 +14,6 @@ import path from "node:path"
  *   - Clock frozen and timezone pinned to UTC so date-dependent UI is deterministic.
  *   - Deterministic readiness waits on __APP_HYDRATED, document.fonts.ready, and visible content.
  */
-
-// Read axe source path for future a11y integration — not used here but keeps
-// the import path pattern consistent with a11y-cdn-axe.spec.ts.
-const AXE_SOURCE_PATH = path.resolve(
-  fileURLToPath(import.meta.url),
-  "../../../node_modules/axe-core/axe.min.js"
-)
-// Verify the path resolves at module load so spec fails fast if node_modules
-// is not installed rather than hanging mid-test.
-readFileSync(AXE_SOURCE_PATH, "utf-8").slice(0, 1) // existence check only
 
 // Minimal mock-API import (login helper) — mirrors visual.spec.ts pattern.
 import { useMockApi } from "./utils/mockApi"

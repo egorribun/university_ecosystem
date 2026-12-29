@@ -8,8 +8,6 @@ export interface AvatarKeyVerdict {
 }
 
 export declare const MIN_RANDOM_BITS: number
-export declare const PUBLIC_IMAGE_ROUTE: string
-export declare const PUBLIC_STORAGE_ROUTE: string
 export declare function crc32(bytes: Uint8Array): number
 export declare function syntheticPng(
   width: number,

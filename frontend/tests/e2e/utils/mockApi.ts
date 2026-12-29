@@ -1107,11 +1107,6 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
         return
       }
 
-      if (normPath.includes("api/events/my")) {
-        await route.fulfill({ status: 200, body: JSON.stringify(mockEvents.slice(0, 3)) })
-        return
-      }
-
       const urlParams = new URLSearchParams(url.search)
       const limit = parseInt(urlParams.get("limit") ?? "12", 10)
       const cursorParam = urlParams.get("cursor")
@@ -1259,11 +1254,6 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
           signing_key: "mock-key-123",
         }),
       })
-      return
-    }
-
-    if (normPath.includes("auth/mfa/challenge")) {
-      await route.fulfill({ status: 200, body: JSON.stringify(state.mfa.stepUpChallenge) })
       return
     }
 
@@ -1452,10 +1442,6 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
       // SSR request pending under CI load.
       await p.goto("/login", { waitUntil: "commit", timeout: 45_000 })
       await expect(p).toHaveURL(/\/dashboard$/, { timeout: 45_000 })
-    },
-    async setOffline(p: Page, offline: boolean) {
-      state.offline = offline
-      await p.context().setOffline(offline)
     },
     async setApiOffline(offline: boolean) {
       state.offline = offline

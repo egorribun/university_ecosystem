@@ -2,17 +2,6 @@ import type { Page } from "@playwright/test"
 
 type Scenario = "chat" | "reply" | "news" | "events" | "schedule" | "release"
 
-export function reportPushCleanupObservation(
-  context: {
-    project: string
-    retry: number
-    case: "topics" | "chat" | "reply"
-    bound: boolean
-  } | null,
-  removed: unknown,
-  emit?: (line: string) => unknown
-): void
-
 export function observePushCleanup(
   context: {
     project: string
