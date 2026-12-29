@@ -111,7 +111,7 @@ describe("useDashboardSchedule closure", () => {
     mockGet.mockResolvedValueOnce({ status: 304, data: [] })
     await expect(options.queryFn?.(queryContext())).rejects.toThrow("304 Not Modified")
 
-    expect(options.placeholderData([lesson])).toEqual([lesson])
+    expect(options.placeholderData([lesson])).toEqual([])
     expect(options.placeholderData(undefined)).toEqual([])
   })
 
@@ -179,6 +179,48 @@ describe("useDashboardSchedule closure", () => {
     await waitFor(() => expect(result.current.data).toEqual([lesson]))
     expect(result.current.isSuccess).toBe(true)
     expect(mockGet).toHaveBeenCalledWith("/schedule/group-3", expect.any(Object))
+  })
+
+  it("clears previous group lessons while the next group schedule request is pending", async () => {
+    const groupBLesson: DashboardLesson = { ...lesson, id: "lesson-2", subject: "Networks" }
+    let resolveGroupB: ((value: { status: number; data: DashboardLesson[] }) => void) | undefined
+    const pendingGroupB = new Promise<{ status: number; data: DashboardLesson[] }>((resolve) => {
+      resolveGroupB = resolve
+    })
+    let groupBRequested = false
+
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/schedule/group-A") {
+        return Promise.resolve({ status: 200, data: [lesson] })
+      }
+      if (url === "/schedule/group-B") {
+        groupBRequested = true
+        return pendingGroupB
+      }
+      return Promise.resolve({ status: 200, data: [] })
+    })
+
+    const client = createClient()
+    try {
+      const { result, rerender } = renderHook(
+        ({ groupId }: { groupId: string }) => useDashboardSchedule(studentRole, groupId),
+        {
+          initialProps: { groupId: "group-A" },
+          wrapper: ({ children }) => createElement(Wrapper, { client }, children),
+        }
+      )
+
+      await waitFor(() => expect(result.current.data).toEqual([lesson]))
+
+      rerender({ groupId: "group-B" })
+      await waitFor(() => expect(groupBRequested).toBe(true))
+      expect(result.current.data).toEqual([])
+
+      resolveGroupB?.({ status: 200, data: [groupBLesson] })
+      await waitFor(() => expect(result.current.data).toEqual([groupBLesson]))
+    } finally {
+      resolveGroupB?.({ status: 200, data: [groupBLesson] })
+    }
   })
 })
 

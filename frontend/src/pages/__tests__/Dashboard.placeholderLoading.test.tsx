@@ -262,7 +262,7 @@ describe("Dashboard placeholder loading states", () => {
     expect(screen.queryByText("No classes scheduled today")).not.toBeInTheDocument()
   })
 
-  it("keeps previous schedule lessons and cached stories visible when switching groups while the next schedule request hangs", async () => {
+  it("clears previous group lessons and keeps cached stories visible when switching groups while the next schedule request hangs", async () => {
     let nextGroupRequests = 0
     const pendingResponse = createDeferredResponseFactory(deferredResolvers)
 
@@ -309,8 +309,8 @@ describe("Dashboard placeholder loading states", () => {
     })
 
     const scheduleWrapper = view.container.querySelector<HTMLElement>(".vt-dash-schedule")
-    expect(scheduleWrapper).toHaveAttribute("aria-busy", "false")
-    expect(screen.getByText("Algorithms")).toBeInTheDocument()
+    expect(scheduleWrapper).toHaveAttribute("aria-busy", "true")
+    expect(screen.queryByText("Algorithms")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Story: Campus welcome" })).toBeInTheDocument()
     expect(screen.queryByText("No classes scheduled today")).not.toBeInTheDocument()
   })
