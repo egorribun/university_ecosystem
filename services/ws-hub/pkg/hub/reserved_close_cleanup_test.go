@@ -309,3 +309,80 @@ func TestCloseTransport_PlainCloseLogsError(t *testing.T) {
 	}
 	nilConnClient.closeTransport("Failed to close plain session")
 }
+
+func TestNonRevocationCancelDuringSessionCheckDoesNotRevoke(t *testing.T) {
+	newClient := func(id string, frames ...[]byte) (*Hub, *Client, *closeTrackingSession, context.CancelFunc) {
+		h := setupTestHub()
+		h.Unregister = make(chan *Client, 1)
+		tracked := &closeTrackingSession{Session: &revocationTestSession{frames: frames}}
+		ctx, cancel := context.WithCancel(context.Background())
+		client := &Client{
+			ID:               id,
+			UserID:           "user-1",
+			SessionJTI:       uuid.NewString(),
+			SessionExpiresAt: time.Now().Add(time.Hour),
+			Conn:             tracked,
+			Rooms:            make(map[string]bool),
+			Send:             make(chan []byte, 1),
+			Hub:              h,
+			ctx:              ctx,
+			cancel:           cancel,
+		}
+		return h, client, tracked, cancel
+	}
+
+	leaveFrame := []byte(`{"type":"leave","room":"room-1"}`)
+
+	t.Run("recheckIdleSession", func(t *testing.T) {
+		h, client, tracked, cancel := newClient("idle-cancel-during-check")
+		defer cancel()
+		h.sessionRevocationCheck = func(context.Context, string) error {
+			cancel()
+			return context.Canceled
+		}
+
+		ok := client.recheckIdleSession()
+		assert.False(t, ok)
+		assert.Zero(t, tracked.closeCalls.Load(), "concurrent cancel must not escalate to RevokeSession")
+	})
+
+	t.Run("tryWriteQueuedMessage", func(t *testing.T) {
+		h, client, _, cancel := newClient("write-cancel-during-check")
+		defer cancel()
+		h.sessionRevocationCheck = func(context.Context, string) error {
+			cancel()
+			return context.Canceled
+		}
+
+		err := client.writeQueuedMessage([]byte(`{"type":"chat","room":"room-1","payload":{}}`), true)
+		assert.ErrorIs(t, err, errConnectionClosed)
+		assert.NotErrorIs(t, err, errSessionInactive)
+	})
+
+	t.Run("processNextMessage pre-canceled", func(t *testing.T) {
+		h, client, tracked, cancel := newClient("read-pre-canceled", leaveFrame)
+		h.sessionRevocationCheck = func(context.Context, string) error {
+			t.Fatal("revocation check must not run for a canceled context")
+			return nil
+		}
+		cancel()
+
+		cont := client.processNextMessage(context.Background())
+		assert.False(t, cont)
+		assert.Zero(t, tracked.closeCalls.Load())
+		assert.False(t, client.sessionRevoked.Load())
+	})
+
+	t.Run("processNextMessage canceled during check", func(t *testing.T) {
+		h, client, tracked, cancel := newClient("read-cancel-during-check", leaveFrame)
+		defer cancel()
+		h.sessionRevocationCheck = func(context.Context, string) error {
+			cancel()
+			return context.Canceled
+		}
+
+		cont := client.processNextMessage(context.Background())
+		assert.False(t, cont)
+		assert.Zero(t, tracked.closeCalls.Load(), "concurrent cancel must not escalate to RevokeSession")
+	})
+}

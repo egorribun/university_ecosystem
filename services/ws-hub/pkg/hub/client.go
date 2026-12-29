@@ -349,6 +349,9 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 
 	msg.From = c.UserID
 	if err := c.authorizeAndHandleIncomingMessage(ctx, msg, data); err != nil {
+		if errors.Is(err, errConnectionClosed) || (ctx != nil && ctx.Err() != nil) || (c.ctx != nil && c.ctx.Err() != nil) {
+			return false
+		}
 		if c.Hub != nil && c.Hub.Logger != nil {
 			c.Hub.Logger.WarnContext(ctx, "Rejected WebSocket action after session revocation check",
 				"client_id", c.ID,
@@ -366,6 +369,10 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 func (c *Client) authorizeAndHandleIncomingMessage(ctx context.Context, msg Message, data []byte) error {
 	c.sessionGate.RLock()
 	defer c.sessionGate.RUnlock()
+
+	if (ctx != nil && ctx.Err() != nil) || (c.ctx != nil && c.ctx.Err() != nil) {
+		return errConnectionClosed
+	}
 
 	if err := c.authorizeSession(ctx, time.Now(), false); err != nil {
 		return err
@@ -1809,6 +1816,9 @@ func (c *Client) recheckIdleSession() bool {
 	err := c.authorizeSession(c.ctx, time.Now(), true)
 	c.sessionGate.RUnlock()
 	if err != nil {
+		if c.ctx != nil && c.ctx.Err() != nil {
+			return false
+		}
 		c.RevokeSession(websocket.ClosePolicyViolation, "Session revoked")
 		return false
 	}
@@ -1882,6 +1892,9 @@ func (c *Client) tryWriteQueuedMessage(
 			return nil, errConnectionClosed
 		}
 		if err := c.authorizeSession(c.ctx, time.Now(), true); err != nil {
+			if c.ctx != nil && c.ctx.Err() != nil {
+				return nil, errConnectionClosed
+			}
 			return nil, errSessionInactive
 		}
 	}
