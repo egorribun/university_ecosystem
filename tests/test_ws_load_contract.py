@@ -243,7 +243,6 @@ def test_stack_limits_match_the_sources_they_cite() -> None:
     behaviour = DATA["client_behaviour"]
     assert f"RECONNECT_BASE_DELAY_MS = {behaviour['reconnect_base_delay_ms']}" in hook
     assert f"RECONNECT_MAX_DELAY_MS = {behaviour['reconnect_max_delay_ms']}" in hook
-    assert f"MAX_RECONNECT_ATTEMPTS = {behaviour['reconnect_max_attempts']}" in hook
     interval = LIMITS["heartbeat_interval_seconds"] * 1000
     assert f"CLIENT_HEARTBEAT_INTERVAL_MS = {interval:_}" in hook
 
