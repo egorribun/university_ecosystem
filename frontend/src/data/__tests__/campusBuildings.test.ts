@@ -163,8 +163,8 @@ describe("campusBuildings category coverage and dining tags", () => {
 
     const dorm6Ru = buildingById("О6", "ru")
     const dorm6En = buildingById("О6", "en")
-    expect(dorm6Ru?.amenities).toEqual(["Wi-Fi", "Кухня", "Прачечная", "Столовая"])
-    expect(dorm6En?.amenities).toEqual(["Wi-Fi", "Kitchen", "Laundry", "Cafeteria"])
+    expect(dorm6Ru?.amenities).toEqual(["Wi-Fi", "Кухня", "Прачечная"])
+    expect(dorm6En?.amenities).toEqual(["Wi-Fi", "Kitchen", "Laundry"])
     expect(dorm6Ru?.tags).not.toContain("food")
     expect(dorm6En?.tags).not.toContain("food")
   })
