@@ -545,7 +545,7 @@
       "description": "A growing age means the scheduler is stuck (heartbeat) or keeps failing (last success).",
       "targets": [
         {
-          "expr": "time() - notifications_scheduler_last_success_timestamp_seconds",
+          "expr": "time() - (notifications_scheduler_last_success_timestamp_seconds > 0)",
           "legendFormat": "since last success"
         },
         {
