@@ -124,7 +124,9 @@ def raise_unauthorized(
     raise_http_error(status.HTTP_401_UNAUTHORIZED, message_key, locale, headers=headers)
 
 
-def raise_validation_error(message_key: str, locale: str, **kwargs: Any) -> NoReturn:
+def raise_validation_error(
+    message_key: str, locale: str | None, **kwargs: Any
+) -> NoReturn:
     """
     Raise 400 HTTPException with localized validation error message.
 

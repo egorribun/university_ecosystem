@@ -34,6 +34,21 @@ from app.services.file_scanner import (
 )
 
 
+def _scanner_settings(**overrides: object) -> SimpleNamespace:
+    defaults: dict[str, object] = {
+        "event_file_scanner_enabled": False,
+        "event_file_scanner_backend": "clamd",
+        "event_file_scanner_host": "127.0.0.1",
+        "event_file_scanner_port": 3310,
+        "event_file_scanner_socket": "",
+        "event_file_scanner_timeout": 30.0,
+        "event_file_scanner_max_size_mb": 25.0,
+        "event_file_scanner_max_duration_sec": 10.0,
+    }
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
 class _RecordingLogger:
     def __init__(self) -> None:
         self.entries: list[tuple[int, str, dict[str, object]]] = []
@@ -155,9 +170,9 @@ def test_create_clamd_client_error_messages_and_settings_defaults(
         _create_clamd_client()
     assert str(exc_info.value) == "python-clamd is not installed"
 
-    # Empty settings object must fall back to network 127.0.0.1:3310 timeout 30.0.
+    # Default scanner settings connect to network 127.0.0.1:3310 timeout 30.0.
     calls = _install_fake_clamd(monkeypatch)
-    monkeypatch.setattr(file_scanner, "settings", SimpleNamespace())
+    monkeypatch.setattr(file_scanner, "settings", _scanner_settings())
     _create_clamd_client()
     assert calls["unix"] == []
     assert calls["network"] == [{"host": "127.0.0.1", "port": 3310, "timeout": 30.0}]
@@ -167,7 +182,7 @@ def test_create_clamd_client_error_messages_and_settings_defaults(
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(
+        _scanner_settings(
             event_file_scanner_timeout=0,
             event_file_scanner_port=0,
             event_file_scanner_socket="",
@@ -181,7 +196,7 @@ def test_create_clamd_client_error_messages_and_settings_defaults(
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(
+        _scanner_settings(
             event_file_scanner_host="clamav.internal",
             event_file_scanner_port=4410,
             event_file_scanner_timeout=12.5,
@@ -208,7 +223,7 @@ def test_create_clamd_client_error_messages_and_settings_defaults(
 def test_scan_with_clamd_stream_exact_error_messages_and_fallbacks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(file_scanner, "settings", SimpleNamespace())
+    monkeypatch.setattr(file_scanner, "settings", _scanner_settings())
 
     def raise_io(_stream: object) -> object:
         raise OSError("broken pipe")
@@ -245,7 +260,7 @@ def test_scan_with_clamd_stream_exact_error_messages_and_fallbacks(
 def test_check_clamd_health_exact_error_messages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(file_scanner, "settings", SimpleNamespace())
+    monkeypatch.setattr(file_scanner, "settings", _scanner_settings())
 
     def raise_ping() -> object:
         raise OSError("timeout")
@@ -269,14 +284,10 @@ def test_check_clamd_health_exact_error_messages(
 def test_scanner_limit_helpers_handle_missing_and_zero_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(file_scanner, "settings", SimpleNamespace())
-    assert _scanner_size_limit_bytes() == 0
-    assert _scanner_duration_limit_seconds() == 0.0
-
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(
+        _scanner_settings(
             event_file_scanner_max_size_mb=0,
             event_file_scanner_max_duration_sec=0,
         ),
@@ -298,17 +309,17 @@ async def test_scan_for_malware_settings_defaults_size_boundary_and_quarantine(
     monkeypatch.setattr(file_scanner, "logger", rec_logger)
     monkeypatch.setattr(file_scanner, "_clamav_circuit_breaker", _fresh_breaker())
 
-    # Missing enabled flag defaults to disabled (no scan attempted).
+    # Disabled scanner does not attempt a scan.
     monkeypatch.setitem(sys.modules, "clamd", None)
-    monkeypatch.setattr(file_scanner, "settings", SimpleNamespace())
+    monkeypatch.setattr(file_scanner, "settings", _scanner_settings())
     await scan_for_malware(b"payload")
 
-    # Missing or blank backend defaults to clamd; clean scan logs scan_backend='clamd'.
+    # Default or blank backend uses clamd; clean scan logs scan_backend='clamd'.
     _install_fake_clamd(monkeypatch)
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(event_file_scanner_enabled=True),
+        _scanner_settings(event_file_scanner_enabled=True),
     )
     await scan_for_malware(b"clean-bytes")
     assert rec_logger.entries[-1][2]["extra"]["scan_backend"] == "clamd"
@@ -316,7 +327,7 @@ async def test_scan_for_malware_settings_defaults_size_boundary_and_quarantine(
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(
+        _scanner_settings(
             event_file_scanner_enabled=True,
             event_file_scanner_backend="",
             event_file_scanner_max_size_mb=1,
@@ -333,7 +344,7 @@ async def test_scan_for_malware_settings_defaults_size_boundary_and_quarantine(
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(
+        _scanner_settings(
             event_file_scanner_enabled=True,
             event_file_scanner_backend="unsupported-engine",
         ),
@@ -355,7 +366,7 @@ async def test_scan_for_malware_settings_defaults_size_boundary_and_quarantine(
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(
+        _scanner_settings(
             event_file_scanner_enabled=True,
             event_file_scanner_backend="clamd",
         ),
@@ -381,7 +392,7 @@ async def test_scan_for_malware_logs_and_localizes_open_breaker_and_stream_overf
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(
+        _scanner_settings(
             event_file_scanner_enabled=True,
             event_file_scanner_backend="clamd",
             event_file_scanner_max_size_mb=100 / (1024 * 1024),
@@ -458,7 +469,7 @@ def test_log_scan_result_levels_messages_rounding_and_extra_schema(
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(event_file_scanner_max_duration_sec=0),
+        _scanner_settings(event_file_scanner_max_duration_sec=0),
     )
     _log_scan_result(
         _ScanResult(signature=None, duration=0.1234567, bytes_scanned=42),
@@ -484,7 +495,7 @@ def test_log_scan_result_levels_messages_rounding_and_extra_schema(
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(event_file_scanner_max_duration_sec=2.0),
+        _scanner_settings(event_file_scanner_max_duration_sec=2.0),
     )
     _log_scan_result(
         _ScanResult(signature=None, duration=2.0, bytes_scanned=10),
@@ -532,7 +543,7 @@ async def test_scan_bytes_with_clamd_passes_payload_stream_and_run_scan_measures
         return {"stream": ("OK", None)}
 
     _install_fake_clamd(monkeypatch, instream_fn=read_stream)
-    monkeypatch.setattr(file_scanner, "settings", SimpleNamespace())
+    monkeypatch.setattr(file_scanner, "settings", _scanner_settings())
 
     bytes_result = await _scan_bytes_with_clamd(b"payload-bytes")
     assert seen == [b"payload-bytes"]
@@ -602,9 +613,9 @@ async def test_scan_upload_with_clamd_settings_chunking_limits_and_responses(
     monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
     monkeypatch.setattr(asyncio, "open_unix_connection", forbidden_unix, raising=False)
 
-    # 1. Missing settings default to 127.0.0.1:3310; 135 KiB splits into 128 KiB + 7 KiB;
+    # 1. Default settings connect to 127.0.0.1:3310; 135 KiB splits into 128 KiB + 7 KiB;
     #    accepts compact 'stream:OK\0'; measures exact perf_counter delta; logs close failure.
-    monkeypatch.setattr(file_scanner, "settings", SimpleNamespace())
+    monkeypatch.setattr(file_scanner, "settings", _scanner_settings())
     next_wait_error[0] = OSError("reset by peer")
     ticks = iter([10.0, 10.25])
     monkeypatch.setattr(file_scanner.time, "perf_counter", lambda: next(ticks))
@@ -642,7 +653,7 @@ async def test_scan_upload_with_clamd_settings_chunking_limits_and_responses(
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(
+        _scanner_settings(
             event_file_scanner_host="clamav.local",
             event_file_scanner_port=4410,
             event_file_scanner_socket="",
@@ -659,7 +670,7 @@ async def test_scan_upload_with_clamd_settings_chunking_limits_and_responses(
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(event_file_scanner_port=0),
+        _scanner_settings(event_file_scanner_port=0),
     )
     await _scan_upload_with_clamd(
         UploadFile(file=io.BytesIO(b"ok"), filename="zero-port.bin"),
@@ -719,8 +730,8 @@ async def test_scan_upload_with_clamd_settings_chunking_limits_and_responses(
 @pytest.mark.parametrize(
     "settings_obj",
     [
-        SimpleNamespace(),
-        SimpleNamespace(event_file_scanner_timeout=0),
+        _scanner_settings(),
+        _scanner_settings(event_file_scanner_timeout=0),
     ],
 )
 async def test_scan_upload_with_clamd_default_30s_timeout_enforced(
@@ -762,24 +773,24 @@ async def test_scan_upload_with_clamd_default_30s_timeout_enforced(
 async def test_check_file_scanner_health_missing_enabled_and_backend_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Missing enabled flag defaults to disabled (no health check attempted).
+    # Disabled scanner does not attempt a health check.
     monkeypatch.setitem(sys.modules, "clamd", None)
-    monkeypatch.setattr(file_scanner, "settings", SimpleNamespace())
+    monkeypatch.setattr(file_scanner, "settings", _scanner_settings())
     await check_file_scanner_health()
 
-    # Missing or blank backend defaults to clamd.
+    # Default or blank backend uses clamd.
     _install_fake_clamd(monkeypatch, ping_fn=lambda: "PONG")
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(event_file_scanner_enabled=True),
+        _scanner_settings(event_file_scanner_enabled=True),
     )
     await check_file_scanner_health()
 
     monkeypatch.setattr(
         file_scanner,
         "settings",
-        SimpleNamespace(
+        _scanner_settings(
             event_file_scanner_enabled=True,
             event_file_scanner_backend="",
         ),

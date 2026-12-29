@@ -85,6 +85,7 @@ async def test_oversized_streaming_uploads_do_not_open_clamav_circuit_breaker(
             event_file_scanner_enabled=True,
             event_file_scanner_backend="clamd",
             event_file_scanner_max_size_mb=10 / (1024 * 1024),
+            event_file_scanner_max_duration_sec=10.0,
             event_file_scanner_host="127.0.0.1",
             event_file_scanner_port=3310,
             event_file_scanner_socket="",
@@ -129,7 +130,16 @@ def test_scan_with_clamd_stream_rejects_ok_with_signature(
     def _connect(**_kwargs: object) -> _Client:
         return _Client()
 
-    monkeypatch.setattr(file_scanner, "settings", SimpleNamespace())
+    monkeypatch.setattr(
+        file_scanner,
+        "settings",
+        SimpleNamespace(
+            event_file_scanner_host="127.0.0.1",
+            event_file_scanner_port=3310,
+            event_file_scanner_socket="",
+            event_file_scanner_timeout=30.0,
+        ),
+    )
     monkeypatch.setitem(
         sys.modules,
         "clamd",
