@@ -501,34 +501,8 @@ async def test_run_worker_recovers_after_connection_closed_on_fetch(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "fetch_error",
-    [
-        pytest.param(
-            nats.js.errors.NotFoundError(code=404, description="consumer not found"),
-            id="not_found",
-        ),
-        pytest.param(
-            nats.js.errors.NoStreamResponseError(),
-            id="no_stream_response",
-        ),
-        pytest.param(
-            nats.errors.BadSubscriptionError(),
-            id="bad_subscription",
-        ),
-        pytest.param(
-            nats.errors.Error("nats: 409 consumer deleted"),
-            id="consumer_deleted_409",
-        ),
-        pytest.param(
-            nats.js.errors.ServiceUnavailableError(),
-            id="service_unavailable",
-        ),
-    ],
-)
 async def test_run_worker_reprovisions_jetstream_and_resubscribes_after_dead_sub(
     monkeypatch: pytest.MonkeyPatch,
-    fetch_error: Exception,
 ) -> None:
     broker = NatsTaskBroker()
     mock_js = AsyncMock()
@@ -553,7 +527,10 @@ async def test_run_worker_reprovisions_jetstream_and_resubscribes_after_dead_sub
     async def handler() -> None:
         handled.set()
 
-    sub1.fetch.side_effect = [fetch_error, asyncio.CancelledError()]
+    sub1.fetch.side_effect = [
+        nats.js.errors.ServiceUnavailableError(),
+        asyncio.CancelledError(),
+    ]
     sub2.fetch.side_effect = [[msg], asyncio.CancelledError()]
 
     original_connect = broker.connect
@@ -813,7 +790,7 @@ async def test_run_worker_closes_disconnected_client_before_reconnecting(
         handled.set()
 
     sub1.fetch.side_effect = [
-        nats.js.errors.NotFoundError(code=404, description="consumer not found"),
+        nats.js.errors.ServiceUnavailableError(),
         asyncio.CancelledError(),
     ]
     sub2.fetch.side_effect = [[msg], asyncio.CancelledError()]
@@ -844,16 +821,12 @@ async def test_run_worker_closes_disconnected_client_before_reconnecting(
     "subscribe_error",
     [
         pytest.param(
-            nats.js.errors.NotFoundError(code=404, description="consumer not found"),
+            nats.js.errors.NotFoundError(code=404, description="stream not found"),
             id="not_found",
         ),
         pytest.param(
-            nats.errors.BadSubscriptionError(),
-            id="bad_subscription",
-        ),
-        pytest.param(
-            nats.errors.Error("nats: 409 consumer deleted"),
-            id="consumer_deleted_409",
+            nats.js.errors.ServiceUnavailableError(),
+            id="service_unavailable",
         ),
     ],
 )
@@ -1019,7 +992,7 @@ async def test_run_worker_propagates_bad_request_from_pull_subscribe_without_ret
 
 
 @pytest.mark.asyncio
-async def test_run_worker_does_not_reconnect_on_non_dead_409_api_error(
+async def test_run_worker_does_not_reconnect_on_non_dead_api_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     broker = NatsTaskBroker()
@@ -1038,7 +1011,7 @@ async def test_run_worker_does_not_reconnect_on_non_dead_409_api_error(
         handled.set()
 
     sub1.fetch.side_effect = [
-        nats.js.errors.APIError(code=409, description="Exceeded MaxWaiting"),
+        nats.js.errors.APIError(code=500, description="Internal Server Error"),
         [msg],
         asyncio.CancelledError(),
     ]
@@ -1087,9 +1060,7 @@ async def test_run_worker_recovers_when_stale_unsubscribe_fails(
     async def handler() -> None:
         handled.set()
 
-    sub1.fetch.side_effect = [
-        nats.js.errors.NotFoundError(code=404, description="consumer not found")
-    ]
+    sub1.fetch.side_effect = [nats.js.errors.ServiceUnavailableError()]
     sub1.unsubscribe.side_effect = nats.errors.BadSubscriptionError()
     sub2.fetch.side_effect = [[msg], asyncio.CancelledError()]
 

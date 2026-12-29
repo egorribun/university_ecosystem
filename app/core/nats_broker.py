@@ -13,12 +13,10 @@ from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypeVar, cast
 
 import nats
 from nats.aio.client import Client as NATS
-from nats.errors import BadSubscriptionError
 from nats.js import JetStreamContext
 from nats.js.api import RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import (
     BadRequestError,
-    NoStreamResponseError,
     NotFoundError,
     ServiceUnavailableError,
 )
@@ -175,11 +173,6 @@ _CONNECT_TIMEOUT_S = 5.0
 _CLIENT_CLOSE_TIMEOUT_S = 2.0
 _WORKER_RETRY_DELAY_S = 1.0
 _IN_PROGRESS_INTERVAL_S = 10.0
-_DEAD_SUBSCRIPTION_ERROR_MARKERS = (
-    "consumer deleted",
-    "consumer not found",
-    "stream not found",
-)
 _WORKER_TRANSIENT_CONNECT_ERRORS = (
     OSError,
     nats.errors.NoServersError,
@@ -191,21 +184,14 @@ _WORKER_TRANSIENT_CONNECT_ERRORS = (
 
 def _is_dead_subscription_error(exc: Exception) -> bool:
     """Return True when a pull subscription must be recreated."""
-    if isinstance(
+    return isinstance(
         exc,
         (
             nats.errors.ConnectionClosedError,
-            BadSubscriptionError,
             NotFoundError,
-            NoStreamResponseError,
             ServiceUnavailableError,
         ),
-    ):
-        return True
-    if isinstance(exc, nats.errors.Error):
-        detail = str(exc).lower()
-        return any(marker in detail for marker in _DEAD_SUBSCRIPTION_ERROR_MARKERS)
-    return False
+    )
 
 
 def _serialize_task_uuid(value: Any) -> str:
