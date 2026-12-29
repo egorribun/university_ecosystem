@@ -136,6 +136,7 @@ describe("NavbarOverflowMenu", () => {
     expect(down.defaultPrevented).toBe(true)
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
     expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveFocus()
   })
 
   it("invokes go() and closes when an item is clicked", async () => {

@@ -139,7 +139,8 @@ const Navbar = () => {
               setMobileMenu(false)
               setHasOpenedMobileMenu(false)
               setMobileMenuAttempt((attempt) => attempt + 1)
-              setMobileMenuComponent(() => resetMobileMenu())
+              const nextMobileMenu = resetMobileMenu()
+              setMobileMenuComponent(() => nextMobileMenu)
             }}
           >
             <Suspense fallback={MOBILE_DRAWER_PLACEHOLDER}>
