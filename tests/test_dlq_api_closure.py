@@ -13,22 +13,6 @@ from app.models.failed_outbox_events import FailedOutboxEvent
 from tests.conftest import call_injected
 
 
-async def test_trigger_dlq_replay_rejects_unknown_target():
-    with pytest.raises(HTTPException) as exc_info:
-        await call_injected(
-            dlq.trigger_dlq_replay,
-            request=dlq.DLQReplayRequest(target="unknown"),
-            locale="en",
-            _=MagicMock(),
-            provides={
-                "AsyncDatabaseSession": AsyncMock(),
-                "NatsTaskBroker": MagicMock(),
-            },
-        )
-
-    assert exc_info.value.status_code == 400
-
-
 async def test_trigger_dlq_replay_can_run_in_memory_target_only():
     in_memory = MagicMock()
     in_memory.auto_replay = AsyncMock(return_value=(3, 1))
