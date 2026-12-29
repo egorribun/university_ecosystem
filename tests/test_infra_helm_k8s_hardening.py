@@ -8,7 +8,10 @@ from typing import Any
 
 import yaml
 
-from tests.helpers.comment_stripping import strip_hash_comments
+from tests.helpers.comment_stripping import (
+    _strip_hash_comment_line,
+    strip_hash_comments,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 CHART_TEMPLATES = ROOT / "charts" / "university-ecosystem" / "templates"
@@ -53,9 +56,9 @@ def test_apply_raw_k8s_hardens_gateway_class_name_and_vault_url() -> None:
 
 _HELM_COMMENT_RE = re.compile(r"\{\{-?\s*/\*[\s\S]*?\*/\s*-?\}\}")
 _HELM_ACTION_RE = re.compile(r"\{\{-?\s*(?P<body>.*?)\s*-?\}\}", re.DOTALL)
-_HELM_FALSE_IF_RE = re.compile(r"if\s+\(?\s*false\s*\)?")
-_HELM_ELSE_FALSE_IF_RE = re.compile(r"else\s+if\s+\(?\s*false\s*\)?")
-_HELM_BLOCK_START_RE = re.compile(r"(?:if|with|range|define|block)(?:\s|$)")
+_HELM_FALSE_IF_RE = re.compile(r"if(?:\s+false|\s*\(\s*false\s*\))")
+_HELM_ELSE_FALSE_IF_RE = re.compile(r"else\s+if(?:\s+false|\s*\(\s*false\s*\))")
+_HELM_BLOCK_START_RE = re.compile(r"(?:if|with|range|define|block)(?:[\s(]|$)")
 _HELM_ELSE_RE = re.compile(r"else(?:\s+if\b.*)?$", re.DOTALL)
 _JWT_ISSUER_WIRING = (
     "- name: JWT_ISSUER\n"
@@ -70,6 +73,12 @@ def _strip_disabled_helm_blocks(template: str) -> str:
     dead_stack: list[bool] = []
     cursor = 0
     for match in _HELM_ACTION_RE.finditer(template):
+        line_start = template.rfind("\n", 0, match.start()) + 1
+        line_prefix = template[line_start : match.start()]
+        if line_prefix.lstrip().startswith("#") or len(
+            _strip_hash_comment_line(line_prefix)
+        ) < len(line_prefix):
+            continue
         was_dead = any(dead_stack)
         if not was_dead:
             parts.append(template[cursor : match.start()])
@@ -104,6 +113,33 @@ def test_backend_and_ssr_frontend_take_the_jwt_issuer_from_one_value() -> None:
             _strip_disabled_helm_blocks(_HELM_COMMENT_RE.sub("", template))
         )
         assert _JWT_ISSUER_WIRING in active, component
+
+
+def test_strip_disabled_helm_blocks_handles_paren_false_and_comments() -> None:
+    template = (
+        "# {{- if false }}\n"
+        f"            {_JWT_ISSUER_WIRING}\n"
+        "{{- if(false) -}}\n"
+        "            - name: DROPPED_PAREN_IF\n"
+        "{{- end }}\n"
+        "{{- if false }}\n"
+        "            # {{- end }}\n"
+        "            - name: DROPPED_AFTER_COMMENT\n"
+        "{{- end }}\n"
+        "{{- if .Values.enabled }}\n"
+        "            - name: KEPT_LIVE\n"
+        "{{- else if(false) -}}\n"
+        "            - name: DROPPED_ELSE_IF\n"
+        "{{- end }}\n"
+    )
+    active = strip_hash_comments(
+        _strip_disabled_helm_blocks(_HELM_COMMENT_RE.sub("", template))
+    )
+    assert _JWT_ISSUER_WIRING in active
+    assert "KEPT_LIVE" in active
+    assert "DROPPED_PAREN_IF" not in active
+    assert "DROPPED_AFTER_COMMENT" not in active
+    assert "DROPPED_ELSE_IF" not in active
 
 
 def test_api_gateway_and_ssr_frontend_take_the_jwt_audience_from_one_value() -> None:

@@ -8,7 +8,8 @@ from collections import deque
 _HEREDOC_TAIL_RE = re.compile(
     r"(-?)[ \t]*(?:'([^']+)'|\"([^\"]+)\"|\\?([A-Za-z_][A-Za-z0-9_.-]*))"
 )
-_PS_COMMENT_PREFIXES = frozenset(";{}()")
+_HASH_COMMENT_PREFIXES = frozenset(";|()")
+_PS_COMMENT_PREFIXES = frozenset(";{}()|,")
 _JS_REGEX_PREFIXES = frozenset("=(,:;[!&|?{};\n")
 _JS_REGEX_KEYWORDS = frozenset(
     {
@@ -51,7 +52,11 @@ def _strip_hash_comment_line(line: str) -> str:
             char == "#"
             and not in_single
             and not in_double
-            and (index == 0 or line[index - 1].isspace())
+            and (
+                index == 0
+                or line[index - 1].isspace()
+                or line[index - 1] in _HASH_COMMENT_PREFIXES
+            )
         ):
             return line[:index]
     return line
@@ -62,6 +67,7 @@ def _extract_shell_heredocs(line: str) -> list[tuple[str, bool]]:
     in_single = False
     in_double = False
     escaped = False
+    arith_depth = 0
     index = 0
     length = len(line)
     while index < length:
@@ -82,19 +88,33 @@ def _extract_shell_heredocs(line: str) -> list[tuple[str, bool]]:
             in_double = not in_double
             index += 1
             continue
-        if (
-            not in_single
-            and not in_double
-            and line[index : index + 2] == "<<"
-            and (index == 0 or line[index - 1] != "<")
-            and (index + 2 >= length or line[index + 2] != "<")
-        ):
-            match = _HEREDOC_TAIL_RE.match(line, index + 2)
-            if match is not None:
-                delimiter = match.group(2) or match.group(3) or match.group(4)
-                heredocs.append((delimiter, bool(match.group(1))))
-                index = match.end()
+        if not in_single and not in_double:
+            if line[index : index + 3] == "$((":
+                arith_depth += 1
+                index += 3
                 continue
+            if line[index : index + 2] == "((" and (
+                index == 0 or line[index - 1] in " \t;|&("
+            ):
+                arith_depth += 1
+                index += 2
+                continue
+            if arith_depth > 0 and line[index : index + 2] == "))":
+                arith_depth -= 1
+                index += 2
+                continue
+            if (
+                arith_depth == 0
+                and line[index : index + 2] == "<<"
+                and (index == 0 or line[index - 1] != "<")
+                and (index + 2 >= length or line[index + 2] != "<")
+            ):
+                match = _HEREDOC_TAIL_RE.match(line, index + 2)
+                if match is not None:
+                    delimiter = match.group(2) or match.group(3) or match.group(4)
+                    heredocs.append((delimiter, bool(match.group(1))))
+                    index = match.end()
+                    continue
         index += 1
     return heredocs
 

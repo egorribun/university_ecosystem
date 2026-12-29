@@ -16,8 +16,21 @@ PRECOMMIT_CACHE_MARKERS = (
     "pre-commit-security-types-v2",
     "~/.cache/pre-commit",
 )
-PRIVILEGED_TRIGGERS = frozenset({"workflow_dispatch", "workflow_run"})
+EXTRA_PRECOMMIT_CACHE_MARKERS = (
+    "$HOME/.cache/pre-commit",
+    "${HOME}/.cache/pre-commit",
+    "/home/runner/.cache/pre-commit",
+    "PRE_COMMIT_HOME",
+)
+PRIVILEGED_TRIGGERS = frozenset(
+    {"workflow_dispatch", "workflow_run", "pull_request_target"}
+)
 PRIVILEGED_NAME_FRAGMENTS = ("release", "deploy")
+CACHE_ACTION_PREFIXES = (
+    "actions/cache@",
+    "actions/cache/restore@",
+    "actions/cache/save@",
+)
 
 
 def _iter_workflow_paths() -> list[Path]:
@@ -71,32 +84,44 @@ def test_precommit_cache_markers_stay_confined_to_ci_workflow() -> None:
     assert workflows, "Expected workflow definitions under .github/workflows"
 
     found: dict[str, list[str]] = {marker: [] for marker in PRECOMMIT_CACHE_MARKERS}
+    extra_found: dict[str, list[str]] = {
+        marker: [] for marker in EXTRA_PRECOMMIT_CACHE_MARKERS
+    }
     for path in workflows:
         workflow = _load_workflow(path)
         strings = list(_iter_strings(workflow))
         for marker in PRECOMMIT_CACHE_MARKERS:
             if any(marker in value for value in strings):
                 found[marker].append(path.name)
+        if path.name != CI_WORKFLOW_NAME:
+            for marker in EXTRA_PRECOMMIT_CACHE_MARKERS:
+                if any(marker in value for value in strings):
+                    extra_found[marker].append(path.name)
 
     for marker, owners in found.items():
         assert owners == [CI_WORKFLOW_NAME], (
             f"Expected {marker!r} only in {CI_WORKFLOW_NAME}, got {owners}"
         )
+    for marker, owners in extra_found.items():
+        assert owners == [], (
+            f"Unexpected {marker!r} outside {CI_WORKFLOW_NAME}: {owners}"
+        )
 
 
 def test_privileged_workflows_never_reference_precommit_cache_markers() -> None:
+    all_markers = (*PRECOMMIT_CACHE_MARKERS, *EXTRA_PRECOMMIT_CACHE_MARKERS)
     for path in _iter_workflow_paths():
         workflow = _load_workflow(path)
         if not _is_privileged_workflow(path, workflow):
             continue
         strings = list(_iter_strings(workflow))
-        for marker in PRECOMMIT_CACHE_MARKERS:
+        for marker in all_markers:
             assert not any(marker in value for value in strings), (
                 f"Privileged workflow {path.name} references {marker!r}"
             )
 
 
-def test_ci_precommit_cache_steps_are_read_only_and_disjoint() -> None:
+def test_ci_precommit_cache_jobs_are_read_only_and_disjoint() -> None:
     ci_workflow = _load_workflow(WORKFLOWS_DIR / CI_WORKFLOW_NAME)
     assert not (_trigger_names(ci_workflow) & PRIVILEGED_TRIGGERS)
 
@@ -112,9 +137,10 @@ def test_ci_precommit_cache_steps_are_read_only_and_disjoint() -> None:
             step
             for step in job.get("steps", [])
             if isinstance(step, dict)
-            and str(step.get("uses", "")).startswith("actions/cache@")
+            and str(step.get("uses", "")).startswith(CACHE_ACTION_PREFIXES)
         ]
         assert len(cache_steps) == 1, job_id
+        assert str(cache_steps[0].get("uses", "")).startswith("actions/cache@"), job_id
         inputs = cache_steps[0].get("with", {})
         assert inputs.get("path") == "~/.cache/pre-commit", job_id
         assert str(inputs.get("key", "")).startswith(key_prefix), job_id

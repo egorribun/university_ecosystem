@@ -26,6 +26,40 @@ def test_strip_hash_comments_preserves_caddyfile_character_class() -> None:
     ]
 
 
+def test_strip_hash_comments_strips_after_shell_separators_not_ampersand() -> None:
+    source = (
+        "@strip_query path_regexp [^&#%]+\n"
+        "echo ok;# comment\n"
+        "(true)# comment\n"
+        "cmd|# comment\n"
+        "echo open(# comment\n"
+    )
+    result = strip_hash_comments(source)
+    assert _active_lines(result) == [
+        "@strip_query path_regexp [^&#%]+",
+        "echo ok;",
+        "(true)",
+        "cmd|",
+        "echo open(",
+    ]
+
+
+def test_strip_hash_comments_ignores_arithmetic_bit_shifts() -> None:
+    source = (
+        "val=$((1 << FLAG))\n"
+        "# real comment after expansion\n"
+        "(( x = 1 << FLAG ))\n"
+        "# real comment after arithmetic\n"
+        "echo done\n"
+    )
+    result = strip_hash_comments(source)
+    assert _active_lines(result) == [
+        "val=$((1 << FLAG))",
+        "(( x = 1 << FLAG ))",
+        "echo done",
+    ]
+
+
 def test_strip_hash_comments_preserves_hash_inside_shell_heredocs() -> None:
     source = (
         "cat <<'EOF' > out.txt\n"
@@ -71,6 +105,20 @@ def test_strip_powershell_comments_requires_word_boundary_for_hash() -> None:
     assert _active_lines(result) == [
         "Write-Host foo#bar",
         "Write-Host C#",
+    ]
+
+
+def test_strip_powershell_comments_strips_after_pipe_and_comma() -> None:
+    source = (
+        "Get-Item .|# pipe comment\n"
+        "Write-Output a,# comma comment\n"
+        "Write-Host foo#bar\n"
+    )
+    result = strip_powershell_comments(source)
+    assert _active_lines(result) == [
+        "Get-Item .|",
+        "Write-Output a,",
+        "Write-Host foo#bar",
     ]
 
 
