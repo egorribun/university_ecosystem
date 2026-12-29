@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException, Request, status
@@ -43,11 +44,15 @@ async def test_get_current_user_invalid_token(mock_request, db_session):
 
 @pytest.mark.asyncio
 async def test_get_current_user_user_not_found(mock_request, db_session):
-    payload = {"sub": "999", "jti": "some-jti"}
-    with patch("app.services.auth.token_service.decode_token", return_value=payload):
+    payload = {"sub": str(uuid4()), "jti": "some-jti"}
+    with (
+        patch("app.services.auth.token_service.decode_token", return_value=payload),
+        patch.object(db_session, "execute", wraps=db_session.execute) as execute_spy,
+    ):
         with pytest.raises(HTTPException) as excinfo:
             await get_current_user(mock_request, "valid-token", db_session)
     assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+    execute_spy.assert_awaited_once()
 
 
 @pytest.mark.asyncio
