@@ -88,6 +88,7 @@ export function AdminUsersFeature() {
   const actingUserId = userContext?.id
   const { t } = useTranslation("admin")
   const [userToDelete, setUserToDelete] = useState<AdminUser | null>(null)
+  const [confirmDeleteName, setConfirmDeleteName] = useState("")
   const [deletingMutationScope, setDeletingMutationScope] = useState<MutationScope | null>(null)
   const [mutationErrors, setMutationErrors] = useState<Map<MutationScope, true>>(() => new Map())
   const latestMutationRequestIds = useRef(new Map<MutationScope, number>())
@@ -159,6 +160,7 @@ export function AdminUsersFeature() {
   )
 
   const handleDelete = useCallback((user: AdminUser) => {
+    setConfirmDeleteName(user.full_name)
     setUserToDelete(user)
   }, [])
 
@@ -478,11 +480,15 @@ export function AdminUsersFeature() {
       <ConfirmDialog
         open={userToDelete !== null}
         title={t("users.confirmDelete")}
-        message={t("users.confirmDeleteDescription", { name: userToDelete?.full_name ?? "" })}
+        message={t("users.confirmDeleteDescription", {
+          name: userToDelete?.full_name ?? confirmDeleteName,
+        })}
         confirmText={t("common:buttons.delete")}
         cancelText={t("common:buttons.cancel")}
         variant="danger"
-        onConfirm={() => void executeDelete(userToDelete!.id)}
+        onConfirm={() => {
+          if (userToDelete) void executeDelete(userToDelete.id)
+        }}
         onCancel={() => setUserToDelete(null)}
         isLoading={isDeleting}
       />
