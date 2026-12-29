@@ -520,6 +520,10 @@ async def test_run_worker_recovers_after_connection_closed_on_fetch(
             nats.errors.Error("nats: 409 consumer deleted"),
             id="consumer_deleted_409",
         ),
+        pytest.param(
+            nats.js.errors.ServiceUnavailableError(),
+            id="service_unavailable",
+        ),
     ],
 )
 async def test_run_worker_reprovisions_jetstream_and_resubscribes_after_dead_sub(

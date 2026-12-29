@@ -198,6 +198,7 @@ def _is_dead_subscription_error(exc: Exception) -> bool:
             BadSubscriptionError,
             NotFoundError,
             NoStreamResponseError,
+            ServiceUnavailableError,
         ),
     ):
         return True
