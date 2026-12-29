@@ -470,14 +470,24 @@ func TestARefusedInternalTokenIsCountedAndLogged(t *testing.T) {
 func TestAuthRetryWaitIsSpreadOverTheUpperHalfOfItsStep(t *testing.T) {
 	const step = 100 * time.Millisecond
 	seen := make(map[time.Duration]bool)
+	minWait := step
+	var maxWait time.Duration
 	for range 200 {
 		wait := jitteredAuthRetryDelay(step)
 		require.GreaterOrEqual(t, wait, step/2)
 		require.LessOrEqual(t, wait, step)
+		if wait < minWait {
+			minWait = wait
+		}
+		if wait > maxWait {
+			maxWait = wait
+		}
 		seen[wait] = true
 	}
 
 	assert.Greater(t, len(seen), 1)
+	assert.Less(t, minWait, step*3/4)
+	assert.Greater(t, maxWait, step*3/4)
 	assert.Zero(t, jitteredAuthRetryDelay(0))
 }
 
