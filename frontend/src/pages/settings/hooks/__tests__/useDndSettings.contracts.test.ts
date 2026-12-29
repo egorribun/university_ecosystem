@@ -1,7 +1,12 @@
 import type { ChangeEvent, FocusEvent } from "react"
 import { act, renderHook } from "@testing-library/react"
-import { AxiosError } from "axios"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { AxiosError, AxiosHeaders } from "axios"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  acceptBrowserSessionGeneration,
+  invalidateSessionEpoch,
+  rotateBrowserSession,
+} from "@/stores/sessionEpoch"
 import { useDndSettings } from "../useDndSettings"
 
 type MockUser = {
@@ -33,7 +38,26 @@ vi.mock("@/utils/browserTimeZone", () => ({ getBrowserTimeZone: () => mocks.zone
 vi.mock("@/app/logger", () => ({ logWarning: mocks.logWarning }))
 
 const toggleEvent = {} as ChangeEvent<HTMLInputElement>
+const changeEvent = (value: string) => ({ target: { value } }) as ChangeEvent<HTMLInputElement>
 const blurEvent = (value: string) => ({ currentTarget: { value } }) as FocusEvent<HTMLInputElement>
+
+const unprocessableZoneError = () => {
+  const headers = new AxiosHeaders()
+  const config = { headers }
+  return new AxiosError("Unprocessable Entity", AxiosError.ERR_BAD_REQUEST, config, undefined, {
+    data: { detail: "Invalid timezone" },
+    status: 422,
+    statusText: "Unprocessable Entity",
+    headers,
+    config,
+  })
+}
+
+async function flushMicrotasks() {
+  await Promise.resolve()
+  await Promise.resolve()
+  await Promise.resolve()
+}
 
 const enabledUser = (id: string, start: string, end: string): MockUser => ({
   id,
@@ -62,6 +86,13 @@ describe("useDndSettings contracts", () => {
     mocks.put.mockReset()
     mocks.logWarning.mockReset()
     mocks.zone = null
+    localStorage.clear()
+    acceptBrowserSessionGeneration()
+  })
+
+  afterEach(() => {
+    localStorage.clear()
+    acceptBrowserSessionGeneration()
   })
 
   it("keeps dndToggleSaving false during a time blur save and sets it true only for toggle saves", async () => {
@@ -304,5 +335,194 @@ describe("useDndSettings contracts", () => {
     })
     expect(result.current.dndToggleSaving).toBe(false)
     expect(mocks.put).toHaveBeenCalledTimes(2)
+  })
+
+  it("retries quiet hours without timezone after unmount on 422 without updating unmounted state", async () => {
+    mocks.zone = "Europe/Moscow"
+    const firstPut = deferred<{ data: MockUser }>()
+    const secondPut = deferred<{ data: MockUser }>()
+    mocks.put.mockReturnValueOnce(firstPut.promise).mockReturnValueOnce(secondPut.promise)
+    const setSnackbar = vi.fn()
+    const { result, unmount } = renderHook(() => useDndSettings(setSnackbar))
+
+    act(() => result.current.handleDndToggle(toggleEvent, true))
+    expect(mocks.put).toHaveBeenCalledExactlyOnceWith("/users/me", {
+      preferences: {
+        dnd_enabled: true,
+        dnd_start: "22:00:00",
+        dnd_end: "07:00:00",
+        timezone: "Europe/Moscow",
+      },
+    })
+
+    unmount()
+
+    await act(async () => {
+      firstPut.reject(unprocessableZoneError())
+      await firstPut.promise.catch(() => undefined)
+    })
+
+    await vi.waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(2))
+    expect(mocks.put).toHaveBeenNthCalledWith(2, "/users/me", {
+      preferences: {
+        dnd_enabled: true,
+        dnd_start: "22:00:00",
+        dnd_end: "07:00:00",
+      },
+    })
+
+    await act(async () => {
+      secondPut.resolve({ data: enabledUser("user-1", "22:00:00", "07:00:00") })
+      await secondPut.promise
+      await flushMicrotasks()
+    })
+    expect(mocks.setUser).not.toHaveBeenCalled()
+    expect(setSnackbar).not.toHaveBeenCalled()
+  })
+
+  it("does not retry quiet hours without timezone on 422 after unmount when session epoch is invalidated", async () => {
+    mocks.zone = "Europe/Moscow"
+    const firstPut = deferred<{ data: MockUser }>()
+    mocks.put
+      .mockReturnValueOnce(firstPut.promise)
+      .mockResolvedValue({ data: enabledUser("user-1", "22:00:00", "07:00:00") })
+    const setSnackbar = vi.fn()
+    const { result, unmount } = renderHook(() => useDndSettings(setSnackbar))
+
+    act(() => result.current.handleDndToggle(toggleEvent, true))
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+
+    unmount()
+    invalidateSessionEpoch()
+
+    await act(async () => {
+      firstPut.reject(unprocessableZoneError())
+      await firstPut.promise.catch(() => undefined)
+      await flushMicrotasks()
+    })
+
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+    expect(mocks.setUser).not.toHaveBeenCalled()
+    expect(setSnackbar).not.toHaveBeenCalled()
+  })
+
+  it("does not retry quiet hours without timezone on 422 after unmount when browser session rotates", async () => {
+    mocks.zone = "Europe/Moscow"
+    const firstPut = deferred<{ data: MockUser }>()
+    mocks.put
+      .mockReturnValueOnce(firstPut.promise)
+      .mockResolvedValue({ data: enabledUser("user-1", "22:00:00", "07:00:00") })
+    const setSnackbar = vi.fn()
+    const { result, unmount } = renderHook(() => useDndSettings(setSnackbar))
+
+    act(() => result.current.handleDndToggle(toggleEvent, true))
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+
+    unmount()
+    rotateBrowserSession()
+
+    await act(async () => {
+      firstPut.reject(unprocessableZoneError())
+      await firstPut.promise.catch(() => undefined)
+      await flushMicrotasks()
+    })
+
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+    expect(mocks.setUser).not.toHaveBeenCalled()
+    expect(setSnackbar).not.toHaveBeenCalled()
+  })
+
+  it("does not retry quiet hours without timezone on 422 after switching accounts", async () => {
+    mocks.zone = "Europe/Moscow"
+    const firstPut = deferred<{ data: MockUser }>()
+    mocks.put
+      .mockReturnValueOnce(firstPut.promise)
+      .mockResolvedValue({ data: enabledUser("user-1", "22:00:00", "07:00:00") })
+    const setSnackbar = vi.fn()
+    const { result, rerender } = renderHook(() => useDndSettings(setSnackbar))
+
+    act(() => result.current.handleDndToggle(toggleEvent, true))
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+
+    mocks.user = disabledUser("user-2")
+    rerender()
+
+    await act(async () => {
+      firstPut.reject(unprocessableZoneError())
+      await firstPut.promise.catch(() => undefined)
+      await flushMicrotasks()
+    })
+
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+    expect(mocks.setUser).not.toHaveBeenCalled()
+    expect(setSnackbar).not.toHaveBeenCalled()
+  })
+
+  it("does not retry an unmounted quiet-hours save on 422 after a newer save starts for the same account", async () => {
+    mocks.zone = "Europe/Moscow"
+    const firstPut = deferred<{ data: MockUser }>()
+    const secondPut = deferred<{ data: MockUser }>()
+    mocks.put
+      .mockReturnValueOnce(firstPut.promise)
+      .mockReturnValueOnce(secondPut.promise)
+      .mockResolvedValue({ data: enabledUser("user-1", "22:00:00", "07:00:00") })
+    const firstSnackbar = vi.fn()
+    const secondSnackbar = vi.fn()
+    const firstMount = renderHook(() => useDndSettings(firstSnackbar))
+
+    act(() => firstMount.result.current.handleDndToggle(toggleEvent, true))
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+    expect(mocks.put).toHaveBeenNthCalledWith(1, "/users/me", {
+      preferences: {
+        dnd_enabled: true,
+        dnd_start: "22:00:00",
+        dnd_end: "07:00:00",
+        timezone: "Europe/Moscow",
+      },
+    })
+
+    firstMount.unmount()
+
+    const secondMount = renderHook(() => useDndSettings(secondSnackbar))
+    act(() => secondMount.result.current.handleDndStartChange(changeEvent("23:00")))
+    act(() => secondMount.result.current.handleDndToggle(toggleEvent, true))
+    expect(mocks.put).toHaveBeenCalledTimes(2)
+    expect(mocks.put).toHaveBeenNthCalledWith(2, "/users/me", {
+      preferences: {
+        dnd_enabled: true,
+        dnd_start: "23:00:00",
+        dnd_end: "07:00:00",
+        timezone: "Europe/Moscow",
+      },
+    })
+
+    await act(async () => {
+      firstPut.reject(unprocessableZoneError())
+      await firstPut.promise.catch(() => undefined)
+      await flushMicrotasks()
+    })
+
+    expect(mocks.put).toHaveBeenCalledTimes(2)
+    expect(firstSnackbar).not.toHaveBeenCalled()
+
+    await act(async () => {
+      secondPut.resolve({
+        data: {
+          id: "user-1",
+          preferences: {
+            dnd_enabled: true,
+            dnd_start: "23:00:00",
+            dnd_end: "07:00:00",
+            timezone: "Europe/Moscow",
+          },
+        },
+      })
+      await secondPut.promise
+      await flushMicrotasks()
+    })
+
+    expect(mocks.put).toHaveBeenCalledTimes(2)
+    expect(firstSnackbar).not.toHaveBeenCalled()
+    expect(mocks.setUser).toHaveBeenCalledTimes(1)
   })
 })
