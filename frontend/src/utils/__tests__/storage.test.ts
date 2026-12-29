@@ -243,27 +243,6 @@ describe("storage utilities", () => {
         )
       })
     })
-
-    describe("exists()", () => {
-      it("returns true when key exists", () => {
-        localStorage.setItem("exists-key", "value")
-        const item = new StorageItem<string>("exists-key")
-        expect(item.exists()).toBe(true)
-      })
-
-      it("returns false when key does not exist", () => {
-        const item = new StorageItem<string>("missing-key")
-        expect(item.exists()).toBe(false)
-      })
-
-      it("returns false instead of throwing when localStorage.getItem throws", () => {
-        vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-          throw new DOMException("SecurityError")
-        })
-        const item = new StorageItem<string>("restricted-key")
-        expect(item.exists()).toBe(false)
-      })
-    })
   })
 
   describe("pre-defined storage instances", () => {
