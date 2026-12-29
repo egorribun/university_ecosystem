@@ -31,6 +31,38 @@ import { WidgetErrorBoundary } from "@/components/error/WidgetErrorBoundary"
 /** Session key for cascade reveal — module-level constant */
 const CASCADE_KEY = "dash-cascade-done"
 
+function getSessionStorage(): Storage | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage
+  } catch {
+    return null
+  }
+}
+
+function readSessionStorage(storage: Storage, key: string): string | null {
+  try {
+    return storage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeSessionStorage(storage: Storage, key: string, value: string): void {
+  try {
+    storage.setItem(key, value)
+  } catch {
+    // The cascade marker is decorative; storage quota must not block the dashboard.
+  }
+}
+
+function removeSessionStorage(storage: Storage, key: string): void {
+  try {
+    storage.removeItem(key)
+  } catch {
+    // Ignore restricted storage during cleanup.
+  }
+}
+
 // Path C (content render reduction). Extends reduced
 // MainLayout pattern (MainLayout.tsx:30) one level down to the page root,
 // suppressing decorative subtrees (DashboardHero card, DashboardStories
@@ -139,7 +171,9 @@ export default function Dashboard() {
   }, [])
 
   useEffect(() => {
-    if (LHCI_MODE || typeof sessionStorage === "undefined") return
+    if (LHCI_MODE) return
+    const storage = getSessionStorage()
+    if (!storage) return
 
     const cascade = [
       { controls: scheduleCascade, delay: 0.1 },
@@ -153,13 +187,9 @@ export default function Dashboard() {
       }
       return
     }
-    if (sessionStorage.getItem(CASCADE_KEY)) return
+    if (readSessionStorage(storage, CASCADE_KEY)) return
 
-    try {
-      sessionStorage.setItem(CASCADE_KEY, "1")
-    } catch {
-      // The cascade marker is decorative; storage quota must not block the dashboard.
-    }
+    writeSessionStorage(storage, CASCADE_KEY, "1")
 
     let completed = false
     const animations = cascade.map(({ controls, delay }) => {
@@ -181,8 +211,8 @@ export default function Dashboard() {
           controls.set({ opacity: 1, transform: "translateY(0)" })
         }
       }
-      if (!completed && sessionStorage.getItem(CASCADE_KEY) === "1") {
-        sessionStorage.removeItem(CASCADE_KEY)
+      if (!completed && readSessionStorage(storage, CASCADE_KEY) === "1") {
+        removeSessionStorage(storage, CASCADE_KEY)
       }
     }
   }, [prefersReducedMotion, scheduleCascade, newsCascade, eventsCascade])
