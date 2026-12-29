@@ -138,7 +138,7 @@ export const useDashboardSchedule = (
   const resolvedLanguage =
     globalThis.__ssrLangGetter__?.() ??
     (translation?.language
-      ? resolveLang(translation.language.split(/[-_]/)[0])
+      ? resolveLang(translation.language.split(/[-_]/)[0]?.toLowerCase())
       : resolveLoaderLang())
   const queryOptions = createScheduleQueryOptions(
     queryClient,

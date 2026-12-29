@@ -380,4 +380,65 @@ describe("useDashboardSchedule edge contracts", () => {
       act(() => useAuthStore.setState({ user: null, loading: true }))
     }
   })
+
+  it("lowercases uppercase BCP-47 tags and falls back to stored language when i18n language is empty", async () => {
+    const previousGetter = globalThis.__ssrLangGetter__
+    const previousStoredLanguage = localStorage.getItem("ue:language")
+    useAuthStore.setState({ user: { id: "dashboard-test-user" } as UserState, loading: false })
+    try {
+      globalThis.__ssrLangGetter__ = undefined
+      mockGet.mockResolvedValueOnce({ status: 200, data: [lesson] })
+      const upperClient = createClient()
+      const upperI18n = createI18nInstance("en")
+      Object.defineProperty(upperI18n, "language", { value: "EN-US", configurable: true })
+      const upperHook = renderHook(() => useDashboardSchedule(studentRole, "group-upper"), {
+        wrapper: ({ children }) =>
+          createElement(
+            I18nextProvider,
+            { i18n: upperI18n },
+            createElement(Wrapper, { client: upperClient }, children)
+          ),
+      })
+
+      await waitFor(() => expect(upperHook.result.current.data).toEqual([lesson]))
+      expect(mockGet).toHaveBeenLastCalledWith(
+        "/schedule/group-upper",
+        expect.objectContaining({
+          etagCacheKey: "schedule:group:group-upper:en",
+        })
+      )
+      upperHook.unmount()
+
+      localStorage.setItem("ue:language", "en")
+      mockGet.mockResolvedValueOnce({ status: 200, data: [lesson] })
+      const fallbackClient = createClient()
+      const emptyI18n = createI18nInstance("ru")
+      Object.defineProperty(emptyI18n, "language", { value: "", configurable: true })
+      const fallbackHook = renderHook(() => useDashboardSchedule(studentRole, "group-fallback"), {
+        wrapper: ({ children }) =>
+          createElement(
+            I18nextProvider,
+            { i18n: emptyI18n },
+            createElement(Wrapper, { client: fallbackClient }, children)
+          ),
+      })
+
+      await waitFor(() => expect(fallbackHook.result.current.data).toEqual([lesson]))
+      expect(mockGet).toHaveBeenLastCalledWith(
+        "/schedule/group-fallback",
+        expect.objectContaining({
+          etagCacheKey: "schedule:group:group-fallback:en",
+        })
+      )
+      fallbackHook.unmount()
+    } finally {
+      if (previousStoredLanguage === null) {
+        localStorage.removeItem("ue:language")
+      } else {
+        localStorage.setItem("ue:language", previousStoredLanguage)
+      }
+      globalThis.__ssrLangGetter__ = previousGetter
+      act(() => useAuthStore.setState({ user: null, loading: true }))
+    }
+  })
 })
