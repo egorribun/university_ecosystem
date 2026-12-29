@@ -40,7 +40,6 @@ from app.api.validation import (
     require_teacher_or_admin,
 )
 from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
-from app.core import database
 from app.core.cache_versioning import events_cache_version
 from app.core.config import settings
 from app.core.di.read_replica import READ_COMPONENT
@@ -71,7 +70,12 @@ from app.services.private_attachments import (
     private_attachment_response,
     private_attachment_storage_key,
 )
-from app.utils.files import _get_storage_backend, delete_static_file, save_attachment
+from app.utils.files import (
+    _get_storage_backend,
+    cleanup_unreferenced_upload,
+    delete_static_file,
+    save_attachment,
+)
 from app.utils.pagination import InvalidCursorError
 
 logger = get_logger(__name__)
@@ -512,28 +516,15 @@ async def my_events(
 
 async def _cleanup_unreferenced_event_file(url: str) -> None:
     """Delete an uploaded event file only if a fresh primary query finds no row."""
-    try:
-        async with database.async_session() as verify_db:
-            existing_id = await verify_db.scalar(
-                select(models.EventFile.id)
-                .where(models.EventFile.file_url == url)
-                .limit(1)
-            )
-    except (SQLAlchemyError, ConnectionError, OSError, RuntimeError):
-        logger.warning("event_file_reference_check_failed")
-        return
-    if existing_id is None:
-        try:
-            await delete_static_file(url)
-        except (
-            OSError,
-            ConnectionError,
-            TimeoutError,
-            ValueError,
-            BotoCoreError,
-            ClientError,
-        ):
-            logger.warning("event_file_cleanup_delete_failed")
+    await cleanup_unreferenced_upload(
+        url,
+        reference_stmt=(
+            select(models.EventFile.id).where(models.EventFile.file_url == url).limit(1)
+        ),
+        check_failed_event="event_file_reference_check_failed",
+        delete_failed_event="event_file_cleanup_delete_failed",
+        delete_file=delete_static_file,
+    )
 
 
 async def _rollback_and_cleanup_event_file(db: AsyncDatabaseSession, url: str) -> bool:

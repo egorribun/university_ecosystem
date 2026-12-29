@@ -2,8 +2,9 @@ import asyncio
 import mimetypes
 import re
 import secrets
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from fastapi import HTTPException, UploadFile, status
 
@@ -20,6 +21,9 @@ from app.services.storage import (
     StorageBackend,
     get_storage_backend,
 )
+
+if TYPE_CHECKING:
+    from sqlalchemy.sql import Select
 
 logger = get_logger(__name__)
 
@@ -614,3 +618,37 @@ async def save_attachment(
 async def delete_static_file(file_url: str) -> None:
     backend = _get_storage_backend()
     await backend.delete_file(file_url)
+
+
+async def cleanup_unreferenced_upload(
+    url: str,
+    *,
+    reference_stmt: Select[Any],
+    check_failed_event: str,
+    delete_failed_event: str,
+    delete_file: Callable[[str], Awaitable[None]],
+) -> None:
+    """Delete an uploaded object only if a fresh primary query finds no row."""
+    from botocore.exceptions import BotoCoreError, ClientError
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.core import database
+
+    try:
+        async with database.async_session() as verify_db:
+            existing_id = await verify_db.scalar(reference_stmt)
+    except (SQLAlchemyError, ConnectionError, OSError, RuntimeError):
+        logger.warning(check_failed_event)
+        return
+    if existing_id is None:
+        try:
+            await delete_file(url)
+        except (
+            OSError,
+            ConnectionError,
+            TimeoutError,
+            ValueError,
+            BotoCoreError,
+            ClientError,
+        ):
+            logger.warning(delete_failed_event)

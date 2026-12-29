@@ -3,7 +3,6 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Any
 
-from botocore.exceptions import BotoCoreError, ClientError
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import (
@@ -21,7 +20,6 @@ from fastapi import (
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy import exists, func, literal, select
-from sqlalchemy.exc import SQLAlchemyError
 
 import app.models as models
 from app.api.deps import (
@@ -39,7 +37,6 @@ from app.api.validation import (
     raise_validation_error,
 )
 from app.auth.rbac import PermissionChecker
-from app.core import database
 from app.core.cache_versioning import news_cache_version
 from app.core.config import settings
 from app.core.di.read_replica import READ_COMPONENT
@@ -513,28 +510,17 @@ async def _cleanup_unreferenced_news_image(url: str) -> None:
     """Delete an uploaded news image only if a fresh primary query finds no row."""
     if canonical_news_image_key(url) is None:
         return
-    try:
-        async with database.async_session() as verify_db:
-            existing_id = await verify_db.scalar(
-                select(models.NewsMediaAsset.id)
-                .where(models.NewsMediaAsset.storage_url == url)
-                .limit(1)
-            )
-    except (SQLAlchemyError, ConnectionError, OSError, RuntimeError):
-        logger.warning("news_image_reference_check_failed")
-        return
-    if existing_id is None:
-        try:
-            await files_utils.delete_static_file(url)
-        except (
-            OSError,
-            ConnectionError,
-            TimeoutError,
-            ValueError,
-            BotoCoreError,
-            ClientError,
-        ):
-            logger.warning("news_image_cleanup_delete_failed")
+    await files_utils.cleanup_unreferenced_upload(
+        url,
+        reference_stmt=(
+            select(models.NewsMediaAsset.id)
+            .where(models.NewsMediaAsset.storage_url == url)
+            .limit(1)
+        ),
+        check_failed_event="news_image_reference_check_failed",
+        delete_failed_event="news_image_cleanup_delete_failed",
+        delete_file=files_utils.delete_static_file,
+    )
 
 
 @router.post(
