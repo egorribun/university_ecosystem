@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
 import { afterEach, describe, it, expect, vi } from "vitest"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 type MotionProps = Record<string, unknown> & { children?: ReactNode }
 type FocusTrapOptions = { active: boolean; onDeactivate?: () => void }
@@ -201,5 +202,13 @@ describe("MapShortcutsOverlay", () => {
   it("keeps the shortcuts panel at an explicit responsive maximum width", () => {
     render(<MapShortcutsOverlay {...baseProps} />)
     expect(screen.getByRole("dialog")).toHaveClass("w-full", "max-w-[24rem]")
+  })
+
+  it("caps dialog height to the viewport and allows vertical scrolling", () => {
+    render(<MapShortcutsOverlay {...baseProps} />)
+
+    const dialog = screen.getByRole("dialog", { name: "shortcuts.title" })
+    expectBaseUtility(dialog, "max-height", "calc(100dvh - 2rem)")
+    expectBaseUtility(dialog, "overflow-y", "auto")
   })
 })

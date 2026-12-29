@@ -3,6 +3,7 @@ import { afterEach, describe, it, expect, vi } from "vitest"
 
 import { ProfileModal } from "@/components/messenger/ProfileModal"
 import { Dialog } from "@/components/ui/Dialog"
+import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 import type { User } from "@/types/User"
 
 /**
@@ -81,6 +82,26 @@ describe("ProfileModal", () => {
     expect(screen.getByAltText("Test User")).toHaveClass("rounded-full")
     const markup = document.body.innerHTML
     expect(markup).not.toMatch(/backdrop-blur|glass|gradient|shadow-xl|font-bold|sf-pro/u)
+  })
+
+  it("places the backdrop at modal layer and scrolls the body inside a capped dialog", () => {
+    render(<ProfileModal user={testUser} onClose={() => {}} />)
+
+    const dialog = screen.getByRole("dialog")
+    const backdrop = dialog.parentElement!
+    const heading = screen.getByRole("heading", { name: "Test User", level: 3 })
+    const header = heading.parentElement!
+    const body = header.nextElementSibling as HTMLElement
+
+    expect(backdrop).toHaveAttribute("role", "presentation")
+    expect(body).toBeInstanceOf(HTMLElement)
+    expectBaseUtility(backdrop, "z-index", "var(--z-modal)")
+    expectBaseUtility(dialog, "max-height", "calc(100dvh - 2rem)")
+    expectBaseUtility(dialog, "display", "flex")
+    expectBaseUtility(dialog, "flex-direction", "column")
+    expectBaseUtility(header, "flex-shrink", "0")
+    expectBaseUtility(body, "min-height", "0")
+    expectBaseUtility(body, "overflow-y", "auto")
   })
 
   it("close button has proper aria-label + 44x44 touch target", () => {

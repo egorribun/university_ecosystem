@@ -315,6 +315,23 @@ describe("ForwardModal", () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it("caps dialog height to the viewport and scrolls the body below the fixed header", () => {
+    render(<ForwardModal open onClose={() => {}} contacts={mockContacts} onSelect={() => {}} />)
+
+    const dialog = screen.getByRole("dialog")
+    const heading = screen.getByRole("heading", { name: "messenger:forwardTo" })
+    const header = heading.parentElement!
+    const body = header.nextElementSibling as HTMLElement
+
+    expect(body).toBeInstanceOf(HTMLElement)
+    expectBaseUtility(dialog, "max-height", "calc(100dvh - 2rem)")
+    expectBaseUtility(dialog, "display", "flex")
+    expectBaseUtility(dialog, "flex-direction", "column")
+    expectBaseUtility(header, "flex-shrink", "0")
+    expectBaseUtility(body, "min-height", "0")
+    expectBaseUtility(body, "overflow-y", "auto")
+  })
+
   it("disables destination buttons during isForwarding", () => {
     const onSelect = vi.fn()
     render(
