@@ -455,8 +455,9 @@ def test_repository_migrations_have_a_valid_fail_closed_downgrade_plan() -> None
         "202612280001_add_user_notification_language.py",
         "202612290001_add_event_is_published.py",
         "202612290002_enforce_unique_dm_chat_per_pair.py",
+        "202612290003_drop_superfluous_schema_objects.py",
     ]
-    assert plan.head_revision == "202612290002"
+    assert plan.head_revision == "202612290003"
     assert plan.safe_target == "202611020000"
     assert plan.boundary_revision == "202611020000"
     assert plan.boundary_parent == "base"
@@ -620,7 +621,7 @@ def test_baseline_adr_matches_current_plan_without_rewriting_historical_scope() 
     assert "There is no upgrade path from a pre-squash database." in normalized
     assert "a downgrade to base is refused." in normalized
     assert plan.safe_target == plan.boundary_revision == "202611020000"
-    assert plan.head_revision == "202612290002"
+    assert plan.head_revision == "202612290003"
     assert plan.boundary_parent == "base"
     assert plan.boundary_reason == BASELINE_BOUNDARY_REASON
     assert (
@@ -721,6 +722,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         "202612280001",
         "202612290001",
         "202612290002",
+        "202612290003",
     ]
     (
         baseline,
@@ -741,6 +743,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         audit_marks,
         notification_language,
         event_publication,
+        dm_uniqueness,
         head,
     ) = metadata
     assert baseline.parents == ()
@@ -775,7 +778,9 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
     assert notification_language.irreversible_reason is None
     assert event_publication.parents == (notification_language.revision,)
     assert event_publication.irreversible_reason is None
-    assert head.parents == (event_publication.revision,)
+    assert dm_uniqueness.parents == (event_publication.revision,)
+    assert dm_uniqueness.irreversible_reason is None
+    assert head.parents == (dm_uniqueness.revision,)
     assert head.irreversible_reason is None
     assert plan.head_revision == head.revision
     assert plan.safe_target == plan.boundary_revision == baseline.revision

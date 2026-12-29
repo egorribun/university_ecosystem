@@ -266,7 +266,6 @@ async def test_create_notifications_records_webpush_deliveries(
     assert delivery.channel == "webpush"
     assert delivery.status == "sent"
     assert delivery.status_code == 201
-    assert delivery.delivered_at is not None
     assert delivery.attempted_at is not None
 
 

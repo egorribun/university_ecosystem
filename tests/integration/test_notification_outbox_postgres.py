@@ -881,7 +881,6 @@ async def test_delivery_outbox_concurrent_sessions_send_successful_pair_once(
         )
         expected_delivery = (notification_id, subscription_id, "webpush", "sent", 201)
         assert actual_delivery == expected_delivery
-        assert delivery.delivered_at is not None
         journal_identity = (delivery.id, delivery.attempted_at)
         notification = (
             await reader.scalars(
@@ -963,9 +962,7 @@ async def test_delivery_outbox_partial_failure_commits_before_recipient_retry(
         by_subscription = {row.subscription_id: row for row in deliveries}
         assert set(by_subscription) == {first_subscription_id, second_subscription_id}
         assert by_subscription[first_subscription_id].status == "sent"
-        assert by_subscription[first_subscription_id].delivered_at is not None
         assert by_subscription[second_subscription_id].status == "error"
-        assert by_subscription[second_subscription_id].delivered_at is None
         assert by_subscription[second_subscription_id].status_code == 503
         journal_identities = {
             row.subscription_id: (row.id, row.attempted_at) for row in deliveries
@@ -988,10 +985,7 @@ async def test_delivery_outbox_partial_failure_commits_before_recipient_retry(
         }
         assert persisted_identities == journal_identities
         assert all(
-            row.channel == "webpush"
-            and row.status == "sent"
-            and row.status_code == 201
-            and row.delivered_at is not None
+            row.channel == "webpush" and row.status == "sent" and row.status_code == 201
             for row in deliveries
         )
         assert all(
@@ -1987,7 +1981,6 @@ async def _assert_grade_commit_and_replay(
             )
             expected_pair = (notification_id, subscription_id, "webpush", "sent", 201)
             assert actual_pair == expected_pair
-            assert delivery.delivered_at is not None
             journal_identity = (delivery.id, delivery.attempted_at)
 
     expected_calls = [(subscription_id, notification_id)]

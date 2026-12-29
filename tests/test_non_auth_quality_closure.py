@@ -256,7 +256,6 @@ async def test_notification_redelivery_records_provider_exceptions(
         notification_id=notification.id,
         subscription_id=subscription.id,
         status="error",
-        delivered_at=NOW,
         status_code=503,
         detail="old",
     )
@@ -295,7 +294,6 @@ async def test_notification_redelivery_records_provider_exceptions(
     )
     if with_prior:
         assert prior.status == "error"
-        assert prior.delivered_at is None
         assert prior.status_code is None
         assert prior.detail == "exception:RuntimeError"
         assert "private-endpoint" not in prior.detail

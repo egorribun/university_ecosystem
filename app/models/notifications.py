@@ -137,9 +137,6 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
         index=True,
         primary_key=True,
     )
-    delivered_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), index=True
-    )
     status_code: Mapped[int | None] = mapped_column(Integer)
     detail: Mapped[str | None] = mapped_column(Text)
 
@@ -296,7 +293,6 @@ class UserPushTopic(Base):
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         primary_key=True,
-        index=True,
     )
     topics: Mapped[list[Any]] = mapped_column(JSON, nullable=False, default=list)
     updated_at: Mapped[datetime] = mapped_column(

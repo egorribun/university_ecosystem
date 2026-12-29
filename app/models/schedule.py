@@ -54,7 +54,6 @@ class Schedule(Base, UUID7PrimaryKeyMixin):
     group_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("groups.id", ondelete="CASCADE"),
-        index=True,
     )
     # creator_id tracks ownership for IDOR protection.
     # Nullable so pre-existing rows without an owner can still be managed by admins.

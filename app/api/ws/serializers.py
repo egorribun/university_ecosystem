@@ -105,6 +105,6 @@ def serialize_message(
         "reply_to": reply_to,
         # Denormalized "Forwarded from X" label (None = not a forward).
         # A plain scalar column (no preview build, no selectinload — contrast
-        # reply_to). The audit-only forwarded_from_*_id columns are never emitted.
+        # reply_to).
         "forwarded_from_name": message.forwarded_from_name,
     }

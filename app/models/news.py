@@ -106,17 +106,21 @@ class NewsMediaAsset(Base, UUID7PrimaryKeyMixin):
     )
 
 
-class NewsLike(Base, UUID7PrimaryKeyMixin, UserFK):
+class NewsLike(Base, UUID7PrimaryKeyMixin):
     __tablename__ = "news_likes"
     __table_args__ = (
         UniqueConstraint("user_id", "news_id", name="uq_news_like_user_news"),
         Index("ix_news_likes_news_created", "news_id", "created_at"),
     )
 
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE", name="fk_news_likes_user_id"),
+        nullable=False,
+    )
     news_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("news.id", ondelete="CASCADE"),
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -136,12 +140,11 @@ class NewsLike(Base, UUID7PrimaryKeyMixin, UserFK):
 
 class NewsComment(Base, EventEmitterMixin, UUID7PrimaryKeyMixin, UserFK):
     __tablename__ = "news_comments"
-    __table_args__ = (Index("ix_news_comments_news_created", "news_id", "created_at"),)
+    __table_args__ = (Index("idx_news_comment_cursor", "news_id", "created_at", "id"),)
 
     news_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("news.id", ondelete="CASCADE"),
-        index=True,
     )
     content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(

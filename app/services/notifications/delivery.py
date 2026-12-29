@@ -530,16 +530,12 @@ async def _redeliver_chunk(
                             status=result.status,
                             subscription_id=subscription_id,
                             attempted_at=attempted_at,
-                            delivered=result.status == "sent",
                             status_code=result.status_code,
                             detail=result.error,
                         )
                     )
                 else:
                     prior_attempt.status = result.status
-                    prior_attempt.delivered_at = (
-                        attempted_at if result.status == "sent" else None
-                    )
                     prior_attempt.status_code = result.status_code
                     prior_attempt.detail = result.error
                 if result.status == "sent":
@@ -584,7 +580,6 @@ async def _redeliver_chunk(
                     )
                 else:
                     prior_attempt.status = "error"
-                    prior_attempt.delivered_at = None
                     prior_attempt.status_code = None
                     prior_attempt.detail = detail
                 metrics.record_notification_failed(
@@ -931,7 +926,6 @@ async def create_notifications_for_users(
                             status=result.status,
                             subscription_id=uuid.UUID(str(sub.id)),
                             attempted_at=attempt_ts,
-                            delivered=result.status == "sent",
                             status_code=result.status_code,
                             detail=result.error or None,
                         )

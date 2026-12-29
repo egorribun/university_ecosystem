@@ -170,7 +170,6 @@ def test_build_delivery_row_minimal():
     row = core._build_delivery_row(nid, created, status="skipped")
     assert row["notification_id"] == nid
     assert row["status"] == "skipped"
-    assert row["delivered_at"] is None
     # Delivery rows intentionally keep a uniform INSERT shape across
     # PostgreSQL batches; absent response metadata is represented as NULL.
     assert row["status_code"] is None
@@ -187,11 +186,10 @@ def test_build_delivery_row_full():
         status="sent",
         subscription_id=uuid.uuid4(),
         attempted_at=attempted,
-        delivered=True,
         status_code=201,
         detail="ok",
     )
-    assert row["delivered_at"] == attempted
+    assert row["attempted_at"] == attempted
     assert row["status_code"] == 201
     assert row["detail"] == "ok"
 
@@ -294,7 +292,6 @@ def test_delivery_row_names_every_column_and_stamps_an_aware_time():
         "channel": "webpush",
         "subscription_id": None,
         "status": "skipped",
-        "delivered_at": None,
         "status_code": None,
         "detail": None,
     }

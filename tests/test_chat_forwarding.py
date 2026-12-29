@@ -324,8 +324,6 @@ class TestForwardMessages:
         assert created.sender_id == user.id
         assert created.content == "orig"
         assert created.forwarded_from_name == "Alice"
-        assert created.forwarded_from_chat_id == source_chat_id
-        assert created.forwarded_from_message_id == src.id
         # The source blob must outlive deletion of its source chat: a forward
         # has independent storage ownership, not just a fresh database row.
         uow.chats.add.assert_called_once()

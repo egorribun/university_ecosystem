@@ -83,7 +83,6 @@ async def _seed_message(
     read_at: datetime | None = None,
     deleted_at: datetime | None = None,
     reply_to_message_id: uuid.UUID | None = None,
-    forwarded_from_chat_id: uuid.UUID | None = None,
 ) -> Message:
     message = Message(
         id=message_id if message_id is not None else uuid.uuid4(),
@@ -95,7 +94,6 @@ async def _seed_message(
         read_at=read_at,
         deleted_at=deleted_at,
         reply_to_message_id=reply_to_message_id,
-        forwarded_from_chat_id=forwarded_from_chat_id,
     )
     db_session.add(message)
     await db_session.flush()
