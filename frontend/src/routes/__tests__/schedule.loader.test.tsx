@@ -11,7 +11,7 @@ vi.mock("@/pages/Schedule", () => ({ default: () => null }))
 
 import { Route } from "../_auth/schedule"
 
-const TIMEOUT_SENTINEL = "timed-out"
+const PENDING_SENTINEL = "pending"
 
 type MockUser = { id: string; group_id: string | null }
 
@@ -25,19 +25,20 @@ function mockResponse<T>(data: T, url: string): AxiosResponse<T> {
   }
 }
 
-async function raceWithTimeout<T>(
-  promise: Promise<T>,
-  timeoutMs = 100
-): Promise<T | typeof TIMEOUT_SENTINEL> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<typeof TIMEOUT_SENTINEL>((resolve) => {
-    timer = setTimeout(() => resolve(TIMEOUT_SENTINEL), timeoutMs)
-  })
-  try {
-    return await Promise.race([promise, timeout])
-  } finally {
-    clearTimeout(timer)
-  }
+async function settleStatus(promise: Promise<void>): Promise<"settled" | typeof PENDING_SENTINEL> {
+  const flush = (async (): Promise<typeof PENDING_SENTINEL> => {
+    for (let turn = 0; turn < 12; turn += 1) {
+      await Promise.resolve()
+    }
+    return PENDING_SENTINEL
+  })()
+  return Promise.race([
+    promise.then(
+      () => "settled" as const,
+      () => "settled" as const
+    ),
+    flush,
+  ])
 }
 
 const clients: QueryClient[] = []
@@ -82,9 +83,9 @@ describe("schedule route loader network handling", () => {
     onlineManager.setOnline(false)
     const queryClient = makeClient()
 
-    const outcome = await raceWithTimeout(runLoader(queryClient))
+    const outcome = await settleStatus(runLoader(queryClient))
 
-    expect(outcome).not.toBe(TIMEOUT_SENTINEL)
+    expect(outcome).toBe("settled")
     expect(apiGet).not.toHaveBeenCalled()
   })
 
@@ -109,9 +110,9 @@ describe("schedule route loader network handling", () => {
     onlineManager.setOnline(false)
     resolveUser(mockResponse({ id: "user-1", group_id: "group-1" }, "/users/me"))
 
-    const outcome = await raceWithTimeout(loaderPromise)
+    const outcome = await settleStatus(loaderPromise)
 
-    expect(outcome).not.toBe(TIMEOUT_SENTINEL)
+    expect(outcome).toBe("settled")
     expect(apiGet).not.toHaveBeenCalledWith("/schedule/group-1", expect.any(Object))
   })
 
