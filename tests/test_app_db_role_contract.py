@@ -199,11 +199,10 @@ def test_role_bootstrap_runs_only_through_the_roles_job() -> None:
         assert migrations["postgres-roles-init"]["condition"] == (
             "service_completed_successfully"
         )
+        for volume in services["postgres"].get("volumes") or []:
+            assert "/docker-entrypoint-initdb.d" not in str(volume), name
 
-    # Files in the initdb directory run without psql variables on first start, so no
-    # role statement may live there.
-    for path in (ROOT / "infrastructure" / "postgres-init").iterdir():
-        assert "ROLE" not in path.read_text(encoding="utf-8").upper(), path.name
+    assert not (ROOT / "infrastructure" / "postgres-init").exists()
 
 
 def test_chart_projects_the_owner_url_only_into_the_migration_job() -> None:
