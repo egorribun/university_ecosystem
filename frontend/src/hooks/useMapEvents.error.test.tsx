@@ -1,4 +1,4 @@
-import { StrictMode, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { AxiosHeaders } from "axios"
@@ -29,11 +29,9 @@ function createWrapper(client: QueryClient) {
   const i18n = createI18nInstance()
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
-      <StrictMode>
-        <QueryClientProvider client={client}>
-          <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
-        </QueryClientProvider>
-      </StrictMode>
+      <QueryClientProvider client={client}>
+        <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
+      </QueryClientProvider>
     )
   }
 }
@@ -97,6 +95,7 @@ describe("useMapEvents — error logging", () => {
 
     const { result, unmount } = renderHook(() => useMapEvents(), {
       wrapper: createWrapper(client),
+      reactStrictMode: true,
     })
 
     try {
@@ -142,6 +141,50 @@ describe("useMapEvents — error logging", () => {
       expect(logErrorSpy).toHaveBeenNthCalledWith(3, "[map:events]", pageError)
     } finally {
       unmount()
+    }
+  })
+
+  it("logs a cached query error once on mount under StrictMode", async () => {
+    const logErrorSpy = vi.spyOn(logger, "logError").mockImplementation(() => {})
+    const cachedError = new Error("cached events failure")
+    const cachedClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, retryOnMount: false },
+      },
+    })
+
+    try {
+      mockGet.mockRejectedValueOnce(cachedError)
+      const first = renderHook(() => useMapEvents(), {
+        wrapper: createWrapper(cachedClient),
+        reactStrictMode: true,
+      })
+
+      try {
+        await waitFor(() => expect(first.result.current.isError).toBe(true))
+        await waitFor(() => expect(logErrorSpy).toHaveBeenCalledTimes(1))
+      } finally {
+        first.unmount()
+      }
+
+      logErrorSpy.mockClear()
+      const callsBeforeRemount = mockGet.mock.calls.length
+
+      const second = renderHook(() => useMapEvents(), {
+        wrapper: createWrapper(cachedClient),
+        reactStrictMode: true,
+      })
+
+      try {
+        expect(second.result.current.isError).toBe(true)
+        expect(mockGet).toHaveBeenCalledTimes(callsBeforeRemount)
+        expect(logErrorSpy).toHaveBeenCalledTimes(1)
+        expect(logErrorSpy).toHaveBeenNthCalledWith(1, "[map:events]", cachedError)
+      } finally {
+        second.unmount()
+      }
+    } finally {
+      cachedClient.clear()
     }
   })
 })
