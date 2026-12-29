@@ -62,6 +62,7 @@ import {
   reportMarkReadSucceeded,
   useTabVisible,
 } from "@/hooks/chatReading"
+import { removeReplayCheckpoint } from "@/hooks/chatReplayCheckpoints"
 import { useUnreadDivider } from "@/hooks/features/useUnreadDivider"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { useAccountContentKey } from "@/hooks/useAccountContentKey"
@@ -392,7 +393,16 @@ export const useMessengerController = () => {
   // `string | undefined` natively. Matches NewsDetail.tsx + EventDetail.tsx +
   // ResetPassword.tsx codebase convention (4 callsites; all use strict:false).
   const { chatId } = useParams({ strict: false })
-  const selectedChatId = chatId ?? null
+  const routeChatId = chatId ?? null
+  const [departedChatId, setDepartedChatId] = useState<string | null>(null)
+  useEffect(() => {
+    setDepartedChatId(null)
+  }, [routeChatId, accountId])
+  const selectedChatId = routeChatId !== null && routeChatId === departedChatId ? null : routeChatId
+  const selectedChatIdRef = useRef(selectedChatId)
+  useIsomorphicLayoutEffect(() => {
+    selectedChatIdRef.current = selectedChatId
+  }, [selectedChatId])
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { presenceMap, sendJoin, sendLeave, isConnected } = useMessenger()
@@ -567,7 +577,7 @@ export const useMessengerController = () => {
     setIsLoadingOlderMessages(false)
     setOlderMessagesError(false)
     return () => olderHistoryAbortRef.current?.abort()
-  }, [chatId])
+  }, [selectedChatId])
 
   // --- Queries ---
 
@@ -698,7 +708,7 @@ export const useMessengerController = () => {
   // factory + preserves previous `enabled` gate (chatId present AND not already
   // in list) + `retry: false` override (chat-not-found should surface quickly
   // without exponential backoff, matching the previous behaviour).
-  const listedChat = (canonicalChats?.items ?? []).find((c) => c.id === chatId)
+  const listedChat = (canonicalChats?.items ?? []).find((c) => c.id === selectedChatId)
   const selectedChatListed = listedChat !== undefined
   // The list omits a group's persisted read receipts, which only its detail has,
   // so a listed group loads the detail as well.
@@ -709,7 +719,7 @@ export const useMessengerController = () => {
     isError: singleChatError,
     refetch: refetchSingleChat,
   } = useQuery({
-    ...chatQueryOptions(chatId, (deniedChatId) => {
+    ...chatQueryOptions(selectedChatId ?? undefined, (deniedChatId) => {
       // The server denied the chat: its restored history must not stay readable either.
       queryClient.setQueryData<MessagesListResponse>(["messages", deniedChatId], {
         items: [],
@@ -717,7 +727,7 @@ export const useMessengerController = () => {
         next_cursor: null,
       })
     }),
-    enabled: !!chatId && detailNeeded,
+    enabled: !!selectedChatId && detailNeeded,
     retry: false,
     // This runs only when the server's list lacks the chat, so a cached copy, even a
     // fresh one restored on reload, may belong to a chat this user has just lost.
@@ -1173,13 +1183,21 @@ export const useMessengerController = () => {
     mutationFn: ({ chatId, userId }: { chatId: string; userId: string }) =>
       chatApi.removeParticipant(chatId, userId),
     onSuccess: (_data, { chatId, userId }) => {
-      queryClient.invalidateQueries({ queryKey: ["chats"] })
-      queryClient.invalidateQueries({ queryKey: ["chats", chatId] })
-      // Leaving (removing self) exits the chat + closes the panel.
+      queryClient.invalidateQueries({ queryKey: ["chats"], exact: true })
+      // Leaving (removing self) drops this group's cached detail, history, and
+      // replay checkpoint; exit the route only if the reader is still viewing it.
       if (userId === user?.id) {
-        setShowGroupInfo(false)
-        navigate({ to: "/messenger", ignoreBlocker: true })
+        if (selectedChatIdRef.current === chatId) {
+          setDepartedChatId(chatId)
+          setShowGroupInfo(false)
+          navigate({ to: "/messenger", ignoreBlocker: true })
+        }
+        queryClient.removeQueries({ queryKey: ["chats", chatId], exact: true })
+        queryClient.removeQueries({ queryKey: ["messages", chatId], exact: true })
+        removeReplayCheckpoint(userId, chatId)
+        return
       }
+      queryClient.invalidateQueries({ queryKey: ["chats", chatId] })
     },
   })
 
