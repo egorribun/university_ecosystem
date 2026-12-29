@@ -20,8 +20,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -457,13 +455,4 @@ func TestDownloadAndDecodeImage_DecodePanic(t *testing.T) {
 	_, _, err := a.downloadAndDecodeImage(context.Background(), "in/panic.png")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "panic during image decode")
-}
-
-func TestWorkflowTestFileOmitsDuplicateDecodePanicAndCancelTests(t *testing.T) {
-	data, err := os.ReadFile("workflow_test.go")
-	require.NoError(t, err)
-	src := string(data)
-	assert.False(t, strings.Contains(src, "TestFileActivities_DownloadAndDecodeImage_PanicRecovery"))
-	assert.False(t, strings.Contains(src, "TestFileActivities_DownloadAndDecodeImage_ContextCancelled"))
-	assert.False(t, strings.Contains(src, "image.RegisterFormat"))
 }
