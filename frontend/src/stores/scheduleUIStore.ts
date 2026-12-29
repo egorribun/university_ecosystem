@@ -58,7 +58,7 @@ const DEFAULT_STATE = {
 export const useScheduleUIStore = create<ScheduleUIState>()(
   devtools(
     persist(
-      (set) => ({
+      (set, get) => ({
         ...DEFAULT_STATE,
 
         setWeekOffset: (offset) => {
@@ -66,10 +66,17 @@ export const useScheduleUIStore = create<ScheduleUIState>()(
           set({ weekOffset: offset }, false, "setWeekOffset")
         },
 
-        nextWeek: () => set((state) => ({ weekOffset: state.weekOffset + 1 }), false, "nextWeek"),
+        nextWeek: () => {
+          const next = get().weekOffset + 1
+          if (!isValidWeekOffset(next)) return
+          set({ weekOffset: next }, false, "nextWeek")
+        },
 
-        previousWeek: () =>
-          set((state) => ({ weekOffset: state.weekOffset - 1 }), false, "previousWeek"),
+        previousWeek: () => {
+          const next = get().weekOffset - 1
+          if (!isValidWeekOffset(next)) return
+          set({ weekOffset: next }, false, "previousWeek")
+        },
 
         goToCurrentWeek: () => set({ weekOffset: 0 }, false, "goToCurrentWeek"),
 
