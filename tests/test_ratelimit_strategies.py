@@ -7,6 +7,7 @@ and redis.py (RedisSlidingWindowStrategy with fakeredis).
 from __future__ import annotations
 
 import asyncio
+import inspect
 import threading
 import uuid
 from unittest.mock import AsyncMock, MagicMock
@@ -713,6 +714,13 @@ async def test_rate_limit_strategy_protocol_pass() -> None:
     strategy = DummyStrategy()
     assert isinstance(strategy, RateLimitStrategy)
     assert await strategy.check("key", 10, 60) is None
+    record_param = inspect.signature(RateLimitStrategy.check).parameters["record"]
+    assert record_param.kind is inspect.Parameter.KEYWORD_ONLY
+    assert record_param.default is True
+    for strategy_cls in (MemorySlidingWindowStrategy, RedisSlidingWindowStrategy):
+        impl_param = inspect.signature(strategy_cls.check).parameters["record"]
+        assert impl_param.kind is record_param.kind
+        assert impl_param.default is record_param.default
 
 
 def test_rate_limit_error_message() -> None:
