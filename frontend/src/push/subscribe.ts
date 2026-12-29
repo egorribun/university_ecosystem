@@ -814,14 +814,26 @@ async function retireForeignSubscription(
   registration: ServiceWorkerRegistration | undefined,
   keepOwner: string | null
 ) {
-  pushOwnerStorage.remove()
   pushSubStorage.remove()
   setPushConsent(false)
   prunePushTopicsStorage(keepOwner)
   const subscription = await getExistingPushSubscription(registration)
-  await subscription?.unsubscribe().catch((error: unknown) => {
+  if (!subscription) {
+    pushOwnerStorage.remove()
+    return
+  }
+  let revoked: boolean
+  try {
+    revoked = await subscription.unsubscribe()
+  } catch (error: unknown) {
     logWarning("Failed to retire another account's push subscription", error)
-  })
+    return
+  }
+  if (revoked) {
+    pushOwnerStorage.remove()
+  } else {
+    logWarning("Failed to retire another account's push subscription")
+  }
 }
 
 /**
