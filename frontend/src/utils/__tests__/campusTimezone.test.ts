@@ -19,6 +19,10 @@ describe("campus timezone calendar behavior", () => {
     expect(getCampusDateKey(instant, null)).toBeNull()
   })
 
+  it("returns null instead of throwing for an invalid timezone", () => {
+    expect(getCampusDateKey(new Date("2026-06-15T12:00:00Z"), "Invalid/Zone")).toBeNull()
+  })
+
   it("formats event instants in the configured zone and refuses an absent zone", () => {
     const instant = "2026-06-15T18:00:00.000Z"
     const options = { hour: "2-digit", minute: "2-digit", hour12: false } as const
