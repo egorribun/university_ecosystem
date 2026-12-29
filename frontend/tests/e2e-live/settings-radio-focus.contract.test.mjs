@@ -109,30 +109,18 @@ test("semantic tokens use production CSS without changing saved theme", async ()
     assert.ok(!semantics.includes(`--${token}:`), `Deleted token ${token} must stay deleted`)
   }
   assert.doesNotMatch(spec, /radial\(/u)
-  assert.match(spec, /const dashboard = document\.querySelector\("\.dashboard-theme"\)/u)
-  assert.match(spec, /const scope = dashboard \?\? document\.body/u)
-  assert.match(spec, /scope\.append\(host\)/u)
-  assert.match(spec, /await page\.goto\("\/dashboard"\)/u)
-  assert.match(spec, /page\.locator\("\.dashboard-theme"\)\)\.toBeVisible\(\)/u)
-  assert.match(spec, /read\("background-color", "var\(--dash-hero-orb\)"\)/u)
-  assert.match(spec, /mix\("var\(--primary-main\)", dark \? 18 : 15\)/u)
-  assert.match(
-    spec,
-    /expect\.soft\(tokens\.dashboardOrb, label\)\.toBe\(tokens\.dashboardOrbExpected\)/u
-  )
+  assert.match(spec, /document\.body\.append\(host\)/u)
   // Finite references: property, theme scope, and literal expectation.
   // This guards the reviewed map, not merely the number of browser probes.
   const casesStart = spec.indexOf("const cases = [")
-  const dashboardStart = spec.indexOf("const dashboardCases = [")
-  const returnStart = spec.indexOf("return {", dashboardStart)
-  assert.ok(casesStart >= 0 && dashboardStart > casesStart && returnStart > dashboardStart)
-  const globalSource = spec.slice(casesStart, dashboardStart)
+  const returnStart = spec.indexOf("return {", casesStart)
+  assert.ok(casesStart >= 0 && returnStart > casesStart)
+  const globalSource = spec.slice(casesStart, returnStart)
   const darkOnly = globalSource.match(/\.\.\.\(dark\s*\?\s*\[([\s\S]*?)\]\s*:\s*\[\]\)/u)
   assert.ok(darkOnly, "The dark-only declaration must remain inside the dark guard")
   const scopes = {
     global: globalSource.slice(0, globalSource.indexOf("...(dark")),
     dark: darkOnly[1],
-    dashboard: spec.slice(dashboardStart, returnStart),
   }
   const compact = (source) => source.replace(/\s+/gu, "").replace(/,([)\]}])/gu, "$1")
   const references = [
@@ -187,24 +175,6 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       `dark ? mix("var(--primary-main)", 10) : "var(--color-blue-50)"`,
     ],
     ["dark", "overlay-bg", "background-color", `mix("black", 80)`],
-    [
-      "dashboard",
-      "dash-hero-radial-top",
-      "background-color",
-      `mix("var(--primary-main)", dark ? 15 : 20)`,
-    ],
-    [
-      "dashboard",
-      "dash-hero-highlight",
-      "background-color",
-      `mix(dark ? "var(--color-indigo-400)" : "var(--color-indigo-500)", 10)`,
-    ],
-    [
-      "dashboard",
-      "dash-hero-highlight-soft",
-      "background-color",
-      `mix("var(--primary-main)", dark ? 6 : 5)`,
-    ],
   ]
   for (const [scope, name, property, expected] of references) {
     const declaration = `{name:"${name}",property:"${property}",expected:${expected}}`
@@ -214,10 +184,6 @@ test("semantic tokens use production CSS without changing saved theme", async ()
     )
   }
   assert.match(spec, /expect\(tokens\.cohort\)\.toHaveLength\(scheme === "dark" \? 15 : 14\)/u)
-  assert.match(spec, /dashboardCohort:\s*dashboard\s*\?\s*dashboardCases\.map/u)
-  assert.match(spec, /expect\(tokens\.dashboardCohort\)\.toHaveLength\(3\)/u)
-  assert.match(spec, /for \(const probe of tokens\.dashboardCohort\)/u)
-  assert.match(spec, /expect\.soft\(probe\.actual, probeLabel\)\.toBe\(probe\.expected\)/u)
   assert.match(spec, /finally\s*\{\s*probe\.remove\(\)/u)
   assert.match(spec, /finally\s*\{\s*host\.remove\(\)/u)
   assert.doesNotMatch(

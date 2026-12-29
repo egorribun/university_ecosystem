@@ -1,36 +1,4 @@
 @layer base {
-  .dashboard-theme {
-    /* ── Light Theme (no hardcoded hex). The page itself is flat: <main>
-       keeps the plain page colour, with no dashboard gradient. The hero
-       tints are faint accent washes; the cards are the flat surface with a
-       subtle border that strengthens on hover. ── */
-    --dash-hero-radial-top: color-mix(
-      in srgb,
-      var(--primary-main) calc(var(--opacity-dim) * 100%),
-      transparent
-    );
-    --dash-hero-orb: color-mix(in srgb, var(--primary-main) 15%, transparent);
-    --dash-hero-highlight: color-mix(
-      in srgb,
-      var(--color-indigo-500) calc(var(--opacity-subtle) * 100%),
-      transparent
-    );
-    --dash-hero-highlight-soft: color-mix(
-      in srgb,
-      var(--primary-main) calc(var(--opacity-faint) * 100%),
-      transparent
-    );
-  }
-
-  .dark .dashboard-theme {
-    /* ── Dark Theme — warm graphite: the cards are the graphite surface,
-       buttons sit one raised step above them. ── */
-    --dash-hero-radial-top: color-mix(in srgb, var(--primary-main) 15%, transparent);
-    --dash-hero-orb: color-mix(in srgb, var(--primary-main) 18%, transparent);
-    --dash-hero-highlight: color-mix(in srgb, var(--color-indigo-400) 10%, transparent);
-    --dash-hero-highlight-soft: color-mix(in srgb, var(--primary-main) 6%, transparent);
-  }
-
   /* ═══════════════════════════════════════════════════════
      Print stylesheet — closes Path D D5 sub-task.
      Previously, Dashboard was the only themed surface without

@@ -60,9 +60,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
     host.setAttribute("aria-hidden", "true")
     host.style.cssText =
       "position:fixed;left:-10000px;top:0;width:1px;height:1px;pointer-events:none"
-    const dashboard = document.querySelector(".dashboard-theme")
-    const scope = dashboard ?? document.body
-    scope.append(host)
+    document.body.append(host)
     try {
       const read = (property: string, value: string) => {
         const probe = document.createElement("div")
@@ -164,24 +162,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
             ]
           : []),
       ]
-      // These declarations belong to the real lazy-loaded dashboard scope.
-      const dashboardCases = [
-        {
-          name: "dash-hero-radial-top",
-          property: "background-color",
-          expected: mix("var(--primary-main)", dark ? 15 : 20),
-        },
-        {
-          name: "dash-hero-highlight",
-          property: "background-color",
-          expected: mix(dark ? "var(--color-indigo-400)" : "var(--color-indigo-500)", 10),
-        },
-        {
-          name: "dash-hero-highlight-soft",
-          property: "background-color",
-          expected: mix("var(--primary-main)", dark ? 6 : 5),
-        },
-      ]
       return {
         cohort: cases.map(({ name, property, expected }) => ({
           name,
@@ -189,17 +169,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           actual: read(property, `var(--${name})`),
           expected: read(property, expected),
         })),
-        dashboardCohort: dashboard
-          ? dashboardCases.map(({ name, property, expected }) => ({
-              name,
-              actual: read(property, `var(--${name})`),
-              expected: read(property, expected),
-            }))
-          : [],
-        dashboardOrb: dashboard ? read("background-color", "var(--dash-hero-orb)") : null,
-        dashboardOrbExpected: dashboard
-          ? read("background-color", mix("var(--primary-main)", dark ? 18 : 15))
-          : null,
         panel: read("background-color", "var(--bg-panel)"),
         panelExpected: read(
           "background-color",
@@ -263,31 +232,6 @@ test("Semantic tokens preserve percentage alpha in both themes", async ({ page }
           expect(probe.expected, label).not.toBe("none")
         }
         expect.soft(probe.actual, label).toBe(probe.expected)
-      }
-    }
-
-    // Dashboard CSS is lazy-loaded. Observe its real route scope rather than
-    // adding a theme class or stylesheet to the Settings document.
-    await page.goto("/dashboard")
-    await page.waitForFunction(() => window.__APP_HYDRATED === true)
-    await expect(page.locator(".dashboard-theme")).toBeVisible()
-    for (const scheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" })
-      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", scheme)
-      await expect(page.locator("body")).toHaveAttribute("data-color-scheme", scheme)
-      const tokens = await readSemanticTokens(page, scheme)
-      const label = `${scheme} dash-hero-orb percentage`
-      expect(tokens.opacity, label).toBe("0.2")
-      expect(tokens.dashboardOrbExpected, label).not.toBeNull()
-      expect(tokens.dashboardOrbExpected, label).not.toBe("")
-      expect(tokens.dashboardOrbExpected, label).not.toBe("rgba(0, 0, 0, 0)")
-      expect.soft(tokens.dashboardOrb, label).toBe(tokens.dashboardOrbExpected)
-      expect(tokens.dashboardCohort).toHaveLength(3)
-      for (const probe of tokens.dashboardCohort) {
-        const probeLabel = `${scheme} ${probe.name} percentage`
-        expect(probe.expected, probeLabel).not.toBe("")
-        expect(probe.expected, probeLabel).not.toBe("rgba(0, 0, 0, 0)")
-        expect.soft(probe.actual, probeLabel).toBe(probe.expected)
       }
     }
   } finally {
