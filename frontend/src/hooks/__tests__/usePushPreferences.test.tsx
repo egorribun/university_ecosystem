@@ -2916,5 +2916,55 @@ describe("usePushPreferences", () => {
         expect.objectContaining({ owner: undefined })
       )
     })
+
+    it("does not send a topic update when the account changes while cancelling queries", async () => {
+      setIdentity("7")
+      const subscription = createSubscription("https://push.example/account-7")
+      const cancelRequest = deferred<void>()
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, gcTime: 0 },
+          mutations: { retry: false },
+        },
+      })
+      const localWrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children)
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockFetchPushTopics.mockResolvedValue(serverTopics(false))
+      const onNotify = vi.fn()
+      const { result } = renderHook(() => usePushPreferences({ onNotify }), {
+        wrapper: localWrapper,
+      })
+      await waitFor(() => expect(result.current.topicsReady).toBe(true))
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+      const cancelSpy = vi.spyOn(client, "cancelQueries").mockReturnValueOnce(cancelRequest.promise)
+      try {
+        let newsWrite!: Promise<void>
+        act(() => {
+          newsWrite = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+        })
+        await waitFor(() => expect(cancelSpy).toHaveBeenCalledOnce())
+
+        act(() => {
+          setIdentity("8")
+        })
+        await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+        await act(async () => {
+          cancelRequest.resolve(undefined)
+          await newsWrite
+        })
+
+        expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+        expect(onNotify).not.toHaveBeenCalled()
+      } finally {
+        cancelSpy.mockRestore()
+      }
+    })
   })
 })
