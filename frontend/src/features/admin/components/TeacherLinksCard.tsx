@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import api from "@/api/client"
@@ -33,6 +33,21 @@ export function TeacherLinksCard() {
     [accounts.data]
   )
   const [chosen, setChosen] = useState<Record<string, string>>({})
+  useEffect(() => {
+    if (accounts.data === undefined) return
+    setChosen((current) => {
+      let changed = false
+      const next: Record<string, string> = {}
+      for (const [teacher, id] of Object.entries(current)) {
+        if (id && !accountIds.has(id)) {
+          changed = true
+        } else {
+          next[teacher] = id
+        }
+      }
+      return changed ? next : current
+    })
+  }, [accounts.data, accountIds])
   const headingRef = useRef<HTMLHeadingElement>(null)
   const link = useMutation({
     mutationFn: async (body: TeacherLinkCreate) =>

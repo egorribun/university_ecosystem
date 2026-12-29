@@ -593,6 +593,7 @@ describe("AdminAuditFeature", () => {
 
     await user.click(screen.getByRole("button", { name: "Next" }))
     expect(await screen.findByRole("alert")).toHaveTextContent(enCommon.statuses.error)
+    expect(screen.queryByText(/Total:\s*0/)).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: enCommon.statuses.tryAgain })).toBeVisible()
     const previousButton = screen.getByRole("button", { name: enAdmin.audit.pagination.previous })
     expect(previousButton).toBeVisible()

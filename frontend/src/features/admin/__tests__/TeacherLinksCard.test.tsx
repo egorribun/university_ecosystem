@@ -326,6 +326,16 @@ describe("TeacherLinksCard", () => {
     expect(select).toHaveValue("")
     expect(select).toHaveDisplayValue(enAdmin.teacherLinks.choose)
     expect(linkButton).toBeDisabled()
+
+    accounts = ACCOUNTS
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["schedule", "teacher-accounts", "admin-1"] })
+    })
+
+    await within(select).findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    expect(select).toHaveValue("")
+    expect(select).toHaveDisplayValue(enAdmin.teacherLinks.choose)
+    expect(linkButton).toBeDisabled()
   })
 
   it("asks for nothing without an account", async () => {

@@ -521,7 +521,7 @@ export function AdminAuditFeature() {
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-4 py-3">
                 <div className="text-sm text-text-secondary" aria-live="polite">
-                  {t("audit.pagination.total", { count: total })}
+                  {hasErrorWithoutData ? null : t("audit.pagination.total", { count: total })}
                 </div>
                 <div className="flex gap-2">
                   <Button
