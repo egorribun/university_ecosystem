@@ -245,13 +245,13 @@ func TestHub_AuthorizeRoomJoinLocked(t *testing.T) {
 
 	// mockAuthClient always returns true
 	if !authorizeRoomJoinForTest(h, ctx, "user1", "room1") {
-		t.Errorf("Expected authorizeRoomJoinLocked to return true")
+		t.Errorf("Expected authorizeRoomJoinForTest to return true")
 	}
 
 	// test with nil auth client
 	h.authClient = nil
 	if authorizeRoomJoinForTest(h, ctx, "user1", "room1") {
-		t.Errorf("Expected authorizeRoomJoinLocked to return false when authClient is nil")
+		t.Errorf("Expected authorizeRoomJoinForTest to return false when authClient is nil")
 	}
 }
 

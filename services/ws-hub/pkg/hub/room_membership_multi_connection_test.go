@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,7 +39,7 @@ func TestRoomRevocationCoversEveryUserConnectionReconnectAndShutdown(t *testing.
 		client.JoinRoom(roomID)
 	}
 
-	require.NoError(t, h.evictRoomMembership(ctx, removedUser, roomID))
+	require.NoError(t, h.evictRoomMembershipAt(ctx, removedUser, roomID, roomRevocationPublication{publishedAt: time.Now()}))
 	for _, client := range []*Client{first, second} {
 		assert.False(t, client.isInRoom(roomID), "all active connections for the removed user must lose room membership")
 		select {

@@ -107,7 +107,7 @@ func TestQueuedRoomWriteStopsWaitingWhenClientContextCancels(t *testing.T) {
 	barrierStarted := barrierLock.entry.changedLocked()
 	barrierLock.Unlock()
 	go func() {
-		evictionDone <- h.evictRoomMembership(context.Background(), userID, roomID)
+		evictionDone <- h.evictRoomMembershipAt(context.Background(), userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 	}()
 	evictionStarted = true
 	waitRoomMembershipSignal(t, barrierStarted, "eviction did not close room write admission")
@@ -196,7 +196,7 @@ func TestEvictionRetriesAfterPriorMutationCompletionSignal(t *testing.T) {
 
 	go func() {
 		defer close(evictionExited)
-		evictionDone <- h.evictRoomMembership(observedCtx, userID, roomID)
+		evictionDone <- h.evictRoomMembershipAt(observedCtx, userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 	}()
 	evictionStarted = true
 	waitRoomMembershipSignal(t, observedCtx.observed, "overlapping eviction did not wait on the pending mutation")
@@ -278,7 +278,7 @@ func TestFailedClosedDrainClearsFenceAfterLastPermitFinishes(t *testing.T) {
 	waitRoomMembershipSignal(t, drained, "last admitted write did not close the drain channel")
 	// This models cancellation selecting its branch just as the final permit
 	// closes the drain channel captured by the revocation.
-	h.failClosedRoomMembershipDrain(revocationLock, epoch, userID, roomID)
+	h.failClosedRoomMembershipDrainAt(revocationLock, epoch, userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 
 	revocationLock.Lock()
 	failedClosed := revocationLock.entry.drainFailedClosed.Load()
@@ -315,7 +315,7 @@ func TestRoomRevocationSkipsRefreshForCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err := h.evictRoomMembership(ctx, userID, roomID)
+	err := h.evictRoomMembershipAt(ctx, userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 
 	require.ErrorIs(t, err, context.Canceled)
 	require.Zero(t, refreshCalls.Load(), "a canceled revocation must not call the authorization backend")
@@ -353,7 +353,7 @@ func TestAuthorizeRoomJoinRetriesAfterMembershipBarrierChanges(t *testing.T) {
 	joinExited := make(chan struct{})
 	t.Cleanup(func() {
 		if barrierActive {
-			h.finishRoomMembershipRevocation(barrier, epoch, userID, roomID, true, nil)
+			h.finishRoomMembershipRevocationAt(barrier, epoch, userID, roomID, true, nil, h.roomAuthorizationRefresherAvailable(), roomRevocationPublication{publishedAt: time.Now()})
 			barrier.release()
 		}
 		if joinStarted && !joinFinished {
@@ -377,7 +377,7 @@ func TestAuthorizeRoomJoinRetriesAfterMembershipBarrierChanges(t *testing.T) {
 	waitRoomMembershipSignal(t, caller.observed, "join did not wait at the active revocation barrier")
 	require.Zero(t, authorizationCalls.Load(), "authorization must not run while the barrier is active")
 
-	h.finishRoomMembershipRevocation(barrier, epoch, userID, roomID, true, nil)
+	h.finishRoomMembershipRevocationAt(barrier, epoch, userID, roomID, true, nil, h.roomAuthorizationRefresherAvailable(), roomRevocationPublication{publishedAt: time.Now()})
 	barrier.release()
 	barrierActive = false
 	select {
@@ -426,7 +426,7 @@ func TestAuthorizeRoomJoinStopsWhenCallerContextCancelsBehindRevocation(t *testi
 		cancelCaller()
 		cancelClient()
 		if barrierActive {
-			h.finishRoomMembershipRevocation(barrier, epoch, userID, roomID, true, nil)
+			h.finishRoomMembershipRevocationAt(barrier, epoch, userID, roomID, true, nil, h.roomAuthorizationRefresherAvailable(), roomRevocationPublication{publishedAt: time.Now()})
 			barrier.release()
 		}
 		if joinStarted && !joinFinished {
@@ -461,7 +461,7 @@ func TestAuthorizeRoomJoinStopsWhenCallerContextCancelsBehindRevocation(t *testi
 	require.Zero(t, authorizationCalls.Load(), "canceled join must not call backend authorization")
 	require.Zero(t, commitCalls.Load(), "canceled join must not commit membership")
 
-	h.finishRoomMembershipRevocation(barrier, epoch, userID, roomID, true, nil)
+	h.finishRoomMembershipRevocationAt(barrier, epoch, userID, roomID, true, nil, h.roomAuthorizationRefresherAvailable(), roomRevocationPublication{publishedAt: time.Now()})
 	barrier.release()
 	barrierActive = false
 }

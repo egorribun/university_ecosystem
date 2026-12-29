@@ -124,7 +124,7 @@ func TestBlockedJoinCannotCommitAuthorizationFromBeforeRevocation(t *testing.T) 
 	barrierStarted, releaseBarrier := waitRoomMembershipBarrierStart(t, h, userID, roomID)
 	t.Cleanup(releaseBarrier)
 	go func() {
-		evictDone <- h.evictRoomMembership(context.Background(), userID, roomID)
+		evictDone <- h.evictRoomMembershipAt(context.Background(), userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 		close(evictFinished)
 	}()
 	evictStarted = true
@@ -226,7 +226,7 @@ func TestBlockedWriteDrainsBeforeRevocationAndQueuedFrameIsDropped(t *testing.T)
 	barrierStarted, releaseBarrier := waitRoomMembershipBarrierStart(t, h, userID, roomID)
 	t.Cleanup(releaseBarrier)
 	go func() {
-		evictDone <- h.evictRoomMembership(context.Background(), userID, roomID)
+		evictDone <- h.evictRoomMembershipAt(context.Background(), userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 		close(evictFinished)
 	}()
 	evictStarted = true
@@ -350,7 +350,7 @@ func TestJoinAfterRevocationWaitsForOldEvictionToFinish(t *testing.T) {
 	barrierStarted, releaseBarrier := waitRoomMembershipBarrierStart(t, h, userID, roomID)
 	t.Cleanup(releaseBarrier)
 	go func() {
-		evictDone <- h.evictRoomMembership(context.Background(), userID, roomID)
+		evictDone <- h.evictRoomMembershipAt(context.Background(), userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 		close(evictFinished)
 	}()
 	evictStarted = true
@@ -486,7 +486,7 @@ func TestTimedOutWriteDrainRetainsFenceUntilWriteEndsAndRechecksJoin(t *testing.
 	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 75*time.Millisecond)
 	defer cancelDrain()
 	go func() {
-		evictionDone <- h.evictRoomMembership(drainCtx, userID, roomID)
+		evictionDone <- h.evictRoomMembershipAt(drainCtx, userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 		close(evictionFinished)
 	}()
 	evictionStarted = true
@@ -646,7 +646,7 @@ func TestRoomRevocationDoesNotWaitForNonRoomSocketWrite(t *testing.T) {
 	barrierStarted, releaseBarrier := waitRoomMembershipBarrierStart(t, h, userID, roomID)
 	t.Cleanup(releaseBarrier)
 	go func() {
-		evictionDone <- h.evictRoomMembership(context.Background(), userID, roomID)
+		evictionDone <- h.evictRoomMembershipAt(context.Background(), userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 		close(evictionFinished)
 	}()
 	evictionStarted = true

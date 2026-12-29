@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"hash"
 	"log/slog"
 	"os"
@@ -462,7 +465,7 @@ func TestHubBroadcast_TraceAndMarshalErrorBranches(t *testing.T) {
 	oldMarshal := hubJSONMarshalFunc
 	t.Cleanup(func() { hubJSONMarshalFunc = oldMarshal })
 	hubJSONMarshalFunc = func(any) ([]byte, error) { return nil, errors.New("marshal failed") }
-	h.broadcastMessage(context.Background(), &Message{TraceCtx: map[string]string{"traceparent": "00-invalid"}})
+	h.broadcastMessage(context.Background(), &Message{})
 }
 
 func TestHubNATSHandlers_RecoverPanicsAndContainHMACFailures(t *testing.T) {
@@ -618,4 +621,84 @@ func TestSubscribeToNATS_CoreSubscriptionFailuresAndRotationCallback(t *testing.
 		rotationHandler(&nats.Msg{})
 		h.Stop()
 	})
+}
+
+func TestMessageStruct_NoUnusedTraceCtxField(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "hub.go", nil, 0)
+	require.NoError(t, err)
+
+	found := false
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			ts, ok := spec.(*ast.TypeSpec)
+			if !ok || ts.Name.Name != "Message" {
+				continue
+			}
+			st, ok := ts.Type.(*ast.StructType)
+			if !ok || st.Fields == nil {
+				continue
+			}
+			for _, field := range st.Fields.List {
+				for _, name := range field.Names {
+					if name.Name == "TraceCtx" {
+						found = true
+					}
+				}
+			}
+		}
+	}
+	assert.False(t, found, "Message should not define the unused TraceCtx field")
+}
+
+func TestMetricsComments_NoUnusedJWKSErrorReason(t *testing.T) {
+	raw, err := os.ReadFile("metrics.go")
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "jwks_error")
+}
+
+func TestRevocationComments_MatchCurrentMethodNames(t *testing.T) {
+	hubSource, err := os.ReadFile("hub.go")
+	require.NoError(t, err)
+	clientSource, err := os.ReadFile("client.go")
+	require.NoError(t, err)
+	assert.NotContains(t, string(hubSource), "The exported compatibility wrapper above")
+	assert.NotContains(t, string(clientSource), "DisconnectSession snapshots")
+}
+
+func TestHub_NoTestOnlyRevocationAndJoinWrappers(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "hub.go", nil, 0)
+	require.NoError(t, err)
+
+	disallowed := map[string]bool{
+		"evictRoomMembership":            true,
+		"failClosedRoomMembershipDrain":  true,
+		"finishRoomMembershipRevocation": true,
+		"authorizeRoomJoin":              true,
+		"authorizeRoomJoinLocked":        true,
+	}
+	var found []string
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv == nil || len(fn.Recv.List) != 1 {
+			continue
+		}
+		star, ok := fn.Recv.List[0].Type.(*ast.StarExpr)
+		if !ok {
+			continue
+		}
+		ident, ok := star.X.(*ast.Ident)
+		if !ok || ident.Name != "Hub" {
+			continue
+		}
+		if disallowed[fn.Name.Name] {
+			found = append(found, fn.Name.Name)
+		}
+	}
+	assert.Empty(t, found, "Hub should not carry test-only room revocation or join wrappers")
 }
