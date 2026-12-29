@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.sql.elements import ClauseElement
 
 from app import models
 from app.core.events import ScheduleDeleted, ScheduleUpdated
 from app.services.event_handlers import handle_schedule_changed
 from app.services.notifications.schedule_changes import (
     SCHEDULE_CHANGE_TOPIC,
+    _active_members,
     is_significant_change,
     notify_about_schedule_change,
 )
@@ -425,3 +429,122 @@ async def test_a_missing_weekday_is_left_out_of_the_details(
     assert kwargs["body_translations"]["en"] == (
         "The class was rescheduled or changed\n09:00–10:30 · room 101 · Dr. Curie"
     )
+
+
+@pytest.mark.asyncio
+async def test_notify_about_schedule_change_chunks_large_user_in_list() -> None:
+    group_id = uuid.UUID(int=1)
+    schedule_id = uuid.UUID(int=2)
+    members = [uuid.UUID(int=100 + index) for index in range(33_000)]
+    excluded_first = members[0]
+    excluded_last = members[-1]
+
+    pg_dialect = postgresql.dialect()
+    param_counts: list[int] = []
+    dedupe_param_counts: list[int] = []
+    dedupe_chunk_hits: list[uuid.UUID] = []
+
+    class _PgSession:
+        def get_bind(self) -> SimpleNamespace:
+            return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        async def execute(
+            self, statement: ClauseElement, params: object = None
+        ) -> SimpleNamespace:
+            del params
+            compiled = statement.compile(
+                dialect=pg_dialect,
+                compile_kwargs={"render_postcompile": True},
+            )
+            bound = compiled.params or {}
+            param_counts.append(len(bound))
+            sql = str(compiled)
+            if "pg_advisory_xact_lock" in sql:
+                return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: []))
+            if "FROM users" in sql:
+                return SimpleNamespace(
+                    scalars=lambda: SimpleNamespace(all=lambda: list(members))
+                )
+            if "FROM notifications" in sql:
+                dedupe_param_counts.append(len(bound))
+                queried_users = {
+                    value for value in bound.values() if isinstance(value, uuid.UUID)
+                }
+                hits = [
+                    uid
+                    for uid in (excluded_first, excluded_last)
+                    if uid in queried_users
+                ]
+                dedupe_chunk_hits.extend(hits)
+                return SimpleNamespace(
+                    scalars=lambda: SimpleNamespace(all=lambda: hits)
+                )
+            raise AssertionError(f"Unexpected query: {sql}")
+
+    deliver = AsyncMock(side_effect=lambda *_args, **kwargs: len(kwargs["user_ids"]))
+    with patch(
+        "app.services.notifications.schedule_changes.create_notifications_for_users",
+        deliver,
+    ):
+        created = await notify_about_schedule_change(
+            _PgSession(),
+            event_id="change-bulk",
+            schedule_id=schedule_id,
+            previous=_state(group_id),
+            current=_state(group_id, room="202"),
+        )
+
+    assert param_counts
+    assert max(param_counts) <= 32_767
+    assert len(dedupe_param_counts) >= 2
+    assert set(dedupe_chunk_hits) == {excluded_first, excluded_last}
+    deliver.assert_awaited_once()
+    notified_user_ids = deliver.await_args.kwargs["user_ids"]
+    assert created == 32_998
+    assert len(notified_user_ids) == 32_998
+    assert excluded_first not in notified_user_ids
+    assert excluded_last not in notified_user_ids
+    assert set(notified_user_ids) == set(members) - {excluded_first, excluded_last}
+
+
+@pytest.mark.asyncio
+async def test_active_members_chunks_large_group_in_list() -> None:
+    group_ids = [uuid.UUID(int=1_000 + index) for index in range(10_005)]
+    member_by_group = {
+        gid: uuid.UUID(int=20_000 + index) for index, gid in enumerate(group_ids)
+    }
+
+    pg_dialect = postgresql.dialect()
+    param_counts: list[int] = []
+    queried_group_union: set[uuid.UUID] = set()
+
+    class _PgSession:
+        async def execute(
+            self, statement: ClauseElement, params: object = None
+        ) -> SimpleNamespace:
+            del params
+            compiled = statement.compile(
+                dialect=pg_dialect,
+                compile_kwargs={"render_postcompile": True},
+            )
+            bound = compiled.params or {}
+            param_counts.append(len(bound))
+            queried_groups = {
+                value for value in bound.values() if isinstance(value, uuid.UUID)
+            }
+            queried_group_union.update(queried_groups)
+            chunk_members = [
+                member_by_group[gid] for gid in group_ids if gid in queried_groups
+            ]
+            return SimpleNamespace(
+                scalars=lambda: SimpleNamespace(all=lambda: chunk_members)
+            )
+
+    members = await _active_members(_PgSession(), group_ids)
+
+    assert param_counts
+    assert max(param_counts) <= 32_767
+    assert len(param_counts) >= 2
+    assert queried_group_union == set(group_ids)
+    assert len(members) == len(group_ids)
+    assert set(members) == set(member_by_group.values())
