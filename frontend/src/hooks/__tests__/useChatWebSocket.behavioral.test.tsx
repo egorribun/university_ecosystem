@@ -1295,67 +1295,6 @@ describe("read receipts and edit timestamp ordering", () => {
     expect(queryClient.getQueryState(["unrelated-cache"])?.isInvalidated).toBe(false)
   })
 
-  it("coalesces synchronous non-self new_message notification invalidations and refreshes after microtask flush", async () => {
-    const { socket, queryClient } = await connected({ currentUserId: "me" })
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-
-    act(() => {
-      socket.receive({
-        type: "new_message",
-        chat_id: CHAT,
-        message: makeMessage({
-          id: "burst-1",
-          chat_id: CHAT,
-          sender_id: "peer",
-          created_at: "2026-08-25T12:00:01.000Z",
-        }),
-      })
-      socket.receive({
-        type: "new_message",
-        chat_id: CHAT,
-        message: makeMessage({
-          id: "burst-2",
-          chat_id: CHAT,
-          sender_id: "peer",
-          created_at: "2026-08-25T12:00:02.000Z",
-        }),
-      })
-    })
-
-    const notificationCallsAfterBurst = invalidateSpy.mock.calls.filter(
-      ([filters]) =>
-        Array.isArray(filters?.queryKey) &&
-        filters.queryKey[0] === NOTIFICATIONS_QUERY_KEY[0] &&
-        filters.queryKey[1] === NOTIFICATIONS_QUERY_KEY[1]
-    )
-    expect(notificationCallsAfterBurst).toHaveLength(1)
-
-    await act(async () => {
-      await Promise.resolve()
-    })
-
-    act(() => {
-      socket.receive({
-        type: "new_message",
-        chat_id: CHAT,
-        message: makeMessage({
-          id: "burst-3",
-          chat_id: CHAT,
-          sender_id: "peer",
-          created_at: "2026-08-25T12:00:03.000Z",
-        }),
-      })
-    })
-
-    const notificationCallsAfterFlush = invalidateSpy.mock.calls.filter(
-      ([filters]) =>
-        Array.isArray(filters?.queryKey) &&
-        filters.queryKey[0] === NOTIFICATIONS_QUERY_KEY[0] &&
-        filters.queryKey[1] === NOTIFICATIONS_QUERY_KEY[1]
-    )
-    expect(notificationCallsAfterFlush).toHaveLength(2)
-  })
-
   it("keeps unread_count on a delayed self-echo read older than last_message and zeroes it once caught up", async () => {
     const { socket, queryClient } = await connected({ currentUserId: "me" })
     const latestMessage = makeMessage({

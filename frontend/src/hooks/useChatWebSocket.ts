@@ -597,7 +597,6 @@ export function useChatWebSocket({
     new Map()
   )
   const seenMessageSessionRef = useRef(currentUserId)
-  const notificationInvalidationQueuedRef = useRef(false)
 
   // Invalidate old-account callbacks during commit, before passive reconnect effects.
   useIsomorphicLayoutEffect(() => {
@@ -1170,15 +1169,6 @@ export function useChatWebSocket({
           queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" })
         }
 
-        const invalidateNotifications = () => {
-          if (notificationInvalidationQueuedRef.current) return
-          notificationInvalidationQueuedRef.current = true
-          queueMicrotask(() => {
-            notificationInvalidationQueuedRef.current = false
-          })
-          queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
-        }
-
         ws.onopen = () => {
           if (!ownsTransport()) return
           const isReconnect = lastConnectedAccountEpochRef.current === accountEpoch
@@ -1375,7 +1365,7 @@ export function useChatWebSocket({
                 })
                 queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
                 if (!selfAuthored) {
-                  invalidateNotifications()
+                  queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
                 }
                 break
               }
@@ -1442,7 +1432,7 @@ export function useChatWebSocket({
                     })
                     return changed ? { ...old, items } : old
                   })
-                  invalidateNotifications()
+                  queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
                   break
                 }
                 // A group keeps one receipt per member instead of one chat-level read_at:
