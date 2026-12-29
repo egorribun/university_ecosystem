@@ -7,6 +7,7 @@ and allow manual intervention for job processing.
 
 from __future__ import annotations
 
+import functools
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -35,13 +36,19 @@ from app.api.validation import (
 from app.core.di.read_replica import READ_COMPONENT
 from app.core.nats_broker import NatsTaskBroker
 from app.core.protocols import AsyncDatabaseSession
-from app.core.ratelimit.circuit_breaker import get_circuit_breaker
+from app.core.ratelimit.circuit_breaker import RedisCircuitBreaker
 from app.models import DeadLetterJob, JobStatus
 from app.models.domain_events import StoredEvent
 from app.models.failed_outbox_events import FailedOutboxEvent
 from app.workers.dead_letter_queue import DeadLetterQueue
 
 router = APIRouter(prefix="/admin/dlq", tags=["admin"])
+
+
+@functools.lru_cache(maxsize=1)
+def get_dlq_circuit_breaker() -> RedisCircuitBreaker:
+    """Return the dedicated DLQ replay circuit breaker."""
+    return RedisCircuitBreaker(record_metrics=False)
 
 
 class DLQStatsResponse(BaseModel):
@@ -135,7 +142,7 @@ async def get_dlq_status(
     db_dlq = DeadLetterQueue(db)
     db_stats = await db_dlq.get_queue_stats()
 
-    cb = get_circuit_breaker()
+    cb = get_dlq_circuit_breaker()
     cb_state = cb.state.name
 
     db_pending = db_stats.get(JobStatus.PENDING.value, 0)
@@ -186,7 +193,7 @@ async def trigger_dlq_replay(
         )
 
     db_dlq = DeadLetterQueue(db)
-    cb = get_circuit_breaker()
+    cb = get_dlq_circuit_breaker()
     db_success, db_failed = await db_dlq.auto_replay_jobs(
         broker.replay_dead_letter,
         batch_size=request.batch_size,
@@ -362,7 +369,7 @@ async def retry_dlq_job(
     job.updated_at = datetime.now(UTC)
 
     await db.flush()
-    replayed, _failed = await DeadLetterQueue(db).auto_replay_jobs(
+    replayed, failed = await DeadLetterQueue(db).auto_replay_jobs(
         broker.replay_dead_letter,
         batch_size=1,
         max_batches=1,
@@ -370,6 +377,13 @@ async def retry_dlq_job(
         force=True,
         job_id=job.id,
     )
+    if replayed == 0 and failed == 0:
+        await db.rollback()
+        raise_http_error(
+            http_status.HTTP_503_SERVICE_UNAVAILABLE,
+            "errors.dlq.publish_failed",
+            locale,
+        )
     await db.commit()
     if replayed != 1:
         raise_http_error(

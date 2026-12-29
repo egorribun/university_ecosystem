@@ -13,9 +13,10 @@ from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypeVar, cast
 
 import nats
 from nats.aio.client import Client as NATS
+from nats.errors import BadSubscriptionError
 from nats.js import JetStreamContext
 from nats.js.api import RetentionPolicy, StorageType, StreamConfig
-from nats.js.errors import BadRequestError, ServiceUnavailableError
+from nats.js.errors import BadRequestError, NotFoundError, ServiceUnavailableError
 from opentelemetry import propagate, trace
 from opentelemetry.trace import SpanKind
 from prometheus_client import Counter
@@ -169,6 +170,30 @@ _CONNECT_TIMEOUT_S = 5.0
 _CLIENT_CLOSE_TIMEOUT_S = 2.0
 _WORKER_RETRY_DELAY_S = 1.0
 _IN_PROGRESS_INTERVAL_S = 10.0
+_DEAD_SUBSCRIPTION_ERROR_MARKERS = (
+    "409",
+    "consumer deleted",
+    "consumer not found",
+    "stream not found",
+)
+
+
+def _is_dead_subscription_error(exc: Exception) -> bool:
+    """Return True when a pull subscription must be recreated."""
+    if isinstance(
+        exc,
+        (
+            nats.errors.ConnectionClosedError,
+            BadSubscriptionError,
+            NotFoundError,
+            BadRequestError,
+        ),
+    ):
+        return True
+    if isinstance(exc, nats.errors.Error):
+        detail = str(exc).lower()
+        return any(marker in detail for marker in _DEAD_SUBSCRIPTION_ERROR_MARKERS)
+    return False
 
 
 def _serialize_task_uuid(value: Any) -> str:
@@ -178,11 +203,17 @@ def _serialize_task_uuid(value: Any) -> str:
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
+def _noop() -> None:
+    return None
+
+
 # Semgrep cannot parse the PEP 695 form of a generic function, so the type is named.
-def _iter_pending(msgs: Sequence[Msg], pending: dict[int, Msg]) -> Iterator[Msg]:
+def _iter_pending(
+    msgs: Sequence[Msg], pending: dict[int, Msg]
+) -> Iterator[tuple[int, Msg]]:
     for idx, msg in enumerate(msgs):
         try:
-            yield msg
+            yield idx, msg
         finally:
             pending.pop(idx, None)
 
@@ -252,36 +283,51 @@ class NatsTaskBroker:
             if self._nc is not None and self._js is not None:
                 return
 
-            # Keep a client reference before awaiting its initial connection so
-            # cancellation can close its socket and any reconnect machinery.
-            client = NATS()
-            self._nc = client
-
-            # Callbacks make connection lifecycle changes visible.
-            async def _on_reconnected() -> None:
-                _logger.warning("NATS reconnected to server")
-
-            async def _on_disconnected() -> None:
-                _logger.warning("NATS disconnected from server")
-
-            initial_handshake = True
-
-            async def _on_error(exc: Exception) -> None:
-                permanent_protocol_error = type(exc) is nats.errors.Error or isinstance(
-                    exc,
-                    (
-                        nats.errors.AuthorizationError,
-                        nats.errors.InvalidUserCredentialsError,
-                    ),
-                )
-                if initial_handshake and permanent_protocol_error:
-                    raise exc
-                # Only the class: the text of a client error can name a server
-                # address. An error of a subscription handler arrives while it
-                # is handled, so the log processor names a database error.
-                _logger.warning("NATS connection event: %s", type(exc).__name__)
-
             try:
+                nc = self._nc
+                if nc is not None:
+                    if getattr(nc, "is_connected", False):
+                        async with asyncio.timeout_at(deadline):
+                            js = nc.jetstream()
+                            await self._ensure_streams(js)
+                            self._js = js
+                            _logger.info(
+                                "Re-provisioned NATS JetStream (5 file-backed streams)"
+                            )
+                        return
+                    await self._close_unlocked()
+
+                # Keep a client reference before awaiting its initial connection so
+                # cancellation can close its socket and any reconnect machinery.
+                client = NATS()
+                self._nc = client
+
+                # Callbacks make connection lifecycle changes visible.
+                async def _on_reconnected() -> None:
+                    _logger.warning("NATS reconnected to server")
+
+                async def _on_disconnected() -> None:
+                    _logger.warning("NATS disconnected from server")
+
+                initial_handshake = True
+
+                async def _on_error(exc: Exception) -> None:
+                    permanent_protocol_error = type(
+                        exc
+                    ) is nats.errors.Error or isinstance(
+                        exc,
+                        (
+                            nats.errors.AuthorizationError,
+                            nats.errors.InvalidUserCredentialsError,
+                        ),
+                    )
+                    if initial_handshake and permanent_protocol_error:
+                        raise exc
+                    # Only the class: the text of a client error can name a server
+                    # address. An error of a subscription handler arrives while it
+                    # is handled, so the log processor names a database error.
+                    _logger.warning("NATS connection event: %s", type(exc).__name__)
+
                 async with asyncio.timeout_at(deadline):
                     await client.connect(
                         settings.nats_url,
@@ -294,62 +340,7 @@ class NatsTaskBroker:
                     )
                     initial_handshake = False
                     js = client.jetstream()
-
-                    # Provision file-backed streams with 7-day retention policy.
-                    streams = [
-                        StreamConfig(
-                            name=self._stream_name,
-                            subjects=[f"{self._subject_prefix}.>"],
-                            storage=StorageType.FILE,
-                            retention=RetentionPolicy.LIMITS,
-                            max_age=_SEVEN_DAYS_SECONDS,
-                            duplicate_window=3600,
-                        ),
-                        StreamConfig(
-                            name=self._chat_events_stream_name,
-                            subjects=[self._chat_events_subject],
-                            storage=StorageType.FILE,
-                            retention=RetentionPolicy.LIMITS,
-                            max_age=_SEVEN_DAYS_SECONDS,
-                        ),
-                        StreamConfig(
-                            name=self._notifications_events_stream_name,
-                            subjects=[self._notifications_events_subject],
-                            storage=StorageType.FILE,
-                            retention=RetentionPolicy.LIMITS,
-                            max_age=_SEVEN_DAYS_SECONDS,
-                        ),
-                        StreamConfig(
-                            name=self._outbox_events_stream_name,
-                            subjects=[self._outbox_events_subject],
-                            storage=StorageType.FILE,
-                            retention=RetentionPolicy.LIMITS,
-                            max_age=_SEVEN_DAYS_SECONDS,
-                        ),
-                        StreamConfig(
-                            name=self._cache_invalidations_stream_name,
-                            subjects=[
-                                self._cache_invalidations_subject,
-                                self._cache_revocations_subject,
-                            ],
-                            storage=StorageType.FILE,
-                            retention=RetentionPolicy.LIMITS,
-                            max_age=_SEVEN_DAYS_SECONDS,
-                        ),
-                    ]
-
-                    for stream_cfg in streams:
-                        try:
-                            await js.add_stream(config=stream_cfg)
-                        except BadRequestError as exc:
-                            if exc.err_code != 10058:
-                                raise
-                            # Reconcile existing streams without deleting messages.
-                            await js.update_stream(config=stream_cfg)
-                            _logger.info(
-                                "Reconciled existing NATS JetStream stream %s",
-                                stream_cfg.name,
-                            )
+                    await self._ensure_streams(js)
 
                     # Publish the initialized context only after every stream is ready.
                     self._js = js
@@ -365,6 +356,63 @@ class NatsTaskBroker:
                 raise
         finally:
             self._connect_lock.release()
+
+    async def _ensure_streams(self, js: Any) -> None:
+        # Provision file-backed streams with 7-day retention policy.
+        streams = [
+            StreamConfig(
+                name=self._stream_name,
+                subjects=[f"{self._subject_prefix}.>"],
+                storage=StorageType.FILE,
+                retention=RetentionPolicy.LIMITS,
+                max_age=_SEVEN_DAYS_SECONDS,
+                duplicate_window=3600,
+            ),
+            StreamConfig(
+                name=self._chat_events_stream_name,
+                subjects=[self._chat_events_subject],
+                storage=StorageType.FILE,
+                retention=RetentionPolicy.LIMITS,
+                max_age=_SEVEN_DAYS_SECONDS,
+            ),
+            StreamConfig(
+                name=self._notifications_events_stream_name,
+                subjects=[self._notifications_events_subject],
+                storage=StorageType.FILE,
+                retention=RetentionPolicy.LIMITS,
+                max_age=_SEVEN_DAYS_SECONDS,
+            ),
+            StreamConfig(
+                name=self._outbox_events_stream_name,
+                subjects=[self._outbox_events_subject],
+                storage=StorageType.FILE,
+                retention=RetentionPolicy.LIMITS,
+                max_age=_SEVEN_DAYS_SECONDS,
+            ),
+            StreamConfig(
+                name=self._cache_invalidations_stream_name,
+                subjects=[
+                    self._cache_invalidations_subject,
+                    self._cache_revocations_subject,
+                ],
+                storage=StorageType.FILE,
+                retention=RetentionPolicy.LIMITS,
+                max_age=_SEVEN_DAYS_SECONDS,
+            ),
+        ]
+
+        for stream_cfg in streams:
+            try:
+                await js.add_stream(config=stream_cfg)
+            except BadRequestError as exc:
+                if exc.err_code != 10058:
+                    raise
+                # Reconcile existing streams without deleting messages.
+                await js.update_stream(config=stream_cfg)
+                _logger.info(
+                    "Reconciled existing NATS JetStream stream %s",
+                    stream_cfg.name,
+                )
 
     async def _cleanup_after_connect_failure(self) -> None:
         try:
@@ -628,12 +676,18 @@ class NatsTaskBroker:
             )
 
     async def _retry_or_dead_letter(
-        self, msg: Any, payload: _NatsTaskPayload, error: str
+        self,
+        msg: Any,
+        payload: _NatsTaskPayload,
+        error: str,
+        *,
+        before_settle: Callable[[], None] = _noop,
     ) -> None:
         """NAK with back-off, or park the task in the DLQ once retries are spent."""
         delivered = self._num_delivered(msg)
         if delivered >= _MAX_DELIVERIES:
             if await self._dead_letter(payload, error, delivered):
+                before_settle()
                 await msg.term()
                 await self._erase_auth_email_message(msg)
                 return
@@ -650,6 +704,7 @@ class NatsTaskBroker:
         else:
             # Invalid configuration policy is unchanged by this bounded fix.
             delay = min(_RETRY_BASE_DELAY_S * 2 ** (delivered - 1), _RETRY_MAX_DELAY_S)
+        before_settle()
         await msg.nak(delay=delay)
 
     async def _dead_letter(
@@ -787,37 +842,6 @@ class NatsTaskBroker:
 
     async def run_worker(self) -> None:
         """Run the worker to process tasks from JetStream with trace continuation."""
-        while True:
-            try:
-                if self._js is None:
-                    await self.connect()
-                js = self._js
-                assert js is not None  # noqa: S101
-                sub = await js.pull_subscribe(
-                    subject=f"{self._subject_prefix}.>",
-                    durable="python-worker",
-                )
-                break
-            except asyncio.CancelledError:
-                raise
-            except (
-                OSError,
-                ConnectionError,
-                TimeoutError,
-                nats.errors.NoServersError,
-                ServiceUnavailableError,
-                nats.errors.NoRespondersError,
-                nats.errors.ConnectionClosedError,
-            ) as exc:
-                if isinstance(exc, nats.errors.ConnectionClosedError):
-                    self._js = None
-                _logger.warning(
-                    "NATS task worker connection failed; retrying",
-                    error_type=type(exc).__name__,
-                    retry_delay_seconds=_WORKER_RETRY_DELAY_S,
-                )
-                await asyncio.sleep(_WORKER_RETRY_DELAY_S)
-
         # Batch-fetch instead of fetch(1).
         # fetch(1) issues a separate JetStream FETCH request to the server for
         # every single message.  With 1 000 queued tasks this is ~1 000 network
@@ -827,15 +851,62 @@ class NatsTaskBroker:
         _batch_size = max(
             1, min(100, int(os.environ.get("NATS_FETCH_BATCH_SIZE", "20")))
         )
-
-        _logger.info("NATS Task Worker started (batch_size=%d)", _batch_size)
+        sub: Any = None
         while True:
+            if sub is None:
+                try:
+                    if self._js is None:
+                        await self.connect()
+                    js = cast("JetStreamContext", self._js)
+                    sub = await js.pull_subscribe(
+                        subject=f"{self._subject_prefix}.>",
+                        durable="python-worker",
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except (
+                    OSError,
+                    ConnectionError,
+                    TimeoutError,
+                    nats.errors.NoServersError,
+                    ServiceUnavailableError,
+                    nats.errors.NoRespondersError,
+                    BadSubscriptionError,
+                    NotFoundError,
+                    BadRequestError,
+                    nats.errors.Error,
+                ) as exc:
+                    is_dead_sub = _is_dead_subscription_error(exc)
+                    if not is_dead_sub and not isinstance(
+                        exc,
+                        (
+                            OSError,
+                            ConnectionError,
+                            TimeoutError,
+                            nats.errors.NoServersError,
+                            ServiceUnavailableError,
+                            nats.errors.NoRespondersError,
+                        ),
+                    ):
+                        raise
+                    if isinstance(exc, nats.errors.ConnectionClosedError):
+                        self._nc = None
+                    if is_dead_sub:
+                        self._js = None
+                    _logger.warning(
+                        "NATS task worker connection failed; retrying",
+                        error_type=type(exc).__name__,
+                        retry_delay_seconds=_WORKER_RETRY_DELAY_S,
+                    )
+                    await asyncio.sleep(_WORKER_RETRY_DELAY_S)
+                    continue
+                _logger.info("NATS Task Worker started (batch_size=%d)", _batch_size)
             heartbeat_task: asyncio.Task[None] | None = None
             try:
                 msgs = await sub.fetch(_batch_size, timeout=5)
                 pending = dict(enumerate(msgs))
                 heartbeat_task = asyncio.create_task(self._heartbeat_pending(pending))
-                for msg in _iter_pending(msgs, pending):
+                for idx, msg in _iter_pending(msgs, pending):
                     # P1-W5-09: Validate schema before touching any field.
                     try:
                         payload = _NatsTaskPayload.model_validate(
@@ -852,6 +923,7 @@ class NatsTaskBroker:
                             len(msg.data),
                         )
                         # ACK to prevent infinite re-delivery of permanently invalid messages.
+                        pending.pop(idx, None)
                         await msg.ack()
                         await self._erase_auth_email_message(msg)
                         continue
@@ -887,6 +959,9 @@ class NatsTaskBroker:
                                     msg,
                                     payload,
                                     f"no handler registered for task: {task_name}",
+                                    before_settle=functools.partial(
+                                        pending.pop, idx, None
+                                    ),
                                 )
                                 continue
 
@@ -956,16 +1031,25 @@ class NatsTaskBroker:
                                     _DEFAULT_TASK_TIMEOUT_S,
                                 )
                                 await self._retry_or_dead_letter(
-                                    msg, payload, "task timed out"
+                                    msg,
+                                    payload,
+                                    "task timed out",
+                                    before_settle=functools.partial(
+                                        pending.pop, idx, None
+                                    ),
                                 )
                                 continue
 
+                        pending.pop(idx, None)
                         await msg.ack()
                         await self._erase_auth_email_message(msg)
                     except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NAKs message for JetStream retry
                         _log_worker_task_failure(task_name, exc)
                         await self._retry_or_dead_letter(
-                            msg, payload, safe_error_text(exc)
+                            msg,
+                            payload,
+                            safe_error_text(exc),
+                            before_settle=functools.partial(pending.pop, idx, None),
                         )
             except nats.errors.TimeoutError:
                 continue
@@ -974,6 +1058,18 @@ class NatsTaskBroker:
                     # The rest of the batch is abandoned: no heartbeats during the
                     # pause, so that JetStream redelivers it.
                     heartbeat_task.cancel()
+                if _is_dead_subscription_error(exc):
+                    if isinstance(exc, nats.errors.ConnectionClosedError):
+                        self._nc = None
+                    self._js = None
+                    sub = None
+                    _logger.warning(
+                        "NATS pull subscription lost; reconnecting",
+                        error_type=type(exc).__name__,
+                        retry_delay_seconds=_WORKER_RETRY_DELAY_S,
+                    )
+                    await asyncio.sleep(_WORKER_RETRY_DELAY_S)
+                    continue
                 _logger.error(
                     "Broker worker error",
                     error_type=type(exc).__name__,

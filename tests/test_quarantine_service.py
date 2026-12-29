@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import settings
 from app.models.quarantine import QuarantineReservation, QuarantineStorageScope
+from app.services import quarantine as quarantine_module
 from app.services.quarantine import (
     QuarantineInventoryIncomplete,
     QuarantineQuotaExceeded,
@@ -33,6 +34,7 @@ from app.services.storage import (
     StaticFSStorage,
     UnsafeQuarantineInventoryKey,
 )
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.fixture
@@ -421,6 +423,58 @@ async def test_unsafe_s3_inventory_blocks_admission_but_does_not_starve_known_cl
         scope = await session.get(QuarantineStorageScope, service.scope_id)
     assert scope is not None and scope.inventory_complete is False
     assert await _reservations(ledger_factory) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [
+        RuntimeError("Quarantine inventory scan limit exceeded"),
+        FileNotFoundError("directory removed during scan"),
+    ],
+)
+async def test_sweep_reclaims_expired_rows_when_inventory_scan_fails(
+    tmp_path: Path,
+    ledger_factory: async_sessionmaker[AsyncSession],
+    error: Exception,
+) -> None:
+    class FailingInventoryStorage(StaticFSStorage):
+        async def list_quarantine_page(
+            self, cursor: str | None, *, limit: int
+        ) -> QuarantineStoragePage:
+            del cursor, limit
+            raise error
+
+    backing_file = tmp_path / "quarantine" / "expired.bin"
+    backing_file.parent.mkdir(parents=True)
+    backing_file.write_bytes(b"old")
+    backend = FailingInventoryStorage(tmp_path)
+    service = _service(backend, ledger_factory)
+    async with ledger_factory() as session, session.begin():
+        session.add(QuarantineStorageScope(scope_id=service.scope_id))
+        await session.flush()
+        session.add(
+            QuarantineReservation(
+                scope_id=service.scope_id,
+                object_key="quarantine/expired.bin",
+                size_bytes=3,
+                status="stored",
+                expires_at=datetime.now(UTC) - timedelta(seconds=1),
+            )
+        )
+
+    with captured_log_events(quarantine_module) as events:
+        deleted = await service.sweep_once()
+
+    assert deleted == 1
+    assert not backing_file.exists()
+    assert await _reservations(ledger_factory) == []
+    assert any(
+        entry.get("log_level") == "warning"
+        and "inventory" in str(entry.get("event", "")).lower()
+        and "reconcil" in str(entry.get("event", "")).lower()
+        for entry in events
+    )
 
 
 def test_storage_scope_is_stable_and_configurable(tmp_path: Path) -> None:

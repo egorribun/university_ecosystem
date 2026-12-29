@@ -663,6 +663,7 @@ async def clear_redis_between_tests(
     This prevents rate limits and cache data from leaking between tests.
     """
     await mock_global_redis.flushall()
+    from app.api.dlq import get_dlq_circuit_breaker
     from app.core.ratelimit import clear_memory_state
     from app.core.ratelimit.circuit_breaker import get_circuit_breaker
 
@@ -673,8 +674,11 @@ async def clear_redis_between_tests(
     # contract tests through the stricter fallback path.
     rate_limit_breaker = get_circuit_breaker()
     rate_limit_breaker.reset_for_testing()
+    dlq_breaker = get_dlq_circuit_breaker()
+    dlq_breaker.reset_for_testing()
     yield
     rate_limit_breaker.reset_for_testing()
+    dlq_breaker.reset_for_testing()
 
 
 @pytest.fixture(autouse=True)

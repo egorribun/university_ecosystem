@@ -10,9 +10,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import create_engine, select
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.event import listens_for
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql.elements import TextClause
+from sqlalchemy.sql.elements import ClauseElement, TextClause
 
 from app.core.tenant import bypass_rls_ctx, get_current_tenant, tenant_id_ctx
 from app.models import Group, Notification, Schedule, User
@@ -771,3 +772,275 @@ async def test_generate_schedule_reminders_reschedules_within_four_hours_and_ded
         f"schedule-reminder:{lesson.id}:{int(t1.timestamp())}",
         f"schedule-reminder:{lesson.id}:{int(t2.timestamp())}",
     }
+
+
+@pytest.mark.asyncio
+async def test_generate_reminders_chunks_large_user_in_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = dt.datetime(2026, 1, 5, 10, 0, tzinfo=dt.UTC)
+    _freeze_clock(monkeypatch, fixed_now)
+    monkeypatch.setattr(schedule_reminders.settings, "campus_timezone", "UTC")
+
+    tenant_id = uuid.UUID(int=1)
+    group_id = uuid.UUID(int=2)
+    lesson = _lesson(
+        id=uuid.UUID(int=3),
+        group_id=group_id,
+        weekday="monday",
+        parity="both",
+        start_time=dt.datetime(1970, 1, 5, 10, 2, tzinfo=dt.UTC),
+    )
+    due_at = dt.datetime(2026, 1, 5, 10, 2, tzinfo=dt.UTC)
+    dedupe_key = f"schedule-reminder:{lesson.id}:{int(due_at.timestamp())}"
+    all_users = [uuid.UUID(int=100 + index) for index in range(33_000)]
+
+    pg_dialect = postgresql.dialect()
+    param_counts: list[int] = []
+    notification_param_counts: list[int] = []
+    queried_notification_users: set[uuid.UUID] = set()
+    excluded_users: set[uuid.UUID] = set()
+    notified_users: list[uuid.UUID] = []
+
+    class _PgSession:
+        bind = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        def get_bind(self) -> SimpleNamespace:
+            return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        async def execute(
+            self, statement: ClauseElement, params: object = None
+        ) -> _FakeResult:
+            del params
+            if isinstance(statement, TextClause):
+                return _FakeResult()
+            compiled = statement.compile(
+                dialect=pg_dialect,
+                compile_kwargs={"render_postcompile": True},
+            )
+            bound = compiled.params or {}
+            param_counts.append(len(bound))
+            sql = str(compiled)
+            if "FROM schedule" in sql:
+                return _FakeResult(rows=[(lesson, tenant_id, tenant_id)])
+            if "FROM users" in sql:
+                return _FakeResult(
+                    rows=[(uid, group_id, tenant_id) for uid in all_users]
+                )
+            if "FROM notifications" in sql:
+                notification_param_counts.append(len(bound))
+                chunk_users = {
+                    value for value in bound.values() if isinstance(value, uuid.UUID)
+                }
+                queried_notification_users.update(chunk_users)
+                candidate = min(chunk_users - excluded_users, default=None)
+                if candidate is None:
+                    return _FakeResult()
+                excluded_users.add(candidate)
+                return _FakeResult(rows=[(candidate, dedupe_key, tenant_id)])
+            raise AssertionError(f"Unexpected query: {sql}")
+
+    async def fake_create(
+        _db: object, *, user_ids: list[uuid.UUID], **_kwargs: object
+    ) -> int:
+        notified_users.extend(user_ids)
+        return len(user_ids)
+
+    monkeypatch.setattr(
+        schedule_reminders, "create_notifications_for_users", fake_create
+    )
+    bypass_token = bypass_rls_ctx.set(False)
+    tenant_token = tenant_id_ctx.set("")
+    try:
+        count = await schedule_reminders.generate_schedule_reminders(_PgSession())
+    finally:
+        tenant_id_ctx.reset(tenant_token)
+        bypass_rls_ctx.reset(bypass_token)
+
+    assert param_counts
+    assert max(param_counts) <= 32_767
+    assert len(notification_param_counts) >= 2
+    assert queried_notification_users == set(all_users)
+    assert len(excluded_users) == len(notification_param_counts)
+    assert set(notified_users) == set(all_users) - excluded_users
+    assert count == len(all_users) - len(excluded_users)
+
+
+@pytest.mark.asyncio
+async def test_generate_reminders_chunks_large_group_and_dedupe_in_lists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = dt.datetime(2026, 1, 5, 10, 0, tzinfo=dt.UTC)
+    _freeze_clock(monkeypatch, fixed_now)
+    monkeypatch.setattr(schedule_reminders.settings, "campus_timezone", "UTC")
+    monkeypatch.setattr(
+        schedule_reminders,
+        "build_schedule_reminder_message",
+        lambda lesson, **_kwargs: (
+            "Upcoming",
+            "Body",
+            f"schedule-reminder:{lesson.id}",
+            {},
+            {},
+            {},
+            f"schedule-reminder:{lesson.id}:1",
+        ),
+    )
+
+    tenant_id = uuid.UUID(int=1)
+    group_count = 10_005
+    lessons = [
+        _lesson(
+            id=uuid.UUID(int=30_000 + index),
+            group_id=uuid.UUID(int=10_000 + index),
+            weekday="monday",
+            parity="both",
+            start_time=dt.datetime(1970, 1, 5, 10, 2, tzinfo=dt.UTC),
+        )
+        for index in range(group_count)
+    ]
+    user_by_group = {
+        lesson.group_id: uuid.UUID(int=50_000 + index)
+        for index, lesson in enumerate(lessons)
+    }
+    expected_dedupe_keys = {f"schedule-reminder:{lesson.id}:1" for lesson in lessons}
+
+    pg_dialect = postgresql.dialect()
+    param_counts: list[int] = []
+    users_param_counts: list[int] = []
+    notification_param_counts: list[int] = []
+    queried_group_union: set[uuid.UUID] = set()
+    queried_dedupe_union: set[str] = set()
+    notified_users: list[uuid.UUID] = []
+
+    class _PgSession:
+        bind = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        def get_bind(self) -> SimpleNamespace:
+            return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        async def execute(
+            self, statement: ClauseElement, params: object = None
+        ) -> _FakeResult:
+            del params
+            if isinstance(statement, TextClause):
+                return _FakeResult()
+            compiled = statement.compile(
+                dialect=pg_dialect,
+                compile_kwargs={"render_postcompile": True},
+            )
+            bound = compiled.params or {}
+            param_counts.append(len(bound))
+            sql = str(compiled)
+            if "FROM schedule" in sql:
+                return _FakeResult(
+                    rows=[(lesson, tenant_id, tenant_id) for lesson in lessons]
+                )
+            if "FROM users" in sql:
+                users_param_counts.append(len(bound))
+                queried_groups = {
+                    value for value in bound.values() if isinstance(value, uuid.UUID)
+                }
+                queried_group_union.update(queried_groups)
+                return _FakeResult(
+                    rows=[
+                        (user_by_group[gid], gid, tenant_id)
+                        for gid in queried_groups
+                        if gid in user_by_group
+                    ]
+                )
+            if "FROM notifications" in sql:
+                notification_param_counts.append(len(bound))
+                queried_dedupe_union.update(
+                    value
+                    for value in bound.values()
+                    if isinstance(value, str) and value.startswith("schedule-reminder:")
+                )
+                return _FakeResult()
+            raise AssertionError(f"Unexpected query: {sql}")
+
+    async def fake_create(
+        _db: object, *, user_ids: list[uuid.UUID], **_kwargs: object
+    ) -> int:
+        notified_users.extend(user_ids)
+        return len(user_ids)
+
+    monkeypatch.setattr(
+        schedule_reminders, "create_notifications_for_users", fake_create
+    )
+    bypass_token = bypass_rls_ctx.set(False)
+    tenant_token = tenant_id_ctx.set("")
+    try:
+        count = await schedule_reminders.generate_schedule_reminders(_PgSession())
+    finally:
+        tenant_id_ctx.reset(tenant_token)
+        bypass_rls_ctx.reset(bypass_token)
+
+    assert param_counts
+    assert max(param_counts) <= 32_767
+    assert len(users_param_counts) >= 2
+    assert len(notification_param_counts) >= 2
+    assert queried_group_union == set(user_by_group)
+    assert queried_dedupe_union == expected_dedupe_keys
+    assert len(notified_users) == group_count
+    assert set(notified_users) == set(user_by_group.values())
+    assert count == group_count
+
+
+@pytest.mark.asyncio
+async def test_generate_reminders_dedupes_across_window_exceeding_four_hours(
+    db_session: AsyncSession,
+    user_factory: _UserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.notifications import delivery as notification_delivery
+
+    monkeypatch.setattr(schedule_reminders.settings, "campus_timezone", "UTC")
+    lesson_start = dt.datetime(2026, 1, 5, 12, 0, tzinfo=dt.UTC)
+    first_call_at = lesson_start - dt.timedelta(minutes=299)
+    second_call_at = lesson_start - dt.timedelta(minutes=50)
+
+    clock = SimpleNamespace(**vars(dt))
+    clock.datetime = _FixedDateTime
+    monkeypatch.setattr(notification_delivery, "dt", clock)
+    _freeze_clock(monkeypatch, first_call_at)
+
+    group = Group(name="Wide-Window-Group")
+    db_session.add(group)
+    await db_session.flush()
+    user = await user_factory(is_active=True, group_id=group.id)
+    user_id = user.id
+
+    lesson = Schedule(
+        group_id=group.id,
+        subject="Chemistry",
+        weekday="monday",
+        parity="both",
+        start_time=dt.datetime(1970, 1, 5, 12, 0, tzinfo=dt.UTC),
+        end_time=dt.datetime(1970, 1, 5, 13, 30, tzinfo=dt.UTC),
+    )
+    db_session.add(lesson)
+    await db_session.commit()
+
+    first_created = await schedule_reminders.generate_schedule_reminders(
+        db_session, window_minutes=300
+    )
+    assert first_created == 1
+    await db_session.commit()
+
+    _freeze_clock(monkeypatch, second_call_at)
+    second_created = await schedule_reminders.generate_schedule_reminders(
+        db_session, window_minutes=300
+    )
+    assert second_created == 0
+
+    rows = (
+        (
+            await db_session.execute(
+                select(Notification).where(Notification.user_id == user_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1

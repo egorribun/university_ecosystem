@@ -12,6 +12,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from functools import partial
+from itertools import batched
 from typing import TYPE_CHECKING, Any, cast
 from zoneinfo import ZoneInfo
 
@@ -44,6 +45,7 @@ from app.services.notifications.delivery import (
     create_notifications_for_users,
     only_active_users,
 )
+from app.services.push_topics import IN_LIST_CHUNK
 
 if TYPE_CHECKING:
     import uuid
@@ -510,28 +512,31 @@ async def _generate_schedule_reminders(
         if tenant_scoped
         else (User.id, User.group_id)
     )
-    users_stmt = (
-        select(*user_columns)
-        .where(User.group_id.in_(group_ids))
-        .where(User.is_active.is_(True))
-    )
-    user_rows = await db.execute(users_stmt)
     group_users: dict[tuple[uuid.UUID, uuid.UUID | None], set[uuid.UUID]] = defaultdict(
         set
     )
-    for row in user_rows:
-        user_id, group_id = row[:2]
-        tenant = row[2] if tenant_scoped else None
-        if user_id is None or group_id is None:
-            continue
-        if tenant_scoped and tenant is None:
-            continue
-        group_users[(group_id, tenant)].add(user_id)
+    for group_chunk in batched(group_ids, IN_LIST_CHUNK, strict=False):
+        users_stmt = (
+            select(*user_columns)
+            .where(User.group_id.in_(list(group_chunk)))
+            .where(User.is_active.is_(True))
+        )
+        user_rows = await db.execute(users_stmt)
+        for row in user_rows:
+            user_id, group_id = row[:2]
+            tenant = row[2] if tenant_scoped else None
+            if user_id is None or group_id is None:
+                continue
+            if tenant_scoped and tenant is None:
+                continue
+            group_users[(group_id, tenant)].add(user_id)
 
     if not any(group_users.values()):
         return 0
 
-    dup_since = now_utc - dt.timedelta(hours=4)
+    dup_since = now_utc - max(
+        dt.timedelta(hours=4), dt.timedelta(minutes=window_minutes + 1)
+    )
     all_user_ids = {uid for users in group_users.values() for uid in users}
     existing_by_dedupe: dict[tuple[str, uuid.UUID | None], set[uuid.UUID]] = (
         defaultdict(set)
@@ -550,23 +555,25 @@ async def _generate_schedule_reminders(
             if tenant_scoped
             else (Notification.user_id, Notification.dedupe_key)
         )
-        existing_stmt = (
-            select(*notification_columns)
-            .where(
-                Notification.user_id.in_(all_user_ids),
-                Notification.url == "/schedule",
-                Notification.created_at >= dup_since,
-                Notification.dedupe_key.in_(dedupe_keys),
-            )
-            .distinct()
-        )
-        existing_rows = await db.execute(existing_stmt)
-        for row in existing_rows:
-            user_id, dedupe_key = row[:2]
-            if user_id is None or dedupe_key is None:
-                continue
-            existing_tenant = row[2] if tenant_scoped else None
-            existing_by_dedupe[(str(dedupe_key), existing_tenant)].add(user_id)
+        for user_chunk in batched(all_user_ids, IN_LIST_CHUNK, strict=False):
+            for key_chunk in batched(dedupe_keys, IN_LIST_CHUNK, strict=False):
+                existing_stmt = (
+                    select(*notification_columns)
+                    .where(
+                        Notification.user_id.in_(list(user_chunk)),
+                        Notification.url == "/schedule",
+                        Notification.created_at >= dup_since,
+                        Notification.dedupe_key.in_(list(key_chunk)),
+                    )
+                    .distinct()
+                )
+                existing_rows = await db.execute(existing_stmt)
+                for row in existing_rows:
+                    user_id, dedupe_key = row[:2]
+                    if user_id is None or dedupe_key is None:
+                        continue
+                    existing_tenant = row[2] if tenant_scoped else None
+                    existing_by_dedupe[(str(dedupe_key), existing_tenant)].add(user_id)
 
     action_title = translate("notifications.actions.open_schedule", locale=None)
     total_created = 0

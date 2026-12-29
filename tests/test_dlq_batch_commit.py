@@ -78,7 +78,7 @@ async def test_trigger_dlq_replay_commits_first_batch_before_second_batch_fails(
 ) -> None:
     breaker = RedisCircuitBreaker()
     monkeypatch.setattr(DeadLetterQueue, "_replay_lock", asyncio.Lock())
-    monkeypatch.setattr(dlq_api, "get_circuit_breaker", lambda: breaker)
+    monkeypatch.setattr(dlq_api, "get_dlq_circuit_breaker", lambda: breaker)
 
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'dlq_batch.db'}")
     try:
@@ -130,7 +130,7 @@ async def test_trigger_dlq_replay_preserves_skip_locked_and_response(
 ) -> None:
     breaker = RedisCircuitBreaker()
     monkeypatch.setattr(DeadLetterQueue, "_replay_lock", asyncio.Lock())
-    monkeypatch.setattr(dlq_api, "get_circuit_breaker", lambda: breaker)
+    monkeypatch.setattr(dlq_api, "get_dlq_circuit_breaker", lambda: breaker)
 
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'dlq_batch.db'}")
     try:
