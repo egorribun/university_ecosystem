@@ -180,12 +180,11 @@ covers every upload. The `static-data` volume is not used for uploads in
 production, and a first production start needs no copy from it.
 
 1. Quiesce the writers and keep the two stores running, with the same files and
-   profiles as the deployment (a host that runs Temporal also passes
-   `--profile temporal` here and in step 3):
+   profiles as the deployment (a host that runs Temporal also passes `--profile temporal` here and in step 3, and adds `file-processor` to the `stop` service list):
 
    ```bash
    docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml \
-     stop caddy frontend gateway ws-hub file-processor backend outbox-worker notifications-worker
+     stop caddy frontend gateway ws-hub backend outbox-worker notifications-worker
    ```
 
    Pause operator scripts and external clients as described above; the command does
