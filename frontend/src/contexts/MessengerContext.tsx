@@ -47,9 +47,10 @@ function applyMonotonicReadReceipt(
   const current = Array.isArray(receipts) ? receipts : []
   const existing = current.find((r) => r?.user_id === userId)
   if (!existing) return [...current, { user_id: userId, last_read_at: readAt }]
+  if (existing.last_read_at === readAt) return null
   const existingEpoch = messageEpochMicroseconds(existing.last_read_at)
   const incomingEpoch = messageEpochMicroseconds(readAt)
-  if (existingEpoch !== null && (incomingEpoch === null || incomingEpoch < existingEpoch)) {
+  if (existingEpoch !== null && (incomingEpoch === null || incomingEpoch <= existingEpoch)) {
     return null
   }
   return current.map((r) => (r?.user_id === userId ? { ...r, last_read_at: readAt } : r))

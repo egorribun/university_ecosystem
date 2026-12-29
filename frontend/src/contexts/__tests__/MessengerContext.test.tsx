@@ -704,6 +704,55 @@ describe("MessengerContext", () => {
       expect(updatedList?.items[0]?.read_receipts).toEqual(expectedReceipt)
     })
 
+    it.each([
+      ["identical timestamp", "2026-12-01T20:00:00.000000Z", "2026-12-01T20:00:00.000000Z"],
+      [
+        "equivalent offset timestamp",
+        "2026-12-01T20:00:00.000000Z",
+        "2026-12-01T23:00:00.000000+03:00",
+      ],
+    ])(
+      "preserves cached references when an %s read receipt arrives",
+      async (_label, initialReadAt, incomingReadAt) => {
+        renderHook(() => useMessenger(), { wrapper })
+        const queryClient = currentQueryClient!
+        const callArgs = mocks.useChatWebSocket.mock.calls[0]![0] as {
+          onRead: (chatId: string, userId: string, readAt: string) => void
+        }
+
+        await waitFor(() => expect(queryClient.getQueryData(["chats"])).toBeDefined())
+
+        const chatId = "chat-1"
+        const userId = "user-2"
+        const initialChat = {
+          id: chatId,
+          participants: [],
+          unread_count: 0,
+          created_at: "",
+          updated_at: "",
+          read_receipts: [{ user_id: userId, last_read_at: initialReadAt }],
+        }
+        const initialList = {
+          items: [initialChat],
+          has_more: false,
+          next_cursor: null,
+        }
+        queryClient.setQueryData(["chats", chatId], initialChat)
+        queryClient.setQueryData(["chats"], initialList)
+        const beforeChat = queryClient.getQueryData(["chats", chatId])
+        const beforeList = queryClient.getQueryData(["chats"])
+        expect(beforeChat).toBeDefined()
+        expect(beforeList).toBeDefined()
+
+        act(() => {
+          callArgs.onRead(chatId, userId, incomingReadAt)
+        })
+
+        expect(queryClient.getQueryData(["chats", chatId])).toBe(beforeChat)
+        expect(queryClient.getQueryData(["chats"])).toBe(beforeList)
+      }
+    )
+
     it("clears presenceMap on logout and user switch, and ignores stale callbacks", async () => {
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
       let latest!: ReturnType<typeof useMessenger>
