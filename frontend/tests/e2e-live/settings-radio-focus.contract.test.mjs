@@ -188,6 +188,8 @@ test("semantic tokens use production CSS without changing saved theme", async ()
     )
   }
   assert.match(spec, /expect\(tokens\.cohort\)\.toHaveLength\(7\)/u)
+  assert.match(spec, /for \(const probe of tokens\.cohort\)/u)
+  assert.match(spec, /expect\.soft\(probe\.actual, label\)\.toBe\(probe\.expected\)/u)
   assert.match(spec, /finally\s*\{\s*probe\.remove\(\)/u)
   assert.match(spec, /finally\s*\{\s*host\.remove\(\)/u)
   assert.doesNotMatch(
