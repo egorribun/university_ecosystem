@@ -17,7 +17,7 @@
     The pull request number to merge. Required.
 
 .PARAMETER MergeTitle
-    Optional custom subject for the merge commit (alias: SquashTitle).
+    Optional custom subject for the merge commit.
     Defaults to the PR title fetched from GitHub.
 
 .EXAMPLE
@@ -29,7 +29,6 @@ param(
     [Parameter(Mandatory)]
     [int] $PrNumber,
 
-    [Alias("SquashTitle")]
     [string] $MergeTitle = ""
 )
 
