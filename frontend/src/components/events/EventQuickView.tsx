@@ -31,7 +31,7 @@ const SCHEDULE_OPTIONS: Intl.DateTimeFormatOptions = {
   year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
-  hour12: false,
+  hourCycle: "h23",
 }
 
 const toTime = (value: string | undefined) => (value ? new Date(value).getTime() : Number.NaN)
