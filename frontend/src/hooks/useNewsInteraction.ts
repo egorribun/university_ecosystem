@@ -233,7 +233,11 @@ function withoutComment(data: InteractionPages, commentId: string): InteractionP
 function withoutUnsent(data: InteractionPages, commentId: string): InteractionPages {
   const pages = mapPages(data, (page) =>
     page.pendingComments?.includes(commentId)
-      ? { ...page, comments_count: page.comments_count! - 1 }
+      ? {
+          ...page,
+          comments_count: page.comments_count! - 1,
+          pendingComments: page.pendingComments.filter((id) => id !== commentId),
+        }
       : page
   )
   return mapSent(pages, (sent) => sent.filter((entry) => entry.comment.id !== commentId))
@@ -521,13 +525,18 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
           const listed = data.pages.some((page) => page.comments.some((c) => c.id === comment.id))
           // A read made while sending may have replaced the count that included
           // this comment with one from before the server stored it.
-          const pages = mapPages(data, (page) =>
-            !listed &&
-            !page.pendingComments?.includes(optimisticId) &&
-            page.serverCommentsCount! <= countBefore
-              ? { ...page, comments_count: page.comments_count! + 1 }
-              : page
-          )
+          const pages = mapPages(data, (page) => {
+            const hadPending = page.pendingComments?.includes(optimisticId) ?? false
+            const bumpCount = !listed && !hadPending && page.serverCommentsCount! <= countBefore
+            if (!hadPending && !bumpCount) return page
+            return {
+              ...page,
+              ...(hadPending && {
+                pendingComments: page.pendingComments!.filter((id) => id !== optimisticId),
+              }),
+              ...(bumpCount && { comments_count: page.comments_count! + 1 }),
+            }
+          })
           return mapSent(pages, (sent) => [
             ...sent.filter((entry) => entry.comment.id !== optimisticId),
             { comment, confirmedAt, ownsSession },

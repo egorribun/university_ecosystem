@@ -9,7 +9,11 @@ import api from "@/api/client"
 import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { User } from "@/types/User"
-import { useNewsInteraction, type NewsComment } from "../useNewsInteraction"
+import {
+  OPTIMISTIC_COMMENT_ID_PREFIX,
+  useNewsInteraction,
+  type NewsComment,
+} from "../useNewsInteraction"
 import { deferred } from "@/tests/helpers/testHarness"
 
 const reader = vi.hoisted(() => ({
@@ -768,5 +772,126 @@ describe("useNewsInteraction — the reader's comment beyond the loaded pages", 
     })
 
     expect(JSON.stringify(view.client.getQueryData(KEY))).not.toContain(stored.id)
+  })
+
+  const readCachedPage = (client: QueryClient) =>
+    client.getQueryData<{ pages: Array<{ pendingComments?: string[]; comments_count?: number }> }>(
+      KEY
+    )?.pages[0]
+
+  it("removes the optimistic id from pendingComments when a post succeeds without reloading comments", async () => {
+    const posted = deferred<AxiosResponse<NewsComment>>()
+    const post = vi.spyOn(api, "post").mockReturnValueOnce(posted.promise)
+    const get = vi.spyOn(api, "get")
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const hook = renderHook(
+      () =>
+        useNewsInteraction(NEWS_ID, {
+          initialData: { likes_count: 0, comments_count: 1 },
+          loadComments: false,
+        }),
+      {
+        wrapper: ({ children }: PropsWithChildren) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    )
+    let outcome!: Promise<unknown>
+    try {
+      await act(async () => {
+        outcome = hook.result.current.addComment("mine")
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledOnce())
+
+      const before = readCachedPage(client)
+      const optimisticId = before?.pendingComments?.[0]
+      expect(optimisticId?.startsWith(OPTIMISTIC_COMMENT_ID_PREFIX)).toBe(true)
+      expect(before?.comments_count).toBe(2)
+
+      await act(async () => {
+        posted.resolve(respond(makeComment(90, "mine")))
+        await outcome
+      })
+
+      const after = readCachedPage(client)
+      expect(after?.comments_count).toBe(2)
+      expect(after?.pendingComments ?? []).not.toContain(optimisticId)
+      expect(after?.pendingComments ?? []).toEqual([])
+      expect(hook.result.current.interactions?.comments.map((c) => c.content)).toEqual(["mine"])
+      expect(get).not.toHaveBeenCalled()
+    } finally {
+      posted.resolve(respond(makeComment(90, "mine")))
+      hook.unmount()
+      client.clear()
+    }
+  })
+
+  it("removes only the failed comment id from pendingComments while keeping other pending posts", async () => {
+    const first = deferred<AxiosResponse<NewsComment>>()
+    const second = deferred<AxiosResponse<NewsComment>>()
+    const post = vi
+      .spyOn(api, "post")
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+    const get = vi.spyOn(api, "get")
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const hook = renderHook(
+      () =>
+        useNewsInteraction(NEWS_ID, {
+          initialData: { likes_count: 0, comments_count: 1 },
+          loadComments: false,
+        }),
+      {
+        wrapper: ({ children }: PropsWithChildren) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    )
+    let firstOutcome!: Promise<unknown>
+    let secondOutcome!: Promise<unknown>
+    try {
+      await act(async () => {
+        firstOutcome = hook.result.current.addComment("first")
+        void firstOutcome.catch(() => {})
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+      await act(async () => {
+        secondOutcome = hook.result.current.addComment("second")
+        void secondOutcome.catch(() => {})
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+
+      const before = readCachedPage(client)
+      const [firstId, secondId] = before?.pendingComments ?? []
+      expect(firstId?.startsWith(OPTIMISTIC_COMMENT_ID_PREFIX)).toBe(true)
+      expect(secondId?.startsWith(OPTIMISTIC_COMMENT_ID_PREFIX)).toBe(true)
+      expect(firstId).not.toBe(secondId)
+      expect(before?.comments_count).toBe(3)
+
+      await act(async () => {
+        first.reject(new Error("Network Error"))
+        await expect(firstOutcome).rejects.toThrow("Network Error")
+      })
+
+      const afterFirstFailure = readCachedPage(client)
+      expect(afterFirstFailure?.comments_count).toBe(2)
+      expect(afterFirstFailure?.pendingComments ?? []).not.toContain(firstId)
+      expect(afterFirstFailure?.pendingComments ?? []).toContain(secondId)
+
+      await act(async () => {
+        second.reject(new Error("Network Error"))
+        await expect(secondOutcome).rejects.toThrow("Network Error")
+      })
+
+      const afterSecondFailure = readCachedPage(client)
+      expect(afterSecondFailure?.comments_count).toBe(1)
+      expect(afterSecondFailure?.pendingComments ?? []).toEqual([])
+      expect(get).not.toHaveBeenCalled()
+    } finally {
+      first.resolve(respond(makeComment(91, "first")))
+      second.resolve(respond(makeComment(92, "second")))
+      hook.unmount()
+      client.clear()
+    }
   })
 })
