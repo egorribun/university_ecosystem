@@ -924,6 +924,7 @@ export const useMessengerController = () => {
           return new Date(receipt.last_read_at).getTime() >= new Date(m.created_at).getTime()
         }).length
       }
+      const isRead = seenByCount !== undefined ? seenByCount > 0 : m.read_status
 
       return {
         id: m.id,
@@ -937,7 +938,7 @@ export const useMessengerController = () => {
         text: m.content,
         timestamp: formatMessageTime(m.created_at, displayTimeZone),
         isMe,
-        status: (m.read_status ? "read" : "sent") as "read" | "sent",
+        status: (isRead ? "read" : "sent") as "read" | "sent",
         readAt: m.read_at ?? null,
         readAtLabel: m.read_at ? formatMessageTime(m.read_at, displayTimeZone) : undefined,
         isLastRead: m.id === lastReadId,
@@ -1050,7 +1051,7 @@ export const useMessengerController = () => {
     (state: readonly PendingOptimisticMessage[], pending: PendingOptimisticMessage) =>
       confirmedOptimisticIds.has(pending.message.id) ? state : [...state, pending]
   )
-  const optimisticMessages = useMemo(() => {
+  const optimisticMessages = useMemo<UiMessage[]>(() => {
     const pendingForChat = pendingOptimisticMessages
       .filter((entry) => entry.chatId === selectedChatId)
       .map((entry) => entry.message)
