@@ -39,6 +39,7 @@ from app.api.validation import (
     require_teacher_or_admin,
 )
 from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
+from app.core import database
 from app.core.cache_versioning import events_cache_version
 from app.core.config import settings
 from app.core.di.read_replica import READ_COMPONENT
@@ -506,6 +507,22 @@ async def my_events(
         ) from exc
 
 
+async def _cleanup_unreferenced_event_file(url: str) -> None:
+    """Delete an uploaded event file only if a fresh primary query finds no row."""
+    try:
+        async with database.async_session() as verify_db:
+            existing_id = await verify_db.scalar(
+                select(models.EventFile.id)
+                .where(models.EventFile.file_url == url)
+                .limit(1)
+            )
+    except (SQLAlchemyError, ConnectionError, OSError):
+        logger.warning("event_file_reference_check_failed")
+        return
+    if existing_id is None:
+        await delete_static_file(url)
+
+
 @router.post(
     "/{event_id}/upload_file",
     response_model=schemas.EventFileOut,
@@ -542,8 +559,14 @@ async def upload_event_file(
     try:
         await db.commit()
     except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — rollback and cleanup file then re-raise
-        await db.rollback()
-        await delete_static_file(str(url))
+        rollback_succeeded = True
+        try:
+            await db.rollback()
+        except (SQLAlchemyError, ConnectionError, OSError):
+            rollback_succeeded = False
+            logger.warning("event_file_rollback_failed")
+        if rollback_succeeded:
+            await _cleanup_unreferenced_event_file(str(url))
         raise
     # The row is committed now: its file stays, whatever happens next.
     await db.refresh(ef)
