@@ -8,12 +8,14 @@ from collections.abc import Callable
 from contextlib import suppress
 from types import SimpleNamespace
 
-# Import tasks to ensure they are registered with the broker
 from app.core.di_provider import create_dishka_container
 from app.core.logging import configure_logging, get_logger
 from app.core.nats_broker import broker, set_app
+from app.tasks import cleanups, email
 
 logger = get_logger(__name__)
+# Keep task modules referenced so they stay imported and register with the broker.
+_REGISTERED_TASK_MODULES = (cleanups, email)
 
 
 def _install_signal_handlers(
