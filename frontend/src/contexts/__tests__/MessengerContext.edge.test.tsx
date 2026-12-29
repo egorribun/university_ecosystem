@@ -339,8 +339,8 @@ describe("MessengerContext edge contracts", () => {
       const safeChatId = "c".repeat(63)
       const unsafeUserId = "u".repeat(64)
       const safeUserId = "u".repeat(63)
-      const tooLongReadAt = "r".repeat(64)
-      const maxValidReadAt = "r".repeat(63)
+      const tooLongReadAt = `2026-07-13T18:00:00.${"0".repeat(43)}Z`
+      const maxValidReadAt = `2026-07-13T18:00:00.${"0".repeat(42)}Z`
 
       queryClient.setQueryData(["chats", unsafeChatId], {
         id: unsafeChatId,
