@@ -152,10 +152,12 @@ marker and run-scoped idempotency keys.
 3. A disposable Compose project named `ue-wsload-<label>`: the layered files of the nightly
    `load-and-chaos` job (base, infra, go, `docker-compose.ci-loadtest.yml`) plus
    `tests/performance/ws_load/compose.metrics.yml`, which publishes the hub metrics listener and
-   the backend on loopback and keeps every hub default. Prepare `.env` and `.secrets` exactly as
-   the steps "Prepare full chaos compose environment" and "Start the chaos dependency closure" of
-   `.github/workflows/nightly-full-gate.yml` do, with random throwaway secrets;
-   `python -m scripts.loadtest preflight --prepare-dir <dir>` accepts either the clean detached
+   the backend on loopback and keeps every hub default. Follow the layering and `.secrets/`
+   generation of "Prepare full chaos compose environment" and "Start the chaos dependency closure"
+   in `.github/workflows/nightly-full-gate.yml`, noting that the workflow uses
+   `cp .env.example .env` plus job `env:` overrides and only generates random `.secrets/`
+   material, whereas `python -m scripts.loadtest preflight --prepare-dir <dir>` generates random
+   throwaway secrets for both `.env` and `.secrets/`. It accepts either the clean detached
    worktree root (where Compose reads `./.env` and `./.secrets/`, allowed when the four target
    files are git-ignored) or a git-ignored directory (if staging elsewhere before copying them to
    the worktree root), and renders matching throwaway `.env` and `.secrets/` files without starting
