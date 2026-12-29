@@ -1,0 +1,579 @@
+"""Tests for removing abandoned unpublished event drafts and their pictures."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.tenant import (
+    get_bypass_rls,
+    get_current_tenant,
+    set_current_tenant,
+    tenant_id_ctx,
+)
+from app.models import Event, EventAttendance, EventFile, News, Tenant
+from app.repositories.event_repository import EventRepository
+from app.services import event_image_cleanup
+from app.services.event_image_cleanup import (
+    EVENT_IMAGE_PREFIX,
+    cleanup_abandoned_event_drafts,
+)
+from app.services.storage import StoredObject, _validate_listing_prefix
+from app.tasks import cleanups
+from tests.helpers.log_events import captured_log_events
+
+NOW = datetime(2030, 1, 10, 12, 0, tzinfo=UTC)
+
+
+def _event_key(event_id: uuid.UUID, extension: str = "jpg") -> str:
+    return f"{EVENT_IMAGE_PREFIX}event_{event_id}_{uuid.uuid4().hex}.{extension}"
+
+
+class _Backend:
+    def __init__(self, objects: list[StoredObject]) -> None:
+        self.objects = objects
+        self.deleted: list[str] = []
+        self.listed: list[tuple[str, int]] = []
+
+    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+        _validate_listing_prefix(prefix)
+        self.listed.append((prefix, limit))
+        return [obj for obj in self.objects if obj.key.startswith(prefix)][:limit]
+
+    async def delete_file(self, file_url: str) -> None:
+        self.deleted.append(file_url)
+
+
+def _draft_data(
+    title: str,
+    created_at: datetime,
+    *,
+    is_active: bool = False,
+    image_url: str | None = None,
+    created_by: uuid.UUID | None = None,
+) -> dict[str, object]:
+    return {
+        "title": title,
+        "starts_at": NOW + timedelta(days=3),
+        "ends_at": NOW + timedelta(days=3, hours=1),
+        "created_at": created_at,
+        "is_active": is_active,
+        "image_url": image_url,
+        "created_by": created_by,
+    }
+
+
+async def _event_ids(db_session: AsyncSession) -> set[uuid.UUID]:
+    result = await db_session.execute(sa.select(Event.id))
+    return set(result.scalars().all())
+
+
+def _errors_counted() -> float:
+    return event_image_cleanup._METRICS.errors_total._value.get()
+
+
+@pytest.mark.asyncio
+async def test_draft_age_threshold_and_pictures(db_session: AsyncSession) -> None:
+    repo = EventRepository(db_session)
+    recent_upload = NOW - timedelta(minutes=10)
+
+    young = await repo.create(
+        _draft_data("Young draft", NOW - timedelta(hours=23, minutes=59))
+    )
+    boundary = await repo.create(
+        _draft_data("Boundary draft", NOW - timedelta(hours=24))
+    )
+    old_unlinked = await repo.create(
+        _draft_data("Old unlinked", NOW - timedelta(hours=25))
+    )
+    old_linked = await repo.create(_draft_data("Old linked", NOW - timedelta(hours=25)))
+    old_no_pic = await repo.create(
+        _draft_data("Old without picture", NOW - timedelta(hours=25))
+    )
+
+    key_young = _event_key(young.id)
+    key_boundary = _event_key(boundary.id)
+    key_old_unlinked = _event_key(old_unlinked.id)
+    key_old_linked = _event_key(old_linked.id)
+    await repo.update(old_linked.id, {"image_url": f"/api/v1/img/{key_old_linked}"})
+
+    db_session.add(
+        EventFile(event_id=old_unlinked.id, file_url="/api/v1/files/event/doc.pdf")
+    )
+    await db_session.commit()
+
+    backend = _Backend(
+        [
+            StoredObject(key_young, NOW - timedelta(days=2)),
+            StoredObject(key_boundary, recent_upload),
+            StoredObject(key_old_unlinked, recent_upload),
+            StoredObject(key_old_linked, recent_upload),
+        ]
+    )
+
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 4
+    assert await _event_ids(db_session) == {young.id}
+    remaining_files = (
+        (
+            await db_session.execute(
+                sa.select(EventFile).where(EventFile.event_id == old_unlinked.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert remaining_files == []
+    assert set(backend.deleted) == {
+        key_boundary,
+        key_old_unlinked,
+        key_old_linked,
+        "/api/v1/files/event/doc.pdf",
+    }
+    assert key_young not in backend.deleted
+    assert old_no_pic.id not in await _event_ids(db_session)
+
+
+@pytest.mark.asyncio
+async def test_switched_off_and_legacy_events_are_never_deleted(
+    db_session: AsyncSession,
+) -> None:
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(days=5)
+
+    active_then_off = await repo.create(
+        _draft_data("Active then hidden", old_time, is_active=True)
+    )
+    await repo.update(active_then_off.id, {"is_active": False})
+
+    draft_published_then_off = await repo.create(
+        _draft_data("Published then hidden", old_time, is_active=False)
+    )
+    await repo.update(draft_published_then_off.id, {"is_active": True})
+    await repo.update(draft_published_then_off.id, {"is_active": False})
+
+    legacy = Event(
+        title="Legacy hidden",
+        starts_at=NOW + timedelta(days=3),
+        ends_at=NOW + timedelta(days=3, hours=1),
+        created_at=old_time,
+        is_active=False,
+        is_published=None,
+    )
+    db_session.add(legacy)
+    await db_session.flush()
+
+    key_active_off = _event_key(active_then_off.id)
+    key_pub_off = _event_key(draft_published_then_off.id)
+    key_legacy = _event_key(legacy.id)
+    await db_session.commit()
+
+    backend = _Backend(
+        [
+            StoredObject(key_active_off, old_time),
+            StoredObject(key_pub_off, old_time),
+            StoredObject(key_legacy, old_time),
+        ]
+    )
+
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 0
+    assert backend.deleted == []
+    assert await _event_ids(db_session) == {
+        active_then_off.id,
+        draft_published_then_off.id,
+        legacy.id,
+    }
+    for event_id, expected_published in (
+        (active_then_off.id, True),
+        (draft_published_then_off.id, True),
+        (legacy.id, None),
+    ):
+        row = await db_session.get(Event, event_id, populate_existing=True)
+        assert row is not None
+        assert row.is_published is expected_published
+
+
+@pytest.mark.asyncio
+async def test_draft_with_attendance_is_kept(
+    db_session: AsyncSession, user_factory
+) -> None:
+    attendee = await user_factory(is_active=True)
+    repo = EventRepository(db_session)
+    draft = await repo.create(_draft_data("Attended draft", NOW - timedelta(hours=25)))
+    key_attended = _event_key(draft.id)
+    db_session.add(
+        EventAttendance(
+            event_id=draft.id,
+            user_id=attendee.id,
+            qr_secret=uuid.uuid4().hex,
+            qr_hmac=uuid.uuid4().hex,
+        )
+    )
+    await db_session.commit()
+
+    backend = _Backend([StoredObject(key_attended, NOW - timedelta(hours=25))])
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 0
+    assert backend.deleted == []
+    assert await _event_ids(db_session) == {draft.id}
+    remaining_attendance = (
+        (
+            await db_session.execute(
+                sa.select(EventAttendance).where(EventAttendance.event_id == draft.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(remaining_attendance) == 1
+
+
+@pytest.mark.asyncio
+async def test_two_tenants_cross_reference_kept_and_rls_refused(
+    db_session: AsyncSession, user_factory
+) -> None:
+    suffix = uuid.uuid4().hex[:8]
+    tenant_a = Tenant(name="Tenant A", slug=f"tenant-a-{suffix}")
+    tenant_b = Tenant(name="Tenant B", slug=f"tenant-b-{suffix}")
+    db_session.add_all([tenant_a, tenant_b])
+    await db_session.flush()
+
+    organizer_a = await user_factory(tenant_id=tenant_a.id, is_active=True)
+    organizer_b = await user_factory(tenant_id=tenant_b.id, is_active=True)
+    repo = EventRepository(db_session)
+
+    old_time = NOW - timedelta(hours=25)
+    draft_a_shared = await repo.create(
+        _draft_data("A shared", old_time, created_by=organizer_a.id)
+    )
+    draft_a_orphan = await repo.create(
+        _draft_data("A orphan", old_time, created_by=organizer_a.id)
+    )
+    draft_b_old = await repo.create(
+        _draft_data("B old", old_time, created_by=organizer_b.id)
+    )
+    draft_b_young = await repo.create(
+        _draft_data("B young", NOW - timedelta(hours=2), created_by=organizer_b.id)
+    )
+
+    key_shared = _event_key(draft_a_shared.id)
+    key_a = _event_key(draft_a_orphan.id)
+    key_b = _event_key(draft_b_old.id)
+    key_b_young = _event_key(draft_b_young.id)
+    db_session.add(News(title="Tenant B news", content=f"/api/v1/img/{key_shared}"))
+    await db_session.commit()
+
+    backend = _Backend(
+        [
+            StoredObject(key_shared, old_time),
+            StoredObject(key_a, old_time),
+            StoredObject(key_b, old_time),
+            StoredObject(key_b_young, NOW - timedelta(hours=2)),
+        ]
+    )
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 3
+    assert await _event_ids(db_session) == {draft_b_young.id}
+    assert set(backend.deleted) == {key_a, key_b}
+    assert key_shared not in backend.deleted
+    assert key_b_young not in backend.deleted
+
+    rls_session = MagicMock()
+    rls_session.get_bind.return_value.dialect.name = "postgresql"
+    rls_session.scalars = AsyncMock(
+        return_value=SimpleNamespace(all=lambda: [uuid.uuid4()])
+    )
+    rls_session.scalar = AsyncMock(return_value=True)
+    rls_session.execute = AsyncMock()
+    rls_backend = _Backend([StoredObject(key_a, old_time)])
+    before_errors = _errors_counted()
+
+    with captured_log_events(event_image_cleanup) as events:
+        refused_deleted = await cleanup_abandoned_event_drafts(
+            db=rls_session,
+            backend=rls_backend,
+            now=NOW,
+        )
+
+    assert refused_deleted == 0
+    assert rls_backend.deleted == []
+    rls_session.execute.assert_not_awaited()
+    assert _errors_counted() == before_errors + 1
+    assert any(
+        entry.get("event") == "abandoned_event_draft_cleanup_refused"
+        and entry.get("log_level") == "warning"
+        and entry.get("reason") == "row_security_active"
+        for entry in events
+    )
+
+
+@pytest.mark.asyncio
+async def test_draft_published_right_before_or_during_cleanup_is_kept(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(hours=25)
+
+    published_first = await repo.create(_draft_data("Published early", old_time))
+    key_early = _event_key(published_first.id)
+    await repo.update(
+        published_first.id,
+        {"image_url": f"/api/v1/img/{key_early}", "is_active": True},
+    )
+
+    raced = await repo.create(_draft_data("Published mid-run", old_time))
+    key_raced = _event_key(raced.id)
+    await db_session.commit()
+
+    stale = await db_session.get(Event, raced.id)
+    assert stale is not None
+    assert stale.is_active is False
+
+    real_scalar = db_session.scalar
+    race_triggered = False
+
+    async def _wrapped_scalar(stmt, *args, **kwargs):
+        nonlocal race_triggered
+        if not race_triggered and getattr(stmt, "_for_update_arg", None) is not None:
+            race_triggered = True
+            await db_session.execute(
+                sa.update(Event)
+                .where(Event.id == raced.id)
+                .values(
+                    is_active=True,
+                    is_published=True,
+                    image_url=f"/api/v1/img/{key_raced}",
+                )
+            )
+            await db_session.commit()
+        return await real_scalar(stmt, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "scalar", _wrapped_scalar)
+    backend = _Backend(
+        [
+            StoredObject(key_early, old_time),
+            StoredObject(key_raced, old_time),
+        ]
+    )
+
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert race_triggered is True
+    assert deleted == 0
+    assert backend.deleted == []
+    assert await _event_ids(db_session) == {published_first.id, raced.id}
+    reloaded = await db_session.get(Event, raced.id, populate_existing=True)
+    assert reloaded is not None
+    assert reloaded.is_active is True
+    assert reloaded.is_published is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_scheduled_task_runs_draft_cleanup_before_orphan_cleanup(
+    enabled: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+
+    async def _drafts() -> int:
+        order.append("drafts")
+        return 0
+
+    async def _orphans() -> int:
+        order.append("orphans")
+        return 0
+
+    monkeypatch.setattr(cleanups, "cleanup_abandoned_event_drafts", _drafts)
+    monkeypatch.setattr(cleanups, "cleanup_orphan_event_images", _orphans)
+    monkeypatch.setattr(settings, "event_image_cleanup_enabled", enabled)
+
+    await cleanups.cleanup_event_images_task()
+
+    assert order == (["drafts", "orphans"] if enabled else [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tenant", [uuid.uuid4(), None])
+async def test_owned_draft_cleanup_session_uses_maintenance_tenant_scope(
+    tenant: uuid.UUID | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[str, bool]] = []
+    empty_result = SimpleNamespace(
+        scalars=lambda: SimpleNamespace(all=lambda: []),
+        all=lambda: [],
+        scalar_one_or_none=lambda: None,
+        scalar_one=lambda: 0,
+    )
+
+    def _record(*_args: object, **_kwargs: object) -> object:
+        seen.append((get_current_tenant(), get_bypass_rls()))
+        return empty_result
+
+    session = MagicMock()
+    session.get_bind.return_value.dialect.name = "sqlite"
+    session.scalar = AsyncMock(
+        side_effect=lambda *_a, **_k: seen.append(
+            (get_current_tenant(), get_bypass_rls())
+        )
+        or None
+    )
+    session.execute = AsyncMock(side_effect=_record)
+    session.scalars = AsyncMock(
+        side_effect=lambda *_a, **_k: seen.append(
+            (get_current_tenant(), get_bypass_rls())
+        )
+        or SimpleNamespace(all=lambda: [])
+    )
+    session.commit = AsyncMock()
+    monkeypatch.setattr(settings, "mvp_tenant_id", tenant)
+
+    with patch.object(event_image_cleanup, "async_session") as factory:
+        factory.return_value.__aenter__.return_value = session
+        deleted = await cleanup_abandoned_event_drafts(backend=_Backend([]), now=NOW)
+
+    assert deleted == 0
+    expected = (str(tenant), False) if tenant is not None else ("", True)
+    assert seen
+    assert all(scope == expected for scope in seen)
+    assert (get_current_tenant(), get_bypass_rls()) == ("", False)
+
+
+@pytest.mark.asyncio
+async def test_draft_cleanup_leaves_existing_tenant_context_untouched() -> None:
+    tenant = uuid.uuid4()
+    token = set_current_tenant(tenant)
+    try:
+        session = MagicMock()
+        session.get_bind.return_value.dialect.name = "sqlite"
+        session.scalar = AsyncMock(return_value=None)
+        session.execute = AsyncMock(
+            return_value=SimpleNamespace(
+                scalars=lambda: SimpleNamespace(all=lambda: []),
+                all=lambda: [],
+            )
+        )
+        session.scalars = AsyncMock(return_value=SimpleNamespace(all=lambda: []))
+        session.commit = AsyncMock()
+        with patch.object(event_image_cleanup, "async_session") as factory:
+            factory.return_value.__aenter__.return_value = session
+            await cleanup_abandoned_event_drafts(backend=_Backend([]), now=NOW)
+        assert get_current_tenant() == str(tenant)
+    finally:
+        tenant_id_ctx.reset(token)
+
+
+@pytest.mark.asyncio
+async def test_draft_cleanup_time_budget_stops_and_logs_remaining(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(hours=25)
+    first = await repo.create(_draft_data("First old draft", old_time))
+    second = await repo.create(_draft_data("Second old draft", old_time))
+    key_first = _event_key(first.id)
+    key_second = _event_key(second.id)
+    await db_session.commit()
+
+    clock = [100.0]
+    monkeypatch.setattr(event_image_cleanup, "monotonic", lambda: clock[0])
+
+    class _SlowBackend(_Backend):
+        async def delete_file(self, file_url: str) -> None:
+            await super().delete_file(file_url)
+            if len(self.deleted) == 1:
+                clock[0] = 100.0 + event_image_cleanup._DRAFT_NEW_BATCHES_WITHIN_S + 0.1
+
+    backend = _SlowBackend(
+        [
+            StoredObject(key_first, old_time),
+            StoredObject(key_second, old_time),
+        ]
+    )
+
+    with captured_log_events(event_image_cleanup) as events:
+        deleted = await cleanup_abandoned_event_drafts(
+            db=db_session,
+            backend=backend,
+            now=NOW,
+        )
+
+    assert deleted == 1
+    assert len(backend.deleted) == 1
+    assert len(await _event_ids(db_session)) == 1
+    assert any(
+        entry.get("event") == "abandoned_event_draft_cleanup_out_of_time"
+        and entry.get("log_level") == "warning"
+        and entry.get("remaining") == 1
+        for entry in events
+    )
+
+
+@pytest.mark.asyncio
+async def test_abandoned_draft_deletes_unreferenced_event_files_and_keeps_shared(
+    db_session: AsyncSession,
+) -> None:
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(hours=25)
+    unique_file_url = "event_files/unique_draft_doc.pdf"
+    shared_file_url = "event_files/shared_doc.pdf"
+
+    draft = await repo.create(_draft_data("Draft with files", old_time))
+    other = await repo.create(
+        _draft_data("Active event with shared file", old_time, is_active=True)
+    )
+    db_session.add_all(
+        [
+            EventFile(event_id=draft.id, file_url=unique_file_url),
+            EventFile(event_id=draft.id, file_url=shared_file_url),
+            EventFile(event_id=other.id, file_url=shared_file_url),
+        ]
+    )
+    await db_session.commit()
+
+    backend = _Backend([])
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 1
+    assert await _event_ids(db_session) == {other.id}
+    remaining_files = (await db_session.execute(sa.select(EventFile))).scalars().all()
+    assert [(item.event_id, item.file_url) for item in remaining_files] == [
+        (other.id, shared_file_url)
+    ]
+    assert unique_file_url in backend.deleted
+    assert shared_file_url not in backend.deleted

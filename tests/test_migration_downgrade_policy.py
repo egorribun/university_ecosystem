@@ -453,8 +453,9 @@ def test_repository_migrations_have_a_valid_fail_closed_downgrade_plan() -> None
         "202612270020_search_news_and_events_in_postgresql.py",
         "202612270030_add_audit_chain_heads.py",
         "202612280001_add_user_notification_language.py",
+        "202612290001_add_event_is_published.py",
     ]
-    assert plan.head_revision == "202612280001"
+    assert plan.head_revision == "202612290001"
     assert plan.safe_target == "202611020000"
     assert plan.boundary_revision == "202611020000"
     assert plan.boundary_parent == "base"
@@ -618,7 +619,7 @@ def test_baseline_adr_matches_current_plan_without_rewriting_historical_scope() 
     assert "There is no upgrade path from a pre-squash database." in normalized
     assert "a downgrade to base is refused." in normalized
     assert plan.safe_target == plan.boundary_revision == "202611020000"
-    assert plan.head_revision == "202612280001"
+    assert plan.head_revision == "202612290001"
     assert plan.boundary_parent == "base"
     assert plan.boundary_reason == BASELINE_BOUNDARY_REASON
     assert (
@@ -717,6 +718,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         "202612270020",
         "202612270030",
         "202612280001",
+        "202612290001",
     ]
     (
         baseline,
@@ -735,6 +737,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         cwv_drop,
         search_move,
         audit_marks,
+        notification_language,
         head,
     ) = metadata
     assert baseline.parents == ()
@@ -765,7 +768,9 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
     assert search_move.irreversible_reason is None
     assert audit_marks.parents == (search_move.revision,)
     assert audit_marks.irreversible_reason is None
-    assert head.parents == (audit_marks.revision,)
+    assert notification_language.parents == (audit_marks.revision,)
+    assert notification_language.irreversible_reason is None
+    assert head.parents == (notification_language.revision,)
     assert head.irreversible_reason is None
     assert plan.head_revision == head.revision
     assert plan.safe_target == plan.boundary_revision == baseline.revision

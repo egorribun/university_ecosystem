@@ -329,12 +329,15 @@ async def test_scheduled_task_honours_the_enable_switch(
 ) -> None:
     from app.tasks import cleanups
 
+    draft_cleanup = AsyncMock(return_value=0)
     cleanup = AsyncMock(return_value=0)
+    monkeypatch.setattr(cleanups, "cleanup_abandoned_event_drafts", draft_cleanup)
     monkeypatch.setattr(cleanups, "cleanup_orphan_event_images", cleanup)
     monkeypatch.setattr(settings, "event_image_cleanup_enabled", enabled)
 
     await cleanups.cleanup_event_images_task()
 
+    assert draft_cleanup.await_count == int(enabled)
     assert cleanup.await_count == int(enabled)
 
 

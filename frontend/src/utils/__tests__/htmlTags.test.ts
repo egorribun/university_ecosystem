@@ -322,13 +322,141 @@ describe("lexArticle on a long body", () => {
 describe("createTextAngleJudge", () => {
   const whole = 'a <b y <x<div x> <b x=1>w</b> <y onclick=1> <i\n\nz <q "<b> List<a<a> </b <'
   const angles = [...whole.matchAll(/</g)].map((match) => whole.slice(match.index))
+  const wordPreceded = "<a> </b <"
 
   it.each([
     ["first to last", angles],
     ["last to first", [...angles].reverse()],
-  ])("answers for each suffix as for the suffix alone, asked %s", (_order, suffixes) => {
+  ])("answers consistently regardless of query order, asked %s", (_order, suffixes) => {
+    const judge = createTextAngleJudge(whole)
+    const singleShot = suffixes.map((suffix) => createTextAngleJudge(whole)(suffix))
+
+    expect(suffixes.map(judge)).toEqual(singleShot)
+  })
+
+  it("matches startsTextAngle when a suffix is not preceded by a word character", () => {
+    const judge = createTextAngleJudge(whole)
+    const nonWordSuffixes = angles.filter((suffix) => {
+      const before = whole[whole.length - suffix.length - 1] ?? ""
+      return !/[\p{L}\p{N}_]/u.test(before)
+    })
+
+    expect(nonWordSuffixes.length).toBeGreaterThan(0)
+    expect(nonWordSuffixes.map(judge)).toEqual(nonWordSuffixes.map(startsTextAngle))
+  })
+
+  it("marks an unclosed word-preceded angle in context while standalone input keeps it", () => {
     const judge = createTextAngleJudge(whole)
 
-    expect(suffixes.map(judge)).toEqual(suffixes.map(startsTextAngle))
+    expect(judge(wordPreceded)).toBe(true)
+    expect(startsTextAngle(wordPreceded)).toBe(false)
+  })
+})
+
+describe("word-adjacent bare tag-like text", () => {
+  it.each([
+    ["List<A>", "List&lt;A>"],
+    ["List<B>", "List&lt;B>"],
+    ["List<I>", "List&lt;I>"],
+    ["List<S>", "List&lt;S>"],
+    ["List<U>", "List&lt;U>"],
+    ["List<P>", "List&lt;P>"],
+    ["List<Q>", "List&lt;Q>"],
+    ["List<a>", "List&lt;a>"],
+    ["List<b>", "List&lt;b>"],
+    ["Type<Em>", "Type&lt;Em>"],
+    ["Box<StRoNg>", "Box&lt;StRoNg>"],
+    ["Список<A>", "Список&lt;A>"],
+    ["Vec2<B>", "Vec2&lt;B>"],
+    ["my_list<I>", "my_list&lt;I>"],
+  ])("escapes unclosed bare tag-like text %j", (source, expected) => {
+    expect(escapeTextAngles(source)).toBe(expected)
+    const judge = createTextAngleJudge(source)
+    expect(judge(source.slice(source.indexOf("<")))).toBe(true)
+  })
+
+  it("escapes nested and repeated bare tag-like generic names", () => {
+    const nested = "Pair<List<A>, Map<P, Q>>"
+    expect(escapeTextAngles(nested)).toBe("Pair&lt;List&lt;A>, Map&lt;P, Q>>")
+    const nestedJudge = createTextAngleJudge(nested)
+    for (const match of nested.matchAll(/</g)) {
+      expect(nestedJudge(nested.slice(match.index))).toBe(true)
+    }
+
+    const repeated = "List<B> and List<B>"
+    expect(escapeTextAngles(repeated)).toBe("List&lt;B> and List&lt;B>")
+    const repeatedJudge = createTextAngleJudge(repeated)
+    for (const match of repeated.matchAll(/</g)) {
+      expect(repeatedJudge(repeated.slice(match.index))).toBe(true)
+    }
+  })
+
+  it.each([
+    "<b>bold</b>",
+    "<i>italic</i>",
+    "<B>Bold</B>",
+    "foo<b>bar</b>",
+    "Hello<br>World",
+    "<b>unclosed bold",
+  ])("keeps ordinary or paired tag %j unescaped", (source) => {
+    expect(escapeTextAngles(source)).toBe(source)
+  })
+
+  it("escapes unclosed word-adjacent names while keeping real paired tags", () => {
+    expect(escapeTextAngles("List<B> and <b>bold</b>")).toBe("List&lt;B> and <b>bold</b>")
+    expect(escapeTextAngles("<b>Use List<B> and <i>List<I></i></b>")).toBe(
+      "<b>Use List&lt;B> and <i>List&lt;I></i></b>"
+    )
+  })
+
+  it.each([
+    'List<A href="javascript:alert(1)">',
+    "List<B onclick=1>",
+    'List<A ONMOUSEOVER="1">',
+    'List<B style="color:red">',
+    'List<A title="x">',
+  ])("keeps word-adjacent tag with attribute %j unescaped", (source) => {
+    expect(escapeTextAngles(source)).toBe(source)
+  })
+
+  it("handles nested and broken word-adjacent tags safely", () => {
+    expect(escapeTextAngles("List<A<script>alert(1)</script>>")).toContain(
+      "<script>alert(1)</script>"
+    )
+    expect(escapeTextAngles("List<B><script>alert(1)</script>")).toBe(
+      "List&lt;B><script>alert(1)</script>"
+    )
+    expect(escapeTextAngles("List<B></b").startsWith("List&lt;B>")).toBe(true)
+    expect(escapeTextAngles("List<A></a &lt;x>").startsWith("List&lt;A>")).toBe(true)
+    for (const raw of ["foo<script>", "foo<svg onload=1>", "foo<iframe src=x>"]) {
+      expect(escapeTextAngles(raw)).toBe(raw)
+    }
+  })
+
+  it.each(["List<A> ", "List<B> "])(
+    "scans word-adjacent bare tags in linear work for %j",
+    (sample) => {
+      expect(tokenWork(sample.repeat(400), escapeTextAngles)).toBeLessThanOrEqual(
+        2.5 * tokenWork(sample.repeat(200), escapeTextAngles)
+      )
+      expect(tokenWork(sample.repeat(400), lexArticle)).toBeLessThanOrEqual(
+        2.5 * tokenWork(sample.repeat(200), lexArticle)
+      )
+    }
+  )
+
+  it.each([
+    ['List<B> <i title="</b>">ok</i>', 'List&lt;B> <i title="</b>">ok</i>'],
+    ['List<B> <div title="</b>">ok</div>', 'List&lt;B> <div title="</b>">ok</div>'],
+    [
+      'List<A> <a title="</b>" href="https://example.com">link</a>',
+      'List&lt;A> <a title="</b>" href="https://example.com">link</a>',
+    ],
+    [
+      'List<B> <a title="List<A>" href="https://example.com">link</a>',
+      'List&lt;B> <a title="List<A>" href="https://example.com">link</a>',
+    ],
+  ])("ignores tag-like text inside quoted attributes for %j", (source, expected) => {
+    expect(escapeTextAngles(source)).toBe(expected)
   })
 })

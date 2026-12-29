@@ -614,3 +614,164 @@ def test_reading_unclosed_angles_takes_work_in_proportion_to_the_length(
         return sum(read)
 
     assert work(400) <= 2.5 * work(200)
+
+
+@pytest.mark.parametrize(
+    ("text", "escaped"),
+    [
+        ("List<A>", "List&lt;A>"),
+        ("List<B>", "List&lt;B>"),
+        ("List<I>", "List&lt;I>"),
+        ("List<S>", "List&lt;S>"),
+        ("List<U>", "List&lt;U>"),
+        ("List<P>", "List&lt;P>"),
+        ("List<Q>", "List&lt;Q>"),
+        ("List<a>", "List&lt;a>"),
+        ("List<b>", "List&lt;b>"),
+        ("List<i>", "List&lt;i>"),
+        ("List<s>", "List&lt;s>"),
+        ("List<u>", "List&lt;u>"),
+        ("List<p>", "List&lt;p>"),
+        ("List<q>", "List&lt;q>"),
+        ("Type<Em>", "Type&lt;Em>"),
+        ("Box<StRoNg>", "Box&lt;StRoNg>"),
+        ("Node<Code>", "Node&lt;Code>"),
+        ("Список<A>", "Список&lt;A>"),
+        ("Vec2<B>", "Vec2&lt;B>"),
+        ("my_list<I>", "my_list&lt;I>"),
+        ("Pair<List<A>, Map<P, Q>>", "Pair&lt;List&lt;A>, Map&lt;P, Q>>"),
+        ("List<B> and List<B>", "List&lt;B> and List&lt;B>"),
+    ],
+)
+def test_unclosed_generic_type_angles_stay_as_text(text: str, escaped: str) -> None:
+    assert sanitize_rich_text(text) == text
+    assert sanitize_rich_text(sanitize_rich_text(text)) == text
+    assert sanitization.escape_text_angles(text) == escaped
+    assert core_plain_text(text) == text
+    assert template_clean_text(text) == text
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("<b>bold</b>", "<b>bold</b>"),
+        ("<i>italic</i>", "<i>italic</i>"),
+        ("<B>Bold</B>", "<b>Bold</b>"),
+        ("foo<b>bar</b>", "foo<b>bar</b>"),
+        ("List<B> and <b>bold</b>", "List<B> and <b>bold</b>"),
+        (
+            "<b>Use List<B> and <i>List<I></i></b>",
+            "<b>Use List<B> and <i>List<I></i></b>",
+        ),
+        ("<p>Type List<P> here</p>", "<p>Type List<P> here</p>"),
+        ("Hello<br>World", "Hello<br>World"),
+        ("<b>unclosed bold", "<b>unclosed bold</b>"),
+    ],
+)
+def test_ordinary_formatting_tags_and_br_keep_working(
+    typed: str, expected: str
+) -> None:
+    cleaned = sanitize_rich_text(typed)
+    assert cleaned == expected
+    assert sanitize_rich_text(cleaned) == expected
+
+
+def test_generic_like_tags_with_attributes_are_never_kept_as_literal_text() -> None:
+    js_link = sanitize_rich_text('List<A href="javascript:alert(1)">x</a>')
+    assert "javascript:" not in js_link.lower()
+    assert "href=" not in js_link.lower()
+
+    onclick = sanitize_rich_text('List<B onclick="alert(1)">x')
+    assert "onclick" not in onclick.lower()
+
+    onmouseover = sanitize_rich_text('List<A ONMOUSEOVER="alert(1)">')
+    assert "onmouseover" not in onmouseover.lower()
+
+    styled = sanitize_rich_text('List<B style="color:red">x')
+    assert "style=" not in styled.lower()
+
+    titled = sanitize_rich_text('List<A title="x">')
+    assert titled == 'List<a title="x" rel="noopener noreferrer"></a>'
+
+    safe_link = sanitize_rich_text('List<A href="https://example.com">link</a>')
+    assert (
+        safe_link
+        == 'List<a href="https://example.com" rel="noopener noreferrer">link</a>'
+    )
+
+
+def test_nested_and_broken_tags_after_words_remain_safe() -> None:
+    nested_script = sanitize_rich_text("List<A<script>alert(1)</script>>")
+    assert "<script" not in nested_script.lower()
+    assert nested_script == "Listalert(1)>"
+
+    script_after = sanitize_rich_text("List<B><script>alert(1)</script>")
+    assert "<script" not in script_after.lower()
+    assert "alert(1)" not in script_after
+    assert "List<B>" in script_after
+
+    img_after = sanitize_rich_text("List<B><img src=x onerror=alert(1)>")
+    assert "<img" not in img_after.lower()
+    assert "onerror" not in img_after.lower()
+    assert "List<B>" in img_after
+
+    broken_b_close = sanitize_rich_text("List<B></b")
+    assert broken_b_close == "List<B>"
+
+    broken_a_close = sanitize_rich_text("List<A></a &lt;x>")
+    assert broken_a_close == "List<A></a &lt;x>"
+    assert sanitize_rich_text(broken_a_close) == broken_a_close
+
+    for dangerous in (
+        "foo<script>alert(1)</script>",
+        "foo<svg onload=1>",
+        "foo<iframe src=x>",
+    ):
+        assert sanitize_rich_text(dangerous) == "foo"
+
+
+@pytest.mark.parametrize(
+    ("typed", "escaped", "expected_cleaned"),
+    [
+        (
+            'List<B> <i title="</b>">ok</i>',
+            'List&lt;B> <i title="</b>">ok</i>',
+            'List<B> <i title="&lt;/b>">ok</i>',
+        ),
+        (
+            'List<B> <div title="</b>">ok</div>',
+            'List&lt;B> <div title="</b>">ok</div>',
+            "List<B> ok",
+        ),
+        (
+            'List<A> <a title="</b>" href="https://example.com">link</a>',
+            'List&lt;A> <a title="</b>" href="https://example.com">link</a>',
+            'List<A> <a title="&lt;/b>" href="https://example.com" rel="noopener noreferrer">link</a>',
+        ),
+        (
+            'List<B> <a title="List<A>" href="https://example.com">link</a>',
+            'List&lt;B> <a title="List<A>" href="https://example.com">link</a>',
+            'List<B> <a title="List&lt;A>" href="https://example.com" rel="noopener noreferrer">link</a>',
+        ),
+    ],
+)
+def test_closing_tag_inside_quoted_attribute_does_not_drop_word_tag_text(
+    typed: str, escaped: str, expected_cleaned: str
+) -> None:
+    assert sanitization.escape_text_angles(typed) == escaped
+    assert sanitize_rich_text(typed) == expected_cleaned
+
+
+@pytest.mark.parametrize("sample", ["List<A> ", "List<B> "])
+def test_generic_type_angles_take_work_in_proportion_to_the_length(
+    monkeypatch: pytest.MonkeyPatch, sample: str
+) -> None:
+    pattern = sanitization._ATTRIBUTE
+
+    def work(size: int) -> int:
+        read: list[int] = []
+        monkeypatch.setattr(sanitization, "_ATTRIBUTE", _CountedPattern(pattern, read))
+        sanitization.escape_text_angles(sample * size)
+        return sum(read)
+
+    assert work(400) <= 2.5 * work(200)

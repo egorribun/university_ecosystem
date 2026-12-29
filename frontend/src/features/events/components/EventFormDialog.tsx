@@ -53,12 +53,15 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
           }
         }
 
+        const imageFile = options?.imageFile
         const createdInThisSubmit = !options?.createdEventId
         let eventId = options?.createdEventId ?? null
         if (!eventId) {
           try {
             const { createEvent } = await import("@/api/events")
-            const created = await telemetryContext.run(() => createEvent(draft))
+            const created = await telemetryContext.run(() =>
+              createEvent(imageFile ? { ...draft, is_active: false } : draft)
+            )
             eventId = created.id
           } catch (err) {
             logError("[EventFormDialog] createEvent failed:", err)
@@ -78,14 +81,12 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
               )
             } catch (deleteErr) {
               logError("[EventFormDialog] rollback delete after cancel failed:", deleteErr)
-              await refreshAfterCreate()
               throw new EventImageAttachError(targetEventId, deleteErr)
             }
           }
           throw new EventUploadCancelledError()
         }
 
-        const imageFile = options?.imageFile
         if (imageFile) {
           const signal = options?.signal
           let uploadedUrl = ""
@@ -110,7 +111,6 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
           }
           if (uploadFailed !== null) {
             logError("[EventFormDialog] event image attach failed:", uploadFailed.error)
-            await refreshAfterCreate()
             throw new EventImageAttachError(eventId, uploadFailed.error)
           }
 
@@ -121,16 +121,37 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
               throw new Error("Image upload returned an empty URL")
             }
             await telemetryContext.run(() =>
-              api.patch(`/events/${eventId}`, { image_url: normalizedImageUrl })
+              api.patch(`/events/${eventId}`, { image_url: normalizedImageUrl, is_active: true })
             )
           } catch (err) {
             logError("[EventFormDialog] event image attach failed:", err)
-            await refreshAfterCreate()
             throw new EventImageAttachError(eventId, err)
+          }
+        } else if (!createdInThisSubmit && eventId) {
+          try {
+            const { default: api } = await import("@/api/client")
+            await telemetryContext.run(() => api.patch(`/events/${eventId}`, { is_active: true }))
+          } catch (err) {
+            logError("[EventFormDialog] publish event failed:", err)
+            throw err
           }
         }
 
         await refreshAfterCreate()
+      }}
+      onDiscardCreatedEvent={async (targetEventId) => {
+        const telemetryContext = captureActiveTelemetryContext()
+        try {
+          const { deleteEventApiV1EventsEventIdDelete } = await import("@/api/generated")
+          await telemetryContext.run(() =>
+            deleteEventApiV1EventsEventIdDelete({
+              path: { event_id: targetEventId },
+              throwOnError: true,
+            })
+          )
+        } catch (deleteErr) {
+          logError("[EventFormDialog] discard delete failed:", deleteErr)
+        }
       }}
       language={language}
     />

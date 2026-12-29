@@ -146,7 +146,7 @@ async def test_mutations_keep_localization_and_canonical_cache_contract(
             )
         else:
             service.update_event.assert_awaited_once_with(
-                record.id, data, if_match=None
+                record.id, data, if_match=None, locale="ru"
             )
         if handler is events.update_event:
             assert serialize.call_args.kwargs == {"participant_count": 2, "files": []}

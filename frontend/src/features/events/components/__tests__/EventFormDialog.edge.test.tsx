@@ -83,7 +83,7 @@ describe("EventFormDialog image upload empty URL handling", () => {
       expect.any(AbortSignal)
     )
     expect(apiMocks.apiPatch).not.toHaveBeenCalled()
-    expect(onSuccess).toHaveBeenCalledOnce()
+    expect(onSuccess).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.getByRole("dialog")).toBeInTheDocument()
 
@@ -94,7 +94,9 @@ describe("EventFormDialog image upload empty URL handling", () => {
     expect(apiMocks.createEvent).toHaveBeenCalledOnce()
     expect(apiMocks.apiPatch).toHaveBeenCalledWith("/events/uuid-empty-url", {
       image_url: "https://cdn.example.edu/cover.png",
+      is_active: true,
     })
+    expect(onSuccess).toHaveBeenCalledOnce()
     expect(onClose).toHaveBeenCalledOnce()
   })
 })

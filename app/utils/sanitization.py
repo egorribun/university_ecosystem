@@ -88,6 +88,8 @@ _HTML_ELEMENTS: frozenset[str] = frozenset(
 )
 # Formatting names that also serve as variables, as in "x <b".
 _COMPARABLE_ELEMENTS: frozenset[str] = ALLOWED_RICH_TEXT_TAGS | {"q"}
+# Non-void comparable tags that can appear bare right after a word, as in "List<A>".
+_WORD_TEXT_ELEMENTS: frozenset[str] = _COMPARABLE_ELEMENTS - {"br"}
 _OTHER_ELEMENTS = _HTML_ELEMENTS - _COMPARABLE_ELEMENTS
 _LETTER_ANGLE = re.compile(r"<(?=(/?)[A-Za-z])")
 _NAME_END = re.compile(r"[\t\n\f\r />]")
@@ -160,6 +162,7 @@ class _Attributes(NamedTuple):
     angled: bool  # another "<" stands outside quotes
     multiline: bool  # a line break stands before ">"
     ended: bool  # ">" ends the tag before a blank line
+    end: int  # position immediately after ">" (or where scanning stopped)
 
 
 def _value_end(source: str, start: int, value_ends: list[int]) -> int:
@@ -200,7 +203,9 @@ def _read_attributes(
                 and _BLANK_LINE.search(source, position, gap_end) is None
             )
             multiline = source.find("\n", position, gap_end) != -1
-            seen[position] = _Attributes(False, False, True, False, multiline, ended)
+            seen[position] = _Attributes(
+                False, False, True, False, multiline, ended, gap_end
+            )
             break
         after = attribute.end()
         if attribute[2] is not None:
@@ -237,9 +242,15 @@ def _read_attributes(
             angled=found.angled or angled,
             multiline=found.multiline or source.find("\n", start, lines_end) != -1,
             ended=found.ended and _BLANK_LINE.search(source, start, blank_end) is None,
+            end=found.end,
         )
         seen[start] = found
     return found
+
+
+def _is_word_char_before(source: str, offset: int) -> bool:
+    """True when the character directly before ``offset`` is a word character."""
+    return offset > 0 and (source[offset - 1].isalnum() or source[offset - 1] == "_")
 
 
 def _text_angles(source: str) -> dict[int, bool]:
@@ -255,6 +266,9 @@ def _text_angles(source: str) -> dict[int, bool]:
     angles: dict[int, bool] = {}
     seen: dict[int, _Attributes] = {}
     value_ends: list[int] = []
+    real_open: dict[str, int] = {}
+    word_open: dict[str, list[int]] = {}
+    word_tag_end = 0
     visible_end = len(source.rstrip(" \t\n\f\r"))
     name_end = -1
     other_in_name = -1
@@ -280,6 +294,20 @@ def _text_angles(source: str) -> dict[int, bool]:
             or start <= other_in_name
             or name.startswith(_DANGEROUS_SCHEMES)
         ):
+            if (
+                name in _OTHER_ELEMENTS
+                and not closing
+                and start > other_in_name
+                and not name.startswith(_DANGEROUS_SCHEMES)
+                and angle.start() >= word_tag_end
+            ):
+                read = _read_attributes(source, name_end, seen, value_ends)
+                if (
+                    read.ended
+                    and not read.angled
+                    and (not read.multiline or read.active or read.quoted)
+                ):
+                    word_tag_end = max(word_tag_end, read.end)
             continue
         acts = False
         if name not in _COMPARABLE_ELEMENTS:
@@ -293,6 +321,16 @@ def _text_angles(source: str) -> dict[int, bool]:
             read = _read_attributes(source, name_end, seen, value_ends)
             # A closer with nothing after it hides no text.
             if (read.ended and not read.angled) or name_end >= visible_end:
+                if (
+                    angle.start() >= word_tag_end
+                    and read.ended
+                    and not read.angled
+                    and name in _WORD_TEXT_ELEMENTS
+                ):
+                    if real_open.get(name, 0) > 0:
+                        real_open[name] -= 1
+                    elif word_open.get(name):
+                        del angles[word_open[name].pop()]
                 continue
         else:
             read = _read_attributes(source, name_end, seen, value_ends)
@@ -301,6 +339,19 @@ def _text_angles(source: str) -> dict[int, bool]:
                 and not read.angled
                 and (not read.multiline or read.active or read.quoted)
             ):
+                if angle.start() >= word_tag_end:
+                    word_tag_end = max(word_tag_end, read.end)
+                    if name in _WORD_TEXT_ELEMENTS:
+                        is_bare_after_word = (
+                            name_end < len(source)
+                            and source[name_end] == ">"
+                            and _is_word_char_before(source, angle.start())
+                        )
+                        if is_bare_after_word:
+                            word_open.setdefault(name, []).append(angle.start())
+                            angles[angle.start()] = False
+                        else:
+                            real_open[name] = real_open.get(name, 0) + 1
                 continue
             # "q" is no allowed element, so it may not carry any value.
             acts = read.active or (read.valued and name not in ALLOWED_RICH_TEXT_TAGS)

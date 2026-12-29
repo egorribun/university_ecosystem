@@ -593,6 +593,10 @@ export type EventCreate = {
    */
   image_url?: string | null
   /**
+   * Is Active
+   */
+  is_active?: boolean
+  /**
    * Location
    */
   location?: string | null

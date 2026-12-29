@@ -107,10 +107,11 @@ describe("EventFormDialog", () => {
     await act(async () => mocks.props?.onCreated(draft, { imageFile: file, createdEventId: null }))
 
     expect(callOrder).toEqual(["create", "upload", "patch", "refresh"])
-    expect(mocks.createEvent).toHaveBeenCalledWith(draft)
+    expect(mocks.createEvent).toHaveBeenCalledWith({ ...draft, is_active: false })
     expect(mocks.uploadEventImage).toHaveBeenCalledWith(file, "uuid-event-99")
     expect(mocks.apiPatch).toHaveBeenCalledWith("/events/uuid-event-99", {
       image_url: "https://cdn.example.com/event-99.png",
+      is_active: true,
     })
     expect(onSuccess).toHaveBeenCalledOnce()
   })
@@ -131,13 +132,14 @@ describe("EventFormDialog", () => {
     await expect(firstAttempt).rejects.toBeInstanceOf(EventImageAttachError)
     await expect(firstAttempt).rejects.toMatchObject({ eventId: "uuid-event-42" })
     expect(mocks.createEvent).toHaveBeenCalledTimes(1)
+    expect(mocks.createEvent).toHaveBeenCalledWith({ ...draft, is_active: false })
     expect(mocks.uploadEventImage).toHaveBeenCalledWith(file, "uuid-event-42")
     expect(mocks.apiPatch).not.toHaveBeenCalled()
     expect(mocks.logError).toHaveBeenCalledWith(
       "[EventFormDialog] event image attach failed:",
       uploadError
     )
-    expect(onSuccess).toHaveBeenCalledTimes(1)
+    expect(onSuccess).not.toHaveBeenCalled()
 
     // Retry reuses createdEventId and never calls createEvent a second time
     await act(async () =>
@@ -147,8 +149,9 @@ describe("EventFormDialog", () => {
     expect(mocks.uploadEventImage).toHaveBeenNthCalledWith(2, file, "uuid-event-42")
     expect(mocks.apiPatch).toHaveBeenCalledWith("/events/uuid-event-42", {
       image_url: "https://cdn.example.com/retried.png",
+      is_active: true,
     })
-    expect(onSuccess).toHaveBeenCalledTimes(2)
+    expect(onSuccess).toHaveBeenCalledOnce()
   })
 
   it("rejects whitespace-only upload URLs and patch failures with EventImageAttachError", async () => {
@@ -167,6 +170,7 @@ describe("EventFormDialog", () => {
       cause: new Error("Image upload returned an empty URL"),
     })
     expect(mocks.apiPatch).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
 
     const patchError = new Error("patch failed")
     mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example.com/ok.png")
@@ -180,21 +184,67 @@ describe("EventFormDialog", () => {
       "[EventFormDialog] event image attach failed:",
       patchError
     )
+    expect(onSuccess).not.toHaveBeenCalled()
+
+    mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example.com/recovered.png")
+    mocks.apiPatch.mockResolvedValueOnce({ data: {} })
+    await act(async () =>
+      mocks.props?.onCreated(draft, { imageFile: file, createdEventId: "uuid-empty-url" })
+    )
+    expect(mocks.apiPatch).toHaveBeenLastCalledWith("/events/uuid-empty-url", {
+      image_url: "https://cdn.example.com/recovered.png",
+      is_active: true,
+    })
+    expect(onSuccess).toHaveBeenCalledOnce()
   })
 
   it("completes without double-creating when retrying after clearing the failed image", async () => {
     const onClose = vi.fn()
     const onSuccess = vi.fn()
+    const callOrder: string[] = []
+    mocks.apiPatch.mockImplementationOnce(async () => {
+      callOrder.push("patch")
+      return { data: {} }
+    })
+    onSuccess.mockImplementation(() => {
+      callOrder.push("refresh")
+    })
     render(<EventFormDialog open onClose={onClose} onSuccess={onSuccess} language="en" />)
 
     await act(async () =>
       mocks.props?.onCreated(draft, { imageFile: null, createdEventId: "uuid-already-created" })
     )
 
+    expect(callOrder).toEqual(["patch", "refresh"])
     expect(mocks.createEvent).not.toHaveBeenCalled()
     expect(mocks.uploadEventImage).not.toHaveBeenCalled()
-    expect(mocks.apiPatch).not.toHaveBeenCalled()
+    expect(mocks.apiPatch).toHaveBeenCalledWith("/events/uuid-already-created", {
+      is_active: true,
+    })
     expect(onSuccess).toHaveBeenCalledOnce()
+  })
+
+  it("logs and rethrows when publishing an event after clearing the failed image fails", async () => {
+    const publishError = new Error("publish failed")
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    mocks.apiPatch.mockRejectedValueOnce(publishError)
+
+    render(<EventFormDialog open onClose={onClose} onSuccess={onSuccess} language="en" />)
+    await expect(
+      mocks.props?.onCreated(draft, { imageFile: null, createdEventId: "uuid-already-created" })
+    ).rejects.toBe(publishError)
+
+    expect(mocks.createEvent).not.toHaveBeenCalled()
+    expect(mocks.uploadEventImage).not.toHaveBeenCalled()
+    expect(mocks.apiPatch).toHaveBeenCalledWith("/events/uuid-already-created", {
+      is_active: true,
+    })
+    expect(mocks.logError).toHaveBeenCalledWith(
+      "[EventFormDialog] publish event failed:",
+      publishError
+    )
+    expect(onSuccess).not.toHaveBeenCalled()
   })
 
   it("logs a creation failure and keeps the dialog open", async () => {
