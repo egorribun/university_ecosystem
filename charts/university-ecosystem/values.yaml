@@ -387,7 +387,7 @@ wsHub:
     # It must cover backend.config.accessTokenExpireMinutes (3600 s by default), or
     # a revoked token could stay usable on that replica.
     revocationReplayWindowSeconds: 3600
-    # Durable contract for both cache-invalidation consumers. ws-hub
+    # Ephemeral contract for both cache-invalidation consumers. ws-hub
     # validates these values and fails closed on any other setting. The code
     # defaults in services/ws-hub/pkg/config are the same numbers.
     natsConsumer:
