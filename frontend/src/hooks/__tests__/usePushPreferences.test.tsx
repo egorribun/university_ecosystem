@@ -1666,6 +1666,131 @@ describe("usePushPreferences", () => {
     expect(result.current.pushBusy).toBe(false)
   })
 
+  it("refreshes saved topics once after two queued writes succeed", async () => {
+    mockFetchPushTopics.mockResolvedValue(
+      serverTopics(true, ["news.published", "events.published", "system.release"])
+    )
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    })
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+    const localWrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+    let resolveFirst: (() => void) | undefined
+    let resolveSecond: (() => void) | undefined
+    const firstWrite = new Promise<undefined>((resolve) => {
+      resolveFirst = () => resolve(undefined)
+    })
+    const secondWrite = new Promise<undefined>((resolve) => {
+      resolveSecond = () => resolve(undefined)
+    })
+    mockUpdatePushTopics
+      .mockImplementationOnce(() => firstWrite)
+      .mockImplementationOnce(() => secondWrite)
+
+    try {
+      const { result } = renderHook(() => usePushPreferences(), { wrapper: localWrapper })
+      await waitFor(() => expect(result.current.topicsReady).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+      invalidateSpy.mockClear()
+
+      let newsWrite!: Promise<void>
+      let eventsWrite!: Promise<void>
+      act(() => {
+        newsWrite = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+
+      act(() => {
+        eventsWrite = result.current.handleTopicToggle("events.published")(unusedEvent, false)
+      })
+      expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        resolveFirst?.()
+        await newsWrite
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(2))
+      expect(invalidateSpy).not.toHaveBeenCalled()
+
+      await act(async () => {
+        resolveSecond?.()
+        await eventsWrite
+      })
+      expect(invalidateSpy).toHaveBeenCalledOnce()
+    } finally {
+      resolveFirst?.()
+      resolveSecond?.()
+      invalidateSpy.mockRestore()
+    }
+  })
+
+  it("refreshes saved topics once after the last write when an earlier queued write fails", async () => {
+    mockFetchPushTopics.mockResolvedValue(
+      serverTopics(true, ["news.published", "events.published", "system.release"])
+    )
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    })
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+    const localWrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+    let rejectFirst: ((reason: Error) => void) | undefined
+    let resolveSecond: (() => void) | undefined
+    const firstWrite = new Promise<undefined>((_resolve, reject) => {
+      rejectFirst = reject
+    })
+    const secondWrite = new Promise<undefined>((resolve) => {
+      resolveSecond = () => resolve(undefined)
+    })
+    mockUpdatePushTopics
+      .mockImplementationOnce(() => firstWrite)
+      .mockImplementationOnce(() => secondWrite)
+
+    try {
+      const { result } = renderHook(() => usePushPreferences(), { wrapper: localWrapper })
+      await waitFor(() => expect(result.current.topicsReady).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+      invalidateSpy.mockClear()
+
+      let newsWrite!: Promise<void>
+      let eventsWrite!: Promise<void>
+      act(() => {
+        newsWrite = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+
+      act(() => {
+        eventsWrite = result.current.handleTopicToggle("events.published")(unusedEvent, false)
+      })
+      expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        rejectFirst?.(new Error("first write failed"))
+        await newsWrite
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(2))
+      expect(invalidateSpy).not.toHaveBeenCalled()
+
+      await act(async () => {
+        resolveSecond?.()
+        await eventsWrite
+      })
+      expect(invalidateSpy).toHaveBeenCalledOnce()
+    } finally {
+      resolveSecond?.()
+      invalidateSpy.mockRestore()
+    }
+  })
+
   it("lets the server response override the cached placeholder", async () => {
     let resolveTopics!: (value: PushTopicsResponse) => void
     mockFetchPushTopics.mockReturnValue(

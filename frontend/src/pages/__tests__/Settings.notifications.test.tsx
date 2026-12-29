@@ -767,6 +767,7 @@ describe("NotificationsSection topic persistence without push", () => {
     await useRealTopicApi()
 
     let savedTopics = [...ALL_CANONICAL_TOPICS]
+    let getRequests = 0
     const patchBodies: Array<Record<string, unknown>> = []
     let resolveFirst: (() => void) | undefined
     let resolveSecond: (() => void) | undefined
@@ -778,14 +779,15 @@ describe("NotificationsSection topic persistence without push", () => {
     })
 
     server.use(
-      http.get("*/api/v1/push/topics", () =>
-        HttpResponse.json({
+      http.get("*/api/v1/push/topics", () => {
+        getRequests += 1
+        return HttpResponse.json({
           allowed: ALL_CANONICAL_TOPICS,
           topics: savedTopics,
           has_preferences: true,
           updated_at: null,
         })
-      ),
+      }),
       http.patch("*/api/v1/push/subscribe/topics", async ({ request }) => {
         const raw: unknown = await request.json()
         if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
@@ -820,6 +822,7 @@ describe("NotificationsSection topic persistence without push", () => {
         name: tNotifications("topics.eventsPublished"),
       })
       await waitFor(() => {
+        expect(getRequests).toBe(1)
         expect(newsSwitch).toBeEnabled()
         expect(newsSwitch).toBeChecked()
         expect(scheduleSwitch).toBeChecked()
@@ -849,9 +852,18 @@ describe("NotificationsSection topic persistence without push", () => {
       expect("endpoint" in patchBodies[1]!).toBe(false)
 
       await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(getRequests).toBe(1)
+      expect(newsSwitch).not.toBeChecked()
+      expect(scheduleSwitch).not.toBeChecked()
+
+      await act(async () => {
         resolveSecond?.()
       })
       await waitFor(() => {
+        expect(getRequests).toBe(2)
         expect(newsSwitch).not.toBeChecked()
         expect(scheduleSwitch).not.toBeChecked()
         expect(eventsSwitch).toBeChecked()

@@ -444,8 +444,10 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         if (sessionScopeRef.current === writeScope) {
           pendingTopicWritesRef.current -= 1
           setTopicWriteCount(pendingTopicWritesRef.current)
+          if (pendingTopicWritesRef.current === 0 && isSameOwner()) {
+            invalidatePushQueries()
+          }
         }
-        if (isSameOwner()) invalidatePushQueries()
       }
     },
     [
