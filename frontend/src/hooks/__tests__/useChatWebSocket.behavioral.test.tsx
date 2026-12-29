@@ -822,6 +822,56 @@ describe("pending send echo matching", () => {
     )
   })
 
+  it("actively refetches a suppressed echo recorded after session epoch invalidation for the same account", async () => {
+    const { socket, queryClient, invalidateQueries } = await connected({
+      currentUserId: "user-a",
+    })
+
+    await act(async () => {
+      invalidateSessionEpoch()
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+    await flush()
+
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", CHAT],
+      refetchType: "active",
+    })
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chats"],
+      refetchType: "active",
+    })
+  })
+
   it("marks suppressed echoes stale without an active refetch during the unmount layout cleanup window", async () => {
     const queryClient = new QueryClient()
     const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")

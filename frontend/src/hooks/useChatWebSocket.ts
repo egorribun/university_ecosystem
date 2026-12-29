@@ -576,7 +576,9 @@ export function useChatWebSocket({
   // render cache. Keep transport deduplication independent and bounded for the
   // complete authenticated hook session, including reconnects.
   const seenMessageIdsRef = useRef<Set<string>>(new Set())
-  const suppressedEchoesRef = useRef<Map<string, Set<string>>>(new Map())
+  const suppressedEchoesRef = useRef<Map<string, { ids: Set<string>; owns: () => boolean }>>(
+    new Map()
+  )
   const seenMessageSessionRef = useRef(currentUserId)
 
   // Invalidate old-account callbacks during commit, before passive reconnect effects.
@@ -632,13 +634,11 @@ export function useChatWebSocket({
       markSuppressedStale()
       return
     }
-    const ownsEffectSession = captureSessionEpoch()
     const unsubscribe = queryClient.getMutationCache().subscribe((event) => {
       if (
         suppressedEchoes.size === 0 ||
         !mountedRef.current ||
         !transportEnabledRef.current ||
-        !ownsEffectSession() ||
         event.type !== "updated" ||
         (event.action.type !== "success" && event.action.type !== "error")
       ) {
@@ -651,12 +651,13 @@ export function useChatWebSocket({
         const variables = mutation.state.variables as { chatId?: unknown } | undefined
         if (variables?.chatId !== undefined) pendingChatIds.add(String(variables.chatId))
       }
-      for (const [chatId, messageIds] of [...suppressedEchoes.entries()]) {
+      for (const [chatId, { ids, owns }] of [...suppressedEchoes.entries()]) {
         if (pendingChatIds.has(chatId)) continue
         suppressedEchoes.delete(chatId)
+        if (!owns()) continue
         const items =
           queryClient.getQueryData<MessagesListResponse>(["messages", chatId])?.items ?? []
-        if ([...messageIds].some((id) => !items.some((message) => message.id === id))) {
+        if ([...ids].some((id) => !items.some((message) => message.id === id))) {
           const earlier = queryClient.getQueryState(["messages", chatId])
           const sharesEarlierRequest =
             earlier?.fetchStatus === "fetching" && earlier.data === undefined
@@ -672,7 +673,7 @@ export function useChatWebSocket({
                 !mountedRef.current ||
                 !transportEnabledRef.current ||
                 accountEpochRef.current !== accountEpoch ||
-                !ownsEffectSession()
+                !owns()
               ) {
                 return
               }
@@ -1314,10 +1315,13 @@ export function useChatWebSocket({
                   selfAuthored &&
                   isPendingSendEcho(queryClient, validated.chat_id, validated.message.content)
                 ) {
-                  const suppressed =
-                    suppressedEchoesRef.current.get(validated.chat_id) ?? new Set<string>()
-                  suppressed.add(validated.message.id)
-                  suppressedEchoesRef.current.set(validated.chat_id, suppressed)
+                  const existing = suppressedEchoesRef.current.get(validated.chat_id)
+                  const ids = existing?.ids ?? new Set<string>()
+                  ids.add(validated.message.id)
+                  suppressedEchoesRef.current.set(validated.chat_id, {
+                    ids,
+                    owns: captureSessionEpoch(),
+                  })
                   break
                 }
 
