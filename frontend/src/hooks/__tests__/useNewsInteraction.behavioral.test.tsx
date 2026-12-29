@@ -7,7 +7,7 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query"
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
-import { AxiosHeaders, type AxiosRequestConfig, type AxiosResponse } from "axios"
+import { AxiosError, AxiosHeaders, type AxiosRequestConfig, type AxiosResponse } from "axios"
 import type { PropsWithChildren } from "react"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import api from "@/api/client"
@@ -1302,11 +1302,17 @@ describe("useNewsInteraction — optimistic mutations and query scoping", () => 
       })
       await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
 
-      // Two flips ran (false -> true -> false); resolving the first as false matches cache
-      // and removes only the first pending id while keeping the second id tracked.
+      // Two flips ran (false -> true -> false); resolving the first as true while
+      // the second is still in flight keeps the optimistic second tap and removes
+      // only the first pending id.
       await act(async () => {
-        firstGate.resolve(okResponse({ is_liked: false }))
+        firstGate.resolve(okResponse({ is_liked: true }))
         await firstLike
+      })
+      expect(result.current.interactions).toMatchObject({
+        is_liked: false,
+        likes_count: 5,
+        comments_count: 2,
       })
       const afterFirst = client.getQueryData<
         InfiniteData<NewsInteractions & { pendingLikes?: string[] }, unknown>
@@ -1324,6 +1330,10 @@ describe("useNewsInteraction — optimistic mutations and query scoping", () => 
           comments_count: 2,
         })
       )
+      const afterSecond = client.getQueryData<
+        InfiniteData<NewsInteractions & { pendingLikes?: string[] }, unknown>
+      >(interactionKey(NEWS_ID))
+      expect(afterSecond?.pages[0]?.pendingLikes).toEqual([])
 
       post.mockResolvedValueOnce({} as AxiosResponse)
       await act(async () => {
@@ -1336,9 +1346,168 @@ describe("useNewsInteraction — optimistic mutations and query scoping", () => 
           comments_count: 2,
         })
       )
+      const afterThird = client.getQueryData<
+        InfiniteData<NewsInteractions & { pendingLikes?: string[] }, unknown>
+      >(interactionKey(NEWS_ID))
+      expect(afterThird?.pages[0]?.pendingLikes).toEqual([])
     } finally {
-      firstGate.resolve(okResponse({ is_liked: false }))
+      firstGate.resolve(okResponse({ is_liked: true }))
       secondGate.resolve(undefined as never)
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("keeps the optimistic second tap during a double-tap race and settles at the confirmed first tap when the second fails", async () => {
+    const firstGate = deferred<AxiosResponse<{ is_liked: boolean }>>()
+    const secondGate = deferred<AxiosResponse<{ is_liked: boolean }>>()
+    const post = vi
+      .spyOn(api, "post")
+      .mockReturnValueOnce(firstGate.promise)
+      .mockReturnValueOnce(secondGate.promise)
+    const { client, wrapper } = createWrapper()
+    const readPendingLikes = () =>
+      client.getQueryData<InfiniteData<NewsInteractions & { pendingLikes?: string[] }, unknown>>(
+        interactionKey(NEWS_ID)
+      )?.pages[0]?.pendingLikes
+    const { result, unmount } = renderHook(
+      () =>
+        useNewsInteraction(NEWS_ID, {
+          initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+          loadComments: false,
+        }),
+      { wrapper }
+    )
+    try {
+      let firstLike!: Promise<boolean | undefined>
+      let secondOutcome!: Promise<unknown>
+      act(() => {
+        firstLike = result.current.toggleLikeAsync()
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          is_liked: true,
+          likes_count: 6,
+          comments_count: 2,
+        })
+      )
+
+      act(() => {
+        secondOutcome = result.current.toggleLikeAsync().catch((error: unknown) => error)
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          is_liked: false,
+          likes_count: 5,
+          comments_count: 2,
+        })
+      )
+
+      await act(async () => {
+        firstGate.resolve(okResponse({ is_liked: true }))
+        await firstLike
+      })
+      expect(result.current.interactions).toMatchObject({
+        is_liked: false,
+        likes_count: 5,
+        comments_count: 2,
+      })
+      expect(readPendingLikes()).toHaveLength(1)
+
+      const networkError = new Error("Network Error")
+      await act(async () => {
+        secondGate.reject(networkError)
+        expect(await secondOutcome).toBe(networkError)
+      })
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          is_liked: true,
+          likes_count: 6,
+          comments_count: 2,
+        })
+      )
+      expect(readPendingLikes()).toEqual([])
+    } finally {
+      firstGate.resolve(okResponse({ is_liked: true }))
+      secondGate.resolve(okResponse({ is_liked: false }))
+      unmount()
+      client.clear()
+    }
+  })
+
+  it.each([
+    { label: "a rejected 500 like request", mode: "reject500" as const },
+    { label: "a like response omitting is_liked", mode: "omitIsLiked" as const },
+  ])("applies refreshed initialData when loadComments is false after $label", async ({ mode }) => {
+    const get = vi.spyOn(api, "get")
+    const failure =
+      mode === "reject500"
+        ? new AxiosError(
+            "Request failed with status code 500",
+            "ERR_BAD_RESPONSE",
+            undefined,
+            undefined,
+            {
+              ...okResponse({}),
+              status: 500,
+              statusText: "Internal Server Error",
+            }
+          )
+        : undefined
+    const post = vi.spyOn(api, "post")
+    if (failure) {
+      post.mockRejectedValueOnce(failure)
+    } else {
+      post.mockResolvedValueOnce(okResponse({}))
+    }
+    const { client, wrapper } = createWrapper()
+    const { result, rerender, unmount } = renderHook(
+      ({
+        initialData,
+      }: {
+        initialData: { likes_count: number; comments_count: number; is_liked: boolean }
+      }) =>
+        useNewsInteraction(NEWS_ID, {
+          initialData,
+          loadComments: false,
+        }),
+      {
+        initialProps: {
+          initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+        },
+        wrapper,
+      }
+    )
+    try {
+      let outcome: unknown
+      await act(async () => {
+        outcome = await result.current.toggleLikeAsync().catch((error: unknown) => error)
+      })
+      if (failure) {
+        expect(outcome).toBe(failure)
+      } else {
+        expect(outcome).toBeUndefined()
+      }
+
+      rerender({
+        initialData: { likes_count: 15, comments_count: 4, is_liked: true },
+      })
+
+      await waitFor(() =>
+        expect(result.current.interactions).toMatchObject({
+          likes_count: 15,
+          comments_count: 4,
+          is_liked: true,
+        })
+      )
+      const page = client.getQueryData<
+        InfiniteData<NewsInteractions & { pendingLikes?: string[] }, unknown>
+      >(interactionKey(NEWS_ID))?.pages[0]
+      expect(page?.pendingLikes).toEqual([])
+      expect(get).not.toHaveBeenCalled()
+    } finally {
       unmount()
       client.clear()
     }

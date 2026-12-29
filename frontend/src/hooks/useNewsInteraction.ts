@@ -520,11 +520,16 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
     },
     onSuccess: (serverLiked, { ownsSession }, context) => {
       ownWrites.set(newsId, ownsSession)
-      if (typeof serverLiked !== "boolean" || !ownsSession()) return
+      if (!ownsSession()) return
       editCache(context.queryKey, (current) =>
         mapPages(current, (page) => {
           if (!page.pendingLikes?.includes(context.likeId)) return page
-          const next = page.is_liked === serverLiked ? page : flipLike(page)
+          const next =
+            page.pendingLikes.length === 1 &&
+            typeof serverLiked === "boolean" &&
+            page.is_liked !== serverLiked
+              ? flipLike(page)
+              : page
           return {
             ...next,
             pendingLikes: page.pendingLikes.filter((id) => id !== context.likeId),
@@ -536,7 +541,14 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       if (context?.previous && context.ownsSession()) {
         const { likeId } = context
         editCache(context.queryKey, (data) =>
-          mapPages(data, (page) => (page.pendingLikes?.includes(likeId) ? flipLike(page) : page))
+          mapPages(data, (page) =>
+            page.pendingLikes?.includes(likeId)
+              ? {
+                  ...flipLike(page),
+                  pendingLikes: page.pendingLikes.filter((id) => id !== likeId),
+                }
+              : page
+          )
         )
       }
     },
