@@ -48,6 +48,17 @@ describe("Snackbar", () => {
     expect(toastCard).toHaveClass("max-w-md")
   })
 
+  it("clears the mobile bottom navigation and safe area", () => {
+    render(<Snackbar open message="Saved!" onClose={() => {}} />)
+    const toastContainer = screen.getByText("Saved!", { ignore: ".sr-only" })
+      .parentElement as HTMLElement
+    expect(toastContainer).toHaveClass(
+      "bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)]",
+      "md:bottom-6"
+    )
+    expect(toastContainer).not.toHaveClass("bottom-24")
+  })
+
   it("renders only its empty live region when closed", () => {
     const { container } = render(<Snackbar open={false} message="Hidden" onClose={() => {}} />)
     expect(container.childElementCount).toBe(1)
