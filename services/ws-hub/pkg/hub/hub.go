@@ -333,13 +333,6 @@ type Hub struct {
 	// stopOnce cannot cancel a callback installed after it has run.
 	stopped atomic.Bool
 	jwksMu  sync.Mutex
-	// natsCallbackMu stands alone (never paired with Hub.mu or Client.mu) and
-	// gates entry into NATS callbacks against shutdown waiting for
-	// natsCallbacksActive to reach zero via natsCallbacksIdle.
-	natsCallbackMu      sync.Mutex
-	natsCallbacksClosed bool
-	natsCallbacksActive int
-	natsCallbacksIdle   chan struct{}
 	// revocationRedisClient is a distinct durable/noeviction security store. It
 	// holds the one-time upgrade tickets (which replace
 	// JWT-in-Sec-WebSocket-Protocol) and the revoked:jti tombstones; keeping it
@@ -493,40 +486,12 @@ func safeTerm(msg *nats.Msg) error {
 	return jetStreamTermFunc(msg)
 }
 
-func (h *Hub) enterNATSCallback() bool {
-	h.natsCallbackMu.Lock()
-	defer h.natsCallbackMu.Unlock()
-	if h.natsCallbacksClosed {
-		return false
-	}
-	h.natsCallbacksActive++
-	return true
-}
-
-func (h *Hub) leaveNATSCallback() {
-	h.natsCallbackMu.Lock()
-	h.natsCallbacksActive--
-	var idle chan struct{}
-	if h.natsCallbacksActive == 0 && h.natsCallbacksIdle != nil {
-		idle = h.natsCallbacksIdle
-		h.natsCallbacksIdle = nil
-	}
-	h.natsCallbackMu.Unlock()
-	if idle != nil {
-		close(idle)
-	}
-}
-
 func (h *Hub) runNATSCallbackWithPanicRecovery(
 	ctx context.Context,
 	msg *nats.Msg,
 	callback string,
 	body func(),
 ) {
-	if !h.enterNATSCallback() {
-		return
-	}
-	defer h.leaveNATSCallback()
 	completed := false
 	defer func() {
 		if recovered := recover(); !completed || recovered != nil {
@@ -2174,10 +2139,6 @@ func (h *Hub) subscribeControl(appCtx context.Context) error {
 // is not fatal: the hub falls back to on-demand JWKS refresh.
 func (h *Hub) subscribeKeyRotation(appCtx context.Context) {
 	jwksSub, err := coreNATSSubscribeFunc(h.Nats, "keys.rotated", func(msg *nats.Msg) {
-		if !h.enterNATSCallback() {
-			return
-		}
-		defer h.leaveNATSCallback()
 		h.Logger.InfoContext(appCtx, "JWKS rotation event received — pre-warming cache")
 		h.tryForceRefreshJWKS(appCtx)
 	})
@@ -3490,26 +3451,11 @@ func (h *Hub) drainSubscriptions(ctx context.Context, subs []*nats.Subscription)
 		}
 		closedChans = append(closedChans, closed)
 	}
-	drained := h.waitForSubscriptionsClosed(drainCtx, closedChans)
-	if !drained {
+	// nats.go counts a message as pending until its callback has returned and
+	// closes a draining subscription only then, so this also waits for the
+	// callbacks that are running.
+	if !h.waitForSubscriptionsClosed(drainCtx, closedChans) {
 		h.Logger.WarnContext(ctx, "NATS subscription drain timed out", "timeout", natsDrainTimeout)
-	}
-	var callbacksDone chan struct{}
-	h.natsCallbackMu.Lock()
-	h.natsCallbacksClosed = true
-	if drained && h.natsCallbacksActive > 0 {
-		callbacksDone = make(chan struct{})
-		h.natsCallbacksIdle = callbacksDone
-	}
-	h.natsCallbackMu.Unlock()
-	if !drained || callbacksDone == nil {
-		return
-	}
-
-	select {
-	case <-callbacksDone:
-	case <-drainCtx.Done():
-		h.Logger.WarnContext(ctx, "Timed out waiting for in-flight NATS callbacks", "timeout", natsDrainTimeout)
 	}
 }
 

@@ -731,7 +731,7 @@ func TestSubscribeToNATS_CoreSubscriptionFailuresAndRotationCallback(t *testing.
 		}))
 		t.Cleanup(jwksServer.Close)
 
-		var logBuf lockedLifecycleLogBuffer
+		var logBuf bytes.Buffer
 		h := setupTestHub()
 		t.Cleanup(h.Stop)
 		h.Nats = nc
@@ -744,67 +744,51 @@ func TestSubscribeToNATS_CoreSubscriptionFailuresAndRotationCallback(t *testing.
 		require.NoError(t, h.SubscribeToNATS(context.Background()))
 		require.NotNil(t, rotationHandler)
 		rotationHandler(&nats.Msg{})
-		assert.Equal(t, 1, strings.Count(logBuf.String(), "JWKS rotation event received"))
 		h.Stop()
 
 		assert.GreaterOrEqual(t, hits.Load(), int32(1))
-		assert.Equal(t, 1, strings.Count(logBuf.String(), "JWKS rotation event received"))
-
-		hitsAfterStop := hits.Load()
-		rotationHandler(&nats.Msg{})
-		assert.Equal(t, hitsAfterStop, hits.Load())
-		assert.Equal(t, 1, strings.Count(logBuf.String(), "JWKS rotation event received"))
+		assert.Contains(t, logBuf.String(), "JWKS rotation event received")
 	})
 }
 
-type lockedLifecycleLogBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedLifecycleLogBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedLifecycleLogBuffer) Reset() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.buf.Reset()
-}
-
-func (b *lockedLifecycleLogBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
+// Stop has no count of its own of running callbacks: it relies on nats.go
+// closing a draining subscription only after its callback has returned.
 func TestStop_WaitsForInFlightNATSCallback(t *testing.T) {
-	h := setupTestHub()
+	server := newMockNatsServer(t)
+	nc, err := nats.Connect(server.Addr())
+	require.NoError(t, err)
+	t.Cleanup(nc.Close)
+
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	releaseCallback := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseCallback)
 
-	callbackDone := make(chan struct{})
-	go func() {
-		defer close(callbackDone)
-		h.runNATSCallbackWithPanicRecovery(context.Background(), &nats.Msg{}, "cache.invalidate", func() {
-			close(entered)
-			<-release
-		})
-	}()
+	var returned atomic.Bool
+	sub, err := nc.Subscribe("cache.invalidate", func(*nats.Msg) {
+		close(entered)
+		<-release
+		returned.Store(true)
+	})
+	require.NoError(t, err)
+	// One message only: nothing but the running callback keeps the drain open.
+	require.NoError(t, nc.Publish("cache.invalidate", []byte("one")))
+	require.NoError(t, nc.Flush())
 
 	enterTimer := time.NewTimer(2 * time.Second)
 	defer enterTimer.Stop()
 	select {
 	case <-entered:
 	case <-enterTimer.C:
-		releaseCallback()
-		<-callbackDone
-		t.Fatal("timed out waiting for NATS callback to start")
+		t.Fatal("timed out waiting for NATS message handler to start")
 	}
+
+	h := setupTestHub()
+	h.subsMu.Lock()
+	h.subs = append(h.subs, sub)
+	h.subsMu.Unlock()
+	draining := sub.StatusChanged(nats.SubscriptionDraining)
 
 	stopDone := make(chan struct{})
 	go func() {
@@ -812,29 +796,19 @@ func TestStop_WaitsForInFlightNATSCallback(t *testing.T) {
 		h.Stop()
 	}()
 
-	t.Cleanup(func() {
-		releaseCallback()
-		cbTimer := time.NewTimer(2 * time.Second)
-		defer cbTimer.Stop()
-		select {
-		case <-callbackDone:
-		case <-cbTimer.C:
-			t.Error("NATS callback did not exit during cleanup")
-		}
-		stTimer := time.NewTimer(2 * time.Second)
-		defer stTimer.Stop()
-		select {
-		case <-stopDone:
-		case <-stTimer.C:
-			t.Error("Stop did not exit during cleanup")
-		}
-	})
+	drainTimer := time.NewTimer(2 * time.Second)
+	defer drainTimer.Stop()
+	select {
+	case <-draining:
+	case <-drainTimer.C:
+		t.Fatal("Stop did not start to drain the subscription")
+	}
 
 	holdTimer := time.NewTimer(100 * time.Millisecond)
 	defer holdTimer.Stop()
 	select {
 	case <-stopDone:
-		t.Fatal("Stop returned while a NATS callback was still in flight")
+		t.Fatal("Stop returned while a NATS callback was still running")
 	case <-holdTimer.C:
 	}
 
@@ -845,20 +819,9 @@ func TestStop_WaitsForInFlightNATSCallback(t *testing.T) {
 	select {
 	case <-stopDone:
 	case <-stopTimer.C:
-		t.Fatal("Stop did not return after the in-flight NATS callback completed")
+		t.Fatal("Stop did not return after the running NATS callback finished")
 	}
-
-	callbackTimer := time.NewTimer(2 * time.Second)
-	defer callbackTimer.Stop()
-	select {
-	case <-callbackDone:
-	case <-callbackTimer.C:
-		t.Fatal("in-flight NATS callback did not return after release")
-	}
-
-	h.runNATSCallbackWithPanicRecovery(context.Background(), &nats.Msg{}, "cache.invalidate", func() {
-		t.Fatal("NATS callback must not run after Stop")
-	})
+	assert.True(t, returned.Load())
 }
 
 func TestStop_WaitsForNATSSubscriptionClosed(t *testing.T) {
@@ -937,84 +900,6 @@ func TestStop_TimesOutWaitingForNATSSubscriptionDrain(t *testing.T) {
 	case <-closeTimer.C:
 		t.Fatal("subscription did not close after releasing blocked handler")
 	}
-}
-
-func TestStop_TimesOutWaitingForInFlightNATSCallback(t *testing.T) {
-	oldTimeout := natsDrainTimeout
-	natsDrainTimeout = 20 * time.Millisecond
-	t.Cleanup(func() { natsDrainTimeout = oldTimeout })
-
-	var logBuf bytes.Buffer
-	h := setupTestHub()
-	h.Logger = slog.New(slog.NewTextHandler(&logBuf, nil))
-
-	entered := make(chan struct{})
-	release := make(chan struct{})
-	var releaseOnce sync.Once
-	releaseCallback := func() { releaseOnce.Do(func() { close(release) }) }
-
-	callbackDone := make(chan struct{})
-	go func() {
-		defer close(callbackDone)
-		h.runNATSCallbackWithPanicRecovery(context.Background(), &nats.Msg{}, "cache.invalidate", func() {
-			close(entered)
-			<-release
-		})
-	}()
-	t.Cleanup(func() {
-		releaseCallback()
-		cbTimer := time.NewTimer(2 * time.Second)
-		defer cbTimer.Stop()
-		select {
-		case <-callbackDone:
-		case <-cbTimer.C:
-			t.Error("NATS callback did not exit during cleanup")
-		}
-	})
-
-	enterTimer := time.NewTimer(2 * time.Second)
-	defer enterTimer.Stop()
-	select {
-	case <-entered:
-	case <-enterTimer.C:
-		t.Fatal("timed out waiting for NATS callback to start")
-	}
-
-	h.Stop()
-
-	assert.Contains(t, logBuf.String(), "Timed out waiting for in-flight NATS callbacks")
-	h.natsCallbackMu.Lock()
-	idle := h.natsCallbacksIdle
-	h.natsCallbackMu.Unlock()
-	require.NotNil(t, idle)
-	select {
-	case <-idle:
-		t.Fatal("natsCallbacksIdle closed while a NATS callback was still in flight")
-	default:
-	}
-
-	releaseCallback()
-	callbackTimer := time.NewTimer(2 * time.Second)
-	defer callbackTimer.Stop()
-	select {
-	case <-callbackDone:
-	case <-callbackTimer.C:
-		t.Fatal("in-flight NATS callback did not return after release")
-	}
-
-	idleTimer := time.NewTimer(2 * time.Second)
-	defer idleTimer.Stop()
-	select {
-	case <-idle:
-	case <-idleTimer.C:
-		t.Fatal("natsCallbacksIdle did not close after the in-flight NATS callback finished")
-	}
-	h.natsCallbackMu.Lock()
-	remainingIdle := h.natsCallbacksIdle
-	remainingActive := h.natsCallbacksActive
-	h.natsCallbackMu.Unlock()
-	assert.Nil(t, remainingIdle)
-	assert.Zero(t, remainingActive)
 }
 
 func TestStartAdmissionWatcher_CleansFinishedWatchersAndCancelsActiveOnStop(t *testing.T) {
