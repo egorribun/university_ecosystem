@@ -428,6 +428,7 @@ func encodeImage(dst *image.RGBA, format string) (*bytes.Buffer, string, error) 
 	outFormat := format
 	switch format {
 	case "jpeg", "jpg":
+		outFormat = "jpeg"
 		if err := jpegEncodeFunc(&buf, dst, &jpeg.Options{Quality: 85}); err != nil {
 			return nil, "", err
 		}
