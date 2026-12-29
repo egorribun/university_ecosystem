@@ -34,7 +34,7 @@ export function useTabVisible(): boolean {
 }
 
 /** The chat that would be read as soon as the tab is visible. */
-export function chatInView(scope: ChatReadingScope): string | null {
+function chatInView(scope: ChatReadingScope): string | null {
   const { selectedChatId, unreadSourceSettled } = scope
   return selectedChatId && unreadSourceSettled ? selectedChatId : null
 }
