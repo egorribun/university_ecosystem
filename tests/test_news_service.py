@@ -226,6 +226,32 @@ async def test_delete_comment_permissions(news_service, mock_uow, mock_repo):
 
 
 @pytest.mark.asyncio
+async def test_update_comment_missing_on_write_raises_lookup_error(
+    news_service, mock_uow, mock_repo
+):
+    owner = uuid4()
+    mock_repo.get_comment.return_value = MagicMock(user_id=owner)
+    mock_repo.update_comment.return_value = None
+
+    with pytest.raises(LookupError, match="comment_not_found"):
+        await news_service.update_comment(uuid4(), owner, "same")
+    mock_uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_delete_comment_missing_on_write_raises_lookup_error(
+    news_service, mock_uow, mock_repo
+):
+    owner = uuid4()
+    mock_repo.get_comment.return_value = MagicMock(user_id=owner)
+    mock_repo.delete_comment.return_value = False
+
+    with pytest.raises(LookupError, match="comment_not_found"):
+        await news_service.delete_comment(uuid4(), owner)
+    mock_uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_get_interactions_passthrough(news_service, mock_repo):
     sentinel = MagicMock()
     mock_repo.get_interactions.return_value = sentinel
@@ -395,8 +421,9 @@ class _RecordingNewsRepo:
         del comment_id
         return self.comment_obj
 
-    async def delete_comment(self, comment: SimpleNamespace) -> None:
+    async def delete_comment(self, comment: SimpleNamespace) -> bool:
         self.deleted_comments.append(comment)
+        return True
 
     async def get_interactions(
         self,

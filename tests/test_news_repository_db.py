@@ -18,8 +18,8 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy import delete, select, text
 from sqlalchemy import event as sa_event
-from sqlalchemy import select, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -69,6 +69,79 @@ async def test_comment_crud_and_get(news_repo_db, db_session, user_factory):
     await news_repo_db.delete_comment(comment)
     await db_session.flush()
     assert await news_repo_db.get_comment(comment.id) is None
+
+
+@pytest.mark.asyncio
+async def test_delete_comment_returns_false_when_row_already_deleted(
+    news_repo_db, db_session, user_factory
+):
+    user = await user_factory()
+    news = await _add_news(db_session)
+    comment = await news_repo_db.create_comment(news.id, user.id, "To delete")
+    await db_session.execute(
+        delete(models.NewsComment)
+        .where(models.NewsComment.id == comment.id)
+        .execution_options(synchronize_session=False)
+    )
+
+    deleted = await news_repo_db.delete_comment(comment)
+    await db_session.flush()
+
+    assert deleted is False
+
+
+@pytest.mark.asyncio
+async def test_update_comment_unchanged_content_returns_none_when_row_already_deleted(
+    news_repo_db, db_session, user_factory
+):
+    user = await user_factory()
+    news = await _add_news(db_session)
+    comment = await news_repo_db.create_comment(news.id, user.id, "Same text")
+    await db_session.execute(
+        delete(models.NewsComment)
+        .where(models.NewsComment.id == comment.id)
+        .execution_options(synchronize_session=False)
+    )
+
+    updated = await news_repo_db.update_comment(comment, "Same text")
+
+    assert updated is None
+
+
+@pytest.mark.asyncio
+async def test_service_update_comment_unchanged_content_on_deleted_row_raises(
+    news_repo_db, db_session, user_factory
+):
+    user = await user_factory()
+    news = await _add_news(db_session)
+    comment = await news_repo_db.create_comment(news.id, user.id, "Same text")
+    await db_session.execute(
+        delete(models.NewsComment)
+        .where(models.NewsComment.id == comment.id)
+        .execution_options(synchronize_session=False)
+    )
+
+    service = NewsService(uow_from_session(db_session))
+    with pytest.raises(LookupError, match="comment_not_found"):
+        await service.update_comment(comment.id, user.id, "Same text")
+
+
+@pytest.mark.asyncio
+async def test_service_delete_comment_on_deleted_row_raises(
+    news_repo_db, db_session, user_factory
+):
+    user = await user_factory()
+    news = await _add_news(db_session)
+    comment = await news_repo_db.create_comment(news.id, user.id, "To delete")
+    await db_session.execute(
+        delete(models.NewsComment)
+        .where(models.NewsComment.id == comment.id)
+        .execution_options(synchronize_session=False)
+    )
+
+    service = NewsService(uow_from_session(db_session))
+    with pytest.raises(LookupError, match="comment_not_found"):
+        await service.delete_comment(comment.id, user.id)
 
 
 @pytest.mark.asyncio
@@ -172,6 +245,42 @@ async def test_get_interactions_empty_news(news_repo_db, db_session):
     assert dto.likes_count == 0
     assert dto.comments_count == 0
     assert dto.comments == []
+
+
+@pytest.mark.asyncio
+async def test_get_interactions_limit_zero_avoids_comment_join_query(
+    news_repo_db, db_session, user_factory
+):
+    user = await user_factory()
+    news = await _add_news(db_session, title="Counts only")
+    await news_repo_db.create_comment(news.id, user.id, "Existing comment")
+    db_session.add(models.NewsLike(news_id=news.id, user_id=user.id))
+    await db_session.flush()
+
+    statements: list[str] = []
+
+    def record(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(" ".join(statement.split()))
+
+    engine = db_session.bind.sync_engine
+    sa_event.listen(engine, "before_cursor_execute", record)
+    try:
+        dto = await news_repo_db.get_interactions(
+            news.id, current_user_id=user.id, limit=0, offset=0
+        )
+    finally:
+        sa_event.remove(engine, "before_cursor_execute", record)
+
+    assert dto.comments == []
+    assert dto.likes_count == 1
+    assert dto.comments_count == 1
+    assert dto.is_liked is True
+    comment_join_queries = [
+        statement
+        for statement in statements
+        if "news_comments" in statement.lower() and "join" in statement.lower()
+    ]
+    assert comment_join_queries == []
 
 
 @pytest.mark.asyncio

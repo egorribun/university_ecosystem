@@ -99,15 +99,23 @@ async def test_comment_crud_methods():
     # One flush writes the row, the second records its source event.
     assert db.flush.await_count == 2
 
+    db.execute.return_value = SimpleNamespace(rowcount=1)
     updated = await repo.update_comment(created, "updated")
+    assert updated is created
     assert updated.content == "updated"
-    assert db.add.call_count == 2
-    assert db.flush.await_count == 3
+    assert db.add.call_count == 1
+    assert db.flush.await_count == 2
+    assert db.execute.await_count == 1
+    update_sql = str(db.execute.await_args.args[0].compile(dialect=sqlite.dialect()))
+    assert update_sql.startswith("UPDATE news_comments")
     # ``NewsComment.user`` is ``lazy="noload"`` and no caller reads it.
     db.refresh.assert_not_awaited()
-    db.delete.reset_mock()
-    await repo.delete_comment(created)
-    db.delete.assert_awaited_once_with(created)
+    deleted = await repo.delete_comment(created)
+    assert deleted is True
+    db.delete.assert_not_awaited()
+    assert db.execute.await_count == 2
+    delete_sql = str(db.execute.await_args.args[0].compile(dialect=sqlite.dialect()))
+    assert delete_sql.startswith("DELETE FROM news_comments")
 
 
 @pytest.mark.asyncio

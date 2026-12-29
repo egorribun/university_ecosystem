@@ -6,9 +6,9 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import Uuid, and_, func, literal_column, or_, select
+from sqlalchemy import Uuid, and_, delete, func, literal_column, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_dirty
@@ -30,6 +30,8 @@ from app.schemas.dtos.news import NewsCommentListingDTO
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import datetime
+
+    from sqlalchemy.engine import CursorResult
 
     from app.core.protocols import AsyncDatabaseSession
 
@@ -316,16 +318,24 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
 
     async def update_comment(
         self, comment: models.NewsComment, content: str
-    ) -> models.NewsComment:
-        """Update a comment."""
+    ) -> models.NewsComment | None:
+        """Update a comment atomically, returning None if it no longer exists."""
+        stmt = (
+            update(models.NewsComment)
+            .where(models.NewsComment.id == comment.id)
+            .values(content=content)
+        )
+        result = cast("CursorResult[Any]", await self.db.execute(stmt))
+        if result.rowcount == 0:
+            return None
         comment.content = content
-        self.db.add(comment)
-        await self.db.flush()
         return comment
 
-    async def delete_comment(self, comment: models.NewsComment) -> None:
-        """Delete a comment."""
-        await self.db.delete(comment)
+    async def delete_comment(self, comment: models.NewsComment) -> bool:
+        """Delete a comment atomically, returning False if it no longer exists."""
+        stmt = delete(models.NewsComment).where(models.NewsComment.id == comment.id)
+        result = cast("CursorResult[Any]", await self.db.execute(stmt))
+        return bool(result.rowcount)
 
     async def get_interactions(
         self,
@@ -341,60 +351,64 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         likes_stmt = select(func.count(models.NewsLike.id)).where(
             models.NewsLike.news_id == news_id
         )
-        comments_stmt = (
-            select(
-                models.NewsComment.id,
-                models.NewsComment.content,
-                models.NewsComment.user_id,
-                func.coalesce(
-                    func.nullif(func.trim(models.UserProfile.full_name), ""),
-                    unnamed_user,
-                ),
-                models.NewsComment.created_at,
-            )
-            .join(models.User, models.NewsComment.user_id == models.User.id)
-            .outerjoin(models.UserProfile, models.User.id == models.UserProfile.user_id)
-            .where(models.NewsComment.news_id == news_id)
-        )
-        if cursor is not None:
-            created_at, comment_id = cursor
-            comments_stmt = comments_stmt.where(
-                or_(
-                    models.NewsComment.created_at > created_at,
-                    and_(
-                        models.NewsComment.created_at == created_at,
-                        models.NewsComment.id > comment_id,
-                    ),
-                )
-            )
-        comments_stmt = (
-            comments_stmt.order_by(
-                models.NewsComment.created_at.asc(), models.NewsComment.id.asc()
-            )
-            .limit(limit)
-            .offset(offset)
-        )
         total_comments_stmt = select(func.count(models.NewsComment.id)).where(
             models.NewsComment.news_id == news_id
         )
 
         # AsyncSession is NOT concurrency-safe — sequential queries required
         likes_res = await self.db.execute(likes_stmt)
-        comments_res = await self.db.execute(comments_stmt)
+        comments: list[dict[str, Any]] = []
+        if limit > 0:
+            comments_stmt = (
+                select(
+                    models.NewsComment.id,
+                    models.NewsComment.content,
+                    models.NewsComment.user_id,
+                    func.coalesce(
+                        func.nullif(func.trim(models.UserProfile.full_name), ""),
+                        unnamed_user,
+                    ),
+                    models.NewsComment.created_at,
+                )
+                .join(models.User, models.NewsComment.user_id == models.User.id)
+                .outerjoin(
+                    models.UserProfile, models.User.id == models.UserProfile.user_id
+                )
+                .where(models.NewsComment.news_id == news_id)
+            )
+            if cursor is not None:
+                created_at, comment_id = cursor
+                comments_stmt = comments_stmt.where(
+                    or_(
+                        models.NewsComment.created_at > created_at,
+                        and_(
+                            models.NewsComment.created_at == created_at,
+                            models.NewsComment.id > comment_id,
+                        ),
+                    )
+                )
+            comments_stmt = (
+                comments_stmt.order_by(
+                    models.NewsComment.created_at.asc(), models.NewsComment.id.asc()
+                )
+                .limit(limit)
+                .offset(offset)
+            )
+            comments_res = await self.db.execute(comments_stmt)
+            comments = [
+                {
+                    "id": row[0],
+                    "content": row[1],
+                    "user_id": row[2],
+                    "user_name": row[3],
+                    "created_at": row[4],
+                }
+                for row in comments_res.all()
+            ]
         total_res = await self.db.execute(total_comments_stmt)
 
         likes_count = likes_res.scalar() or 0
         total_comments = total_res.scalar() or 0
-        comments = [
-            {
-                "id": row[0],
-                "content": row[1],
-                "user_id": row[2],
-                "user_name": row[3],
-                "created_at": row[4],
-            }
-            for row in comments_res.all()
-        ]
 
         is_liked = False
         if current_user_id:

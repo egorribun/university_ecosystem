@@ -215,6 +215,8 @@ class NewsService:
         if comment_obj.user_id != user_id:
             raise PermissionError("forbidden")
         updated = await self.repo.update_comment(comment_obj, content)
+        if updated is None:
+            raise LookupError("comment_not_found")
         result = NewsCommentDTO.model_validate(updated)
         async with self.uow:
             await self.uow.commit()
@@ -228,7 +230,9 @@ class NewsService:
             raise LookupError("comment_not_found")
         if comment.user_id != user_id and not is_admin:
             raise PermissionError("forbidden")
-        await self.repo.delete_comment(comment)
+        deleted = await self.repo.delete_comment(comment)
+        if not deleted:
+            raise LookupError("comment_not_found")
         async with self.uow:
             await self.uow.commit()
 
