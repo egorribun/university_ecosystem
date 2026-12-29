@@ -317,4 +317,54 @@ describe("NewsShortcutsOverlay", () => {
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument()
     expect(opener).not.toHaveFocus()
   })
+
+  it("ignores shortcut keys originating inside an alert dialog", () => {
+    render(
+      <>
+        <div role="alertdialog" aria-label="Confirm">
+          <button type="button">Cancel</button>
+        </div>
+        <NewsShortcutsOverlay />
+      </>
+    )
+    const cancelButton = screen.getByRole("button", { name: "Cancel" })
+
+    fireEvent.keyDown(cancelButton, { key: "?" })
+    expect(screen.queryByRole("dialog")).toBeNull()
+
+    pressKey("?")
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    fireEvent.keyDown(cancelButton, { key: "Escape" })
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("ignores keydown events whose target is not an Element", () => {
+    renderOverlay()
+
+    expect(() => fireEvent.keyDown(window, { key: "?" })).not.toThrow()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("opens when '?' is pressed on a non-HTML Element such as SVG", () => {
+    const { container } = renderOverlay()
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    container.appendChild(svg)
+
+    fireEvent.keyDown(svg, { key: "?" })
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("ignores '?' inside a contenteditable element", () => {
+    const { container } = renderOverlay()
+    const div = document.createElement("div")
+    div.setAttribute("contenteditable", "true")
+    Object.defineProperty(div, "isContentEditable", { value: true, configurable: true })
+    container.appendChild(div)
+
+    fireEvent.keyDown(div, { key: "?" })
+
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
 })

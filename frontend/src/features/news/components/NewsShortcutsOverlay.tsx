@@ -24,10 +24,15 @@ export function NewsShortcutsOverlay() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement
-      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
+      const target = e.target
+      if (!(target instanceof Element)) return
+      if (
+        target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      )
         return
-      const targetDialog = target.closest("dialog, [role='dialog']")
+      const targetDialog = target.closest("dialog, [role='dialog'], [role='alertdialog']")
       if (targetDialog && targetDialog !== dialogRef.current) return
 
       if (e.key === "?" && !e.ctrlKey && !e.metaKey) {
