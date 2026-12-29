@@ -112,7 +112,7 @@ func TestRunServers_MarksHealthNotServingBeforeDraining(t *testing.T) {
 		JWTSecret:   strings.Repeat("a", 32),
 	}
 	logger := discardLogger()
-	grpcSrv, err := setupGRPCServer(context.Background(), cfg, nil, nil, logger)
+	grpcSrv, healthSrv, err := setupGRPCServer(context.Background(), cfg, nil, nil, logger)
 	require.NoError(t, err)
 
 	runCtx, cancelRun := context.WithCancel(context.Background())
@@ -131,7 +131,7 @@ func TestRunServers_MarksHealthNotServingBeforeDraining(t *testing.T) {
 	}()
 
 	go func() {
-		runErrCh <- runServers(runCtx, grpcSrv, newMetricsServer(cfg), cfg, logger)
+		runErrCh <- runServers(runCtx, grpcSrv, healthSrv, newMetricsServer(cfg), cfg, logger)
 	}()
 
 	var addr string
@@ -195,6 +195,14 @@ func TestRunServers_MarksHealthNotServingBeforeDraining(t *testing.T) {
 		t.Fatal("health watch did not transition to NOT_SERVING before graceful drain completed")
 	}
 
+	svcCheckCtx, cancelSvcCheck := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancelSvcCheck()
+	svcCheckResp, err := healthSrv.Check(svcCheckCtx, &grpc_health_v1.HealthCheckRequest{
+		Service: "file_processor.v1.FileProcessingService",
+	})
+	require.NoError(t, err)
+	require.Equal(t, grpc_health_v1.HealthCheckResponse_NOT_SERVING, svcCheckResp.GetStatus())
+
 	select {
 	case runErr := <-runErrCh:
 		runFinished = true
@@ -225,7 +233,9 @@ func TestRunServers_ShutsDownGRPCAndMetricsInParallel(t *testing.T) {
 	})
 
 	servingAddr := make(chan string, 1)
+	grpcServeDone := make(chan struct{})
 	grpcServeFunc = func(server *grpc.Server, listener net.Listener) error {
+		defer close(grpcServeDone)
 		servingAddr <- listener.Addr().String()
 		return oldGRPCServe(server, listener)
 	}
@@ -233,8 +243,20 @@ func TestRunServers_ShutsDownGRPCAndMetricsInParallel(t *testing.T) {
 		return http.ErrServerClosed
 	}
 	metricsShutdownStarted := make(chan struct{})
+	releaseMetrics := make(chan struct{})
+	var startOnce sync.Once
+	var releaseOnce sync.Once
+	closeReleaseMetrics := func() {
+		releaseOnce.Do(func() {
+			close(releaseMetrics)
+		})
+	}
+	t.Cleanup(closeReleaseMetrics)
 	metricsShutdownFunc = func(*http.Server, context.Context) error {
-		close(metricsShutdownStarted)
+		startOnce.Do(func() {
+			close(metricsShutdownStarted)
+		})
+		<-releaseMetrics
 		return nil
 	}
 
@@ -245,7 +267,7 @@ func TestRunServers_ShutsDownGRPCAndMetricsInParallel(t *testing.T) {
 		JWTSecret:   strings.Repeat("a", 32),
 	}
 	logger := discardLogger()
-	grpcSrv, err := setupGRPCServer(context.Background(), cfg, nil, nil, logger)
+	grpcSrv, healthSrv, err := setupGRPCServer(context.Background(), cfg, nil, nil, logger)
 	require.NoError(t, err)
 
 	runCtx, cancelRun := context.WithCancel(context.Background())
@@ -255,6 +277,7 @@ func TestRunServers_ShutsDownGRPCAndMetricsInParallel(t *testing.T) {
 		if runFinished {
 			return
 		}
+		closeReleaseMetrics()
 		cancelRun()
 		select {
 		case <-runErrCh:
@@ -264,7 +287,7 @@ func TestRunServers_ShutsDownGRPCAndMetricsInParallel(t *testing.T) {
 	}()
 
 	go func() {
-		runErrCh <- runServers(runCtx, grpcSrv, newMetricsServer(cfg), cfg, logger)
+		runErrCh <- runServers(runCtx, grpcSrv, healthSrv, newMetricsServer(cfg), cfg, logger)
 	}()
 
 	var addr string
@@ -331,10 +354,25 @@ func TestRunServers_ShutsDownGRPCAndMetricsInParallel(t *testing.T) {
 	recvWg.Wait()
 
 	select {
+	case <-grpcServeDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("gRPC server shutdown waited for metrics server shutdown instead of running in parallel")
+	}
+
+	select {
+	case runErr := <-runErrCh:
+		runFinished = true
+		t.Fatalf("runServers exited while metrics server shutdown was still blocked: %v", runErr)
+	default:
+	}
+
+	closeReleaseMetrics()
+
+	select {
 	case runErr := <-runErrCh:
 		runFinished = true
 		require.NoError(t, runErr)
 	case <-time.After(5 * time.Second):
-		t.Fatal("runServers did not finish after Health.Watch closed")
+		t.Fatal("runServers did not finish after metrics server shutdown completed")
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
 
 	"github.com/university-ecosystem/file-processor/internal/config"
 )
@@ -153,10 +154,10 @@ func TestRunMain_StopsServersBeforeTemporalAndClosesJWKSLast(t *testing.T) {
 		}
 		return c, &orderRecordingWorker{record: recordEvent}, nil
 	}
-	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
-		return grpc.NewServer(), nil
+	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, *health.Server, error) {
+		return grpc.NewServer(), nil, nil
 	}
-	runServersFunc = func(serverCtx context.Context, _ *grpc.Server, _ *http.Server, _ *config.Config, _ *slog.Logger) error {
+	runServersFunc = func(serverCtx context.Context, _ *grpc.Server, _ *health.Server, _ *http.Server, _ *config.Config, _ *slog.Logger) error {
 		cancel()
 		select {
 		case <-serverCtx.Done():
@@ -255,7 +256,7 @@ func TestRunServers_ClosesMetricsServerAndCancelsHandlerContextOnShutdownError(t
 	cfg := &config.Config{GRPCPort: "0", MetricsPort: "0"}
 	runStarted = true
 	go func() {
-		runErrCh <- runServers(runCtx, grpcSrv, metricsSrv, cfg, discardLogger())
+		runErrCh <- runServers(runCtx, grpcSrv, nil, metricsSrv, cfg, discardLogger())
 	}()
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+httpLis.Addr().String()+"/metrics", nil)

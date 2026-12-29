@@ -140,7 +140,7 @@ func runMain(ctx context.Context) error {
 	defer w.Stop()
 	logger.InfoContext(ctx, "Temporal Worker started", "queue", "FILE_PROCESSING_TASK_QUEUE")
 
-	grpcSrv, err := setupGRPCServerFunc(ctx, cfg, rsaPublicKey, c, logger, jwtOptions, replayGuard)
+	grpcSrv, healthSrv, err := setupGRPCServerFunc(ctx, cfg, rsaPublicKey, c, logger, jwtOptions, replayGuard)
 	if err != nil {
 		logger.ErrorContext(ctx, "Failed to setup gRPC server", "err", err)
 		return err
@@ -148,7 +148,7 @@ func runMain(ctx context.Context) error {
 
 	metricsSrv := newMetricsServer(cfg)
 
-	return runServersFunc(ctx, grpcSrv, metricsSrv, cfg, logger)
+	return runServersFunc(ctx, grpcSrv, healthSrv, metricsSrv, cfg, logger)
 }
 
 // initRevocationAndReplay wires the optional shared Redis authority used for
@@ -419,11 +419,11 @@ type authedServerStream struct {
 
 func (s *authedServerStream) Context() context.Context { return s.ctx }
 
-func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.PublicKey, c client.Client, opts ...any) (*grpc.Server, error) {
+func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.PublicKey, c client.Client, opts ...any) (*grpc.Server, *health.Server, error) {
 	logger, providedAuthOptions, replayGuard := parseGRPCServerOptions(opts...)
 	authOptions, err := resolveGRPCAuthOptions(cfg, rsaPub, providedAuthOptions)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if replayGuard == nil {
 		replayGuard = pb.NewCapabilityReplayRegistry(0)
@@ -444,7 +444,7 @@ func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Public
 
 	serverOpts, err = addGRPCServerCredentials(cfg, serverOpts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	grpcServer := grpc.NewServer(serverOpts...)
@@ -462,9 +462,8 @@ func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Public
 	grpc_health_v1.RegisterHealthServer(grpcServer, healthServer)
 	healthServer.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 	healthServer.SetServingStatus("file_processor.v1.FileProcessingService", grpc_health_v1.HealthCheckResponse_SERVING)
-	grpcHealthServers.Store(grpcServer, healthServer)
 
-	return grpcServer, nil
+	return grpcServer, healthServer, nil
 }
 
 func parseGRPCServerOptions(opts ...any) (*slog.Logger, *jwtAuthOptions, pb.CapabilityReplayGuard) {
@@ -618,10 +617,6 @@ func newMetricsServer(cfg *config.Config) *http.Server {
 // unbounded GracefulStop can block the process indefinitely.
 const grpcStopTimeout = 10 * time.Second
 
-// grpcHealthServers tracks the health server attached to each gRPC server so
-// shutdown marks probes NOT_SERVING before draining active connections.
-var grpcHealthServers sync.Map
-
 // stopGRPCServer drains gRPC calls gracefully for at most timeout, then forces
 // the remaining streams closed with Stop so shutdown always completes.
 func stopGRPCServer(grpcSrv *grpc.Server, timeout time.Duration, logger *slog.Logger) {
@@ -642,9 +637,7 @@ func stopGRPCServer(grpcSrv *grpc.Server, timeout time.Duration, logger *slog.Lo
 	<-drained
 }
 
-func runServers(ctx context.Context, grpcSrv *grpc.Server, metricsSrv *http.Server, cfg *config.Config, logger *slog.Logger) error {
-	defer grpcHealthServers.Delete(grpcSrv)
-
+func runServers(ctx context.Context, grpcSrv *grpc.Server, healthSrv *health.Server, metricsSrv *http.Server, cfg *config.Config, logger *slog.Logger) error {
 	lc := net.ListenConfig{}
 	lis, err := lc.Listen(ctx, "tcp", ":"+cfg.GRPCPort)
 	if err != nil {
@@ -686,8 +679,8 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, metricsSrv *http.Serv
 		runErr = err
 	}
 
-	if value, ok := grpcHealthServers.LoadAndDelete(grpcSrv); ok {
-		value.(*health.Server).Shutdown()
+	if healthSrv != nil {
+		healthSrv.Shutdown()
 	}
 
 	logger.InfoContext(ctx, "Shutting down servers...")
