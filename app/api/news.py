@@ -268,8 +268,15 @@ async def update_news(
         raise_not_found("news", locale)
 
     await _increment_news_list_version()
+    interactions = await service.get_interactions(id, user.id, limit=0, offset=0)
     serialized = service.serialize_news(updated, locale)
-    return serialized
+    return serialized.model_copy(
+        update={
+            "likes_count": interactions.likes_count,
+            "comments_count": interactions.comments_count,
+            "is_liked": interactions.is_liked,
+        }
+    )
 
 
 @router.delete(

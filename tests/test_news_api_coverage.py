@@ -1,8 +1,11 @@
 import uuid
+from collections.abc import Awaitable, Callable
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.models as models
 from app.main import app
@@ -221,3 +224,102 @@ async def test_upload_news_image(async_client: AsyncClient):
 
     # Cleaned up by conftest
     pass
+
+
+async def _create_news_with_like_and_comment(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+    caller: models.User,
+) -> tuple[uuid.UUID, str]:
+    create_resp = await async_client.post(
+        "/news",
+        json={"title": "Original Title", "content": "Original content"},
+    )
+    assert create_resp.status_code == 200
+    created: dict[str, Any] = create_resp.json()
+    news_id = uuid.UUID(created["id"])
+    version = str(created["version"])
+
+    db_session.add(models.NewsLike(news_id=news_id, user_id=caller.id))
+    db_session.add(
+        models.NewsComment(
+            news_id=news_id,
+            user_id=caller.id,
+            content="First comment",
+        )
+    )
+    await db_session.commit()
+    return news_id, version
+
+
+@pytest.mark.asyncio
+async def test_update_news_returns_interaction_counts_and_like_status(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[models.User]],
+) -> None:
+    from app.api.deps import get_current_user
+
+    admin_user = await user_factory(role="admin")
+    app.dependency_overrides[get_current_user] = lambda: admin_user
+    try:
+        news_id, initial_version = await _create_news_with_like_and_comment(
+            async_client, db_session, admin_user
+        )
+        resp = await async_client.patch(
+            f"/news/{news_id}",
+            json={"title": "Updated Title"},
+            headers={"If-Match": f'"{initial_version}"'},
+        )
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["title"] == "Updated Title"
+    assert body["version"] != initial_version
+    assert body["likes_count"] == 1
+    assert body["comments_count"] == 1
+    assert body["is_liked"] is True
+
+
+@pytest.mark.asyncio
+async def test_update_news_idempotent_retry_returns_interaction_counts_and_like_status(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[models.User]],
+) -> None:
+    """Replaying a PATCH with the pre-update If-Match hits the no-op branch."""
+    from app.api.deps import get_current_user
+
+    admin_user = await user_factory(role="admin")
+    app.dependency_overrides[get_current_user] = lambda: admin_user
+    try:
+        news_id, initial_version = await _create_news_with_like_and_comment(
+            async_client, db_session, admin_user
+        )
+        first = await async_client.patch(
+            f"/news/{news_id}",
+            json={"title": "Updated Title"},
+            headers={"If-Match": f'"{initial_version}"'},
+        )
+        assert first.status_code == 200
+        first_body = first.json()
+        assert first_body["title"] == "Updated Title"
+        assert first_body["version"] != initial_version
+
+        retry = await async_client.patch(
+            f"/news/{news_id}",
+            json={"title": "Updated Title"},
+            headers={"If-Match": f'"{initial_version}"'},
+        )
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+    assert retry.status_code == 200
+    retry_body = retry.json()
+    assert retry_body["title"] == "Updated Title"
+    assert retry_body["version"] == first_body["version"]
+    assert retry_body["likes_count"] == 1
+    assert retry_body["comments_count"] == 1
+    assert retry_body["is_liked"] is True
