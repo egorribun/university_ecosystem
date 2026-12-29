@@ -215,11 +215,26 @@ export function MapFeature() {
   }, [isViewportFullscreen])
 
   /* ── Building selection ── */
-  const handleBuildingClick = useCallback((letter: BuildingId) => {
-    setSelectedBuilding(letter)
-    setSelectedFloor(1)
-    setSelectedRoom(null)
-  }, [])
+  const ensureBuildingVisible = useCallback(
+    (letter: BuildingId) => {
+      setActiveCategory((prev) => {
+        if (prev === "all") return prev
+        const building = buildings.find((b) => b.letter === letter)
+        return building && !building.tags.includes(prev) ? "all" : prev
+      })
+    },
+    [buildings]
+  )
+
+  const handleBuildingClick = useCallback(
+    (letter: BuildingId) => {
+      ensureBuildingVisible(letter)
+      setSelectedBuilding(letter)
+      setSelectedFloor(1)
+      setSelectedRoom(null)
+    },
+    [ensureBuildingVisible]
+  )
 
   const handleFloorChange = useCallback((floor: number) => {
     setSelectedFloor(floor)
@@ -237,11 +252,15 @@ export function MapFeature() {
   }, [])
 
   /* ── Navigate to a specific room (from search or schedule) ── */
-  const navigateToRoom = useCallback((letter: BuildingId, floor: number, roomId: string) => {
-    setSelectedBuilding(letter)
-    setSelectedFloor(floor)
-    setSelectedRoom(roomId)
-  }, [])
+  const navigateToRoom = useCallback(
+    (letter: BuildingId, floor: number, roomId: string) => {
+      ensureBuildingVisible(letter)
+      setSelectedBuilding(letter)
+      setSelectedFloor(floor)
+      setSelectedRoom(roomId)
+    },
+    [ensureBuildingVisible]
+  )
 
   /* ── Escape key → close sidebar ── */
   useEffect(() => {
