@@ -900,4 +900,62 @@ describe("Schedule page orchestration and filtering", () => {
       })
     ).toBeInTheDocument()
   })
+
+  it("clears keyboard cell selection when a weekday is hidden before Delete or Edit", async () => {
+    const teacher: User = { ...DEFAULT_USER, role: "teacher" }
+    const mondayLesson: Lesson = { ...MONDAY_LESSON, creator_id: teacher.id }
+    const tuesdayLesson: Lesson = { ...TUESDAY_LESSON, creator_id: teacher.id }
+    updateFixture({
+      authUser: teacher,
+      scheduleUser: teacher,
+      schedule: [mondayLesson, tuesdayLesson],
+      rawSchedule: [mondayLesson, tuesdayLesson],
+    })
+
+    await renderSchedule()
+
+    fireEvent.keyDown(document.body, { key: "ArrowDown" })
+    act(() => {
+      useScheduleUIStore.getState().toggleWeekday(0)
+    })
+
+    fireEvent.keyDown(document.body, { key: "Delete" })
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+
+    fireEvent.keyDown(document.body, { key: "e" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("clears keyboard cell selection when the selected group changes before Delete", async () => {
+    const teacher: User = { ...DEFAULT_USER, role: "teacher" }
+    const mondayLesson: Lesson = { ...MONDAY_LESSON, creator_id: teacher.id }
+    const nextGroupLesson: Lesson = {
+      ...TUESDAY_LESSON,
+      id: "lesson-group-2",
+      weekday: "Monday",
+      group_id: "group-2",
+      creator_id: teacher.id,
+    }
+    updateFixture({
+      authUser: teacher,
+      scheduleUser: teacher,
+      schedule: [mondayLesson],
+      rawSchedule: [mondayLesson],
+    })
+
+    await renderSchedule()
+
+    fireEvent.keyDown(document.body, { key: "ArrowDown" })
+    act(() => {
+      updateFixture({
+        selectedGroup: "group-2",
+        schedule: [nextGroupLesson],
+        rawSchedule: [nextGroupLesson],
+      })
+    })
+    expect(document.getElementById("sched-cell-0-0")).toHaveTextContent("Discrete Math")
+
+    fireEvent.keyDown(document.body, { key: "Delete" })
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
 })

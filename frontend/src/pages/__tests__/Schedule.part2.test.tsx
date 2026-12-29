@@ -508,9 +508,7 @@ describe("Schedule page part 2", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }))
     const settingsDialog = screen.getByRole("dialog", { name: enSchedule.settings.title })
     fireEvent.click(within(settingsDialog).getByRole("button", { name: enSchedule.toolbar.export }))
-    fireEvent.click(
-      within(settingsDialog).getByRole("menuitem", { name: enSchedule.export.googleCalendar })
-    )
+    fireEvent.click(screen.getByRole("menuitem", { name: enSchedule.export.googleCalendar }))
 
     expect(openSpy).toHaveBeenCalledTimes(1)
     const exportedUrl = openSpy.mock.calls[0]?.[0]
@@ -534,7 +532,9 @@ describe("Schedule page part 2", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Delete Linear Algebra" }))
     const dialog = screen.getByRole("alertdialog", { name: enSchedule.confirm.deleteTitle })
-    expect(dialog).toHaveAccessibleDescription(enSchedule.confirm.deleteMessage)
+    expect(dialog).toHaveAccessibleDescription(
+      'Are you sure you want to delete "Linear Algebra" (09:15–10:45)? This action cannot be undone.'
+    )
     expect(
       within(dialog).getByRole("button", { name: enCommon.buttons.cancel })
     ).toBeInTheDocument()

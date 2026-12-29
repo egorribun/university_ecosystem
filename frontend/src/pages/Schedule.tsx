@@ -35,6 +35,8 @@ import api from "@/api/client"
 import { canManageLesson } from "@/features/schedule/permissions"
 import {
   buildTable,
+  getEndTimeStr,
+  getTimeStr,
   parseMinutes,
   resolveLessonTypeLabel,
   type Lesson,
@@ -273,6 +275,12 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   /* ── Keyboard navigation ──────────────────────────────── */
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [focusedCell, setFocusedCell] = useState<{ row: number; col: number } | null>(null)
+  const keyboardContextKey = `${selectedGroup ?? ""}|${weekOffset}|${scheduleData.currentParity ?? ""}|${showPastLessons}|${visibleWeekdayBackend.join(",")}`
+  const [prevKeyboardContextKey, setPrevKeyboardContextKey] = useState(keyboardContextKey)
+  if (keyboardContextKey !== prevKeyboardContextKey) {
+    setPrevKeyboardContextKey(keyboardContextKey)
+    setFocusedCell(null)
+  }
 
   const keyboardRows = useMemo(
     () => buildTable(displaySchedule, visibleWeekdayBackend),
@@ -325,6 +333,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     colCount: visibleWeekdayBackend.length,
     rowCount: keyboardRows.length,
     todayColIdx: todayVisibleColIdx,
+    resetKey: keyboardContextKey,
     enabled:
       !suppressScopedActions &&
       !isMobile &&
@@ -461,6 +470,24 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     currentProgress: shownCurrentProgress, //: was missing — glow urgency on desktop
     todayComplete,
   }
+
+  const pendingDeleteLesson = pendingDeleteId
+    ? (rawSchedule.find((lesson) => lesson.id === pendingDeleteId) ??
+      schedule.find((lesson) => lesson.id === pendingDeleteId) ??
+      null)
+    : null
+  const pendingDeleteTimeRange = pendingDeleteLesson
+    ? [getTimeStr(pendingDeleteLesson), getEndTimeStr(pendingDeleteLesson)]
+        .filter(Boolean)
+        .join("–")
+    : ""
+  const deleteConfirmMessage =
+    pendingDeleteLesson?.subject && pendingDeleteTimeRange
+      ? t("schedule:confirm.deleteLessonMessage", {
+          subject: pendingDeleteLesson.subject,
+          time: pendingDeleteTimeRange,
+        })
+      : t("schedule:confirm.deleteMessage")
 
   return (
     <PageLayout variant="full">
@@ -603,7 +630,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
           <ConfirmDialog
             open={pendingDeleteId !== null}
             title={t("schedule:confirm.deleteTitle")}
-            message={t("schedule:confirm.deleteMessage")}
+            message={deleteConfirmMessage}
             confirmText={t("schedule:confirm.deleteConfirm")}
             cancelText={t("common:buttons.cancel")}
             variant="danger"
