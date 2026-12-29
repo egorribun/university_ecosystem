@@ -1208,6 +1208,11 @@ class ChatMaintenanceService:
         if user.id not in participant_ids:
             raise_forbidden(locale, "errors.chat.not_participant")
 
+        if not new_content.strip():
+            raise_validation_error("errors.chat.empty_message", locale)
+        if len(new_content) > settings.chat_max_message_length:
+            raise_validation_error("errors.chat.message_too_long", locale)
+
         _, affected = await self.repository.edit_message(
             message_id, user.id, new_content, chat_id=chat_id
         )
