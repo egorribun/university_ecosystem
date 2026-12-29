@@ -68,7 +68,8 @@ def redact_query(query: str) -> str:
         name, separator, _ = pair.partition("=")
         if separator and unquote_plus(name).lower() in SEARCH_TEXT_PARAMETERS:
             pairs[index] = f"{name}=REDACTED"
-    return _mark_cut(_ENCODED_PARAMETER.sub(_HIDDEN, "&".join(pairs)), query)
+    plain = _ADDRESS_PARAMETER.sub(_HIDDEN, "&".join(pairs))
+    return _mark_cut(_ENCODED_PARAMETER.sub(_HIDDEN, plain), query)
 
 
 def _hide_addresses(text: str) -> str:
