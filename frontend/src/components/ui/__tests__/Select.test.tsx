@@ -218,7 +218,8 @@ describe("Select — rendering & ARIA", () => {
     expect(closed.className).toContain("flex min-h-12 w-full")
     expect(closed.className).toContain("hover:border-(--input-border-hover)")
     expect(closed.className).not.toMatch(/glass|backdrop-blur/)
-    expect(closed.className).toContain("focus:outline-none focus:ring-4")
+    expect(closed).toHaveClass("focus-ring-premium", "focus-visible:border-brand")
+    expect(closed.className).not.toContain("ring-brand/[calc(var(--opacity-subtle)*100%)]")
     // Disabled swaps the field boundary, fill and placeholder tone for the
     // flat disabled pair instead of fading the whole control.
     expect(closed.className).toContain(
@@ -232,9 +233,8 @@ describe("Select — rendering & ARIA", () => {
     view.rerender(<Select id="sel" options={OPTIONS} value="apple" />)
     fireEvent.click(trigger())
     const opened = trigger()
-    expect(opened.className).toContain(
-      "border-brand ring-4 ring-brand/[calc(var(--opacity-subtle)*100%)]"
-    )
+    expect(opened).toHaveClass("border-brand", "shadow-focus")
+    expect(opened.className).not.toContain("ring-brand/[calc(var(--opacity-subtle)*100%)]")
     expect(opened.className).not.toContain("shadow-glow-primary")
     expect(opened.querySelector("svg")).toHaveClass("h-4", "w-4", "rotate-180")
     expect(screen.getByRole("listbox").className).toContain("absolute z-dropdown")
