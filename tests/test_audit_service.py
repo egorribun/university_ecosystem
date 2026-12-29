@@ -16,7 +16,6 @@ from app.services.audit_service import (
     AuditService,
     SecureAuditService,
     SecurityEvent,
-    audit_service,
     auditable,
 )
 
@@ -31,12 +30,6 @@ def test_security_event_enum_values():
         "admin.user.delete",
         "access.denied",
     }
-
-
-def test_audit_service_singleton_exists():
-    """Verify the singleton instance is exported."""
-    assert audit_service is not None
-    assert isinstance(audit_service, AuditService)
 
 
 def test_audit_service_select_logger_auth():
@@ -315,14 +308,14 @@ def test_secure_audit_verifies_persisted_v2_format_with_nullable_ids() -> None:
     )
     service = SecureAuditService(signing_key=fixture_key)
 
-    assert service.verify_integrity(log) is True
+    assert service.signature_status(log).is_valid is True
     for field, value in (
         ("actor_user_id", UUID(int=2)),
         ("subject_user_id", UUID(int=3)),
         ("resource_id", "42"),
     ):
         tampered = log.model_copy(update={field: value})
-        assert service.verify_integrity(tampered) is False, field
+        assert service.signature_status(tampered).is_valid is False, field
 
 
 def test_secure_audit_verifies_persisted_v2_format_with_empty_action() -> None:
@@ -357,9 +350,9 @@ def test_secure_audit_verifies_persisted_v2_format_with_empty_action() -> None:
     )
     service = SecureAuditService(signing_key=fixture_key)
 
-    assert service.verify_integrity(log) is True
+    assert service.signature_status(log).is_valid is True
     tampered = DataAccessLogDTO.model_validate({**log.model_dump(), "action": "read"})
-    assert service.verify_integrity(tampered) is False
+    assert service.signature_status(tampered).is_valid is False
 
 
 def test_secure_audit_verify_integrity_roundtrip_and_tamper():
@@ -367,11 +360,11 @@ def test_secure_audit_verify_integrity_roundtrip_and_tamper():
     log = _fake_log()
     log.signature = svc._compute_signature(log)
 
-    assert svc.verify_integrity(log) is True
+    assert svc.signature_status(log).is_valid is True
 
     # Tampering the payload (or the signature) breaks verification.
     log.action = "delete"
-    assert svc.verify_integrity(log) is False
+    assert svc.signature_status(log).is_valid is False
 
 
 @pytest.mark.parametrize("field", ["context", "user_agent"])
@@ -385,7 +378,7 @@ def test_secure_audit_integrity_detects_metadata_tampering(field: str) -> None:
     else:
         log.user_agent = "synthetic-agent-changed"
 
-    assert svc.verify_integrity(log) is False
+    assert svc.signature_status(log).is_valid is False
 
 
 def test_secure_audit_verify_integrity_accepts_legacy_signature() -> None:
@@ -406,8 +399,8 @@ def test_secure_audit_verify_integrity_accepts_legacy_signature() -> None:
         b"signing-key", legacy_data.encode("utf-8"), hashlib.sha256
     ).hexdigest()
 
-    assert svc.verify_integrity(log) is True
     status = svc.signature_status(log)
+    assert status.is_valid is True
     assert status.signature_scheme == "legacy_pipe_v1"
     assert "id" in status.authenticated_fields
     for field in ("resource_type", "resource_id", "action", "ip_address"):
@@ -608,20 +601,20 @@ def test_secure_audit_verify_integrity_accepts_independent_v2_fixture() -> None:
     )
     service = SecureAuditService(signing_keys=[b"current-test-key", fixture_key])
 
-    assert service.verify_integrity(log) is True
     status = service.signature_status(log)
+    assert status.is_valid is True
     assert status.signature_scheme == "canonical_v2"
     assert "id" in status.authenticated_fields
     assert "context" not in status.unauthenticated_fields
 
     tampered = log.model_copy(update={"actor_user_id": UUID(int=4)})
-    assert service.verify_integrity(tampered) is False
+    assert service.signature_status(tampered).is_valid is False
 
 
 def test_secure_audit_verify_integrity_unsigned_is_false():
     svc = SecureAuditService(signing_key=b"k")
-    assert svc.verify_integrity(_fake_log(signature=None)) is False
     status = svc.signature_status(_fake_log(signature=None))
+    assert status.is_valid is False
     assert status.signature_scheme == "unsigned"
     assert status.authenticated_fields == ()
 
@@ -654,12 +647,12 @@ async def test_record_domain_event_hmac_chaining(db_session):
     assert event2.hash is not None
     assert len(event2.hash) == 64
 
-    is_valid, failed_id, err_msg = await svc.verify_chain_integrity(
+    report = await svc.verify_chains(
         db_session, aggregate_type="schedule", aggregate_id=agg_id
     )
-    assert is_valid is True
-    assert failed_id is None
-    assert err_msg is None
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 @pytest.mark.asyncio
@@ -684,19 +677,21 @@ async def test_verify_chain_integrity_tamper_detection(db_session):
     )
 
     # Verify initial integrity passes
-    is_valid, _, _ = await svc.verify_chain_integrity(
+    report = await svc.verify_chains(
         db_session, aggregate_type="grade", aggregate_id=agg_id
     )
-    assert is_valid is True
+    assert report.is_valid is True
 
     # Tamper with e2 payload
     e2.payload = {"score": 100}
     await db_session.flush()
 
-    is_valid, failed_id, err_msg = await svc.verify_chain_integrity(
+    report = await svc.verify_chains(
         db_session, aggregate_type="grade", aggregate_id=agg_id
     )
-    assert is_valid is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, err_msg = report.chain_failures[0]
     assert failed_id == str(e2.id)
     assert (
         "tampering detected" in (err_msg or "").lower()
@@ -725,11 +720,13 @@ async def test_verify_chain_integrity_rejects_deleted_prefix(db_session):
     await db_session.delete(first)
     await db_session.flush()
 
-    is_valid, failed_id, _ = await svc.verify_chain_integrity(
+    report = await svc.verify_chains(
         db_session, aggregate_type="schedule", aggregate_id=agg_id
     )
 
-    assert is_valid is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, _ = report.chain_failures[0]
     assert failed_id == str(second.id)
 
 
@@ -774,11 +771,11 @@ async def test_verify_chain_integrity_rejects_invalid_sequence_or_root(
         )
     await db_session.flush()
 
-    is_valid, _, _ = await svc.verify_chain_integrity(
+    report = await svc.verify_chains(
         db_session, aggregate_type="schedule", aggregate_id=agg_id
     )
 
-    assert is_valid is False
+    assert report.is_valid is False
 
 
 @pytest.mark.asyncio
@@ -804,11 +801,11 @@ async def test_verify_chain_integrity_skips_only_unhashed_outbox_rows(db_session
     )
     await db_session.flush()
 
-    is_valid, failed_id, error = await svc.verify_chain_integrity(db_session)
+    report = await svc.verify_chains(db_session)
 
-    assert is_valid is True
-    assert failed_id is None
-    assert error is None
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 @pytest.mark.asyncio
@@ -827,11 +824,13 @@ async def test_verify_chain_integrity_rejects_partially_marked_outbox_row(db_ses
     db_session.add(event)
     await db_session.flush()
 
-    is_valid, failed_id, error = await SecureAuditService(
+    report = await SecureAuditService(
         signing_key=b"domain-event-secret-key-32bytes"
-    ).verify_chain_integrity(db_session)
+    ).verify_chains(db_session)
 
-    assert is_valid is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, error = report.chain_failures[0]
     assert failed_id == str(event.id)
     assert "invalid chain hash" in (error or "").lower()
 
@@ -853,9 +852,11 @@ async def test_verify_chain_integrity_rejects_chain_row_with_removed_markers(
     event.hash = None
     await db_session.flush()
 
-    is_valid, failed_id, error = await service.verify_chain_integrity(db_session)
+    report = await service.verify_chains(db_session)
 
-    assert is_valid is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, error = report.chain_failures[0]
     assert failed_id == str(event.id)
     assert "sequence" in (error or "").lower()
 
@@ -920,10 +921,11 @@ async def test_record_domain_event_carries_the_current_tenant_for_the_outbox(
     assert "tenant_id" not in unscoped.metadata_
 
     for event in (scoped, unscoped):
-        is_valid, failed_id, _ = await svc.verify_chain_integrity(
+        report = await svc.verify_chains(
             db_session,
             aggregate_type="schedule",
             aggregate_id=event.aggregate_id,
         )
-        assert is_valid is True
-        assert failed_id is None
+        assert report.is_valid is True
+        assert report.chain_failures == ()
+        assert report.head_problems == ()

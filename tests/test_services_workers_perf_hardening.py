@@ -686,10 +686,12 @@ async def test_perf_016_verify_chain_integrity_multi_batch_keyset_pagination() -
     db = MagicMock()
     db.execute = AsyncMock(side_effect=[p1, p2, marks, marks])
 
-    ok, failed_id, err = await svc.verify_chain_integrity(
+    report = await svc.verify_chains(
         db, aggregate_type="schedule", aggregate_id=agg_id, batch_size=2
     )
-    assert (ok, failed_id, err) == (True, None, None)
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
     # Two pages of records, the chain's mark, then marks without any record.
     assert db.execute.await_count == 4
 
@@ -713,7 +715,7 @@ async def test_services_diff_coverage_edge_paths(
     coro_db.get_bind = lambda: _dummy_bind()
     await lock_notification_dedupe(cast(Any, coro_db), "k")
 
-    # 3. AuditService.verify_chain_integrity with sequence_number=None cursor page
+    # 3. AuditService.verify_chains with sequence_number=None cursor page
     now = dt.datetime.now(dt.UTC)
     ev_none_seq = SimpleNamespace(
         id=uuid.uuid4(),
@@ -737,10 +739,8 @@ async def test_services_diff_coverage_edge_paths(
     monkeypatch.setattr(
         aud_svc, "_verify_events_batch", lambda *a, **kw: (True, None, None)
     )
-    ok, _failed_id, _err = await aud_svc.verify_chain_integrity(
-        cast(Any, db_aud), batch_size=1
-    )
-    assert ok is True
+    report = await aud_svc.verify_chains(cast(Any, db_aud), batch_size=1)
+    assert report.is_valid is True
 
     # 4. strip_image_metadata converts DecompressionBombError to ImagePixelLimitError
     monkeypatch.setattr(

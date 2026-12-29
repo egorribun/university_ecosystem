@@ -64,7 +64,7 @@ owner or a superuser.
 
 ### Verification
 
-`verify_chain_integrity` and `python -m app.management.audit_chain verify`
+`verify_chains` and `python -m app.management.audit_chain verify`
 report a chain when:
 
 | Fault | Meaning |

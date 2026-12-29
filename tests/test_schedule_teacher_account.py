@@ -122,10 +122,10 @@ async def recorded_links(
 
 
 async def assert_chains_hold(actors: Actors) -> None:
-    valid, _, error = await get_secure_audit_service().verify_chain_integrity(
+    report = await get_secure_audit_service().verify_chains(
         actors.db, aggregate_type="schedule"
     )
-    assert valid, error
+    assert report.is_valid, (report.chain_failures, report.head_problems)
 
 
 async def test_admin_links_and_the_linked_teacher_finds_the_lesson(

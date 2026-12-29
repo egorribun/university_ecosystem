@@ -289,9 +289,12 @@ async def test_record_link_changes_persists_signed_update_events_for_relinked_le
         },
     }
 
-    assert await get_secure_audit_service().verify_chain_integrity(
+    report = await get_secure_audit_service().verify_chains(
         db_session, aggregate_type="schedule"
-    ) == (True, None, None)
+    )
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 @pytest.mark.asyncio
@@ -337,9 +340,12 @@ async def test_record_link_changes_records_initial_link_and_unlink_transitions(
     )
     assert unlinked_event.payload["current_state"]["teacher_id"] is None
 
-    assert await get_secure_audit_service().verify_chain_integrity(
+    report = await get_secure_audit_service().verify_chains(
         db_session, aggregate_type="schedule", aggregate_id=LESSON_ONE_ID
-    ) == (True, None, None)
+    )
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 @pytest.mark.asyncio

@@ -85,7 +85,7 @@ async def test_audit_writer_inserts_signed_rows_without_updates(
             assert written[0].id == explicit_id
         assert written[0].actor_user_id == actor_id
         assert written[0].subject_user_id == subject_id
-        assert service.verify_integrity(written[0]) is True
+        assert service.signature_status(written[0]).is_valid is True
         await db_session.flush()
         db_session.expunge_all()
         persisted = await db_session.scalar(
@@ -94,7 +94,7 @@ async def test_audit_writer_inserts_signed_rows_without_updates(
         assert persisted is not None
         assert persisted.id == written[0].id
         assert persisted.signature == written[0].signature
-        assert service.verify_integrity(persisted) is True
+        assert service.signature_status(persisted).is_valid is True
         expected_payload = json.dumps(
             {
                 "version": 2,
@@ -151,7 +151,7 @@ async def test_audit_batch_preserves_input_order_explicit_ids_and_rollback(
     written = await service.create_logs(db_session, entries=entries)
     assert [row.id for row in written] == [entry["id"] for entry in entries]
     assert [row.action for row in written] == [entry["action"] for entry in entries]
-    assert all(service.verify_integrity(row) for row in written)
+    assert all(service.signature_status(row).is_valid for row in written)
     assert entries == original_entries
     await db_session.rollback()
     assert (

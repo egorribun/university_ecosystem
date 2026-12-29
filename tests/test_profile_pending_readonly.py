@@ -231,7 +231,7 @@ async def test_profile_response_does_not_update_users_and_keeps_signed_audit(
             audit = logs[0]
             assert audit.actor_user_id == user_id and audit.subject_user_id == user_id
             assert audit.resource_type == "profile" and audit.action == "read"
-            assert secure.verify_integrity(audit)
+            assert secure.signature_status(audit).is_valid
     finally:
         await engine.dispose()
 

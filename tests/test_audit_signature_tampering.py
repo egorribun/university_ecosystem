@@ -113,14 +113,14 @@ def _flip_last(signature: str) -> str:
 def test_damaged_signature_is_refused(verifier, scheme, damage) -> None:
     service = SecureAuditService(signing_keys=[_key()])
     row = _signed(service, scheme)
-    assert service.verify_integrity(row) is True
+    assert service.signature_status(row).is_valid is True
 
     _expect_native(verifier, service, row, True)
 
     row.signature = damage(row.signature)
 
     _expect_native(verifier, service, row, False)
-    assert service.verify_integrity(row) is False
+    assert service.signature_status(row).is_valid is False
 
 
 @pytest.mark.parametrize("scheme", _SCHEMES)
@@ -134,8 +134,8 @@ def test_other_and_retired_keys_are_refused(verifier, scheme) -> None:
 
     _expect_native(verifier, rotated, row, True)
     _expect_native(verifier, retired, row, False)
-    assert rotated.verify_integrity(row) is True
-    assert retired.verify_integrity(row) is False
+    assert rotated.signature_status(row).is_valid is True
+    assert retired.signature_status(row).is_valid is False
 
 
 _CHANGES = {
@@ -162,7 +162,7 @@ _CHANGES = {
 def test_changed_record_is_refused(verifier, scheme, field, value) -> None:
     service = SecureAuditService(signing_keys=[_key(), _key()])
     row = _signed(service, scheme)
-    assert service.verify_integrity(row) is True
+    assert service.signature_status(row).is_valid is True
 
     _expect_native(verifier, service, row, True)
 
@@ -184,7 +184,7 @@ def test_a_refusal_by_the_native_verifier_is_final(monkeypatch, scheme) -> None:
 
     monkeypatch.setitem(sys.modules, "rust_ext", refusing)
 
-    assert service.verify_integrity(row) is False
+    assert service.signature_status(row).is_valid is False
 
 
 def _chain(service: SecureAuditService) -> list:

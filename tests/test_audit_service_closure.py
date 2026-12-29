@@ -160,7 +160,7 @@ def test_find_valid_key_returns_none_when_rust_matches_but_key_recheck_fails():
         patch.dict(sys.modules, {"rust_ext": rust}),
         patch.object(service, "_compute_signature", return_value="different"),
     ):
-        assert service._find_valid_key(log) is None
+        assert service._find_valid_signature(log) == (None, None)
 
 
 @pytest.mark.parametrize("signature", ["v2:short", "v2:" + "g" * 64])
@@ -168,14 +168,14 @@ def test_find_valid_key_rejects_malformed_v2_digest(signature: str) -> None:
     service = SecureAuditService(signing_key=b"test-key")
     log = _audit_log_stub(signature=signature)
 
-    assert service._find_valid_key(log) is None
+    assert service._find_valid_signature(log) == (None, None)
 
 
 def test_find_valid_key_rejects_unversioned_non_digest_signature() -> None:
     service = SecureAuditService(signing_key=b"test-key")
     log = _audit_log_stub(signature="not-a-digest")
 
-    assert service._find_valid_key(log) is None
+    assert service._find_valid_signature(log) == (None, None)
 
 
 def test_find_valid_key_falls_back_to_python_when_rust_is_unavailable():
@@ -196,7 +196,7 @@ def test_find_valid_key_falls_back_to_python_when_rust_is_unavailable():
     rust.verify_audit_signature.side_effect = RuntimeError("ffi unavailable")
 
     with patch.dict(sys.modules, {"rust_ext": rust}):
-        assert service._find_valid_key(log) == b"new"
+        assert service._find_valid_signature(log) == (b"new", "canonical_v2")
 
 
 @pytest.mark.asyncio
@@ -299,9 +299,11 @@ async def test_verify_chain_integrity_rejects_actor_metadata_tampering(tamper: s
     db.execute = _answers(_Result([event]))
 
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
-        is_valid, failed_id, error = await service.verify_chain_integrity(db)
+        report = await service.verify_chains(db)
 
-    assert is_valid is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, error = report.chain_failures[0]
     assert failed_id == str(event.id)
     assert error is not None
 
@@ -316,7 +318,10 @@ async def test_verify_chain_integrity_passes_v2_metadata_to_mocked_rust_boundary
     rust.verify_event_chain.return_value = (True, -1, None)
 
     with patch.dict(sys.modules, {"rust_ext": rust}):
-        assert await service.verify_chain_integrity(db) == (True, None, None)
+        report = await service.verify_chains(db)
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
     chain_tuples = rust.verify_event_chain.call_args.args[2]
     canonical = json.loads(chain_tuples[0][2])
@@ -348,9 +353,11 @@ async def test_verify_chain_integrity_rejects_invalid_signature_metadata(
     verifier = rust if rust_available else SimpleNamespace()
 
     with patch.dict(sys.modules, {"rust_ext": verifier}):
-        is_valid, failed_id, error = await service.verify_chain_integrity(db)
+        report = await service.verify_chains(db)
 
-    assert is_valid is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, error = report.chain_failures[0]
     assert failed_id == str(event.id)
     assert "metadata" in str(error).lower()
     if rust_available:
@@ -374,7 +381,10 @@ async def test_verify_chain_integrity_passes_historical_payload_to_mocked_rust_b
     rust.verify_event_chain.return_value = (True, -1, None)
 
     with patch.dict(sys.modules, {"rust_ext": rust}):
-        assert await service.verify_chain_integrity(db) == (True, None, None)
+        report = await service.verify_chains(db)
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
     chain_tuples = rust.verify_event_chain.call_args.args[2]
     assert "metadata" not in json.loads(chain_tuples[0][2])
@@ -393,13 +403,15 @@ async def test_v2_event_accepts_secondary_rotation_key_and_rejects_other_keys():
     rotating = SecureAuditService(signing_keys=[new_key, old_key])
     unknown = SecureAuditService(signing_key=unknown_key)
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
-        primary_only_result = await primary_only.verify_chain_integrity(db)
-        rotating_result = await rotating.verify_chain_integrity(db)
-        unknown_result = await unknown.verify_chain_integrity(db)
+        primary_only_result = await primary_only.verify_chains(db)
+        rotating_result = await rotating.verify_chains(db)
+        unknown_result = await unknown.verify_chains(db)
 
-    assert primary_only_result[0] is False
-    assert rotating_result == (True, None, None)
-    assert unknown_result[0] is False
+    assert primary_only_result.is_valid is False
+    assert rotating_result.is_valid is True
+    assert rotating_result.chain_failures == ()
+    assert rotating_result.head_problems == ()
+    assert unknown_result.is_valid is False
 
 
 @pytest.mark.asyncio
@@ -418,7 +430,10 @@ async def test_legacy_unmarked_signature_keeps_payload_only_coverage():
     db.execute = _answers(_Result([event]))
 
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
-        assert await service.verify_chain_integrity(db) == (True, None, None)
+        report = await service.verify_chains(db)
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 @pytest.mark.asyncio
@@ -434,14 +449,14 @@ async def test_create_log_has_signed_identity_before_its_only_flush(dialect):
         assert len(rows) == 1
         assert rows[0].id.version == 7
         assert rows[0].created_at is not None
-        assert service.verify_integrity(rows[0]) is True
+        assert service.signature_status(rows[0]).is_valid is True
 
     db.flush = AsyncMock(side_effect=flush)
     result = await service.create_log(db, resource_type="user", action="read")
 
     assert result.id == rows[0].id
     assert result.signature == rows[0].signature
-    assert service.verify_integrity(result) is True
+    assert service.signature_status(result).is_valid is True
     db.flush.assert_awaited_once()
     db.execute.assert_not_called()
     db.commit.assert_not_called()
@@ -464,7 +479,7 @@ def test_audit_preparation_supplies_only_missing_or_none_id(explicit_none):
     generate.assert_called_once_with()
     assert row.id == generated
     assert entry == original
-    assert service.verify_integrity(row) is True
+    assert service.signature_status(row).is_valid is True
 
 
 @pytest.mark.parametrize("representation", ["uuid", "uppercase", "compact"])
@@ -485,7 +500,7 @@ def test_audit_preparation_preserves_supplied_id_without_generation(representati
     generate.assert_not_called()
     assert row.id == identity
     assert entry == original
-    assert service.verify_integrity(row) is True
+    assert service.signature_status(row).is_valid is True
 
 
 @pytest.mark.asyncio
@@ -541,7 +556,7 @@ async def test_create_logs_freezes_caller_context_before_flushing():
     async def flush():
         context["nested"]["value"] = "changed during flush"
         assert rows[0].context == {"nested": {"value": "original"}}
-        assert service.verify_integrity(rows[0]) is True
+        assert service.signature_status(rows[0]).is_valid is True
 
     db.flush = AsyncMock(side_effect=flush)
     result = await service.create_logs(
@@ -550,7 +565,7 @@ async def test_create_logs_freezes_caller_context_before_flushing():
     )
 
     assert result[0].context == {"nested": {"value": "original"}}
-    assert service.verify_integrity(result[0]) is True
+    assert service.signature_status(result[0]).is_valid is True
     db.flush.assert_awaited_once()
 
 
@@ -598,7 +613,10 @@ async def test_verify_chain_integrity_accepts_empty_result():
     db = MagicMock()
     db.execute = _answers(_Result())
 
-    assert await service.verify_chain_integrity(db) == (True, None, None)
+    report = await service.verify_chains(db)
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 @pytest.mark.asyncio
@@ -612,7 +630,10 @@ async def test_verify_chain_integrity_accepts_only_unchained_outbox_rows():
     unchained.metadata_ = {"source": "outbox"}
     db.execute = _answers(_Result([unchained]))
 
-    assert await service.verify_chain_integrity(db) == (True, None, None)
+    report = await service.verify_chains(db)
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
     # The records, then the head marks.
     assert db.execute.await_count == 2
@@ -628,9 +649,12 @@ async def test_verify_chain_integrity_uses_rust_success_path():
     rust.verify_event_chain.return_value = (True, -1, None)
 
     with patch.dict(sys.modules, {"rust_ext": rust}):
-        assert await service.verify_chain_integrity(
+        report = await service.verify_chains(
             db, aggregate_type="aggregate", aggregate_id=uuid4()
-        ) == (True, None, None)
+        )
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
     rust.verify_event_chain.assert_called_once()
 
@@ -645,7 +669,10 @@ async def test_verify_chain_integrity_normalizes_naive_rust_event_time():
     rust.verify_event_chain.return_value = (True, -1, None)
 
     with patch.dict(sys.modules, {"rust_ext": rust}):
-        assert await service.verify_chain_integrity(db) == (True, None, None)
+        report = await service.verify_chains(db)
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 @pytest.mark.asyncio
@@ -658,11 +685,10 @@ async def test_verify_chain_integrity_reports_rust_failure():
     rust.verify_event_chain.return_value = (False, 0, "invalid chain")
 
     with patch.dict(sys.modules, {"rust_ext": rust}):
-        assert await service.verify_chain_integrity(db) == (
-            False,
-            event.id,
-            "invalid chain",
-        )
+        report = await service.verify_chains(db)
+    assert report.is_valid is False
+    assert report.chain_failures == ((event.id, "invalid chain"),)
+    assert report.head_problems == ()
 
 
 @pytest.mark.asyncio
@@ -686,7 +712,10 @@ async def test_verify_chain_integrity_falls_back_when_rust_raises():
     rust.verify_event_chain.side_effect = RuntimeError("ffi unavailable")
 
     with patch.dict(sys.modules, {"rust_ext": rust}):
-        assert await service.verify_chain_integrity(db) == (True, None, None)
+        report = await service.verify_chains(db)
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 @pytest.mark.asyncio
@@ -703,7 +732,10 @@ async def test_verify_chain_integrity_python_fallback_accepts_rotated_key_and_gr
     db.execute = _answers(_Result([first, second]))
 
     with patch.dict(sys.modules, {"rust_ext": rust}):
-        assert await service.verify_chain_integrity(db) == (True, None, None)
+        report = await service.verify_chains(db)
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 @pytest.mark.asyncio
@@ -715,7 +747,10 @@ async def test_verify_chain_integrity_python_fallback_normalizes_naive_event_tim
     db.execute = _answers(_Result([event]))
 
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
-        assert await service.verify_chain_integrity(db) == (True, None, None)
+        report = await service.verify_chains(db)
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 @pytest.mark.asyncio
@@ -731,9 +766,11 @@ async def test_verify_chain_integrity_reports_link_discontinuity():
     db.execute = _answers(_Result([first, second]))
 
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
-        valid, failed_id, error = await service.verify_chain_integrity(db)
+        report = await service.verify_chains(db)
 
-    assert valid is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, error = report.chain_failures[0]
     assert failed_id == second.id
     assert "Chain discontinuity" in str(error)
 
@@ -762,9 +799,11 @@ async def test_verify_chain_integrity_fallback_rechecks_link_discontinuity():
         patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}),
         patch.object(service, "_canonicalize_stored_event", change_after_preflight),
     ):
-        valid, failed_id, error = await service.verify_chain_integrity(db)
+        report = await service.verify_chains(db)
 
-    assert valid is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, error = report.chain_failures[0]
     assert failed_id == second.id
     # The preflight words the same finding without the event id.
     assert error == (
@@ -787,9 +826,11 @@ async def test_verify_chain_integrity_fallback_rejects_non_string_prev_hash():
     db.execute = _answers(_Result([first, second]))
 
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
-        valid, failed_id, error = await service.verify_chain_integrity(db)
+        report = await service.verify_chains(db)
 
-    assert valid is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, error = report.chain_failures[0]
     assert failed_id == second.id
     assert "Invalid previous hash at index 1" in str(error)
 
@@ -803,9 +844,11 @@ async def test_verify_chain_integrity_reports_payload_tampering():
     db.execute = _answers(_Result([event]))
 
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
-        valid, failed_id, error = await service.verify_chain_integrity(db)
+        report = await service.verify_chains(db)
 
-    assert valid is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, error = report.chain_failures[0]
     assert failed_id == event.id
     assert "tampering" in str(error)
 
@@ -866,7 +909,7 @@ def test_verify_integrity_accepts_rotated_legacy_signature_on_rust_fast_path() -
     rust.verify_audit_signature.return_value = True
 
     with patch.dict(sys.modules, {"rust_ext": rust}):
-        assert service.verify_integrity(log) is True
+        assert service.signature_status(log).is_valid is True
 
     rust.verify_audit_signature.assert_called_once()
 
@@ -881,9 +924,10 @@ def test_secure_audit_verify_integrity_accepts_legacy_signature_in_python_fallba
     rust.verify_audit_signature.side_effect = RuntimeError("ffi unavailable")
 
     with patch.dict(sys.modules, {"rust_ext": rust}):
-        assert service.verify_integrity(log) is True
+        status = service.signature_status(log)
 
-    assert service.signature_covers_metadata(log) is False
+    assert status.is_valid is True
+    assert status.signature_scheme == "legacy_pipe_v1"
     rust.verify_audit_signature.assert_called_once()
 
 
@@ -979,13 +1023,13 @@ async def test_create_logs_canonicalizes_uuid_fields_before_flush(
             assert getattr(rows[0], field) == value
             if representation == "object":
                 assert getattr(rows[0], field) is value
-        assert service.verify_integrity(rows[0]) is True
+        assert service.signature_status(rows[0]).is_valid is True
 
     db.flush = AsyncMock(side_effect=flush)
     written = await service.create_logs(db, entries=[entry])
     assert written[0].id == identifiers["id"]
     assert written[0].signature == rows[0].signature
-    assert service.verify_integrity(written[0]) is True
+    assert service.signature_status(written[0]).is_valid is True
     db.flush.assert_awaited_once()
     db.execute.assert_not_called()
 
