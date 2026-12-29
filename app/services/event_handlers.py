@@ -446,6 +446,7 @@ async def handle_notifications_requested(event: NotificationsRequested) -> None:
             notification_ids=event.notification_ids,
             channel=event.channel,
             payload_data=event.payload_data,
+            actions=event.actions,
         )
         # Persist successful recipients and failed-attempt evidence before the
         # retry signal escapes to OutboxWorker. A replay then sends only pairs

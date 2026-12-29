@@ -532,6 +532,7 @@ async def test_notification_redelivery_commits_partial_results_before_retry():
         notification_ids=event.notification_ids,
         channel="push",
         payload_data=None,
+        actions=None,
     )
     db.commit.assert_awaited_once()
 
@@ -542,6 +543,7 @@ async def test_notification_outbox_event_replays_original_payload_metadata():
         notification_ids=[str(uuid4())],
         channel="push",
         payload_data={"category": "system", "version": "9.0.0"},
+        actions=[{"action": "open-schedule", "title": "Open schedule"}],
     )
 
     db = MagicMock()
@@ -563,6 +565,7 @@ async def test_notification_outbox_event_replays_original_payload_metadata():
         notification_ids=event.notification_ids,
         channel="push",
         payload_data={"category": "system", "version": "9.0.0"},
+        actions=[{"action": "open-schedule", "title": "Open schedule"}],
     )
     db.commit.assert_awaited_once()
 

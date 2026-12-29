@@ -457,6 +457,9 @@ class NotificationsRequested(DomainEvent):
     notification_ids: list[str] = field(default_factory=list)
     channel: str = "push"
     payload_data: dict[str, Any] | None = None
+    # The buttons of the push. Optional: a worker that does not know the field
+    # drops it, and an event stored without it has no button.
+    actions: list[dict[str, str]] | None = None
 
     EVENT_TYPE: ClassVar[str] = "notification.delivery_requested"
 

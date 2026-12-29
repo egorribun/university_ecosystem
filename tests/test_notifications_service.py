@@ -325,6 +325,76 @@ async def test_outbox_only_creation_persists_push_metadata_without_sending(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("outbox_only", [True, False])
+async def test_queued_reminder_push_keeps_its_button(
+    db_session, user_factory, configured_push_settings, monkeypatch, outbox_only
+) -> None:
+    user = await user_factory()
+    db_session.add(
+        PushSubscription(
+            user_id=user.id,
+            endpoint="https://push.example.test/button",
+            p256dh="key",
+            auth="auth",
+            topics=["schedule"],
+        )
+    )
+    await db_session.commit()
+    sent: list[dict[str, Any]] = []
+
+    async def _send(sub, payload):
+        sent.append(payload)
+        return WebPushResult(
+            subscription_id=sub.id,
+            endpoint=sub.endpoint,
+            user_id=sub.user_id,
+            status="sent",
+            status_code=201,
+        )
+
+    monkeypatch.setattr(webpush_module, "_send_push_async", _send)
+    button = {"action": "open-schedule", "title": "Open schedule", "url": "/schedule"}
+
+    await create_notifications_for_users(
+        db_session,
+        title="Lesson soon",
+        type="schedule.reminder",
+        url="/schedule",
+        user_ids=[user.id],
+        topic="schedule",
+        actions=[{**button, "unknown": "left out"}, {"action": "no-title"}],
+        push_via_outbox_only=outbox_only,
+    )
+    await db_session.commit()
+
+    stored = (
+        await db_session.execute(
+            select(StoredEvent).where(
+                StoredEvent.event_type == NotificationsRequested.EVENT_TYPE
+            )
+        )
+    ).scalar_one()
+    assert stored.payload["actions"] == [button]
+
+    if outbox_only:
+        assert sent == []
+        outcome = await notifications_delivery.redeliver_notifications(
+            db_session,
+            notification_ids=stored.payload["notification_ids"],
+            actions=stored.payload["actions"],
+        )
+        assert outcome.sent == 1
+
+    assert len(sent) == 1
+    # What the service worker receives: the button and the address it opens.
+    wire, _meta = webpush_module._normalize_payload(sent[0])
+    assert wire["options"]["actions"] == [
+        {"action": "open-schedule", "title": "Open schedule"}
+    ]
+    assert wire["data"]["actionUrls"] == {"open-schedule": "/schedule"}
+
+
+@pytest.mark.asyncio
 async def test_outbox_only_push_without_extra_metadata_stores_null_payload(
     db_session, user_factory, monkeypatch
 ) -> None:
@@ -342,6 +412,8 @@ async def test_outbox_only_push_without_extra_metadata_stores_null_payload(
     events = (await db_session.execute(select(StoredEvent))).scalars().all()
     assert len(events) == 1
     assert events[0].payload["payload_data"] is None
+    # A request without buttons keeps the shape the previous release stored.
+    assert "actions" not in events[0].payload
 
 
 @pytest.mark.asyncio

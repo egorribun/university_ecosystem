@@ -331,6 +331,7 @@ async def redeliver_notifications(
     notification_ids: Sequence[uuid.UUID | str],
     channel: str = "push",
     payload_data: Mapping[str, Any] | None = None,
+    actions: Sequence[Mapping[str, Any]] | None = None,
 ) -> NotificationRedeliveryOutcome:
     """Deliver stored notifications and persist an idempotency journal.
 
@@ -362,7 +363,9 @@ async def redeliver_notifications(
 
     outcome = NotificationRedeliveryOutcome()
     for chunk in batched(identifiers, _REDELIVERY_CHUNK_SIZE, strict=False):
-        outcome += await _redeliver_chunk(db, list(chunk), payload_data=payload_data)
+        outcome += await _redeliver_chunk(
+            db, list(chunk), payload_data=payload_data, actions=actions
+        )
     return outcome
 
 
@@ -371,6 +374,7 @@ async def _redeliver_chunk(
     identifiers: list[uuid.UUID],
     *,
     payload_data: Mapping[str, Any] | None,
+    actions: Sequence[Mapping[str, Any]] | None,
 ) -> NotificationRedeliveryOutcome:
     """Send one bounded chunk of notifications and commit its journal."""
 
@@ -462,6 +466,8 @@ async def _redeliver_chunk(
             }
             if topic:
                 payload["topic"] = topic
+            if actions:
+                payload["actions"] = list(actions)
             prepared = prepare_push_payload_for_user(
                 payload, getattr(subscription, "user", None)
             )
@@ -686,6 +692,18 @@ async def create_notifications_for_users(
 
     await db.flush()
 
+    # The direct send and the queued request carry the same buttons: the stored
+    # notification row has none, so the request is their only way to the worker.
+    push_actions: list[dict[str, Any]] = []
+    for action in actions or ():
+        normalized = {
+            key: value
+            for key, value in action.items()
+            if key in {"action", "title", "icon", "url"}
+        }
+        if normalized.get("action") and normalized.get("title"):
+            push_actions.append(normalized)
+
     # RED-02 (audit 2026-03-14): Record a NotificationsRequested outbox event
     # atomically with the Notification rows so the OutboxWorker can drive push
     # delivery with at-least-once semantics. Most producers still dispatch
@@ -715,6 +733,8 @@ async def create_notifications_for_users(
                 event_payload["payload_data"] = (
                     jsonable_encoder(dict(payload_data)) if payload_data else None
                 )
+            if push_actions:
+                event_payload["actions"] = push_actions
             outbox_event = StoredEvent(
                 event_type=NotificationsRequested.EVENT_TYPE,
                 aggregate_type="NotificationBatch",
@@ -784,19 +804,8 @@ async def create_notifications_for_users(
             base_payload["topic"] = normalized_topic
         if tag:
             base_payload["tag"] = tag
-        if actions:
-            normalized_actions: list[dict[str, Any]] = []
-            for action in actions:
-                normalized = {
-                    key: value
-                    for key, value in action.items()
-                    if key in {"action", "title", "icon", "url"}
-                }
-                if not normalized.get("action") or not normalized.get("title"):
-                    continue
-                normalized_actions.append(normalized)
-            if normalized_actions:
-                base_payload["actions"] = normalized_actions
+        if push_actions:
+            base_payload["actions"] = push_actions
 
         send_jobs: list[tuple[Any, Any]] = []
         tasks: list[Awaitable[WebPushResult]] = []
