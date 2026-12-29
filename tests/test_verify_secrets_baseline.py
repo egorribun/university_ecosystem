@@ -91458,6 +91458,8 @@ _PR4PLAT_HUNKS = {
 
 # The pr3 layers get the bytes of the pr3 branch.
 def _pr4join_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the baseline from before the unused hero texts left.
+    actual = _herotext_source_if_current(path, actual)
     # The newest layer restores the files from before the renamed TOTP issuer.
     actual = _guuname_source_if_current(path, actual)
     # Older layers name a renamed source by its previous path.
@@ -91473,6 +91475,8 @@ def _pr4join_source_if_current(path: str, actual: bytes) -> bytes:
 
 # The platform layers get the bytes of the platform branch.
 def _pr4plat_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest layer restores the baseline from before the unused hero texts left.
+    actual = _herotext_source_if_current(path, actual)
     # The newest layer restores the files from before the renamed TOTP issuer.
     actual = _guuname_source_if_current(path, actual)
     # Older layers name a renamed source by its previous path.
@@ -91488,7 +91492,9 @@ def _pr4plat_source_if_current(path: str, actual: bytes) -> bytes:
 
 # The root already leaves out a release freeze's own record of the policy.
 def _pr4join_live_bytes(path: str) -> bytes:
-    return _guuname_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    return _guuname_source_if_current(
+        path, _herotext_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    )
 
 
 _PR4JOIN_VIEWS = {
@@ -91731,3 +91737,108 @@ def test_guuname_rebinds_its_records_and_adds_none() -> None:
 
 
 # --- guuname layer: end ---
+
+
+# --- herotext layer: begin ---
+# The hero texts that no component renders left both auth catalogues
+# (2026-12-29), so four findings of the English catalogue moved up.
+# Restore only: the baseline goes back to its exact predecessor before any
+# older layer reads it. No finding, record, identity or date changes.
+# path -> (exact predecessor digest, exact current digest)
+_HEROTEXT_PINS = {
+    ".secrets.baseline": (
+        bytes.fromhex(
+            "c6 43 c2 4c 35 e5 bd 7e 56 b5 ce 91 bb bd b4 e9"
+            " 86 1c 76 fc 24 65 0b 8c 34 41 a9 ba b3 2d 70 cc"
+        ),
+        bytes.fromhex(
+            "73 57 6d d2 fe 63 bf 57 47 36 7e 3a ab 0e a3 87"
+            " 37 9c 99 17 f6 65 7c 17 b6 4c 12 5c 72 43 36 7a"
+        ),
+    ),
+}
+# path -> zlib JSON list of [current start, current count, predecessor lines]
+_HEROTEXT_HUNKS = {
+    ".secrets.baseline": bytes.fromhex(
+        "78 da 8b 8e 36 35 35 d5 31 d4 89 56 52 80 82 18 a5 9c cc bc d4 f8 bc d2 dc a4 d4 a2"
+        " 18 25 2b 05 43 43 0b 1d a5 d8 58 9d 68 53 33 63 02 2a 8d cc a0 2a cd 0d 09 a9 84 99"
+        " 69 6e 89 5f a5 91 a9 01 44 a5 99 21 21 77 5a 9a 42 55 1a 11 50 69 62 68 0c 52 19 0b"
+        " 00 c9 26 40 c3"
+    ),
+}
+_HEROTEXT_REBOUND = {}
+
+
+def _herotext_source_if_current(path: str, actual: bytes) -> bytes:
+    # Older layers name a renamed source by its previous path.
+    bound = _cleanup1212_live_path(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and bound in _HEROTEXT_PINS
+        and hashlib.sha256(actual).digest() == _HEROTEXT_PINS[bound][1]
+    ):
+        return _pr3join_restore(_HEROTEXT_PINS, _HEROTEXT_HUNKS, bound, actual)
+    return actual
+
+
+def _herotext_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_HEROTEXT_PINS))
+def test_herotext_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _HEROTEXT_PINS[path]
+    live = _herotext_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _herotext_source_if_current(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _herotext_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _herotext_source_if_current(path, live + b"\n") == live + b"\n"
+
+
+@pytest.mark.parametrize("path", sorted(_HEROTEXT_PINS))
+def test_herotext_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _herotext_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pr3join_restore(_HEROTEXT_PINS, _HEROTEXT_HUNKS, path, changed)
+    previous, _current = _HEROTEXT_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _HEROTEXT_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _herotext_source_if_current(path, changed)
+
+
+def test_herotext_leaves_other_sources_alone() -> None:
+    assert _herotext_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_herotext_rebinds_its_records_and_adds_none() -> None:
+    policy = "quality/security-false-positive-dispositions.json"
+    live = _herotext_live_bytes(policy)
+    records = json.loads(live)["records"]
+    before = json.loads(_herotext_source_if_current(policy, live))["records"]
+    assert len(records) == len(before) == 524
+    changed = [
+        index
+        for index, (row, prior) in enumerate(zip(records, before, strict=True))
+        if row != prior
+    ]
+    assert changed == sorted(_HEROTEXT_REBOUND)
+    for index, source in _HEROTEXT_REBOUND.items():
+        row, prior = records[index], before[index]
+        assert {key for key in row if row[key] != prior[key]} == {
+            "identity",
+            "evidence",
+        }
+        digest = hashlib.sha256(_herotext_live_bytes(source)).hexdigest()
+        assert row["identity"]["hashed_secret_bytes"] == list(
+            hashlib.sha1(digest.encode(), usedforsecurity=False).digest()
+        )
+
+
+# --- herotext layer: end ---
