@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"image"
-	"image/png"
 	"testing"
 
 	"github.com/minio/minio-go/v7"
@@ -204,19 +203,10 @@ func (r *errAfterPrefixReader) Read(p []byte) (int, error) {
 	return 0, r.err
 }
 
-func encodeMinimalPNG(t *testing.T) []byte {
-	t.Helper()
-
-	var buf bytes.Buffer
-	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
-	require.NoError(t, png.Encode(&buf, img))
-	require.Greater(t, buf.Len(), 33)
-	return buf.Bytes()
-}
-
 func TestDecodeBoundedImage_PreservesStorageReadErrors(t *testing.T) {
 	errNoSuchKey := errors.New("NoSuchKey")
-	rawPNG := encodeMinimalPNG(t)
+	rawPNG := makeRGBAPNG(t, 1, 1)
+	require.Greater(t, len(rawPNG), 33)
 
 	cases := []struct {
 		name   string
@@ -249,7 +239,8 @@ func TestDecodeBoundedImage_PreservesStorageReadErrors(t *testing.T) {
 }
 
 func TestDecodeBoundedImage_ClassifiesInvalidPayloadAsApplicationError(t *testing.T) {
-	rawPNG := encodeMinimalPNG(t)
+	rawPNG := makeRGBAPNG(t, 1, 1)
+	require.Greater(t, len(rawPNG), 33)
 
 	cases := []struct {
 		name string
