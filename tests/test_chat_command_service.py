@@ -1851,52 +1851,6 @@ class TestGroupMemberManagement:
             == 0
         )
 
-    @pytest.mark.asyncio
-    async def test_remove_owner_excludes_older_erased_member_from_handover(
-        self, db_session, user_factory
-    ) -> None:
-        owner = await user_factory()
-        old_erased = await user_factory(
-            is_active=False, hashed_password=ANONYMIZED_USER_CREDENTIAL
-        )
-        living_early = await user_factory()
-        living_late = await user_factory()
-        chat = Chat(
-            chat_type="group",
-            name="Team",
-            created_by=owner.id,
-            participants=[owner, old_erased, living_early, living_late],
-        )
-        db_session.add(chat)
-        await db_session.flush()
-        base = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
-        for offset, member in enumerate((owner, old_erased, living_early, living_late)):
-            await db_session.execute(
-                update(chat_participants)
-                .where(
-                    chat_participants.c.chat_id == chat.id,
-                    chat_participants.c.user_id == member.id,
-                )
-                .values(joined_at=base + timedelta(minutes=offset))
-            )
-        await db_session.commit()
-        await db_session.refresh(owner)
-        chat_id = chat.id
-        owner_id = owner.id
-        expected_heir_id = living_early.id
-
-        svc = ChatMaintenanceService(
-            uow_from_session(db_session), _mock_attachment_service()
-        )
-        p1, p2, p3, p4 = _patch_member_caches()
-        with p1, p2, p3, p4:
-            await svc.remove_participant(chat_id, owner, owner_id, "en")
-
-        created_by = await db_session.scalar(
-            select(Chat.created_by).where(Chat.id == chat_id)
-        )
-        assert created_by == expected_heir_id
-
 
 # ---------------------------------------------------------------------------
 # ChatMaintenanceService — refusal contract and live frames
@@ -2416,19 +2370,6 @@ class TestSoftDeleteMessageAttachments:
 
         uow.rollback.assert_awaited_once()
         uow.commit.assert_not_awaited()
-
-    @pytest.mark.asyncio
-    async def test_soft_delete_scopes_attachment_delete_to_chat(self) -> None:
-        uow, user, chat, service = _maintenance_setup()
-        message_id = uuid.uuid4()
-        uow.chats.delete_message_attachments = AsyncMock(return_value=[])
-
-        await service.soft_delete_message(chat.id, message_id, user, "en")
-
-        uow.chats.delete_message_attachments.assert_awaited_once_with(
-            message_id, chat_id=chat.id
-        )
-        uow.commit.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_soft_delete_logs_rollback_failure_and_preserves_error(

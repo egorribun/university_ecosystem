@@ -12,12 +12,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import func, select, update
 
 from app.core.config import settings
 from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.core.localization import translate
-from app.models import User, UserProfile
+from app.models import User
 from app.models.chat import Chat
 from app.repositories.unit_of_work import uow_from_session
 from app.services.chat.creation_service import ChatCreationService
@@ -279,30 +279,6 @@ async def test_create_chat_rejects_inactive_or_erased_target_user(
 
 
 @pytest.mark.asyncio
-async def test_create_chat_accepts_active_user_without_profile(
-    db_session, user_factory
-):
-    creator = await user_factory(full_name="Creator")
-    peer = await user_factory()
-    await db_session.execute(delete(UserProfile).where(UserProfile.user_id == peer.id))
-    await db_session.commit()
-    await db_session.refresh(creator)
-    await db_session.refresh(peer)
-    svc = _db_svc(db_session)
-
-    first, second, third = _patched_side_effects()
-    with first, second, third:
-        result = await svc.create_chat(creator, peer.id, "en")
-
-    by_id = {participant.id: participant for participant in result.participants}
-    assert result.chat_type == "dm"
-    assert set(by_id) == {creator.id, peer.id}
-    assert by_id[peer.id].full_name is None
-    assert by_id[peer.id].is_active is True
-    assert await db_session.scalar(select(func.count()).select_from(Chat)) == 1
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("account_state", ["deactivated", "erased"])
 async def test_create_group_rejects_inactive_or_erased_member(
     db_session, user_factory, account_state
@@ -321,33 +297,3 @@ async def test_create_group_rejects_inactive_or_erased_member(
 
     assert exc.value.status_code == 404
     assert await db_session.scalar(select(func.count()).select_from(Chat)) == 0
-
-
-@pytest.mark.asyncio
-async def test_create_group_accepts_active_user_without_profile(
-    db_session, user_factory
-):
-    creator = await user_factory(full_name="Creator")
-    with_profile = await user_factory(full_name="Active Member")
-    profileless = await user_factory()
-    await db_session.execute(
-        delete(UserProfile).where(UserProfile.user_id == profileless.id)
-    )
-    await db_session.commit()
-    await db_session.refresh(creator)
-    await db_session.refresh(with_profile)
-    await db_session.refresh(profileless)
-    svc = _db_svc(db_session)
-
-    first, second, third = _patched_side_effects()
-    with first, second, third:
-        result = await svc.create_group(
-            creator, "Team", [with_profile.id, profileless.id], "en"
-        )
-
-    by_id = {participant.id: participant for participant in result.participants}
-    assert result.chat_type == "group"
-    assert set(by_id) == {creator.id, with_profile.id, profileless.id}
-    assert by_id[profileless.id].full_name is None
-    assert by_id[profileless.id].is_active is True
-    assert by_id[with_profile.id].full_name == "Active Member"

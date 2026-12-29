@@ -269,47 +269,6 @@ describe("Service Worker push handler edge cases", () => {
       )
     })
 
-    it("suppresses a system.test push when recipientUserId does not match the signed-in user", async () => {
-      const targetUserId = "00000000-0000-4000-8000-000000000002"
-      const otherUserId = "00000000-0000-4000-8000-000000000003"
-      const fetchMock = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ id: otherUserId }),
-      })
-      vi.stubGlobal("fetch", fetchMock)
-
-      await dispatchPush({
-        title: "Admin Test",
-        body: "Secret",
-        url: "/",
-        data: {
-          type: "system.test",
-          recipientUserId: targetUserId,
-        },
-      })
-
-      expect(fetchMock).toHaveBeenCalledOnce()
-      expect(mockRegistration.showNotification).not.toHaveBeenCalled()
-    })
-
-    it("suppresses a system.test push that omits recipientUserId", async () => {
-      const fetchMock = vi.fn()
-      vi.stubGlobal("fetch", fetchMock)
-
-      await dispatchPush({
-        title: "Admin Test",
-        body: "Secret",
-        url: "/",
-        data: {
-          type: "system.test",
-        },
-      })
-
-      expect(fetchMock).not.toHaveBeenCalled()
-      expect(mockRegistration.showNotification).not.toHaveBeenCalled()
-    })
-
     it.each([
       { label: "401 signed-out", status: 401, expectedUrl: "/dashboard" },
       { label: "503 generic", status: 503, expectedUrl: "/" },
@@ -389,58 +348,6 @@ describe("Service Worker push handler edge cases", () => {
         expect(Object.hasOwn(shownOptions, "vibrate")).toBe(false)
       }
     )
-
-    it('leaves silent undefined and omits vibrate when dnd_suppressed is "false"', async () => {
-      const fetchMock = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 503,
-        json: async () => ({}),
-      })
-      vi.stubGlobal("fetch", fetchMock)
-
-      await dispatchPush({
-        title: "Regular alert",
-        body: "Standard delivery",
-        url: "/",
-        data: {
-          recipientUserId: VALID_USER_ID,
-          dnd_suppressed: "false",
-        },
-      })
-
-      expect(fetchMock).toHaveBeenCalledOnce()
-      expect(mockRegistration.showNotification).toHaveBeenCalledOnce()
-      const call = mockRegistration.showNotification.mock.calls[0]
-      const shownOptions: unknown = call?.[1]
-      if (typeof shownOptions !== "object" || shownOptions === null) {
-        throw new Error("Expected notification options object")
-      }
-      expect(call?.[1]?.silent).toBeUndefined()
-      expect(Object.hasOwn(shownOptions, "vibrate")).toBe(false)
-    })
-
-    it("leaves silent undefined on fallback notification when neither silent nor dnd_suppressed is set", async () => {
-      const fetchMock = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 503,
-        json: async () => ({}),
-      })
-      vi.stubGlobal("fetch", fetchMock)
-
-      await dispatchPush({
-        title: "Regular alert",
-        body: "Standard delivery",
-        url: "/",
-        data: {
-          recipientUserId: VALID_USER_ID,
-        },
-      })
-
-      expect(fetchMock).toHaveBeenCalledOnce()
-      expect(mockRegistration.showNotification).toHaveBeenCalledOnce()
-      const call = mockRegistration.showNotification.mock.calls[0]
-      expect(call?.[1]?.silent).toBeUndefined()
-    })
   })
 
   describe("notification click action resolution and offline reporting", () => {

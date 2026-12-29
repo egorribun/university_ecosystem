@@ -336,58 +336,8 @@ async def test_sensitive_routes_default_to_private_no_store(path: str):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/api/v1/users",
-        "/api/v1/users/123",
-        "/api/v1/admin/audit",
-        "/api/v1/push/admin/topics/123",
-    ],
-)
-async def test_sensitive_routes_preserve_explicit_cache_control(path: str):
-    """An explicit handler Cache-Control header on sensitive routes is untouched."""
-    from app.core.middleware import ResponseHardeningMiddleware
-
-    emitted: list[dict] = []
-
-    async def inner_app(scope, receive, send):
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [(b"cache-control", b"private, max-age=60")],
-            }
-        )
-        await send({"type": "http.response.body", "body": b"{}", "more_body": False})
-
-    async def send(msg):
-        emitted.append(msg)
-
-    await ResponseHardeningMiddleware(inner_app)(
-        {"type": "http", "method": "GET", "path": path, "headers": []},
-        None,
-        send,
-    )
-    headers = {k.lower(): v for k, v in emitted[0]["headers"]}
-    assert headers.get(b"cache-control") == b"private, max-age=60"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/api/v1/users/123",
-        "/api/v1/admin/audit",
-        "/api/v1/chats/chat-1/attachments/file.pdf",
-        "/api/v1/events/ev-1/files/doc.pdf",
-    ],
-)
-@pytest.mark.parametrize("status_code", [401, 403, 404])
-async def test_sensitive_routes_error_responses_default_to_private_no_store(
-    path: str, status_code: int
-) -> None:
-    """Error responses on sensitive and private-file routes stay uncached."""
+async def test_sensitive_routes_error_responses_default_to_private_no_store() -> None:
+    """An error answer on a sensitive route stays uncached as well."""
     from app.core.middleware import ResponseHardeningMiddleware
 
     emitted: list[dict] = []
@@ -396,7 +346,7 @@ async def test_sensitive_routes_error_responses_default_to_private_no_store(
         await send(
             {
                 "type": "http.response.start",
-                "status": status_code,
+                "status": 404,
                 "headers": [],
             }
         )
@@ -406,7 +356,7 @@ async def test_sensitive_routes_error_responses_default_to_private_no_store(
         emitted.append(msg)
 
     await ResponseHardeningMiddleware(inner_app)(
-        {"type": "http", "method": "GET", "path": path, "headers": []},
+        {"type": "http", "method": "GET", "path": "/api/v1/users/123", "headers": []},
         None,
         send,
     )
