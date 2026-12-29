@@ -470,6 +470,11 @@ _DATA_SQUAWK_PATH = (
 _CWV_SQUAWK_PATH = "alembic/versions/202612270010_drop_cwv_observations.py"
 
 
+_SURPLUS_SQUAWK_PATH = (
+    "alembic/versions/202612290004_drop_superfluous_schema_objects.py"
+)
+
+
 def _assert_squawk_live_scope(step: str) -> None:
     assert "python -m scripts.quality.render_live_alembic_sql" in step
     assert "alembic upgrade" not in step
@@ -500,17 +505,23 @@ def _assert_squawk_live_scope(step: str) -> None:
         "--exclude ban-drop-table",
         ")",
         "fi",
+        f'if [[ "$migration" == "{_SURPLUS_SQUAWK_PATH}" ]]; then',
+        "squawk_args=(",
+        "--exclude ban-drop-column",
+        "--exclude ban-drop-table",
+        ")",
+        "fi",
     ]
     normalized = "\n".join(lines)
     exception = "\n".join(scoped)
     assert normalized.count(exception) == 1
-    # Removing the exact reset block with its four path-bound exceptions must
+    # Removing the exact reset block with its five path-bound exceptions must
     # leave no exception.
     # All other changed migrations retain every original rule, including index,
     # foreign-key and timeout rules. No extra assignment may leak baseline args.
     ordinary = normalized.replace(exception, "", 1)
     assert "--exclude" not in ordinary
-    assert step.count("squawk_args") == 6
+    assert step.count("squawk_args") == 7
     for rule in _SQUAWK_RULES_THAT_MUST_LINT:
         assert f"--exclude {rule}" not in ordinary
     for rule in (
@@ -546,6 +557,8 @@ def test_squawk_lints_live_sql_with_only_the_approved_exceptions() -> None:
         "data-unguarded",
         "cwv-wrong-path",
         "cwv-unguarded",
+        "surplus-wrong-path",
+        "surplus-unguarded",
     ],
 )
 def test_squawk_live_scope_rejects_exception_widening(defect: str) -> None:
@@ -601,6 +614,14 @@ def test_squawk_live_scope_rejects_exception_widening(defect: str) -> None:
     elif defect == "cwv-unguarded":
         changed = step.replace(
             f'if [[ "$migration" == "{_CWV_SQUAWK_PATH}" ]]; then',
+            "if true; then",
+            1,
+        )
+    elif defect == "surplus-wrong-path":
+        changed = step.replace(_SURPLUS_SQUAWK_PATH, "alembic/versions/other.py")
+    elif defect == "surplus-unguarded":
+        changed = step.replace(
+            f'if [[ "$migration" == "{_SURPLUS_SQUAWK_PATH}" ]]; then',
             "if true; then",
             1,
         )

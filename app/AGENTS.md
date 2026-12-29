@@ -162,8 +162,7 @@ except Exception as err:  # RZ-22-01-JUSTIFIED: fail-closed auth fallback with a
 - **`REVOCATION_REDIS_URL`**: Used for JWT session and JTI revocation (`session:revocations`, `revoked:jti:*`).
 - **CRITICAL INVARIANT**: `REVOCATION_REDIS_URL` **MUST** target an independent, persistent Redis instance configured with AOF persistence and `noeviction`. **NEVER** store revocation tokens in the eviction-enabled cache Redis.
 
-### 5.3. Cache Decorator & Clustering
-- The `@cached()` decorator forwards `_l1_ttl` parameter to the `TieredCache` in-memory L1 layer (TD-33-09).
+### 5.3. Cache Clustering
 - `RedisCache.invalidate()` supports glob patterns via `SCAN` iteration (TD-33-10).
 - Rate limiter uses `RedisCircuitBreaker` (`app/core/ratelimit/circuit_breaker.py`) with 3-state machine and exponential backoff (PERF-30-01).
 
@@ -220,7 +219,6 @@ AUD-448 close for this release by endpoint removal.
 ## 9. Chat & Real-Time Messaging Rules
 
 - **Chat Types**: `Chat.chat_type` must be `'dm'` or `'group'` (enforced by DB check constraint).
-- **Cache Invalidation**: Adding or removing participants must immediately invalidate `chat:{id}:participants` and user presence state.
 - **Participant Authorization**: Removals allow owner-kick or self-leave only. Adding a participant uses check-then-insert.
 - **Read Receipts**:
   - DMs: `Message.read_status`.
