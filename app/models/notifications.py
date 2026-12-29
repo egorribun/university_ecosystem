@@ -30,9 +30,14 @@ from app.models.constraints import max_length_check
 from app.models.mixins import UserFK, UUID7PrimaryKeyMixin
 
 
-class Notification(Base, UUID7PrimaryKeyMixin, UserFK):
+class Notification(Base, UUID7PrimaryKeyMixin):
     __tablename__ = "notifications"
 
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE", name="fk_notifications_user_id"),
+        nullable=False,
+    )
     title: Mapped[str] = mapped_column(String(), nullable=False, index=True)
     title_en: Mapped[str | None] = mapped_column(String())
     body: Mapped[str | None] = mapped_column(Text)
@@ -103,7 +108,6 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
 
     notification_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        index=True,
     )
     notification_created_at: Mapped[datetime] = mapped_column(  # Was Mapped[DateTime]
         DateTime(timezone=True), nullable=False, index=True
@@ -150,7 +154,6 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
             ["notifications.id", "notifications.created_at"],
             ondelete="CASCADE",
         ),
-        Index("ix_notification_deliveries_notif_channel", "notification_id", "channel"),
         # Dedup index for fast duplicate detection. It is non-unique on
         # every dialect. Delivery-once is enforced by NotificationDeliveryOnce,
         # keyed on (notification_id, subscription_id, channel), not by
