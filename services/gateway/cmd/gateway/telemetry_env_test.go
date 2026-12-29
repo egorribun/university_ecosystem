@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/gateway/internal/config"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -26,6 +27,9 @@ func (noopSpanExporter) Shutdown(context.Context) error {
 }
 
 func TestInitTracer_ServiceNameFromEnv(t *testing.T) {
+	origTP := otel.GetTracerProvider()
+	origProp := otel.GetTextMapPropagator()
+
 	cases := []struct {
 		name        string
 		envValue    string
@@ -44,6 +48,13 @@ func TestInitTracer_ServiceNameFromEnv(t *testing.T) {
 			setEnv:      true,
 			environment: "staging",
 			wantService: "custom-gateway",
+		},
+		{
+			name:        "falls back to gateway when OTEL_SERVICE_NAME is whitespace",
+			envValue:    "   ",
+			setEnv:      true,
+			environment: "test",
+			wantService: "gateway",
 		},
 	}
 
@@ -94,6 +105,10 @@ func TestInitTracer_ServiceNameFromEnv(t *testing.T) {
 			t.Cleanup(func() {
 				assert.NoError(t, tp.Shutdown(ctx))
 			})
+			t.Cleanup(func() {
+				otel.SetTracerProvider(origTP)
+				otel.SetTextMapPropagator(origProp)
+			})
 
 			require.NotNil(t, gotRes)
 			serviceName, ok := gotRes.Set().Value(semconv.ServiceNameKey)
@@ -105,4 +120,7 @@ func TestInitTracer_ServiceNameFromEnv(t *testing.T) {
 			assert.Equal(t, tc.environment, envVal.AsString())
 		})
 	}
+
+	assert.True(t, otel.GetTracerProvider() == origTP, "global TracerProvider must be restored")
+	assert.Equal(t, origProp, otel.GetTextMapPropagator(), "global TextMapPropagator must be restored")
 }
