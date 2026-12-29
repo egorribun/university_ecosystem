@@ -655,6 +655,7 @@ describe("EventFormDialog upload cancellation", () => {
         throwOnError: true,
       })
     )
+    expect(mocks.uploadEventImage).not.toHaveBeenCalled()
     expect(mocks.apiPatch).not.toHaveBeenCalled()
     expect(onSuccess).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
