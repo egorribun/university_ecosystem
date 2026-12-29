@@ -282,7 +282,7 @@ describe("Admin notification topic changes", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     await act(async () => failed.reject(new Error("Topic service is offline")))
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Topic service is offline")
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed to load topics for this user.")
     expect(screen.queryByRole("button", { name: "Save topics" })).not.toBeInTheDocument()
     expect(screen.queryByRole("checkbox", { name: "Published news" })).not.toBeInTheDocument()
     const load = screen.getByRole("button", { name: "Load topics" })
@@ -310,7 +310,7 @@ describe("Admin notification topic changes", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
     await act(async () => failed.reject(new Error("Topic update failed")))
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Topic update failed")
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed to save topics.")
     expect(screen.getByRole("checkbox", { name: "Published news" })).not.toBeChecked()
     expect(screen.getByRole("checkbox", { name: "Published news" })).toBeEnabled()
     expect(save).toBeEnabled()
