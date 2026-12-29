@@ -451,6 +451,9 @@ func (c *redisPingCache) ping(ctx context.Context, rdb *redis.Client, ttl time.D
 	pingCtx, cancel := context.WithTimeout(ctx, redisHealthPingTimeout)
 	err := healthRedisPingFunc(pingCtx, rdb)
 	cancel()
+	if err != nil && ctx.Err() != nil {
+		return "unhealthy"
+	}
 
 	c.mu.Lock()
 	recovered := c.err != nil && err == nil
