@@ -853,3 +853,63 @@ func TestSetupRouter_NoRouteBlocksPathConfusionAndAllowsSPARoutes(t *testing.T) 
 		"GET /assets/app.js",
 	}, forwardedSnapshot())
 }
+
+func TestSetupRouter_CORSExposesRateLimitAndRetryAfterHeaders(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(backend.Close)
+
+	redisServer := miniredis.RunT(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	lifecycle := &routerLifecycle{}
+	t.Cleanup(func() { assert.NoError(t, lifecycle.Close()) })
+	t.Cleanup(cancel)
+
+	cfg := &config.Config{
+		BackendURL:         backend.URL,
+		WsHubURL:           "http://127.0.0.1:1",
+		JWTSecret:          routeBranchJWTSecret,
+		AllowedOrigins:     []string{"http://localhost"},
+		InternalHMACSecret: "route-branch-internal-secret",
+		RedisURL:           "redis://" + redisServer.Addr(),
+		RevocationRedisURL: "redis://" + redisServer.Addr(),
+		RateLimitRPS:       100,
+		RateLimitBurst:     200,
+	}
+
+	router, err := setupRouter(
+		cfg,
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		nil,
+		nil,
+		ctx,
+		lifecycle,
+	)
+	require.NoError(t, err)
+
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/campus/config", nil)
+	req.Header.Set("Origin", "http://localhost")
+	router.ServeHTTP(recorder, req)
+
+	rawExpose := recorder.Header().Get("Access-Control-Expose-Headers")
+	exposed := make(map[string]bool)
+	for _, token := range strings.Split(rawExpose, ",") {
+		name := strings.ToLower(strings.TrimSpace(token))
+		if name != "" {
+			exposed[name] = true
+		}
+	}
+	for _, want := range []string{
+		"x-request-id",
+		"x-ratelimit-remaining",
+		"retry-after",
+		"ratelimit-limit",
+		"ratelimit-remaining",
+		"ratelimit-reset",
+		"ratelimit-policy",
+	} {
+		assert.True(t, exposed[want], "expected exposed CORS header %q in %q", want, rawExpose)
+	}
+}
