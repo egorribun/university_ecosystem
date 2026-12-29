@@ -1502,7 +1502,18 @@ func (c *Client) personalizeRoomBroadcast(msg *Message, data []byte) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	return spliceResumeToken(data, resumeToken)
+	personalized, err := spliceResumeToken(data, resumeToken)
+	if err != nil {
+		return nil, err
+	}
+	if len(personalized) > maxBroadcastBytes {
+		checkpoint := *msg
+		if reason := replaceOversizedChatPayload(&checkpoint); reason != "" {
+			return nil, fmt.Errorf("replace oversized room broadcast: %s", reason)
+		}
+		return spliceResumeToken(checkpoint.marshaledData, resumeToken)
+	}
+	return personalized, nil
 }
 
 // spliceResumeToken inserts the base64url resume_token field into a pre-marshaled
