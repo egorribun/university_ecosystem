@@ -275,6 +275,7 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
   const serverStart = toInputTime(user?.preferences?.dnd_start)
   const serverEnd = toInputTime(user?.preferences?.dnd_end)
   useEffect(() => {
+    if (toggleSavingRef.current) return
     setDraft({
       enabled: serverEnabled,
       start: serverStart || (serverEnabled ? DEFAULT_DND_START : ""),

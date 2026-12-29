@@ -179,4 +179,52 @@ describe("useDndSettings edge cases", () => {
     )
     expect(mocks.setUser).toHaveBeenCalledWith(updated)
   })
+
+  it("keeps a queued toggle-off off while an earlier range save resolves and updates user", async () => {
+    mocks.user = quietHoursUser("user-1", null, "22:00:00", "07:00:00")
+    let resolveFirst!: (value: unknown) => void
+    let resolveSecond!: (value: unknown) => void
+    mocks.put
+      .mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+      .mockReturnValueOnce(new Promise((resolve) => (resolveSecond = resolve)))
+
+    const { result, rerender } = renderHook(() => useDndSettings(vi.fn()))
+    mocks.setUser.mockImplementation((next: MockUser) => {
+      mocks.user = next
+      rerender()
+    })
+
+    act(() => {
+      result.current.handleDndStartBlur(blurEvent("21:00"))
+    })
+    await vi.waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1))
+
+    act(() => {
+      result.current.handleDndToggle(toggleEvent, false)
+    })
+    expect(result.current.dndEnabled).toBe(false)
+    expect(result.current.dndToggleSaving).toBe(true)
+
+    await act(async () => {
+      resolveFirst({ data: quietHoursUser("user-1", null, "21:00:00", "07:00:00") })
+      await vi.waitFor(() => expect(mocks.setUser).toHaveBeenCalledTimes(1))
+    })
+    await vi.waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(2))
+    expect(result.current.dndEnabled).toBe(false)
+    expect(result.current.dndToggleSaving).toBe(true)
+
+    await act(async () => {
+      resolveSecond({
+        data: {
+          id: "user-1",
+          preferences: { dnd_enabled: false, dnd_start: null, dnd_end: null, timezone: null },
+        },
+      })
+      await vi.waitFor(() => expect(mocks.setUser).toHaveBeenCalledTimes(2))
+    })
+    await vi.waitFor(() => expect(result.current.dndSaving).toBe(false))
+    expect(result.current.dndEnabled).toBe(false)
+    expect(result.current.dndToggleSaving).toBe(false)
+    expect(result.current.dndSaving).toBe(false)
+  })
 })
