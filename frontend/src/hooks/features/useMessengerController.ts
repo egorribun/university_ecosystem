@@ -360,6 +360,23 @@ function useChatsSettlementCount(queryClient: QueryClient): number {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }
 
+interface ScopedChatUiState {
+  chatId: string | null
+  showSearchInChat: boolean
+  searchQuery: string
+  showChatMenu: boolean
+  forwardSourceMessageId: string | null
+  showGroupInfo: boolean
+}
+
+const EMPTY_CHAT_UI: Omit<ScopedChatUiState, "chatId"> = {
+  showSearchInChat: false,
+  searchQuery: "",
+  showChatMenu: false,
+  forwardSourceMessageId: null,
+  showGroupInfo: false,
+}
+
 export const useMessengerController = () => {
   const { t, i18n } = useTranslation(["messenger", "common"])
   const { user } = useAuth()
@@ -382,9 +399,43 @@ export const useMessengerController = () => {
 
   // UI State
   const [isNewChatModalOpen, setIsNewChatModalOpen] = useState(false)
-  const [showSearchInChat, setShowSearchInChat] = useState(false)
-  const [searchQuery, setSearchQuery] = useState("")
-  const [showChatMenu, setShowChatMenu] = useState(false)
+  const [chatUi, setChatUi] = useState<ScopedChatUiState | null>(null)
+  const activeChatUi =
+    selectedChatId !== null && chatUi?.chatId === selectedChatId ? chatUi : EMPTY_CHAT_UI
+  const { showSearchInChat, searchQuery, showChatMenu, forwardSourceMessageId, showGroupInfo } =
+    activeChatUi
+
+  const updateChatUi = useCallback(
+    (patch: Partial<Omit<ScopedChatUiState, "chatId">>) => {
+      setChatUi((current) => ({
+        ...(current?.chatId === selectedChatId ? current : EMPTY_CHAT_UI),
+        chatId: selectedChatId,
+        ...patch,
+      }))
+    },
+    [selectedChatId]
+  )
+
+  useEffect(() => {
+    setChatUi((current) => (current && current.chatId !== selectedChatId ? null : current))
+  }, [selectedChatId])
+
+  const setShowSearchInChat = useCallback(
+    (show: boolean) => updateChatUi({ showSearchInChat: show }),
+    [updateChatUi]
+  )
+  const setSearchQuery = useCallback(
+    (query: string) => updateChatUi({ searchQuery: query }),
+    [updateChatUi]
+  )
+  const setShowChatMenu = useCallback(
+    (show: boolean) => updateChatUi({ showChatMenu: show }),
+    [updateChatUi]
+  )
+  const setShowGroupInfo = useCallback(
+    (show: boolean) => updateChatUi({ showGroupInfo: show }),
+    [updateChatUi]
+  )
   // The last refused action that no dialog reports: clear, delete, edit, react.
   const [actionFailure, setActionFailure] = useState<{
     accountId: string | null
@@ -449,12 +500,6 @@ export const useMessengerController = () => {
     )
   }, [composeOwner, selectedChatId])
 
-  // Forward compose state. The id of the message being forwarded
-  // (null = ForwardModal closed). Set by handleStartForward when the user taps
-  // "forward" on a bubble; the ForwardModal destination picker renders while
-  // non-null; cleared on cancel + on a successful forward.
-  const [forwardSourceMessageId, setForwardSourceMessageId] = useState<string | null>(null)
-
   // Profile State
   const [profileUser, setProfileUser] = useState<UserPublicOut | null>(null)
 
@@ -468,8 +513,6 @@ export const useMessengerController = () => {
     cancelText?: string
     onConfirm: () => void
   } | null>(null)
-  // group info / member-management panel open state.
-  const [showGroupInfo, setShowGroupInfo] = useState(false)
 
   // Track Blob URLs created by optimistic message attachments
   // so they can be revoked on cleanup (component unmount) AND on mutation
@@ -1157,7 +1200,7 @@ export const useMessengerController = () => {
     onSuccess: (_messages, { destChatId }) => {
       queryClient.invalidateQueries({ queryKey: ["messages", destChatId] })
       queryClient.invalidateQueries({ queryKey: ["chats"] })
-      setForwardSourceMessageId(null)
+      updateChatUi({ forwardSourceMessageId: null })
       navigate({ to: "/messenger/$chatId", params: { chatId: destChatId } })
     },
   })
@@ -1572,12 +1615,15 @@ export const useMessengerController = () => {
     (messageId: string) => {
       const target = transformedMessages.find((m) => m.id === messageId)
       if (!target || target.deletedAt) return
-      setForwardSourceMessageId(messageId)
+      updateChatUi({ forwardSourceMessageId: messageId })
     },
-    [transformedMessages]
+    [transformedMessages, updateChatUi]
   )
 
-  const handleCancelForward = useCallback(() => setForwardSourceMessageId(null), [])
+  const handleCancelForward = useCallback(
+    () => updateChatUi({ forwardSourceMessageId: null }),
+    [updateChatUi]
+  )
 
   const forwardMutate = forwardMutation.mutate
   const handleForwardToChat = useCallback(
