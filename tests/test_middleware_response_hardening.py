@@ -291,3 +291,79 @@ async def test_pure_asgi_response_hardening_streams_and_passes_non_http():
     headers_no_acrh = {k.lower(): v for k, v in emitted_no_acrh[0]["headers"]}
     assert b"Access-Control-Request-Method" in headers_no_acrh[b"vary"]
     assert b"Access-Control-Request-Headers" not in headers_no_acrh[b"vary"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/users",
+        "/api/v1/users/123",
+        "/api/v1/admin/audit",
+        "/api/v1/push/admin/topics/123",
+    ],
+)
+async def test_sensitive_routes_default_to_private_no_store(path: str):
+    """User and admin routes default to private, no-store Cache-Control."""
+    from app.core.middleware import ResponseHardeningMiddleware
+
+    emitted: list[dict] = []
+
+    async def inner_app(scope, receive, send):
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"{}", "more_body": False})
+
+    async def send(msg):
+        emitted.append(msg)
+
+    await ResponseHardeningMiddleware(inner_app)(
+        {"type": "http", "method": "GET", "path": path, "headers": []},
+        None,
+        send,
+    )
+    headers = {k.lower(): v for k, v in emitted[0]["headers"]}
+    assert headers.get(b"cache-control") == b"private, no-store"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/users",
+        "/api/v1/users/123",
+        "/api/v1/admin/audit",
+        "/api/v1/push/admin/topics/123",
+    ],
+)
+async def test_sensitive_routes_preserve_explicit_cache_control(path: str):
+    """An explicit handler Cache-Control header on sensitive routes is untouched."""
+    from app.core.middleware import ResponseHardeningMiddleware
+
+    emitted: list[dict] = []
+
+    async def inner_app(scope, receive, send):
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"cache-control", b"private, max-age=60")],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"{}", "more_body": False})
+
+    async def send(msg):
+        emitted.append(msg)
+
+    await ResponseHardeningMiddleware(inner_app)(
+        {"type": "http", "method": "GET", "path": path, "headers": []},
+        None,
+        send,
+    )
+    headers = {k.lower(): v for k, v in emitted[0]["headers"]}
+    assert headers.get(b"cache-control") == b"private, max-age=60"

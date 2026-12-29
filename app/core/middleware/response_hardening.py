@@ -42,6 +42,10 @@ def _apply_response_hardening_headers(
     if path.startswith("/static/") and status_code == 200:
         # Encourage browsers to keep avatars locally without marking them immutable.
         headers.setdefault("Cache-Control", "public, max-age=86400")
+    elif path == "/api/v1/users" or path.startswith(
+        ("/api/v1/users/", "/api/v1/admin/", "/api/v1/push/admin/")
+    ):
+        headers.setdefault("Cache-Control", "private, no-store")
 
     acao = headers.get("access-control-allow-origin")
     if acao and acao != "*":
