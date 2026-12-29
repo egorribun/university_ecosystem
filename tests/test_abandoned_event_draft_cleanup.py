@@ -628,6 +628,47 @@ async def test_abandoned_draft_keeps_event_file_referenced_under_alternate_url_o
 
 
 @pytest.mark.asyncio
+async def test_abandoned_draft_keeps_escaped_or_encoded_event_file_references(
+    db_session: AsyncSession,
+) -> None:
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(hours=25)
+
+    suffix_a = "a" * 16 + "0" * 16
+    suffix_b = "b" * 16 + "1" * 16
+    uuid_a = "11111111-1111-4111-8111-111111111111"
+    uuid_b = "22222222-2222-4222-8222-222222222222"
+    url_a = f"/static/event_files/event_{uuid_a}_{suffix_a}.pdf"
+    url_b = f"/static/event_files/event%5F{uuid_b}%5F{suffix_b}.pdf"
+
+    draft_a = await repo.create(_draft_data("Draft with escaped ref", old_time))
+    draft_b = await repo.create(_draft_data("Draft with encoded url", old_time))
+    db_session.add_all(
+        [
+            EventFile(event_id=draft_a.id, file_url=url_a),
+            EventFile(event_id=draft_b.id, file_url=url_b),
+            News(
+                title="Escaped and encoded links",
+                content=(
+                    rf"First event\_{uuid_a}\_{suffix_a}.pdf "
+                    f"and second event_{uuid_b}_{suffix_b}.pdf."
+                ),
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    backend = _Backend([])
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session, backend=backend, now=NOW
+    )
+
+    assert deleted == 2
+    assert url_a not in backend.deleted
+    assert url_b not in backend.deleted
+
+
+@pytest.mark.asyncio
 async def test_abandoned_draft_deletes_event_files_via_single_returning_statement(
     db_session: AsyncSession,
 ) -> None:

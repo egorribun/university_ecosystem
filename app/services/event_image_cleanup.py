@@ -21,7 +21,7 @@ from itertools import batched
 from pathlib import PurePosixPath
 from time import monotonic
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from sqlalchemy import (
     JSON,
@@ -241,8 +241,11 @@ async def is_referenced(db: AsyncSession, key: str) -> bool:
     return await _any_table_contains(db, _random_part(key))
 
 
+_ATTACHMENT_TOKEN = re.compile(r"_([0-9a-f]{32})(?:\.[a-z0-9]+)?$", re.ASCII)
+
+
 def _file_url_reference_needle(file_url: str, storage: object) -> str:
-    """Extract the canonical basename used to search for references to ``file_url``."""
+    """Extract the unquoted random token (or basename) to search references to ``file_url``."""
     key: object = None
     extract_relative = getattr(storage, "_extract_relative_path", None)
     extract_key = getattr(storage, "_extract_key", None)
@@ -251,8 +254,14 @@ def _file_url_reference_needle(file_url: str, storage: object) -> str:
     elif callable(extract_key):
         key = extract_key(file_url)
     if key:
-        return PurePosixPath(str(key).replace("\\", "/")).name
-    return PurePosixPath(urlsplit(file_url).path).name or file_url.strip()
+        raw_name = PurePosixPath(str(key).replace("\\", "/")).name
+    else:
+        raw_name = PurePosixPath(urlsplit(file_url).path).name or file_url.strip()
+    basename = unquote(raw_name).lower()
+    token_match = _ATTACHMENT_TOKEN.search(basename)
+    if token_match is not None:
+        return token_match.group(1)
+    return basename
 
 
 async def _is_file_url_referenced(
