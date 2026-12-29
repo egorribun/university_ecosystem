@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -98,11 +99,38 @@ func TestNewConnectionID_IsUniqueAndNotUserDerived(t *testing.T) {
 
 func TestTryForceRefreshJWKS_RespectsCooldown(t *testing.T) {
 	previous := _lastJWKSForceRefreshUnix.Load()
-	t.Cleanup(func() { _lastJWKSForceRefreshUnix.Store(previous) })
-	_lastJWKSForceRefreshUnix.Store(time.Now().Unix())
+	oldCAS := jwksForceRefreshCASFunc
+	t.Cleanup(func() {
+		_lastJWKSForceRefreshUnix.Store(previous)
+		jwksForceRefreshCASFunc = oldCAS
+	})
+
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"keys":[]}`))
+	}))
+	t.Cleanup(server.Close)
+
 	h := setupTestHub()
-	h.jwksURL = "http://127.0.0.1:1/jwks"
-	assert.NotPanics(t, func() { h.tryForceRefreshJWKS(context.Background()) })
+	t.Cleanup(h.Stop)
+	require.NoError(t, h.SetupJWKS(context.Background(), server.URL))
+	hits.Store(0)
+
+	var casCalls int
+	jwksForceRefreshCASFunc = func(old, updated int64) bool {
+		casCalls++
+		return oldCAS(old, updated)
+	}
+
+	cooldownStamp := time.Now().Unix()
+	_lastJWKSForceRefreshUnix.Store(cooldownStamp)
+	h.tryForceRefreshJWKS(context.Background())
+
+	assert.Zero(t, casCalls)
+	assert.Zero(t, hits.Load())
+	assert.Equal(t, cooldownStamp, _lastJWKSForceRefreshUnix.Load())
 }
 
 func TestHandleUpgrade_NilConfigAndLoggerSafetyAndAuthMetrics(t *testing.T) {
