@@ -449,7 +449,18 @@ async def test_safe_handle_contains_handler_failure() -> None:
     async def failing_handler(_event: object) -> None:
         raise RuntimeError("handler failed")
 
-    await bus._safe_handle(failing_handler, event)
+    with captured_log_events(events) as logs:
+        await bus._safe_handle(failing_handler, event)
+
+    assert logs == [
+        {
+            "event": "Domain event handler failed",
+            "event_type": "event.updated",
+            "handler_name": "failing_handler",
+            "error_type": "RuntimeError",
+            "log_level": "error",
+        }
+    ]
 
 
 def test_subscriptions_and_middleware_are_reported() -> None:
