@@ -680,3 +680,109 @@ async def test_abandoned_draft_deletes_event_files_via_single_returning_statemen
     assert len(delete_event_file_stmts) == 1
     assert "returning" in delete_event_file_stmts[0]
     assert file_url in backend.deleted
+
+
+@pytest.mark.asyncio
+async def test_abandoned_draft_closes_db_transaction_before_storage_io(
+    db_session: AsyncSession,
+) -> None:
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(hours=25)
+    draft = await repo.create(_draft_data("Draft with image and file", old_time))
+    image_key = _event_key(draft.id, extension="png")
+    file_url = "/static/event_files/event_tx_closed_12345678.pdf"
+    db_session.add(EventFile(event_id=draft.id, file_url=file_url))
+    await db_session.commit()
+
+    list_objects_in_tx: list[bool] = []
+    delete_file_in_tx: list[bool] = []
+
+    class _TxRecordingBackend(_Backend):
+        async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+            list_objects_in_tx.append(db_session.in_transaction())
+            return await super().list_objects(prefix, limit=limit)
+
+        async def delete_file(self, target_url: str) -> None:
+            delete_file_in_tx.append(db_session.in_transaction())
+            await super().delete_file(target_url)
+
+    backend = _TxRecordingBackend([StoredObject(image_key, old_time)])
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 1
+    assert set(backend.deleted) == {image_key, file_url}
+    assert list_objects_in_tx == [False]
+    assert delete_file_in_tx == [False, False]
+    assert not db_session.in_transaction()
+
+
+@pytest.mark.asyncio
+async def test_abandoned_draft_handles_value_error_on_delete_and_continues(
+    db_session: AsyncSession,
+) -> None:
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(hours=25)
+    bad_file_url = "/static/event_files/event_bad_11111111.pdf"
+    good_file_url = "/static/event_files/event_good_22222222.pdf"
+
+    draft1 = await repo.create(_draft_data("First draft bad url", old_time))
+    draft2 = await repo.create(_draft_data("Second draft good url", old_time))
+    db_session.add_all(
+        [
+            EventFile(event_id=draft1.id, file_url=bad_file_url),
+            EventFile(event_id=draft2.id, file_url=good_file_url),
+        ]
+    )
+    await db_session.commit()
+
+    class _PartialValueErrorBackend(_Backend):
+        async def delete_file(self, file_url: str) -> None:
+            if file_url == bad_file_url:
+                raise ValueError("bad url")
+            await super().delete_file(file_url)
+
+    backend = _PartialValueErrorBackend([])
+    with captured_log_events(event_image_cleanup) as events:
+        deleted = await cleanup_abandoned_event_drafts(
+            db=db_session,
+            backend=backend,
+            now=NOW,
+        )
+
+    assert deleted == 2
+    assert await _event_ids(db_session) == set()
+    assert good_file_url in backend.deleted
+    assert any(
+        entry.get("event") == "abandoned_event_draft_file_delete_failed"
+        and entry.get("log_level") == "warning"
+        and entry.get("event_id") == str(draft1.id)
+        and entry.get("error_type") == "ValueError"
+        for entry in events
+    )
+
+
+@pytest.mark.asyncio
+async def test_abandoned_draft_is_absent_from_session_identity_map_after_delete(
+    db_session: AsyncSession,
+) -> None:
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(hours=25)
+    draft = await repo.create(_draft_data("Draft cached in identity map", old_time))
+    await db_session.commit()
+
+    cached = await db_session.get(Event, draft.id)
+    assert cached is not None
+
+    backend = _Backend([])
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 1
+    assert await db_session.get(Event, draft.id) is None

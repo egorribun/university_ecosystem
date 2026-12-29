@@ -450,6 +450,8 @@ async def cleanup_abandoned_event_drafts(
         return 0
 
     storage = backend or _get_storage_backend()
+    # Close the read transaction before external storage listing.
+    await db.rollback()
     listed = await storage.list_objects(EVENT_IMAGE_PREFIX, limit=_MAX_OBJECTS_PER_RUN)
     listed_by_event: dict[uuid.UUID, list[str]] = {}
     for stored in listed:
@@ -540,13 +542,17 @@ async def cleanup_abandoned_event_drafts(
             continue
 
         await db.commit()
+        if locked in db:
+            db.expunge(locked)
         deleted += 1
 
         for key in draft_keys:
-            if not await is_referenced(db, key):
+            referenced = await is_referenced(db, key)
+            await db.rollback()
+            if not referenced:
                 try:
                     await storage.delete_file(key)
-                except OSError as exc:
+                except (OSError, ValueError) as exc:  # RZ-22-01
                     logger.warning(
                         "abandoned_event_draft_image_delete_failed",
                         event_id=str(draft_id),
@@ -554,10 +560,12 @@ async def cleanup_abandoned_event_drafts(
                     )
 
         for file_url in file_urls:
-            if not await _is_file_url_referenced(db, file_url, storage):
+            referenced = await _is_file_url_referenced(db, file_url, storage)
+            await db.rollback()
+            if not referenced:
                 try:
                     await storage.delete_file(file_url)
-                except (FileNotFoundError, OSError) as exc:
+                except (OSError, ValueError) as exc:  # RZ-22-01
                     logger.warning(
                         "abandoned_event_draft_file_delete_failed",
                         event_id=str(draft_id),
