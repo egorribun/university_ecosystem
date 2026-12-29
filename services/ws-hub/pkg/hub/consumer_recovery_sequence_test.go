@@ -715,6 +715,144 @@ func TestProcessChatDeliveryPanicRecordsSeqOnlyOnTerm(t *testing.T) {
 	})
 }
 
+func TestHandleChatDeliveryPanicRespectsChatSeqTracker(t *testing.T) {
+	ctx := context.Background()
+	oldUnmarshal := hubJSONUnmarshalFunc
+	t.Cleanup(func() { hubJSONUnmarshalFunc = oldUnmarshal })
+	var panicCalls atomic.Int32
+	hubJSONUnmarshalFunc = func([]byte, any) error {
+		panicCalls.Add(1)
+		panic("decoder failure")
+	}
+
+	type termMode struct {
+		name     string
+		termFail bool
+		wantNaks int32
+	}
+	modes := []termMode{
+		{name: "term success", termFail: false, wantNaks: 0},
+		{name: "term failure falls back to nak", termFail: true, wantNaks: 1},
+	}
+
+	invokePanic := func(t *testing.T, h *Hub, tracker *chatSeqTracker, seq uint64, mode termMode) {
+		t.Helper()
+		acks, naks, terms := stubJetStreamCallbacks(t)
+		if mode.termFail {
+			jetStreamTermFunc = func(*nats.Msg) error {
+				terms.Add(1)
+				return errors.New("term unavailable")
+			}
+		}
+		before := panicCalls.Load()
+		h.handleChatDeliveryFor(ctx, true, tracker)(jetStreamChatMsg(seq, "chat.room-1", []byte("{}"), ""))
+		assert.Equal(t, before+1, panicCalls.Load())
+		assert.Zero(t, acks.Load())
+		assert.Equal(t, int32(1), terms.Load())
+		assert.Equal(t, mode.wantNaks, naks.Load())
+	}
+
+	t.Run("stale previous generation", func(t *testing.T) {
+		for _, mode := range modes {
+			t.Run(mode.name, func(t *testing.T) {
+				h := setupTestHub()
+				h.lastChatSeq.Store(10)
+				stale := h.newChatSeqTracker(false)
+				current := h.newChatSeqTracker(false)
+				h.activateChatSeqTracker(current)
+
+				h.chatSeqMu.Lock()
+				staleGen, activeGen := stale.gen, h.activeChatSubGen
+				staleActive, staleAborted := stale.active, stale.aborted
+				h.chatSeqMu.Unlock()
+				require.Less(t, staleGen, activeGen)
+				require.False(t, staleActive)
+				require.False(t, staleAborted)
+
+				invokePanic(t, h, stale, 105, mode)
+
+				assert.Equal(t, uint64(10), h.lastChatSeq.Load())
+				h.chatSeqMu.Lock()
+				assert.Empty(t, h.pendingChatSeqs)
+				assert.Zero(t, stale.maxSeq)
+				assert.Empty(t, stale.pending)
+				h.chatSeqMu.Unlock()
+			})
+		}
+	})
+
+	t.Run("active recovery window", func(t *testing.T) {
+		for _, mode := range modes {
+			t.Run(mode.name, func(t *testing.T) {
+				h := setupTestHub()
+				h.lastChatSeq.Store(10)
+				tracker := h.newChatSeqTracker(true)
+				h.chatSeqMu.Lock()
+				h.activeChatSubGen = tracker.gen
+				active, aborted := tracker.active, tracker.aborted
+				trackerGen, activeGen := tracker.gen, h.activeChatSubGen
+				h.chatSeqMu.Unlock()
+				require.True(t, active)
+				require.False(t, aborted)
+				require.Equal(t, activeGen, trackerGen)
+
+				invokePanic(t, h, tracker, 25, mode)
+
+				assert.Equal(t, uint64(10), h.lastChatSeq.Load())
+				h.chatSeqMu.Lock()
+				assert.Empty(t, h.pendingChatSeqs)
+				if mode.termFail {
+					assert.Zero(t, tracker.maxSeq)
+					assert.Equal(t, map[uint64]struct{}{25: {}}, tracker.pending)
+				} else {
+					assert.Equal(t, uint64(25), tracker.maxSeq)
+					assert.Empty(t, tracker.pending)
+				}
+				h.chatSeqMu.Unlock()
+
+				h.finishChatRecovery(tracker, 20, true)
+				h.chatSeqMu.Lock()
+				if mode.termFail {
+					assert.Equal(t, map[uint64]struct{}{25: {}}, h.pendingChatSeqs)
+				} else {
+					assert.Empty(t, h.pendingChatSeqs)
+				}
+				h.chatSeqMu.Unlock()
+				if mode.termFail {
+					assert.Equal(t, uint64(20), h.lastChatSeq.Load())
+				} else {
+					assert.Equal(t, uint64(25), h.lastChatSeq.Load())
+				}
+			})
+		}
+	})
+
+	t.Run("aborted replacement tracker", func(t *testing.T) {
+		for _, mode := range modes {
+			t.Run(mode.name, func(t *testing.T) {
+				h := setupTestHub()
+				h.lastChatSeq.Store(10)
+				tracker := h.newChatSeqTracker(true)
+				h.abortChatSeqTracker(tracker)
+
+				h.chatSeqMu.Lock()
+				aborted := tracker.aborted
+				h.chatSeqMu.Unlock()
+				require.True(t, aborted)
+
+				invokePanic(t, h, tracker, 45, mode)
+
+				assert.Equal(t, uint64(10), h.lastChatSeq.Load())
+				h.chatSeqMu.Lock()
+				assert.Empty(t, h.pendingChatSeqs)
+				assert.Zero(t, tracker.maxSeq)
+				assert.Empty(t, tracker.pending)
+				h.chatSeqMu.Unlock()
+			})
+		}
+	})
+}
+
 func TestScheduleRecoveryDisconnectsSortsDelaysAndHandlesEdges(t *testing.T) {
 	t.Run("sorts random target delays ascending and dispatches in order", func(t *testing.T) {
 		oldRand := readRecoveryRand

@@ -493,10 +493,20 @@ func (h *Hub) runNATSCallbackWithPanicRecovery(
 	callback string,
 	body func(),
 ) {
+	h.runNATSCallbackWithPanicRecoveryFor(ctx, msg, callback, nil, body)
+}
+
+func (h *Hub) runNATSCallbackWithPanicRecoveryFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	callback string,
+	tracker *chatSeqTracker,
+	body func(),
+) {
 	completed := false
 	defer func() {
 		if recovered := recover(); !completed || recovered != nil {
-			h.handleNATSCallbackPanic(ctx, msg, callback)
+			h.handleNATSCallbackPanicFor(ctx, msg, callback, tracker)
 		}
 	}()
 
@@ -520,6 +530,15 @@ func natsCallbackLogIdentity(callback string) (string, string) {
 }
 
 func (h *Hub) handleNATSCallbackPanic(ctx context.Context, msg *nats.Msg, callback string) {
+	h.handleNATSCallbackPanicFor(ctx, msg, callback, nil)
+}
+
+func (h *Hub) handleNATSCallbackPanicFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	callback string,
+	tracker *chatSeqTracker,
+) {
 	callbackName, subject := natsCallbackLogIdentity(callback)
 	if h.Logger != nil {
 		h.Logger.ErrorContext(ctx, "Recovered panic in NATS callback",
@@ -536,12 +555,12 @@ func (h *Hub) handleNATSCallbackPanic(ctx context.Context, msg *nats.Msg, callba
 		}
 		safeNakWithDelay(msg, 5*time.Second)
 		if callback == "chat" {
-			h.recordChatStreamSeqNakFromMsg(msg)
+			h.recordChatStreamSeqNakFromMsgFor(msg, tracker)
 		}
 		return
 	}
 	if callback == "chat" {
-		h.recordChatStreamSeqFromMsg(msg)
+		h.recordChatStreamSeqFromMsgFor(msg, tracker)
 	}
 }
 
@@ -2133,7 +2152,7 @@ func (h *Hub) handleChatDeliveryFor(
 	tracker *chatSeqTracker,
 ) nats.MsgHandler {
 	return func(msg *nats.Msg) {
-		h.runNATSCallbackWithPanicRecovery(appCtx, msg, "chat", func() {
+		h.runNATSCallbackWithPanicRecoveryFor(appCtx, msg, "chat", tracker, func() {
 			h.handleChatDeliveryCallbackFor(appCtx, msg, requireSequence, tracker)
 		})
 	}
