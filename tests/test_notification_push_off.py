@@ -54,9 +54,10 @@ async def test_reminder_batch_with_push_off_is_finished_and_not_parked(
 
     for name in ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"):
         monkeypatch.delitem(settings.__dict__, name, raising=False)
-    monkeypatch.setattr(settings, "vapid_public_key", "")
-    monkeypatch.setattr(settings, "vapid_private_key", "")
-    assert not notifications_delivery._is_push_configured()
+    # Push is still on while the request is queued: without keys none is queued.
+    monkeypatch.setattr(settings, "vapid_public_key", "test-public-key")
+    monkeypatch.setattr(settings, "vapid_private_key", "test-private-key")
+    assert notifications_delivery._is_push_configured()
     send = AsyncMock()
     monkeypatch.setattr(webpush_module, "_send_push_async", send)
 
@@ -92,6 +93,12 @@ async def test_reminder_batch_with_push_off_is_finished_and_not_parked(
     await db_session.commit()
     before = await _in_app_rows(db_session)
     assert len(before) == 1
+    # Push is switched off before a worker takes the queued request.
+    monkeypatch.setattr(settings, "vapid_public_key", "")
+    monkeypatch.setattr(settings, "vapid_private_key", "")
+    for name in ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"):
+        monkeypatch.delitem(settings.__dict__, name, raising=False)
+    assert not notifications_delivery._is_push_configured()
 
     @contextlib.asynccontextmanager
     async def session():
