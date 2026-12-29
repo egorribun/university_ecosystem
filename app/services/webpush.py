@@ -277,7 +277,7 @@ class _NoRedirectWebPushSession(requests.Session):
         started = time.monotonic()
         ends_at = started + _PUSH_SEND_DEADLINE_SECONDS
         given = kwargs.get("timeout")
-        if isinstance(given, int | float):
+        if isinstance(given, int | float) and not isinstance(given, bool):
             ends_at = min(ends_at, started + given)
         if self.ends_at is not None:
             ends_at = min(ends_at, self.ends_at)

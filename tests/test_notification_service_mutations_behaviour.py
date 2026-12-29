@@ -14,6 +14,7 @@ from app.services.notification_service import NotificationService
 async def test_send_security_notification_defaults_translations_to_none() -> None:
     db = MagicMock()
     user_uuid = uuid.UUID("11111111-1111-1111-1111-111111111111")
+    other_uuid = uuid.UUID(int=7)
     create_mock = AsyncMock(return_value=2)
     service = NotificationService(db)
 
@@ -22,7 +23,7 @@ async def test_send_security_notification_defaults_translations_to_none() -> Non
         new=create_mock,
     ):
         created = await service.send_security_notification(
-            [user_uuid, 7],
+            [user_uuid, other_uuid],
             "Account updated",
             "Your settings changed",
         )
@@ -35,7 +36,7 @@ async def test_send_security_notification_defaults_translations_to_none() -> Non
         title_translations=None,
         body_translations=None,
         type="security",
-        user_ids=[user_uuid, uuid.UUID(int=7)],
+        user_ids=[user_uuid, other_uuid],
         push_via_outbox_only=True,
     )
 

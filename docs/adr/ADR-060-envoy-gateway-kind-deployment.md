@@ -35,7 +35,8 @@ not deploy it (`k8s/README.md`).
 
 ### What exists
 
-- `charts/university-ecosystem` renders the six first-party workloads, the
+- `charts/university-ecosystem` renders the seven first-party workloads
+  (including `notifications-worker`), the
   migration hook, partition maintenance, the cache Redis and NATS, and
   default-deny NetworkPolicies. `gatewayApi.enabled` renders Gateway API resources
   but is blocked by an unconditional `fail`.

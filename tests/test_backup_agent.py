@@ -23,7 +23,7 @@ from botocore.exceptions import ClientError, ReadTimeoutError
 from prometheus_client import CollectorRegistry, generate_latest
 
 from scripts import backup_agent as agent
-from scripts.backup_db import BackupArtifactError
+from scripts.backup_db import BackupArtifactError, _require_empty_restore_bucket
 
 DATABASES = ("university", "spicedb", "temporal", "temporal_visibility")
 STAMP = "20261222T020000Z"
@@ -423,13 +423,39 @@ def test_a_restore_uploads_every_object_with_its_headers_into_an_empty_bucket(
     asyncio.run(agent.snapshot_files(config))
     original = dict(stack.source.objects)
 
-    with pytest.raises(BackupArtifactError, match="not empty"):
+    with pytest.raises(
+        BackupArtifactError,
+        match=r"Restore object target prefix must be empty",
+    ):
         asyncio.run(agent.restore_files(config, stack.files, None))
 
     stack.source.objects.clear()
     asyncio.run(agent.restore_files(config, stack.files, None))
 
     assert stack.source.objects == original
+
+
+def test_require_empty_restore_bucket_reports_truncated_first_object() -> None:
+    class TruncatedClient:
+        async def list_objects_v2(self, **_request: Any) -> dict[str, Any]:
+            return {
+                "KeyCount": 1,
+                "IsTruncated": True,
+                "Contents": [{"Key": "a"}],
+                "NextContinuationToken": "1",
+            }
+
+        async def list_object_versions(self, **_request: Any) -> dict[str, Any]:
+            return {"Versions": [], "DeleteMarkers": [], "IsTruncated": False}
+
+        async def list_multipart_uploads(self, **_request: Any) -> dict[str, Any]:
+            return {"Uploads": [], "IsTruncated": False}
+
+    with pytest.raises(
+        BackupArtifactError,
+        match=r"^Restore object target prefix must be empty$",
+    ):
+        asyncio.run(_require_empty_restore_bucket(TruncatedClient(), "uploads", ""))
 
 
 def test_a_restore_refuses_a_damaged_blob_before_the_first_upload(

@@ -38,7 +38,7 @@ func TestChatTransportWarningsOmitRoomIdentifiers(t *testing.T) {
 
 	t.Run("missing JetStream metadata", func(t *testing.T) {
 		logs.Reset()
-		assert.False(t, h.applyChatSequence(t.Context(), msg, &Message{}, true))
+		assert.False(t, h.applyChatSequenceFor(t.Context(), msg, &Message{}, true, nil))
 		assertWarning(t, "unsequenced JetStream chat message rejected")
 	})
 
@@ -47,7 +47,7 @@ func TestChatTransportWarningsOmitRoomIdentifiers(t *testing.T) {
 		previous := jetStreamTermFunc
 		t.Cleanup(func() { jetStreamTermFunc = previous })
 		jetStreamTermFunc = func(*nats.Msg) error { return errors.New(errorDetail) }
-		h.terminateChatMessage(t.Context(), msg, "room binding mismatch")
+		h.terminateChatMessageFor(t.Context(), msg, "room binding mismatch", nil)
 		output := assertWarning(t, "Failed to terminate rejected NATS chat message")
 		assert.Contains(t, output, `"reason":"room binding mismatch"`)
 		assert.NotContains(t, output, errorDetail)
@@ -55,7 +55,7 @@ func TestChatTransportWarningsOmitRoomIdentifiers(t *testing.T) {
 
 	t.Run("sequenced message cannot be broadcast", func(t *testing.T) {
 		logs.Reset()
-		h.rejectUndeliverableSequencedChat(t.Context(), msg, wsMsg, "oversized")
+		h.rejectUndeliverableSequencedChatFor(t.Context(), msg, wsMsg, "oversized", nil)
 		output := assertWarning(t, "sequenced chat message cannot be broadcast")
 		assert.Contains(t, output, `"sequence":42`)
 		assert.Contains(t, output, `"reason":"oversized"`)
@@ -64,7 +64,7 @@ func TestChatTransportWarningsOmitRoomIdentifiers(t *testing.T) {
 	t.Run("broadcast queue full", func(t *testing.T) {
 		logs.Reset()
 		h.Broadcast <- &Message{}
-		h.enqueueChatDelivery(t.Context(), msg, wsMsg, "", false)
+		h.enqueueChatDeliveryFor(t.Context(), msg, wsMsg, "", false, nil)
 		assertWarning(t, "Broadcast channel full, dropping NATS chat message")
 		assert.Len(t, h.Broadcast, 1)
 	})

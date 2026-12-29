@@ -97,8 +97,9 @@ def test_native_wrappers_extract_owned_values_before_detaching():
     start = source.index("fn detect_conflicts_py(")
     body = source[start : source.index("\n}\n", start)]
     detach = body.index("py.detach(")
-    for variable in ("target", "existing"):
-        assert body.index(f"{variable}.extract()?") < detach
+    extract_pos = body.index("extract_bounded_vec(")
+    assert body.index("target.extract()?") < detach
+    assert extract_pos < body.index("existing.as_borrowed()", extract_pos) < detach
     assert ".lock()" not in body
     assert "SCHEDULE_ITEM_EXTRACT_LOCK" not in source
 

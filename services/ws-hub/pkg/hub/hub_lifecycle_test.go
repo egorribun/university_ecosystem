@@ -82,7 +82,7 @@ func TestEnqueueChatDelivery_UndeliverableSequencedMessageIsNotAcknowledged(t *t
 		// 60 KB payload plus the Message envelope exceeds the broadcast limit.
 		natsMsg, wsMsg := sequencedMessage(60 * 1024)
 		before := testutil.ToFloat64(BroadcastDropsTotal)
-		h.enqueueChatDelivery(t.Context(), natsMsg, wsMsg, "", true)
+		h.enqueueChatDeliveryFor(t.Context(), natsMsg, wsMsg, "", true, nil)
 
 		assert.Equal(t, 1, acks, "an oversized sequenced message replaced with a checkpoint must be acknowledged")
 		assert.Equal(t, 0, terms, "an oversized sequenced message must not be terminated")
@@ -104,7 +104,7 @@ func TestEnqueueChatDelivery_UndeliverableSequencedMessageIsNotAcknowledged(t *t
 
 		h := newHub(t)
 		natsMsg, wsMsg := sequencedMessage(1024)
-		h.enqueueChatDelivery(t.Context(), natsMsg, wsMsg, "", true)
+		h.enqueueChatDeliveryFor(t.Context(), natsMsg, wsMsg, "", true, nil)
 
 		assert.Equal(t, 1, acks)
 		assert.Equal(t, 0, terms)
@@ -123,7 +123,7 @@ func TestEnqueueChatDelivery_UndeliverableSequencedMessageIsNotAcknowledged(t *t
 
 		h := newHub(t)
 		natsMsg, wsMsg := sequencedMessage(16)
-		h.enqueueChatDelivery(t.Context(), natsMsg, wsMsg, "", true)
+		h.enqueueChatDeliveryFor(t.Context(), natsMsg, wsMsg, "", true, nil)
 
 		assert.Equal(t, 0, acks)
 		assert.Equal(t, 1, terms)
@@ -504,7 +504,7 @@ func TestHubNATSHandlers_RecoverPanicsAndContainHMACFailures(t *testing.T) {
 
 	hubJSONUnmarshalFunc = func([]byte, any) error { panic("synthetic decoder panic") }
 	assert.NotPanics(t, func() {
-		h.handleChat(ctx)(&nats.Msg{Subject: "chat.room", Data: []byte(`{"type":"message"}`)})
+		h.handleChatDeliveryFor(ctx, h.enableJetStream, nil)(&nats.Msg{Subject: "chat.room", Data: []byte(`{"type":"message"}`)})
 		h.handleNotifications(ctx)(&nats.Msg{Subject: "notifications.user", Data: []byte(`{"type":"message"}`)})
 		h.handleCacheInvalidation(ctx)(&nats.Msg{Subject: "cache.invalidate", Data: []byte(`{"data":{},"signature":""}`)})
 		h.handleControlMessage(ctx)(&nats.Msg{Subject: "ws_hub.control", Data: []byte(`{"data":{},"signature":""}`)})

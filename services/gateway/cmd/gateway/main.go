@@ -1227,6 +1227,7 @@ func initTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvid
 			semconv.ServiceNameKey.String("gateway"),
 			attribute.String("environment", cfg.Environment),
 		),
+		resource.WithFromEnv(),
 	)
 	if err != nil {
 		return nil, errors.Join(err, exporter.Shutdown(ctx))

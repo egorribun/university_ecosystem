@@ -3,7 +3,7 @@ package hub
 // Coverage tests (testing session 9) for the NATS message handlers, the
 // Run loop + broadcastMessage fan-out and Stop idempotency.
 //
-// The NATS handler closures (handleChat / handleNotifications /
+// The NATS handler closures (handleChatDeliveryFor / handleNotifications /
 // handleCacheInvalidation) are invoked DIRECTLY with synthetic *nats.Msg
 // values — no NATS connection is needed. msg.Reply is left empty so the
 // JetStream NakWithDelay branch is never reached (it would require a live
@@ -95,12 +95,12 @@ func recvBroadcast(t *testing.T, h *Hub) *Message {
 }
 
 // ---------------------------------------------------------------------------
-// handleChat
+// handleChatDeliveryFor
 // ---------------------------------------------------------------------------
 
 func TestHandleChat_ValidMessageLandsOnBroadcast(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	handler := h.handleChat(context.Background())
+	handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 
 	payload := []byte(`{"type":"new_message","room":"room-1","payload":{"text":"hi"}}`)
 	handler(&nats.Msg{Subject: "chat.room-1", Data: payload})
@@ -112,7 +112,7 @@ func TestHandleChat_ValidMessageLandsOnBroadcast(t *testing.T) {
 
 func TestHandleChat_MalformedJSONDropped(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	handler := h.handleChat(context.Background())
+	handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 
 	handler(&nats.Msg{Subject: "chat.room-1", Data: []byte("{not-json")})
 
@@ -127,7 +127,7 @@ func TestHandleChat_CancelledContextReturnsEarly(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	handler := h.handleChat(ctx)
+	handler := h.handleChatDeliveryFor(ctx, h.enableJetStream, nil)
 
 	handler(&nats.Msg{Subject: "chat.room-1", Data: []byte(`{"type":"x"}`)})
 
@@ -140,7 +140,7 @@ func TestHandleChat_CancelledContextReturnsEarly(t *testing.T) {
 
 func TestHandleChat_FullChannelDropsWithoutNak(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 1)
-	handler := h.handleChat(context.Background())
+	handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 
 	// Fill the capacity-1 channel, then deliver a second message.
 	handler(&nats.Msg{Subject: "chat.a", Data: []byte(`{"type":"first","room":"a"}`)})

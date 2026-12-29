@@ -199,7 +199,7 @@ func newIntegrationHubWithRedis(t *testing.T, nc *nats.Conn, rdb *redis.Client, 
 // TestIntegration_NATSChatMessageDelivery verifies the full pipeline:
 //
 //	NATS publisher
-//	    → Hub.SubscribeToNATS handler (handleChat)
+//	    → Hub.SubscribeToNATS handler (handleChatDeliveryFor)
 //	    → Hub.Broadcast channel
 //
 // This is the foundational integration check — it proves testcontainers-go
@@ -220,7 +220,7 @@ func TestIntegration_NATSChatMessageDelivery(t *testing.T) {
 	h.SubscribeToNATS(ctx)
 	t.Cleanup(h.Stop)
 
-	// Publish a chat message on chat.{room_id}; handleChat unmarshals and
+	// Publish a chat message on chat.{room_id}; handleChatDeliveryFor unmarshals and
 	// pushes to h.Broadcast.
 	payload := Message{
 		Type:    "chat.message",
@@ -260,7 +260,7 @@ func TestIntegration_NATSChatMessageDelivery(t *testing.T) {
 }
 
 // TestIntegration_NATSMalformedMessageDropped covers the failure path of
-// handleChat: a non-JSON payload on `chat.*` is logged and dropped, NOT
+// handleChatDeliveryFor: a non-JSON payload on `chat.*` is logged and dropped, NOT
 // forwarded to Broadcast. This is a defensive check to make sure malformed
 // inbound NATS traffic cannot poison the in-memory broadcast pipeline.
 //
@@ -315,7 +315,7 @@ func TestIntegration_NATSMalformedMessageDropped(t *testing.T) {
 			t.Errorf("recovery: want room=ok got %q", got.Room)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("subscription did not recover after malformed message — handleChat panic guard may be broken")
+		t.Fatal("subscription did not recover after malformed message — handleChatDeliveryFor panic guard may be broken")
 	}
 }
 
@@ -360,7 +360,7 @@ func TestIntegration_BroadcastOversizedMessageDropped(t *testing.T) {
 	require.NoError(t, nc.Publish("chat.big-room", body))
 	require.NoError(t, nc.Flush())
 
-	// Path: NATS deliver → handleChat → h.Broadcast → Run select → broadcastCh
+	// Path: NATS deliver → handleChatDeliveryFor → h.Broadcast → Run select → broadcastCh
 	// → worker → broadcastMessage → json.Marshal → size check → drop. Four
 	// channel hops in-process; sub-millisecond on hot containers but tolerant
 	// of cold-start jitter on Windows Docker via Eventually.

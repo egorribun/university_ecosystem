@@ -61,7 +61,7 @@ func TestServerOwnedReplayMetadataCannotBeInjected(t *testing.T) {
 			Data: []byte(`{"type":"new_message","room":"room","payload":{"chat_id":"room"},` +
 				`"seq":99,"resume_token":"attacker-token"}`),
 		}
-		h.processChatDelivery(context.Background(), message, false)
+		h.processChatDeliveryFor(context.Background(), message, false, nil)
 
 		select {
 		case delivered := <-h.Broadcast:
@@ -425,13 +425,13 @@ func TestReplayCancellationAdaptersAndConnectionFailurePaths(t *testing.T) {
 		jetStreamNakCalls++
 		return nil
 	}
-	h.terminateChatMessage(context.Background(), &nats.Msg{Subject: "chat.room"}, "binding mismatch")
+	h.terminateChatMessageFor(context.Background(), &nats.Msg{Subject: "chat.room"}, "binding mismatch", nil)
 	assert.Contains(t, logs.String(), "Failed to terminate rejected NATS chat message")
 	assert.Contains(t, logs.String(), `"error_type":"*errors.errorString"`)
 	assert.NotContains(t, logs.String(), "term unavailable")
 	assert.Equal(t, 1, jetStreamNakCalls, "failed TERM must request bounded redelivery")
 	jetStreamTermFunc = func(*nats.Msg) error { return nats.ErrMsgNotBound }
-	h.terminateChatMessage(context.Background(), &nats.Msg{Subject: "chat.room"}, "core fallback")
+	h.terminateChatMessageFor(context.Background(), &nats.Msg{Subject: "chat.room"}, "core fallback", nil)
 	assert.Equal(t, 1, jetStreamNakCalls, "core NATS messages have no JetStream redelivery adapter")
 
 	client := &Client{Hub: h, ctx: context.Background()}

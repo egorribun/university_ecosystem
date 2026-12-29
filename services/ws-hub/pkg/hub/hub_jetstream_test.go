@@ -26,7 +26,7 @@ func TestJetStreamConfigOptions(t *testing.T) {
 
 func TestHandleChat_Deduplication(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	handler := h.handleChat(context.Background())
+	handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 
 	header := make(nats.Header)
 	header.Set("Nats-Msg-Id", "unique-msg-100")
@@ -69,7 +69,7 @@ func TestHandleChat_Deduplication(t *testing.T) {
 func TestHandleChat_ExposesJetStreamSequence(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
 	h.enableJetStream = true
-	handler := h.handleChat(context.Background())
+	handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 	msg := &nats.Msg{
 		Subject: "chat.room-sequence",
 		Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.42.1.1690000000000000000.0",
@@ -109,7 +109,7 @@ func TestHandleChat_JetStreamMetadataFailureIsNotBroadcast(t *testing.T) {
 			}
 			h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
 			h.enableJetStream = true
-			handler := h.handleChat(context.Background())
+			handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 			handler(&nats.Msg{
 				Subject: "chat.room-sequence",
 				Reply:   testCase.reply,
@@ -156,7 +156,7 @@ func TestHandleChat_RejectsCrossRoomSubjectEnvelopeAndPayload(t *testing.T) {
 			jetStreamTermFunc = func(*nats.Msg) error { termCalls++; return nil }
 			h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
 			h.enableJetStream = true
-			h.handleChat(context.Background())(&nats.Msg{
+			h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)(&nats.Msg{
 				Subject: testCase.subject,
 				Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.42.1.1690000000000000000.0",
 				Data:    []byte(testCase.data),
@@ -239,7 +239,7 @@ func TestHandleJoin_WithLastSeqAndMsgID(t *testing.T) {
 
 func TestHandleChat_BroadcastFull_NotCachedAndNaked(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 1)
-	handler := h.handleChat(context.Background())
+	handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 
 	header := make(nats.Header)
 	header.Set("Nats-Msg-Id", "full-queue-msg-1")
@@ -292,7 +292,7 @@ func TestHandleChat_SequencedBroadcastFullDisconnectsRoomBeforeNak(t *testing.T)
 	h.Rooms["room-full"] = map[*Client]bool{client: true}
 	h.Broadcast <- &Message{Type: "dummy"}
 
-	h.handleChat(context.Background())(&nats.Msg{
+	h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)(&nats.Msg{
 		Subject: "chat.room-full",
 		Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.42.1.1690000000000000000.0",
 		Data:    []byte(`{"type":"new_message","room":"room-full","payload":{"chat_id":"room-full"}}`),

@@ -21,7 +21,6 @@ from app.services.notifications.delivery import (
     create_notifications_for_users,
     deliver_and_process_push_results,
     only_active_users,
-    send_web_push,  # Re-exported from delivery for test compatibility
 )
 from app.services.notifications.news_events import (
     notify_about_event,
@@ -61,5 +60,4 @@ __all__ = [
     "notify_about_news",
     "only_active_users",
     "prepare_push_payload_for_user",
-    "send_web_push",
 ]

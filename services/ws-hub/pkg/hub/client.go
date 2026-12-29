@@ -773,17 +773,12 @@ func (c *Client) roomJoinAdmissionCurrent(admission roomJoinAdmission) bool {
 	return !admission.tracked || c.Hub.natsReconnects() == admission.reconnects
 }
 
-// authorizeRoomJoin runs backend authorization outside the keyed mutex. A
-// revocation epoch check prevents a stale backend response from committing a
-// membership after an invalidation; invalidated joins retry only after the
-// current revocation barrier has completed. commitMembership is invoked only
-// after the authorization result is current and may decline membership for a
-// replay that will join after catch-up.
-func (c *Client) authorizeRoomJoin(ctx context.Context, room string, commitMembership func() bool) bool {
-	authorized, _ := c.authorizeRoomJoinWithStatus(ctx, room, commitMembership)
-	return authorized
-}
-
+// authorizeRoomJoinWithStatus runs backend authorization outside the keyed
+// mutex. A revocation epoch check prevents a stale backend response from
+// committing a membership after an invalidation; invalidated joins retry only
+// after the current revocation barrier has completed. commitMembership is
+// invoked only after the authorization result is current and may decline
+// membership for a replay that will join after catch-up.
 func (c *Client) authorizeRoomJoinWithStatus(
 	ctx context.Context,
 	room string,
