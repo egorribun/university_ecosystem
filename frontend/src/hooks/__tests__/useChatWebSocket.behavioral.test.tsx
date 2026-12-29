@@ -569,6 +569,101 @@ describe("pending send echo matching", () => {
       refetchType: "active",
     })
   })
+
+  it("marks suppressed echo chats stale when unmounting before the pending send settles", async () => {
+    const { socket, queryClient, invalidateQueries, unmount } = await connected({
+      currentUserId: "user-a",
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    expect(queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])).toBeUndefined()
+
+    invalidateQueries.mockClear()
+    unmount()
+
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", CHAT],
+      refetchType: "none",
+    })
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chats"],
+      refetchType: "none",
+    })
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+
+    expect(invalidateQueries).not.toHaveBeenCalled()
+  })
+
+  it("does not invalidate suppressed echoes while transport is disabled", async () => {
+    const { socket, queryClient, invalidateQueries, rerender } = await connected({
+      currentUserId: "user-a",
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    expect(queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])).toBeUndefined()
+
+    rerender({ enabled: false, currentUserId: "user-a" })
+    await flush()
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+
+    expect(invalidateQueries).not.toHaveBeenCalled()
+  })
 })
 
 describe("pending send without variables", () => {

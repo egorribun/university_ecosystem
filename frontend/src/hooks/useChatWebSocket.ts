@@ -605,7 +605,6 @@ export function useChatWebSocket({
     mountedRef.current = true
     return () => {
       mountedRef.current = false
-      suppressedEchoesRef.current.clear()
       replayRestRecoveryRef.dispose()
     }
   }, [])
@@ -613,8 +612,9 @@ export function useChatWebSocket({
   useEffect(() => retainReplayCheckpoints(currentUserId), [currentUserId])
 
   useEffect(() => {
-    return queryClient.getMutationCache().subscribe(() => {
-      if (suppressedEchoesRef.current.size === 0) return
+    const suppressedEchoes = suppressedEchoesRef.current
+    const unsubscribe = queryClient.getMutationCache().subscribe(() => {
+      if (suppressedEchoes.size === 0 || !transportEnabledRef.current) return
       const pendingChatIds = new Set<string>()
       for (const mutation of queryClient
         .getMutationCache()
@@ -622,9 +622,9 @@ export function useChatWebSocket({
         const variables = mutation.state.variables as { chatId?: unknown } | undefined
         if (variables?.chatId !== undefined) pendingChatIds.add(String(variables.chatId))
       }
-      for (const [chatId, messageIds] of [...suppressedEchoesRef.current.entries()]) {
+      for (const [chatId, messageIds] of [...suppressedEchoes.entries()]) {
         if (pendingChatIds.has(chatId)) continue
-        suppressedEchoesRef.current.delete(chatId)
+        suppressedEchoes.delete(chatId)
         const items =
           queryClient.getQueryData<MessagesListResponse>(["messages", chatId])?.items ?? []
         if ([...messageIds].some((id) => !items.some((message) => message.id === id))) {
@@ -636,6 +636,19 @@ export function useChatWebSocket({
         }
       }
     })
+    return () => {
+      unsubscribe()
+      if (suppressedEchoes.size === 0) return
+      const pendingChatIds = [...suppressedEchoes.keys()]
+      suppressedEchoes.clear()
+      for (const chatId of pendingChatIds) {
+        void queryClient.invalidateQueries({
+          queryKey: ["messages", chatId],
+          refetchType: "none",
+        })
+      }
+      void queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
+    }
   }, [queryClient])
 
   const sendRoomJoin = useConstant(
