@@ -25,7 +25,9 @@ function mockResponse<T>(data: T, url: string): AxiosResponse<T> {
   }
 }
 
-async function settleStatus(promise: Promise<void>): Promise<"settled" | typeof PENDING_SENTINEL> {
+async function settleStatus(
+  promise: Promise<void>
+): Promise<"settled" | "rejected" | typeof PENDING_SENTINEL> {
   const flush = (async (): Promise<typeof PENDING_SENTINEL> => {
     for (let turn = 0; turn < 12; turn += 1) {
       await Promise.resolve()
@@ -35,7 +37,7 @@ async function settleStatus(promise: Promise<void>): Promise<"settled" | typeof 
   return Promise.race([
     promise.then(
       () => "settled" as const,
-      () => "settled" as const
+      () => "rejected" as const
     ),
     flush,
   ])
