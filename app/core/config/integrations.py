@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import field_validator, model_validator
 
 from .base import _DEVELOPMENT_ENVIRONMENTS, BaseAppSettings, _load_file_secret
 
@@ -10,8 +10,6 @@ from .base import _DEVELOPMENT_ENVIRONMENTS, BaseAppSettings, _load_file_secret
 class IntegrationSettings(BaseAppSettings):
     spicedb_endpoint: str = "spicedb:50051"
     spicedb_preshared_key: str = "development-preshared-key"
-    flagd_host: str = "localhost"
-    flagd_port: int = Field(default=8013, ge=1, le=65535)
 
     # ws-hub internal API (cache invalidation on participant removal)
     ws_hub_internal_secret: str = (

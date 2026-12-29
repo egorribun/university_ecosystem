@@ -11,7 +11,6 @@ from __future__ import annotations
 from app.schemas.admin import (
     AuditLogListOut,
     AuditLogOut,
-    FeatureFlagOut,
 )
 from app.schemas.common import (
     BaseModel,
@@ -120,7 +119,6 @@ __all__ = [
     "EventOut",
     "EventTicketOut",
     "EventUpdate",
-    "FeatureFlagOut",
     "ForgotPasswordIn",
     "GradeCreate",
     "GradeOut",

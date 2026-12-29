@@ -66,7 +66,6 @@ async def test_shutdown_marks_container_closed_before_close_failure() -> None:
         patch("app.core.lifespan._SCHEDULER_STOP"),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
-        patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
@@ -101,7 +100,6 @@ async def test_lifespan_recreates_closed_dishka_container() -> None:
             return_value=replacement,
         ) as create_container,
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -133,7 +131,6 @@ async def test_lifespan_resets_shutdown_flag_and_cleans_up_on_partial_startup_fa
     with (
         patch("app.api.health.reset_shutdown_flag") as mock_reset,
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch(
             "app.core.lifespan._validate_di_container",
             new_callable=AsyncMock,
@@ -177,7 +174,6 @@ async def test_lifespan_binds_nats_app_and_disposes_pools_in_production() -> Non
         patch("app.core.lifespan._SCHEDULER_STOP"),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
-        patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
@@ -214,7 +210,6 @@ async def test_shutdown_subsystems_handles_missing_dishka_container():
         patch("app.core.lifespan._SCHEDULER_STOP"),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
-        patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
@@ -241,7 +236,6 @@ async def test_shutdown_skips_pool_disposal_when_lifespan_started_in_testing() -
         patch("app.core.lifespan._SCHEDULER_STOP"),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
-        patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
