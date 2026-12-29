@@ -585,12 +585,15 @@ describe("MessengerContext", () => {
       const queryClient = currentQueryClient!
       const callArgs = mocks.useChatWebSocket.mock.calls[0]![0]
 
-      const existingReceipt = { user_id: "user-2", last_read_at: "old" }
+      const existingReceipt = { user_id: "user-2", last_read_at: "2026-07-13T18:00:00Z" }
       const initialChat = {
         id: "chat-1",
         participants: [],
         unread_count: 0,
-        read_receipts: [existingReceipt, { user_id: "user-3", last_read_at: "keep" }],
+        read_receipts: [
+          existingReceipt,
+          { user_id: "user-3", last_read_at: "2026-07-13T17:00:00Z" },
+        ],
       }
       const unrelatedChat = { id: "chat-2", participants: [], unread_count: 0 }
       const chatWithoutReceipts = { id: "chat-3", participants: [], unread_count: 0 }
@@ -603,20 +606,20 @@ describe("MessengerContext", () => {
       })
 
       act(() => {
-        callArgs.onRead("chat-1", "user-2", "new")
+        callArgs.onRead("chat-1", "user-2", "2026-07-13T19:00:00Z")
       })
 
       expect(queryClient.getQueryData<any>(["chats", "chat-1"]).read_receipts).toContainEqual({
         user_id: "user-2",
-        last_read_at: "new",
+        last_read_at: "2026-07-13T19:00:00Z",
       })
       expect(queryClient.getQueryData<any>(["chats"]).items[1]).toEqual(unrelatedChat)
 
       act(() => {
-        callArgs.onRead("chat-3", "user-2", "new")
+        callArgs.onRead("chat-3", "user-2", "2026-07-13T19:00:00Z")
       })
       expect(queryClient.getQueryData<any>(["chats", "chat-3"]).read_receipts).toEqual([
-        { user_id: "user-2", last_read_at: "new" },
+        { user_id: "user-2", last_read_at: "2026-07-13T19:00:00Z" },
       ])
 
       act(() => {
@@ -624,16 +627,16 @@ describe("MessengerContext", () => {
       })
       expect(queryClient.getQueryData<any>(["chats", "chat-1"]).read_receipts).toContainEqual({
         user_id: "user-2",
-        last_read_at: "new",
+        last_read_at: "2026-07-13T19:00:00Z",
       })
 
       act(() => {
-        callArgs.onRead("chat-without-cache", "user-2", "new")
+        callArgs.onRead("chat-without-cache", "user-2", "2026-07-13T19:00:00Z")
       })
 
       queryClient.removeQueries({ queryKey: ["chats"] })
       act(() => {
-        callArgs.onRead("chat-without-cache", "user-2", "newer")
+        callArgs.onRead("chat-without-cache", "user-2", "2026-07-13T20:00:00Z")
       })
     })
 
@@ -703,6 +706,24 @@ describe("MessengerContext", () => {
       })
       expect(readReceipt(["chats", "chat-1"])).toBe("2026-01-01T12:00:00Z")
       expect(readReceipt(["chats"])).toBe("2026-01-01T12:00:00Z")
+
+      const invalidFromValidSeed = seedReceipt("2026-01-02T12:00:00Z")
+      act(() => {
+        onRead("chat-1", "user-2", "invalid-timestamp")
+      })
+      expect(queryClient.getQueryData(["chats", "chat-1"])).toBe(invalidFromValidSeed.chatBefore)
+      expect(queryClient.getQueryData(["chats"])).toBe(invalidFromValidSeed.listBefore)
+      expect(readReceipt(["chats", "chat-1"])).toBe("2026-01-02T12:00:00Z")
+      expect(readReceipt(["chats"])).toBe("2026-01-02T12:00:00Z")
+
+      const invalidFromInvalidSeed = seedReceipt("old")
+      act(() => {
+        onRead("chat-1", "user-2", "invalid-timestamp")
+      })
+      expect(queryClient.getQueryData(["chats", "chat-1"])).toBe(invalidFromInvalidSeed.chatBefore)
+      expect(queryClient.getQueryData(["chats"])).toBe(invalidFromInvalidSeed.listBefore)
+      expect(readReceipt(["chats", "chat-1"])).toBe("old")
+      expect(readReceipt(["chats"])).toBe("old")
     })
 
     it("clears presenceMap on logout and user switch, and ignores stale callbacks", async () => {

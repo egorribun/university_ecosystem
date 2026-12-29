@@ -42,8 +42,8 @@ const isValidPresenceStatus = (value: unknown): value is PresenceStatus =>
 const isNewerReadAt = (existing: string, incoming: string): boolean => {
   const incomingEpoch = messageEpochMicroseconds(incoming)
   const existingEpoch = messageEpochMicroseconds(existing)
-  if (existingEpoch === null) return true
   if (incomingEpoch === null) return false
+  if (existingEpoch === null) return true
   return incomingEpoch > existingEpoch
 }
 
