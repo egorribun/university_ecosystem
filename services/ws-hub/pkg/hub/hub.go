@@ -332,6 +332,11 @@ type Hub struct {
 	// stopOnce cannot cancel a callback installed after it has run.
 	stopped atomic.Bool
 	jwksMu  sync.Mutex
+	// natsCallbackMu stands alone (never paired with Hub.mu or Client.mu) and
+	// gates entry into NATS callbacks against shutdown waiting on natsCallbackWG.
+	natsCallbackMu      sync.Mutex
+	natsCallbacksClosed bool
+	natsCallbackWG      sync.WaitGroup
 	// revocationRedisClient is a distinct durable/noeviction security store. It
 	// holds the one-time upgrade tickets (which replace
 	// JWT-in-Sec-WebSocket-Protocol) and the revoked:jti tombstones; keeping it
@@ -442,6 +447,7 @@ var (
 	hmacWriteFunc         = func(dst hash.Hash, data []byte) (int, error) { return dst.Write(data) }
 	broadcastMessageFunc  = func(h *Hub, ctx context.Context, msg *Message) { h.broadcastMessage(ctx, msg) }
 	queueDepthInterval    = 5 * time.Second
+	natsDrainTimeout      = 10 * time.Second
 	resumeTokenNowFunc    = time.Now
 	coreNATSSubscribeFunc = func(nc *nats.Conn, subject string, handler nats.MsgHandler) (*nats.Subscription, error) {
 		return nc.Subscribe(subject, handler)
@@ -484,12 +490,26 @@ func safeTerm(msg *nats.Msg) error {
 	return jetStreamTermFunc(msg)
 }
 
+func (h *Hub) enterNATSCallback() bool {
+	h.natsCallbackMu.Lock()
+	defer h.natsCallbackMu.Unlock()
+	if h.natsCallbacksClosed {
+		return false
+	}
+	h.natsCallbackWG.Add(1)
+	return true
+}
+
 func (h *Hub) runNATSCallbackWithPanicRecovery(
 	ctx context.Context,
 	msg *nats.Msg,
 	callback string,
 	body func(),
 ) {
+	if !h.enterNATSCallback() {
+		return
+	}
+	defer h.natsCallbackWG.Done()
 	completed := false
 	defer func() {
 		if recovered := recover(); !completed || recovered != nil {
@@ -2119,6 +2139,10 @@ func (h *Hub) subscribeControl(appCtx context.Context) error {
 // is not fatal: the hub falls back to on-demand JWKS refresh.
 func (h *Hub) subscribeKeyRotation(appCtx context.Context) {
 	jwksSub, err := coreNATSSubscribeFunc(h.Nats, "keys.rotated", func(msg *nats.Msg) {
+		if !h.enterNATSCallback() {
+			return
+		}
+		defer h.natsCallbackWG.Done()
 		h.Logger.InfoContext(appCtx, "JWKS rotation event received — pre-warming cache")
 		h.tryForceRefreshJWKS(appCtx)
 	})
@@ -3385,11 +3409,7 @@ func (h *Hub) stop(ctx context.Context) {
 		h.subsMu.Lock()
 		subs := append([]*nats.Subscription(nil), h.subs...)
 		h.subsMu.Unlock()
-		for _, sub := range subs {
-			if err := sub.Drain(); err != nil {
-				h.Logger.WarnContext(ctx, "NATS subscription drain error", "err", err)
-			}
-		}
+		h.drainSubscriptions(ctx, subs)
 		if h.UpgradeLimiter != nil {
 			h.UpgradeLimiter.Stop()
 		}
@@ -3397,6 +3417,55 @@ func (h *Hub) stop(ctx context.Context) {
 		h.closeJWKSCacheLocked(ctx)
 		h.jwksMu.Unlock()
 	})
+}
+
+func (h *Hub) drainSubscriptions(ctx context.Context, subs []*nats.Subscription) {
+	drainCtx, cancel := context.WithTimeout(ctx, natsDrainTimeout)
+	defer cancel()
+	closedChans := make([]<-chan nats.SubStatus, 0, len(subs))
+	for _, sub := range subs {
+		var closed <-chan nats.SubStatus
+		if sub != nil {
+			closed = sub.StatusChanged(nats.SubscriptionClosed)
+		}
+		if err := sub.Drain(); err != nil {
+			h.Logger.WarnContext(ctx, "NATS subscription drain error", "err", err)
+			continue
+		}
+		closedChans = append(closedChans, closed)
+	}
+	drained := h.waitForSubscriptionsClosed(drainCtx, closedChans)
+	if !drained {
+		h.Logger.WarnContext(ctx, "NATS subscription drain timed out", "timeout", natsDrainTimeout)
+	}
+	h.natsCallbackMu.Lock()
+	h.natsCallbacksClosed = true
+	h.natsCallbackMu.Unlock()
+	if !drained {
+		return
+	}
+
+	callbacksDone := make(chan struct{})
+	go func() {
+		h.natsCallbackWG.Wait()
+		close(callbacksDone)
+	}()
+	select {
+	case <-callbacksDone:
+	case <-drainCtx.Done():
+		h.Logger.WarnContext(ctx, "Timed out waiting for in-flight NATS callbacks", "timeout", natsDrainTimeout)
+	}
+}
+
+func (h *Hub) waitForSubscriptionsClosed(ctx context.Context, closedChans []<-chan nats.SubStatus) bool {
+	for _, closed := range closedChans {
+		select {
+		case <-closed:
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
 }
 
 func (h *Hub) closeActiveClients(ctx context.Context) {
