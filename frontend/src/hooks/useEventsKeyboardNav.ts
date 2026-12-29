@@ -46,7 +46,7 @@ export function useEventsKeyboardNav(items: EventItem[]) {
       if (!target) return
       const tag = target.tagName
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
-      if (target.closest("[role='dialog']")) return
+      if (target.closest("dialog, [role='dialog'], [role='alertdialog']")) return
       if (target instanceof HTMLElement && target.isContentEditable) return
       if (e.key === "Enter" && target.closest("button, a, [role='button'], [role='link']")) {
         return
