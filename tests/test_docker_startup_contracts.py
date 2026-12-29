@@ -3874,6 +3874,7 @@ def test_launcher_down_resets_file_processing_enabled_after_compose_succeeds() -
 
     failure_start = down_block.index("if ($composeExitCode -ne 0) {")
     failure_end = down_block.index("}", failure_start)
+    assert "exit $composeExitCode" in down_block[failure_start:failure_end]
     after_failure = down_block[failure_end + 1 :]
 
     test_path_match = re.search(
