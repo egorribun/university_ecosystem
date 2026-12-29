@@ -44,12 +44,15 @@ async def test_run_worker_retries_transient_jetstream_startup_errors(
     reconnected_js = AsyncMock()
     reconnected_js.pull_subscribe.return_value = mock_sub
     broker._js = initial_js
+    context_is_dead = isinstance(
+        error, (ConnectionClosedError, ServiceUnavailableError)
+    )
 
-    if isinstance(error, ConnectionClosedError):
-        # A second call would mean the closed context was kept: fail, do not loop.
+    if context_is_dead:
+        # A second call would mean the dead context was kept: fail, do not loop.
         initial_js.pull_subscribe.side_effect = [
             error,
-            AssertionError("subscribed again on the closed context"),
+            AssertionError("subscribed again on the dead context"),
         ]
 
         async def reconnect() -> None:
@@ -80,7 +83,7 @@ async def test_run_worker_retries_transient_jetstream_startup_errors(
             "log_level": "warning",
         }
     ]
-    if isinstance(error, ConnectionClosedError):
+    if context_is_dead:
         assert initial_js.pull_subscribe.await_count == 1
         assert connect.await_count == 1
         assert broker._js is reconnected_js
