@@ -284,8 +284,10 @@ func TestOptional_RevokedSessionContinuesUnauthenticated(t *testing.T) {
 	m := newRedisMiddleware(t, url)
 
 	var sawUserID bool
+	nextCalled := false
 	router := gin.New()
 	router.GET("/test", m.Optional(context.Background()), func(c *gin.Context) {
+		nextCalled = true
 		_, sawUserID = c.Get("user_id")
 		c.Status(http.StatusOK)
 	})
@@ -295,6 +297,7 @@ func TestOptional_RevokedSessionContinuesUnauthenticated(t *testing.T) {
 	router.ServeHTTP(rec, bearerRequest(t, token))
 
 	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.True(t, nextCalled)
 	assert.False(t, sawUserID, "Optional must NOT set user context for a revoked session (continues unauthenticated)")
 }
 
@@ -304,8 +307,10 @@ func TestOptional_RedisDownFailsOpenUnauthenticated(t *testing.T) {
 	stop() // Redis down
 
 	var sawUserID bool
+	nextCalled := false
 	router := gin.New()
 	router.GET("/test", m.Optional(context.Background()), func(c *gin.Context) {
+		nextCalled = true
 		_, sawUserID = c.Get("user_id")
 		c.Status(http.StatusOK)
 	})
@@ -318,6 +323,7 @@ func TestOptional_RedisDownFailsOpenUnauthenticated(t *testing.T) {
 	// as UNAUTHENTICATED (200, no user context). It never treats a possibly-revoked
 	// token as valid, and the 503 branch is unreachable for the optional path.
 	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.True(t, nextCalled)
 	assert.False(t, sawUserID, "a Redis outage must not authenticate the request on the optional path")
 }
 

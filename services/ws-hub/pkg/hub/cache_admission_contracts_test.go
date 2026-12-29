@@ -126,15 +126,3 @@ func TestAuthCacheResetAfterLostInvalidationLogsLostNATSEvents(t *testing.T) {
 		return false
 	}, 5*time.Second, 5*time.Millisecond)
 }
-
-func TestCloseForLostInvalidationsPreservesExistingNeedReset(t *testing.T) {
-	h := setupTestHub()
-	h.authCacheAdmissionClosed.Store(false)
-	needReset := true
-
-	h.closeForLostInvalidations(0, &needReset)
-	h.closeForLostInvalidations(uint32(consumerRevocation|consumerChat), &needReset)
-
-	assert.False(t, h.authCacheAdmissionClosed.Load())
-	assert.True(t, needReset)
-}

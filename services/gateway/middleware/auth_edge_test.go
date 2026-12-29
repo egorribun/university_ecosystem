@@ -123,6 +123,7 @@ func captureContextHandler() (gin.HandlerFunc, *map[string]any) {
 		if v, ok := c.Get("user_id"); ok {
 			captured["user_id"] = v
 		}
+		captured["called"] = true
 		c.Status(http.StatusOK)
 	}, &captured
 }
@@ -207,6 +208,7 @@ func TestOptional_RevokedSessionContinuesUnauthenticatedHS256(t *testing.T) {
 	router.ServeHTTP(rec, bearerRequest(t, token))
 
 	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, true, (*captured)["called"])
 	_, hasUser := (*captured)["user_id"]
 	assert.False(t, hasUser, "revoked session → unauthenticated, request still proceeds")
 }
@@ -352,6 +354,7 @@ func TestOptional_VerifySessionDecisionBranches(t *testing.T) {
 			router.ServeHTTP(rec, bearerRequest(t, token))
 
 			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, true, (*captured)["called"])
 			_, authenticated := (*captured)["user_id"]
 			assert.Equal(t, tc.wantUser, authenticated)
 		})

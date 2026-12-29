@@ -337,6 +337,7 @@ func TestSetupGRPCServer_BuildsServer(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, srv)
 	info := srv.GetServiceInfo()
+	assert.Contains(t, info, "file_processor.v1.FileProcessingService")
 	assert.Contains(t, info, "grpc.health.v1.Health")
 	assert.NotContains(t, info, "grpc.reflection.v1.ServerReflection")
 	assert.NotContains(t, info, "grpc.reflection.v1alpha.ServerReflection")

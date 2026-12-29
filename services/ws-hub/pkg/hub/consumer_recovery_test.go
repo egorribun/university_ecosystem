@@ -514,4 +514,10 @@ func TestOnlyALostInvalidationConsumerClosesAdmissionAndAsksForAReset(t *testing
 	h.closeForLostInvalidations(uint32(consumerInvalidation|consumerRevocation), &needReset)
 	assert.True(t, h.authCacheAdmissionClosed.Load())
 	assert.True(t, needReset)
+
+	h.authCacheAdmissionClosed.Store(false)
+	h.closeForLostInvalidations(0, &needReset)
+	h.closeForLostInvalidations(uint32(consumerRevocation|consumerChat), &needReset)
+	assert.False(t, h.authCacheAdmissionClosed.Load())
+	assert.True(t, needReset)
 }

@@ -184,7 +184,7 @@ func TestLoadConfig_RejectsNonPositiveSendBufferSize(t *testing.T) {
 			cfg, err := LoadConfig()
 
 			require.Nil(t, cfg)
-			require.ErrorContains(t, err, "WS_SEND_BUFFER_SIZE")
+			require.EqualError(t, err, "WS_SEND_BUFFER_SIZE must be greater than zero")
 		})
 	}
 }

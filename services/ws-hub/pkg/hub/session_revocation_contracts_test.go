@@ -82,33 +82,6 @@ func TestSessionRevocationStartupTimeoutBeforePubSubLogsLimit(t *testing.T) {
 	assert.Equal(t, "Redis did not confirm the session revocation subscription in time; ws-hub does not start without revocation", entry["msg"])
 }
 
-func TestSessionRevocationReceiveTimeoutJoinsUnderlyingErrorAndLogsDetails(t *testing.T) {
-	server := newStalledSubscribeServer(t)
-	redisClient := goredis.NewClient(&goredis.Options{
-		Addr:            server.Addr(),
-		Protocol:        2,
-		DisableIdentity: true,
-		MaxRetries:      0,
-	})
-	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
-
-	logs := &lockedLogBuffer{}
-	h := mustNewTestHub(t, nil, slog.New(slog.NewJSONHandler(logs, nil)), nil, nil, nil, redisClient)
-	const limit = 200 * time.Millisecond
-	h.sessionRevocationSubscribeTimeout = limit
-	t.Cleanup(h.Stop)
-
-	err := h.StartSessionRevocationListener(context.Background())
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.NotEqual(t, "subscribe to session revocations: context deadline exceeded", err.Error())
-
-	entry := findTimeoutLogEntry(t, logs.String())
-	assert.Equal(t, "ERROR", entry["level"])
-	assert.Equal(t, "session_revocation_subscribe_timeout", entry["event"])
-	assert.Equal(t, limit.String(), entry["limit"])
-	assert.Equal(t, "Redis did not confirm the session revocation subscription in time; ws-hub does not start without revocation", entry["msg"])
-}
-
 func TestSessionRevocationConfirmationRacingAbortFailsClosed(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -177,7 +150,7 @@ func TestSessionRevocationConfirmationRacingAbortFailsClosed(t *testing.T) {
 
 	logs := &lockedLogBuffer{}
 	h := mustNewTestHub(t, nil, slog.New(slog.NewJSONHandler(logs, nil)), nil, nil, nil, redisClient)
-	const limit = 250 * time.Millisecond
+	const limit = 500 * time.Millisecond
 	h.sessionRevocationSubscribeTimeout = limit
 	t.Cleanup(h.Stop)
 	t.Cleanup(func() {

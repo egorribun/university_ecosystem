@@ -936,7 +936,8 @@ func TestSessionRevocationStartFailsWhenTheSubscriptionIsNeverConfirmed(t *testi
 	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
 	logs := &lockedLogBuffer{}
 	h := mustNewTestHub(t, nil, slog.New(slog.NewJSONHandler(logs, nil)), nil, nil, nil, redisClient)
-	h.sessionRevocationSubscribeTimeout = 500 * time.Millisecond
+	const limit = 500 * time.Millisecond
+	h.sessionRevocationSubscribeTimeout = limit
 	t.Cleanup(h.Stop)
 
 	startResult := make(chan error, 1)
@@ -945,6 +946,7 @@ func TestSessionRevocationStartFailsWhenTheSubscriptionIsNeverConfirmed(t *testi
 	select {
 	case err := <-startResult:
 		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.NotEqual(t, "subscribe to session revocations: context deadline exceeded", err.Error())
 	case <-time.After(5 * time.Second):
 		t.Fatal("the start still waits for the SUBSCRIBE confirmation")
 	}
@@ -953,7 +955,11 @@ func TestSessionRevocationStartFailsWhenTheSubscriptionIsNeverConfirmed(t *testi
 	default:
 		t.Fatal("the limit ran out before SUBSCRIBE was sent")
 	}
-	assert.Contains(t, logs.String(), `"event":"session_revocation_subscribe_timeout"`)
+	entry := findTimeoutLogEntry(t, logs.String())
+	assert.Equal(t, "ERROR", entry["level"])
+	assert.Equal(t, "session_revocation_subscribe_timeout", entry["event"])
+	assert.Equal(t, limit.String(), entry["limit"])
+	assert.Equal(t, "Redis did not confirm the session revocation subscription in time; ws-hub does not start without revocation", entry["msg"])
 	h.lifecycleMu.Lock()
 	defer h.lifecycleMu.Unlock()
 	assert.Nil(t, h.sessionRevocationCancel, "no listener may be left behind")

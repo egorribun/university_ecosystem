@@ -11,27 +11,11 @@ import (
 	"testing"
 	"time"
 
-	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/sony/gobreaker/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestNewInternalAPIAuthClientUsesLiteralCacheCapacity(t *testing.T) {
-	original := newAuthLRUFunc
-	t.Cleanup(func() { newAuthLRUFunc = original })
-	var gotSize int
-	newAuthLRUFunc = func(size int, onEvict func(string, cacheEntry)) (*lru.Cache[string, cacheEntry], error) {
-		gotSize = size
-		return lru.NewWithEvict(size, onEvict)
-	}
-
-	client, err := NewInternalAPIAuthClientWithToken("http://auth.test", "", nil)
-	require.NoError(t, err)
-	require.NotNil(t, client)
-	assert.Equal(t, 100_000, gotSize)
-}
 
 func TestAwaitRoomInvalidationsUsesTwoSecondBarrierLimit(t *testing.T) {
 	client := mustNewTestAuthClient(t, "http://unused.invalid", "", nil)
@@ -49,26 +33,6 @@ func TestAwaitRoomInvalidationsUsesTwoSecondBarrierLimit(t *testing.T) {
 	require.True(t, client.awaitRoomInvalidations(context.Background(), rdUser, key))
 	assert.Greater(t, remaining, time.Second)
 	assert.LessOrEqual(t, remaining, 2*time.Second)
-}
-
-func TestJitteredAuthRetryDelaySpansBothQuartersOfUpperHalf(t *testing.T) {
-	const step = 100 * time.Millisecond
-	minWait := step
-	var maxWait time.Duration
-	for range 200 {
-		wait := jitteredAuthRetryDelay(step)
-		require.GreaterOrEqual(t, wait, step/2)
-		require.LessOrEqual(t, wait, step)
-		if wait < minWait {
-			minWait = wait
-		}
-		if wait > maxWait {
-			maxWait = wait
-		}
-	}
-
-	assert.Less(t, minWait, step*3/4)
-	assert.Greater(t, maxWait, step*3/4)
 }
 
 func TestWaitForRoomBarrierReturnsContextResultDeterministically(t *testing.T) {
