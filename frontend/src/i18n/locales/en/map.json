@@ -23,7 +23,7 @@
       "description": "Large auditoriums for lectures and exams. Scientific library on the 2nd floor with reading rooms and study spaces.",
       "address": "99 Ryazansky Prospekt, bldg. 5",
       "hours": { "weekday": "08:00–21:00", "saturday": "09:00–17:00", "sunday": "Closed" },
-      "amenities": ["Elevator", "Wi-Fi", "Library", "Study rooms"]
+      "amenities": ["Elevator", "Wi-Fi", "Library", "Study rooms", "Snack bar"]
     },
     "ЛК": {
       "name": "Laboratory Building",
@@ -31,7 +31,7 @@
       "description": "Research and teaching laboratories. Admissions office on the 1st floor.",
       "address": "99 Ryazansky Prospekt, bldg. 4",
       "hours": { "weekday": "08:00–20:00", "saturday": "09:00–16:00", "sunday": "Closed" },
-      "amenities": ["Elevator", "Wi-Fi", "Computer labs", "Admissions"]
+      "amenities": ["Elevator", "Wi-Fi", "Computer labs", "Admissions", "Snack bar"]
     },
     "А": {
       "name": "Educational-Administrative Building",
@@ -63,7 +63,7 @@
       "description": "Student dormitory (16 floors, 1976). Center for Educational and Cultural Programs (CECP) — 22 student organizations, concert hall, studios.",
       "address": "99 Ryazansky Prospekt, bldg. 2",
       "hours": { "weekday": "24/7", "saturday": "24/7", "sunday": "24/7" },
-      "amenities": ["Wi-Fi", "Kitchen", "Laundry", "CECP", "Concert hall"]
+      "amenities": ["Wi-Fi", "Kitchen", "Laundry", "CECP", "Concert hall", "Cafeteria"]
     },
     "О6": {
       "name": "Dormitory No. 6",
