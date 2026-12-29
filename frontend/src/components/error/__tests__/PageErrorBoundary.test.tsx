@@ -12,6 +12,8 @@ const {
 } = vi.hoisted(() => ({
   routeState: {
     current: "/start",
+    searchStr: "",
+    hash: "",
     selectors: [] as Array<((state: unknown) => unknown) | undefined>,
   },
   navigateMock: vi.fn(),
@@ -39,9 +41,13 @@ vi.mock("react-i18next", () => ({
 vi.mock("@tanstack/react-router", () => ({
   useRouterState: (opts?: { select?: (s: unknown) => unknown }) => {
     routeState.selectors.push(opts?.select)
-    return opts?.select
-      ? opts.select({ location: { pathname: routeState.current } })
-      : routeState.current
+    const location = {
+      pathname: routeState.current,
+      searchStr: routeState.searchStr,
+      hash: routeState.hash,
+      href: `${routeState.current}${routeState.searchStr}${routeState.hash}`,
+    }
+    return opts?.select ? opts.select({ location }) : routeState.current
   },
   useNavigate: () => navigateMock,
 }))
@@ -64,6 +70,8 @@ function Boom(): never {
 describe("PageErrorBoundary", () => {
   beforeEach(() => {
     routeState.current = "/start"
+    routeState.searchStr = ""
+    routeState.hash = ""
     routeState.selectors = []
     translationState.ready = true
     vi.clearAllMocks()
@@ -84,7 +92,7 @@ describe("PageErrorBoundary", () => {
     expect(screen.getByText("safe content")).toBeInTheDocument()
   })
 
-  it("requests a pathname selector from the router state", () => {
+  it("requests a location selector from the router state that distinguishes search and hash changes", () => {
     render(
       <PageErrorBoundary>
         <div>selected content</div>
@@ -93,7 +101,28 @@ describe("PageErrorBoundary", () => {
 
     const selector = routeState.selectors[0]
     expect(selector).toEqual(expect.any(Function))
-    expect(selector?.({ location: { pathname: "/selected" } })).toBe("/selected")
+    const baseKey = selector?.({
+      location: { pathname: "/selected", searchStr: "", hash: "", href: "/selected" },
+    })
+    const searchKey = selector?.({
+      location: {
+        pathname: "/selected",
+        searchStr: "?tab=security",
+        hash: "",
+        href: "/selected?tab=security",
+      },
+    })
+    const hashKey = selector?.({
+      location: {
+        pathname: "/selected",
+        searchStr: "",
+        hash: "#details",
+        href: "/selected#details",
+      },
+    })
+    expect(searchKey).not.toBe(baseKey)
+    expect(hashKey).not.toBe(baseKey)
+    expect(searchKey).not.toBe(hashKey)
   })
 
   it("starts with a fully initialized class state", () => {
@@ -267,6 +296,26 @@ describe("PageErrorBoundary", () => {
       </PageErrorBoundary>
     )
     expect(screen.getByText("recovered view")).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("resets when search params change on the same pathname", () => {
+    routeState.current = "/settings"
+    routeState.searchStr = "?tab=security"
+    const { rerender } = render(
+      <PageErrorBoundary>
+        <Boom />
+      </PageErrorBoundary>
+    )
+    expect(screen.getByRole("alert")).toBeInTheDocument()
+
+    routeState.searchStr = "?tab=profile"
+    rerender(
+      <PageErrorBoundary>
+        <div>recovered settings view</div>
+      </PageErrorBoundary>
+    )
+    expect(screen.getByText("recovered settings view")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
