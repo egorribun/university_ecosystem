@@ -50,7 +50,7 @@ export function ConfirmDialog({
   useEffect(() => {
     const wasLoading = wasLoadingRef.current
     wasLoadingRef.current = isLoading
-    if (!open) return
+    if (!open || !isClient) return
     const dialog = dialogRef.current!
     if (isLoading) {
       if (document.activeElement !== dialog) {
@@ -61,7 +61,7 @@ export function ConfirmDialog({
     if (wasLoading && !dialog.contains(document.activeElement)) {
       dialog.focus({ preventScroll: true })
     }
-  }, [isLoading, open, dialogRef])
+  }, [isLoading, open, isClient, dialogRef])
 
   return (
     <BodyPortal>
