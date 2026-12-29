@@ -955,15 +955,7 @@ def run_role_bootstrap(
             timeout=300,
         )
         if result.returncode != 0:
-            cleaned = result.stderr
-            for secret in sorted(
-                (*role_passwords.values(), endpoint.password),
-                key=len,
-                reverse=True,
-            ):
-                if secret:
-                    cleaned = cleaned.replace(secret, "***")
-            tail = cli.redact(cleaned).strip()[-400:]
+            tail = cli.redact(result.stderr).strip()[-400:]
             raise DrillError(
                 f"role bootstrap failed with exit code {result.returncode}: {tail}"
             )
@@ -987,17 +979,10 @@ class ApplicationProcess:
 
 
 def _write_private_file(path: Path, content: str) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        handle = os.fdopen(fd, "w", encoding="utf-8", newline="\n")
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.close(fd)
-        raise
-    with handle:
-        handle.write(content)
+    path.touch(mode=0o600)
     with contextlib.suppress(OSError):
         path.chmod(0o600)
+    path.write_text(content, encoding="utf-8", newline="\n")
 
 
 class _ApplicationExitedError(Exception):

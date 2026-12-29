@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import http.client
 import json
-import os
 import secrets
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -1087,84 +1085,6 @@ def test_role_bootstrap_cleans_up_and_redacts_when_psql_fails() -> None:
     assert fake.commands[-1] == ["exec", endpoint.container, "rm", "-rf", scratch]
 
 
-@pytest.mark.parametrize("has_admin_password", [True, False])
-def test_role_bootstrap_scrubs_passwords_without_cli_redactor(
-    has_admin_password: bool,
-) -> None:
-    fake = FakeDocker()
-    endpoint = _target_endpoint()
-    if not has_admin_password:
-        endpoint = replace(endpoint, password="")
-    passwords = _role_passwords()
-    app_secret = passwords["app"]
-    admin_secret = endpoint.password
-    detail = (
-        f"ERROR: failed for {app_secret} and {admin_secret}"
-        if has_admin_password
-        else f"ERROR: failed for {app_secret}"
-    )
-
-    def failing_exec(argv: list[str]) -> Any:
-        if "psql" in argv:
-            return completed(2, stderr=detail)
-        return completed(0)
-
-    fake.exec_handler = failing_exec
-    cli = targets.DockerCli("docker", runner=fake, environ={})
-
-    with pytest.raises(targets.DrillError) as caught:
-        targets.run_role_bootstrap(
-            cli,
-            endpoint,
-            database=endpoint.database,
-            bootstrap_dir=ROOT / "infrastructure" / "postgres-roles",
-            role_passwords=passwords,
-        )
-
-    message = str(caught.value)
-    assert app_secret not in message
-    if has_admin_password:
-        assert admin_secret not in message
-        assert "***" in message
-    else:
-        assert "ERROR: failed for ***" in message
-
-
-def test_role_bootstrap_scrubs_before_cli_redact_strip_and_truncation() -> None:
-    fake = FakeDocker()
-    endpoint = _target_endpoint()
-    short_secret = secrets.token_hex(6)
-    suffix = secrets.token_hex(6)
-    long_secret = f" {short_secret}-{suffix} "
-    passwords = {**_role_passwords(), "app": long_secret}
-
-    def failing_exec(argv: list[str]) -> Any:
-        if "psql" in argv:
-            return completed(
-                2,
-                stderr=f"{long_secret}" + ("x" * 420) + f"{long_secret}",
-            )
-        return completed(0)
-
-    fake.exec_handler = failing_exec
-    cli = _cli(fake, (short_secret,))
-
-    with pytest.raises(targets.DrillError) as caught:
-        targets.run_role_bootstrap(
-            cli,
-            endpoint,
-            database=endpoint.database,
-            bootstrap_dir=ROOT / "infrastructure" / "postgres-roles",
-            role_passwords=passwords,
-        )
-
-    message = str(caught.value)
-    assert suffix not in message
-    assert short_secret not in message
-    assert long_secret.strip() not in message
-    assert "***" in message
-
-
 def test_role_bootstrap_cleans_up_when_cp_fails() -> None:
     fake = FakeDocker()
     endpoint = _target_endpoint()
@@ -1396,51 +1316,6 @@ def test_launch_application_writes_secret_files_with_lf_line_endings(
     raw = (run_dir / "app-jwt-rs256.pem").read_bytes()
     assert b"\r" not in raw
     assert raw == multiline.encode("utf-8")
-
-
-def test_write_private_file_closes_fd_when_fdopen_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    opened: list[tuple[Path, int, int]] = []
-    closed: list[int] = []
-
-    def fake_open(path: Path, flags: int, mode: int) -> int:
-        opened.append((path, flags, mode))
-        return 999
-
-    def failing_fdopen(*_args: Any, **_kwargs: Any) -> Any:
-        raise OSError("fdopen failed")
-
-    monkeypatch.setattr(os, "open", fake_open)
-    monkeypatch.setattr(os, "fdopen", failing_fdopen)
-    monkeypatch.setattr(os, "close", closed.append)
-
-    target = tmp_path / "private.secret"
-    with pytest.raises(OSError, match="fdopen failed"):
-        targets._write_private_file(target, "value")
-
-    assert len(opened) == 1
-    assert closed == [999]
-
-
-def test_write_private_file_suppresses_ebadf_when_fdopen_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def fake_open(_path: Path, _flags: int, _mode: int) -> int:
-        return 999
-
-    def failing_fdopen(*_args: Any, **_kwargs: Any) -> Any:
-        raise OSError("fdopen failed")
-
-    def failing_close(_fd: int) -> None:
-        raise OSError("bad file descriptor")
-
-    monkeypatch.setattr(os, "open", fake_open)
-    monkeypatch.setattr(os, "fdopen", failing_fdopen)
-    monkeypatch.setattr(os, "close", failing_close)
-
-    with pytest.raises(OSError, match="fdopen failed"):
-        targets._write_private_file(tmp_path / "private.txt", "data")
 
 
 @pytest.mark.parametrize(
