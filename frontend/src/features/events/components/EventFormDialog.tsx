@@ -11,23 +11,7 @@ import {
 } from "@/components/events/EventCreateDialog"
 import { logError } from "@/app/logger"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
-
-function raceUpload<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(new DOMException("Upload aborted", "AbortError"))
-    signal.addEventListener("abort", onAbort, { once: true })
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort)
-        resolve(value)
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort)
-        reject(error)
-      }
-    )
-  })
-}
+import { awaitUpload } from "@/utils/awaitUpload"
 
 interface EventFormDialogProps {
   open: boolean
@@ -88,6 +72,9 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
         const imageFile = options?.imageFile
         if (imageFile) {
           const signal = options?.signal
+          if (signal?.aborted) {
+            return await handleCancelledUpload(eventId)
+          }
           let uploadedUrl = ""
           let uploadFailed: { error: unknown } | null = null
           options?.onUploadPhaseChange?.(true)
@@ -98,7 +85,13 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
                 ? uploadEventImage(imageFile, eventId, signal)
                 : uploadEventImage(imageFile, eventId)
             )
-            uploadedUrl = signal ? await raceUpload(uploadPromise, signal) : await uploadPromise
+            if (signal) {
+              await awaitUpload(uploadPromise, signal, (url) => {
+                uploadedUrl = url
+              })
+            } else {
+              uploadedUrl = await uploadPromise
+            }
           } catch (err) {
             uploadFailed = { error: err }
           } finally {

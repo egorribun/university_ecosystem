@@ -56,7 +56,10 @@ export function useCampusTimezone(): string | null {
 
 // The browser zone is read per render; there is no change event to subscribe to.
 const subscribeToBrowserTimezone = () => () => undefined
-const getBrowserTimezone = (): string | null => new Intl.DateTimeFormat().resolvedOptions().timeZone
+const getBrowserTimezone = (): string | null => {
+  const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone
+  return !timeZone || timeZone === "Etc/Unknown" ? null : timeZone
+}
 const getServerBrowserTimezone = (): string | null => null
 
 /**

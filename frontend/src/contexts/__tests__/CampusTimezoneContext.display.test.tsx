@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, render, renderHook, screen } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { hydrateRoot, type Root } from "react-dom/client"
 import { renderToString } from "react-dom/server"
@@ -87,12 +87,13 @@ async function hydrate(markup: string, campusZone: string | null): Promise<unkno
   return recoverableErrors
 }
 
+const originalResolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions
+
 beforeEach(() => {
-  const resolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions
   vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (
     this: Intl.DateTimeFormat
   ) {
-    return { ...resolvedOptions.call(this), timeZone: BROWSER_ZONE }
+    return { ...originalResolvedOptions.call(this), timeZone: BROWSER_ZONE }
   })
   // A null campus zone makes the provider re-request it; keep that request pending.
   vi.stubGlobal(
@@ -152,5 +153,28 @@ describe("campus display zone across SSR and hydration", () => {
       "Asia/Kathmandu",
       BROWSER_ZONE,
     ])
+  })
+
+  it.each([
+    ["an empty string", ""],
+    ["undefined", undefined],
+    ["Etc/Unknown", "Etc/Unknown"],
+  ])("returns null when the browser reports %s as its timezone", (_label, browserZone) => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (
+      this: Intl.DateTimeFormat
+    ) {
+      return {
+        ...originalResolvedOptions.call(this),
+        timeZone: browserZone,
+      } as Intl.ResolvedDateTimeFormatOptions
+    })
+
+    const { result } = renderHook(() => useCampusDisplayTimezone(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <CampusTimezoneProvider timeZone={null}>{children}</CampusTimezoneProvider>
+      ),
+    })
+
+    expect(result.current).toBeNull()
   })
 })

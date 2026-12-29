@@ -190,11 +190,11 @@ export const EventsHeader = ({
         }
         actions={
           isMyTab ? (
-            <div className="flex items-center gap-2">
+            <>
               {filterButton}
               {filter.popoverNode}
               {addButton}
-            </div>
+            </>
           ) : (
             addButton
           )

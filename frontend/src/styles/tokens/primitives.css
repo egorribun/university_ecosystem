@@ -171,7 +171,6 @@
 
     /* Animation Tokens */
     --ease-premium: cubic-bezier(0.16, 1, 0.3, 1);
-    --ease-back-out: cubic-bezier(0.34, 1.56, 0.64, 1);
 
     /* Durations */
     --motion-duration-rapid: 0.15s;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { isAxiosError } from "axios"
 import { Trash2, X } from "lucide-react"
 import { useTranslation } from "react-i18next"
@@ -29,6 +29,12 @@ import { DataTableColumnHeader } from "@/components/ui/data-table/DataTableColum
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { StepUpDialog } from "@/components/mfa/StepUpDialog"
 import { useStepUpAction } from "@/hooks/useStepUpAction"
+import {
+  captureSessionEpoch,
+  getServerSessionIdentitySnapshot,
+  getSessionIdentitySnapshot,
+  subscribeSessionIdentity,
+} from "@/stores/sessionEpoch"
 import { TeacherLinksCard } from "./components/TeacherLinksCard"
 
 type UserFilters = AdminUserFilters
@@ -88,6 +94,11 @@ export function AdminUsersFeature() {
   const { user: userContext } = useAuth()
   const { dialogId, openStepUpFor, closeStepUp, completeStepUp } = useStepUpAction()
   const actingUserId = userContext?.id
+  const sessionIdentity = useSyncExternalStore(
+    subscribeSessionIdentity,
+    getSessionIdentitySnapshot,
+    getServerSessionIdentitySnapshot
+  )
   const { t } = useTranslation("admin")
   const [userToDelete, setUserToDelete] = useState<AdminUser | null>(null)
   const [confirmDeleteName, setConfirmDeleteName] = useState("")
@@ -104,7 +115,7 @@ export function AdminUsersFeature() {
     setUserToDelete(null)
     setConfirmDeleteName("")
     setDeletingMutationScope(null)
-  }, [actingUserId])
+  }, [actingUserId, sessionIdentity])
 
   const clearMutationError = useCallback(() => setMutationErrors(new Map()), [])
   const clearMutationErrorFor = useCallback((scope: MutationScope) => {
@@ -124,8 +135,7 @@ export function AdminUsersFeature() {
     },
     [clearMutationErrorFor]
   )
-  const reportMutationError = useCallback((scope: MutationScope, requestId: number) => {
-    if (requestId !== latestMutationRequestIds.current.get(scope)) return
+  const reportMutationError = useCallback((scope: MutationScope) => {
     setMutationErrors((currentErrors) => {
       const nextErrors = new Map(currentErrors)
       nextErrors.set(scope, true)
@@ -146,20 +156,22 @@ export function AdminUsersFeature() {
     async (userId: string, groupId: string, options?: { skipStepUp?: boolean }) => {
       const scope = groupMutationScope(userId)
       const requestId = beginMutation(scope)
+      const ownsSession = captureSessionEpoch()
       const nextGroup = groupId || null
       try {
         await api.patch(`/users/${userId}`, { group_id: nextGroup })
-        void invalidateAllAdminUsers(queryClient)
+        if (ownsSession() && latestMutationRequestIds.current.get(scope) === requestId) {
+          void invalidateAllAdminUsers(queryClient)
+        }
       } catch (error) {
+        if (!ownsSession() || latestMutationRequestIds.current.get(scope) !== requestId) return
         if (!options?.skipStepUp && isStepUpError(error)) {
           // Verify MFA first, then send the same change once. A superseded change
           // must not take the dialog over and be sent after the newer one.
-          if (latestMutationRequestIds.current.get(scope) === requestId) {
-            openStepUpFor(() => handleGroupChange(userId, groupId, { skipStepUp: true }))
-          }
+          openStepUpFor(() => handleGroupChange(userId, groupId, { skipStepUp: true }))
           return
         }
-        reportMutationError(scope, requestId)
+        reportMutationError(scope)
       }
     },
     [beginMutation, openStepUpFor, queryClient, reportMutationError]
@@ -174,26 +186,26 @@ export function AdminUsersFeature() {
     async (userId: string, options?: { skipStepUp?: boolean }) => {
       const scope = deleteMutationScope(userId)
       const requestId = beginMutation(scope)
+      const ownsSession = captureSessionEpoch()
       setDeletingMutationScope(scope)
       try {
         await api.delete(`/users/${userId}`)
-        if (latestMutationRequestIds.current.get(scope) !== requestId) return
+        if (!ownsSession() || latestMutationRequestIds.current.get(scope) !== requestId) return
         void invalidateAllAdminUsers(queryClient)
         setUserToDelete((currentUser) => (currentUser?.id === userId ? null : currentUser))
       } catch (error) {
+        if (!ownsSession() || latestMutationRequestIds.current.get(scope) !== requestId) return
         if (!options?.skipStepUp && isStepUpError(error)) {
           // The deletion was already confirmed: close that dialog, verify MFA,
           // then send it once more without asking again. A late refusal of a
           // previous administrator must not close the dialog now open.
-          if (latestMutationRequestIds.current.get(scope) === requestId) {
-            setUserToDelete((currentUser) => (currentUser?.id === userId ? null : currentUser))
-            openStepUpFor(() => executeDelete(userId, { skipStepUp: true }))
-          }
+          setUserToDelete((currentUser) => (currentUser?.id === userId ? null : currentUser))
+          openStepUpFor(() => executeDelete(userId, { skipStepUp: true }))
           return
         }
-        reportMutationError(scope, requestId)
+        reportMutationError(scope)
       } finally {
-        if (latestMutationRequestIds.current.get(scope) === requestId) {
+        if (ownsSession() && latestMutationRequestIds.current.get(scope) === requestId) {
           setDeletingMutationScope((currentScope) => (currentScope === scope ? null : currentScope))
         }
       }

@@ -24,6 +24,7 @@ import {
   type CapturedTelemetryContext,
 } from "@/utils/telemetryContext"
 import { awaitUpload } from "@/utils/awaitUpload"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 
 const inputClassName =
   "w-full rounded-lg border border-border-subtle bg-surface px-4 py-2.5 text-input text-text-primary focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-colors placeholder:text-text-tertiary"
@@ -87,7 +88,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const submittingRef = useRef(false)
-  const openSessionRef = useRef(0)
+  const openingRef = useRef(0)
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
@@ -101,9 +102,9 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
       return
     }
     let cancelled = false
-    const session = openSessionRef.current
+    const opening = openingRef.current
     void checkImageUpload(imageFile).then((refusal) => {
-      if (cancelled || openSessionRef.current !== session) return
+      if (cancelled || openingRef.current !== opening) return
       setImagePreview(refusal ? null : URL.createObjectURL(imageFile))
     })
     return () => {
@@ -120,16 +121,25 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
 
   // Reset form when dialog opens and cancel any upload when it closes
   useEffect(() => {
+    openingRef.current += 1
+    submittingRef.current = false
+    setImageLoading(false)
     if (open) {
       reset()
       setSubmitError(null)
     } else {
-      openSessionRef.current += 1
       cancelUpload()
     }
   }, [open, reset, cancelUpload])
 
-  useEffect(() => cancelUpload, [cancelUpload])
+  useEffect(
+    () => () => {
+      openingRef.current += 1
+      submittingRef.current = false
+      cancelUpload()
+    },
+    [cancelUpload]
+  )
 
   const handleClose = useCallback(() => {
     cancelUpload()
@@ -174,7 +184,13 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
     [t]
   )
 
-  const onSubmit = async (data: NewsFormValues, telemetryContext: CapturedTelemetryContext) => {
+  const onSubmit = async (
+    data: NewsFormValues,
+    telemetryContext: CapturedTelemetryContext,
+    opening: number,
+    ownsSession: () => boolean
+  ) => {
+    if (openingRef.current !== opening || !ownsSession()) return
     setSubmitError(null)
     try {
       let image_url: string | undefined
@@ -195,7 +211,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
           if (uploadAbortRef.current === controller) uploadAbortRef.current = null
           setImageLoading(false)
         }
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || openingRef.current !== opening || !ownsSession()) return
       }
 
       await telemetryContext.run(() =>
@@ -208,11 +224,14 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
         })
       )
 
+      if (!ownsSession()) return
+
       resetEtagCache()
       void telemetryContext.run(() => queryClient.invalidateQueries({ queryKey: ["news", "list"] }))
 
-      onClose()
+      if (openingRef.current === opening) onClose()
     } catch (error) {
+      if (openingRef.current !== opening || !ownsSession()) return
       setSubmitError(resolveCreateError(error))
     }
   }
@@ -221,9 +240,13 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
     event.preventDefault()
     if (submittingRef.current) return
     submittingRef.current = true
+    const opening = openingRef.current
+    const ownsSession = captureSessionEpoch()
     const telemetryContext = captureActiveTelemetryContext()
-    return handleSubmit((data) => onSubmit(data, telemetryContext))(event).finally(() => {
-      submittingRef.current = false
+    return handleSubmit((data) => onSubmit(data, telemetryContext, opening, ownsSession))(
+      event
+    ).finally(() => {
+      if (openingRef.current === opening) submittingRef.current = false
     })
   }
 

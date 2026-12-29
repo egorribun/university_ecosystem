@@ -182,6 +182,7 @@ test("avatar upload persists across reload and rolls back server-rejected conten
   const password = freshPassword()
   let registrationAttempted = false
   let ownerAuthenticated = false
+  let avatarUploaded = false
   let avatarPostCount = 0
 
   const adminContext = await browser.newContext({
@@ -252,6 +253,7 @@ test("avatar upload persists across reload and rolls back server-rejected conten
     })
     const savedResponse = await uploadResponse
     expect(savedResponse.status(), "the supported PNG upload succeeds").toBe(200)
+    avatarUploaded = true
     const uploadRequestHeaders = await savedResponse.request().allHeaders()
     expect(
       Boolean(uploadRequestHeaders["x-csrf-token"]),
@@ -366,7 +368,7 @@ test("avatar upload persists across reload and rolls back server-rejected conten
     expect(reloadedProfile.id).toMatch(/^[0-9a-f-]{36}$/iu)
   } finally {
     try {
-      if (ownerAuthenticated) await removeOwnerAvatar(page)
+      if (ownerAuthenticated && avatarUploaded) await removeOwnerAvatar(page)
     } finally {
       try {
         if (registrationAttempted) await deleteOnlyCreatedAccount(adminPage, email, fullName)

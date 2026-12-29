@@ -97,8 +97,12 @@ export function getCampusToday(input: DateInput, timeZone: string | null): Date 
 export function getCampusDateKey(input: DateInput, timeZone: string | null): string | null {
   const date = toDate(input)
   if (!timeZone || Number.isNaN(date.getTime())) return null
-  const { year, month, day } = getCalendarParts(date, timeZone)
-  return toDateKey(year, month, day)
+  try {
+    const { year, month, day } = getCalendarParts(date, timeZone)
+    return toDateKey(year, month, day)
+  } catch {
+    return null
+  }
 }
 
 /** Format an event instant only when the authoritative campus zone is available. */

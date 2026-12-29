@@ -247,6 +247,50 @@ describe("NotificationsBell interactions", () => {
     ).toBeInTheDocument()
   })
 
+  it("allows long mutation failure text and its retry button to wrap inside the alert", () => {
+    const longTitle = "A very long notification title that should wrap inside the alert banner"
+    useNotificationsMock.mockReturnValue(
+      createNotificationsState({
+        data: [
+          {
+            id: "notif-long",
+            title: longTitle,
+            body: "Details",
+            created_at: "2026-05-01T12:00:00Z",
+            read: false,
+          },
+        ],
+        unreadCount: 1,
+        mutationFailures: [
+          {
+            operation: "mark-read",
+            notificationId: "notif-long",
+            ownerId: "user-1",
+            ownerRevision: 1,
+            failureKey: '["user-1",1,"mark-read","notif-long"]',
+            attemptId: 1,
+            mutationSequence: 1,
+          },
+        ],
+      })
+    )
+
+    render(<NotificationsBell />)
+    fireEvent.click(screen.getByRole("button", { name: "Open notifications: 1 unread" }))
+
+    const alert = screen.getByRole("alert")
+    const message = alert.querySelector("p")
+    const retryButton = screen.getByRole("button", {
+      name: `Try again: Mark as read: ${longTitle}`,
+    })
+
+    expect(alert).toHaveClass("flex-wrap")
+    expect(message).not.toBeNull()
+    expect(message).toHaveClass("min-w-0", "break-words")
+    expect(retryButton).toHaveClass("max-w-full", "whitespace-normal", "break-words", "text-left")
+    expect(retryButton).not.toHaveClass("shrink-0")
+  })
+
   it("blocks unread link clicks while loading without blocking already-read links", () => {
     const markRead = vi.fn().mockResolvedValue(undefined)
     useNotificationsMock.mockReturnValue(

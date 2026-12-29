@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, it, expect, vi } from "vitest"
-import { createElement, type ComponentProps, type ReactNode } from "react"
+import { Profiler, createElement, type ComponentProps, type ReactNode } from "react"
 
 vi.mock("framer-motion", async () => {
   const base = (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -359,5 +359,32 @@ describe("ScheduleMobileView", () => {
     )
 
     expect(screen.getByTestId("schedule-context-probe")).toHaveTextContent(":details")
+  })
+
+  it("renders once on initial mount when today is a non-first weekday", () => {
+    let renderCount = 0
+    const getDayLabel = vi.fn((day: string) => day)
+    render(
+      <Profiler
+        id="schedule-mobile-view"
+        onRender={() => {
+          renderCount += 1
+        }}
+      >
+        <SchedulePageProvider>
+          <ScheduleMobileView
+            {...baseProps}
+            weekdayShort={[]}
+            getDayLabel={getDayLabel}
+            hasToday
+            todayIdx={2}
+          />
+        </SchedulePageProvider>
+      </Profiler>
+    )
+
+    expect(renderCount).toBe(1)
+    expect(getDayLabel).toHaveBeenCalledTimes(baseProps.weekdayBackend.length)
+    expect(screen.getByRole("tab", { name: /wednesday/i })).toHaveAttribute("aria-selected", "true")
   })
 })

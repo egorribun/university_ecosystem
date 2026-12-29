@@ -10,7 +10,7 @@ import type { StoryItem } from "@/types/Story"
 // Mock translations
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, options?: any) => {
+    t: (key: string, options?: { title?: string }) => {
       if (key === "aria.storyItem") return `Story: ${options?.title}`
       if (key === "stories.heading") return "Stories"
       return key
