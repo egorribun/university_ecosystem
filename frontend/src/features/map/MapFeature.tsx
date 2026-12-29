@@ -386,6 +386,7 @@ export function MapFeature() {
                 >
                   <MapLibreMapComponent
                     selectedBuilding={selectedBuilding}
+                    suppressBuildingPopup={isNarrow && !isFullscreen}
                     requestedPlace={requestedPlace}
                     activeCategory={activeCategory}
                     highlightedBuilding={nextLessonInfo?.building ?? null}

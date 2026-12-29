@@ -51,12 +51,27 @@ vi.mock("react-map-gl/maplibre", async () => {
         children
       )
     }),
-    Popup: ({ children, onClose, ...props }: { children?: ReactNode; onClose?: () => void }) => {
+    Popup: function MockPopup({
+      children,
+      onClose,
+      ...props
+    }: {
+      children?: ReactNode
+      onClose?: () => void
+      focusAfterOpen?: boolean
+    }) {
+      const closeButtonRef = chromeReact.useRef<HTMLButtonElement>(null)
+      const { focusAfterOpen } = props
       markerMocks.popupProps.push(props)
+      chromeReact.useEffect(() => {
+        if (focusAfterOpen !== false) {
+          closeButtonRef.current?.focus()
+        }
+      }, [focusAfterOpen])
       return (
         <div>
           {children}
-          <button type="button" onClick={() => onClose?.()}>
+          <button ref={closeButtonRef} type="button" onClick={() => onClose?.()}>
             close-popup
           </button>
         </div>
@@ -408,6 +423,30 @@ describe("BuildingMarker", () => {
       expect(badge!.style.color).toBe("")
     }
   )
+
+  it("does not move focus onto the popup close button when opened", () => {
+    const { rerender } = render(
+      <div>
+        <button type="button">sheet-focus-target</button>
+        <BuildingMarker {...baseProps} />
+      </div>
+    )
+
+    const target = screen.getByRole("button", { name: "sheet-focus-target" })
+    target.focus()
+    expect(target).toHaveFocus()
+
+    rerender(
+      <div>
+        <button type="button">sheet-focus-target</button>
+        <BuildingMarker {...baseProps} isPopupOpen />
+      </div>
+    )
+
+    expect(markerMocks.popupProps.at(-1)).toMatchObject({ focusAfterOpen: false })
+    expect(target).toHaveFocus()
+    expect(screen.getByRole("button", { name: "close-popup" })).not.toHaveFocus()
+  })
 })
 
 describe("BuildingMarker maplibre integration", () => {

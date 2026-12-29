@@ -179,6 +179,7 @@ export function BuildingMarker({
           )}
           closeButton
           closeOnClick={false}
+          focusAfterOpen={false}
           onClose={onPopupClose}
           className="map-popup-premium"
           maxWidth="280px"

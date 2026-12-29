@@ -240,6 +240,8 @@ interface MapLibreMapProps {
     pitch: number
     bearing: number
   }) => void
+  /** Prevents building popups from opening when another view displays building details. */
+  suppressBuildingPopup?: boolean
 }
 
 export function MapLibreMapComponent({
@@ -256,6 +258,7 @@ export function MapLibreMapComponent({
   mapEvents,
   urlInitialViewport,
   onMapMoveEnd,
+  suppressBuildingPopup = false,
 }: MapLibreMapProps) {
   const { t, i18n } = useTranslation("map")
   const [playIntro] = useState(() =>
@@ -312,7 +315,7 @@ export function MapLibreMapComponent({
 
   if (
     activePopupId?.startsWith("bldg-") &&
-    !filteredBuildings.some((b) => `bldg-${b.letter}` === activePopupId)
+    (suppressBuildingPopup || !filteredBuildings.some((b) => `bldg-${b.letter}` === activePopupId))
   ) {
     setActivePopupId(null)
   }
@@ -619,8 +622,10 @@ export function MapLibreMapComponent({
             isSelected={selectedBuilding === building.letter}
             isHighlighted={highlightedBuilding === building.letter}
             onClick={onSelectBuilding}
-            isPopupOpen={activePopupId === `bldg-${building.letter}`}
-            onPopupOpen={() => setActivePopupId(`bldg-${building.letter}`)}
+            isPopupOpen={!suppressBuildingPopup && activePopupId === `bldg-${building.letter}`}
+            onPopupOpen={() => {
+              if (!suppressBuildingPopup) setActivePopupId(`bldg-${building.letter}`)
+            }}
             onPopupClose={() => setActivePopupId(null)}
             eventCount={eventCountByBuilding[building.letter] ?? 0}
             offset={markerOffsets.get(`building-${building.letter}`)}

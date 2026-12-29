@@ -1918,6 +1918,46 @@ describe("MapLibreMapComponent popup lifecycle", () => {
     expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
   })
 
+  it("does not open a building popup while suppressBuildingPopup is true", () => {
+    render(
+      <MapLibreMapComponent {...baseProps} mapRef={makeRef(makeMap())} suppressBuildingPopup />
+    )
+
+    fireEvent.click(screen.getByTestId("building-open-ГУК"))
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
+  })
+
+  it("closes an open building popup when suppressBuildingPopup becomes true", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} suppressBuildingPopup={false} />
+    )
+
+    fireEvent.click(screen.getByTestId("building-open-ГУК"))
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} suppressBuildingPopup />)
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
+  })
+
+  it("still opens POI and event popups while suppressBuildingPopup is true", () => {
+    render(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={makeRef(makeMap())}
+        suppressBuildingPopup
+        mapEvents={[{ id: "event-1", buildingId: "ГУК", geoCoords: [55.71405, 37.81165] } as never]}
+      />
+    )
+
+    fireEvent.click(screen.getAllByTestId("poi-open")[0]!)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+
+    fireEvent.click(screen.getByTestId("event-open"))
+    expect(latestEvent("event-1")?.isPopupOpen).toBe(true)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(false)
+  })
+
   it("passes mapReady to MapControls once the map becomes ready", () => {
     const frames = captureReadinessFrames()
     try {
