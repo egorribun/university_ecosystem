@@ -1776,6 +1776,7 @@
               "format": "uuid",
               "type": "string"
             },
+            "maxItems": 100,
             "minItems": 1,
             "title": "Participant Ids",
             "type": "array"

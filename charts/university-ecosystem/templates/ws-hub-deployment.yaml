@@ -153,7 +153,7 @@ spec:
             # validate-config check keeps it at or above the access-token lifetime.
             - name: WS_REVOCATION_REPLAY_WINDOW_SECONDS
               value: {{ .Values.wsHub.config.revocationReplayWindowSeconds | quote }}
-            # Durable consumer contract for the cache-invalidation consumers.
+            # Ephemeral consumer contract for the cache-invalidation consumers.
             # ws-hub rejects any value outside the range that validate-config enforces.
             - name: WS_NATS_ACK_POLICY
               value: {{ .Values.wsHub.config.natsConsumer.ackPolicy | quote }}

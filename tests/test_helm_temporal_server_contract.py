@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 import yaml
 
+from scripts.quality import helm_rendered_target_overlay
 from tests.test_helm_staging_contract import CHART, _helm, _render_staging
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +68,10 @@ def _template(*values: str) -> tuple[int, str, str]:
     ]
     for value in values:
         args.extend(("--set", value))
+    return _execute(args)
+
+
+def _execute(args: list[str]) -> tuple[int, str, str]:
     # Windows needs the proactor loop for subprocesses.
     if sys.platform == "win32":
         return asyncio.run(_run(args), loop_factory=asyncio.ProactorEventLoop)
@@ -77,6 +82,17 @@ def _render(*values: str) -> list[dict[str, Any]]:
     status, rendered_text, errors = _template(*values)
     assert status == 0, errors
     return [doc for doc in yaml.safe_load_all(rendered_text) if doc]
+
+
+def test_the_scan_overlay_renders_its_feature_profile() -> None:
+    # The Semgrep overlay turns every feature on; the chart must accept its values.
+    (command,) = (
+        profile["command"]
+        for profile in helm_rendered_target_overlay._commands(ROOT, _helm())
+        if profile["name"] == "university-feature-enabled-development"
+    )
+    status, _, errors = _execute(command)
+    assert status == 0, errors
 
 
 def _one(docs: list[dict[str, Any]], kind: str, name: str) -> dict[str, Any]:

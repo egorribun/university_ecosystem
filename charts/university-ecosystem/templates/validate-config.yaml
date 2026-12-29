@@ -69,7 +69,7 @@
   {{- if gt $replayWindowSeconds 604800 -}}
     {{- fail (printf "wsHub.config.revocationReplayWindowSeconds (%d) must not exceed the 604800-second CACHE_INVALIDATIONS stream retention" $replayWindowSeconds) -}}
   {{- end -}}
-  {{- /* The durable cache-invalidation consumer contract must match ws-hub's validated range. */ -}}
+  {{- /* The ephemeral cache-invalidation consumer contract must match ws-hub's validated range. */ -}}
   {{- $consumer := .Values.wsHub.config.natsConsumer -}}
   {{- if ne (toString $consumer.ackPolicy) "explicit" -}}
     {{- fail "wsHub.config.natsConsumer.ackPolicy must be \"explicit\"" -}}

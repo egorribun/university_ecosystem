@@ -54930,7 +54930,7 @@ def test_cleanup1212_sources_bind_the_rebound_identities() -> None:
             assert current == bytes.fromhex(
                 _cleanup1212_gate_digest(
                     "npm-manifest-sanitizer/v1",
-                    _unusedgone_source_if_current(path, (root / path).read_bytes()),
+                    _treejoin_source_if_current(path, (root / path).read_bytes()),
                 )
             )
         elif path == _CLEANUP1212_SPAN_KEY:
@@ -92141,7 +92141,7 @@ _PR4PLAT_HUNKS = {
 # The pr3 layers get the bytes of the pr3 branch.
 def _pr4join_source_if_current(path: str, actual: bytes) -> bytes:
     # The newest layer restores the files from before the approved removals.
-    actual = _unusedgone_source_if_current(path, actual)
+    actual = _treejoin_source_if_current(path, actual)
     # Then the files from before the web server read its token audience at
     # runtime.
     actual = _runtimeenv_source_if_current(path, actual)
@@ -92165,7 +92165,7 @@ def _pr4join_source_if_current(path: str, actual: bytes) -> bytes:
 # The platform layers get the bytes of the platform branch.
 def _pr4plat_source_if_current(path: str, actual: bytes) -> bytes:
     # The newest layer restores the files from before the approved removals.
-    actual = _unusedgone_source_if_current(path, actual)
+    actual = _treejoin_source_if_current(path, actual)
     # Then the files from before the web server read its token audience at
     # runtime.
     actual = _runtimeenv_source_if_current(path, actual)
@@ -92190,7 +92190,7 @@ def _pr4plat_source_if_current(path: str, actual: bytes) -> bytes:
 def _pr4join_live_bytes(path: str) -> bytes:
     live = _runtimeenv_source_if_current(
         path,
-        _unusedgone_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes()),
+        _treejoin_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes()),
     )
     live = _infraentry_source_if_current(path, live)
     return _guuname_source_if_current(path, _herotext_source_if_current(path, live))
@@ -92378,7 +92378,7 @@ def _guuname_source_if_current(path: str, actual: bytes) -> bytes:
 def _guuname_live_bytes(path: str) -> bytes:
     return _runtimeenv_source_if_current(
         path,
-        _unusedgone_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes()),
+        _treejoin_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes()),
     )
 
 
@@ -92732,7 +92732,7 @@ def _runtimeenv_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _runtimeenv_live_bytes(path: str) -> bytes:
-    return _unusedgone_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    return _treejoin_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 @pytest.mark.parametrize("path", sorted(_RUNTIMEENV_PINS))
@@ -93431,7 +93431,7 @@ def _unusedgone_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _unusedgone_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    return _treejoin_after_removals(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 @pytest.mark.parametrize("path", sorted(_UNUSEDGONE_PINS))
@@ -93467,3 +93467,665 @@ def test_unusedgone_leaves_other_sources_alone() -> None:
 
 
 # --- unusedgone layer: end ---
+
+# --- treejoin layer: begin ---
+# The joined orders and the last repairs changed bound files. Restore only: the
+# files go back to their exact predecessors before any older layer reads them, in
+# two steps around the removal layer. No finding, record, identity or date
+# changes. Checksums of reviewed dispositions are rebound one to one (owner
+# decisions 154 and 169, 2026-12-29).
+# Changes after the removals: path -> (digest the removal layer pins, current)
+_TREEJOINSINCE_PINS = {
+    "CONFIGURATION.md": (
+        bytes.fromhex(
+            "df 3a 66 4c 01 60 8d 33 8b 02 6b e4 0d 95 a2 ec"
+            " fb f5 1a 59 81 e5 7b bb 43 5b 41 27 b9 91 a0 6d"
+        ),
+        bytes.fromhex(
+            "16 f0 a1 16 26 d8 2c 89 aa 5d 6d 01 d9 df 80 28"
+            " 82 67 a4 01 22 a1 47 24 f0 70 1b 53 d0 58 62 aa"
+        ),
+    ),
+    "charts/university-ecosystem/values.schema.json": (
+        bytes.fromhex(
+            "a5 0d 99 19 fe 63 90 17 45 84 5a 5d 16 8f 28 d9"
+            " e2 4e 38 44 e0 0a 8a a6 50 ed 7b 57 25 f7 fe b5"
+        ),
+        bytes.fromhex(
+            "60 d9 77 8f f2 d1 b4 e8 b9 99 8b 41 dc eb 49 e6"
+            " cc 37 e0 be 27 9d 23 c6 dd fd 2e d2 f0 0b 9f 7b"
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        bytes.fromhex(
+            "01 0a d7 8c 61 35 00 23 36 e0 37 aa 9c d1 3e 4b"
+            " 30 f4 02 54 4e 8b c6 55 5f 4a b3 cc 57 1f d6 7d"
+        ),
+        bytes.fromhex(
+            "00 34 db 52 a5 5e 39 5e 59 7d b0 b4 d1 56 f5 82"
+            " 89 d5 29 c6 ab 98 c0 10 be 1a a5 21 7a 9b 3b 90"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "1d 59 80 45 ec 49 18 eb e2 56 6f b5 98 fb d7 93"
+            " 29 be 35 dd 44 15 b1 4a 5e c4 7f 3a 06 64 a8 e2"
+        ),
+        bytes.fromhex(
+            "37 74 ba c9 ae f5 a9 56 ad 57 d1 44 a9 a9 4f 7f"
+            " a8 4b 5f d1 d1 70 af 68 28 5f 5a c3 76 12 e9 16"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "27 97 2c b3 d4 40 15 2d 5b 1b 68 59 85 2d 67 7d"
+            " 44 b0 5d 54 8c 10 0a dc 1e 4a 30 4a 4e 84 bd 2e"
+        ),
+        bytes.fromhex(
+            "54 b6 84 e1 48 f2 8a 85 38 83 52 49 ea 23 bc 56"
+            " 24 ee 37 9e 31 f1 94 dd 3e 10 50 8d c0 83 ea bc"
+        ),
+    ),
+    "tests/test_helm_staging_contract.py": (
+        bytes.fromhex(
+            "d8 7c d8 25 f8 85 c4 98 4e 3e 9d ea 48 29 2e b1"
+            " cb 6a 45 d0 7e e3 e5 19 95 8e f3 2b 5d 90 32 8c"
+        ),
+        bytes.fromhex(
+            "f5 51 e9 2b b2 66 fe b4 d3 e1 9a c1 4e 1d 56 2c"
+            " c4 1c 45 b5 ed c0 b6 93 d1 92 97 df 30 09 a0 bd"
+        ),
+    ),
+}
+_TREEJOINSINCE_HUNKS = {
+    "CONFIGURATION.md": bytes.fromhex(
+        "78 da 85 55 ef 53 db 38 10 fd 57 76 fa e5 80 49"
+        " 42 02 05 da f2 c9 75 dc 36 43 7e 70 b6 29 74 18"
+        " c6 96 ed 25 d1 21 5b ae 24 03 e9 f4 8f bf 95 1c"
+        " 1b a6 d7 bb 1b 06 c6 58 da dd b7 6f df 5b df de"
+        " 9e 1e 0d 26 83 db 37 3f 21 f5 7c 3f 88 a2 24 5e"
+        " 5d 04 cb 24 b8 b9 9c 85 41 b2 98 2d af e2 20 4a"
+        " e1 27 c4 f2 01 2b 88 e3 f9 39 3c e9 e1 a6 c9 fe"
+        " d0 90 5e 47 49 18 7c 5d f9 5e 3c 5b 2d e9 f1 72"
+        " ee 7d 4b ae 67 cb e9 ea 3a 89 02 7f b5 9c 52 6c"
+        " d9 68 03 19 02 33 20 90 d1 b3 d9 70 0d 25 ab b6"
+        " a0 31 97 55 a1 29 7d 7a 3a a6 2a 6f ee ee 06 b7"
+        " 93 b7 6f 3b 4c 51 bc 0a bd cf 41 f2 d1 f3 09 d5"
+        " d4 e2 48 b5 61 86 e7 e9 00 52 21 73 26 ec 83 3e"
+        " b6 7f 4b 5e 71 99 8e 20 2d 64 fe 80 6a 98 cb b2"
+        " 96 1a 47 b5 92 c5 68 5b 8a 94 ca 19 dd dd 83 7b"
+        " a9 08 09 42 c6 e8 76 55 00 a3 5f fb bf 6c 4c 26"
+        " 9f e1 49 2a 4a 02 7b b9 c2 02 2b c3 99 d0 74 ac"
+        " 64 b3 de bc e0 8a 8e 93 83 e4 d3 6c 1e d8 dc 74"
+        " d3 e8 fd 41 9b 24 fb 0b 73 03 da 48 85 f4 82 19"
+        " f7 b6 66 9c b2 41 c1 0c cb 98 c6 c3 ee 56 c5 6a"
+        " bd 91 06 72 f9 88 4a 9f 43 2d 18 af fa 4e e1 01"
+        " b1 d6 d0 d4 42 32 e2 8a 4e 18 4c 5d 8b f0 28 45"
+        " 53 a2 cb dd 27 29 24 6a a8 e8 41 21 2b 5e 11 d6"
+        " b3 fb ee 57 76 ff bc f2 42 6f 19 cf 96 01 8d 30"
+        " 0e 96 6e 98 53 ef 5b 3b f7 78 ee a8 22 96 2a f9"
+        " 24 b0 58 53 07 ae af 02 be 37 4c 31 e2 a6 ea 1a"
+        " 26 ec ac cc f8 ba 91 8d 86 9a 58 e5 d5 1a 9e 14"
+        " 37 04 49 61 69 bb ca 37 4c d9 14 54 ff ac c7 74"
+        " 36 e9 30 91 a2 be 5c 7d 4c 16 41 1c ce fc 28 f1"
+        " a6 d3 d0 a2 f8 c8 ed 84 8a 42 a1 d6 20 ef 5f 24"
+        " a8 73 c5 6a 1c ca 4a 6c e1 52 c9 12 89 0b aa 2d"
+        " b8 36 58 a1 1a d0 5c 6a 02 69 10 ee e9 b4 9d 42"
+        " 93 09 9e c3 35 66 91 65 d1 40 2d 95 19 41 4c 47"
+        " 5f 50 94 0e 21 09 96 5b 61 a6 1f de 4f c6 ef 52"
+        " 27 0e 56 94 9c f4 e3 4a d9 3c a5 ac 38 f1 60 5b"
+        " ac 58 89 ba 66 39 b6 69 fc 56 79 70 df 08 e1 42"
+        " 65 a6 51 3d b2 8c 0b 6e b6 70 cf 05 f1 61 0b 40"
+        " da 36 32 24 dc 8a e7 ba ad 36 a0 01 db 8c ad 70"
+        " f0 99 7a b1 65 5d d1 94 57 06 55 45 ba 87 0a 8d"
+        " 15 69 0b 88 a8 9b 1c 9d 8d c6 f4 33 d9 61 6e b9"
+        " 3d 39 79 3f 38 ea b9 5d 7a 31 91 ea 5f 24 d7 de"
+        " 2c 7e b1 e8 cf 1d a1 50 34 8a 65 02 49 89 95 26"
+        " 65 b9 b1 c3 13 e3 c6 ca 6e e7 d6 11 2c 3a 47 57"
+        " 60 e1 ac e9 9e 63 f7 78 d2 5b e4 74 3c 76 9d e3"
+        " 73 8e d8 1a eb 78 0c 1a c8 b1 c2 3a 0e 0c 2f 91"
+        " ac 36 7a f1 fe e0 35 c6 85 77 93 4c 83 f9 ec 6b"
+        " 10 fe 17 bc 92 3d f3 b2 29 c1 9a 54 70 72 0f 47"
+        " a7 0f 49 92 e4 d5 23 13 9c cc c6 65 f5 ef 98 4f"
+        " 7a c8 93 f1 d8 a1 39 ea 37 d1 e9 a4 dd 44 07 07"
+        " 24 ad a2 c9 6d a6 7e b8 d6 ab 82 6d e1 91 29 6e"
+        " 41 e9 d1 c1 81 9d 3e 1d 31 32 bd 73 5f b6 ed af"
+        " 77 eb 85 a0 1b f2 01 95 a7 ad a2 b6 b5 24 34 7a"
+        " e0 0c 9b b5 ba fa 2c e9 52 81 1f 20 9d 2d e3 20"
+        " 5c 7a f3 24 9e 47 49 b4 ba 0a fd 20 99 ce 88 90"
+        " bd 82 16 49 4e e2 db c2 46 0a e7 32 1b d9 0a 2b"
+        " 25 4f f0 da e8 c3 b5 75 00 49 3f e9 34 93 18 a1"
+        " 47 f5 36 dd 59 f2 9c 40 7e 6f dc 4a a2 d2 bf 5b"
+        " 9b 43 1b 60 57 27 ad b5 f4 b3 17 07 d7 b4 df e3"
+        " f0 2a 8a 83 69 72 19 ae 6e 66 f6 e3 60 5b eb 8c"
+        " fb 8f c3 bd ff ab d1 e7 ef d6 d1 d5 65 14 87 81"
+        " b7 b0 5d 53 bc 6d cc 27 eb 53 34 a1 49 8c a2 41"
+        " 26 b5 94 e4 80 96 05 1a 7b bf cc a3 e3 76 37 9d"
+        " 03 96 35 59 8d 54 5b e0 23 0a 59 97 44 b7 ad 12"
+        " 07 8b 4b aa 33 4f 3e 85 2b a2 77 39 75 e4 fa 41"
+        " 18 ef 16 b9 eb e6 f7 b7 2e 82 6f bb 4b 7b 31 e5"
+        " 97 8a 09 2b 22 62 97 62 72 54 86 df f3 dc ee 1a"
+        " 9b e3 01 b7 e7 90 49 b3 01 c2 56 21 27 78 6a ff"
+        " 97 ec ae b4 d7 e5 f4 3d d7 43 bf 4c 08 3d b7 1f"
+        " 1e fe 83 d4 e2 fa d6 fb f4 79 8b a2 f9 6b bc ad"
+        " 82 5c e4 9a 6a 3f b1 ed a0 b3 8b 2d 66 35 31 24"
+        " 9e 73 da 9c 76 8d b7 5f a2 4e 11 e0 7b 23 88 10"
+        " e1 d6 9b 86 c3 f1 c9 bb bb 3d 1a 91 3e 64 85 3a"
+        " dc bd b1 c1 3b ed 0f bb 30 a7 8b b2 d8 ef 55 5d"
+        " 20 7d 9d b6 96 63 58 37 bc c0 11 f9 e7 ee 6f 9d"
+        " 7f dd 25"
+    ),
+    "charts/university-ecosystem/values.schema.json": bytes.fromhex(
+        "78 da 8b 8e 36 34 35 37 d7 31 d6 89 8e 8d 8d 05 00 17 a0 03 88"
+    ),
+    "charts/university-ecosystem/values.yaml": bytes.fromhex(
+        "78 da 8d 51 db 4e c2 40 10 fd 95 09 bc 68 52 aa"
+        " 82 1a 7d 6c 84 07 62 40 12 50 13 09 21 db dd 81"
+        " 6e 60 2f d9 4b 01 bf de e9 d2 10 5f 4c ec db f4"
+        " ec 9c 39 97 e5 b2 ff 70 9b f5 b3 65 07 e8 eb c2"
+        " b8 98 16 c0 99 b2 d1 43 90 0a bf 8d 46 70 a8 05"
+        " 3a 14 c0 3c bc 14 93 d9 fb 7c bd 18 4f 46 5f 6f"
+        " d3 11 6c 8c 83 50 21 14 b3 31 30 2d c0 c4 50 9a"
+        " 63 27 6b f9 0e c6 ed d0 c1 55 c9 f8 8e 58 72 d4"
+        " 35 a8 e8 03 f8 c0 4e 80 ca 86 13 48 dd 4c 5b a9"
+        " b7 37 d6 19 11 79 90 46 5f e7 30 4a e8 0e d1 fa"
+        " ce 6a 95 91 d2 c7 ec ee a2 74 f2 31 5b 2f 46 d3"
+        " 62 ba 58 8f 87 7f c8 f8 e7 f9 c4 3e 78 b8 6f d9"
+        " bb a0 8c 96 c1 38 52 04 9a 29 f4 96 71 cc e1 95"
+        " 94 80 0c 20 a4 0f 52 f3 00 1b 67 14 78 74 b5 24"
+        " d8 1a 17 f2 33 d3 d3 f3 2f 9d c3 e8 58 b9 47 e0"
+        " 46 07 c7 9a 2d 92 5a 9a 50 51 cc bc c2 9e d4 35"
+        " db 4b c1 1a d3 cd 23 1f 15 3a 9f c3 c1 f7 aa 58"
+        " 26 c2 bb db fe 73 36 20 c6 2e 7c 62 09 b3 e8 2b"
+        " b8 fa 20 ab 43 4a 69 d1 ba f6 72 ab a9 33 24 73"
+        " 4d 00 a5 33 4c 70 46 13 55 59 a1 4f 3f 9b 84 2e"
+        " 05 5d ca 11 b8 97 35 dd 6c 60 95 43 a1 db 60 6c"
+        " 2c f7 92 bf 62 db 41 22 02 b3 d9 9c 6f 5a 27 6b"
+        " 16 90 30 8a 30 ed 26 ce 9a 59 29 7a 2d d8 db a5"
+        " e5 13 6d 01 b3 96 d8 92 cd 39 72 87 c1 e7 78 4c"
+        " 49 6e cf 73 13 de ea 07 3e 38 db 45"
+    ),
+    "quality/security-false-positive-dispositions.json": bytes.fromhex(
+        "78 da 6d 90 cd 52 c3 30 0c 84 5f 45 93 73 52 62"
+        " e7 9f 9e 3a c3 81 23 03 c3 a9 ed c1 b1 d5 d6 90"
+        " d8 21 76 0a bc 3d 6a 0b 65 62 d0 c9 2b ad be 1d"
+        " 79 bd 66 79 56 64 31 8b d7 11 9c 6b 13 e1 51 2b"
+        " 34 12 37 d1 2d a9 87 a9 ed b4 84 a7 fb 55 c2 8b"
+        " 12 9c 9d 46 89 49 ab 8d d2 66 0f 3d 7a a1 84 17"
+        " a0 0d bc 4d a2 d3 fe f3 c6 61 bf 1f 71 48 94 76"
+        " 83 75 da 6b 6b dc e2 c5 59 03 c2 43 a7 0d 42 96"
+        " 37 31 ec 34 76 0a dc 41 10 76 09 fe 80 80 1f 42"
+        " fa ef 04 90 82 12 08 8d 3f 4e d2 97 6d 31 22 b4"
+        " 76 22 49 a1 a7 bd 61 d4 47 32 c2 ea f9 2e c9 ea"
+        " 14 06 21 5f d1 2f c1 58 0f 72 44 3a c6 6b d1 41"
+        " 4f 9e 91 1e 0b 78 c4 cb 3e 4f 79 99 30 9e f0 1a"
+        " c4 8e 86 67 da 64 26 87 0a da 13 84 3c d2 2a 84"
+        " 77 e1 60 c4 de 1e 51 2d 36 51 1c 6d b7 f1 f9 e3"
+        " aa b8 bc 7e dc a9 58 d3 c4 34 fe 6d e4 75 a0 d9"
+        " 5c b3 2a 9b 37 f8 1f 47 99 06 88 f2 9a 5f e6 61"
+        " 7e 15 e4 b1 3a 9f 37 ea 80 c6 c3 38 96 5d f1 15"
+        " 0b f1 05 9f bb b3 70 bb 08 ee 6f fe a1 cf 1a 29"
+        " a3 b4 ed 17 e0 95 9c a6"
+    ),
+    "quality/semgrep-dispositions.json": bytes.fromhex(
+        "78 da 3d c6 31 0e c0 20 08 00 c0 af 34 cc 0e 02"
+        " 02 b1 5f 51 07 2a 9a ee fd 7f d2 4e bd e9 5a 63"
+        " a1 84 a9 c1 f1 eb f0 dc 4e a2 1d ce ef 98 25 d8"
+        " 78 2e 17 ae 99 5d 57 68 b1 90 30 74 63 56 d4 a9"
+        " 95 16 23 5d 46 32 91 62 fb ce e4 68 4a a5 d8 ee"
+        " 00 63 8c 17 02 0b 19 ae"
+    ),
+    "tests/test_helm_staging_contract.py": bytes.fromhex(
+        "78 da 8b 8e 36 36 b7 30 d4 31 35 d4 89 8e 8d 8d 05 00 1a c0 03 ba"
+    ),
+}
+# Changes before the removals: path -> (green tree digest, digest after unusedgone)
+_TREEJOIN_PINS = {
+    "CONFIGURATION.md": (
+        bytes.fromhex(
+            "71 92 69 0a 9b 9e 6f 52 ce f5 73 24 10 db 0e b9"
+            " 9d 37 f0 da 3f 67 90 23 09 e8 1a 46 21 e6 0a 81"
+        ),
+        bytes.fromhex(
+            "83 e2 2c 4c 7b 9c e5 db e1 ad bd d0 fb 1a 5d a4"
+            " 6e f7 06 71 cb 68 9f 3a 1b a7 11 bd 42 95 1f fc"
+        ),
+    ),
+    "app/api/events.py": (
+        bytes.fromhex(
+            "8b 9c 24 2a 14 e1 43 da 95 79 43 db 96 84 f1 90"
+            " 40 2f 8e 08 2e 82 90 87 61 3f 05 ff 58 7a 58 f2"
+        ),
+        bytes.fromhex(
+            "71 a4 b3 42 31 03 00 c4 fa 9c 4b 94 32 0c 51 4d"
+            " 63 14 3b 97 9e 3c c5 b0 ff de 79 60 11 a8 40 af"
+        ),
+    ),
+    "app/schemas/chat.py": (
+        bytes.fromhex(
+            "10 5d 37 3c ea 53 90 3a 6e d6 47 d5 d7 1a 73 36"
+            " 16 c6 92 e3 12 b7 25 c1 2d fa f0 2a 17 62 44 7f"
+        ),
+        bytes.fromhex(
+            "f3 7e f2 9d 7d c0 b5 1b a1 1b 27 4d eb c8 d9 fa"
+            " 27 8b a0 13 3e a2 2b e2 c1 21 1e 8e e5 29 34 d9"
+        ),
+    ),
+    "charts/university-ecosystem/README.md": (
+        bytes.fromhex(
+            "ef 43 88 72 ff 67 1a 8c f1 23 c3 97 26 1c 92 4a"
+            " 29 f2 73 c5 62 3f a4 c0 9b 34 f3 a0 2f 3f 71 ba"
+        ),
+        bytes.fromhex(
+            "96 be d9 2f c5 77 f6 99 ea d5 25 b2 60 7f 23 af"
+            " 72 ad 71 b4 b3 ba 39 9d c1 d9 88 fb e7 a1 3b 2f"
+        ),
+    ),
+    "charts/university-ecosystem/templates/backend-deployment.yaml": (
+        bytes.fromhex(
+            "69 6e ad 15 e8 46 ee 4b 32 e4 93 81 ae f4 42 a6"
+            " 70 ce ca b1 57 87 6b 1e 1c 31 40 f6 ec 74 25 13"
+        ),
+        bytes.fromhex(
+            "da 24 7d a0 51 e4 b2 50 55 dc c1 2c 1b 2d 20 9e"
+            " 8c 1b 1c 8d c1 39 62 f0 74 d4 4b fb 3e a6 2f 15"
+        ),
+    ),
+    "charts/university-ecosystem/templates/temporal-schema-job.yaml": (
+        bytes.fromhex(
+            "45 6e 9b a8 ec 3b 54 c4 82 5f 65 cd e6 1d f1 ed"
+            " a3 04 e8 1c ad 0c da c2 98 de f0 b7 d0 c1 7b 00"
+        ),
+        bytes.fromhex(
+            "7c 8b 9b c7 19 16 a9 35 3b 51 c5 1c 82 74 ca 17"
+            " fb a7 47 ca 52 15 a3 1e a7 76 7f b3 06 5e ec 95"
+        ),
+    ),
+    "charts/university-ecosystem/templates/temporal-server.yaml": (
+        bytes.fromhex(
+            "56 94 fe 95 fe 0d 07 93 57 06 43 c2 ae 5a 56 f9"
+            " 34 c9 41 66 d6 af 86 56 2b 68 01 26 fe 48 e8 56"
+        ),
+        bytes.fromhex(
+            "ca d2 6f 6f 57 85 2e 5d 28 2e 00 d3 52 7e ae d9"
+            " 44 17 13 ce 4a 23 88 1f bb 7f d0 b6 04 e9 f4 19"
+        ),
+    ),
+    "charts/university-ecosystem/templates/validate-config.yaml": (
+        bytes.fromhex(
+            "42 d5 98 6e b4 f6 b3 10 ac 71 da 95 59 c5 78 a0"
+            " b1 59 33 24 e6 6d db 2d e3 c1 d7 2c c7 9d 7f a2"
+        ),
+        bytes.fromhex(
+            "fd 32 1f 88 96 28 9f 4c b6 0a f7 99 10 5a 97 c6"
+            " c1 3b 01 19 9a ff 0a f1 de b7 53 6d a2 e7 e8 d4"
+        ),
+    ),
+    "charts/university-ecosystem/values.schema.json": (
+        bytes.fromhex(
+            "81 c1 72 d5 eb d9 a7 45 a3 31 9f 09 1f 2d e3 5b"
+            " 63 8c f5 15 9e c2 06 72 3b 14 84 f3 56 51 a4 e9"
+        ),
+        bytes.fromhex(
+            "4f a5 e4 d5 4a 40 06 41 63 ae 5c 29 e1 99 94 af"
+            " 77 d3 10 4c c2 d4 2a aa 0a f1 35 8d 56 85 19 d4"
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        bytes.fromhex(
+            "46 51 69 1c 73 55 bd 8d 02 4d eb 49 68 65 a2 ca"
+            " fb f0 84 ce e7 cc fc d4 aa 84 53 c0 15 02 e2 7f"
+        ),
+        bytes.fromhex(
+            "69 0f 00 8c 80 89 82 71 32 02 9a 23 3b 80 cf 44"
+            " 12 08 b8 0f 7c ac 0c 22 0e 95 50 2f 10 1c d5 e0"
+        ),
+    ),
+    "docker-compose.full.yml": (
+        bytes.fromhex(
+            "58 5b 89 d6 ba 37 ec 45 27 af cb f0 2b ed 74 ef"
+            " b4 46 78 fc ed 1f d7 5f b0 f7 a7 5e 3f 40 87 45"
+        ),
+        bytes.fromhex(
+            "03 3f f8 c5 2b 9c d5 87 ed c2 32 85 ad b2 a0 a9"
+            " 38 52 d9 63 bb 8e 75 0a 0d a7 ce ab 1f b2 81 4b"
+        ),
+    ),
+    "docker-compose.yml": (
+        bytes.fromhex(
+            "d3 d7 7a 86 0f 4e 4f 5a 20 41 e8 3a 4c a4 8a 8a"
+            " db 91 e7 5f ed 10 6b f4 76 1f 5d 3d df 88 fb f0"
+        ),
+        bytes.fromhex(
+            "66 f3 22 ef 13 24 d7 cc 83 1d c2 55 29 f2 54 97"
+            " 58 71 70 cf 53 66 02 a2 d5 87 e0 68 73 c8 9a 30"
+        ),
+    ),
+    "scripts/quality/helm_rendered_target_overlay.py": (
+        bytes.fromhex(
+            "ec c1 74 56 6c d8 b0 27 2b 17 e4 b5 33 6a 99 19"
+            " b9 c7 11 5a 13 33 5c ea 18 b8 1a e8 c9 fb b7 02"
+        ),
+        bytes.fromhex(
+            "0f ff b0 41 aa 87 16 f9 a7 32 e7 93 e5 a2 c7 92"
+            " ec 5e 5e 92 f8 86 5f ee bd b1 1c e0 2c 6b 9e 65"
+        ),
+    ),
+    "start-docker.ps1": (
+        bytes.fromhex(
+            "53 73 2d c4 86 5d fe c4 3a d0 f3 0b 17 d1 85 c0"
+            " ff b0 8e 59 f5 39 08 3f 65 6d 58 ea a1 63 d6 b3"
+        ),
+        bytes.fromhex(
+            "1a e2 84 28 0c e8 d6 7b 27 95 8d de 48 39 bf ac"
+            " 4f dc d4 9b d9 ee 72 d0 94 0c 9d 06 73 be 27 de"
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "0c dc 72 6b 11 e3 c1 f1 d4 3a d4 ba b4 94 73 19"
+            " e9 34 67 cf 94 1f 88 23 86 80 1e c2 c3 8d 0a ee"
+        ),
+        bytes.fromhex(
+            "ec df b1 5f 10 c8 b8 30 af c5 c3 ab ae 8e d3 a8"
+            " c3 97 ef 1c 88 1f 38 30 a9 eb 4d ef e2 a5 f6 e0"
+        ),
+    ),
+}
+_TREEJOIN_HUNKS = {
+    "CONFIGURATION.md": bytes.fromhex(
+        "78 da 8d 54 6d 6f db 36 10 fe 2b 87 ee 4b 0c 48"
+        " 4a 3b 60 18 86 60 1f dc 58 6d b4 c6 b1 61 d9 29"
+        " 0a 23 b0 28 8a b6 b8 50 24 c7 17 b9 1e f2 e3 77"
+        " a4 94 78 c9 30 a0 5f 04 f1 78 77 cf 73 cf dd 71"
+        " bb fd e5 d7 e4 43 b2 7d f7 04 d5 fc 7e b9 5b e7"
+        " 77 d3 bb f5 ae 98 55 f0 04 0b ed b8 92 44 80 d2"
+        " cc 10 a7 4c 4a 95 dc f3 83 37 ac 81 cd a6 98 81"
+        " da 83 6b 19 b0 ef dc 3a 2e 0f 40 a8 e3 3d 03 65"
+        " 0e 44 f2 bf 49 08 87 bd 32 60 f1 52 b0 f4 95 1d"
+        " e1 c0 28 1f e2 32 28 1c 34 8a 59 90 ca 01 f1 98"
+        " 53 3a 4e 89 63 e0 2d 33 36 01 6a 58 38 11 70 4c"
+        " 12 e9 12 84 80 83 c1 3f 20 12 56 b7 25 d4 27 4d"
+        " ac bd 82 8e db 00 16 ee b9 1c e9 fc 8b f5 10 6e"
+        " 61 4f b8 00 2a 94 65 4d 06 5f 11 0e bc b4 cc 85"
+        " b0 5a 10 f9 08 17 b1 2e d9 63 6d a4 d3 02 a9 d9"
+        " 96 eb 37 22 fd 5e 01 eb b4 3b 21 89 06 ae 55 a7"
+        " 31 1f 04 1e e8 ce 1d 4a 83 f5 1d da 49 82 65 41"
+        " c3 f6 c4 0b 37 32 00 8e 09 99 60 d4 21 a9 10 fd"
+        " 22 61 60 96 0e cc 86 c2 58 4b 7a 8e bc 0c eb 08"
+        " 97 36 83 a9 3c 81 42 7a 06 7a 22 3c 83 ce 5b 87"
+        " 6e 28 4e e8 49 94 c6 3a 62 9c d7 31 19 46 54 8d"
+        " a2 8f 2c b4 2f 52 cc b4 51 4d 76 ea 44 85 49 ff"
+        " f2 dc 0c 74 43 a3 42 d5 35 41 67 d9 24 50 23 0a"
+        " 1c 95 c1 50 1b 49 86 db 8e a3 ee a1 81 a1 00 d3"
+        " 73 ca 32 58 a3 fd 86 89 0e 68 8b b8 98 54 36 21"
+        " e4 bf 39 5f b2 60 df 6b f5 7d 4c 0e 7b a3 3a a8"
+        " 46 9f 6c 68 57 d6 f5 7a 1d b5 2a 9a 0a 2e 06 9d"
+        " 3b 46 10 37 b6 ea 0a 73 fd 9f 0e 94 48 25 71 7e"
+        " 44 54 64 72 15 21 1b a6 85 3a 45 c8 bd 50 47 b0"
+        " 5e 6b c1 c7 d2 03 81 e0 f4 76 09 3e 73 77 e3 6b"
+        " c8 65 cf 8d 92 1d 8e 25 82 19 4e 6a c1 9e db 0b"
+        " 55 76 e0 ae f5 f5 a5 a5 86 6b 67 2f 07 a4 b4 45"
+        " 45 32 db 56 09 1c 5b 4e db b3 d6 6f 09 46 95 42"
+        " 4f 3c 8d 9b 61 70 30 48 98 a1 a0 96 92 02 49 13"
+        " 83 75 33 61 d9 11 eb 45 c5 9f 60 13 e7 f5 a2 ba"
+        " 53 92 55 13 78 7a f7 f0 90 6c 7f 7e ff 5b dc e6"
+        " 42 c6 6a ce 3d 49 a0 b2 9d d3 59 ab ac ab 9e 0f"
+        " 5a 99 f3 c1 32 ea 0d 77 a7 17 43 d8 bc 2a 52 18"
+        " ce 41 a3 6a ec 2d 54 e5 7c bd dc dd 2c ca 75 f0"
+        " 8f 87 e5 62 75 3e 94 f9 f5 66 55 ac bf bd 18 36"
+        " 65 be 1a b3 cd a7 c5 ed ee d3 6a 31 c7 cb 68 38"
+        " b2 7a e9 6d 9b 69 5f 0b 4e bf b0 53 f5 da 6e 7d"
+        " fd 27 6e ca 19 fc 7e ba 2c 66 bb e5 e6 e3 6d 71"
+        " bd fb 92 7f 1b fd 07 73 b9 f9 f8 47 7e 1d a8 fc"
+        " d0 f0 65 cf f4 a7 65 f9 75 b1 9a ed 3e 15 b7 f9"
+        " ab 84 cb 55 71 3f 5d e7 01 68 bc d4 8a e3 20 38"
+        " 35 8c 4c 50 27 0d 5b 8f 09 9b 31 b2 27 9a 37 a9"
+        " 36 bc c7 67 2b 7d 0c 25 e1 c7 3e 3f 98 24 8c 1e"
+        " 1d de c1 92 e1 e3 86 9d dc 0e cb b3 ca a7 b3 79"
+        " fe 70 11 4f f6 d2 4b 7c c1 8c c5 c6 a4 8c 2a 7b"
+        " b2 8e 75 97 83 4f d6 35 3f 75 e1 b5 40 c4 14 b5"
+        " 4a 35 8a 35 99 64 38 09 0f ff 00 cf 74 10 cd"
+    ),
+    "app/api/events.py": bytes.fromhex(
+        "78 da 15 c8 31 0a 80 30 0c 40 d1 ab 94 4e 0a a1"
+        " 20 b5 83 83 27 09 41 82 09 d2 25 43 9b ea f5 d5"
+        " bf 3c f8 88 79 dd 60 01 24 02 cc 25 43 01 8c e1"
+        " ab a9 8f 66 81 1f ae 1e f4 56 f3 9e 86 35 bd 6a"
+        " 77 6d 07 bb ab 09 db a9 93 b0 33 84 d1 bf 5b 65"
+        " ff 4d 55 e6 48 44 2f 66 bd 1f 6a"
+    ),
+    "app/schemas/chat.py": bytes.fromhex(
+        "78 da 8d ce 41 0b 82 40 10 05 e0 bf 32 78 2a 58"
+        " 96 ac 20 0b 3c 48 99 06 d9 45 85 60 91 65 d1 d5"
+        " 16 74 5d d6 39 f4 f3 33 ac a3 e0 3b 0c bc c3 7c"
+        " 3c c6 dc 03 71 09 73 6a db 77 20 8c a1 65 6f e5"
+        " 78 74 ad 1a 3a 60 6f 45 23 41 75 a6 b7 08 e7 38"
+        " c8 78 12 3c 79 12 a6 69 10 85 fc 1e 3e a2 2c 76"
+        " 8a 82 30 77 33 39 30 66 fc 46 a9 f1 04 03 5a f0"
+        " e1 aa 64 5b ad 28 a5 04 3a a5 79 2b 75 83 2f df"
+        " 1d 9b 78 ff db 0c bd 9e ec a3 b7 c4 5e a8 6d bd"
+        " 3d d9 fd 34 23 2c aa 52 19 a1 91 ab 6a 38 41 ab"
+        " 06 64 79 7e bb 14 f3 c3 bf 4c f1 01 c9 e9 60 b0"
+    ),
+    "charts/university-ecosystem/README.md": bytes.fromhex(
+        "78 da 65 92 4f 8b db 30 10 c5 bf ca 90 4b bb 20"
+        " 3b cd bf 43 e9 29 6d 0f bb 85 2d a1 1b d8 83 09"
+        " 48 96 27 b1 88 2d 09 cd 38 d9 7c fb 8e ac 4b a1"
+        " 37 69 c4 bc 79 ef 37 6a 9a d5 97 ad da a9 66 71"
+        " f8 f9 5d c1 1b a6 9b b3 b8 b7 36 4c 9e 15 38 7f"
+        " 49 48 04 29 4c 8c 0a 8c ef e0 37 f2 3d a4 eb 21"
+        " 0c ce 3e 6a 78 61 82 5f ef c7 a5 f3 8c c9 9b 01"
+        " 9e 5f f7 3f 16 6a 71 c5 07 81 0d 23 c2 39 85 11"
+        " f4 e4 dd 0d 13 39 7e 54 26 46 e9 35 ec 82 d7 df"
+        " e0 0f 76 8e 8a f2 fe f8 06 e8 bb 18 44 8c 96 1c"
+        " ae e8 8b c6 e2 74 52 cd 7a b5 56 1b 31 ca 3d c2"
+        " 3f 12 e2 d9 26 e4 1a 8e 52 df 1f 5e 80 dc 45 da"
+        " 18 89 67 d5 36 05 d3 59 23 b7 38 51 8f 65 54 d6"
+        " 90 48 6d f8 10 ab 39 0e 26 e8 70 98 2d e6 c7 51"
+        " 01 05 68 03 f7 30 66 12 73 83 44 aa 8b 93 f5 57"
+        " b5 56 cd 7c dc ec d4 4a 4c 55 a0 69 e4 58 45 43"
+        " 24 7a 9d 86 7b 8f be 14 eb 89 30 69 90 94 84 5c"
+        " 20 ea 9b 89 ae ab 62 72 37 c3 58 89 72 69 98 e5"
+        " b7 db 12 54 5f e4 ed 6e 1e 5a 81 16 88 02 d8 77"
+        " f9 7c a7 e7 a9 9d 8b 6e c0 43 0a 56 36 14 52 2e"
+        " 94 48 ef 73 9e 7c 6f 8d bd 4e 51 e7 91 92 53 47"
+        " 93 d8 65 66 af 26 af cb 1b 6f 51 3f 65 63 36 44"
+        " 87 82 25 48 50 c3 99 79 0c 1e 3d 7f a2 ff be c4"
+        " 39 24 c0 0f 33 c6 a1 ac 65 b7 d9 a8 ad b8 05 80"
+        " cf da f9 73 12 d4 69 b2 3c 25 5c c6 40 9c 3f 50"
+        " 95 c2 80 b4 d4 4f 25 bd 60 00 cd 28 33 92 19 6a"
+        " 81 23 d8 eb ce b0 69 0d 61 dd 4b 93 ce a0 4f 7f"
+        " 01 50 7e e9 e4"
+    ),
+    "charts/university-ecosystem/templates/backend-deployment.yaml": bytes.fromhex(
+        "78 da b5 56 5d 4f db 30 14 fd 2b 56 d5 87 56 62"
+        " d2 18 6f 7b 73 9d db c6 23 b1 2d db 49 e9 00 59"
+        " 95 c8 34 b4 0e 18 14 24 c4 f8 ef bb 4d d2 38 1f"
+        " 0e 6f cb 9b ef 39 be 1f f6 3d d7 b9 bc 3c 3d fb"
+        " 7c 72 7a 72 39 21 ad ef ed ed 13 b9 fd 41 b6 77"
+        " 37 64 76 57 90 d9 f3 c3 43 f1 48 a6 bf 8a d7 39"
+        " b9 9a c4 32 85 ab c9 1c a1 fb 3d 99 fd dc 3e 95"
+        " 08 99 de 14 bb db 97 e2 f1 55 6c 7f 17 4f f3 01"
+        " 3e db dd 3e ed 71 7b 44 2d 5d 50 03 2e d3 c9 d5"
+        " 04 0d 8c b2 18 9c 86 88 9b c6 a6 21 97 8c 5a 2e"
+        " 45 1f a0 16 5c c2 53 6e 9d b1 52 d3 15 b8 05 65"
+        " e7 20 a2 31 38 d3 fc 03 c8 2d 79 02 25 2e a8 f5"
+        " 61 ca 05 cd 6c ec ac 44 e7 a5 0d 44 ce b5 14 29"
+        " 08 5b ae ad ce 8c 85 c8 29 2d 2f 38 98 d2 46 19"
+        " 03 63 aa 4d 0e 2e 14 d7 e0 52 2e 32 5b e3 06 98"
+        " 06 eb ce 61 53 d1 93 95 d4 dc c6 69 b9 fa b6 b6"
+        " 18 33 e2 20 18 34 06 6e 4c 06 ba 59 2a cd f3 43"
+        " 21 e8 c1 29 6a e3 12 e0 c2 82 16 34 71 71 4a 99"
+        " ab 62 94 c0 da b8 38 5b b8 06 6f 41 8d ad 57 25"
+        " 33 7a 39 f0 63 14 67 10 2d 30 3a 98 98 e2 8d f8"
+        " 0a 30 5f eb 12 b9 6a d3 ab f2 fb 4e 78 04 a9 92"
+        " 16 ab db 0c b0 74 49 31 07 ab 1c a2 7a a3 ca 8b"
+        " c7 10 a6 0b 52 66 79 0e 3d 8e e3 51 c3 82 94 f2"
+        " c4 1d a8 65 80 8e 07 8f d5 6e 8e 94 a1 83 08 12"
+        " 24 e8 0d a2 e7 66 0c ab bd 20 e5 e8 20 d4 90 47"
+        " 9b 39 73 8b 0c cd b6 6f d5 b0 c2 42 fa d6 ba 8f"
+        " 5a d9 b5 c0 ba 89 3c a7 4f c0 e0 4a e2 05 37 ed"
+        " dc ce a2 2d 3d c8 b1 99 4b 09 38 c3 a8 10 a0 71"
+        " 2f 5d 24 10 8d c1 b1 34 76 0c 53 52 57 18 55 aa"
+        " 1b 67 89 ba c1 8b 8f 1c 76 fb 8a 8b 90 cd d4 b3"
+        " 20 55 19 ea 87 a7 f0 5d 8a 4a 05 69 ae 1c 12 29"
+        " 86 ab cf a2 3d 42 bc 80 7b 73 c4 03 a1 61 32 d4"
+        " 7d cf e2 65 e1 01 af 5e 6f 0b 69 cf a3 61 01 06"
+        " 76 87 c2 f5 a5 d8 4a 24 a4 47 0f f7 45 e9 91 81"
+        " 32 5b a9 84 e5 e9 09 63 1a 0d 30 c6 84 da a5 06"
+        " d4 3a 46 18 4a 36 c4 ec e8 f6 43 42 47 bc bd 02"
+        " ea b1 1e 41 8e 87 3c 96 5a 8f f5 51 7e 63 b2 0e"
+        " 32 06 da ae 59 f3 ce 83 da 79 91 8f 0f eb ff 7b"
+        " 1a 7d 8f 5b bc 8b d4 26 a6 33 26 02 b0 01 8d e7"
+        " ec b0 4f 97 4b 38 ca 36 c0 a3 49 22 d7 78 8c 2c"
+        " e1 87 71 d2 f0 cd b1 cd 0f cb 66 9c 19 59 4d d0"
+        " c3 61 bc bf 4f ae af 4f f0 f7 e5 cb e0 f7 85 90"
+        " 97 ed ee b9 f8 8a ff 31 64 ff b0 23 d3 72 49 a6"
+        " e4 2f f9 f3 7c bf 2f aa bd d7 ff 00 a0 5b 97 70"
+    ),
+    "charts/university-ecosystem/templates/temporal-schema-job.yaml": bytes.fromhex(
+        "78 da 8b 8e 36 36 d4 31 d4 89 56 52 00 02 5d 85"
+        " 82 fc a2 92 62 2b 25 1d 30 17 2a 54 94 5f 92 9f"
+        " 9c 9f 63 a5 10 e2 1c 80 24 a3 00 56 6c a5 50 5d"
+        " ad a0 52 9c 5a 54 96 5a a4 97 92 58 92 98 94 58"
+        " 9c aa 07 92 51 a8 ad 55 8a 8d 8d 05 00 a5 2e 1b"
+        " 19"
+    ),
+    "charts/university-ecosystem/templates/temporal-server.yaml": bytes.fromhex(
+        "78 da 8b 8e 36 36 b0 d0 31 d4 89 56 52 00 02 5d"
+        " 85 82 fc a2 92 62 2b 25 1d 30 17 2a 54 94 5f 92"
+        " 9f 9c 9f 63 a5 10 e2 1c 80 24 a3 00 56 6c a5 50"
+        " 5d ad a0 52 9c 5a 54 96 5a a4 97 92 58 92 98 94"
+        " 58 9c aa 07 92 51 a8 ad 55 8a 8d 8d 05 00 ba 7a"
+        " 1b 50"
+    ),
+    "charts/university-ecosystem/templates/validate-config.yaml": bytes.fromhex(
+        "78 da 2d 8d cd 0a 83 30 10 06 5f e5 c3 4b 41 92"
+        " 4a 5a 4a 5f a4 b7 90 c3 ba 59 9a 80 46 c8 8f 3d"
+        " 88 ef 5e 05 2f c3 5c 86 b1 f6 6d 94 51 b6 03 b6"
+        " 4d 63 e8 f1 09 02 df 32 8d 93 80 89 83 e8 98 56"
+        " 9a a2 a7 1a 97 04 5e 52 69 b3 e4 53 6a 26 ae 98"
+        " 5b 39 40 95 03 7e 45 87 36 de 0a ae 40 3c 32 a5"
+        " af dc d1 0f d0 fb de 39 a7 ec eb f9 50 e6 58 3a"
+        " e7 fe 63 2d 29 c6"
+    ),
+    "charts/university-ecosystem/values.schema.json": bytes.fromhex(
+        "78 da 8b 8e 36 32 b3 34 d3 31 b4 d0 89 8e 8d 8d 05 00 1a ee 03 c1"
+    ),
+    "charts/university-ecosystem/values.yaml": bytes.fromhex(
+        "78 da 8b 8e b6 30 b7 d4 31 d3 89 8e 8d 8d 05 00 15 0e 03 5f"
+    ),
+    "docker-compose.full.yml": bytes.fromhex(
+        "78 da 8b 8e 36 35 d1 31 d4 89 8e 8d d5 89 36 32"
+        " 37 d3 31 81 30 8d 8d a1 a2 b1 00 90 96 08 a1"
+    ),
+    "docker-compose.yml": bytes.fromhex(
+        "78 da 8b 8e b6 34 d4 31 d2 89 8e 8d d5 89 36 36"
+        " 36 d6 31 07 31 63 01 42 12 05 e1"
+    ),
+    "scripts/quality/helm_rendered_target_overlay.py": bytes.fromhex(
+        "78 da 8b 8e b6 30 35 d2 31 d2 89 8e 8d 8d 05 00 14 ac 03 52"
+    ),
+    "start-docker.ps1": bytes.fromhex(
+        "78 da 8b 8e 36 36 30 37 d6 31 d6 89 8e 8d d5 89"
+        " 36 36 35 b1 d4 31 d4 89 56 52 00 82 94 fc e4 ec"
+        " d4 22 85 e4 fc dc 82 fc e2 54 05 07 67 08 c3 b1"
+        " 28 bd 58 41 57 37 35 af 4c 37 2d 33 27 55 41 c5"
+        " 35 af cc 0d c4 28 2e c9 2f 00 a9 2a 4a f5 2f 28"
+        " c9 cc cf 4b cc 81 ea 08 4e 2d 2a cb 4c 4e 2d 56"
+        " 8a 8d 8d 05 00 8d 72 25 3c"
+    ),
+    "tests/test_docker_startup_contracts.py": bytes.fromhex(
+        "78 da 8b 8e 36 b6 30 36 d5 31 35 d5 89 8e 8d 8d 05 00 1a d5 03 be"
+    ),
+}
+
+
+def _treejoin_step(
+    pins: dict[str, tuple[bytes, bytes]],
+    hunks: dict[str, bytes],
+    path: str,
+    actual: bytes,
+) -> bytes:
+    # Older layers name a renamed source by its previous path.
+    bound = _cleanup1212_live_path(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and bound in pins
+        and hashlib.sha256(actual).digest() == pins[bound][1]
+    ):
+        return _pr3join_restore(pins, hunks, bound, actual)
+    return actual
+
+
+def _treejoin_after_removals(path: str, actual: bytes) -> bytes:
+    """Give the removal layer the bytes it pins."""
+    return _treejoin_step(_TREEJOINSINCE_PINS, _TREEJOINSINCE_HUNKS, path, actual)
+
+
+def _treejoin_removed(path: str, actual: bytes) -> bytes:
+    return _unusedgone_source_if_current(path, _treejoin_after_removals(path, actual))
+
+
+def _treejoin_source_if_current(path: str, actual: bytes) -> bytes:
+    """Give the older layers the bytes of the last green tree."""
+    return _treejoin_step(
+        _TREEJOIN_PINS, _TREEJOIN_HUNKS, path, _treejoin_removed(path, actual)
+    )
+
+
+def _treejoin_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+_TREEJOIN_CASES = [
+    pytest.param(pins, hunks, reader, path, id=f"{step}-{path}")
+    for step, pins, hunks, reader in (
+        ("since", _TREEJOINSINCE_PINS, _TREEJOINSINCE_HUNKS, lambda _path, live: live),
+        ("before", _TREEJOIN_PINS, _TREEJOIN_HUNKS, _treejoin_removed),
+    )
+    for path in sorted(pins)
+]
+
+
+@pytest.mark.parametrize(("pins", "hunks", "reader", "path"), _TREEJOIN_CASES)
+def test_treejoin_restores_the_exact_predecessor(
+    pins: dict[str, tuple[bytes, bytes]],
+    hunks: dict[str, bytes],
+    reader: Any,
+    path: str,
+) -> None:
+    previous, current = pins[path]
+    source = reader(path, _treejoin_live_bytes(path))
+    assert hashlib.sha256(source).digest() == current
+    restored = _treejoin_step(pins, hunks, path, source)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _treejoin_step(pins, hunks, path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _treejoin_step(pins, hunks, path, source + b"\n") == source + b"\n"
+
+
+@pytest.mark.parametrize(("pins", "hunks", "reader", "path"), _TREEJOIN_CASES)
+def test_treejoin_rejects_an_unreviewed_edit(
+    pins: dict[str, tuple[bytes, bytes]],
+    hunks: dict[str, bytes],
+    reader: Any,
+    path: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    changed = reader(path, _treejoin_live_bytes(path)) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pr3join_restore(pins, hunks, path, changed)
+    previous, _current = pins[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(pins, path, (previous, hashlib.sha256(changed).digest()))
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _treejoin_step(pins, hunks, path, changed)
+
+
+def test_treejoin_leaves_other_sources_alone() -> None:
+    assert _treejoin_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- treejoin layer: end ---
