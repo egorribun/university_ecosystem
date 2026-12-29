@@ -35,7 +35,12 @@ import { IMAGE_UPLOAD_ACCEPT, checkImageUpload, type ImageUploadRefusal } from "
 import { useLocaleFormatters } from "@/i18n/formatters"
 import { formatCampusDate } from "@/utils/campusTimezone"
 import { cn } from "@/utils/cn"
-import { formatEventDateInput, resolveCampusEventDateRange } from "@/utils/eventDateTime"
+import {
+  formatEventDateInput,
+  formatInstantForCampusInput,
+  resolveCampusEventDateRange,
+  resolveCampusWallTime,
+} from "@/utils/eventDateTime"
 import {
   Alert,
   Button,
@@ -64,23 +69,65 @@ const STORY_DEFAULT_LIFETIME_MS = 24 * 60 * 60 * 1000
 const STORIES_PAGE_SIZE = 100
 const MAX_STORIES_OFFSET = 100_000
 
+const HAS_EXPLICIT_OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/i
+type StoryDateInput = { value: string; timeZone: string | null }
+type ResolvedStoryDate = { instant: string; epochMilliseconds: number }
 type StoryDateErrorKey = "stories:errors.invalidDate" | "stories:errors.expirationAfterPublish"
 type StoryDates = { published_at: string; expires_at: string } | { error: StoryDateErrorKey }
 
+function resolveStoryDateField(
+  input: StoryDateInput,
+  fallbackTimeZone: string | null,
+  original?: string
+): ResolvedStoryDate | null {
+  const effectiveZone = input.timeZone ?? fallbackTimeZone
+  if (!effectiveZone || !input.value) return null
+  if (original) {
+    const originalEpoch = HAS_EXPLICIT_OFFSET.test(original) ? Date.parse(original) : Number.NaN
+    const originalInput = formatInstantForCampusInput(original, effectiveZone)
+    if (Number.isFinite(originalEpoch) && input.value === originalInput) {
+      return { instant: original, epochMilliseconds: originalEpoch }
+    }
+  }
+  if (HAS_EXPLICIT_OFFSET.test(input.value)) {
+    const epochMilliseconds = Date.parse(input.value)
+    return Number.isFinite(epochMilliseconds) ? { instant: input.value, epochMilliseconds } : null
+  }
+  const resolution = resolveCampusWallTime(input.value, effectiveZone)
+  if (resolution.status !== "valid") return null
+  return { instant: resolution.iso, epochMilliseconds: resolution.epochMilliseconds }
+}
+
 function resolveStoryDates(
-  publishedAt: string,
-  expiresAt: string,
-  timeZone: string | null,
+  publishedAt: StoryDateInput,
+  expiresAt: StoryDateInput,
+  fallbackTimeZone: string | null,
   original?: { startsAt: string; endsAt: string }
 ): StoryDates {
-  const range = resolveCampusEventDateRange(publishedAt, expiresAt, timeZone, original)
-  if (range.valid) return { published_at: range.startsAt!, expires_at: range.endsAt! }
-  return {
-    error:
-      range.endError === "endsBeforeStarts"
-        ? "stories:errors.expirationAfterPublish"
-        : "stories:errors.invalidDate",
+  const startZone = publishedAt.timeZone ?? fallbackTimeZone
+  const endZone = expiresAt.timeZone ?? fallbackTimeZone
+  if (startZone === endZone) {
+    const range = resolveCampusEventDateRange(
+      publishedAt.value,
+      expiresAt.value,
+      startZone,
+      original
+    )
+    if (range.valid) return { published_at: range.startsAt!, expires_at: range.endsAt! }
+    return {
+      error:
+        range.endError === "endsBeforeStarts"
+          ? "stories:errors.expirationAfterPublish"
+          : "stories:errors.invalidDate",
+    }
   }
+  const start = resolveStoryDateField(publishedAt, fallbackTimeZone, original?.startsAt)
+  const end = resolveStoryDateField(expiresAt, fallbackTimeZone, original?.endsAt)
+  if (!start || !end) return { error: "stories:errors.invalidDate" }
+  if (end.epochMilliseconds <= start.epochMilliseconds) {
+    return { error: "stories:errors.expirationAfterPublish" }
+  }
+  return { published_at: start.instant, expires_at: end.instant }
 }
 
 function formatTimeLeft(expiresAt: string, now: Date, locale: string) {
@@ -109,7 +156,9 @@ type StoryFormState = {
   shortTextEn: string
   ctaUrl: string
   publishedAt: string
+  publishedAtTimeZone: string | null
   expiresAt: string
+  expiresAtTimeZone: string | null
 }
 
 const createInitialFormState = (): StoryFormState => {
@@ -122,7 +171,9 @@ const createInitialFormState = (): StoryFormState => {
     shortTextEn: "",
     ctaUrl: "",
     publishedAt: new Date(publishedAt).toISOString(),
+    publishedAtTimeZone: null,
     expiresAt: new Date(publishedAt + STORY_DEFAULT_LIFETIME_MS).toISOString(),
+    expiresAtTimeZone: null,
   }
 }
 
@@ -226,7 +277,9 @@ function StoryAdminItem({
   const isCurrentSession = () => sessionSnapshot === getSessionIdentitySnapshot()
   const { t } = useTranslation(["stories", "common", "news"])
   const [publishedAt, setPublishedAt] = useState(story.published_at)
+  const [publishedAtTimeZone, setPublishedAtTimeZone] = useState<string | null>(null)
   const [expiresAt, setExpiresAt] = useState(story.expires_at)
+  const [expiresAtTimeZone, setExpiresAtTimeZone] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [savingTime, setSavingTime] = useState(false)
   const {
@@ -247,6 +300,8 @@ function StoryAdminItem({
   useEffect(() => {
     setPublishedAt(story.published_at)
     setExpiresAt(story.expires_at)
+    setPublishedAtTimeZone(null)
+    setExpiresAtTimeZone(null)
   }, [story.published_at, story.expires_at])
 
   const timeLeft = useMemo(
@@ -269,10 +324,15 @@ function StoryAdminItem({
   const handleTimeSave = async () => {
     if (itemActionRef.current) return
     setActionError(null)
-    const dates = resolveStoryDates(publishedAt, expiresAt, timeZone, {
-      startsAt: story.published_at,
-      endsAt: story.expires_at,
-    })
+    const dates = resolveStoryDates(
+      { value: publishedAt, timeZone: publishedAtTimeZone },
+      { value: expiresAt, timeZone: expiresAtTimeZone },
+      timeZone,
+      {
+        startsAt: story.published_at,
+        endsAt: story.expires_at,
+      }
+    )
     if ("error" in dates) {
       setActionError(t(dates.error))
       return
@@ -517,14 +577,20 @@ function StoryAdminItem({
                 type="datetime-local"
                 value={formatEventDateInput(publishedAt, timeZone)}
                 fullWidth
-                onChange={(event) => setPublishedAt(event.target.value)}
+                onChange={(event) => {
+                  setPublishedAt(event.target.value)
+                  setPublishedAtTimeZone(timeZone)
+                }}
               />
               <TextField
                 label={t("stories:form.expiresAt")}
                 type="datetime-local"
                 value={formatEventDateInput(expiresAt, timeZone)}
                 fullWidth
-                onChange={(event) => setExpiresAt(event.target.value)}
+                onChange={(event) => {
+                  setExpiresAt(event.target.value)
+                  setExpiresAtTimeZone(timeZone)
+                }}
               />
             </div>
             <div className="flex flex-wrap gap-3 mt-2">
@@ -717,8 +783,15 @@ function StoriesAdminSession({
     void fetchStories()
   }, [fetchStories, queryClient, sessionSnapshot])
 
-  const handleFormChange = (field: keyof StoryFormState) => (value: string) => {
-    setFormState((prev) => ({ ...prev, [field]: value }))
+  const handleFormChange =
+    (field: "titleRu" | "titleEn" | "shortTextRu" | "shortTextEn" | "ctaUrl") =>
+    (value: string) => {
+      setFormState((prev) => ({ ...prev, [field]: value }))
+    }
+
+  const handleFormDateChange = (field: "publishedAt" | "expiresAt") => (value: string) => {
+    const zoneField = field === "publishedAt" ? "publishedAtTimeZone" : "expiresAtTimeZone"
+    setFormState((prev) => ({ ...prev, [field]: value, [zoneField]: timeZone }))
   }
 
   const clearForm = () => {
@@ -741,7 +814,11 @@ function StoriesAdminSession({
       setFormError(t("stories:errors.required"))
       return
     }
-    const dates = resolveStoryDates(formState.publishedAt, formState.expiresAt, timeZone)
+    const dates = resolveStoryDates(
+      { value: formState.publishedAt, timeZone: formState.publishedAtTimeZone },
+      { value: formState.expiresAt, timeZone: formState.expiresAtTimeZone },
+      timeZone
+    )
     if ("error" in dates) {
       setFormError(t(dates.error))
       return
@@ -873,7 +950,7 @@ function StoriesAdminSession({
                     value={formatEventDateInput(formState.publishedAt, timeZone)}
                     fullWidth
                     disabled={submitting}
-                    onChange={(event) => handleFormChange("publishedAt")(event.target.value)}
+                    onChange={(event) => handleFormDateChange("publishedAt")(event.target.value)}
                   />
                   <TextField
                     label={t("stories:form.expiresAt")}
@@ -881,7 +958,7 @@ function StoriesAdminSession({
                     value={formatEventDateInput(formState.expiresAt, timeZone)}
                     fullWidth
                     disabled={submitting}
-                    onChange={(event) => handleFormChange("expiresAt")(event.target.value)}
+                    onChange={(event) => handleFormDateChange("expiresAt")(event.target.value)}
                   />
                 </div>
 
