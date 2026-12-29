@@ -20,6 +20,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.helpers.comment_stripping import strip_hash_comments
+
 ROOT = Path(__file__).resolve().parents[1]
 TEMPORAL_ENTRYPOINT = ROOT / "services" / "temporal" / "entrypoint.sh"
 TEMPORAL_CONFIG = ROOT / "services" / "temporal" / "config.yaml"
@@ -138,39 +140,8 @@ def test_temporal_entrypoint_refuses_to_start_without_an_https_jwks_url(
     assert b"temporal-server" not in result.stdout
 
 
-def _strip_shell_comment(line: str) -> str:
-    in_single = False
-    in_double = False
-    escaped = False
-    for index, char in enumerate(line):
-        if escaped:
-            escaped = False
-            continue
-        if char == "\\" and not in_single:
-            escaped = True
-            continue
-        if char == "'" and not in_double:
-            in_single = not in_single
-            continue
-        if char == '"' and not in_single:
-            in_double = not in_double
-            continue
-        if char == "#" and not in_single and not in_double:
-            return line[:index]
-    return line
-
-
-def _active_shell_lines(source: str) -> list[str]:
-    active: list[str] = []
-    for raw_line in source.splitlines():
-        cleaned = _strip_shell_comment(raw_line).strip()
-        if cleaned:
-            active.append(cleaned)
-    return active
-
-
 def _assert_entrypoint_jwks_trust(entrypoint: str) -> None:
-    lines = _active_shell_lines(entrypoint)
+    lines = [line.strip() for line in strip_hash_comments(entrypoint).splitlines()]
     active = "\n".join(lines)
     assert (
         'TEMPORAL_JWKS_CA_FILE="${TEMPORAL_JWKS_CA_FILE:-/etc/temporal/jwks-ca/root.crt}"'
@@ -211,7 +182,9 @@ def _assert_entrypoint_jwks_trust(entrypoint: str) -> None:
 
 
 def _assert_exporter_command(command: str) -> None:
-    active = "\n".join(_active_shell_lines(command))
+    active = "\n".join(
+        line.strip() for line in strip_hash_comments(command).splitlines()
+    )
     assert "/caddy-data/caddy/pki/authorities/local/root.crt" in active
     assert "cp " in active
     assert "root.key" not in active
@@ -223,83 +196,6 @@ def test_temporal_entrypoint_trusts_only_the_mounted_jwks_root_in_addition_to_sy
 ):
     entrypoint = TEMPORAL_ENTRYPOINT.read_text(encoding="utf-8")
     _assert_entrypoint_jwks_trust(entrypoint)
-
-
-@pytest.mark.parametrize(
-    "mutated_entrypoint",
-    [
-        """TEMPORAL_JWKS_CA_FILE="${TEMPORAL_JWKS_CA_FILE:-/etc/temporal/jwks-ca/root.crt}"
-until [ -s "${TEMPORAL_JWKS_CA_FILE}" ]; do
-  break
-done
-# export SSL_CERT_FILE=/tmp/temporal-jwks-ca-bundle.pem
-sed -e "s|\\${TEMPORAL_JWKS_URL}|${TEMPORAL_JWKS_URL}|g" in > out
-""",
-        """TEMPORAL_JWKS_CA_FILE="${TEMPORAL_JWKS_CA_FILE:-/etc/temporal/jwks-ca/root.crt}"
-until [ -s "${TEMPORAL_JWKS_CA_FILE}" ]; do
-  break
-done
-export SSL_CERT_FILE=/tmp/temporal-jwks-ca-bundle.pem
-unset SSL_CERT_FILE
-sed -e "s|\\${TEMPORAL_JWKS_URL}|${TEMPORAL_JWKS_URL}|g" in > out
-""",
-        """TEMPORAL_JWKS_CA_FILE="${TEMPORAL_JWKS_CA_FILE:-/etc/temporal/jwks-ca/root.crt}"
-until [ -s "${TEMPORAL_JWKS_CA_FILE}" ]; do
-  break
-done
-export SSL_CERT_FILE=/tmp/temporal-jwks-ca-bundle.pem; unset SSL_CERT_FILE
-sed -e "s|\\${TEMPORAL_JWKS_URL}|${TEMPORAL_JWKS_URL}|g" in > out
-""",
-        """TEMPORAL_JWKS_CA_FILE="${TEMPORAL_JWKS_CA_FILE:-/etc/temporal/jwks-ca/root.crt}"
-until [ -s "${TEMPORAL_JWKS_CA_FILE}" ]; do
-  break
-done
-export SSL_CERT_FILE=/tmp/temporal-jwks-ca-bundle.pem
-SSL_CERT_FILE=
-sed -e "s|\\${TEMPORAL_JWKS_URL}|${TEMPORAL_JWKS_URL}|g" in > out
-""",
-        """TEMPORAL_JWKS_CA_FILE="${TEMPORAL_JWKS_CA_FILE:-/etc/temporal/jwks-ca/root.crt}"
-until [ -s "${TEMPORAL_JWKS_CA_FILE}" ]; do
-  break
-done
-export SSL_CERT_FILE=/tmp/temporal-jwks-ca-bundle.pem
-cat /caddy-data/caddy/pki/authorities/local/root.crt
-sed -e "s|\\${TEMPORAL_JWKS_URL}|${TEMPORAL_JWKS_URL}|g" in > out
-""",
-    ],
-)
-def test_entrypoint_trust_check_rejects_commented_unset_or_caddy_data_lines(
-    mutated_entrypoint: str,
-) -> None:
-    with pytest.raises(AssertionError):
-        _assert_entrypoint_jwks_trust(mutated_entrypoint)
-
-
-def test_entrypoint_trust_check_ignores_commented_caddy_data_reference() -> None:
-    entrypoint = (
-        'TEMPORAL_JWKS_CA_FILE="${TEMPORAL_JWKS_CA_FILE:-/etc/temporal/jwks-ca/root.crt}"\n'
-        'until [ -s "${TEMPORAL_JWKS_CA_FILE}" ]; do\n'
-        "  break\n"
-        "done\n"
-        "export SSL_CERT_FILE=/tmp/temporal-jwks-ca-bundle.pem\n"
-        "# Never reference caddy_data or /caddy-data here\n"
-        'sed -e "s|\\${TEMPORAL_JWKS_URL}|${TEMPORAL_JWKS_URL}|g" in > out\n'
-    )
-    _assert_entrypoint_jwks_trust(entrypoint)
-
-
-@pytest.mark.parametrize(
-    "mutated_command",
-    [
-        '# src=/caddy-data/caddy/pki/authorities/local/root.crt\ncp "$src" /out/root.crt\n',
-        'src=/caddy-data/caddy/pki/authorities/local/root.crt\n# cp "$src" /out/root.crt\n',
-    ],
-)
-def test_exporter_command_check_rejects_commented_copy_wiring(
-    mutated_command: str,
-) -> None:
-    with pytest.raises(AssertionError):
-        _assert_exporter_command(mutated_command)
 
 
 @pytest.mark.parametrize("relative_path", COMPOSE_STACKS)

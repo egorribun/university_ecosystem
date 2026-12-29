@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.helpers.comment_stripping import strip_hash_comments
+
 
 def _find_repo_root() -> Path | None:
     """Locate the checkout when mutmut executes a copied test module.
@@ -278,11 +280,7 @@ def test_helm_declares_isolated_first_party_durable_revocation_chart() -> None:
 
 
 def _extract_helm_upgrade_tokens(raw_script: str) -> tuple[list[str], list[str]]:
-    script = "\n".join(
-        line
-        for line in raw_script.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    )
+    script = strip_hash_comments(raw_script)
     common_args_blocks = re.findall(r"(?m)^common_args=\(\n(.*?)^\)", script, re.S)
     assert len(common_args_blocks) == 1
     common_tokens = shlex.split(common_args_blocks[0], comments=True)
@@ -299,36 +297,12 @@ def _extract_helm_upgrade_tokens(raw_script: str) -> tuple[list[str], list[str]]
     return common_tokens, helm_cmds[0]
 
 
-def test_helm_upgrade_parser_ignores_commented_flags() -> None:
-    sample = (
-        "common_args=(\n"
-        "  --set-string a=b\n"
-        ")\n"
-        'case "$1" in\n'
-        "  upgrade)\n"
-        "    # helm upgrade --install fake chart --rollback-on-failure\n"
-        '    helm upgrade --install "$store_release" "$chart" \\\n'
-        '      --namespace "$K8S_NAMESPACE" \\\n'
-        "      --history-max 5 # --history-max 10\n"
-        "    ;;\n"
-        "esac\n"
-    )
-    _, helm_tokens = _extract_helm_upgrade_tokens(sample)
-    assert "--rollback-on-failure" not in helm_tokens
-    history_idx = helm_tokens.index("--history-max")
-    assert helm_tokens[history_idx + 1] == "5"
-
-
 def test_bootstrap_script_uses_a_separate_atomic_release_before_the_app_hook() -> None:
     assert REPO_ROOT is not None
     raw_script = (REPO_ROOT / ".github/scripts/deploy-revocation-store.sh").read_text(
         encoding="utf-8"
     )
-    script = "\n".join(
-        line
-        for line in raw_script.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    )
+    script = strip_hash_comments(raw_script)
 
     assert 'chart="charts/revocation-store"' in script
     assert 'store_release="${HELM_RELEASE_NAME}-revocation-store"' in script

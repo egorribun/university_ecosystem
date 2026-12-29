@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.helpers.comment_stripping import strip_hash_comments
+
 ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts/university-ecosystem"
 
@@ -159,12 +161,8 @@ def test_helm_hpas_target_matching_deployments_and_avoid_keda_conflicts() -> Non
 
 
 def _runtime_healthcheck_cmd(dockerfile: str) -> list[str]:
-    active_lines = [
-        line
-        for line in dockerfile.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
-    folded = re.sub(r"\\\s*\n\s*", " ", "\n".join(active_lines))
+    active = strip_hash_comments(dockerfile)
+    folded = re.sub(r"\\\s*\n\s*", " ", active)
     stage: str | None = None
     healthchecks: list[list[str]] = []
     for line in folded.splitlines():

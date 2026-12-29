@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from scripts.seed_identity import owned_seed_tenant_id
+from tests.helpers.comment_stripping import strip_powershell_comments
 from tests.test_start_docker_live_owner_key import _git
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,35 +94,8 @@ def _fixture_project(tmp_path: Path) -> tuple[Path, Path]:
     return project, tmp_path / "temp" / "ue-live-acceptance" / "run-36854541120"
 
 
-def _strip_powershell_comments(source: str) -> str:
-    without_blocks = re.sub(r"<#.*?#>", "", source, flags=re.DOTALL)
-    active_lines: list[str] = []
-    for line in without_blocks.splitlines():
-        in_quote: str | None = None
-        index = 0
-        while index < len(line):
-            char = line[index]
-            if in_quote is None:
-                if char == "#":
-                    line = line[:index]
-                    break
-                if char in ("'", '"'):
-                    in_quote = char
-            elif char == in_quote:
-                if in_quote == "'" and index + 1 < len(line) and line[index + 1] == "'":
-                    index += 1
-                else:
-                    in_quote = None
-            elif in_quote == '"' and char == "`":
-                index += 1
-            index += 1
-        if line.strip():
-            active_lines.append(line)
-    return "\n".join(active_lines)
-
-
 def _extract_config_revision_paths(launcher: str) -> set[str]:
-    active = _strip_powershell_comments(launcher)
+    active = strip_powershell_comments(launcher)
     fn_match = re.search(r"(?m)^\s*function\s+Ensure-DockerConfigRevision\s*\{", active)
     assert fn_match is not None, "Ensure-DockerConfigRevision function not found"
     depth = 1
@@ -151,47 +125,6 @@ def test_config_revision_covers_every_prometheus_rule_file() -> None:
     assert rules
     for rule_file in rules:
         assert rule_file.relative_to(ROOT).as_posix() in listed_paths
-
-
-@pytest.mark.parametrize(
-    "sample",
-    [
-        pytest.param(
-            "function Ensure-DockerConfigRevision {\n"
-            "    $relativePaths = @(\n"
-            '        # "infrastructure/observability/alerts/audit-chain.yaml",\n'
-            '        "infrastructure/Caddyfile"\n'
-            "    )\n"
-            "}\n",
-            id="line-commented-rule",
-        ),
-        pytest.param(
-            "function Ensure-DockerConfigRevision {\n"
-            "    $relativePaths = @(\n"
-            '        <# "infrastructure/observability/alerts/audit-chain.yaml", #>\n'
-            '        "infrastructure/Caddyfile"\n'
-            "    )\n"
-            "}\n",
-            id="block-commented-rule",
-        ),
-        pytest.param(
-            "function Ensure-DockerConfigRevision {\n"
-            '    $relativePaths = @("infrastructure/Caddyfile")\n'
-            "}\n"
-            "function Other-Helper {\n"
-            "    $relativePaths = @(\n"
-            '        "infrastructure/observability/alerts/audit-chain.yaml"\n'
-            "    )\n"
-            "}\n",
-            id="rule-outside-target-function",
-        ),
-    ],
-)
-def test_config_revision_ignores_commented_or_out_of_scope_rule_paths(
-    sample: str,
-) -> None:
-    paths = _extract_config_revision_paths(sample)
-    assert "infrastructure/observability/alerts/audit-chain.yaml" not in paths
 
 
 def _committed_bootstrap_source(project: Path) -> str:

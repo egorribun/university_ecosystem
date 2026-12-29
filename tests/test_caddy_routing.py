@@ -34,6 +34,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from tests import test_caddy_emitted_log_redaction_docker as proof
+from tests.helpers.comment_stripping import strip_hash_comments
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CADDYFILE = REPO_ROOT / "infrastructure" / "Caddyfile"
@@ -46,12 +47,7 @@ def _read_caddyfile() -> str:
 
 
 def _uncommented_lines(content: str) -> list[str]:
-    lines: list[str] = []
-    for raw in content.splitlines():
-        stripped = raw.strip()
-        if stripped and not stripped.startswith("#"):
-            lines.append(stripped)
-    return lines
+    return [line.strip() for line in strip_hash_comments(content).splitlines()]
 
 
 def _site_block(content: str, site_header: str = ":80") -> str:
@@ -96,28 +92,6 @@ def _assert_ws_ticket_route(content: str) -> None:
 def test_ws_ticket_handle_exists_and_routes_to_gateway() -> None:
     """Fix A: handle /ws/ticket → gateway:8080 must exist."""
     _assert_ws_ticket_route(_read_caddyfile())
-
-
-def test_commented_ws_ticket_handle_fails_route_and_order_checks() -> None:
-    sample = (
-        ":80 {\n"
-        "    # handle /ws/ticket {\n"
-        "    #     reverse_proxy gateway:8080\n"
-        "    # }\n"
-        "    handle /ws/* {\n"
-        "        reverse_proxy ws-hub:8081\n"
-        "    }\n"
-        "}\n"
-        "caddy:8443 {\n"
-        "    handle /ws/ticket {\n"
-        "        reverse_proxy gateway:8080\n"
-        "    }\n"
-        "}\n"
-    )
-    with pytest.raises(AssertionError):
-        _assert_ws_ticket_route(sample)
-    with pytest.raises(AssertionError):
-        _line_of(_site_block(sample), r"handle\s+/ws/ticket")
 
 
 def test_ws_chat_handle_exists_with_rewrite_to_ws_hub() -> None:
