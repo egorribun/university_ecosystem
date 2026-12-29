@@ -194,6 +194,9 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 # here would conflict with contains_eager on the same ORM path
                 # (raises InvalidRequestError), and the JOIN avoids extra round-trips.
                 contains_eager(User.profile),
+                selectinload(User.preferences),
+                selectinload(User.education_path),
+                selectinload(User.totp_enrollments),
             )
         )
         if filters.group_id:
