@@ -40,29 +40,6 @@
   "map": {
     "title": "Campus map"
   },
-  "weather": {
-    "conditions": {
-      "clear": "Clear sky",
-      "mostlyClear": "Mostly clear",
-      "cloudy": "Overcast",
-      "fog": "Fog",
-      "drizzle": "Drizzle",
-      "freezingDrizzle": "Freezing drizzle",
-      "rain": "Rain",
-      "freezingRain": "Freezing rain",
-      "snow": "Snowfall",
-      "snowGrains": "Snow grains",
-      "rainShowers": "Rain showers",
-      "snowShowers": "Snow showers",
-      "thunderstorm": "Thunderstorm",
-      "thunderstormHail": "Thunderstorm with hail",
-      "unknown": "Weather unavailable"
-    },
-    "aria": {
-      "status": "{{condition}}. Temperature {{temperature}}°C.",
-      "statusNoTemp": "{{condition}}. Temperature unavailable."
-    }
-  },
   "installPrompt": {
     "installTitle": "Install “{{appName}}”",
     "description": "Add the app to your home screen to open your profile, schedule, and news without a browser.",

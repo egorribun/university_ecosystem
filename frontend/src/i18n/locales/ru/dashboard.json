@@ -43,8 +43,7 @@
       "unknown": "Погода недоступна"
     },
     "aria": {
-      "status": "{{label}}. {{condition}}. Температура {{temperature}}°C.",
-      "statusNoTemp": "{{label}}. {{condition}}. Температура недоступна."
+      "status": "{{label}}. {{condition}}. Температура {{temperature}}°C."
     }
   },
   "fullSchedule": "Полное расписание",
