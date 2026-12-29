@@ -24,7 +24,11 @@ const mocks = vi.hoisted(() => ({
     sendJoin: vi.fn(),
     sendLeave: vi.fn(),
   },
-  user: { id: "current-user", full_name: "Current User", role: "student" },
+  user: { id: "current-user", full_name: "Current User", role: "student" } as {
+    id: string
+    full_name: string
+    role: string
+  } | null,
 }))
 
 vi.mock("@/api/chat", () => ({ chatApi: mocks.chatApi }))
@@ -211,7 +215,7 @@ describe("room revocation handling", () => {
         mocks.chatId = "chat-2"
         rerender()
       } else {
-        mocks.user = { ...mocks.user, id: "other-user" }
+        mocks.user = { id: "other-user", full_name: "Current User", role: "student" }
         rerender()
       }
 
@@ -298,6 +302,24 @@ describe("room revocation handling", () => {
       expect(removeQueries).toHaveBeenCalledWith({ queryKey: ["messages", "chat-1"] })
     )
     expect(removeQueries).toHaveBeenCalledWith({ queryKey: ["chats", "chat-1"] })
+    unmount()
+  })
+
+  it("ignores room revocation events when there is no authenticated user", () => {
+    mocks.user = null
+    mocks.chatId = "chat-1"
+    mocks.chatApi.getChat.mockResolvedValue(cachedChat)
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    const Wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+    const { unmount } = renderHook(() => useMessengerController(), { wrapper: Wrapper })
+
+    act(() => announceRoomRevocation("chat-1"))
+
+    expect(mocks.chatApi.getCurrentChat).not.toHaveBeenCalled()
     unmount()
   })
 })

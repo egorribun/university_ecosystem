@@ -1526,7 +1526,7 @@ export const useMessengerController = () => {
   // The hub took the open chat's room away. When the server says the chat no
   // longer exists, the view closes it; otherwise the usual queries decide.
   useEffect(() => {
-    if (!selectedChatId) return undefined
+    if (!accountId || !selectedChatId) return undefined
     let current = true
     const controllers = new Set<AbortController>()
     const unsubscribe = onRoomRevocation((revokedChatId) => {
