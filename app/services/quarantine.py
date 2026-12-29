@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import database
 from app.core.config import settings
+from app.core.logging import get_logger
 from app.models.quarantine import QuarantineReservation, QuarantineStorageScope
 from app.services.storage import (
     QuarantineStorageBackend,
@@ -30,6 +31,8 @@ _MAX_SWEEP_BATCH = 1000
 # timeouts so late writes cannot slip past immediate deletion, while preventing
 # crashed or failed uploads from permanently leaking quarantine quota.
 _PENDING_RESERVATION_TTL = timedelta(minutes=15)
+
+logger = get_logger(__name__)
 
 
 class QuarantineError(RuntimeError):
@@ -308,7 +311,14 @@ class QuarantineService:
             raise ValueError("Quarantine cleanup limit is outside its bound")
         # Inventory incompleteness blocks new reservations, but should not
         # starve cleanup of records already represented in the ledger.
-        await self.ensure_inventory_complete()
+        try:
+            await self.ensure_inventory_complete()
+        except (RuntimeError, OSError) as exc:
+            logger.warning(
+                "Quarantine inventory reconciliation failed; "
+                "continuing expired row cleanup: %s",
+                exc,
+            )
         async with self.session_factory() as session:
             async with session.begin():
                 rows = (
