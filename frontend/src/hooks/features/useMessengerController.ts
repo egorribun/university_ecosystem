@@ -650,7 +650,6 @@ export const useMessengerController = () => {
   const chatsSettlementCount = useChatsSettlementCount(queryClient)
   const {
     data: canonicalChats,
-    dataUpdatedAt: chatsUpdatedAt,
     isLoading: chatsLoading,
     isFetching: chatsFetching,
     isLoadingError: chatsError,
@@ -771,7 +770,6 @@ export const useMessengerController = () => {
   const detailNeeded = !selectedChatListed || listedChat.chat_type === "group"
   const {
     data: singleChatData,
-    dataUpdatedAt: singleChatUpdatedAt,
     isFetching: singleChatFetching,
     isError: singleChatError,
     refetch: refetchSingleChat,
@@ -897,13 +895,10 @@ export const useMessengerController = () => {
       projectedSingleChat && projectedSingleChat.id === selectedChatId ? projectedSingleChat : null
     if (inList) {
       if (inList.chat_type !== "group" || !detail) return inList
-      const detailUpdatedAt = Date.parse(detail.updated_at ?? "")
-      const inListUpdatedAt = Date.parse(inList.updated_at ?? "")
-      const bothHaveUpdatedAt = Number.isFinite(detailUpdatedAt) && Number.isFinite(inListUpdatedAt)
+      // A tie keeps the list: a change of the roster does not move updated_at, and the
+      // age of a cached answer says nothing about the age of what it holds.
       const preferDetailMetadata =
-        bothHaveUpdatedAt && detailUpdatedAt !== inListUpdatedAt
-          ? detailUpdatedAt > inListUpdatedAt
-          : singleChatUpdatedAt > 0 && singleChatUpdatedAt > chatsUpdatedAt
+        Date.parse(detail.updated_at ?? "") > Date.parse(inList.updated_at ?? "")
       const readReceipts = mergeReadReceipts(inList.read_receipts, detail.read_receipts)
       if (preferDetailMetadata) {
         return {
@@ -922,14 +917,7 @@ export const useMessengerController = () => {
       }
     }
     return detail
-  }, [
-    selectedChatId,
-    singleChatData,
-    chats,
-    projectedSingleChat,
-    chatsUpdatedAt,
-    singleChatUpdatedAt,
-  ])
+  }, [selectedChatId, singleChatData, chats, projectedSingleChat])
 
   const singleChatStatus: "loading" | "error" | "unavailable" | null =
     !selectedChatId || activeChat
