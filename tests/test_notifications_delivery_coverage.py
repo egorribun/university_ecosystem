@@ -6,8 +6,7 @@ payload tag/actions normalization, skipped_topic, sent/error/exception
 delivery rows and the grade-cache invalidation hook.
 
 Harness mirrors tests/test_notifications_service.py (``configured_push_settings``
-vapid fixture + ``send_web_push`` monkeypatch via the module-level override the
-production code explicitly supports at delivery.py L264-277).
+vapid fixture + ``webpush_module.send_web_push`` monkeypatch).
 """
 
 from __future__ import annotations
@@ -269,7 +268,7 @@ async def test_sent_path_normalizes_payload(
             status_code=201,
         )
 
-    monkeypatch.setattr(notifications_delivery, "send_web_push", _fake_send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _fake_send)
 
     created = await create_notifications_for_users(
         db_session,
@@ -338,7 +337,7 @@ async def test_push_delivery_loads_user_preferences_for_quiet_hours(
             status_code=201,
         )
 
-    monkeypatch.setattr(notifications_delivery, "send_web_push", _fake_send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _fake_send)
 
     created = await create_notifications_for_users(
         db_session,
@@ -370,7 +369,7 @@ async def test_error_result_records_error_row(
             error="boom",
         )
 
-    monkeypatch.setattr(notifications_delivery, "send_web_push", _fake_send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _fake_send)
 
     await create_notifications_for_users(db_session, title="Err", user_ids=[user.id])
     rows = await _delivery_rows_for_user(db_session, user.id)
@@ -389,7 +388,7 @@ async def test_send_exception_records_exception_row(
     def _raise_send(s: PushSubscription, payload: dict[str, object]) -> WebPushResult:
         raise RuntimeError(f"push failed for {s.endpoint}")
 
-    monkeypatch.setattr(notifications_delivery, "send_web_push", _raise_send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _raise_send)
 
     await create_notifications_for_users(db_session, title="Boom", user_ids=[user.id])
     rows = await _delivery_rows_for_user(db_session, user.id)
@@ -454,7 +453,7 @@ async def test_unsupported_topic_records_skipped_topic_row(
             status="sent",
         )
 
-    monkeypatch.setattr(notifications_delivery, "send_web_push", _fake_send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _fake_send)
 
     await create_notifications_for_users(
         db_session, title="Topic", user_ids=[user.id], topic="news"
@@ -525,7 +524,7 @@ async def test_outbox_event_created_on_delivery(
             status_code=201,
         )
 
-    monkeypatch.setattr(notifications_delivery, "send_web_push", _fake_send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _fake_send)
 
     # Clean out any old stored events
     await db_session.execute(delete(StoredEvent))
@@ -559,7 +558,7 @@ async def test_webpush_timeout_records_error(
     def _timeout_send(s, payload):
         raise TimeoutError("simulate timeout")
 
-    monkeypatch.setattr(notifications_delivery, "send_web_push", _timeout_send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _timeout_send)
 
     await create_notifications_for_users(
         db_session,
@@ -964,7 +963,7 @@ async def test_direct_broadcast_records_every_outcome(
 
     delivered_metric = MagicMock()
     failed_metric = MagicMock()
-    monkeypatch.setattr(notifications_delivery, "send_web_push", _fake_send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _fake_send)
     monkeypatch.setattr(webpush_module, "process_push_results", _keep_results)
     monkeypatch.setattr(
         notifications_delivery.metrics,
@@ -1146,25 +1145,20 @@ async def test_send_timeout_keeps_the_owner_and_is_reported(
         deadlines.append(delay)
         return asyncio.timeout(delay)
 
-    monkeypatch.setattr(notifications_delivery, "send_web_push", _timeout_send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _timeout_send)
     monkeypatch.setattr(webpush_module, "process_push_results", _keep_results)
     monkeypatch.setattr(
-        notifications_delivery,
+        webpush_module,
         "asyncio",
-        SimpleNamespace(
-            Semaphore=asyncio.Semaphore,
-            gather=asyncio.gather,
-            to_thread=asyncio.to_thread,
-            timeout=_record_deadline,
-        ),
+        SimpleNamespace(**{**vars(asyncio), "timeout": _record_deadline}),
     )
 
-    with captured_log_events(notifications_delivery) as events:
+    with captured_log_events(webpush_module) as events:
         await create_notifications_for_users(
             db_session, title="Slow", user_ids=[user.id]
         )
 
-    assert deadlines == [15.0]
+    assert deadlines == [webpush_module._PUSH_CALL_TIMEOUT_SECONDS] * 2
     assert processed == [
         WebPushResult(
             subscription_id=subscription.id,
@@ -1175,8 +1169,10 @@ async def test_send_timeout_keeps_the_owner_and_is_reported(
         )
     ]
     [warning] = [entry for entry in events if entry["log_level"] == "warning"]
-    assert warning["event"] == "WebPush timeout (test path) for subscription %s"
-    assert warning["positional_args"] == (subscription.id,)
+    assert warning["event"] == "webpush.%s"
+    assert warning["positional_args"] == ("send",)
+    assert warning["extra"]["error"] == "push_timeout"
+    assert warning["extra"]["user_id"] == user.id
 
 
 @pytest.mark.asyncio

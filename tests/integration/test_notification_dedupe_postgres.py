@@ -90,7 +90,7 @@ async def test_concurrent_release_creates_one_notification(user_factory) -> None
             "app.services.notifications.delivery._is_push_configured", return_value=True
         ),
         patch(
-            "app.services.notifications.delivery.send_web_push",
+            "app.services.webpush.send_web_push",
             side_effect=AssertionError("push dispatched before commit"),
         ) as send,
     ):
@@ -143,7 +143,7 @@ async def test_concurrent_schedule_change_creates_one_notification(
             "app.services.notifications.delivery._is_push_configured", return_value=True
         ),
         patch(
-            "app.services.notifications.delivery.send_web_push",
+            "app.services.webpush.send_web_push",
             side_effect=AssertionError("push dispatched before commit"),
         ) as send,
     ):

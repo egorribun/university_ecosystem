@@ -339,7 +339,7 @@ async def test_content_created_outbox_replay_is_idempotent(
     worker = outbox_module.OutboxWorker()
 
     monkeypatch.setattr(
-        "app.services.notifications.delivery.send_web_push",
+        "app.services.webpush.send_web_push",
         AsyncMock(
             side_effect=AssertionError("push must remain behind its outbox event")
         ),
@@ -411,7 +411,7 @@ async def test_comment_outbox_process_batch_retries_and_acknowledges_durable_del
     )
     monkeypatch.setattr(outbox_module, "event_bus", bus)
     monkeypatch.setattr(
-        "app.services.notifications.delivery.send_web_push",
+        "app.services.webpush.send_web_push",
         AsyncMock(
             side_effect=AssertionError("push must remain behind its outbox event")
         ),
@@ -482,7 +482,7 @@ async def test_legacy_news_created_without_locale_reaches_notifications(
     event_handlers.configure_event_handlers()
     worker = outbox_module.OutboxWorker()
     monkeypatch.setattr(
-        "app.services.notifications.delivery.send_web_push",
+        "app.services.webpush.send_web_push",
         AsyncMock(side_effect=AssertionError("push remains behind its outbox event")),
     )
 
@@ -568,7 +568,7 @@ async def test_notification_transaction_failure_recovers_on_outbox_replay(
     )
     monkeypatch.setattr(outbox_module, "event_bus", bus)
     monkeypatch.setattr(
-        "app.services.notifications.delivery.send_web_push",
+        "app.services.webpush.send_web_push",
         AsyncMock(
             side_effect=AssertionError("push must remain behind its outbox event")
         ),
@@ -1890,7 +1890,6 @@ def _grade_delivery_harness(
             processor_pids.append(pid)
             yield session
 
-    assert notifications_delivery.send_web_push is webpush_module.send_web_push
     monkeypatch.setattr(webpush_module, "_send_push_async", fake_provider)
     monkeypatch.setattr(webpush_module, "async_session", observed_processor_sessions)
     monkeypatch.setattr(event_handlers, "async_session", real_sessions)

@@ -171,10 +171,6 @@ def push_subscription_query() -> Select[tuple[PushSubscription]]:
     )
 
 
-# Re-export for backward compatibility (used in _send_push)
-send_web_push = webpush_module.send_web_push
-
-
 async def _process_canonical_push_results(
     results: Sequence[WebPushResult],
 ) -> list[WebPushResult]:
@@ -439,8 +435,6 @@ async def _redeliver_chunk(
             .order_by(NotificationDelivery.attempted_at.desc())
         )
         for delivery in delivered_rows.scalars().all():
-            if delivery.subscription_id is None:
-                continue
             pair = (
                 uuid.UUID(str(delivery.notification_id)),
                 uuid.UUID(str(delivery.subscription_id)),
@@ -847,31 +841,9 @@ async def create_notifications_for_users(
             async with _fanout_semaphore:
                 # RED-07 (audit 2026-03-15): Delegate to webpush_module._send_push_async
                 # which enforces a 30-slot semaphore + 15 s asyncio.timeout per call.
-                _send_func = send_web_push
-                if _send_func is webpush_module.send_web_push:
-                    return await webpush_module._send_push_async(
-                        subscription, dict(payload)
-                    )
-
-                # Monkeypatched path (tests): preserve the override.
-                try:
-                    async with asyncio.timeout(15.0):
-                        return await asyncio.to_thread(
-                            _send_func, subscription, dict(payload)
-                        )
-                except TimeoutError:
-                    user_id = getattr(subscription, "user_id", None)
-                    logger.warning(
-                        "WebPush timeout (test path) for subscription %s",
-                        subscription.id,
-                    )
-                    return WebPushResult(
-                        subscription_id=subscription.id,
-                        endpoint=str(subscription.endpoint),
-                        user_id=uuid.UUID(str(user_id)) if user_id else None,
-                        status="error",
-                        error="push delivery timed out",
-                    )
+                return await webpush_module._send_push_async(
+                    subscription, dict(payload)
+                )
 
         for sub in subs:
             # ``subs_by_user`` only contains subscriptions with a non-null
