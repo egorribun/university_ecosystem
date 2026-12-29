@@ -8,9 +8,7 @@ import math
 import threading
 import time as time_module
 from dataclasses import dataclass
-from datetime import timedelta
-from functools import wraps
-from typing import TYPE_CHECKING, Any, Literal, ParamSpec, TypeVar, cast
+from typing import Any, Literal, cast
 
 from fastapi.encoders import jsonable_encoder
 from redis.asyncio import Redis
@@ -20,10 +18,6 @@ from app.core import json_codec
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.metrics import record_cache_hit, record_cache_miss, record_redis_command
-
-if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
-
 
 logger = get_logger(__name__)
 
@@ -571,83 +565,6 @@ def bounded_cache_ttl(cache: BaseCache, max_age_seconds: int) -> int:
     return min(value for value in candidates if value > 0)
 
 
-P = ParamSpec("P")
-R = TypeVar("R")
-
-
-def cached(
-    prefix: str | None = None,
-    ttl: int | timedelta | None = None,
-    _l1_ttl: int | timedelta | None = None,
-    key_builder: Callable[..., str] | None = None,
-) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
-    """
-    Decorator to cache function results in the global cache backend.
-
-    Args:
-        prefix: Optional prefix for the cache key.
-        ttl: Time to live for the cache entry (seconds or timedelta).
-        l1_ttl: Optional separate TTL for the L1 (memory) cache.
-        key_builder: Optional custom function to build the cache key.
-
-    The default key includes every positional and keyword argument. Positional
-    values are stringified, and keyword values are stringified with their names;
-    use ``key_builder`` when that representation is unsuitable for the caller's
-    data or when calls should intentionally share a key across receiver objects.
-    """
-
-    def decorator(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
-        _prefix = prefix or func.__name__
-
-        @wraps(func)
-        async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            cache = get_cache()
-            if not cache.enabled:
-                return await func(*args, **kwargs)
-
-            # Build key
-            if key_builder:
-                key = key_builder(*args, **kwargs)
-            else:
-                # Preserve every input in the default key. Dropping a first
-                # object argument can alias calls whose results depend on it.
-                key_parts = [str(arg) for arg in args]
-                key_parts.extend(f"{k}:{v}" for k, v in sorted(kwargs.items()))
-                key = ":".join(key_parts)
-
-            full_key = f"{_prefix}:{key}"
-
-            # Try get from cache
-            entry = await cache.get(full_key)
-            if entry is not None:
-                return cast(R, entry.payload)
-
-            # Compute and store
-            result = await func(*args, **kwargs)
-
-            # Resolve TTL
-            seconds = int(ttl.total_seconds()) if isinstance(ttl, timedelta) else ttl
-
-            # If TieredCache and _l1_ttl specified, set L1
-            # with separate TTL (skipping L1 altogether when _l1_ttl == 0).
-            l1_secs = (
-                int(_l1_ttl.total_seconds())
-                if isinstance(_l1_ttl, timedelta)
-                else _l1_ttl
-            )
-            if l1_secs is not None and isinstance(cache, TieredCache):
-                await cache.l2.set(full_key, result, ttl=seconds)
-                if l1_secs > 0:
-                    await cache.l1.set(full_key, result, ttl=l1_secs)
-            else:
-                await cache.set(full_key, result, ttl=seconds)
-            return result
-
-        return wrapper
-
-    return decorator
-
-
 _cache_backend: BaseCache | None = None
 _cache_backend_lock = threading.Lock()  # DCL
 
@@ -788,7 +705,6 @@ __all__ = [
     "TieredCache",
     "bounded_cache_ttl",
     "cache_payload_etag",
-    "cached",
     "create_cache_backend",
     "etag_matches",
     "format_etag",

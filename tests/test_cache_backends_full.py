@@ -17,7 +17,6 @@ from app.deps.cache import (
     RedisCache,
     TieredCache,
     _normalize_payload,
-    cached,
     create_cache_backend,
     etag_matches,
     format_etag,
@@ -204,27 +203,6 @@ class TestTieredCacheEdgeCases:
         custom_tiered = TieredCache(custom_l1, l2)
         await custom_tiered.set("item:custom", {"v": 3}, ttl=45)
         custom_l1.set.assert_awaited_once_with("item:custom", {"v": 3}, 45)
-
-    @pytest.mark.asyncio
-    async def test_cached_decorator_l1_ttl_zero_skips_l1(self):
-        """@cached(..., _l1_ttl=0) writes to L2 only and skips L1."""
-        l1 = MemoryCache(default_ttl=60)
-        l2 = MemoryCache(default_ttl=300)
-        tiered = TieredCache(l1, l2)
-        set_cache_backend(tiered)
-        try:
-
-            @cached(prefix="skip-l1", ttl=300, _l1_ttl=0)
-            async def compute(x: int) -> dict[str, int]:
-                return {"x": x}
-
-            assert await compute(9) == {"x": 9}
-            assert await l1.get("skip-l1:9") is None
-            l2_entry = await l2.get("skip-l1:9")
-            assert l2_entry is not None
-            assert l2_entry.payload == {"x": 9}
-        finally:
-            set_cache_backend(None)
 
 
 # ---------------------------------------------------------------------------
@@ -431,73 +409,6 @@ class TestRedisCacheErrors:
         assert result is not None
         assert result.stored_at > 0  # Should be current time
         await cache.close()
-
-
-# ---------------------------------------------------------------------------
-# Decorators — key_builder and edge cases
-# ---------------------------------------------------------------------------
-
-
-class TestCachedDecorator:
-    @pytest.mark.asyncio
-    async def test_with_custom_key_builder(self):
-        """Custom key_builder is used instead of default."""
-        mem = MemoryCache(default_ttl=60)
-        set_cache_backend(mem)
-
-        call_count = 0
-
-        @cached(prefix="test", key_builder=lambda x: f"custom:{x}")
-        async def my_func(x: int) -> int:
-            nonlocal call_count
-            call_count += 1
-            return x * 2
-
-        result1 = await my_func(5)
-        assert result1 == 10
-        assert call_count == 1
-
-        result2 = await my_func(5)
-        assert result2 == 10
-        assert call_count == 1  # Cached
-
-        set_cache_backend(None)
-
-    @pytest.mark.asyncio
-    async def test_cache_disabled(self):
-        """When cache is disabled, always calls the function."""
-        set_cache_backend(NullCache())
-
-        call_count = 0
-
-        @cached(prefix="test")
-        async def my_func(x: int) -> int:
-            nonlocal call_count
-            call_count += 1
-            return x * 2
-
-        await my_func(5)
-        await my_func(5)
-        assert call_count == 2  # No caching
-
-        set_cache_backend(None)
-
-    @pytest.mark.asyncio
-    async def test_cache_hit_returns_payload(self):
-        mem = MemoryCache(default_ttl=60)
-        set_cache_backend(mem)
-
-        @cached(prefix="hit")
-        async def my_func(a: str) -> str:
-            return f"computed:{a}"
-
-        r1 = await my_func("x")
-        assert r1 == "computed:x"
-
-        r2 = await my_func("x")
-        assert r2 == "computed:x"
-
-        set_cache_backend(None)
 
 
 # ---------------------------------------------------------------------------
