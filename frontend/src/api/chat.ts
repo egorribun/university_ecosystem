@@ -129,9 +129,26 @@ export const chatApi = {
    * The chat as the server holds it now. For an ordinary read the service worker
    * answers from its cache when the network is slow; this one is never cached.
    */
-  getCurrentChat: async (chatId: string): Promise<Chat> => {
+  getCurrentChat: async (
+    chatId: string,
+    options?: {
+      signal?: AbortSignal
+      backgroundRequest?: boolean
+      backgroundRetry?: "retry-after" | "never"
+    }
+  ): Promise<Chat> => {
     const url = `/chats/${encodePathIdentifier(chatId)}`
-    const response = await client.get<Chat>(url, { headers: { "Cache-Control": "no-store" } })
+    const config: ApiRequestConfig = {
+      ...(options?.signal ? { signal: options.signal } : {}),
+      ...(options?.backgroundRequest !== undefined
+        ? { backgroundRequest: options.backgroundRequest }
+        : {}),
+      ...(options?.backgroundRetry !== undefined
+        ? { backgroundRetry: options.backgroundRetry }
+        : {}),
+      headers: { "Cache-Control": "no-store" },
+    }
+    const response = await client.get<Chat>(url, config)
     return response.data
   },
 

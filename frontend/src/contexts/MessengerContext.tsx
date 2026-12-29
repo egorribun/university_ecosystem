@@ -4,6 +4,7 @@ import { useChatWebSocket } from "@/hooks/useChatWebSocket"
 import { useProjectedMessengerChats } from "@/hooks/messengerProjection"
 import { announceRoomRevocation } from "@/hooks/roomRevocation"
 import { fetchLoadedChats } from "@/api/hooks/messenger"
+import { messageEpochMicroseconds } from "@/utils/messageOrder"
 import { useAuth } from "./AuthContext"
 import type { PresenceStatus, ChatsListResponse, Chat } from "@/api/chat"
 
@@ -37,6 +38,14 @@ const isValidPresenceStatus = (value: unknown): value is PresenceStatus =>
   typeof value.active === "boolean" &&
   (value.last_seen_at === null ||
     (typeof value.last_seen_at === "string" && value.last_seen_at.length < 50))
+
+const isNewerReadAt = (existing: string, incoming: string): boolean => {
+  const incomingEpoch = messageEpochMicroseconds(incoming)
+  const existingEpoch = messageEpochMicroseconds(existing)
+  if (existingEpoch === null) return true
+  if (incomingEpoch === null) return false
+  return incomingEpoch > existingEpoch
+}
 
 export function MessengerProvider({ children }: { children: ReactNode }) {
   const { isAuth, user, endExpiredSession } = useAuth()
@@ -167,8 +176,9 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
       queryClient.setQueryData<Chat | undefined>(["chats", chatId], (old) => {
         if (!old || typeof old !== "object") return old
         const receipts = Array.isArray(old.read_receipts) ? old.read_receipts : []
-        const exists = receipts.some((r) => r?.user_id === userId)
-        const newReceipts = exists
+        const existing = receipts.find((r) => r?.user_id === userId)
+        if (existing && !isNewerReadAt(existing.last_read_at, readAt)) return old
+        const newReceipts = existing
           ? receipts.map((r) => (r?.user_id === userId ? { ...r, last_read_at: readAt } : r))
           : [...receipts, { user_id: userId, last_read_at: readAt }]
         return { ...old, read_receipts: newReceipts }
@@ -180,10 +190,11 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
         let changed = false
         const items = old.items.map((chat) => {
           if (!chat || typeof chat !== "object" || chat.id !== chatId) return chat
-          changed = true
           const receipts = Array.isArray(chat.read_receipts) ? chat.read_receipts : []
-          const exists = receipts.some((r) => r?.user_id === userId)
-          const newReceipts = exists
+          const existing = receipts.find((r) => r?.user_id === userId)
+          if (existing && !isNewerReadAt(existing.last_read_at, readAt)) return chat
+          changed = true
+          const newReceipts = existing
             ? receipts.map((r) => (r?.user_id === userId ? { ...r, last_read_at: readAt } : r))
             : [...receipts, { user_id: userId, last_read_at: readAt }]
           return { ...chat, read_receipts: newReceipts }

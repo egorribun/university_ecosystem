@@ -637,6 +637,74 @@ describe("MessengerContext", () => {
       })
     })
 
+    it("keeps read_receipts monotonic for older, equal, newer, and unparseable timestamps", () => {
+      renderHook(() => useMessenger(), { wrapper })
+      const queryClient = currentQueryClient!
+      const callArgs = mocks.useChatWebSocket.mock.calls[0]![0]
+      const onRead = callArgs.onRead as (chatId: string, userId: string, readAt: string) => void
+
+      const seedReceipt = (lastReadAt: string) => {
+        const chat = {
+          id: "chat-1",
+          participants: [],
+          unread_count: 0,
+          read_receipts: [{ user_id: "user-2", last_read_at: lastReadAt }],
+        }
+        const list = {
+          items: [chat],
+          has_more: false,
+          next_cursor: null,
+        }
+        queryClient.setQueryData(["chats", "chat-1"], chat)
+        queryClient.setQueryData(["chats"], list)
+        return {
+          chatBefore: queryClient.getQueryData(["chats", "chat-1"]),
+          listBefore: queryClient.getQueryData(["chats"]),
+        }
+      }
+
+      const readReceipt = (key: readonly unknown[]) => {
+        const data = queryClient.getQueryData<{
+          read_receipts?: Array<{ user_id: string; last_read_at: string }>
+          items?: Array<{ read_receipts?: Array<{ user_id: string; last_read_at: string }> }>
+        }>(key)
+        const receipts = data?.read_receipts ?? data?.items?.[0]?.read_receipts ?? []
+        return receipts.find((receipt) => receipt.user_id === "user-2")?.last_read_at
+      }
+
+      const olderSeed = seedReceipt("2026-01-02T12:00:00Z")
+      act(() => {
+        onRead("chat-1", "user-2", "2026-01-02T11:00:00Z")
+      })
+      expect(queryClient.getQueryData(["chats", "chat-1"])).toBe(olderSeed.chatBefore)
+      expect(queryClient.getQueryData(["chats"])).toBe(olderSeed.listBefore)
+      expect(readReceipt(["chats", "chat-1"])).toBe("2026-01-02T12:00:00Z")
+      expect(readReceipt(["chats"])).toBe("2026-01-02T12:00:00Z")
+
+      const equalSeed = seedReceipt("2026-01-02T12:00:00Z")
+      act(() => {
+        onRead("chat-1", "user-2", "2026-01-02T12:00:00Z")
+      })
+      expect(queryClient.getQueryData(["chats", "chat-1"])).toBe(equalSeed.chatBefore)
+      expect(queryClient.getQueryData(["chats"])).toBe(equalSeed.listBefore)
+      expect(readReceipt(["chats", "chat-1"])).toBe("2026-01-02T12:00:00Z")
+      expect(readReceipt(["chats"])).toBe("2026-01-02T12:00:00Z")
+
+      seedReceipt("2026-01-02T12:00:00Z")
+      act(() => {
+        onRead("chat-1", "user-2", "2026-01-02T13:00:00Z")
+      })
+      expect(readReceipt(["chats", "chat-1"])).toBe("2026-01-02T13:00:00Z")
+      expect(readReceipt(["chats"])).toBe("2026-01-02T13:00:00Z")
+
+      seedReceipt("old")
+      act(() => {
+        onRead("chat-1", "user-2", "2026-01-01T12:00:00Z")
+      })
+      expect(readReceipt(["chats", "chat-1"])).toBe("2026-01-01T12:00:00Z")
+      expect(readReceipt(["chats"])).toBe("2026-01-01T12:00:00Z")
+    })
+
     it("clears presenceMap on logout and user switch, and ignores stale callbacks", async () => {
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
       let latest!: ReturnType<typeof useMessenger>
