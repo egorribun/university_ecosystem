@@ -116,3 +116,14 @@ so it must never hold back the other events, sign-in code mail among them.
 **Negative:**
 - Additional complexity vs synchronous delivery
 - Requires background worker infrastructure
+
+## Status note (2026-12-29)
+
+The historical design above is retained as context. In the current codebase:
+
+- `NotificationQueueJob` is retired and is no longer defined in
+  `app/models/notifications.py`; durable delivery runs through the transactional
+  outbox and `NotificationDeliveryOnce`.
+- The four `NotificationRepository` methods listed above (`get_for_user()`,
+  `count_unread()`, `mark_as_read()`, and `get_by_dedupe_key()`) are superseded
+  and have been removed from `app/repositories/notification_repository.py`.
