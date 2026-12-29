@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next"
 import { Trash2 as DeleteIcon } from "lucide-react"
 import { isAxiosError } from "axios"
 import api from "@/api/client"
+import { extractApiError } from "@/utils/error"
 import { logError } from "@/app/logger"
 import {
   captureActiveTelemetryContext,
@@ -126,8 +127,13 @@ export function EventFileManager({
         // useOptimistic discards the pending placeholder when the action settles.
 
         let message = t("events:detail.messages.fileAddFailed")
-        if (isAxiosError(err) && err.response?.data?.detail) {
-          message = err.response.data.detail
+        if (isAxiosError(err)) {
+          const extracted = extractApiError(err)
+          if (extracted.details?.[0]?.message) {
+            message = extracted.details[0].message
+          } else if (typeof err.response?.data?.detail === "string") {
+            message = err.response.data.detail
+          }
         }
         onError(message)
         return createUploadErrorState(t("events:detail.upload.errors.failed"))
