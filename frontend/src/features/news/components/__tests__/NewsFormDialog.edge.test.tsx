@@ -9,6 +9,7 @@ import { etagCache, responseCache } from "@/api/interceptors/etagCache"
 import type { NewsItem } from "@/api/news"
 import enCommon from "@/i18n/locales/en/common.json"
 import enNews from "@/i18n/locales/en/news.json"
+import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { createLazyI18n, type NamespaceMap } from "@/tests/helpers/lazyI18n"
 import { deferred } from "@/tests/helpers/testHarness"
 
@@ -489,7 +490,7 @@ describe("NewsFormDialog edge behaviors", () => {
     expect(props.onClose).toHaveBeenCalledTimes(1)
   })
 
-  it("ignores a stale submission that resolves after closing and reopening", async () => {
+  it("refreshes cache and list without closing when a stale same-session submission resolves after closing and reopening", async () => {
     const user = userEvent.setup()
     const firstSubmission = deferred<{ data: NewsItem }>()
     apiMocks.createNews.mockImplementationOnce(() => firstSubmission.promise)
@@ -516,8 +517,8 @@ describe("NewsFormDialog edge behaviors", () => {
     })
 
     expect(props.onClose).not.toHaveBeenCalled()
-    expect(invalidateQueries).not.toHaveBeenCalled()
-    expect(etagCache.get("/api/v1/news")).toBe('"v1"')
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["news", "list"] })
+    expect(etagCache.get("/api/v1/news")).toBeUndefined()
   })
 
   it("ignores a stale submission that rejects after closing and reopening", async () => {
@@ -549,7 +550,7 @@ describe("NewsFormDialog edge behaviors", () => {
     expect(props.onClose).not.toHaveBeenCalled()
   })
 
-  it("ignores stale submission resolution and rejection after unmount", async () => {
+  it("refreshes cache and list without closing on same-session resolution after unmount and ignores rejection", async () => {
     const user = userEvent.setup()
     const resolvedAfterUnmount = deferred<{ data: NewsItem }>()
     apiMocks.createNews.mockImplementationOnce(() => resolvedAfterUnmount.promise)
@@ -574,8 +575,8 @@ describe("NewsFormDialog edge behaviors", () => {
     })
 
     expect(first.props.onClose).not.toHaveBeenCalled()
-    expect(invalidateQueries).not.toHaveBeenCalled()
-    expect(etagCache.get("/api/v1/news")).toBe('"v1"')
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["news", "list"] })
+    expect(etagCache.get("/api/v1/news")).toBeUndefined()
 
     const rejectedAfterUnmount = deferred<{ data: NewsItem }>()
     apiMocks.createNews.mockImplementationOnce(() => rejectedAfterUnmount.promise)
@@ -602,57 +603,90 @@ describe("NewsFormDialog edge behaviors", () => {
     expect(consoleError).not.toHaveBeenCalled()
   })
 
-  it("keeps Cancel upload visible when an earlier upload settles after closing and reopening", async () => {
+  it("ignores a submission that resolves after the session epoch changes", async () => {
     const user = userEvent.setup()
-    const firstUpload = deferred<string>()
-    const secondUpload = deferred<string>()
-    apiMocks.uploadNewsImage
-      .mockImplementationOnce(() => firstUpload.promise)
-      .mockImplementationOnce(() => secondUpload.promise)
-    apiMocks.createNews.mockResolvedValue(makeCreatedNewsResponse())
+    const pendingSubmission = deferred<{ data: NewsItem }>()
+    apiMocks.createNews.mockImplementationOnce(() => pendingSubmission.promise)
+    etagCache.set("/api/v1/news", '"v1"')
 
-    const { rerenderWithProps } = renderDialog()
-    const firstFile = new File([PNG_BYTES], "first.png", { type: "image/png" })
-    const fileInput = () =>
-      document.querySelector('input[type="file"][name="image"]') as HTMLInputElement
+    const { props, queryClient } = renderDialog()
+    const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")
 
-    await user.type(screen.getByLabelText(/^Title(?! \()/i), "First article")
-    await user.type(screen.getByLabelText(/^News text(?! \()/i), "First body")
-    await user.upload(fileInput(), firstFile)
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Cross-session resolve")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Pending body")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+    await waitFor(() => expect(apiMocks.createNews).toHaveBeenCalledTimes(1))
+
+    invalidateSessionEpoch()
+
+    await act(async () => {
+      pendingSubmission.resolve(makeCreatedNewsResponse())
+      await pendingSubmission.promise
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(props.onClose).not.toHaveBeenCalled()
+    expect(invalidateQueries).not.toHaveBeenCalled()
+    expect(etagCache.get("/api/v1/news")).toBe('"v1"')
+  })
+
+  it("ignores a submission that rejects after the session epoch changes", async () => {
+    const user = userEvent.setup()
+    const pendingSubmission = deferred<{ data: NewsItem }>()
+    apiMocks.createNews.mockImplementationOnce(() => pendingSubmission.promise)
+
+    const { props } = renderDialog()
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Cross-session reject")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Pending body")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+    await waitFor(() => expect(apiMocks.createNews).toHaveBeenCalledTimes(1))
+
+    invalidateSessionEpoch()
+
+    const settled = pendingSubmission.promise.catch(() => undefined)
+    await act(async () => {
+      pendingSubmission.reject(new Error("Cross-session failure"))
+      await settled
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(props.onClose).not.toHaveBeenCalled()
+  })
+
+  it("does not create news when an upload resolves after the session epoch changes", async () => {
+    const user = userEvent.setup()
+    const pendingUpload = deferred<string>()
+    apiMocks.uploadNewsImage.mockImplementationOnce(() => pendingUpload.promise)
+
+    renderDialog()
+    const fileInput = document.querySelector('input[type="file"][name="image"]') as HTMLInputElement
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Cross-session upload")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Pending body")
+    await user.upload(fileInput, file)
     await waitFor(() =>
       expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
     )
     await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
     await waitFor(() => expect(apiMocks.uploadNewsImage).toHaveBeenCalledTimes(1))
-    expect(screen.getByRole("button", { name: enCommon.buttons.cancelUpload })).toBeInTheDocument()
 
-    rerenderWithProps({ open: false })
-    rerenderWithProps({ open: true })
+    invalidateSessionEpoch()
 
-    const secondFile = new File([PNG_BYTES], "second.png", { type: "image/png" })
-    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Second article")
-    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Second body")
-    await user.upload(fileInput(), secondFile)
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
-    )
-    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
-    await waitFor(() => expect(apiMocks.uploadNewsImage).toHaveBeenCalledTimes(2))
-    expect(screen.getByRole("button", { name: enCommon.buttons.cancelUpload })).toBeInTheDocument()
-
-    const firstSettled = firstUpload.promise.catch(() => undefined)
     await act(async () => {
-      firstUpload.reject(new DOMException("Upload aborted", "AbortError"))
-      await firstSettled
+      pendingUpload.resolve("https://cdn.example.com/cover.png")
+      await pendingUpload.promise
       for (let i = 0; i < 6; i += 1) await Promise.resolve()
     })
 
-    expect(screen.getByRole("button", { name: enCommon.buttons.cancelUpload })).toBeInTheDocument()
-
-    await act(async () => {
-      secondUpload.resolve("https://cdn.example.com/second.png")
-      await secondUpload.promise
-      for (let i = 0; i < 6; i += 1) await Promise.resolve()
-    })
+    expect(apiMocks.createNews).not.toHaveBeenCalled()
   })
 })

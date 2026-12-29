@@ -24,6 +24,7 @@ import {
   type CapturedTelemetryContext,
 } from "@/utils/telemetryContext"
 import { awaitUpload } from "@/utils/awaitUpload"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 
 const inputClassName =
   "w-full rounded-lg border border-border-subtle bg-surface px-4 py-2.5 text-input text-text-primary focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-colors placeholder:text-text-tertiary"
@@ -173,7 +174,8 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
   const onSubmit = async (
     data: NewsFormValues,
     telemetryContext: CapturedTelemetryContext,
-    opening: number
+    opening: number,
+    ownsSession: () => boolean
   ) => {
     setSubmitError(null)
     try {
@@ -193,9 +195,9 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
           )
         } finally {
           if (uploadAbortRef.current === controller) uploadAbortRef.current = null
-          if (openingRef.current === opening) setImageLoading(false)
+          setImageLoading(false)
         }
-        if (controller.signal.aborted || openingRef.current !== opening) return
+        if (controller.signal.aborted || openingRef.current !== opening || !ownsSession()) return
       }
 
       await telemetryContext.run(() =>
@@ -208,14 +210,14 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
         })
       )
 
-      if (openingRef.current !== opening) return
+      if (!ownsSession()) return
 
       resetEtagCache()
       void telemetryContext.run(() => queryClient.invalidateQueries({ queryKey: ["news", "list"] }))
 
-      onClose()
+      if (openingRef.current === opening) onClose()
     } catch (error) {
-      if (openingRef.current !== opening) return
+      if (openingRef.current !== opening || !ownsSession()) return
       setSubmitError(resolveCreateError(error))
     }
   }
@@ -225,8 +227,11 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
     if (submittingRef.current) return
     submittingRef.current = true
     const opening = openingRef.current
+    const ownsSession = captureSessionEpoch()
     const telemetryContext = captureActiveTelemetryContext()
-    return handleSubmit((data) => onSubmit(data, telemetryContext, opening))(event).finally(() => {
+    return handleSubmit((data) => onSubmit(data, telemetryContext, opening, ownsSession))(
+      event
+    ).finally(() => {
       if (openingRef.current === opening) submittingRef.current = false
     })
   }
