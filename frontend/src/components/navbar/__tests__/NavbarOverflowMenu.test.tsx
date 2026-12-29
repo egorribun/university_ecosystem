@@ -168,7 +168,6 @@ describe("NavbarOverflowMenu", () => {
             isActive={() => false}
             go={vi.fn()}
             prefersReducedMotion={true}
-            isCompact={false}
           />
           <button type="button">Outside</button>
         </nav>
