@@ -372,6 +372,68 @@ describe("AdminUsersFeature closure", () => {
     expect(screen.getByText("common:noResults")).toBeInTheDocument()
   })
 
+  it("shows an error alert, disables group selects, and preserves assigned group values when groups fail to load", () => {
+    groupsQueryMock.mockReturnValue({ data: undefined, isError: true } as never)
+    renderFeature()
+
+    expect(screen.getByRole("alert")).toHaveTextContent("users.groupsLoadError")
+
+    const groupFilter = screen.getByLabelText("users.filters.group")
+    expect(groupFilter).toHaveAttribute("id", "group-filter")
+    expect(groupFilter).toBeDisabled()
+
+    const desktopAssigned = within(screen.getByTestId("admin-users-row-u-student")).getByRole(
+      "combobox"
+    ) as HTMLSelectElement
+    const desktopUnassigned = within(
+      screen.getByTestId("admin-users-row-u-student-empty")
+    ).getByRole("combobox") as HTMLSelectElement
+
+    const assignedCard = screen.getByRole("heading", { level: 3, name: "Student" }).parentElement
+    const unassignedCard = screen.getByRole("heading", {
+      level: 3,
+      name: "Unassigned Student",
+    }).parentElement
+    if (!assignedCard || !unassignedCard) {
+      throw new Error("Missing mobile card containers")
+    }
+    const mobileAssigned = within(assignedCard).getByRole("combobox") as HTMLSelectElement
+    const mobileUnassigned = within(unassignedCard).getByRole("combobox") as HTMLSelectElement
+
+    expect(desktopAssigned).toBeDisabled()
+    expect(desktopUnassigned).toBeDisabled()
+    expect(mobileAssigned).toBeDisabled()
+    expect(mobileUnassigned).toBeDisabled()
+
+    expect(desktopAssigned.selectedIndex).toBeGreaterThanOrEqual(0)
+    expect(desktopAssigned).toHaveValue("g1")
+    expect(mobileAssigned.selectedIndex).toBeGreaterThanOrEqual(0)
+    expect(mobileAssigned).toHaveValue("g1")
+  })
+
+  it("keeps stale groups usable without an error alert when a groups refresh fails", () => {
+    groupsQueryMock.mockReturnValue({ data: groups, isError: true } as never)
+    renderFeature()
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.queryByText("users.groupsLoadError")).not.toBeInTheDocument()
+
+    const groupFilter = screen.getByLabelText("users.filters.group")
+    expect(groupFilter).toHaveAttribute("id", "group-filter")
+    expect(groupFilter).toBeEnabled()
+
+    const studentSelects = screen.getAllByRole("combobox", { name: "users.table.groupFor" })
+    expect(studentSelects).toHaveLength(4)
+    for (const select of studentSelects) {
+      expect(select).toBeEnabled()
+    }
+
+    const desktopAssigned = within(screen.getByTestId("admin-users-row-u-student")).getByRole(
+      "combobox"
+    )
+    expect(desktopAssigned).toHaveValue("g1")
+  })
+
   it("offers the next page only while the API has more users", () => {
     const fetchNextPage = vi.fn().mockResolvedValue(undefined)
     usersQueryMock.mockReturnValue({

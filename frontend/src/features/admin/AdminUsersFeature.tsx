@@ -80,7 +80,9 @@ export function AdminUsersFeature() {
   const users = usersQuery.data ?? []
   // A failed first load is not an empty result: it gets its own message.
   const usersUnavailable = usersQuery.isError && usersQuery.data === undefined
-  const { data: groups = [] } = useAdminGroupsQuery()
+  const groupsQuery = useAdminGroupsQuery()
+  const groups = useMemo(() => groupsQuery.data ?? [], [groupsQuery.data])
+  const groupsUnavailable = groupsQuery.isError && groupsQuery.data === undefined
   const { user: userContext } = useAuth()
   const { dialogId, openStepUpFor, closeStepUp, completeStepUp } = useStepUpAction()
   const actingUserId = userContext?.id
@@ -250,10 +252,14 @@ export function AdminUsersFeature() {
             <select
               value={user.group_id ? String(user.group_id) : ""}
               onChange={(event) => void handleGroupChange(user.id, event.target.value)}
+              disabled={groupsUnavailable}
               className={selectClassName}
               aria-label={t("users.table.groupFor", { name: user.full_name })}
             >
               <option value="">-</option>
+              {groupsUnavailable && user.group_id ? (
+                <option value={String(user.group_id)}>{t("users.table.groupUnavailable")}</option>
+              ) : null}
               {groups.map((group) => (
                 <option value={String(group.id)} key={group.id}>
                   {group.name}
@@ -284,7 +290,7 @@ export function AdminUsersFeature() {
         },
       },
     ],
-    [t, roleOptions, groups, handleGroupChange, handleDelete, userContext?.id]
+    [t, roleOptions, groups, groupsUnavailable, handleGroupChange, handleDelete, userContext?.id]
   )
 
   return (
@@ -320,6 +326,7 @@ export function AdminUsersFeature() {
                   id="group-filter"
                   value={filters.group_id}
                   onChange={(e) => handleGroupFilterChange(e.target.value)}
+                  disabled={groupsUnavailable}
                   className={selectClassName}
                 >
                   <option value="">{t("users.filters.all")}</option>
@@ -347,6 +354,9 @@ export function AdminUsersFeature() {
                 </select>
               </div>
             </SectionCard>
+            {groupsUnavailable ? (
+              <Alert severity="error">{t("users.groupsLoadError")}</Alert>
+            ) : null}
           </div>
 
           {usersQuery.isPending ? (
@@ -398,10 +408,16 @@ export function AdminUsersFeature() {
                             onChange={(event) =>
                               void handleGroupChange(user.id, event.target.value)
                             }
+                            disabled={groupsUnavailable}
                             className={cn(selectClassName, "max-w-full min-w-0")}
                             aria-label={t("users.table.groupFor", { name: user.full_name })}
                           >
                             <option value="">-</option>
+                            {groupsUnavailable && user.group_id ? (
+                              <option value={String(user.group_id)}>
+                                {t("users.table.groupUnavailable")}
+                              </option>
+                            ) : null}
                             {groups.map((group) => (
                               <option value={String(group.id)} key={group.id}>
                                 {group.name}
