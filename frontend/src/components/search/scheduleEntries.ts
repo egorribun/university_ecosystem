@@ -33,7 +33,8 @@ export function getScheduleEntries(
       const type = labels.type(lesson.lesson_type, lesson.lesson_type_display)
       // Include the lesson's group when known so opening the link switches back
       // even when the schedule page is showing another group.
-      const group = lesson.group_id ? `group=${encodeURIComponent(lesson.group_id)}&` : ""
+      const groupId = lesson.group_id?.trim()
+      const group = groupId ? `group=${encodeURIComponent(groupId)}&` : ""
       const summary = [
         labels.day(lesson.weekday),
         [getTimeStr(lesson), getEndTimeStr(lesson)].filter(Boolean).join("–"),

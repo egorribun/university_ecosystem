@@ -41,10 +41,20 @@ describe("getScheduleEntries group query parameter", () => {
     ["undefined", undefined],
     ["null", null],
     ["empty string", ""],
+    ["whitespace", "   "],
   ])("omits group when group_id is %s", (_label, groupId) => {
     const [entry] = getScheduleEntries([makeLesson({ id: "lesson-3", group_id: groupId })], labels)
 
     expect(entry?.url).toBe("/schedule?lesson=lesson-3")
+  })
+
+  it("trims surrounding whitespace from group_id before encoding", () => {
+    const [entry] = getScheduleEntries(
+      [makeLesson({ id: "lesson-4", group_id: " group-1 " })],
+      labels
+    )
+
+    expect(entry?.url).toBe("/schedule?group=group-1&lesson=lesson-4")
   })
 
   it("URL-encodes special characters in group_id and id", () => {
