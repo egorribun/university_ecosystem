@@ -976,6 +976,7 @@ test("authenticated audit answers only the Open-Meteo forecast endpoint with a p
 
 // Include authenticated capture diagnostics in the existing hosted visual contract lane.
 import "./authenticated-visual-runtime-diagnostic.test.mjs"
+import "./authenticated-visual-csp-error.test.mjs"
 
 async function withVisualRequestDiagnostics(run) {
   const previousArg = process.argv[1]
