@@ -143,10 +143,12 @@ export function useScheduleData() {
   const nowTick = useScheduleClock()
   const timeZone = useCampusTimezone()
   const weekOffset = useWeekOffset()
+  const campusClock = getCampusClockParts(nowTick, timeZone)
+  const hasCampusClock = campusClock !== null
   const campusToday = getCampusToday(nowTick, timeZone)
   const realWeekStart = calendarWeekStart(campusToday)
   const shownWeekStart = offsetWeekStart(campusToday, weekOffset)
-  const automaticParity = timeZone ? weekStartParity(shownWeekStart) : null
+  const automaticParity = hasCampusClock ? weekStartParity(shownWeekStart) : null
   const [parityChoice, setParityChoice] = useState<ParityChoice | null>(null)
   const currentParity = parityInWeek(parityChoice, shownWeekStart) ?? automaticParity
   // Even choosing the current value is an explicit choice, not automatic mode.
@@ -315,7 +317,6 @@ export function useScheduleData() {
   )
 
   // ── Today's real campus state vs shown-week marks (offset 0 only) ──
-  const campusClock = getCampusClockParts(nowTick, timeZone)
   const todayIdx = campusClock === null ? -1 : campusClock.weekday - 1
   const hasRealToday = todayIdx >= 0 && todayIdx < weekdayBackend.length
   const shownTodayIdx = weekOffset === 0 ? todayIdx : -1
@@ -357,7 +358,7 @@ export function useScheduleData() {
       const jsDayOfWeekday = new Map(
         weekdayBackend.map((weekday, i): [string, number] => [weekday, (i + 1) % 7])
       )
-      if (!timeZone) {
+      if (!hasCampusClock) {
         const lessonJsDays = new Set(
           filteredSchedule.map((lesson) => jsDayOfWeekday.get(lesson.weekday))
         )
@@ -385,28 +386,45 @@ export function useScheduleData() {
         )
       )
     },
-    [filteredSchedule, groupSchedule, timeZone, weekdayBackend]
+    [filteredSchedule, groupSchedule, hasCampusClock, weekdayBackend]
   )
 
   // ── Optimistic updates ─────────────────────────────
   const captureScheduleReceipt = useCallback(():
     Pick<ScheduleUpdateReceipt, "isCurrent" | "invalidate"> | undefined => {
     if (!scheduleKey) return undefined
+    if (isHydrated && localEpoch !== getSessionEpoch()) return undefined
+    const ownsSession = !isHydrated
+      ? () => true
+      : anonymous
+        ? () => localEpoch === getSessionEpoch()
+        : captureSessionEpoch()
     const scope = scheduleQueryScope
     const revision = scope?.revision()
     if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return undefined
     if (scope && revision !== undefined && !scope.isCurrent(revision)) return undefined
     return {
-      isCurrent: () => Boolean(scope && revision !== undefined && scope.isCurrent(revision)),
+      isCurrent: () =>
+        ownsSession() && Boolean(scope && revision !== undefined && scope.isCurrent(revision)),
       invalidate: async () => {
-        if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return
+        if (!ownsSession() || !isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) {
+          return
+        }
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: scheduleKey, exact: true }),
           queryClient.invalidateQueries({ queryKey: OWN_LESSONS_QUERY_KEY }),
         ])
       },
     }
-  }, [scheduleKey, queryClient, scheduleQueryScope, isHydrated, anonymous, confirmedOwner])
+  }, [
+    scheduleKey,
+    queryClient,
+    scheduleQueryScope,
+    isHydrated,
+    anonymous,
+    confirmedOwner,
+    localEpoch,
+  ])
 
   const applyScheduleUpdate = useCallback(
     (updater: (prev: Lesson[]) => Lesson[]): ScheduleUpdateReceipt | undefined => {
@@ -428,6 +446,7 @@ export function useScheduleData() {
 
   const refresh = useCallback(() => {
     if (
+      (isHydrated && localEpoch !== getSessionEpoch()) ||
       !isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner) ||
       (scheduleQueryScope && !scheduleQueryScope.isCurrent(scheduleQueryScope.revision()))
     ) {
@@ -447,6 +466,7 @@ export function useScheduleData() {
     isHydrated,
     anonymous,
     confirmedOwner,
+    localEpoch,
   ])
 
   // True while the schedule on screen is the signed-in student's own group. Any

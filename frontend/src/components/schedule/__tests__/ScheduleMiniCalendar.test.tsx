@@ -294,4 +294,28 @@ describe("ScheduleMiniCalendar", () => {
     expect(todayArg.getMonth()).toBe(6)
     expect(todayArg.getDate()).toBe(1)
   })
+
+  it("uses nowTick instead of the wall clock when Today is clicked", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-03-10T12:00:00.000Z"))
+    const i18n = createLazyI18n(I18N_RESOURCES, { language: "en" })
+    const onMonthChange = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <CampusTimezoneProvider timeZone="Pacific/Kiritimati">
+          <ScheduleMiniCalendar
+            month={new Date(2026, 4, 1)}
+            nowTick={new Date("2026-06-30T15:00:00.000Z")}
+            onMonthChange={onMonthChange}
+          />
+        </CampusTimezoneProvider>
+      </I18nextProvider>
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Today" }))
+    const todayArg = onMonthChange.mock.calls.at(-1)?.[0] as Date
+    expect(todayArg.getFullYear()).toBe(2026)
+    expect(todayArg.getMonth()).toBe(6)
+    expect(todayArg.getDate()).toBe(1)
+  })
 })

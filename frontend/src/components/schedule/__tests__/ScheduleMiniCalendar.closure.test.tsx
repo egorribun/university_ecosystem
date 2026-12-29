@@ -743,7 +743,7 @@ describe("ScheduleMiniCalendar local date rollover", () => {
       vi.setSystemTime(clickTime)
       fireEvent.click(screen.getByRole("button", { name: "common:today" }))
 
-      expect(onMonthChange).toHaveBeenCalledExactlyOnceWith(clickTime)
+      expect(onMonthChange).toHaveBeenCalledExactlyOnceWith(afterMidnight)
       expect(onDayClick).not.toHaveBeenCalled()
       expect(screen.getByRole("grid", { name: "June 2026" })).toBeInTheDocument()
 
