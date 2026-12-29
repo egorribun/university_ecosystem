@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
+	"github.com/university-ecosystem/file-processor/internal/workflow"
 	"go.temporal.io/sdk/client"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -126,8 +127,15 @@ func TestProcessFile_OptionsAreForwardedToWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, resp.Success)
 
-	// The captured arg must be a ProcessJob with Options populated.
-	require.NotNil(t, capturedJob, "ExecuteWorkflow must receive the job argument")
+	// The captured arg must be a ProcessJob carrying every forwarded field.
+	job, ok := capturedJob.(workflow.ProcessJob)
+	require.True(t, ok, "ExecuteWorkflow argument must be a workflow.ProcessJob, got %T", capturedJob)
+	assert.Equal(t, req.Id, job.ID)
+	assert.Equal(t, req.Type, job.Type)
+	assert.Equal(t, req.SourceKey, job.SourceKey)
+	assert.Equal(t, req.DestKey, job.DestKey)
+	assert.Empty(t, job.Capability)
+	assert.Equal(t, map[string]interface{}{"width": "640", "height": "480"}, job.Options)
 }
 
 func TestProcessFile_WorkflowIDIsPrefixedWithJobID(t *testing.T) {
