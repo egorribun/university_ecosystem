@@ -1151,6 +1151,46 @@ describe("MapLibreMap", () => {
     expect(poiOpenButton).toHaveFocus()
   })
 
+  it("does not refocus a previous marker when Escape closes a popup opened via requestedPlace", () => {
+    const firstPoi = CAMPUS_POIS[0]!
+    const secondPoi = CAMPUS_POIS[1]!
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} requestedPlace={null} />
+    )
+
+    const firstPoiButton = screen.getAllByTestId("poi-open")[0]!
+    firstPoiButton.focus()
+    fireEvent.click(firstPoiButton)
+    expect(latestPoi(firstPoi.id)?.isPopupOpen).toBe(true)
+
+    rerender(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={ref}
+        requestedPlace={{ kind: "poi", id: secondPoi.id, coords: secondPoi.coords }}
+      />
+    )
+    expect(latestPoi(secondPoi.id)?.isPopupOpen).toBe(true)
+
+    const popupCloseButton = screen.getByTestId("poi-popup-close")
+    popupCloseButton.focus()
+    expect(popupCloseButton).toHaveFocus()
+
+    const escapeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      cancelable: true,
+      bubbles: true,
+    })
+    act(() => {
+      popupCloseButton.dispatchEvent(escapeEvent)
+    })
+
+    expect(escapeEvent.defaultPrevented).toBe(true)
+    expect(latestPoi(secondPoi.id)?.isPopupOpen).toBe(false)
+    expect(firstPoiButton).not.toHaveFocus()
+  })
+
   it("closes an open event popup on Escape dispatched on document", () => {
     render(
       <MapLibreMapComponent

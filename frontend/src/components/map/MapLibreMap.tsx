@@ -276,10 +276,10 @@ export function MapLibreMapComponent({
   const resizedMapInstancesRef = useRef(new WeakSet<ReturnType<MapRef["getMap"]>>())
   /** Single active popup — only one marker popup open at a time. */
   const [activePopupId, setActivePopupId] = useState<string | null>(null)
-  const popupTriggerRef = useRef<HTMLElement | null>(null)
+  const popupTriggerRef = useRef<{ id: string; element: HTMLElement } | null>(null)
   const openPopup = useCallback((id: string) => {
     popupTriggerRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
+      document.activeElement instanceof HTMLElement ? { id, element: document.activeElement } : null
     setActivePopupId(id)
   }, [])
   const closePopup = useCallback(() => {
@@ -378,7 +378,9 @@ export function MapLibreMapComponent({
       const trigger = popupTriggerRef.current
       popupTriggerRef.current = null
       setActivePopupId(null)
-      if (fromPopup && trigger?.isConnected) trigger.focus()
+      if (fromPopup && trigger?.id === activePopupId && trigger.element.isConnected) {
+        trigger.element.focus()
+      }
     }
     const handleWindow = (e: KeyboardEvent) => {
       if (e.target === e.currentTarget) handle(e)
