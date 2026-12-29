@@ -508,6 +508,36 @@ describe("Schedule — viewing another week", () => {
       expect(card).not.toHaveAttribute("aria-current", "time")
       expectHeaderCurrentLesson("Weekly Morning")
     })
+
+    it("selects today's Wednesday tab when returning to this week after leaving on another week", async () => {
+      mediaState.mobile = true
+      // Wednesday 2026-06-17 at 09:30 UTC is ISO week 25 (odd).
+      vi.setSystemTime(new Date("2026-06-17T09:30:00.000Z"))
+      useScheduleUIStore.getState().setWeekOffset(1)
+      await renderSchedule({ initialPath: "/schedule" })
+
+      await waitFor(() => expect(useScheduleUIStore.getState().weekOffset).toBe(0))
+      expect(screen.getByRole("tab", { name: /^Wed/ })).toHaveAttribute("aria-selected", "true")
+      expect(screen.getByRole("tab", { name: /^Mon/ })).toHaveAttribute("aria-selected", "false")
+    })
+
+    it("keeps an explicit Monday tab click on another week when returning to this week on Wednesday", async () => {
+      const user = userEvent.setup()
+      mediaState.mobile = true
+      // Wednesday 2026-06-17 at 09:30 UTC is ISO week 25 (odd).
+      vi.setSystemTime(new Date("2026-06-17T09:30:00.000Z"))
+      useScheduleUIStore.getState().setWeekOffset(1)
+      await renderSchedule({ initialPath: "/schedule?w=1" })
+
+      await waitFor(() => expect(useScheduleUIStore.getState().weekOffset).toBe(1))
+      await user.click(screen.getByRole("tab", { name: /^Mon/ }))
+
+      swipeHorizontal(getSwipeRoot(), 100, 220)
+
+      await waitFor(() => expect(useScheduleUIStore.getState().weekOffset).toBe(0))
+      expect(screen.getByRole("tab", { name: /^Mon/ })).toHaveAttribute("aria-selected", "true")
+      expect(screen.getByRole("tab", { name: /^Wed/ })).toHaveAttribute("aria-selected", "false")
+    })
   })
 
   describe("Mini-calendar", () => {
