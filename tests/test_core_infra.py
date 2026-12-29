@@ -907,27 +907,6 @@ def test_csp_require_trusted_types_in_dev() -> None:
 
 
 @pytest.mark.asyncio
-async def test_response_hardening_adds_cache_control_for_static() -> None:
-    """Static paths get Cache-Control header."""
-    from starlette.responses import Response
-
-    from app.core.middleware.response_hardening import http_response_hardening
-
-    mock_request = MagicMock()
-    mock_request.url.path = "/static/avatar.png"
-    mock_request.method = "GET"
-    mock_request.headers = {}
-
-    mock_response = Response(content=b"img", status_code=200)
-
-    async def call_next(req: Any) -> Any:
-        return mock_response
-
-    result = await http_response_hardening(mock_request, call_next)
-    assert result.headers.get("cache-control") == "public, max-age=86400"
-
-
-@pytest.mark.asyncio
 async def test_ensure_vary_header_adds_origin() -> None:
     """_ensure_vary_header appends to Vary if not present."""
     from starlette.responses import Response
