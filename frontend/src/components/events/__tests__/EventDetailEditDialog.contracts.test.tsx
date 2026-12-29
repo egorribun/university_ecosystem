@@ -172,8 +172,8 @@ describe("EventDetailEditDialog contracts", () => {
   it("keeps latest timestamps with seconds untouched as originalTimes after useLatest", async () => {
     const latest: Event = {
       ...baseEvent,
-      starts_at: "2026-06-15T15:00:45.000Z",
-      ends_at: "2026-06-15T17:00:45.000Z",
+      starts_at: "2026-06-15T15:00:15.000Z",
+      ends_at: "2026-06-15T15:00:45.000Z",
       version: "v2",
     }
     mocks.patch.mockRejectedValueOnce(editConflictError()).mockResolvedValueOnce({ data: latest })
@@ -187,6 +187,20 @@ describe("EventDetailEditDialog contracts", () => {
     fireEvent.click(await screen.findByRole("button", { name: "editConflict.show" }))
     fireEvent.click(await screen.findByRole("button", { name: "editConflict.useLatest" }))
 
+    fireEvent.change(screen.getByLabelText("events:form.start"), {
+      target: { value: "2026-06-15T10:00" },
+    })
+    fireEvent.change(screen.getByLabelText("events:form.start"), {
+      target: { value: "2026-06-15T11:00" },
+    })
+    fireEvent.change(screen.getByLabelText("events:form.end"), {
+      target: { value: "2026-06-15T12:00" },
+    })
+    fireEvent.change(screen.getByLabelText("events:form.end"), {
+      target: { value: "2026-06-15T11:00" },
+    })
+
+    expect(saveButton()).toBeEnabled()
     fireEvent.click(saveButton())
     await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2))
     expect(mocks.patch).toHaveBeenLastCalledWith(
