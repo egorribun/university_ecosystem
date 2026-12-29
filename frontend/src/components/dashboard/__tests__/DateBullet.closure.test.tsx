@@ -144,4 +144,36 @@ describe("DateBullet closure branches", () => {
       /^ariaDateStarts:June 15, 2026/
     )
   })
+
+  it("formats midnight hours with hourCycle h23 instead of hour12 false", () => {
+    const InstalledDateTimeFormat = Intl.DateTimeFormat
+    const capturedOptions: (Intl.DateTimeFormatOptions | undefined)[] = []
+    const intlSpy = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (
+      locales?: Intl.LocalesArgument,
+      options?: Intl.DateTimeFormatOptions
+    ) {
+      capturedOptions.push(options)
+      return new InstalledDateTimeFormat(locales, options)
+    } as typeof Intl.DateTimeFormat)
+
+    try {
+      render(
+        <CampusTimezoneProvider timeZone="UTC">
+          <DateBullet date="2026-06-15T00:15:00Z" locale="en-US" />
+        </CampusTimezoneProvider>
+      )
+
+      const timeOptions = capturedOptions.filter(
+        (options): options is Intl.DateTimeFormatOptions => options?.hour !== undefined
+      )
+      expect(timeOptions.length).toBeGreaterThan(0)
+      for (const options of timeOptions) {
+        expect(options.hourCycle).toBe("h23")
+        expect(options.hour12).toBeUndefined()
+      }
+      expect(screen.getByText("15").parentElement).toHaveAccessibleDescription(/00:15/)
+    } finally {
+      intlSpy.mockRestore()
+    }
+  })
 })

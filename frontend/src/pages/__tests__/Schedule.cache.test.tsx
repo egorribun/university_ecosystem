@@ -399,7 +399,7 @@ describe("Schedule cache handling", () => {
       let revalidation: Promise<void> | undefined
       act(() => {
         revalidation = client.invalidateQueries({
-          queryKey: pageScheduleQueryOptions("group-1").queryKey,
+          queryKey: pageScheduleQueryOptions("group-1", false, "en").queryKey,
         })
       })
       await waitFor(() => expect(requests).toBe(2))
@@ -437,7 +437,7 @@ describe("Schedule cache handling", () => {
         browserClient.setQueryData(scheduleGroupsQueryOptions().queryKey, [
           { id: "group-1", name: "First group" },
         ])
-        browserClient.setQueryData(pageScheduleQueryOptions("group-1").queryKey, [])
+        browserClient.setQueryData(pageScheduleQueryOptions("group-1", false, "en").queryKey, [])
       }
       const createScheduleRouter = async (client: QueryClient) => {
         const rootRoute = createRootRoute({ component: () => <Outlet /> })

@@ -11,7 +11,7 @@ import SmartImage from "@/components/media/SmartImage"
 import { createNews, uploadNewsImage } from "@/api/news"
 import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 import { resetEtagCache } from "@/api/client"
-import { IMAGE_UPLOAD_ACCEPT } from "@/constants/uploads"
+import { IMAGE_UPLOAD_ACCEPT, checkImageUpload } from "@/constants/uploads"
 import { cn } from "@/utils/cn"
 import {
   NEWS_CONTENT_MAX_LENGTH,
@@ -87,6 +87,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const submittingRef = useRef(false)
+  const openSessionRef = useRef(0)
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
@@ -95,14 +96,27 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
 
   // Handle image preview
   useEffect(() => {
-    if (imageFile instanceof File) {
-      const url = URL.createObjectURL(imageFile)
-      setImagePreview(url)
-      return () => URL.revokeObjectURL(url)
-    } else {
+    if (!(imageFile instanceof File)) {
       setImagePreview(null)
+      return
+    }
+    let cancelled = false
+    const session = openSessionRef.current
+    void checkImageUpload(imageFile).then((refusal) => {
+      if (cancelled || openSessionRef.current !== session) return
+      setImagePreview(refusal ? null : URL.createObjectURL(imageFile))
+    })
+    return () => {
+      cancelled = true
     }
   }, [imageFile])
+
+  useEffect(
+    () => () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview)
+    },
+    [imagePreview]
+  )
 
   // Reset form when dialog opens and cancel any upload when it closes
   useEffect(() => {
@@ -110,6 +124,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
       reset()
       setSubmitError(null)
     } else {
+      openSessionRef.current += 1
       cancelUpload()
     }
   }, [open, reset, cancelUpload])

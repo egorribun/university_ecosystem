@@ -142,10 +142,21 @@ const fetchActivitySummary = async (
         signal,
       }),
     ])
-    if (a.status === "rejected") {
-      if (g.status === "rejected" && p.status === "rejected") {
-        throw new ActivitySummaryUnavailableError()
+    const rejected = [a, g, p].filter(
+      (result): result is PromiseRejectedResult => result.status === "rejected"
+    )
+    for (const { reason } of rejected) {
+      if (isRequestCancellation(reason)) throw reason
+    }
+    if (signal?.aborted) throw signal.reason
+    for (const { reason } of rejected) {
+      const fallbackStatus = isAxiosError(reason) ? reason.response?.status : undefined
+      if (fallbackStatus === 401 || fallbackStatus === 403 || fallbackStatus === 429) {
+        throw reason
       }
+    }
+    if (rejected.length === 3) {
+      throw new ActivitySummaryUnavailableError()
     }
     return {
       attendance: a.status === "fulfilled" ? a.value.data : null,

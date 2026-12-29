@@ -285,9 +285,9 @@ describe("scheduleGroupsQueryOptions", () => {
 })
 
 describe("pageScheduleQueryOptions", () => {
-  it("queryKey for non-null groupId is ['schedule', 'group', groupId]", () => {
+  it("queryKey for non-null groupId is ['schedule', 'group', groupId, 'ru']", () => {
     const opts = pageScheduleQueryOptions("group-abc")
-    expect(opts.queryKey).toEqual(["schedule", "group", "group-abc"])
+    expect(opts.queryKey).toEqual(["schedule", "group", "group-abc", "ru"])
   })
 
   it("queryKey for null groupId is ['schedule', 'group', 'none']", () => {

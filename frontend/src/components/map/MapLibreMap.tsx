@@ -240,6 +240,8 @@ interface MapLibreMapProps {
     pitch: number
     bearing: number
   }) => void
+  /** Prevents building popups from opening when another view displays building details. */
+  suppressBuildingPopup?: boolean
 }
 
 export function MapLibreMapComponent({
@@ -256,6 +258,7 @@ export function MapLibreMapComponent({
   mapEvents,
   urlInitialViewport,
   onMapMoveEnd,
+  suppressBuildingPopup = false,
 }: MapLibreMapProps) {
   const { t, i18n } = useTranslation("map")
   const [playIntro] = useState(() =>
@@ -273,6 +276,16 @@ export function MapLibreMapComponent({
   const resizedMapInstancesRef = useRef(new WeakSet<ReturnType<MapRef["getMap"]>>())
   /** Single active popup — only one marker popup open at a time. */
   const [activePopupId, setActivePopupId] = useState<string | null>(null)
+  const popupTriggerRef = useRef<{ id: string; element: HTMLElement } | null>(null)
+  const openPopup = useCallback((id: string) => {
+    popupTriggerRef.current =
+      document.activeElement instanceof HTMLElement ? { id, element: document.activeElement } : null
+    setActivePopupId(id)
+  }, [])
+  const closePopup = useCallback(() => {
+    popupTriggerRef.current = null
+    setActivePopupId(null)
+  }, [])
   const [prevSelectedBuilding, setPrevSelectedBuilding] = useState(selectedBuilding)
   if (selectedBuilding !== prevSelectedBuilding) {
     setPrevSelectedBuilding(selectedBuilding)
@@ -312,7 +325,7 @@ export function MapLibreMapComponent({
 
   if (
     activePopupId?.startsWith("bldg-") &&
-    !filteredBuildings.some((b) => `bldg-${b.letter}` === activePopupId)
+    (suppressBuildingPopup || !filteredBuildings.some((b) => `bldg-${b.letter}` === activePopupId))
   ) {
     setActivePopupId(null)
   }
@@ -344,6 +357,41 @@ export function MapLibreMapComponent({
   useEffect(() => {
     panTo(requestedPlace?.coords)
   }, [requestedPlace, panTo])
+
+  /* ── Close open popup on Escape ── */
+  useEffect(() => {
+    if (activePopupId === null || activePopupId.startsWith("bldg-")) return
+    const handle = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return
+      const target = e.target
+      if (
+        target instanceof Element &&
+        target.closest('dialog, [role="dialog"], [role="alertdialog"]')
+      ) {
+        return
+      }
+      const activeEl = document.activeElement
+      const fromPopup =
+        (activeEl instanceof Element && Boolean(activeEl.closest(".maplibregl-popup"))) ||
+        (target instanceof Element && Boolean(target.closest(".maplibregl-popup")))
+      e.preventDefault()
+      const trigger = popupTriggerRef.current
+      popupTriggerRef.current = null
+      setActivePopupId(null)
+      if (fromPopup && trigger?.id === activePopupId && trigger.element.isConnected) {
+        trigger.element.focus()
+      }
+    }
+    const handleWindow = (e: KeyboardEvent) => {
+      if (e.target === e.currentTarget) handle(e)
+    }
+    document.addEventListener("keydown", handle)
+    window.addEventListener("keydown", handleWindow)
+    return () => {
+      document.removeEventListener("keydown", handle)
+      window.removeEventListener("keydown", handleWindow)
+    }
+  }, [activePopupId])
 
   /* ── POI data — hardcoded campus POIs (Overpass integration removed) ── */
 
@@ -536,6 +584,23 @@ export function MapLibreMapComponent({
     map.setSky(getSkyConfig(isDark, timePeriod))
   }, [isDark, timePeriod, mapRef])
 
+  /* ── Re-apply sky after MapLibre finishes loading a new style (e.g. theme toggle) ── */
+  useEffect(() => {
+    const map = mapRef?.current?.getMap()
+    if (!map || typeof map.on !== "function") return
+
+    const applySky = () => {
+      map.setSky(getSkyConfig(isDark, timePeriod))
+    }
+    map.on("style.load", applySky)
+
+    return () => {
+      if (typeof map.off === "function") {
+        map.off("style.load", applySky)
+      }
+    }
+  }, [isDark, timePeriod, mapRef, mapReady])
+
   return (
     <div
       className="maplibre-map-wrapper relative h-full min-h-[inherit]"
@@ -572,7 +637,7 @@ export function MapLibreMapComponent({
         pixelRatio={mapPixelRatio}
         onClick={() => {
           onDeselectBuilding()
-          setActivePopupId(null)
+          closePopup()
         }}
         onMoveStart={handleMoveStart}
         onMoveEnd={handleMoveEnd}
@@ -593,9 +658,12 @@ export function MapLibreMapComponent({
             isSelected={selectedBuilding === building.letter}
             isHighlighted={highlightedBuilding === building.letter}
             onClick={onSelectBuilding}
-            isPopupOpen={activePopupId === `bldg-${building.letter}`}
-            onPopupOpen={() => setActivePopupId(`bldg-${building.letter}`)}
-            onPopupClose={() => setActivePopupId(null)}
+            isPopupOpen={!suppressBuildingPopup && activePopupId === `bldg-${building.letter}`}
+            onPopupOpen={() => {
+              if (suppressBuildingPopup) closePopup()
+              else openPopup(`bldg-${building.letter}`)
+            }}
+            onPopupClose={closePopup}
             eventCount={eventCountByBuilding[building.letter] ?? 0}
             offset={markerOffsets.get(`building-${building.letter}`)}
           />
@@ -608,10 +676,10 @@ export function MapLibreMapComponent({
             poi={poi}
             isPopupOpen={activePopupId === `poi-${poi.id}`}
             onPopupOpen={() => {
-              setActivePopupId(`poi-${poi.id}`)
+              openPopup(`poi-${poi.id}`)
               onDeselectBuilding()
             }}
-            onPopupClose={() => setActivePopupId(null)}
+            onPopupClose={closePopup}
             offset={markerOffsets.get(`poi-${poi.id}`)}
           />
         ))}
@@ -623,10 +691,10 @@ export function MapLibreMapComponent({
             event={event}
             isPopupOpen={activePopupId === `evt-${event.id}`}
             onPopupOpen={() => {
-              setActivePopupId(`evt-${event.id}`)
+              openPopup(`evt-${event.id}`)
               onDeselectBuilding()
             }}
-            onPopupClose={() => setActivePopupId(null)}
+            onPopupClose={closePopup}
             offset={markerOffsets.get(`event-${event.id}`)}
           />
         ))}

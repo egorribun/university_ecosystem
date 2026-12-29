@@ -73,7 +73,7 @@ describe("useScheduleData parity contracts", () => {
   function seedClient() {
     const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [])
     return client
   }
 

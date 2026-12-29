@@ -301,7 +301,10 @@
     "badgeLabel_one": "{{count}} upcoming event",
     "badgeLabel_few": "{{count}} upcoming events",
     "badgeLabel_many": "{{count}} upcoming events",
-    "badgeLabel_other": "{{count}} upcoming events"
+    "badgeLabel_other": "{{count}} upcoming events",
+    "loadError": "Failed to load campus events.",
+    "loadMoreError": "Failed to load more campus events.",
+    "retry": "Retry"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",

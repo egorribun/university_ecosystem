@@ -157,4 +157,58 @@ describe("EventsCard date boundary handling", () => {
       browser.restore()
     }
   })
+
+  it("formats midnight event times with hourCycle h23 instead of hour12 false", () => {
+    eventsState.current = {
+      data: [
+        {
+          id: "evt-midnight-hour-cycle",
+          title: "Midnight campus talk",
+          starts_at: "2026-06-15T00:15:00.000Z",
+          location: "Main Hall",
+        },
+      ],
+      isPending: false,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+    }
+
+    const InstalledDateTimeFormat = Intl.DateTimeFormat
+    const capturedOptions: (Intl.DateTimeFormatOptions | undefined)[] = []
+    const intlSpy = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (
+      locales?: Intl.LocalesArgument,
+      options?: Intl.DateTimeFormatOptions
+    ) {
+      capturedOptions.push(options)
+      return new InstalledDateTimeFormat(locales, options)
+    } as typeof Intl.DateTimeFormat)
+
+    try {
+      const queryClient = new QueryClient()
+      render(
+        <QueryClientProvider client={queryClient}>
+          <LanguageProvider>
+            <CampusTimezoneProvider timeZone="UTC">
+              <EventsCard />
+            </CampusTimezoneProvider>
+          </LanguageProvider>
+        </QueryClientProvider>
+      )
+
+      const timeOptions = capturedOptions.filter(
+        (options): options is Intl.DateTimeFormatOptions => options?.hour !== undefined
+      )
+      expect(timeOptions.length).toBeGreaterThan(0)
+      for (const options of timeOptions) {
+        expect(options.hourCycle).toBe("h23")
+        expect(options.hour12).toBeUndefined()
+      }
+      const todayList = screen.getByRole("list", { name: "Events happening today" })
+      const eventButton = within(todayList).getByRole("button", { name: "Midnight campus talk" })
+      expect(within(eventButton).getByText("00:15")).toBeInTheDocument()
+    } finally {
+      intlSpy.mockRestore()
+    }
+  })
 })

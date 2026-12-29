@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import postcss, { type AnyNode } from "postcss"
 import { afterEach, describe, it, expect, vi } from "vitest"
 
 vi.mock("framer-motion", async () =>
@@ -82,6 +85,18 @@ describe("ExportDropdown", () => {
     const calendar = screen.getByRole("menuitem", { name: "schedule:export.googleCalendar" })
     calendar.focus()
     expect(calendar).toHaveFocus()
+
+    await user.keyboard("{Escape}")
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
+
+  it("closes the menu on Escape and keeps focus on the trigger when all items are disabled", async () => {
+    const user = userEvent.setup()
+    render(<ExportDropdown googleCalendarUrl={null} />)
+    const trigger = screen.getByRole("button", { name: /schedule:toolbar.export/ })
+    await user.click(trigger)
+    expect(screen.getByRole("menu")).toBeInTheDocument()
 
     await user.keyboard("{Escape}")
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
@@ -180,5 +195,48 @@ describe("ExportDropdown", () => {
     expect(screen.getByRole("menuitem", { name: "schedule:export.pdf" })).toBeDisabled()
     expect(screen.getByRole("menuitem", { name: "schedule:export.png" })).toBeDisabled()
     expect(screen.getByRole("menuitem", { name: "schedule:export.googleCalendar" })).toBeEnabled()
+  })
+
+  it("uses floating z-index without static positioning or mobile fixed overrides in schedule.css", () => {
+    const scheduleCss = postcss.parse(
+      readFileSync(resolve(process.cwd(), "src/styles/tokens/schedule.css"), "utf8")
+    )
+
+    const baseDeclarations = new Map<string, string>()
+    scheduleCss.walkRules((rule) => {
+      if (!rule.selectors.includes(".sched-export-dropdown")) return
+      for (let parent: AnyNode | undefined = rule.parent; parent; parent = parent.parent) {
+        if (parent.type === "atrule" && parent.name !== "layer") return
+      }
+      rule.walkDecls((declaration) => {
+        baseDeclarations.set(declaration.prop, declaration.value)
+      })
+    })
+
+    expect(baseDeclarations.get("z-index")).toBe("var(--z-floating, 1400)")
+    expect(baseDeclarations.has("position")).toBe(false)
+    expect(baseDeclarations.has("top")).toBe(false)
+    expect(baseDeclarations.has("right")).toBe(false)
+
+    const mediaOverrides: Array<{ params: string; prop: string; value: string }> = []
+    scheduleCss.walkAtRules("media", (atRule) => {
+      atRule.walkRules((rule) => {
+        if (!rule.selectors.some((selector) => selector.includes(".sched-export-dropdown"))) return
+        rule.walkDecls((declaration) => {
+          if (
+            (declaration.prop === "position" && declaration.value === "fixed") ||
+            (declaration.prop === "top" && declaration.value === "auto")
+          ) {
+            mediaOverrides.push({
+              params: atRule.params,
+              prop: declaration.prop,
+              value: declaration.value,
+            })
+          }
+        })
+      })
+    })
+
+    expect(mediaOverrides).toEqual([])
   })
 })

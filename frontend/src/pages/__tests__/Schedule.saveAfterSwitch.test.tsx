@@ -98,7 +98,7 @@ function renderSchedule(
   activeClient = client
   client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
   for (const [groupId, lessons] of Object.entries(lessonsByGroup)) {
-    client.setQueryData(pageScheduleQueryOptions(groupId).queryKey, lessons)
+    client.setQueryData(pageScheduleQueryOptions(groupId, false, "en").queryKey, lessons)
   }
   const i18n = createSyncI18n(
     { en: { schedule: enSchedule, common: enCommon } },
@@ -236,12 +236,14 @@ describe("Schedule save after switch", () => {
 
     await expectStatusMessage(enSchedule.snackbar.updated)
     expect(within(timetable()).getByText("Databases")).toBeInTheDocument()
-    expect(client.getQueryState(pageScheduleQueryOptions(GROUP_2.id).queryKey)?.isInvalidated).toBe(
-      false
-    )
-    expect(client.getQueryState(pageScheduleQueryOptions(GROUP_1.id).queryKey)?.isInvalidated).toBe(
-      true
-    )
+    expect(
+      client.getQueryState(pageScheduleQueryOptions(GROUP_2.id, false, "en").queryKey)
+        ?.isInvalidated
+    ).toBe(false)
+    expect(
+      client.getQueryState(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey)
+        ?.isInvalidated
+    ).toBe(true)
     expect(client.getQueryState(ownLessonsKey)?.isInvalidated).toBe(true)
 
     selectGroup(GROUP_1.name)
@@ -285,12 +287,14 @@ describe("Schedule save after switch", () => {
 
     await expectStatusMessage(enSchedule.snackbar.added)
     expect(within(timetable()).getByText("Databases")).toBeInTheDocument()
-    expect(client.getQueryState(pageScheduleQueryOptions(GROUP_2.id).queryKey)?.isInvalidated).toBe(
-      false
-    )
-    expect(client.getQueryState(pageScheduleQueryOptions(GROUP_1.id).queryKey)?.isInvalidated).toBe(
-      true
-    )
+    expect(
+      client.getQueryState(pageScheduleQueryOptions(GROUP_2.id, false, "en").queryKey)
+        ?.isInvalidated
+    ).toBe(false)
+    expect(
+      client.getQueryState(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey)
+        ?.isInvalidated
+    ).toBe(true)
     expect(client.getQueryState(ownLessonsKey)?.isInvalidated).toBe(true)
 
     selectGroup(GROUP_1.name)
@@ -331,9 +335,10 @@ describe("Schedule save after switch", () => {
     await waitFor(() => {
       expect(scheduleGetCalls(GROUP_1.id)).toHaveLength(1)
     })
-    expect(client.getQueryState(pageScheduleQueryOptions(GROUP_1.id).queryKey)?.isInvalidated).toBe(
-      true
-    )
+    expect(
+      client.getQueryState(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey)
+        ?.isInvalidated
+    ).toBe(true)
     expect(client.getQueryState(ownLessonsKey)?.isInvalidated).toBe(true)
 
     await act(async () => {
@@ -341,7 +346,8 @@ describe("Schedule save after switch", () => {
     })
     await waitFor(() => {
       expect(
-        client.getQueryState(pageScheduleQueryOptions(GROUP_1.id).queryKey)?.isInvalidated
+        client.getQueryState(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey)
+          ?.isInvalidated
       ).toBe(false)
     })
     await act(async () => {
@@ -355,9 +361,10 @@ describe("Schedule save after switch", () => {
     await waitFor(() => {
       expect(scheduleGetCalls(GROUP_1.id)).toHaveLength(2)
     })
-    expect(client.getQueryState(pageScheduleQueryOptions(GROUP_1.id).queryKey)?.isInvalidated).toBe(
-      true
-    )
+    expect(
+      client.getQueryState(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey)
+        ?.isInvalidated
+    ).toBe(true)
     expect(client.getQueryState(ownLessonsKey)?.isInvalidated).toBe(true)
 
     await act(async () => {
@@ -365,7 +372,8 @@ describe("Schedule save after switch", () => {
     })
     await waitFor(() => {
       expect(
-        client.getQueryState(pageScheduleQueryOptions(GROUP_1.id).queryKey)?.isInvalidated
+        client.getQueryState(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey)
+          ?.isInvalidated
       ).toBe(false)
     })
     expect(within(timetable()).getByText("Algorithms")).toBeInTheDocument()

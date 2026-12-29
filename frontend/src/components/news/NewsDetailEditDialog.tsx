@@ -289,16 +289,25 @@ export function NewsDetailEditDialog({
         updateNews(
           newsId,
           {
-            title: values.title,
-            content: values.content,
-            title_en: values.title_en,
-            content_en: values.content_en,
+            title: values.title.trim(),
+            content: values.content.trim(),
+            title_en: values.title_en.trim() || null,
+            content_en: values.content_en.trim() || null,
             image_url: finalImageUrl || null,
           },
           values.version
         )
       )
-      queryClient.setQueryData(["news", newsId, language], data)
+      queryClient.setQueryData<NewsItem>(["news", newsId, language], (prev) =>
+        prev
+          ? {
+              ...data,
+              likes_count: prev.likes_count,
+              comments_count: prev.comments_count,
+              is_liked: prev.is_liked,
+            }
+          : data
+      )
       // Not awaited: saved is saved, and a refetch may wait for the connection.
       void telemetryContext.run(() =>
         Promise.all([

@@ -198,9 +198,11 @@ describe("NewsCardEditDialog mutation contracts", () => {
 
       fireEvent.change(fileInput, { target: { files: [file] } })
       await waitFor(() => expect(createObjectURL).toHaveBeenCalledWith(file))
-      expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
-        "src",
-        "blob:contract-preview"
+      await waitFor(() =>
+        expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
+          "src",
+          "blob:contract-preview"
+        )
       )
 
       fireEvent.change(fileInput, { target: { files: [] } })
@@ -316,7 +318,8 @@ describe("NewsCardEditDialog mutation contracts", () => {
     // The upload is part of the save: closing waits for it, "Cancel upload" stops it.
     expect(cancelButton).toBeDisabled()
     expect(screen.getByRole("button", { name: "common:buttons.cancelUpload" })).toBeVisible()
-    expect(saveButton).toBeDisabled()
+    expect(saveButton).toBeEnabled()
+    expect(saveButton).toHaveAttribute("aria-disabled", "true")
     expect(saveButton).toHaveAttribute("aria-busy", "true")
 
     resolveUpload({ data: { url: "https://example.test/uploaded.png" } })
@@ -334,7 +337,8 @@ describe("NewsCardEditDialog mutation contracts", () => {
       screen.queryByRole("button", { name: "common:buttons.cancelUpload" })
     ).not.toBeInTheDocument()
     expect(cancelButton).toBeDisabled()
-    expect(saveButton).toBeDisabled()
+    expect(saveButton).toBeEnabled()
+    expect(saveButton).toHaveAttribute("aria-disabled", "true")
     expect(saveButton).toHaveAttribute("aria-busy", "true")
 
     resolvePatch({ data: {} })

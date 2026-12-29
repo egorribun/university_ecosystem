@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ComponentType } from "react"
 import { Suspense } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -55,8 +55,13 @@ vi.mock("@/hooks/useMapEvents", () => ({
   }),
 }))
 vi.mock("@/hooks/useMapWeather", () => ({ useMapWeather: () => ({ data: undefined }) }))
+const keyboardShortcuts = vi.hoisted(() => ({
+  onSelectBuilding: null as ((id: BuildingId) => void) | null,
+}))
 vi.mock("@/hooks/useMapKeyboardShortcuts", () => ({
-  useMapKeyboardShortcuts: () => undefined,
+  useMapKeyboardShortcuts: (deps: { onSelectBuilding: (id: BuildingId) => void }) => {
+    keyboardShortcuts.onSelectBuilding = deps.onSelectBuilding
+  },
 }))
 vi.mock("@/contexts/AppShellContext", () => ({
   useAppShell: () => ({
@@ -70,7 +75,7 @@ vi.mock("@/components/map/MapHeader", () => ({ MapHeader: () => null }))
 vi.mock("@/components/map/MapWeatherBadge", () => ({ MapWeatherBadge: () => null }))
 
 import { CAMPUS_DETAIL_ZOOM } from "@/constants/campus"
-import { getCampusBuildings } from "@/data/campusBuildings"
+import { type BuildingId, getCampusBuildings } from "@/data/campusBuildings"
 import { CAMPUS_POIS } from "@/data/campusPOI"
 import { MapFeature } from "@/features/map/MapFeature"
 
@@ -103,6 +108,7 @@ const panel = () => screen.queryByRole("heading", { level: 2, name: campus().mai
 
 beforeEach(() => {
   mapProps.current = null
+  keyboardShortcuts.onSelectBuilding = null
   urlState.params = {}
   urlState.setParams.mockReset()
 })
@@ -237,5 +243,73 @@ describe("MapFeature ?place=", () => {
     await renderMap({})
 
     expect(urlState.setParams).not.toHaveBeenCalled()
+  })
+})
+
+function selectSearchOption(query: string, label: string) {
+  fireEvent.change(screen.getByRole("combobox", { name: "search.ariaLabel" }), {
+    target: { value: query },
+  })
+  const option = screen.getAllByRole("option").find((item) => item.textContent?.includes(label))
+  expect(option).toBeDefined()
+  fireEvent.click(option!)
+}
+
+describe("MapFeature selection category filter", () => {
+  it("resets a hiding category filter when selecting a building from search", async () => {
+    const { main } = campus()
+    expect(main.tags).not.toContain("sports")
+    await renderMap({})
+    fireEvent.click(screen.getByRole("radio", { name: "categories.sports" }))
+    expect(mapProps.current!.activeCategory).toBe("sports")
+
+    selectSearchOption(main.letter, main.name)
+
+    expect(mapProps.current!.activeCategory).toBe("all")
+    expect(mapProps.current!.selectedBuilding).toBe(main.letter)
+  })
+
+  it("resets a hiding category filter when selecting a room from search", async () => {
+    const { main, upperRoom } = campus()
+    expect(main.tags).not.toContain("sports")
+    await renderMap({})
+    fireEvent.click(screen.getByRole("radio", { name: "categories.sports" }))
+    expect(mapProps.current!.activeCategory).toBe("sports")
+
+    selectSearchOption(upperRoom.id, upperRoom.id)
+
+    expect(mapProps.current!.activeCategory).toBe("all")
+    expect(mapProps.current!.selectedBuilding).toBe(main.letter)
+    expect(upperRoom.name).toBeTruthy()
+    expect(screen.getByTestId("selected-room-name")).toHaveTextContent(upperRoom.name!)
+  })
+
+  it("keeps a category filter that includes the building selected from search", async () => {
+    const { main } = campus()
+    const includedTag = main.tags[0]!
+    await renderMap({})
+    fireEvent.click(screen.getByRole("radio", { name: `categories.${includedTag}` }))
+    expect(mapProps.current!.activeCategory).toBe(includedTag)
+
+    selectSearchOption(main.letter, main.name)
+
+    expect(mapProps.current!.activeCategory).toBe(includedTag)
+    expect(mapProps.current!.selectedBuilding).toBe(main.letter)
+  })
+
+  it("resets a hiding category filter when selecting a building with a keyboard shortcut", async () => {
+    const { main } = campus()
+    expect(main.tags).not.toContain("sports")
+    await renderMap({})
+    fireEvent.click(screen.getByRole("radio", { name: "categories.sports" }))
+    expect(mapProps.current!.activeCategory).toBe("sports")
+    expect(keyboardShortcuts.onSelectBuilding).not.toBeNull()
+
+    act(() => {
+      keyboardShortcuts.onSelectBuilding!(main.letter)
+    })
+
+    expect(mapProps.current!.activeCategory).toBe("all")
+    expect(mapProps.current!.selectedBuilding).toBe(main.letter)
   })
 })

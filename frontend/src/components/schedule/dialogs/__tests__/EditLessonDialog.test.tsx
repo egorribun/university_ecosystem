@@ -536,3 +536,125 @@ describe("EditLessonDialog and a save that settles after its form was left", () 
     expect(screen.getByLabelText("schedule:form.room")).toHaveValue(OTHER.room)
   })
 })
+
+const ALIAS_LESSON: Lesson = {
+  ...SAMPLE,
+  id: "l-alias",
+  lesson_type: "ПЗ",
+}
+
+const ALIAS_IDS: Record<string, string> = {
+  ПЗ: "practice",
+  Лекция: "lecture",
+  Семинар: "seminar",
+  Lecture: "lecture",
+}
+
+const BACKEND_TYPES: Record<string, string> = {
+  lecture: "lecture_backend",
+  practice: "practice_backend",
+}
+
+function OpenAliasHarness({ children }: { children: ReactNode }) {
+  const { openDialog } = useSchedulePage()
+  useEffect(() => {
+    openDialog("edit", ALIAS_LESSON)
+  }, [openDialog])
+  return <>{children}</>
+}
+
+function renderAliasDialog() {
+  const props = {
+    lessonTypeOptions: baseProps.lessonTypeOptions,
+    toBackendLessonType: (v?: string | null) => (v ? (BACKEND_TYPES[v] ?? v) : ""),
+    toLessonTypeId: (v?: string | null) => (v ? (ALIAS_IDS[v] ?? v) : ""),
+    applyScheduleUpdate: vi.fn(),
+    refresh: vi.fn(),
+  }
+  const view = render(
+    <SchedulePageProvider>
+      <OpenAliasHarness>
+        <EditLessonDialog {...props} />
+      </OpenAliasHarness>
+    </SchedulePageProvider>
+  )
+  return { ...view, props }
+}
+
+describe("EditLessonDialog with backend lesson type aliases", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("displays the localized label for a backend alias instead of the placeholder", () => {
+    renderAliasDialog()
+    const trigger = screen.getByRole("combobox", { name: "schedule:form.lessonType" })
+    expect(trigger).toHaveTextContent("Практика")
+    expect(trigger).not.toHaveTextContent("schedule:form.lessonType")
+  })
+
+  it("omits lesson_type when saving only a room edit on an aliased lesson", async () => {
+    const user = userEvent.setup()
+    const patchSpy = vi.spyOn(api, "patch").mockResolvedValueOnce({ data: {} })
+    renderAliasDialog()
+
+    await user.type(screen.getByLabelText("schedule:form.room"), "a")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1))
+    const [url, rawBody] = patchSpy.mock.calls[0]!
+    expect(url).toBe(`/schedule/${ALIAS_LESSON.id}`)
+    const body = JSON.parse(JSON.stringify(rawBody)) as Record<string, unknown>
+    expect(body).toStrictEqual({ room: `${ALIAS_LESSON.room}a` })
+    expect(body).not.toHaveProperty("lesson_type")
+  })
+
+  it("sends the mapped backend lesson type after selecting a new option", async () => {
+    const user = userEvent.setup()
+    const patchSpy = vi.spyOn(api, "patch").mockResolvedValueOnce({ data: {} })
+    const { props } = renderAliasDialog()
+
+    await user.click(screen.getByRole("combobox", { name: "schedule:form.lessonType" }))
+    await user.click(await screen.findByRole("option", { name: "Лекция" }))
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1))
+    const [url, rawBody] = patchSpy.mock.calls[0]!
+    expect(url).toBe(`/schedule/${ALIAS_LESSON.id}`)
+    const body = JSON.parse(JSON.stringify(rawBody)) as Record<string, unknown>
+    expect(body).toStrictEqual({ lesson_type: props.toBackendLessonType("lecture") })
+  })
+
+  it("treats switching an aliased lesson type away and back as unchanged on cancel", async () => {
+    const user = userEvent.setup()
+    renderAliasDialog()
+
+    await user.click(screen.getByRole("combobox", { name: "schedule:form.lessonType" }))
+    await user.click(await screen.findByRole("option", { name: "Лекция" }))
+    await user.click(screen.getByRole("combobox", { name: "schedule:form.lessonType" }))
+    await user.click(await screen.findByRole("option", { name: "Практика" }))
+    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
+  it("omits lesson_type when saving a room edit after switching an aliased type away and back", async () => {
+    const user = userEvent.setup()
+    const patchSpy = vi.spyOn(api, "patch").mockResolvedValueOnce({ data: {} })
+    renderAliasDialog()
+
+    await user.click(screen.getByRole("combobox", { name: "schedule:form.lessonType" }))
+    await user.click(await screen.findByRole("option", { name: "Лекция" }))
+    await user.click(screen.getByRole("combobox", { name: "schedule:form.lessonType" }))
+    await user.click(await screen.findByRole("option", { name: "Практика" }))
+    await user.type(screen.getByLabelText("schedule:form.room"), "a")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1))
+    const [url, rawBody] = patchSpy.mock.calls[0]!
+    expect(url).toBe(`/schedule/${ALIAS_LESSON.id}`)
+    const body = JSON.parse(JSON.stringify(rawBody)) as Record<string, unknown>
+    expect(body).toStrictEqual({ room: `${ALIAS_LESSON.room}a` })
+    expect(body).not.toHaveProperty("lesson_type")
+  })
+})

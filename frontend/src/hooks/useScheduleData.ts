@@ -219,7 +219,7 @@ export function useScheduleData() {
 
   // ── TanStack Query: Schedule ───────────────────────
   const activeGroupId = isIdentityUnconfirmed ? null : selectedGroup
-  const scheduleKey = useMemo(
+  const scheduleGroupKey = useMemo(
     () =>
       activeGroupId == null
         ? null
@@ -228,10 +228,20 @@ export function useScheduleData() {
           : scheduleQueryKey(activeGroupId),
     [activeGroupId, anonymous]
   )
+  const scheduleKey = useMemo(
+    () => (scheduleGroupKey ? ([...scheduleGroupKey, translation.language] as const) : null),
+    [scheduleGroupKey, translation.language]
+  )
   const scheduleOptions = pageScheduleQueryOptions(activeGroupId, anonymous, translation.language)
   const scheduleQuery = useQuery({
     ...scheduleOptions,
     queryFn: (context) => runScopedQuery(() => scheduleOptions.queryFn(context)),
+    placeholderData: () => {
+      if (!scheduleGroupKey) return undefined
+      return queryClient
+        .getQueriesData<Lesson[]>({ queryKey: scheduleGroupKey })
+        .find(([, data]) => data !== undefined)?.[1]
+    },
   })
   const scheduleQueryScope = useMemo<ScheduleQueryScope | null>(() => {
     if (!scheduleKey) return null
@@ -391,7 +401,7 @@ export function useScheduleData() {
   // ── Optimistic updates ─────────────────────────────
   const captureScheduleReceipt = useCallback(():
     Pick<ScheduleUpdateReceipt, "isCurrent" | "invalidate"> | undefined => {
-    if (!scheduleKey) return undefined
+    if (!scheduleGroupKey || !scheduleKey) return undefined
     const scope = scheduleQueryScope
     const revision = scope?.revision()
     if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return undefined
@@ -401,12 +411,20 @@ export function useScheduleData() {
       invalidate: async () => {
         if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey: scheduleKey, exact: true }),
+          queryClient.invalidateQueries({ queryKey: scheduleGroupKey }),
           queryClient.invalidateQueries({ queryKey: OWN_LESSONS_QUERY_KEY }),
         ])
       },
     }
-  }, [scheduleKey, queryClient, scheduleQueryScope, isHydrated, anonymous, confirmedOwner])
+  }, [
+    scheduleGroupKey,
+    scheduleKey,
+    queryClient,
+    scheduleQueryScope,
+    isHydrated,
+    anonymous,
+    confirmedOwner,
+  ])
 
   const applyScheduleUpdate = useCallback(
     (updater: (prev: Lesson[]) => Lesson[]): ScheduleUpdateReceipt | undefined => {
@@ -434,15 +452,15 @@ export function useScheduleData() {
       return
     }
     queryClient.invalidateQueries({ queryKey: groupsQueryKey })
-    if (scheduleKey) {
-      queryClient.invalidateQueries({ queryKey: scheduleKey })
+    if (scheduleGroupKey) {
+      queryClient.invalidateQueries({ queryKey: scheduleGroupKey })
       // A teacher finds the same lessons in search, through a query of its own.
       queryClient.invalidateQueries({ queryKey: OWN_LESSONS_QUERY_KEY })
     }
   }, [
     queryClient,
     groupsQueryKey,
-    scheduleKey,
+    scheduleGroupKey,
     scheduleQueryScope,
     isHydrated,
     anonymous,
@@ -495,6 +513,7 @@ export function useScheduleData() {
     defaultLessonType: config.defaultLessonType,
     getLessonTypeColor: config.getLessonTypeColor,
     toBackendLessonType: config.toBackendLessonType,
+    toLessonTypeId: config.toLessonTypeId,
 
     // Time/State (from useScheduleTime)
     todayIdx: shownTodayIdx,

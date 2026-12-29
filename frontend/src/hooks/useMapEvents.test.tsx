@@ -45,17 +45,25 @@ function wrapperWithLanguage(client: QueryClient, language: "en" | "ru") {
 
 const mockEventsState = vi.hoisted(() => ({
   events: [] as unknown[],
+  error: null as Error | null,
   hasNextPage: false,
   isFetchingNextPage: false,
+  isError: false,
+  isFetchNextPageError: false,
   fetchNextPage: vi.fn(),
+  refetch: vi.fn(),
 }))
 
 vi.mock("@/api/hooks/events", () => ({
   useEventsListQuery: () => ({
     events: mockEventsState.events,
+    error: mockEventsState.error,
     hasNextPage: mockEventsState.hasNextPage,
     isFetchingNextPage: mockEventsState.isFetchingNextPage,
+    isError: mockEventsState.isError,
+    isFetchNextPageError: mockEventsState.isFetchNextPageError,
     fetchNextPage: mockEventsState.fetchNextPage,
+    refetch: mockEventsState.refetch,
   }),
 }))
 
@@ -68,9 +76,13 @@ const stubEventsHook = (events: unknown[], hasNextPage = false, isFetchingNextPa
 afterEach(() => {
   vi.restoreAllMocks()
   mockEventsState.events = []
+  mockEventsState.error = null
   mockEventsState.hasNextPage = false
   mockEventsState.isFetchingNextPage = false
+  mockEventsState.isError = false
+  mockEventsState.isFetchNextPageError = false
   mockEventsState.fetchNextPage = vi.fn()
+  mockEventsState.refetch = vi.fn()
 })
 
 describe("useMapEvents — empty", () => {
@@ -425,5 +437,46 @@ describe("useMapEvents — building resolution", () => {
       ["blank-original", "ПА-201"],
       ["blank-localized", "Main Building 305"],
     ])
+  })
+})
+
+describe("useMapEvents — error state", () => {
+  it("returns isError and forwards refetch", () => {
+    const refetch = vi.fn()
+    mockEventsState.isError = true
+    mockEventsState.refetch = refetch
+    stubEventsHook([])
+
+    const client = newClient()
+    const { result } = renderHook(() => useMapEvents(), {
+      wrapper: wrapper(client),
+    })
+
+    expect(result.current.isError).toBe(true)
+    expect(result.current.isFetchNextPageError).toBe(false)
+    act(() => {
+      result.current.refetch()
+    })
+    expect(refetch).toHaveBeenCalledOnce()
+  })
+
+  it("returns isFetchNextPageError and forwards fetchNextPage", () => {
+    const fetchNextPage = vi.fn()
+    mockEventsState.isError = true
+    mockEventsState.isFetchNextPageError = true
+    mockEventsState.fetchNextPage = fetchNextPage
+    stubEventsHook([], true)
+
+    const client = newClient()
+    const { result } = renderHook(() => useMapEvents(), {
+      wrapper: wrapper(client),
+    })
+
+    expect(result.current.isError).toBe(true)
+    expect(result.current.isFetchNextPageError).toBe(true)
+    act(() => {
+      result.current.loadMoreEvents()
+    })
+    expect(fetchNextPage).toHaveBeenCalledOnce()
   })
 })
