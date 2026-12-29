@@ -206,17 +206,20 @@ export function applyReadFrame(
   if (!old || !frame.read_at) return old
   const readAtEpoch = messageEpochMicroseconds(frame.read_at)
   if (readAtEpoch === null) return old
-  return {
-    ...old,
-    items: old.items.map((m) => {
-      if (m.sender_id === frame.user_id) return m
-      const createdAtEpoch = messageEpochMicroseconds(m.created_at)
-      if (createdAtEpoch === null || createdAtEpoch > readAtEpoch) return m
-      const existingReadAtEpoch = m.read_at ? messageEpochMicroseconds(m.read_at) : null
-      if (existingReadAtEpoch !== null && readAtEpoch < existingReadAtEpoch) return m
-      return { ...m, read_status: true, read_at: frame.read_at }
-    }),
-  }
+  let changed = false
+  const items = old.items.map((m) => {
+    if (m.sender_id === frame.user_id) return m
+    const createdAtEpoch = messageEpochMicroseconds(m.created_at)
+    if (createdAtEpoch === null || createdAtEpoch > readAtEpoch) return m
+    const existingReadAtEpoch = m.read_at ? messageEpochMicroseconds(m.read_at) : null
+    if (existingReadAtEpoch !== null && readAtEpoch < existingReadAtEpoch) return m
+    if (m.read_status && existingReadAtEpoch !== null && readAtEpoch === existingReadAtEpoch) {
+      return m
+    }
+    changed = true
+    return { ...m, read_status: true, read_at: frame.read_at }
+  })
+  return changed ? { ...old, items } : old
 }
 
 /** The type of a chat as the list or the detail cache knows it; undefined when neither does. */
@@ -613,8 +616,33 @@ export function useChatWebSocket({
 
   useEffect(() => {
     const suppressedEchoes = suppressedEchoesRef.current
-    const unsubscribe = queryClient.getMutationCache().subscribe(() => {
-      if (suppressedEchoes.size === 0 || !transportEnabledRef.current) return
+    const markSuppressedStale = () => {
+      if (suppressedEchoes.size === 0) return
+      const pendingChatIds = [...suppressedEchoes.keys()]
+      suppressedEchoes.clear()
+      for (const chatId of pendingChatIds) {
+        void queryClient.invalidateQueries({
+          queryKey: ["messages", chatId],
+          refetchType: "none",
+        })
+      }
+      void queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
+    }
+    if (!enabled) {
+      markSuppressedStale()
+      return
+    }
+    const unsubscribe = queryClient.getMutationCache().subscribe((event) => {
+      if (
+        suppressedEchoes.size === 0 ||
+        !mountedRef.current ||
+        !transportEnabledRef.current ||
+        !isCurrentBrowserSession() ||
+        event.type !== "updated" ||
+        (event.action.type !== "success" && event.action.type !== "error")
+      ) {
+        return
+      }
       const pendingChatIds = new Set<string>()
       for (const mutation of queryClient
         .getMutationCache()
@@ -628,28 +656,40 @@ export function useChatWebSocket({
         const items =
           queryClient.getQueryData<MessagesListResponse>(["messages", chatId])?.items ?? []
         if ([...messageIds].some((id) => !items.some((message) => message.id === id))) {
-          void queryClient.invalidateQueries({
+          const earlier = queryClient.getQueryState(["messages", chatId])
+          const sharesEarlierRequest =
+            earlier?.fetchStatus === "fetching" && earlier.data === undefined
+          const accountEpoch = accountEpochRef.current
+          const ownsSession = captureSessionEpoch()
+          const invalidation = queryClient.invalidateQueries({
             queryKey: ["messages", chatId],
             refetchType: "active",
           })
           void queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" })
+          if (sharesEarlierRequest) {
+            void invalidation.then(() => {
+              if (
+                !mountedRef.current ||
+                !transportEnabledRef.current ||
+                accountEpochRef.current !== accountEpoch ||
+                !ownsSession()
+              ) {
+                return
+              }
+              void queryClient.invalidateQueries({
+                queryKey: ["messages", chatId],
+                refetchType: "active",
+              })
+            })
+          }
         }
       }
     })
     return () => {
       unsubscribe()
-      if (suppressedEchoes.size === 0) return
-      const pendingChatIds = [...suppressedEchoes.keys()]
-      suppressedEchoes.clear()
-      for (const chatId of pendingChatIds) {
-        void queryClient.invalidateQueries({
-          queryKey: ["messages", chatId],
-          refetchType: "none",
-        })
-      }
-      void queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
+      markSuppressedStale()
     }
-  }, [queryClient])
+  }, [queryClient, enabled])
 
   const sendRoomJoin = useConstant(
     () =>

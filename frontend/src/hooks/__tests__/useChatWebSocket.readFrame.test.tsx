@@ -238,6 +238,28 @@ describe("applyReadFrame", () => {
       read_at: expectedReadAt,
     })
   })
+
+  it.each([
+    ["the exact same read_at timestamp", READ_AT, READ_AT],
+    [
+      "an equivalent read_at instant with a different offset",
+      "2026-08-25T15:00:00.123456+03:00",
+      READ_AT,
+    ],
+    ["an older incoming read_at timestamp", "2026-08-25T12:05:00.000000Z", READ_AT],
+    ["an unparseable incoming read_at timestamp", READ_AT, "not-a-timestamp"],
+  ])("preserves cache and item references for %s", (_label, existingReadAt, incomingReadAt) => {
+    const alreadyRead = makeMessage({
+      id: MSG_EARLIER,
+      read_status: true,
+      read_at: existingReadAt,
+    })
+    const cache = makeHistory([alreadyRead])
+    const updated = applyReadFrame(cache, { user_id: PEER, read_at: incomingReadAt })
+
+    expect(updated).toBe(cache)
+    expect(updated?.items[0]).toBe(alreadyRead)
+  })
 })
 
 describe("useChatWebSocket read frame handling", () => {
