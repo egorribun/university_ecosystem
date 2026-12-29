@@ -866,7 +866,6 @@ it("resyncs room history once when room admission is confirmed through the real 
     await act(async () => socket.open())
     await waitFor(() => expect(session.result.current.messagesLoading).toBe(false))
     const before = roomFetches()
-    expect(roomFetches()).toBe(before)
     await admit(socket)
     await waitFor(() => expect(roomFetches()).toBe(before + 1))
     session.unmount()

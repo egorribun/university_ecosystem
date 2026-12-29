@@ -47,9 +47,10 @@ def test_optimize_image_rejects_svg() -> None:
     with (
         patch.object(images, "VIPS_AVAILABLE", True),
         patch.object(images, "optimize_image_vips", mock_vips),
-        pytest.raises(ValueError, match="SVG images are not supported"),
+        pytest.raises(ValueError) as exc_info_plain,
     ):
         images.optimize_image(safe_svg, content_type="image/svg+xml")
+    assert str(exc_info_plain.value) == "SVG images are not supported"
     mock_vips.assert_not_called()
 
     # Malicious SVG with XXE payload
@@ -62,8 +63,9 @@ def test_optimize_image_rejects_svg() -> None:
       <text x="0" y="20">&xxe;</text>
     </svg>"""
 
-    with pytest.raises(ValueError, match="SVG images are not supported"):
+    with pytest.raises(ValueError) as exc_info_xxe:
         optimize_image(malicious_svg, content_type="image/svg+xml")
+    assert str(exc_info_xxe.value) == "SVG images are not supported"
 
 
 def test_optimize_image_vips_routing_and_fallback() -> None:

@@ -1,4 +1,4 @@
-// Integration tests verifying useNextLesson stays anchored to the real week across week offsets.
+// Integration tests verifying deriveNextLessonInfo stays anchored to the real week across week offsets.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, renderHook } from "@testing-library/react"
 import type { PropsWithChildren } from "react"
@@ -8,7 +8,8 @@ import { pageScheduleQueryOptions, scheduleGroupsQueryOptions } from "@/api/hook
 import { setQueryCacheIdentity } from "@/app/queryClient"
 import type { Lesson, ScheduleGroup } from "@/components/schedule/scheduleUtils"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
-import { useNextLesson } from "@/hooks/useNextLesson"
+import { deriveNextLessonInfo } from "@/hooks/useNextLesson"
+import { useScheduleData } from "@/hooks/useScheduleData"
 import { useScheduleUIStore } from "@/stores/scheduleUIStore"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
@@ -113,7 +114,7 @@ const WEEK_LESSONS: Lesson[] = [
   }),
 ]
 
-describe("useNextLesson — week offset independence", () => {
+describe("deriveNextLessonInfo — week offset independence", () => {
   beforeEach(() => {
     hoisted.apiGet.mockReset()
     hoisted.apiGet.mockImplementation(() => new Promise(() => undefined))
@@ -147,9 +148,15 @@ describe("useNextLesson — week offset independence", () => {
     const client = makeClient()
     seedSchedule(client, [{ id: "group-a", name: "Group A" }], { "group-a": WEEK_LESSONS })
 
-    const { result } = renderHook(() => useNextLesson(), {
-      wrapper: clientWrapper(client, "UTC"),
-    })
+    const { result } = renderHook(
+      () => {
+        const { nextLesson, timeLeftShort, isOwnGroupSelected } = useScheduleData()
+        return deriveNextLessonInfo(nextLesson, timeLeftShort, isOwnGroupSelected)
+      },
+      {
+        wrapper: clientWrapper(client, "UTC"),
+      }
+    )
 
     for (const offset of [1, -1]) {
       act(() => useScheduleUIStore.getState().setWeekOffset(offset))
@@ -175,9 +182,15 @@ describe("useNextLesson — week offset independence", () => {
 
     act(() => useScheduleUIStore.getState().setWeekOffset(1))
 
-    const { result } = renderHook(() => useNextLesson(), {
-      wrapper: clientWrapper(client, "UTC"),
-    })
+    const { result } = renderHook(
+      () => {
+        const { nextLesson, timeLeftShort, isOwnGroupSelected } = useScheduleData()
+        return deriveNextLessonInfo(nextLesson, timeLeftShort, isOwnGroupSelected)
+      },
+      {
+        wrapper: clientWrapper(client, "UTC"),
+      }
+    )
     expect(result.current).toBeNull()
   })
 
@@ -194,9 +207,15 @@ describe("useNextLesson — week offset independence", () => {
 
     act(() => useScheduleUIStore.getState().setWeekOffset(1))
 
-    const { result } = renderHook(() => useNextLesson(), {
-      wrapper: clientWrapper(client, null),
-    })
+    const { result } = renderHook(
+      () => {
+        const { nextLesson, timeLeftShort, isOwnGroupSelected } = useScheduleData()
+        return deriveNextLessonInfo(nextLesson, timeLeftShort, isOwnGroupSelected)
+      },
+      {
+        wrapper: clientWrapper(client, null),
+      }
+    )
     expect(result.current).toBeNull()
   })
 })

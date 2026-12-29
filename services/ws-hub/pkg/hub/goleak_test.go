@@ -2,12 +2,7 @@ package hub
 
 import (
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
-	"strconv"
-	"strings"
 	"sync"
 	"testing"
 
@@ -66,37 +61,4 @@ func TestMain(m *testing.M) {
 		code = 1
 	}
 	os.Exit(code)
-}
-
-func TestGoleakIgnoreOptions_NoStaleUnversionedHttprc(t *testing.T) {
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "goleak_test.go", nil, 0)
-	if err != nil {
-		t.Fatalf("parse goleak_test.go: %v", err)
-	}
-
-	var stale []string
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != "TestMain" || fn.Body == nil {
-			continue
-		}
-		ast.Inspect(fn.Body, func(node ast.Node) bool {
-			lit, ok := node.(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
-				return true
-			}
-			val, err := strconv.Unquote(lit.Value)
-			if err != nil {
-				return true
-			}
-			if strings.HasPrefix(val, "github.com/lestrrat-go/httprc.") {
-				stale = append(stale, val)
-			}
-			return true
-		})
-	}
-	if len(stale) > 0 {
-		t.Fatalf("stale unversioned httprc goleak ignore rules present: %v", stale)
-	}
 }

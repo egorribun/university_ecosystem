@@ -55,7 +55,7 @@ export function getParticleConfig(condition: WeatherCondition): ParticleConfig |
     case "rain":
       return {
         count: 200,
-        color: (dark) => (dark ? "#93c5fd" : "#60a5fa"), // --color-blue-300 / --color-blue-400
+        color: (dark) => (dark ? "#93c5fd" : "#60a5fa"), // light: --color-blue-400
         sizeRange: [2, 4],
         speedRange: [6, 12],
         opacityRange: [0.3, 0.7],
@@ -64,7 +64,7 @@ export function getParticleConfig(condition: WeatherCondition): ParticleConfig |
     case "snow":
       return {
         count: 100,
-        color: (dark) => (dark ? "#e2e8f0" : "#f8fafc"), // --color-slate-200 / --color-slate-50
+        color: (dark) => (dark ? "#e2e8f0" : "#f8fafc"),
         sizeRange: [1, 3],
         speedRange: [0.5, 1.5],
         opacityRange: [0.4, 0.8],
@@ -73,7 +73,7 @@ export function getParticleConfig(condition: WeatherCondition): ParticleConfig |
     case "storm":
       return {
         count: 250,
-        color: (dark) => (dark ? "#93c5fd" : "#60a5fa"), // --color-blue-300 / --color-blue-400
+        color: (dark) => (dark ? "#93c5fd" : "#60a5fa"), // light: --color-blue-400
         sizeRange: [2, 4],
         speedRange: [8, 16],
         opacityRange: [0.35, 0.75],
@@ -82,7 +82,7 @@ export function getParticleConfig(condition: WeatherCondition): ParticleConfig |
     case "fog":
       return {
         count: 50,
-        color: (dark) => (dark ? "#94a3b8" : "#cbd5e1"), // --color-slate-400 / --color-slate-300
+        color: (dark) => (dark ? "#94a3b8" : "#cbd5e1"),
         sizeRange: [10, 20],
         speedRange: [0.2, 0.6],
         opacityRange: [0.04, 0.12],

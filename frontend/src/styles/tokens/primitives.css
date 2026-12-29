@@ -186,9 +186,6 @@
     /* Extended durations — (restore from previous tokens.ts manual keys) */
     --motion-duration-typing: 1.4s;
 
-    /* Delays */
-    --motion-delay-short: 0.1s;
-
     /* Opacities */
     --opacity-faint: 0.05;
     --opacity-subtle: 0.1;

@@ -1,5 +1,5 @@
 import { renderHook, act, waitFor } from "@testing-library/react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
 
@@ -2013,6 +2013,115 @@ describe("useChatWebSocket", () => {
       // The hook's connect() short-circuits at `if (!enabled) return`. No
       // network call to /ws/ticket should fire.
       expect(mocks.apiPost).not.toHaveBeenCalled()
+    })
+
+    it("aborts a pending ticket request without opening a socket when disabled", async () => {
+      TestWebSocket.instances = []
+      vi.stubGlobal("WebSocket", TestWebSocket)
+      let ticketSignal: AbortSignal | undefined
+      let resolveTicket:
+        ((value: { data: { ticket: string; expires_in: number } }) => void) | undefined
+      mocks.apiPost.mockImplementationOnce(
+        (_url: string, _data: unknown, config?: { signal?: AbortSignal }) => {
+          ticketSignal = config?.signal
+          return new Promise((resolve) => {
+            resolveTicket = resolve
+          })
+        }
+      )
+
+      const session = renderHook(({ enabled }) => useChatWebSocket({ enabled }), {
+        wrapper,
+        initialProps: { enabled: true },
+      })
+      try {
+        await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledTimes(1))
+        expect(ticketSignal?.aborted).toBe(false)
+
+        session.rerender({ enabled: false })
+        expect(ticketSignal?.aborted).toBe(true)
+
+        resolveTicket?.({ data: { ticket: "late-ticket", expires_in: 15 } })
+        await act(async () => Promise.resolve())
+        expect(TestWebSocket.instances).toHaveLength(0)
+      } finally {
+        session.unmount()
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it("ignores a late room_admitted frame without resyncing when disabled", async () => {
+      TestWebSocket.instances = []
+      vi.stubGlobal("WebSocket", TestWebSocket)
+      const roomId = "8ef3bb0c-a893-4f74-bdb4-01544a532630"
+      let resolveMessages: ((value: MessagesListResponse) => void) | undefined
+      const fetchMessages = vi.fn(
+        () =>
+          new Promise<MessagesListResponse>((resolve) => {
+            resolveMessages = resolve
+          })
+      )
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      })
+      const localWrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <WebSocketProvider>{children}</WebSocketProvider>
+        </QueryClientProvider>
+      )
+
+      const session = renderHook(
+        ({ enabled }) => {
+          const query = useQuery({
+            queryKey: ["messages", roomId],
+            queryFn: fetchMessages,
+          })
+          const ws = useChatWebSocket({ enabled, currentUserId: "admission-user" })
+          return { ws, isFetched: query.isFetched }
+        },
+        { wrapper: localWrapper, initialProps: { enabled: true } }
+      )
+      try {
+        await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
+        const socket = TestWebSocket.instances[0]!
+        act(() => socket.onopen?.())
+        act(() => session.result.current.ws.sendJoin(roomId))
+        const sentJoin = JSON.parse(socket.send.mock.calls.at(-1)?.[0] as string) as {
+          type: string
+          room: string
+          payload?: { admission_nonce?: string }
+        }
+        expect(sentJoin).toEqual({
+          type: "join",
+          room: roomId,
+          payload: { admission_nonce: expect.stringMatching(/^[0-9a-f]{32}$/) },
+        })
+
+        resolveMessages?.({ items: [], has_more: false, next_cursor: null })
+        await waitFor(() => expect(session.result.current.isFetched).toBe(true))
+        expect(fetchMessages).toHaveBeenCalledTimes(1)
+
+        const staleOnMessage = socket.onmessage
+        mocks.parseWsMessage.mockReturnValue({
+          type: "room_admitted",
+          room: roomId,
+          nonce: sentJoin.payload?.admission_nonce,
+        })
+        const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")
+
+        session.rerender({ enabled: false })
+        expect(socket.close).toHaveBeenCalledWith(1000)
+
+        act(() => staleOnMessage?.({ data: "late-room-admitted" } as MessageEvent))
+        await act(async () => Promise.resolve())
+
+        expect(invalidateQueries).not.toHaveBeenCalled()
+        expect(fetchMessages).toHaveBeenCalledTimes(1)
+        expect(queryClient.getQueryState(["messages", roomId])?.isInvalidated).toBe(false)
+      } finally {
+        session.unmount()
+        vi.unstubAllGlobals()
+      }
     })
   })
 

@@ -1,16 +1,12 @@
-import { useMemo } from "react"
-import { useScheduleData } from "@/hooks/useScheduleData"
 import { parseBuildingRoom } from "@/utils/buildingIcons"
 import { extractFloorFromRoomId, BUILDING_IDS, type BuildingId } from "@/data/campusBuildings"
 
 /**
- * useNextLesson — bridge between schedule data and campus map.
+ * deriveNextLessonInfo — bridge between schedule data and campus map.
  *
- * Wraps useScheduleData() to extract the next lesson's building,
- * floor, and room for map highlighting/navigation. It is empty unless the
- * schedule is the signed-in student's own group.
- *
- *
+ * Derives the next lesson's building, floor, and room for map
+ * highlighting/navigation from schedule data. It is only populated for the
+ * signed-in student's own group.
  */
 
 export interface NextLessonMapInfo {
@@ -51,13 +47,4 @@ export function deriveNextLessonInfo(
     subject: nextLesson.subject ?? "",
     timeLeft: timeLeftShort,
   }
-}
-
-export function useNextLesson(): NextLessonMapInfo | null {
-  const { nextLesson, timeLeftShort, isOwnGroupSelected } = useScheduleData()
-
-  return useMemo(
-    () => deriveNextLessonInfo(nextLesson, timeLeftShort, isOwnGroupSelected),
-    [isOwnGroupSelected, nextLesson, timeLeftShort]
-  )
 }
