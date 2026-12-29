@@ -35,14 +35,20 @@ export function useMapEvents(): {
   events: MapEvent[]
   hasMoreEvents: boolean
   isLoadingMoreEvents: boolean
+  isError: boolean
+  isFetchNextPageError: boolean
   loadMoreEvents: () => void
+  refetch: () => void
 } {
   const { i18n } = useTranslation()
   const {
     events: rawEvents,
     hasNextPage,
     isFetchingNextPage,
+    isError,
+    isFetchNextPageError,
     fetchNextPage,
+    refetch,
   } = useEventsListQuery({
     language: i18n.language,
     is_active: true,
@@ -84,13 +90,22 @@ export function useMapEvents(): {
   }, [rawEvents, i18n.language])
 
   const loadMoreEvents = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false })
+    if (hasNextPage && !isFetchingNextPage) {
+      void Promise.resolve(fetchNextPage({ cancelRefetch: false })).catch(() => undefined)
+    }
   }, [fetchNextPage, hasNextPage, isFetchingNextPage])
+
+  const refetchEvents = useCallback(() => {
+    void Promise.resolve(refetch()).catch(() => undefined)
+  }, [refetch])
 
   return {
     events,
     hasMoreEvents: Boolean(hasNextPage),
     isLoadingMoreEvents: isFetchingNextPage,
+    isError: Boolean(isError),
+    isFetchNextPageError: Boolean(isFetchNextPageError),
     loadMoreEvents,
+    refetch: refetchEvents,
   }
 }

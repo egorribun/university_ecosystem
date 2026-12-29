@@ -98,7 +98,15 @@ export function MapFeature() {
   )
 
   /* ── Events on map ── */
-  const { events: mapEvents, hasMoreEvents, isLoadingMoreEvents, loadMoreEvents } = useMapEvents()
+  const {
+    events: mapEvents,
+    hasMoreEvents,
+    isLoadingMoreEvents,
+    isError: isEventsError,
+    isFetchNextPageError,
+    loadMoreEvents,
+    refetch: refetchEvents,
+  } = useMapEvents()
 
   /* ── Weather ── */
   const { data: weatherData } = useMapWeather()
@@ -410,7 +418,24 @@ export function MapFeature() {
               />
             )}
           </div>
-          {hasMoreEvents ? (
+          {isEventsError || isFetchNextPageError ? (
+            <div
+              role="alert"
+              className="mt-4 flex items-center gap-3 rounded-lg border border-border-subtle bg-error-bg px-4 py-3 text-sm text-error-text"
+            >
+              <span>{t(isFetchNextPageError ? "events.loadMoreError" : "events.loadError")}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                className="ml-auto min-h-11 shrink-0"
+                onClick={isFetchNextPageError ? loadMoreEvents : refetchEvents}
+              >
+                {t("events.retry")}
+              </Button>
+            </div>
+          ) : null}
+          {!isFetchNextPageError && hasMoreEvents ? (
             <div className="mt-4 flex justify-center">
               <Button
                 variant="outline"
