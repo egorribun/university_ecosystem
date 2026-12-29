@@ -81,7 +81,6 @@ const lazyRoutes = [
   ["ResetPassword", "_public/reset-password"],
   ["AdminUsers", "_admin/admin.users"],
   ["AdminAudit", "_admin/admin.audit"],
-  ["AdminFeatureFlags", "_admin/admin.feature-flags"],
   ["AdminNotifications", "_admin/admin.notifications"],
   ["StoriesAdmin", "_admin/admin.stories"],
 ]

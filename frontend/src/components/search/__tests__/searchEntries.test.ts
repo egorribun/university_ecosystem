@@ -81,7 +81,6 @@ describe("getSectionEntries", () => {
       page("/admin/notifications", "navigation:menu.notificationsAdmin"),
       page("/admin/stories", "navigation:menu.stories"),
       page("/admin/users", "navigation:menu.users"),
-      page("/admin/feature-flags", "navigation:menu.featureFlags"),
       page("/admin/audit", "navigation:menu.audit"),
       ...own,
     ])

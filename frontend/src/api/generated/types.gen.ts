@@ -847,44 +847,6 @@ export type EventUpdate = {
 }
 
 /**
- * FeatureFlagOut
- */
-export type FeatureFlagOut = {
-  /**
-   * Config Path
-   */
-  config_path: string
-  /**
-   * Default
-   */
-  default: boolean
-  /**
-   * Description
-   */
-  description: string
-  /**
-   * Enabled
-   */
-  enabled: boolean
-  /**
-   * Evaluation Reason
-   */
-  evaluation_reason: string
-  /**
-   * Management
-   */
-  management: "gitops"
-  /**
-   * Name
-   */
-  name: string
-  /**
-   * Provider
-   */
-  provider: string
-}
-
-/**
  * ForgotPasswordIn
  */
 export type ForgotPasswordIn = {
@@ -3314,36 +3276,6 @@ export type ListAuditLogsApiV1AdminAuditGetResponses = {
 
 export type ListAuditLogsApiV1AdminAuditGetResponse =
   ListAuditLogsApiV1AdminAuditGetResponses[keyof ListAuditLogsApiV1AdminAuditGetResponses]
-
-export type ListFeatureFlagsApiV1AdminFeatureFlagsGetData = {
-  body?: never
-  path?: never
-  query?: never
-  url: "/api/v1/admin/feature-flags"
-}
-
-export type ListFeatureFlagsApiV1AdminFeatureFlagsGetErrors = {
-  /**
-   * Not authenticated, or the session is invalid or expired
-   */
-  401: unknown
-  /**
-   * The authenticated user lacks the global admin permission
-   */
-  403: unknown
-}
-
-export type ListFeatureFlagsApiV1AdminFeatureFlagsGetResponses = {
-  /**
-   * Response List Feature Flags Api V1 Admin Feature Flags Get
-   *
-   * Successful Response
-   */
-  200: Array<FeatureFlagOut>
-}
-
-export type ListFeatureFlagsApiV1AdminFeatureFlagsGetResponse =
-  ListFeatureFlagsApiV1AdminFeatureFlagsGetResponses[keyof ListFeatureFlagsApiV1AdminFeatureFlagsGetResponses]
 
 export type GetCsrfCookieApiV1AuthCsrfCookieGetData = {
   body?: never

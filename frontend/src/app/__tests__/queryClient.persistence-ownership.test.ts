@@ -19,7 +19,6 @@ import { testUser } from "@/tests/mocks/handlers"
 import type { UserState } from "@/types/Auth"
 import { anonymousNewsListQueryKey, newsListQueryKey } from "@/api/hooks/news"
 import { adminAuditLogsQueryOptions } from "@/api/hooks/adminAudit"
-import { adminFeatureFlagsQueryOptions } from "@/api/hooks/adminFeatureFlags"
 import { adminGroupsQueryOptions, adminUsersQueryOptions } from "@/api/hooks/adminUsers"
 
 // Keep real IndexedDB transactions and structured cloning. Only the delivery of
@@ -707,7 +706,6 @@ describe("profile persistence boundaries", () => {
       adminUsersQueryOptions({ full_name: "", group_id: "", role: "" }),
       adminGroupsQueryOptions(),
       adminAuditLogsQueryOptions({ resource_type: "", action: "" }, { page: 0, rowsPerPage: 25 }),
-      adminFeatureFlagsQueryOptions(),
     ]
 
     it("never writes the admin factories' queries to the durable snapshot", async () => {

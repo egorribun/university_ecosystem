@@ -1,14 +1,3 @@
-export interface FeatureFlag {
-  name: string
-  enabled: boolean
-  default: boolean
-  description: string
-  provider: string
-  evaluation_reason: string
-  management: "gitops"
-  config_path: string
-}
-
 /** Persisted security audit log entry (UUID identifiers serialized as strings). */
 export interface AuditLog {
   id: string

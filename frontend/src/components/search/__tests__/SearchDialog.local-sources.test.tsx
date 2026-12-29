@@ -214,17 +214,17 @@ describe("search dialog: pages and settings", () => {
 
   it("offers the admin pages to an admin only", async () => {
     const student = renderDialog()
-    await search(student.input, "feature flags")
+    await search(student.input, "stories")
     await screen.findByText("No matching results")
     expect(screen.queryByRole("group")).not.toBeInTheDocument()
     student.unmount()
 
     signIn({ role: "admin", group_id: undefined })
     const admin = renderDialog()
-    await search(admin.input, "feature flags")
+    await search(admin.input, "stories")
 
     fireEvent.click(within(await group("Pages and settings")).getByRole("button"))
-    expect(openedUrl()).toBe("/admin/feature-flags")
+    expect(openedUrl()).toBe("/admin/stories")
   })
 
   it("lets the arrow keys move the caret when a failed search lists nothing", async () => {
@@ -246,7 +246,7 @@ describe("search dialog: pages and settings", () => {
   })
 
   it.each([
-    ["admin pages", "feature flags"],
+    ["admin pages", "stories"],
     ["a schedule", "algebra"],
   ])("offers no %s before the account is confirmed", async (_what, query) => {
     signIn({ id: "ssr-stub", role: query === "algebra" ? "student" : "admin" })
