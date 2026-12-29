@@ -404,6 +404,17 @@ describe("ScheduleMobileView behavior", () => {
     expectActivePanel(destination, data.hasToday ? "Monday" : "Saturday")
   })
 
+  it("keeps today's tab after visiting this week from another week", async () => {
+    const { rerenderMobile } = await renderMobile({ hasToday: false, todayIdx: -1 })
+    expectActivePanel(screen.getByRole("tab", { name: /^Mon/ }), "Monday")
+
+    rerenderMobile({ hasToday: true, todayIdx: 2 })
+    expectActivePanel(screen.getByRole("tab", { name: /^Wed/ }), "Wednesday")
+
+    rerenderMobile({ hasToday: false, todayIdx: -1 })
+    expectActivePanel(screen.getByRole("tab", { name: /^Wed/ }), "Wednesday")
+  })
+
   it("shows a retryable offline state when no schedule has been cached", async () => {
     const user = userEvent.setup()
     const refresh = vi.fn()

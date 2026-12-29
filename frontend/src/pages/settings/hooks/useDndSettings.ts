@@ -2,7 +2,10 @@ import { useEffect, useRef, useState, type ChangeEvent, type FocusEvent } from "
 import { useTranslation } from "react-i18next"
 import { isAxiosError } from "axios"
 
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useProfileSessionGuard } from "@/hooks/useProfileSessionGuard"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
+import { captureSessionEpoch, getBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import api from "@/api/client"
 import { logWarning } from "@/app/logger"
 import { getBrowserTimeZone } from "@/utils/browserTimeZone"
@@ -57,12 +60,16 @@ export interface UseDndSettingsReturn {
   handleDndEndBlur: (event: FocusEvent<HTMLInputElement>) => void
 }
 
+let quietHoursSaveSeq = 0
+let latestDndUserId: string | number | null = null
+
 // The handlers are plain functions: React Compiler memoizes this hook, and
 // none of them is an effect dependency.
 export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
   const { t } = useTranslation(["settings"])
   const { user, setUser } = useAuth()
   const captureOperation = useProfileSessionGuard()
+  const [sessionEpoch, sessionGeneration] = useSessionIdentity()
 
   const [draft, setDraft] = useState(() => draftFromUser(null))
   const [dndSaving, setDndSaving] = useState(false)
@@ -76,6 +83,10 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
   const reportedZonesRef = useRef(new Set<string>())
   const userId = user?.id
 
+  useIsomorphicLayoutEffect(() => {
+    latestDndUserId = userId ?? null
+  }, [userId])
+
   const putPreferences = (preferences: Record<string, unknown>) =>
     api.put<User>("/users/me", { preferences })
 
@@ -86,13 +97,15 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
   const putQuietHours = async (
     range: Record<string, unknown>,
     zone: string | null,
-    isCurrent: () => boolean
+    canRetryWithoutZone: () => boolean
   ) => {
     if (zone === null) return putPreferences(range)
     try {
       return await putPreferences({ ...range, timezone: zone })
     } catch (error: unknown) {
-      if (!isCurrent() || !isAxiosError(error) || error.response?.status !== 422) throw error
+      if (!canRetryWithoutZone() || !isAxiosError(error) || error.response?.status !== 422) {
+        throw error
+      }
       reportedZonesRef.current.add(`${userId}:${zone}`)
       return putPreferences(range)
     }
@@ -162,6 +175,13 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
           const browserZone = getBrowserTimeZone()
           const zone =
             enabled && !previousEnabled && browserZone !== previous?.timezone ? browserZone : null
+          const saveSeq = ++quietHoursSaveSeq
+          const isSessionValid = captureSessionEpoch(sessionEpoch)
+          const canRetryWithoutZone = () =>
+            quietHoursSaveSeq === saveSeq &&
+            latestDndUserId === userId &&
+            getBrowserSessionGeneration() === sessionGeneration &&
+            isSessionValid()
           const response = await putQuietHours(
             enabled
               ? {
@@ -171,7 +191,7 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
                 }
               : { dnd_enabled: false, dnd_start: null, dnd_end: null },
             zone,
-            isCurrent
+            canRetryWithoutZone
           )
           if (!isCurrent() || response.data.id !== userId) return
           baseUser = response.data

@@ -240,7 +240,7 @@ describe("LessonCard", () => {
       />
     )
     const compactCard = container.firstElementChild!
-    expect(compactCard).toHaveClass("gap-1", "p-2.5")
+    expect(compactCard).toHaveClass("sched-card-item", "gap-1", "p-2.5")
     expect(compactCard).not.toHaveClass("cursor-pointer", "border-brand")
     expect(compactCard).not.toHaveAttribute("role")
     expect(compactCard).toHaveStyle({ "--sched-progress": "0" })
@@ -258,7 +258,13 @@ describe("LessonCard", () => {
       />
     )
     const fullCard = container.firstElementChild!
-    expect(fullCard).toHaveClass("sched-accent-lab", "gap-1.5", "p-3", "cursor-pointer")
+    expect(fullCard).toHaveClass(
+      "sched-card-item",
+      "sched-accent-lab",
+      "gap-1.5",
+      "p-3",
+      "cursor-pointer"
+    )
     expect(fullCard).not.toHaveClass("sched-conflict", "border-brand")
     expect(fullCard).not.toHaveAttribute("role")
     const openButton = screen.getByRole("button", { name: /Linear Algebra/ })

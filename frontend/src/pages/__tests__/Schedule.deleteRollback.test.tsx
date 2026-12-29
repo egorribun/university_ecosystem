@@ -332,7 +332,7 @@ describe("Schedule delete rollback", () => {
     expect(within(timetable()).queryByText("Linear Algebra")).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("combobox", { name: enSchedule.form.groupLabel }))
-    fireEvent.mouseDown(screen.getByRole("option", { name: GROUP_2.name }), { button: 0 })
+    fireEvent.click(screen.getByRole("option", { name: GROUP_2.name }))
     await waitFor(() => {
       expect(within(timetable()).getByText("Databases")).toBeInTheDocument()
     })
@@ -372,7 +372,7 @@ describe("Schedule delete rollback", () => {
     expect(within(timetable()).queryByText("Linear Algebra")).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("combobox", { name: enSchedule.form.groupLabel }))
-    fireEvent.mouseDown(screen.getByRole("option", { name: GROUP_2.name }), { button: 0 })
+    fireEvent.click(screen.getByRole("option", { name: GROUP_2.name }))
     await waitFor(() => {
       expect(within(timetable()).getByText("Databases")).toBeInTheDocument()
     })
@@ -398,7 +398,7 @@ describe("Schedule delete rollback", () => {
     expect(client.getQueryState(ownLessonsKey)?.isInvalidated).toBe(true)
 
     fireEvent.click(screen.getByRole("combobox", { name: enSchedule.form.groupLabel }))
-    fireEvent.mouseDown(screen.getByRole("option", { name: GROUP_1.name }), { button: 0 })
+    fireEvent.click(screen.getByRole("option", { name: GROUP_1.name }))
     await waitFor(() => {
       expect(scheduleGetCalls(GROUP_1.id).length).toBeGreaterThanOrEqual(1)
     })

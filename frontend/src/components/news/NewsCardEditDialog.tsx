@@ -158,7 +158,6 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     } else {
       openSessionRef.current += 1
       submittingRef.current = false
-      setImageLoading(false)
       cancelUpload()
     }
   }, [open, initialData, reset, cancelUpload, clearConflict])
@@ -250,9 +249,9 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
           return
         } finally {
           if (uploadAbortRef.current === controller) uploadAbortRef.current = null
-          if (openSessionRef.current === session) setImageLoading(false)
+          setImageLoading(false)
         }
-        if (openSessionRef.current !== session || controller.signal.aborted) return
+        if (controller.signal.aborted) return
       }
 
       // Cleared translations must be sent as explicit null: the backend uses

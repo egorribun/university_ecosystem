@@ -114,7 +114,7 @@ const chooseAvatarFile = async (
 const expectImageDecoded = async (image: Locator, description: string): Promise<void> => {
   const sourceBeforeDecode = await image.getAttribute("src")
   const hasNonDefaultSource = (source: string | null): boolean =>
-    source !== null && source.length > 0 && !/gravatar\.com/iu.test(source)
+    source !== null && source.length > 0 && !/fallbacks\/default_avatar/iu.test(source)
 
   expect(hasNonDefaultSource(sourceBeforeDecode), `${description} has a saved avatar source`).toBe(
     true
@@ -265,7 +265,7 @@ test("avatar upload persists across reload and rolls back server-rejected conten
 
     const avatar = page.getByRole("tabpanel").getByRole("img", { name: fullName })
     await expect(avatar).toBeVisible()
-    await expect(avatar).not.toHaveAttribute("src", /gravatar\.com/u)
+    await expect(avatar).not.toHaveAttribute("src", /fallbacks\/default_avatar/u)
     await expectSavedAvatarSourceReady(page, avatar, savedProfile.avatar_url)
     await expectImageDecoded(avatar, "the uploaded avatar decodes on its existing image element")
 
@@ -274,7 +274,7 @@ test("avatar upload persists across reload and rolls back server-rejected conten
     expect(reloadedProfile.avatar_url).toBe(savedProfile.avatar_url)
     const reloadedAvatar = page.getByRole("tabpanel").getByRole("img", { name: fullName })
     await expect(reloadedAvatar).toBeVisible()
-    await expect(reloadedAvatar).not.toHaveAttribute("src", /gravatar\.com/u)
+    await expect(reloadedAvatar).not.toHaveAttribute("src", /fallbacks\/default_avatar/u)
     await expectAvatarSourceMatchesProfile(page, reloadedAvatar, reloadedProfile.avatar_url)
     await expectImageDecoded(
       reloadedAvatar,

@@ -90,7 +90,7 @@ export function ScheduleMobileView({
   const [pickedDayIdx, setActiveDayIdx] = useState<number | null>(null)
   const selectedDayIdx = pickedDayIdx ?? (hasToday && todayIdx >= 0 ? todayIdx : 0)
   // A view that opens on another week takes today's tab once this week is shown.
-  if (pickedDayIdx === null && hasToday && todayIdx >= 0) setActiveDayIdx(todayIdx)
+  if (pickedDayIdx === null && hasToday && todayIdx >= 0) setActiveDayIdx(selectedDayIdx)
   const activeDayIdx = visibleDayIndices.includes(selectedDayIdx)
     ? selectedDayIdx
     : (visibleDayIndices[0] ?? -1)

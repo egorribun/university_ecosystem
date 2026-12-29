@@ -124,7 +124,7 @@ function scheduleGetCalls(groupId = GROUP_1.id) {
 
 function selectGroup(groupName: string): void {
   fireEvent.click(screen.getByRole("combobox", { name: enSchedule.form.groupLabel }))
-  fireEvent.mouseDown(screen.getByRole("option", { name: groupName }), { button: 0 })
+  fireEvent.click(screen.getByRole("option", { name: groupName }))
 }
 
 function openAddDialog(): HTMLElement {
