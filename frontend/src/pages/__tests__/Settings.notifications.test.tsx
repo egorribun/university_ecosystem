@@ -871,4 +871,122 @@ describe("NotificationsSection topic persistence without push", () => {
       await queryClient.cancelQueries()
     }
   })
+
+  it.each(["unsupported browser", "blocked permission"] as const)(
+    "persists topic toggles without the push switch in %s",
+    async (scenario) => {
+      await useRealTopicApi()
+
+      const previousPermission = MockNotification.permission
+      if (scenario === "unsupported browser") {
+        isPushSupportedMock.mockReturnValue(false)
+      } else {
+        isPushSupportedMock.mockReturnValue(true)
+        MockNotification.permission = "denied"
+      }
+
+      let savedTopics = [...ALL_CANONICAL_TOPICS]
+      let hasPreferences = false
+      let getRequests = 0
+      const patchBodies: Array<Record<string, unknown>> = []
+
+      server.use(
+        http.get("*/api/v1/push/topics", () => {
+          getRequests += 1
+          return HttpResponse.json({
+            allowed: ALL_CANONICAL_TOPICS,
+            topics: savedTopics,
+            has_preferences: hasPreferences,
+            updated_at: null,
+          })
+        }),
+        http.patch("*/api/v1/push/subscribe/topics", async ({ request }) => {
+          const raw: unknown = await request.json()
+          if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+            const record = raw as Record<string, unknown>
+            patchBodies.push(record)
+            if (Array.isArray(record.topics)) {
+              savedTopics = record.topics.filter(
+                (topic): topic is string => typeof topic === "string"
+              )
+              hasPreferences = true
+            }
+          }
+          return new HttpResponse(null, { status: 204 })
+        })
+      )
+
+      const reloadClient = createIsolatedQueryClient()
+      let activeView = renderSectionWithClient(queryClient)
+
+      const assertScenarioBanner = () => {
+        if (scenario === "unsupported browser") {
+          expect(
+            screen.getByText("Push notifications are not supported in this browser.")
+          ).toBeInTheDocument()
+        } else {
+          expect(screen.getByText("Current status: blocked")).toBeInTheDocument()
+          expect(screen.getByText(/Notifications are blocked in the browser\./)).toBeInTheDocument()
+        }
+        expect(
+          screen.queryByRole("switch", {
+            name: i18n.t("settings:notifications.toggles.notifications.aria"),
+          })
+        ).not.toBeInTheDocument()
+      }
+
+      try {
+        const group = await openTopicsGroup()
+        assertScenarioBanner()
+        expect(
+          within(group).getByText(
+            "Choose what push notifications are about. Your choice applies to all your devices."
+          )
+        ).toBeInTheDocument()
+        expect(
+          within(group).getByText("Your choice also applies to the bell on the site.")
+        ).toBeInTheDocument()
+
+        const newsSwitch = within(group).getByRole("switch", {
+          name: tNotifications("topics.newsPublished"),
+        })
+        await waitFor(() => {
+          expect(newsSwitch).toBeEnabled()
+          expect(newsSwitch).toBeChecked()
+        })
+
+        fireEvent.click(newsSwitch)
+
+        const expectedTopics = ALL_CANONICAL_TOPICS.filter((topic) => topic !== "news.published")
+        await waitFor(() => expect(patchBodies).toHaveLength(1))
+        expect(patchBodies[0]).toEqual({ topics: expectedTopics })
+        expect("endpoint" in patchBodies[0]!).toBe(false)
+        expect(newsSwitch).not.toBeChecked()
+
+        activeView.unmount()
+        activeView = renderSectionWithClient(reloadClient)
+
+        const reloadedGroup = await openTopicsGroup()
+        assertScenarioBanner()
+        const reloadedNewsSwitch = within(reloadedGroup).getByRole("switch", {
+          name: tNotifications("topics.newsPublished"),
+        })
+        const reloadedScheduleSwitch = within(reloadedGroup).getByRole("switch", {
+          name: tNotifications("topics.scheduleChanged"),
+        })
+        await waitFor(() => {
+          expect(getRequests).toBeGreaterThanOrEqual(2)
+          expect(reloadedNewsSwitch).toBeEnabled()
+          expect(reloadedNewsSwitch).not.toBeChecked()
+          expect(reloadedScheduleSwitch).toBeChecked()
+        })
+      } finally {
+        MockNotification.permission = previousPermission
+        activeView.unmount()
+        await queryClient.cancelQueries()
+        await reloadClient.cancelQueries()
+        reloadClient.clear()
+      }
+    }
+  )
 })

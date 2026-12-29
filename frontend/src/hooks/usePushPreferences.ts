@@ -102,7 +102,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       })
       return response
     },
-    enabled: confirmedUserId !== null && isPushSupported(),
+    enabled: confirmedUserId !== null,
   })
   const serverTopics = pushTopicsQuery.data
   const { refetch: refetchTopics } = pushTopicsQuery

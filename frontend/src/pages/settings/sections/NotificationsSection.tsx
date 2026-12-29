@@ -110,54 +110,56 @@ export function NotificationsSection({
                 {t("settings:notifications.loading")}
               </span>
             </div>
-          ) : !pushSupported ? (
-            <p className="text-sm text-text-secondary">
-              {t("settings:notifications.notSupported")}
-            </p>
-          ) : permissionDenied ? (
-            <div className="flex flex-col gap-2">
-              <div className="flex items-start gap-2.5">
-                <Bell className="w-5 h-5 shrink-0 text-warning-text" />
-                <div className="flex flex-col gap-1">
-                  <p className="text-sm font-semibold text-text-secondary">
-                    {t("settings:notifications.status", { status: permissionText })}
-                  </p>
-                  {/* Only the browser can lift the block, so say where to do it. */}
-                  <p className="text-sm text-text-secondary">
-                    {t("settings:notifications.blocked.description")}
-                  </p>
-                </div>
-              </div>
-            </div>
           ) : (
             <>
-              <div className="flex flex-col">
-                <label className="m-0 flex h-11 items-center gap-2.5 cursor-pointer">
-                  <SwitchControl
-                    checked={notificationsEnabled}
-                    onChange={handleNotificationsToggle}
-                    disabled={pushBusy || pushInitializing || !confirmedUserId}
-                    aria-label={t("settings:notifications.toggles.notifications.aria")}
-                  />
-                  <span className="font-semibold text-text-primary">
-                    {t("settings:notifications.toggles.notifications.label")}
-                  </span>
-                </label>
-                {/* The switch stays on and disabled while the browser registers with its
-                    push service; this line says why. The region is always mounted so
-                    screen readers announce its text when it appears. */}
-                <div role="status" className="text-sm text-text-secondary">
-                  {connectText ? (
-                    <span className="flex items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-(--border-strong) motion-reduce:animate-none"
-                      />
-                      {connectText}
-                    </span>
-                  ) : null}
+              {!pushSupported ? (
+                <p className="text-sm text-text-secondary">
+                  {t("settings:notifications.notSupported")}
+                </p>
+              ) : permissionDenied ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-start gap-2.5">
+                    <Bell className="w-5 h-5 shrink-0 text-warning-text" />
+                    <div className="flex flex-col gap-1">
+                      <p className="text-sm font-semibold text-text-secondary">
+                        {t("settings:notifications.status", { status: permissionText })}
+                      </p>
+                      {/* Only the browser can lift the block, so say where to do it. */}
+                      <p className="text-sm text-text-secondary">
+                        {t("settings:notifications.blocked.description")}
+                      </p>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="flex flex-col">
+                  <label className="m-0 flex h-11 items-center gap-2.5 cursor-pointer">
+                    <SwitchControl
+                      checked={notificationsEnabled}
+                      onChange={handleNotificationsToggle}
+                      disabled={pushBusy || pushInitializing || !confirmedUserId}
+                      aria-label={t("settings:notifications.toggles.notifications.aria")}
+                    />
+                    <span className="font-semibold text-text-primary">
+                      {t("settings:notifications.toggles.notifications.label")}
+                    </span>
+                  </label>
+                  {/* The switch stays on and disabled while the browser registers with its
+                      push service; this line says why. The region is always mounted so
+                      screen readers announce its text when it appears. */}
+                  <div role="status" className="text-sm text-text-secondary">
+                    {connectText ? (
+                      <span className="flex items-center gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-(--border-strong) motion-reduce:animate-none"
+                        />
+                        {connectText}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              )}
 
               <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
                 <legend className="mb-1 font-semibold text-text-primary">

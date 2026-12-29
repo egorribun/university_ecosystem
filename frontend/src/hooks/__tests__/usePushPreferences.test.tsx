@@ -1707,12 +1707,17 @@ describe("usePushPreferences", () => {
     expect(result.current.topicState).toEqual(topicStateOf(ALL_TOPICS))
   })
 
-  it("does not fetch server topics when push is unsupported", async () => {
+  it("fetches server topics even when push is unsupported", async () => {
     mockIsPushSupported.mockReturnValue(false)
+    mockFetchPushTopics.mockResolvedValue(serverTopics(true, ["events.published"]))
     const { result } = renderHook(() => usePushPreferences(), { wrapper })
 
-    await waitFor(() => expect(result.current.pushSupported).toBe(false))
-    expect(mockFetchPushTopics).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(result.current.pushSupported).toBe(false)
+      expect(result.current.topicsReady).toBe(true)
+    })
+    expect(mockFetchPushTopics).toHaveBeenCalled()
+    expect(result.current.topicState).toEqual(topicStateOf(["events.published"]))
   })
 
   it("never stores a topic answer for an account that changed during the request", async () => {
