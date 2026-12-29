@@ -2021,7 +2021,8 @@ function Write-WorkerEnvironmentFile {
     # Workers also never receive the bootstrap superuser password, a database
     # login password or a URL that embeds one: Compose interpolates their DATABASE_URL
     # from the role-specific secret, so the container
-    # does not need the separate variables.
+    # does not need the separate variables. The same holds for the root logins of
+    # the cache, broker, object storage and dashboard, which the workers never read.
     $sourcePath = Resolve-StatePath -Path $EnvFile
     if (-not (Test-Path -LiteralPath $sourcePath)) {
         throw "Cannot create ${WorkerEnvFile}: ${EnvFile} is missing."
@@ -2032,6 +2033,9 @@ function Write-WorkerEnvironmentFile {
         'MFA_EMAIL_OTP_(?:HMAC_KEYS|ACTIVE_HMAC_KEY_ID)|' +
         'MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID|' +
         'POSTGRES_(?:USER|PASSWORD)|' +
+        'REDIS_PASSWORD|NATS_(?:USER|PASSWORD)|' +
+        'MINIO_(?:ROOT_USER|ROOT_PASSWORD|ACCESS_KEY|SECRET_KEY)|' +
+        'GRAFANA_ADMIN_(?:USER|PASSWORD)|' +
         'UE_(?:MIGRATOR|APP|WORKER|SPICEDB|TEMPORAL)_DB_PASSWORD|' +
         'DATABASE_URL|DATABASE_URL_SYNC|NOTIFICATIONS_DATABASE_URL|MIGRATION_DATABASE_URL)='
     )

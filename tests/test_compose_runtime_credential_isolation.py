@@ -3,8 +3,11 @@
 A runtime container may receive only the database credential of its own role.
 The bootstrap superuser password, the migrator and the other roles' passwords and
 the URLs that embed them must never reach a runtime container through env_file or
-environment. Runtime services take a names-only allowlist (or the launcher-redacted
-workers file) as env_file; the values are resolved from the interpolation env files,
+environment. The application containers also receive no root login of the cache,
+the broker, object storage or the dashboard, and their allowlists name only what
+the application reads. Runtime services take a names-only allowlist (or the
+launcher-redacted workers file) as env_file; the values are resolved from the
+interpolation env files,
 so this module resolves every env_file entry against the example env files and the
 launcher redaction, then checks each service definition in each compose file.
 """
@@ -17,6 +20,10 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from pydantic import AliasChoices
+
+from app.core.config import Settings
+from tests.test_configuration_outside_settings_drift import _code_env_reads
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_FILES = (
@@ -59,8 +66,38 @@ ROLE_URL_KEYS = frozenset(
 )
 CREDENTIAL_VARS = SUPERUSER_KEYS | ROLE_PASSWORD_KEYS | ROLE_URL_KEYS | {"DATABASE_URL"}
 
+# Root logins and passwords of the cache, the broker, object storage and the
+# dashboard. The application reads none of these names: it gets the cache password
+# and the broker token only inside the variables below, which its service sets.
+INFRASTRUCTURE_ROOT_KEYS = frozenset(
+    {
+        "REDIS_PASSWORD",
+        "NATS_USER",
+        "NATS_PASSWORD",
+        "MINIO_ROOT_USER",
+        "MINIO_ROOT_PASSWORD",
+        # The MinIO root pair under the client library's names.
+        "MINIO_ACCESS_KEY",
+        "MINIO_SECRET_KEY",
+        "GRAFANA_ADMIN_USER",
+        "GRAFANA_ADMIN_PASSWORD",
+    }
+)
+ROOT_VALUE_CARRIERS: dict[str, frozenset[str]] = {
+    "REDIS_PASSWORD": frozenset({"CACHE_REDIS_URL", "RATE_LIMIT_STORAGE_URI"}),
+    "NATS_USER": frozenset({"NATS_URL"}),
+    "NATS_PASSWORD": frozenset({"NATS_URL", "NATS_AUTH_TOKEN"}),
+}
+APPLICATION_SERVICES = (
+    "backend",
+    "notifications-worker",
+    "outbox-worker",
+    "migrations",
+    "partition-maintenance",
+)
+
 # Settings that must never be injected into a runtime container's allowlist.
-APP_EXCLUDED = frozenset(
+APP_EXCLUDED = INFRASTRUCTURE_ROOT_KEYS | frozenset(
     {
         "POSTGRES_USER",
         "POSTGRES_PASSWORD",
@@ -184,6 +221,16 @@ def _union_example_names() -> set[str]:
     )
 
 
+def _names_the_application_reads() -> set[str]:
+    """Settings fields and their aliases, plus the literal environment reads of app/."""
+    names = set(_code_env_reads())
+    for field_name, field in Settings.model_fields.items():
+        alias = field.validation_alias
+        choices = alias.choices if isinstance(alias, AliasChoices) else [field_name]
+        names |= {str(choice).upper() for choice in choices}
+    return names
+
+
 def _env_file_names(entry: str) -> set[str]:
     if entry == ".env":
         return _example_keys(".env.example")
@@ -266,6 +313,28 @@ def _credential_violations(file_name: str, document: dict[str, Any]) -> list[str
     return violations
 
 
+def _root_credential_violations(file_name: str, document: dict[str, Any]) -> list[str]:
+    violations: list[str] = []
+    for name, service in document.get("services", {}).items():
+        if name not in APPLICATION_SERVICES:
+            continue
+        leaked = _service_env_names(service) & INFRASTRUCTURE_ROOT_KEYS
+        if leaked:
+            violations.append(f"{file_name}:{name} receives {sorted(leaked)}")
+        for key, value in _environment_values(service).items():
+            foreign = {
+                variable
+                for variable in _INTERPOLATION.findall(value)
+                if variable in INFRASTRUCTURE_ROOT_KEYS
+                and key not in ROOT_VALUE_CARRIERS.get(variable, frozenset())
+            }
+            if foreign:
+                violations.append(
+                    f"{file_name}:{name} passes {sorted(foreign)} as {key}"
+                )
+    return violations
+
+
 def _superuser_runtime_services(document: dict[str, Any]) -> set[str]:
     return {
         name
@@ -307,18 +376,47 @@ def test_prod_overlay_resets_inherited_env_files() -> None:
 
 
 def test_allowlists_equal_examples_and_launcher_minus_exclusions() -> None:
-    union = _union_example_names()
-    expected_app = union - APP_EXCLUDED
-    expected_worker = union - WORKER_EXCLUDED
+    listed = _union_example_names() & _names_the_application_reads()
+    expected_app = listed - APP_EXCLUDED
+    expected_worker = listed - WORKER_EXCLUDED
     assert _allowlist_names(APP_ALLOWLIST) == expected_app
     assert _allowlist_names(WORKER_ALLOWLIST) == expected_worker
     assert not _allowlist_names(APP_ALLOWLIST) & APP_EXCLUDED
     assert not _allowlist_names(WORKER_ALLOWLIST) & WORKER_EXCLUDED
 
 
+def test_allowlists_name_only_what_the_application_reads() -> None:
+    readable = _names_the_application_reads()
+    for name in (APP_ALLOWLIST, WORKER_ALLOWLIST):
+        assert sorted(_allowlist_names(name) - readable) == [], name
+
+
+def test_application_containers_receive_no_infrastructure_root_credential() -> None:
+    for file_name in COMPOSE_FILES:
+        assert _root_credential_violations(file_name, _load_compose(file_name)) == []
+
+
+def test_negative_control_detects_a_returning_root_credential() -> None:
+    document = copy.deepcopy(_load_compose("docker-compose.full.yml"))
+    services = document["services"]
+    services["backend"]["environment"]["MINIO_SECRET"] = "${MINIO_ROOT_PASSWORD}"
+    # A bare name: Compose passes the value of the launching shell through.
+    services["migrations"]["environment"]["NATS_PASSWORD"] = None
+    services["outbox-worker"]["env_file"] = [".env.docker"]
+    assert _root_credential_violations("synthetic", document) == [
+        "synthetic:backend passes ['MINIO_ROOT_PASSWORD'] as MINIO_SECRET",
+        "synthetic:outbox-worker receives ['GRAFANA_ADMIN_PASSWORD', "
+        "'GRAFANA_ADMIN_USER', 'MINIO_ROOT_PASSWORD', 'MINIO_ROOT_USER', "
+        "'NATS_PASSWORD', 'NATS_USER', 'REDIS_PASSWORD']",
+        "synthetic:migrations receives ['NATS_PASSWORD']",
+    ]
+
+
 def test_launcher_worker_redaction_covers_worker_exclusions() -> None:
     redacted = _launcher_worker_redaction()
-    for key in sorted(WORKER_EXCLUDED & _example_keys(".env.docker.example")):
+    # Every exclusion, not only the example names: an operator's own env file may
+    # carry any of them.
+    for key in sorted(WORKER_EXCLUDED):
         assert redacted.match(f"{key}="), (
             f"{key} must be redacted from .env.docker.workers"
         )

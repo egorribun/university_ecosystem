@@ -92624,8 +92624,8 @@ _RUNTIMEENV_PINS = {
             " 49 ed 50 d5 ab c1 f5 f2 5c 4f 56 3c 1d c9 a9 d5"
         ),
         bytes.fromhex(
-            "93 db 71 44 60 4b 2c 1b 5a be 21 db 51 29 12 83"
-            " ce b7 d4 85 4a 40 5a 25 4c 50 cf 30 cf 95 69 e1"
+            "71 92 69 0a 9b 9e 6f 52 ce f5 73 24 10 db 0e b9"
+            " 9d 37 f0 da 3f 67 90 23 09 e8 1a 46 21 e6 0a 81"
         ),
     ),
     "docker-compose.full.yml": (
@@ -92648,17 +92648,61 @@ _RUNTIMEENV_PINS = {
             " db 91 e7 5f ed 10 6b f4 76 1f 5d 3d df 88 fb f0"
         ),
     ),
+    "start-docker.ps1": (
+        bytes.fromhex(
+            "54 d4 26 d6 32 36 b9 34 ed 91 b6 3d 04 85 98 7d"
+            " 7e 6d d6 fd 60 87 07 9b 56 2e 29 5e 90 15 d3 08"
+        ),
+        bytes.fromhex(
+            "53 73 2d c4 86 5d fe c4 3a d0 f3 0b 17 d1 85 c0"
+            " ff b0 8e 59 f5 39 08 3f 65 6d 58 ea a1 63 d6 b3"
+        ),
+    ),
 }
 # path -> zlib JSON list of [current start, current count, predecessor lines]
 _RUNTIMEENV_HUNKS = {
     "CONFIGURATION.md": bytes.fromhex(
-        "78 da 8b 8e 36 35 30 d3 31 d4 89 8e 8d 8d 05 00 14 7b 03 4d"
+        "78 da 75 55 4d 6f 1b 37 10 fd 2b 83 9c 62 63 b5 6d 81 36 40 02 f4 20 3b 46 2f 2e 1a"
+        " 58 ce a1 30 84 25 97 9c d5 32 d9 e5 6c 39 5c 29 fa f7 19 92 ab 8f 20 ee c1 86 44 ce"
+        " bc 99 79 ef 71 f4 f2 f2 fb fb ea b7 ea e5 cd ed ed d3 ec a3 1b 11 4c 40 8b f2 51 0f"
+        " c0 86 26 ac 6f 6f e1 9e c6 89 18 61 e7 f6 c8 80 da f4 60 c8 47 ed 3c 06 20 3f 1c 21"
+        " f6 d7 99 0c 2e 82 47 b4 5c 01 fa 8e 82 41 0b ed 11 54 44 8e fc 4b fa df 98 82 d9 84"
+        " 52 b7 b9 64 37 8e 69 d0 d1 91 af a7 a3 aa e1 59 b0 5b 6d be a2 b7 a0 e5 6f 74 bb 90"
+        " af 19 a2 fe 8a b9 b6 d7 23 f2 2a b7 a2 2c 49 6c 58 2d 05 ea a5 c0 4a 4f 53 ad 87 81"
+        " 0e 83 e3 a8 aa 0c 95 53 29 ba ce 99 05 31 9d d2 1c 5b fa 06 07 0a 82 b3 14 f9 3f d4"
+        " 12 74 05 0c 6f bb 79 10 ee a2 74 fc 21 17 18 f4 ec 4d 2f b9 32 a1 36 51 a8 50 35 fa"
+        " 7d 5d 10 eb a5 8c ba a9 61 ed e1 0c 24 61 69 28 70 42 a6 ff 82 39 2f cf 77 e8 d1 67"
+        " 5c e7 23 86 69 a1 0a 3a 37 20 bc cd c8 0a 28 fc 50 43 dd 80 c5 4e d4 4a c2 14 42 79"
+        " 9e 30 cc 2c fa 4d 9a 59 7a b0 55 06 0d 24 30 a7 23 3e 93 f4 f9 e9 51 88 e8 75 04 1c"
+        " 5b cc 67 23 e8 20 ec e1 5e 30 4a c3 3f 4b f5 03 93 10 d0 a0 38 a8 8c a1 3e ae 9f d7"
+        " 77 eb cd 43 23 d8 c2 9a 9a b1 11 89 d4 4d f5 8a 2a 0b 40 4e 74 91 81 0e 1e 52 42 39"
+        " 57 a9 bd ea da 17 a5 82 04 94 33 0a a2 f7 66 72 06 3f de e5 be 14 a7 2f b6 5d 95 7b"
+        " 54 97 8c e5 66 31 c8 33 8a dc 41 de 42 ce 8a cb b7 95 b6 a3 f3 ab 48 34 f0 55 ea e9"
+        " 5a 3c fb cf e9 51 b4 44 91 63 d0 93 84 e1 8a 7b f9 26 b3 8a 85 e2 2e 88 63 13 dd bc"
+        " 72 de 25 47 5e 8e ad 8e ba d5 7c ba ba 39 eb 70 0e 51 20 da 25 ea 47 7d 94 8f e5 15"
+        " bc 26 6a 6e fc b5 7a af c8 5d 04 9c 02 d9 d9 64 53 29 a1 28 e9 39 4f 52 cf 59 34 3a"
+        " 40 4f 83 4d 0c 5f f2 80 ba 93 2a 15 74 81 c6 d2 aa 30 52 72 1b db 36 a7 d8 d4 b7 3c"
+        " f5 98 fd 5a c3 df c9 4e 81 7b 37 89 9d 73 4a 18 b8 69 8f 29 5c 25 ef 27 a4 4c b0 e8"
+        " e4 63 b1 e0 e0 ba 58 6e 22 fa 74 2a 8f c0 19 27 ee 96 55 03 ff cd 18 8e a0 8d 41 e6"
+        " 32 be 96 9a cc 69 9e bf 3e df 9f 1d bb 60 8c d2 84 4e 4f 49 90 0c c2 17 6a 39 af 2e"
+        " b0 ae eb 30 c8 4a 02 3d c7 9e 82 8b c7 0f c2 e4 ae b1 f3 28 74 c8 02 10 5f ba d8 83"
+        " 0a 74 68 64 aa 39 85 fc 49 5d 27 52 32 49 d5 14 08 03 ed 64 b2 bc 0c 0b 2d 77 ff 7e"
+        " 5a 6f 36 4f 8f 1b 05 3a c6 e0 da 39 62 05 ad 70 2b ca c1 78 21 c4 92 4c 24 ef 00 58"
+        " 5c cd dd 31 bf dd 4f 81 f6 2e cf a2 61 f3 f0 f8 70 ff bc 6c bd 2b d8 52 32 71 a1 8a"
+        " 00 67 3f ad e6 30 2c 1b 55 2d d6 3f 2b 93 f8 f6 7b 99 97 84 be 4e 3b d9 e2 66 90 55"
+        " 67 61 f6 62 1a ce 12 17 68 d1 45 ff 24 56 e9 bc 7e b3 dd 56 2f 7f fc fa 2e fd ac 6c"
+        " b7 db ef c8 91 57 4d"
     ),
     "docker-compose.full.yml": bytes.fromhex(
         "78 da 8b 8e 36 32 32 d6 31 d4 89 8e 8d 8d 05 00 14 57 03 49"
     ),
     "docker-compose.yml": bytes.fromhex(
         "78 da 8b 8e 36 34 37 d0 31 d4 89 8e 8d 8d 05 00 14 62 03 4a"
+    ),
+    "start-docker.ps1": bytes.fromhex(
+        "78 da 0d cb 41 0a 80 20 10 05 d0 ab 7c 6c 3b 44 28 9d 66 98 c5 84 1f 0c 42 43 a5 f3"
+        " e7 db 3f d5 78 c4 24 51 34 60 d9 90 1b 07 6a 9b a8 64 c6 2c c4 e0 eb dd 27 f1 79 bf"
+        " fd 7a 38 f6 60 26 2b a6 53 92 a8 99 fd d0 2a 15 27"
     ),
 }
 
