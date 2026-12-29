@@ -38,6 +38,7 @@ from app.core.events import MessageDeleted, MessageEdited
 from app.core.tenant import capture_tenant_id
 from app.models import Notification, User, UserProfile
 from app.models.chat import (
+    Attachment,
     Chat,
     ChatReadReceipt,
     Message,
@@ -981,6 +982,43 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             deleted += max(_rowcount(result), 0)
         return deleted
 
+    async def delete_chat_notifications_for_user(
+        self, chat_id: uuid.UUID, user_id: uuid.UUID
+    ) -> int:
+        """Delete one member's bell entries for this chat. Returns the rowcount."""
+        stmt = delete(Notification).where(
+            Notification.user_id == user_id,
+            Notification.url == chat_notification_url(chat_id),
+            Notification.type.in_(
+                (CHAT_MESSAGE_NOTIFICATION_TYPE, CHAT_REPLY_NOTIFICATION_TYPE)
+            ),
+        )
+        tenant = capture_tenant_id()
+        if tenant is not None and self.db.get_bind().dialect.name == "postgresql":
+            stmt = stmt.where(
+                column("tenant_id", Uuid(as_uuid=True)) == uuid.UUID(str(tenant))
+            )
+        result = await self.db.execute(stmt)
+        return max(_rowcount(result), 0)
+
+    async def delete_message_attachments(
+        self, message_id: uuid.UUID, *, chat_id: uuid.UUID
+    ) -> list[str]:
+        """Delete Attachment rows for a message in ``chat_id`` and return URLs."""
+        result = await self.db.execute(
+            delete(Attachment)
+            .where(
+                Attachment.message_id.in_(
+                    select(Message.id).where(
+                        Message.id == message_id,
+                        Message.chat_id == chat_id,
+                    )
+                )
+            )
+            .returning(Attachment.url)
+        )
+        return [url for url in result.scalars().all() if url]
+
     async def rename_chat(self, chat_id: uuid.UUID, name: str) -> int:
         """Rename a chat (group display title). Returns affected rowcount.
 
@@ -1463,15 +1501,20 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         stmt = update(Chat).where(Chat.id == chat_id).values(updated_at=timestamp)
         await self.db.execute(stmt)
 
-    async def get_user(self, user_id: uuid.UUID) -> User | None:
-        """Fetch a User by primary key — used by ChatService to resolve participants."""
-        return await self.db.get(User, user_id)
+    async def get_user_not_erased(self, user_id: uuid.UUID) -> User | None:
+        """Fetch a User by primary key; an erased account is not found.
 
-    async def get_users_by_ids(self, user_ids: list[uuid.UUID]) -> list[User]:
-        """Fetch multiple User entities by primary keys in a single query."""
+        A deactivated account that is not erased is found: the website lists it.
+        """
+        stmt = select(User).where(User.id == user_id, ~_account_erased())
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_users_not_erased(self, user_ids: list[uuid.UUID]) -> list[User]:
+        """Fetch User entities by primary keys, leaving out erased accounts."""
         if not user_ids:
             return []
-        stmt = select(User).where(User.id.in_(user_ids))
+        stmt = select(User).where(User.id.in_(user_ids), ~_account_erased())
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 

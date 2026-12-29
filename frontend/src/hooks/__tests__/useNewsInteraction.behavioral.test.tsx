@@ -1463,7 +1463,11 @@ describe("useNewsInteraction — optimistic mutations and query scoping", () => 
         await firstLike
       })
 
-      expect(result.current.interactions).toMatchObject({ is_liked: false, likes_count: 5 })
+      const settled = { is_liked: false, likes_count: 5 }
+      const cached = client.getQueryData<InfiniteData<NewsInteractions>>(interactionKey(NEWS_ID))
+      expect(cached?.pages[0]).toMatchObject({ ...settled, pendingLikes: [] })
+      // The hook shows a cache change with its next render, not at once.
+      await waitFor(() => expect(result.current.interactions).toMatchObject(settled))
     } finally {
       firstGate.resolve(okResponse({ is_liked: true }))
       unmount()

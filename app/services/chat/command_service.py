@@ -1255,18 +1255,30 @@ class ChatMaintenanceService:
         if user.id not in participant_ids:
             raise_forbidden(locale, "errors.chat.not_participant")
 
-        _, affected = await self.repository.soft_delete_message(
-            message_id, user.id, chat_id=chat_id
-        )
-        if affected == 0:
-            raise_not_found("message", locale)
+        try:
+            _, affected = await self.repository.soft_delete_message(
+                message_id, user.id, chat_id=chat_id
+            )
+            if affected == 0:
+                raise_not_found("message", locale)
 
-        # The recipients' bell entries quote the message's first characters, so
-        # they go with it, in the same transaction.
-        await self.repository.delete_message_notifications(chat_id, [message_id])
+            # The recipients' bell entries quote the message's first characters, so
+            # they go with it, in the same transaction.
+            await self.repository.delete_message_notifications(chat_id, [message_id])
+            attachment_urls = await self.repository.delete_message_attachments(
+                message_id, chat_id=chat_id
+            )
+            stage_attachment_cleanup_events(self.repository, chat_id, attachment_urls)
 
-        async with self.uow:
             await self.uow.commit()
+        except (
+            BaseException
+        ):  # RZ-22-01-JUSTIFIED: rollback before re-raising transaction failure
+            try:
+                await self.uow.rollback()
+            except Exception:  # RZ-22-01-JUSTIFIED: cleanup preserves original failure
+                logger.warning("chat_soft_delete_rollback_failed")
+            raise
 
     async def add_reaction(
         self,
@@ -1459,7 +1471,7 @@ class ChatMaintenanceService:
                     locale,
                     max_members=settings.chat_group_max_members,
                 )
-            target = await self.repository.get_user(new_user_id)
+            target = await self.repository.get_user_not_erased(new_user_id)
             ensure_exists(target, "users", locale)
             added = await self.repository.add_participant(chat_id, new_user_id)
             if added:
@@ -1556,6 +1568,10 @@ class ChatMaintenanceService:
                 affected = 1
             else:
                 affected = await self.repository.remove_participant(
+                    chat_id, target_user_id
+                )
+            if affected and not last_member:
+                await self.repository.delete_chat_notifications_for_user(
                     chat_id, target_user_id
                 )
             if affected and not last_member and snapshot.created_by == target_user_id:

@@ -99,9 +99,14 @@ class ChatCreationService:
         if participant_id == user.id:
             raise_validation_error("errors.chat.self_chat", locale)
 
-        participant = await self.repository.get_user(participant_id)
-        ensure_exists(participant, "users", locale)
-        assert participant is not None  # noqa: S101
+        participant = await self.repository.get_user_not_erased(participant_id)
+        if participant is None:
+            # An erased account never signs in again: a conversation with it
+            # still opens, but no new one starts.
+            kept = await self.repository.find_existing_dm(user.id, participant_id)
+            return await self._existing_chat_response(
+                ensure_exists(kept, "users", locale)
+            )
 
         # Use the injected cache to obtain the underlying Redis client
         # so that locks can be acquired without a hidden module-level import.
@@ -239,7 +244,9 @@ class ChatCreationService:
                 max_members=settings.chat_group_max_members,
             )
 
-        found = {m.id: m for m in await self.repository.get_users_by_ids(member_ids)}
+        found = {
+            m.id: m for m in await self.repository.get_users_not_erased(member_ids)
+        }
         members: list[User] = []
         for pid in member_ids:
             member = found.get(pid)

@@ -38,6 +38,7 @@ def _make_uow() -> MagicMock:
     uow.chats.update_timestamp_by_id = AsyncMock()
     uow.chats.mark_chat_notifications_read = AsyncMock(return_value=0)
     uow.chats.delete_message_notifications = AsyncMock(return_value=0)
+    uow.chats.delete_chat_notifications_for_user = AsyncMock(return_value=0)
     uow.chats.delete_chat = AsyncMock()
     uow.chats.remove_participant = AsyncMock(return_value=1)
     uow.chats.select_group_heir = AsyncMock(return_value=None)
@@ -415,7 +416,7 @@ async def test_add_participant_reports_configured_member_limit_not_current_size(
             participant_ids=(user.id, uuid.uuid4(), uuid.uuid4()),
         )
     )
-    uow.chats.get_user = AsyncMock()
+    uow.chats.get_user_not_erased = AsyncMock()
     uow.chats.add_participant = AsyncMock()
     service = ChatMaintenanceService(uow, MagicMock())
 
@@ -423,7 +424,7 @@ async def test_add_participant_reports_configured_member_limit_not_current_size(
         await service.add_participant(chat_id, user, uuid.uuid4(), locale)
 
     assert (refused.value.status_code, refused.value.detail) == (400, expected_detail)
-    uow.chats.get_user.assert_not_awaited()
+    uow.chats.get_user_not_erased.assert_not_awaited()
     uow.chats.add_participant.assert_not_awaited()
     uow.rollback.assert_awaited_once()
     uow.commit.assert_not_awaited()

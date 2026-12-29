@@ -561,8 +561,14 @@ async def test_account_erasure_removes_only_that_persons_records(
             select(DataAccessLog.actor_user_id, DataAccessLog.subject_user_id)
         )
     ).all()
-    assert len(logs) == 2
-    assert {tuple(row) for row in logs} == {(other.id, None), (None, other.id)}
+    # What the erased person looked at stays on record; what others looked at in
+    # that person's data goes.
+    assert len(logs) == 3
+    assert {tuple(row) for row in logs} == {
+        (leaver.id, None),
+        (other.id, None),
+        (None, other.id),
+    }
     names = {
         "alias@example.com": "by-account",
         "LEAVER@example.com": "by-address",

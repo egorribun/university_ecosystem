@@ -626,14 +626,22 @@ storyVisibilityTest(
             )
           }
           markStorySetupStage(page, "acceptance")
+          // A client-side wait can hold listeners for a moment here too (see
+          // settleStableBaseline). They go again; what the viewer retains does not.
+          let actualDOM = snapshot.domCounters
           try {
-            expect(snapshot.domCounters).toEqual(warmSnapshot.domCounters)
+            await expect
+              .poll(async () => {
+                actualDOM = (await settleViewerCleanup(page, cdp)).domCounters
+                return actualDOM
+              })
+              .toEqual(warmSnapshot.domCounters)
           } catch (error) {
             if (cycle0Trace !== undefined) {
               cycle0Trace.mismatch = {
                 cycle,
                 warmDOM: warmSnapshot.domCounters,
-                actualDOM: snapshot.domCounters,
+                actualDOM,
               }
             }
             throw error
