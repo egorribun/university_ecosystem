@@ -658,6 +658,120 @@ async def test_upload_event_file_reraises_integrity_error_when_event_still_exist
 
 
 @pytest.mark.asyncio
+async def test_upload_event_file_retains_file_when_verify_session_uninitialized(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    from sqlalchemy.exc import OperationalError
+
+    from app.core import database
+
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
+
+    async def failing_commit(*_args: Any, **_kwargs: Any) -> None:
+        raise OperationalError("COMMIT", {}, OSError("commit failed"))
+
+    def uninitialized_session() -> Any:
+        raise RuntimeError("not initialized")
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+    monkeypatch.setattr(database, "async_session", uninitialized_session)
+
+    with pytest.raises(OperationalError, match="commit failed"):
+        await call_injected(
+            events.upload_event_file,
+            event.id,
+            upload,
+            request=None,
+            user=admin,
+            checker=mock_checker,
+            provides={"AsyncDatabaseSession": db_session},
+        )
+
+    assert len(saved_urls) == 1
+    stored_url = saved_urls[0]
+    assert delete_calls == []
+    stored_path = tmp_path / "event_files" / stored_url.rsplit("/", 1)[-1]
+    assert stored_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_preserves_commit_error_when_cleanup_delete_fails(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    from sqlalchemy.exc import OperationalError
+
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
+
+    async def failing_delete(url: str) -> None:
+        delete_calls.append(url)
+        raise OSError("disk busy")
+
+    monkeypatch.setattr(events, "delete_static_file", failing_delete)
+
+    original_rollback = db_session.rollback
+    rollback_calls = 0
+
+    async def flush_then_fail_commit(*_args: Any, **_kwargs: Any) -> None:
+        await db_session.flush()
+        raise OperationalError("COMMIT", {}, OSError("commit failed"))
+
+    async def tracking_rollback(*_args: Any, **_kwargs: Any) -> None:
+        nonlocal rollback_calls
+        rollback_calls += 1
+        await original_rollback()
+
+    monkeypatch.setattr(db_session, "commit", flush_then_fail_commit)
+    monkeypatch.setattr(db_session, "rollback", tracking_rollback)
+
+    verification_queries = 0
+
+    def count_existence_checks(
+        _conn: Any,
+        _cursor: Any,
+        statement: str,
+        _params: Any,
+        _ctx: Any,
+        _many: Any,
+    ) -> None:
+        nonlocal verification_queries
+        if _is_event_file_url_lookup(statement):
+            verification_queries += 1
+
+    sync_engine = db_session.get_bind()
+    sa_event.listen(sync_engine, "before_cursor_execute", count_existence_checks)
+    try:
+        with pytest.raises(OperationalError, match="commit failed"):
+            await call_injected(
+                events.upload_event_file,
+                event.id,
+                upload,
+                request=None,
+                user=admin,
+                checker=mock_checker,
+                provides={"AsyncDatabaseSession": db_session},
+            )
+    finally:
+        sa_event.remove(sync_engine, "before_cursor_execute", count_existence_checks)
+        monkeypatch.setattr(db_session, "rollback", original_rollback)
+
+    assert rollback_calls == 1
+    assert verification_queries == 1
+    assert len(saved_urls) == 1
+    stored_url = saved_urls[0]
+    assert delete_calls == [stored_url]
+    stored = await db_session.scalar(
+        select(models.EventFile.file_url).where(models.EventFile.file_url == stored_url)
+    )
+    assert stored is None
+
+
+@pytest.mark.asyncio
 async def test_upload_event_file_rejects_large_payload(
     tmp_path, monkeypatch, db_session, user_factory, mock_checker
 ):

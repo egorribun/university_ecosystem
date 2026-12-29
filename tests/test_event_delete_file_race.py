@@ -212,8 +212,16 @@ async def test_delete_event_file_returns_503_and_keeps_row_when_file_remains(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "stat_error",
+    [OSError("stat failed"), ValueError("bad path")],
+    ids=["os-error", "value-error"],
+)
 async def test_delete_event_file_returns_503_and_keeps_row_when_exists_fails(
-    db_session, user_factory, monkeypatch: pytest.MonkeyPatch
+    db_session,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    stat_error: Exception,
 ) -> None:
     from fastapi import HTTPException, status
 
@@ -223,7 +231,7 @@ async def test_delete_event_file_returns_503_and_keeps_row_when_exists_fails(
 
     creator, file_id, file_url = await _seed_event_file(db_session, user_factory)
     backend = _StubStorageBackend(
-        delete_file=AsyncMock(), exists=AsyncMock(side_effect=OSError("stat failed"))
+        delete_file=AsyncMock(), exists=AsyncMock(side_effect=stat_error)
     )
     _patch_storage_backend(monkeypatch, backend)
 

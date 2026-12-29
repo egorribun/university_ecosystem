@@ -519,11 +519,21 @@ async def _cleanup_unreferenced_event_file(url: str) -> None:
                 .where(models.EventFile.file_url == url)
                 .limit(1)
             )
-    except (SQLAlchemyError, ConnectionError, OSError):
+    except (SQLAlchemyError, ConnectionError, OSError, RuntimeError):
         logger.warning("event_file_reference_check_failed")
         return
     if existing_id is None:
-        await delete_static_file(url)
+        try:
+            await delete_static_file(url)
+        except (
+            OSError,
+            ConnectionError,
+            TimeoutError,
+            ValueError,
+            BotoCoreError,
+            ClientError,
+        ):
+            logger.warning("event_file_cleanup_delete_failed")
 
 
 async def _rollback_and_cleanup_event_file(db: AsyncDatabaseSession, url: str) -> bool:
@@ -972,9 +982,16 @@ async def delete_event_file(
     # errors rather than raising.
     backend = _get_storage_backend()
     try:
-        await delete_static_file(file_url)
+        await backend.delete_file(file_url)
         still_exists = await backend.exists(file_url)
-    except (OSError, ConnectionError, TimeoutError, BotoCoreError, ClientError) as exc:
+    except (
+        OSError,
+        ConnectionError,
+        TimeoutError,
+        ValueError,
+        BotoCoreError,
+        ClientError,
+    ) as exc:
         logger.warning(
             "event_file_storage_delete_failed",
             error_type=type(exc).__name__,
