@@ -117,7 +117,6 @@ function getInlineText(tokens: readonly Token[]): string {
           return decodeArticleText(textToken.text)
         }
         case "escape":
-          return decodeArticleText((token as Tokens.Escape).text)
         case "codespan":
           return (token as Tokens.Codespan).text
         case "strong":
@@ -131,9 +130,8 @@ function getInlineText(tokens: readonly Token[]): string {
           return decodeArticleAttribute((token as Tokens.Image).text)
         case "br":
           return " "
-        default:
-          return ""
       }
+      return ""
     })
     .join("")
 }
@@ -199,7 +197,7 @@ function collectArticleHeadings(
   const headings: ArticleHeading[] = []
 
   for (const token of tokens) {
-    if (token.type !== "heading") continue
+    // Only a heading token has a depth.
     const heading = token as Tokens.Heading
     if (heading.depth !== 2 && heading.depth !== 3) continue
     const text = getInlineText(heading.tokens).trim()
@@ -228,7 +226,6 @@ function useSanitizedRawNodes(source: string, depth = 0): RenderedRawNodes | nul
   useEffect(() => {
     let active = true
     const render = (): boolean => {
-      if (!active) return false
       let result = sanitized.get(request)
       if (!result) {
         try {
@@ -246,7 +243,7 @@ function useSanitizedRawNodes(source: string, depth = 0): RenderedRawNodes | nul
 
     if (!render()) {
       void ensureWasmSanitizerInitialized().then((ready) => {
-        if (ready) render()
+        if (ready && active) render()
       })
     }
 
@@ -339,13 +336,8 @@ function renderInlineTokens(
 
     switch (token.type) {
       case "text":
-        {
-          const textToken = token as Tokens.Text
-          parts.push(decodeArticleText(textToken.text))
-        }
-        break
       case "escape":
-        parts.push(decodeArticleText((token as Tokens.Escape).text))
+        parts.push(decodeArticleText((token as Tokens.Text | Tokens.Escape).text))
         break
       case "strong":
       case "em":
@@ -423,9 +415,6 @@ function renderBlockTokens(
     const key = `${path}-block-${index}`
 
     switch (token.type) {
-      case "space":
-      case "def":
-        break
       case "heading": {
         const heading = token as Tokens.Heading
         const tag = `h${heading.depth}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6"

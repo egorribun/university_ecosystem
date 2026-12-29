@@ -48,8 +48,8 @@ const errorClass = "text-error-text text-xs mt-1 font-medium"
 const formValues = (data: NewsEditData): NewsFormValues => ({
   title: data.title,
   content: data.content,
-  title_en: data.title_en || "",
-  content_en: data.content_en || "",
+  title_en: data.title_en,
+  content_en: data.content_en,
   image: null,
 })
 
@@ -93,7 +93,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const submittingRef = useRef(false)
   const [submissionError, setSubmissionError] = useState<"upload" | "save" | "text" | null>(null)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
-  const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
+  const [dialogTrapVersion, setDialogTrapVersion] = useState<boolean>()
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
@@ -191,7 +191,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     if (isSubmitting) {
       // Escape deactivates the focus trap. Remounting the same dialog keeps the
       // pending request visible and restores keyboard containment.
-      setDialogTrapVersion((current) => current + 1)
+      setDialogTrapVersion((current) => !current)
       return
     }
     if (isDirty) {
@@ -324,7 +324,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
 
   return (
     <Dialog
-      key={`${discardConfirmationOpen ? "discard" : "edit"}-${dialogTrapVersion}`}
+      key={`${discardConfirmationOpen}-${dialogTrapVersion}`}
       open={open}
       onClose={discardConfirmationOpen ? keepEditing : requestClose}
       title={
@@ -491,10 +491,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
                   </Button>
                   <input
                     {...field}
-                    ref={(element) => {
-                      imageInputRef.current = element
-                      field.ref(element)
-                    }}
+                    ref={imageInputRef}
                     type="file"
                     accept={IMAGE_UPLOAD_ACCEPT}
                     hidden

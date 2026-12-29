@@ -73,7 +73,6 @@ const NewsCardComponent: FC<NewsCardProps> = ({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const editSourceRequestRef = useRef<AbortController | null>(null)
-  const isMountedRef = useRef(false)
 
   const editData = useMemo(
     () => ({
@@ -87,14 +86,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
     [title, content, title_en, content_en, image_url, version]
   )
 
-  useEffect(() => {
-    isMountedRef.current = true
-    return () => {
-      isMountedRef.current = false
-      editSourceRequestRef.current?.abort()
-    }
-  }, [])
-
+  // Another article or language, and unmounting, end the source request.
   useEffect(
     () => () => {
       editSourceRequestRef.current?.abort()
@@ -178,14 +170,10 @@ const NewsCardComponent: FC<NewsCardProps> = ({
     setLoading(true)
     try {
       const response = await fetchNewsItem(id, { language: "ru", signal: controller.signal })
-      if (
-        controller.signal.aborted ||
-        editSourceRequestRef.current !== controller ||
-        !isMountedRef.current
-      ) {
-        return
-      }
-      if (response.status === 304) throw new Error("Russian source was not returned")
+      // Only an aborted request is ever replaced, so this also drops a stale one.
+      if (controller.signal.aborted) return
+      // A not-modified answer has no body to edit; the catch below reports it.
+      if (response.status === 304) throw new Error()
       setEditSession({
         id,
         locale: language,
@@ -199,13 +187,13 @@ const NewsCardComponent: FC<NewsCardProps> = ({
         },
       })
     } catch {
-      if (!controller.signal.aborted && editSourceRequestRef.current === controller) {
+      if (!controller.signal.aborted) {
         setError(t("common:errors.generic"))
       }
     } finally {
       if (editSourceRequestRef.current === controller) {
         editSourceRequestRef.current = null
-        if (isMountedRef.current) setLoading(false)
+        setLoading(false)
       }
     }
   }, [editData, editSession, id, isAdmin, language, t])

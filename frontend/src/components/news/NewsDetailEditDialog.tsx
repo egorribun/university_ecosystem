@@ -70,8 +70,7 @@ const toFormData = (item: NewsItem): NewsDetailFormData => ({
 
 /** Return the first selected image, treating every empty input state uniformly. */
 export function getSelectedNewsImageFile(files: FileList | null | undefined): File | undefined {
-  if (!files || files.length === 0) return undefined
-  return files[0]
+  return files?.[0]
 }
 
 export function NewsDetailEditDialog({
@@ -104,7 +103,8 @@ export function NewsDetailEditDialog({
   const [imageRefusal, setImageRefusal] = useState<ImageUploadRefusal>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
-  const dirtyRef = useRef(false)
+  // Cleared by the reset effect below before anything reads it.
+  const dirtyRef = useRef<boolean | undefined>(undefined)
   // Counts the openings, so that a save knows the form it was made from.
   const openingRef = useRef(0)
   const imageCheckIdRef = useRef(0)
@@ -171,7 +171,8 @@ export function NewsDetailEditDialog({
     void fetchNewsItem(newsId, { language: "ru", signal: controller.signal })
       .then((response) => {
         if (controller.signal.aborted) return
-        if (response.status === 304) throw new Error("Russian source was not returned")
+        // A not-modified answer has no body to edit; the catch below reports it.
+        if (response.status === 304) throw new Error()
         fillForm(toFormData(response.data))
         setEnglishSourceLoadedFor(`${newsId}:en`)
       })
@@ -185,7 +186,7 @@ export function NewsDetailEditDialog({
     return () => controller.abort()
   }, [open, initialData, language, newsId, fillForm])
 
-  // Cleanup preview URL on unmount
+  // Releases a preview once it is replaced, reset or unmounted.
   useEffect(
     () => () => {
       if (previewUrl) URL.revokeObjectURL(previewUrl)
@@ -197,13 +198,10 @@ export function NewsDetailEditDialog({
     imageCheckIdRef.current += 1
     pendingImageCheckRef.current = null
     setImageRefusal(null)
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl)
-      setPreviewUrl(null)
-    }
+    setPreviewUrl(null)
     if (imageInputRef.current) imageInputRef.current.value = ""
     setNewImage(null)
-  }, [previewUrl])
+  }, [])
 
   const handleClose = useCallback(() => {
     cancelUpload()

@@ -466,7 +466,9 @@ describe("NewsCard — state orchestration", () => {
     )
     const props = mocks.viewRender.mock.calls.at(-1)?.[0] as {
       editData: Record<string, string>
+      loading: boolean
     }
+    expect(props.loading).toBe(false)
     expect(props.editData).toEqual({
       title: "Русский оригинал",
       content: "Текст на русском языке.",
@@ -679,7 +681,8 @@ describe("NewsCard — state orchestration", () => {
 
   it("does not open the English editor for a not-modified Russian source response", async () => {
     mocks.user = { role: "admin" }
-    mocks.fetchNewsItem.mockResolvedValueOnce({ status: 304, data: undefined })
+    // Axios hands a bodiless answer over as an empty string.
+    mocks.fetchNewsItem.mockResolvedValueOnce({ status: 304, data: "" })
     render(<NewsCard {...baseProps} />)
 
     fireEvent.click(screen.getByRole("button", { name: "open edit" }))

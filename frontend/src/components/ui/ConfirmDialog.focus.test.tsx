@@ -283,3 +283,22 @@ describe("ConfirmDialog focus lifecycle", () => {
     expect(dialog.contains(document.activeElement)).toBe(true)
   })
 })
+
+it("keeps the Escape it handles away from the page behind the dialog", () => {
+  const onCancel = vi.fn()
+  const onOuterKey = vi.fn()
+  document.addEventListener("keydown", onOuterKey)
+  try {
+    render(<Harness onCancel={onCancel} />)
+    fireEvent.click(screen.getByRole("button", { name: "Open confirmation" }))
+    const dialog = screen.getByRole("alertdialog")
+
+    const notPrevented = fireEvent.keyDown(dialog, { key: "Escape" })
+
+    expect(onCancel).toHaveBeenCalledOnce()
+    expect(notPrevented).toBe(false)
+    expect(onOuterKey).not.toHaveBeenCalled()
+  } finally {
+    document.removeEventListener("keydown", onOuterKey)
+  }
+})

@@ -18,6 +18,14 @@ describe("NewsDetailBody Markdown rendering, ToC, and localization", () => {
     window.matchMedia = originalMatchMedia
   })
 
+  it("removes only the quote markers from the lines of a plain-text quote", () => {
+    const { container } = render(
+      <NewsDetailBody content={[">", "  >  indented", ">tight", "a->b"].join("\n")} />
+    )
+
+    expect(container.querySelector("blockquote")?.textContent).toBe("indented\ntight\na->b")
+  })
+
   it("builds ToC labels and heading ids from escaped characters, emphasis, strikethrough, formatted links, and ignores inline HTML comments", () => {
     render(
       <NewsDetailBody

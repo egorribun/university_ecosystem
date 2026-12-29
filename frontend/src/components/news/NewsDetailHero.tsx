@@ -133,7 +133,6 @@ export function NewsDetailHero({ imageUrl, displayTitle }: NewsDetailHeroProps) 
       {/* Keep the lightbox outside the page stacking context. */}
       {lightboxOpen &&
         imageUrl &&
-        typeof document !== "undefined" &&
         createPortal(
           <div
             ref={lightboxRef}
