@@ -751,6 +751,67 @@ class TestSendTest:
         assert isinstance(data[ANNOUNCEMENT_KEY], str)
         assert data[ANNOUNCEMENT_KEY]
 
+    @pytest.mark.asyncio
+    async def test_spoofed_recipient_user_id_does_not_change_announcement_key(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        mock_deliver_push,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=True)
+        other_user = await user_factory(hashed_password=hashed, is_active=True)
+        target_id = str(target.id)
+        other_user_id = str(other_user.id)
+        await push_subscription_factory(user=target)
+
+        mock_deliver_push.return_value = [
+            WebPushResult(
+                subscription_id=uuid.uuid4(),
+                endpoint="https://push.example.com/test-announcement-key",
+                user_id=target.id,
+                status="sent",
+            )
+        ]
+
+        headers = await _login(async_client, admin.email)
+        base_body = {
+            "user_id": target_id,
+            "title": "Custom title",
+            "body": "Custom body",
+            "url": "/schedule",
+        }
+        first_resp = await async_client.post(
+            "/push/test",
+            json={**base_body, "data": {"custom": "value"}},
+            headers=headers,
+        )
+        second_resp = await async_client.post(
+            "/push/test",
+            json={
+                **base_body,
+                "data": {"custom": "value", "recipientUserId": other_user_id},
+            },
+            headers=headers,
+        )
+
+        assert first_resp.status_code == 200
+        assert second_resp.status_code == 200
+        assert first_resp.json()["sent"] == 1
+        assert second_resp.json()["sent"] == 1
+        assert len(mock_deliver_push.call_args_list) == 2
+        first_data = mock_deliver_push.call_args_list[0].args[1]["data"]
+        second_data = mock_deliver_push.call_args_list[1].args[1]["data"]
+        assert isinstance(first_data, dict)
+        assert isinstance(second_data, dict)
+        assert first_data["recipientUserId"] == target_id
+        assert second_data["recipientUserId"] == target_id
+        assert isinstance(first_data[ANNOUNCEMENT_KEY], str)
+        assert first_data[ANNOUNCEMENT_KEY]
+        assert second_data[ANNOUNCEMENT_KEY] == first_data[ANNOUNCEMENT_KEY]
+
 
 # ---------------------------------------------------------------------------
 # GET /push/admin/topics/{user_id}
