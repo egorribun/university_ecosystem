@@ -397,7 +397,7 @@ describe("EventDetail edge cases", () => {
     ).toBeInTheDocument()
   })
 
-  it("hides attendee registration and ticket actions for teachers", () => {
+  it("hides new registration for teachers while keeping ticket and unregister actions for registered teachers", async () => {
     mocks.user = { id: "teacher-1", role: "teacher" }
     mocks.detail = {
       data: {
@@ -430,8 +430,12 @@ describe("EventDetail edge cases", () => {
     }
     rerenderWith()
 
-    expect(screen.queryByRole("button", { name: "My ticket" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Cancel registration" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Register" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Cancel registration" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "My ticket" }))
+    expect(
+      await screen.findByRole("dialog", { name: "Event ticket Open lecture" })
+    ).toBeInTheDocument()
   })
 
   it("invalidates the latest QueryClient when the provider client changes", async () => {

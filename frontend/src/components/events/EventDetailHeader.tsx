@@ -146,30 +146,30 @@ export function EventDetailHeader({
         </Button>
 
         {/* Register / Unregister — aria-live for screen reader announcements */}
-        {!isAdmin &&
-          (isRegistered
-            ? !isEnded && (
-                <>
-                  {onTicketOpen && !isRegistrationClosed && (
-                    <Button
-                      variant="solid"
-                      size="sm"
-                      onClick={onTicketOpen}
-                      leadingIcon={<Ticket size={15} aria-hidden />}
-                    >
-                      {t("events:ticket.open")}
-                    </Button>
-                  )}
-                  <Button variant="outline" size="sm" onClick={onUnregister} disabled={registering}>
-                    {t("events:card.actions.unregister")}
+        {isRegistered
+          ? !isEnded && (
+              <>
+                {onTicketOpen && !isRegistrationClosed && (
+                  <Button
+                    variant="solid"
+                    size="sm"
+                    onClick={onTicketOpen}
+                    leadingIcon={<Ticket size={15} aria-hidden />}
+                  >
+                    {t("events:ticket.open")}
                   </Button>
-                </>
-              )
-            : !isRegistrationClosed && (
-                <Button variant="solid" size="sm" onClick={onRegister} disabled={registering}>
-                  {t("events:card.actions.register")}
+                )}
+                <Button variant="outline" size="sm" onClick={onUnregister} disabled={registering}>
+                  {t("events:card.actions.unregister")}
                 </Button>
-              ))}
+              </>
+            )
+          : !isAdmin &&
+            !isRegistrationClosed && (
+              <Button variant="solid" size="sm" onClick={onRegister} disabled={registering}>
+                {t("events:card.actions.register")}
+              </Button>
+            )}
 
         {/* Admin actions */}
         {canManage && (

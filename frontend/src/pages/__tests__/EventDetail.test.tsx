@@ -598,8 +598,15 @@ describe("EventDetail", () => {
     expect(await screen.findByText(/^ticket event-1\s*$/)).toBeInTheDocument()
   })
 
-  it("never opens a ticket for an administrator", () => {
+  it("opens the ticket for a registered administrator", async () => {
     mocks.registration.isRegistered = true
+    render(<EventDetail />)
+    fireEvent.click(screen.getByRole("button", { name: "ticket" }))
+    expect(await screen.findByText("ticket event-1 Open lecture")).toBeInTheDocument()
+  })
+
+  it("does not open a ticket for an unregistered administrator", () => {
+    mocks.registration.isRegistered = false
     render(<EventDetail />)
     fireEvent.click(screen.getByRole("button", { name: "ticket" }))
     expect(screen.queryByText(/^ticket /)).not.toBeInTheDocument()
