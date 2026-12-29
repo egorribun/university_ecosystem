@@ -124,11 +124,6 @@ class LockedChatMembership:
     participant_ids: tuple[uuid.UUID, ...]
 
 
-def _receipt_utc(value: datetime) -> datetime:
-    """SQLite returns naive timestamps; receipt comparisons are always UTC."""
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
-
-
 def _rowcount(result: Any) -> int:
     """Rows a write statement touched; a driver that reports none counts as zero."""
     return int(result.rowcount or 0)
@@ -197,7 +192,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
 
     async def _send_receipt_now(self) -> datetime:
         value: Any = await self.db.scalar(select(self._send_receipt_clock()))
-        return _receipt_utc(value)
+        return self._ensure_utc(value)
 
     async def get_send_receipt(
         self, chat_id: uuid.UUID, user_id: uuid.UUID, key_digest: str
@@ -220,8 +215,8 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             return None
         return SendReceiptState(
             message_id=row[0],
-            expires_at=_receipt_utc(row[1]),
-            observed_at=_receipt_utc(row[2]),
+            expires_at=self._ensure_utc(row[1]),
+            observed_at=self._ensure_utc(row[2]),
         )
 
     async def create_send_receipt(
@@ -303,7 +298,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     async def send_receipt_remaining_seconds(self, expires_at: datetime) -> int:
         """Never let a cache TTL outlive the fixed authoritative DB window."""
         now = await self._send_receipt_now()
-        return max(0, int((_receipt_utc(expires_at) - now).total_seconds()))
+        return max(0, int((self._ensure_utc(expires_at) - now).total_seconds()))
 
     async def get_by_id(self, chat_id: uuid.UUID) -> ChatDTO | None:
         """
@@ -1192,7 +1187,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 .returning(ChatReadReceipt.last_read_at)
             )
             persisted_read_at = (await self.db.execute(receipt_stmt)).scalar_one()
-            return _receipt_utc(persisted_read_at), int(affected)
+            return self._ensure_utc(persisted_read_at), int(affected)
 
         # DM path: unchanged.
         stmt = (
