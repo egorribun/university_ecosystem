@@ -734,23 +734,7 @@ def _verify_roles_grants_and_rls(
     target = ctx.tgt_db
     if target is None:
         raise targets.DrillError("the recovery server does not exist")
-    roles_dir = ctx.repo_root / "infrastructure" / "postgres-roles"
-    rules = checks.parse_bootstrap_rules(
-        (roles_dir / "bootstrap-app-roles.sql").read_text(encoding="utf-8"),
-        (roles_dir / "bootstrap-narrow-grants.sql").read_text(encoding="utf-8"),
-    )
-    actual_roles = drill_io.read_role_attributes(admin_connection)
-    actual_memberships = drill_io.read_role_memberships(admin_connection)
-    actual_table_grants = drill_io.read_role_table_grants(admin_connection)
-    results = list(
-        checks.check_roles_and_grants(
-            actual_roles,
-            actual_memberships,
-            actual_table_grants,
-            rules,
-        )
-    )
-    results.append(checks.check_application_ready(ctx.app_ready_detail))
+    results = [checks.check_application_ready(ctx.app_ready_detail)]
     tenant_id, group_id = ctx.rls_tenant_id, ctx.rls_group_id
     if not (tenant_id and group_id):
         if "groups" in table_counts:

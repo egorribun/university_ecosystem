@@ -66,13 +66,9 @@ owner decides it, the numbers apply to the drill's synthetic dataset only.
    HTTP 200 with `{"status": "ready"}`).
 7. **Verifies (not timed)** the restored data and the Alembic revision
    explicitly (`alembic_head` in `run`, `alembic_revision_known` in
-   `restore-dump`), checks roles and memberships against
-   `infrastructure/postgres-roles/bootstrap-app-roles.sql`, re-verifies
-   table-level `SELECT`, `INSERT`, `UPDATE`, `DELETE`, and `TRUNCATE` grants on
-   non-partition `public` tables against the rules parsed from
-   `bootstrap-app-roles.sql` and `bootstrap-narrow-grants.sql` (in addition to
-   the scripts' own bootstrap-time guards), confirms `/health/ready` answered
-   200, and proves row-level security for `ue_app` (one read with
+   `restore-dump`) — role attributes, memberships, and grants are enforced
+   inside PostgreSQL by the `bootstrap_roles` stage — confirms `/health/ready`
+   answered 200, and proves row-level security for `ue_app` (one read with
    `app.current_tenant` set returns the seeded group row, or in `restore-dump`
    an existing `public.groups` row with a non-null `tenant_id` when present and
    a throwaway row otherwise; the same read without a tenant returns nothing).
@@ -228,9 +224,9 @@ target. One run:
    reported as behind, because the `migrations` service upgrades it at start),
    `schema_present` and `rows_present`, records the exact row count of every
    table in the report (`profile.table_row_counts`) so an operator can compare
-   tables with the source, and verifies `roles_match_bootstrap`,
-   `grants_match_bootstrap`, `application_health_ready`, and
-   `row_level_security_enforced_for_ue_app`. For
+   tables with the source, and verifies `application_health_ready` and
+   `row_level_security_enforced_for_ue_app` (roles, memberships, and grants are
+   enforced by the `bootstrap_roles` stage). For
    `row_level_security_enforced_for_ue_app`, the drill uses an existing
    `public.groups` row with a non-null `tenant_id` when present; otherwise, if
    `tenants` and `groups` exist, it seeds one throwaway probe tenant and group
@@ -298,8 +294,6 @@ explains why.
 | `restored_object_count_matches_manifest` | The bucket and the manifest disagree. |
 | `table_row_counts_match_source`, `schema_matches_source` | Another table or the schema (columns, indexes, constraints) differs from the source. |
 | `encrypted_field_*`, `plaintext_not_stored` | The field is unreadable with the right key, readable with a wrong one, unreadable through a key ring that lists another key first, or stored in clear. |
-| `roles_match_bootstrap` | Restored roles or memberships do not match `infrastructure/postgres-roles/bootstrap-app-roles.sql`. |
-| `grants_match_bootstrap` | Table-level `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or `TRUNCATE` privileges on non-partition `public` tables do not match the rules parsed from `bootstrap-app-roles.sql` and `bootstrap-narrow-grants.sql` (column-level grants, leaf-partition revocations, and sequence, schema, database, and default privileges are enforced inside PostgreSQL by those scripts at bootstrap time). |
 | `application_health_ready` | The backend started under `ENVIRONMENT=testing` with `ue_app` did not return HTTP 200 with `{"status": "ready"}` from `GET /health/ready`. |
 | `row_level_security_enforced_for_ue_app` | As `ue_app`, reading with `app.current_tenant` set failed to return the probed group row (the seeded row in `run`, or in `restore-dump` an existing `public.groups` row with a non-null `tenant_id` when present and a throwaway row seeded after recording `profile.table_row_counts` otherwise), or reading without a tenant returned a row. |
 

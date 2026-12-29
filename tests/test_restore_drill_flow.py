@@ -44,60 +44,6 @@ STAGES = [
 ]
 
 
-_STANDARD_RELATIONS = (
-    "public.users",
-    "public.data_access_logs",
-    "public.stored_events",
-    "public.audit_chain_heads",
-    "public.tenants",
-    "public.alembic_version",
-    "public.groups",
-    "public.restore_drill_writes",
-)
-
-
-def _load_default_role_state() -> tuple[
-    list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]]
-]:
-    roles_dir = drill.REPO_ROOT / "infrastructure" / "postgres-roles"
-    rules = checks.parse_bootstrap_rules(
-        (roles_dir / "bootstrap-app-roles.sql").read_text(encoding="utf-8"),
-        (roles_dir / "bootstrap-narrow-grants.sql").read_text(encoding="utf-8"),
-    )
-    attributes = [
-        (
-            name,
-            attrs.login,
-            attrs.superuser,
-            attrs.createdb,
-            attrs.createrole,
-            attrs.replication,
-            attrs.bypassrls,
-        )
-        for name, attrs in sorted(rules.role_attributes.items())
-    ]
-    memberships = sorted(
-        (m.role, m.member, m.admin_option, m.inherit_option, m.set_option)
-        for m in rules.memberships
-    )
-    grants: list[tuple[Any, ...]] = []
-    for role in ("ue_app", "ue_worker"):
-        for relation in _STANDARD_RELATIONS:
-            privs = rules.expected_table_privileges(role, relation)
-            grants.append(
-                (
-                    role,
-                    relation,
-                    "SELECT" in privs,
-                    "INSERT" in privs,
-                    "UPDATE" in privs,
-                    "DELETE" in privs,
-                    "TRUNCATE" in privs,
-                )
-            )
-    return attributes, memberships, grants
-
-
 def _write_process_stream(stream: Any, text: str) -> None:
     if not text or stream is None or not callable(getattr(stream, "write", None)):
         return
@@ -145,9 +91,6 @@ class SimWorld:
         self.restored_tenants: list[tuple[Any, ...]] = []
         self.restored_groups: list[tuple[Any, ...]] = []
         self.rls_leak = False
-        self.role_attributes: list[tuple[Any, ...]] | None = None
-        self.role_memberships: list[tuple[Any, ...]] | None = None
-        self.role_grants: list[tuple[Any, ...]] | None = None
         self.app_ready_status = 200
         self.app_ready_body = b'{"status": "ready"}'
         self.app_exit_code: int | None = None
@@ -157,23 +100,6 @@ class SimWorld:
         self.started_processes: list[SimProcess] = []
         self.popen_calls: list[tuple[list[str], dict[str, Any]]] = []
         self.app_db_url_contents: list[str] = []
-
-    def ensure_role_state(
-        self,
-    ) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]]]:
-        if (
-            self.role_attributes is None
-            or self.role_memberships is None
-            or self.role_grants is None
-        ):
-            attrs, memberships, grants = _load_default_role_state()
-            if self.role_attributes is None:
-                self.role_attributes = attrs
-            if self.role_memberships is None:
-                self.role_memberships = memberships
-            if self.role_grants is None:
-                self.role_grants = grants
-        return self.role_attributes, self.role_memberships, self.role_grants
 
     def role_by_port(self) -> dict[int, str]:
         return {
@@ -269,30 +195,6 @@ class SimConnection:
         find_group_sql = getattr(drill_io, "FIND_RLS_PROBE_GROUP_SQL", None)
         if find_group_sql is not None:
             responses[find_group_sql] = [(g[0], g[2]) for g in groups[:1]]
-        role_attrs_sql = getattr(drill_io, "ROLE_ATTRIBUTES_SQL", None)
-        if role_attrs_sql is not None and statement == role_attrs_sql:
-            attrs, _memberships, _grants = world.ensure_role_state()
-            if restored and fault == "role_drift":
-                attrs = [
-                    (*row[:6], True) if row[0] == "ue_app" else row for row in attrs
-                ]
-            return SimResult(list(attrs))
-        role_members_sql = getattr(drill_io, "ROLE_MEMBERSHIPS_SQL", None)
-        if role_members_sql is not None and statement == role_members_sql:
-            _attrs, memberships, _grants = world.ensure_role_state()
-            return SimResult(list(memberships))
-        role_grants_sql = getattr(drill_io, "ROLE_GRANTS_SQL", None)
-        if role_grants_sql is not None and statement == role_grants_sql:
-            _attrs, _memberships, grants = world.ensure_role_state()
-            grants = list(grants)
-            if restored and fault == "grant_drift":
-                grants = [
-                    (*row[:6], True)
-                    if row[0] == "ue_app" and row[1] == "public.alembic_version"
-                    else row
-                    for row in grants
-                ]
-            return SimResult(grants)
         return SimResult(responses[statement])
 
 
@@ -618,8 +520,6 @@ def test_a_full_drill_on_simulated_targets_passes_measures_and_cleans_up(
     assert [stage["name"] for stage in report["rto"]["stages"]] == STAGES
     check_map = {c["name"]: c["passed"] for c in report["checks"]}
     for required in (
-        "roles_match_bootstrap",
-        "grants_match_bootstrap",
         "application_health_ready",
         "row_level_security_enforced_for_ue_app",
     ):
@@ -767,26 +667,17 @@ def test_an_alembic_head_that_differs_after_restore_fails_the_drill(
     assert checks.exit_code(report) == 1
 
 
-@pytest.mark.parametrize(
-    ("fault", "failing"),
-    [
-        ("role_drift", "roles_match_bootstrap"),
-        ("grant_drift", "grants_match_bootstrap"),
-        ("rls_leak", "row_level_security_enforced_for_ue_app"),
-    ],
-)
-def test_role_grant_and_rls_faults_fail_the_drill_and_clean_up_app(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str, failing: str
+def test_rls_leak_fails_the_drill_and_cleans_up_app(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     ctx, world, docker, _process = install(monkeypatch, tmp_path)
-    world.fault = fault
-    if fault == "rls_leak":
-        world.rls_leak = True
+    world.fault = "rls_leak"
+    world.rls_leak = True
 
     report = drill.run_drill(ctx)
 
     names = {check["name"] for check in report["checks"] if not check["passed"]}
-    assert failing in names
+    assert "row_level_security_enforced_for_ue_app" in names
     assert report["verdict"]["integrity"] == "fail"
     assert checks.exit_code(report) == 1
     assert world.started_processes and world.started_processes[-1].terminated is True
@@ -1671,48 +1562,3 @@ def test_a_refused_run_command_exits_with_two(
         runners=drill.Runners(docker=docker, process=process),
     )
     assert result == 2
-
-
-def test_collect_source_facts_omits_unused_cluster_role_query(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    ctx, _world, _docker, _process = install(monkeypatch, tmp_path)
-    ctx.src_db = targets.DatabaseEndpoint(
-        role="src-db",
-        container="ue-restore-drill-test-src-db",
-        port=45199,
-        user="drill_admin",
-        password=ctx.source_password,
-        database=ctx.identity.source_database,
-    )
-    ctx.guard.register_endpoint("127.0.0.1", 45199, "src-db")
-    executed: list[str] = []
-    responses: dict[str, list[tuple[Any, ...]]] = {
-        drill_io.ALEMBIC_SQL: [("head",)],
-        drill_io.COUNTS_SQL: [("users", 1)],
-        drill_io.COLUMNS_SQL: [("users", "id", "bigint", "NO")],
-        drill_io.INDEXES_SQL: [("users", "ix_users", "CREATE INDEX")],
-        drill_io.CONSTRAINTS_SQL: [("users", "pk_users", "PRIMARY KEY (id)")],
-    }
-
-    class RecordingConnection:
-        def __enter__(self) -> RecordingConnection:
-            return self
-
-        def __exit__(self, *_exc: object) -> None:
-            return None
-
-        def execute(self, statement: str, parameters: Any = None) -> SimResult:
-            executed.append(statement)
-            return SimResult(responses[statement])
-
-    monkeypatch.setattr(
-        psycopg, "connect", lambda _url, **_kwargs: RecordingConnection()
-    )
-
-    facts = drill._collect_source_facts(ctx)
-
-    assert all("pg_roles" not in stmt for stmt in executed)
-    assert not hasattr(facts, "roles")
-    assert not hasattr(drill, "BOOTSTRAP_ROLES_DIR")
-    assert not hasattr(drill_io, "read_cluster_roles")

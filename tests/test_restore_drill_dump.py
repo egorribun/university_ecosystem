@@ -36,60 +36,6 @@ TABLES = {"users": 12, "courses": 3, "empty_table": 0, "alembic_version": 1}
 DUMP_TABLES = {**TABLES, "tenants": 0, "groups": 0}
 
 
-_STANDARD_RELATIONS = (
-    "public.users",
-    "public.data_access_logs",
-    "public.stored_events",
-    "public.audit_chain_heads",
-    "public.tenants",
-    "public.alembic_version",
-    "public.groups",
-    "public.restore_drill_writes",
-)
-
-
-def _load_default_role_state() -> tuple[
-    list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]]
-]:
-    roles_dir = drill.REPO_ROOT / "infrastructure" / "postgres-roles"
-    rules = checks.parse_bootstrap_rules(
-        (roles_dir / "bootstrap-app-roles.sql").read_text(encoding="utf-8"),
-        (roles_dir / "bootstrap-narrow-grants.sql").read_text(encoding="utf-8"),
-    )
-    attributes = [
-        (
-            name,
-            attrs.login,
-            attrs.superuser,
-            attrs.createdb,
-            attrs.createrole,
-            attrs.replication,
-            attrs.bypassrls,
-        )
-        for name, attrs in sorted(rules.role_attributes.items())
-    ]
-    memberships = sorted(
-        (m.role, m.member, m.admin_option, m.inherit_option, m.set_option)
-        for m in rules.memberships
-    )
-    grants: list[tuple[Any, ...]] = []
-    for role in ("ue_app", "ue_worker"):
-        for relation in _STANDARD_RELATIONS:
-            privs = rules.expected_table_privileges(role, relation)
-            grants.append(
-                (
-                    role,
-                    relation,
-                    "SELECT" in privs,
-                    "INSERT" in privs,
-                    "UPDATE" in privs,
-                    "DELETE" in privs,
-                    "TRUNCATE" in privs,
-                )
-            )
-    return attributes, memberships, grants
-
-
 def _write_process_stream(stream: Any, text: str) -> None:
     if not text or stream is None or not callable(getattr(stream, "write", None)):
         return
@@ -249,18 +195,6 @@ class SimConnection:
                 )
             ]
             return SimResult(matched)
-        role_attrs_sql = getattr(drill_io, "ROLE_ATTRIBUTES_SQL", None)
-        if role_attrs_sql is not None and statement == role_attrs_sql:
-            attrs, _memberships, _grants = setup.ensure_role_state()
-            return SimResult(list(attrs))
-        role_members_sql = getattr(drill_io, "ROLE_MEMBERSHIPS_SQL", None)
-        if role_members_sql is not None and statement == role_members_sql:
-            _attrs, memberships, _grants = setup.ensure_role_state()
-            return SimResult(list(memberships))
-        role_grants_sql = getattr(drill_io, "ROLE_GRANTS_SQL", None)
-        if role_grants_sql is not None and statement == role_grants_sql:
-            _attrs, _memberships, grants = setup.ensure_role_state()
-            return SimResult(list(grants))
         responses = {
             "SELECT 1": [(1,)],
             drill_io.ALEMBIC_SQL: [(revision,) for revision in setup.revisions],
@@ -287,9 +221,6 @@ class Setup:
         self.tool_failures: dict[str, str] = {}
         self.seeded_tenants: list[tuple[Any, ...]] = []
         self.seeded_groups: list[tuple[Any, ...]] = []
-        self.role_attributes: list[tuple[Any, ...]] | None = None
-        self.role_memberships: list[tuple[Any, ...]] | None = None
-        self.role_grants: list[tuple[Any, ...]] | None = None
         self.rls_leak = False
         self.app_ready_status = 200
         self.app_ready_body = b'{"status": "ready"}'
@@ -320,23 +251,6 @@ class Setup:
             return SimConnection(self, user=user)
 
         monkeypatch.setattr(psycopg, "connect", connect)
-
-    def ensure_role_state(
-        self,
-    ) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]]]:
-        if (
-            self.role_attributes is None
-            or self.role_memberships is None
-            or self.role_grants is None
-        ):
-            attrs, memberships, grants = _load_default_role_state()
-            if self.role_attributes is None:
-                self.role_attributes = attrs
-            if self.role_memberships is None:
-                self.role_memberships = memberships
-            if self.role_grants is None:
-                self.role_grants = grants
-        return self.role_attributes, self.role_memberships, self.role_grants
 
     def popen(self, command: list[str], **kwargs: Any) -> SimProcess:
         self.popen_calls.append((list(command), dict(kwargs)))
@@ -435,8 +349,6 @@ def test_a_dump_with_its_checksum_restores_and_passes_every_check(
         "alembic_revision_known",
         "schema_present",
         "rows_present",
-        "roles_match_bootstrap",
-        "grants_match_bootstrap",
         "application_health_ready",
         "row_level_security_enforced_for_ue_app",
     }
