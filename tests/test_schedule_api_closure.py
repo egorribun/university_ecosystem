@@ -14,8 +14,11 @@ from fastapi import HTTPException, status
 from starlette.responses import Response
 
 from app.api import schedule, validation
+from app.auth.rbac import SpiceDBUnavailableError
 from app.core.exceptions.domain import BusinessRuleViolation
+from app.cqrs.queries import GetScheduleHandler
 from app.models.enums import UserRole
+from app.repositories.schedule_repository import ScheduleRepository
 from app.schemas import schemas
 
 
@@ -143,16 +146,18 @@ async def test_add_schedule_resolves_admin_authority_before_writing(monkeypatch,
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("viewer_role", "expected"),
+    ("viewer_role", "admin_check", "expected", "expect_check"),
     [
-        (None, False),
-        (UserRole.STUDENT, False),
-        (UserRole.TEACHER, True),
-        (UserRole.ADMIN, True),
+        (None, None, False, False),
+        (UserRole.STUDENT, None, False, False),
+        (UserRole.TEACHER, None, True, False),
+        (UserRole.ADMIN, True, True, True),
+        (UserRole.ADMIN, False, False, True),
+        (UserRole.ADMIN, SpiceDBUnavailableError("down"), False, True),
     ],
 )
 async def test_get_schedule_reveals_lesson_creators_only_to_staff(
-    monkeypatch, viewer_role, expected
+    monkeypatch, viewer_role, admin_check, expected, expect_check
 ):
     monkeypatch.setattr(schedule, "resolve_locale", lambda **kwargs: "en")
     monkeypatch.setattr(
@@ -166,12 +171,93 @@ async def test_get_schedule_reveals_lesson_creators_only_to_staff(
         )
     )
     viewer = None if viewer_role is None else _user(viewer_role)
+    if isinstance(admin_check, Exception):
+        check_admin = AsyncMock(side_effect=admin_check)
+    else:
+        check_admin = AsyncMock(return_value=bool(admin_check))
+    checker = SimpleNamespace(check_admin=check_admin)
 
     await _endpoint("get_schedule")(
-        uuid.uuid4(), _Request(), Response(), bus, viewer, None
+        uuid.uuid4(), _Request(), Response(), bus, viewer, None, checker
     )
 
     assert bus.execute.await_args.args[0].include_creator_id is expected
+    if expect_check:
+        assert viewer is not None
+        check_admin.assert_awaited_once_with(str(viewer.id), user=viewer)
+    else:
+        check_admin.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "admin_check",
+    [False, SpiceDBUnavailableError("down")],
+    ids=["denied", "spicedb-unavailable"],
+)
+async def test_get_schedule_redacts_owners_and_matches_anonymous_etag_for_unverified_admin(
+    monkeypatch, admin_check
+):
+    monkeypatch.setattr(schedule, "resolve_locale", lambda **kwargs: "en")
+    monkeypatch.setattr(
+        schedule,
+        "_get_vary_helper",
+        lambda: lambda response, value: response.headers.__setitem__("Vary", value),
+    )
+    group_id = uuid.uuid4()
+    now = datetime.now(UTC)
+    row = SimpleNamespace(
+        id=uuid.uuid4(),
+        group_id=group_id,
+        creator_id=uuid.uuid4(),
+        teacher_id=uuid.uuid4(),
+        subject="Math",
+        teacher="Teacher",
+        room="101",
+        weekday="monday",
+        start_time=now,
+        end_time=now,
+        parity="both",
+        lesson_type=None,
+        lesson_type_display=None,
+    )
+    monkeypatch.setattr(
+        ScheduleRepository,
+        "get_by_group",
+        AsyncMock(return_value=[row]),
+    )
+    handler = GetScheduleHandler(db=AsyncMock())
+    bus = SimpleNamespace(execute=handler.handle)
+
+    anon_response = Response()
+    anon_checker = SimpleNamespace(check_admin=AsyncMock(return_value=False))
+    anon_payload = await _endpoint("get_schedule")(
+        group_id, _Request(), anon_response, bus, None, None, anon_checker
+    )
+    assert anon_payload[0]["creator_id"] is None
+    assert anon_payload[0]["teacher_id"] is None
+
+    if isinstance(admin_check, Exception):
+        check_admin = AsyncMock(side_effect=admin_check)
+    else:
+        check_admin = AsyncMock(return_value=admin_check)
+    admin_response = Response()
+    admin_viewer = _user(UserRole.ADMIN)
+    admin_payload = await _endpoint("get_schedule")(
+        group_id,
+        _Request(),
+        admin_response,
+        bus,
+        admin_viewer,
+        None,
+        SimpleNamespace(check_admin=check_admin),
+    )
+
+    assert len(admin_payload) == 1
+    assert admin_payload[0]["creator_id"] is None
+    assert admin_payload[0]["teacher_id"] is None
+    assert admin_response.headers["ETag"] == anon_response.headers["ETag"]
+    check_admin.assert_awaited_once_with(str(admin_viewer.id), user=admin_viewer)
 
 
 @pytest.mark.asyncio
@@ -183,6 +269,7 @@ async def test_get_schedule_full_and_not_modified_responses(monkeypatch):
         lambda: lambda response, value: response.headers.__setitem__("Vary", value),
     )
     group_id = uuid.uuid4()
+    checker = SimpleNamespace(check_admin=AsyncMock(return_value=False))
     response = Response()
     bus = SimpleNamespace(
         execute=AsyncMock(
@@ -192,7 +279,7 @@ async def test_get_schedule_full_and_not_modified_responses(monkeypatch):
         )
     )
     result = await _endpoint("get_schedule")(
-        group_id, _Request(), response, bus, None, None
+        group_id, _Request(), response, bus, None, None, checker
     )
     assert result and result[0].subject == "Math"
     assert response.headers["ETag"] == '"etag"'
@@ -216,6 +303,7 @@ async def test_get_schedule_full_and_not_modified_responses(monkeypatch):
             no_etag_bus,
             None,
             None,
+            checker,
         )
         == []
     )
@@ -227,7 +315,7 @@ async def test_get_schedule_full_and_not_modified_responses(monkeypatch):
         )
     )
     cached = await _endpoint("get_schedule")(
-        group_id, _Request(), Response(), cached_bus, None, '"cached"'
+        group_id, _Request(), Response(), cached_bus, None, '"cached"', checker
     )
     assert isinstance(cached, Response)
     assert cached.status_code == status.HTTP_304_NOT_MODIFIED
