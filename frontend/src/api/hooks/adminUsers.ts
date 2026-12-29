@@ -181,5 +181,8 @@ export const useAdminGroupsQuery = (
  * possible filter combination the user might have viewed.
  */
 export const invalidateAllAdminUsers = async (queryClient: QueryClient) => {
-  await queryClient.invalidateQueries({ queryKey: ["admin", "users"] })
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["admin", "users"] }),
+    queryClient.invalidateQueries({ queryKey: ["schedule", "teacher-accounts"] }),
+  ])
 }
