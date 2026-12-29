@@ -20,7 +20,10 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/contexts/LanguageContext", () => ({
   useLanguage: () => ({ language: state.language }),
 }))
-vi.mock("@/contexts/CampusTimezoneContext", () => ({ useCampusTimezone: () => "UTC" }))
+vi.mock("@/contexts/CampusTimezoneContext", () => ({
+  useCampusTimezone: () => "UTC",
+  useCampusDisplayTimezone: () => "UTC",
+}))
 vi.mock("@/hooks/useMinuteClock", () => ({
   useMinuteClock: () => Date.parse("2026-11-08T09:00:00Z"),
 }))

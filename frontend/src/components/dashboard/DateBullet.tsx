@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next"
 import { Tooltip } from "@/components/ui/Tooltip"
 import { cn } from "@/utils/cn"
-import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { formatCampusDate } from "@/utils/campusTimezone"
 
 interface DateBulletProps {
@@ -21,7 +21,7 @@ export function DateBullet({
   labelKey = "ariaDatePublished",
 }: DateBulletProps) {
   const { t } = useTranslation("common")
-  const timeZone = useCampusTimezone()
+  const timeZone = useCampusDisplayTimezone()
   const d = date ? new Date(date) : null
   const fallback = t("dateUnknown")
   const hasCampusDate = Boolean(d && !Number.isNaN(d.getTime()) && timeZone)
