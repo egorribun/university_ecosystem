@@ -242,10 +242,11 @@ export function useEventRegistration({
             }
           }
 
-          const detail =
-            (isAxiosError(error) && typeof error.response?.data?.detail === "string"
-              ? error.response.data.detail
-              : null) || t("events:card.messages.registerFailure")
+          const serverDetail =
+            isAxiosError(error) && typeof error.response?.data?.detail === "string"
+              ? error.response.data.detail.trim()
+              : ""
+          const detail = serverDetail || t("events:card.messages.registerFailure")
           onNotify?.(detail)
         }
       } finally {
@@ -295,10 +296,11 @@ export function useEventRegistration({
             }
           }
 
-          const detail =
-            (isAxiosError(error) && typeof error.response?.data?.detail === "string"
-              ? error.response.data.detail
-              : null) || t("events:card.messages.unregisterFailure")
+          const serverDetail =
+            isAxiosError(error) && typeof error.response?.data?.detail === "string"
+              ? error.response.data.detail.trim()
+              : ""
+          const detail = serverDetail || t("events:card.messages.unregisterFailure")
           onNotify?.(detail)
         }
       } finally {
