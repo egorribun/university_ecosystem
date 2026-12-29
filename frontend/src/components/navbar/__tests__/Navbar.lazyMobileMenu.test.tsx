@@ -164,9 +164,65 @@ const renderNavbar = () => {
   })
 }
 
-// Tests stay in one module instance so React contexts and i18n are not reloaded.
+const renderIsolatedNavbar = async () => {
+  vi.resetModules()
+  mobileMenuState.loadCalls = 0
+  mobileMenuState.mountCount = 0
+  mobileMenuState.unmountCount = 0
+  vi.doMock("../MobileMenu", async (importOriginal) => {
+    mobileMenuState.loadCalls += 1
+    if (mobileMenuState.loadGate) {
+      await mobileMenuState.loadGate
+    }
+    const [{ createElement, useEffect }, actual] = await Promise.all([
+      import("react"),
+      importOriginal<typeof import("../MobileMenu")>(),
+    ])
+    const RealMobileMenu = actual.default
+
+    function TrackedMobileMenu(props: ComponentProps<typeof RealMobileMenu>) {
+      useEffect(() => {
+        mobileMenuState.mountCount += 1
+        return () => {
+          mobileMenuState.unmountCount += 1
+        }
+      }, [])
+
+      return createElement(RealMobileMenu, props)
+    }
+
+    return {
+      ...actual,
+      default: TrackedMobileMenu,
+    }
+  })
+
+  const [
+    { AppShellProvider: IsolatedAppShellProvider },
+    { renderWithRouter: isolatedRenderWithRouter },
+    { default: IsolatedNavbar },
+  ] = await Promise.all([
+    import("@/contexts/AppShellContext"),
+    import("@/tests/helpers/renderWithRouter"),
+    import("../Navbar"),
+  ])
+
+  const Wrapped = () => (
+    <IsolatedAppShellProvider>
+      <IsolatedNavbar />
+    </IsolatedAppShellProvider>
+  )
+  return isolatedRenderWithRouter({
+    ui: Wrapped,
+    path: "/dashboard",
+    initialPath: "/dashboard",
+  })
+}
+
+// The first tests stay in one module instance so React contexts and i18n are not reloaded.
 // The initial tests verify loadCalls stays 0 before the first lazy import, then
 // the tap test gates that single first import to test Suspense and focus lifecycle.
+// The preload tests reset modules to test each preload path from an empty cache.
 describe("Navbar lazy MobileMenu loading", () => {
   beforeEach(() => {
     setupMatchMedia({ mobile: true, reducedMotion: false })
@@ -277,10 +333,14 @@ describe("Navbar lazy MobileMenu loading", () => {
 
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
       expect(burger).toHaveAttribute("aria-expanded", "true")
+      const pendingPlaceholder = document.getElementById("mobile-drawer")
+      expect(pendingPlaceholder).toBeInTheDocument()
+      expect(pendingPlaceholder).not.toBeVisible()
 
       await act(async () => {
         releaseLoad()
         await mobileMenuState.loadGate
+        await vi.dynamicImportSettled()
       })
 
       const drawer = await screen.findByRole("dialog")
@@ -329,48 +389,54 @@ describe("Navbar lazy MobileMenu loading", () => {
     const cancelIdleCallback = vi.fn<Window["cancelIdleCallback"]>()
     setIdleCallbacks(requestIdleCallback, cancelIdleCallback)
 
-    const mountsBefore = mobileMenuState.mountCount
-    await renderNavbar()
-    await screen.findByRole("button", { name: "Open menu" })
-
-    expect(requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), { timeout: 2_000 })
-    expect(capturedCallback).toBeDefined()
-
-    await act(async () => {
-      capturedCallback?.({ didTimeout: false, timeRemaining: () => 50 })
-      await Promise.resolve()
-    })
-
-    const placeholder = document.getElementById("mobile-drawer")
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(placeholder).toBeInTheDocument()
-    expect(placeholder).not.toBeVisible()
-    expect(mobileMenuState.mountCount).toBe(mountsBefore)
-    expect(mobileMenuState.loadCalls).toBe(1)
-  })
-
-  it("runs the fallback preload timer after 200ms without mounting the drawer", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const view = await renderIsolatedNavbar()
     try {
-      clearIdleCallbacks()
-      const mountsBefore = mobileMenuState.mountCount
+      await screen.findByRole("button", { name: "Open menu" })
 
-      await renderNavbar()
-      expect(screen.getByRole("button", { name: "Open menu" })).toBeInTheDocument()
-      expect(vi.getTimerCount()).toBeGreaterThan(0)
+      expect(mobileMenuState.loadCalls).toBe(0)
+      expect(requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), { timeout: 2_000 })
+      expect(capturedCallback).toBeDefined()
 
       await act(async () => {
-        vi.advanceTimersByTime(200)
-        await Promise.resolve()
+        capturedCallback?.({ didTimeout: false, timeRemaining: () => 50 })
+        await vi.dynamicImportSettled()
       })
 
       const placeholder = document.getElementById("mobile-drawer")
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
       expect(placeholder).toBeInTheDocument()
       expect(placeholder).not.toBeVisible()
-      expect(mobileMenuState.mountCount).toBe(mountsBefore)
+      expect(mobileMenuState.mountCount).toBe(0)
       expect(mobileMenuState.loadCalls).toBe(1)
     } finally {
+      view.unmount()
+    }
+  })
+
+  it("runs the fallback preload timer after 200ms without mounting the drawer", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    let view: Awaited<ReturnType<typeof renderIsolatedNavbar>> | undefined
+    try {
+      clearIdleCallbacks()
+
+      view = await renderIsolatedNavbar()
+      expect(screen.getByRole("button", { name: "Open menu" })).toBeInTheDocument()
+      expect(mobileMenuState.loadCalls).toBe(0)
+      expect(vi.getTimerCount()).toBeGreaterThan(0)
+
+      await act(async () => {
+        vi.advanceTimersByTime(200)
+        await vi.dynamicImportSettled()
+      })
+
+      const placeholder = document.getElementById("mobile-drawer")
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(placeholder).toBeInTheDocument()
+      expect(placeholder).not.toBeVisible()
+      expect(mobileMenuState.mountCount).toBe(0)
+      expect(mobileMenuState.loadCalls).toBe(1)
+    } finally {
+      view?.unmount()
       vi.useRealTimers()
     }
   })
