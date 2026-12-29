@@ -81,7 +81,7 @@ export const NewsFeature = () => {
     let list = rawNewsList
 
     if (debouncedSearch.trim()) {
-      const q = debouncedSearch.toLowerCase()
+      const q = debouncedSearch.trim().toLowerCase()
       list = list.filter(
         (n) =>
           n.title.toLowerCase().includes(q) ||
