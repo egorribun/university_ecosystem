@@ -121,7 +121,7 @@ function baseProps(overrides: Partial<Props> = {}): Props {
     currentProgress: 0,
     isOnline: true,
     onDeleteLesson: vi.fn(),
-    getLessonTypeColor: () => "var(--lt-lecture-badge)",
+    getLessonTypeColor: () => "var(--badge-lec)",
     getLessonTypeLabel: (val) => val ?? "Lecture",
     ...overrides,
   }

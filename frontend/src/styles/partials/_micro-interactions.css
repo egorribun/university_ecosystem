@@ -46,87 +46,12 @@
     opacity: 1;
   }
 
-  /* ── Stagger Helper ──────────────────────────────────────── */
-  .stagger-item {
-    opacity: 0;
-    transform: translateY(12px);
-    transition:
-      opacity var(--motion-duration-base) var(--ease-premium),
-      transform var(--motion-duration-base) var(--ease-premium);
-  }
-
-  .stagger-item[data-visible="true"] {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
-  /*
-   * Stagger delays — scalable to any number of items.
-   * Each item sets --stagger-i via style attribute or nth-child.
-   * Formula: delay = --stagger-i * --motion-stagger-delay (default 0.06s).
-   * Max delay capped at 0.8s via min() to prevent excessive wait.
-   */
-  .stagger-item {
-    --stagger-i: 0;
-    --stagger-step: var(--motion-stagger-delay, 0.06s);
-    transition-delay: min(calc(var(--stagger-i) * var(--stagger-step)), 0.8s);
-  }
-
-  /* Fallback: nth-child sets --stagger-i for common counts (no JS needed) */
-  .stagger-item:nth-child(1) {
-    --stagger-i: 0;
-  }
-  .stagger-item:nth-child(2) {
-    --stagger-i: 1;
-  }
-  .stagger-item:nth-child(3) {
-    --stagger-i: 2;
-  }
-  .stagger-item:nth-child(4) {
-    --stagger-i: 3;
-  }
-  .stagger-item:nth-child(5) {
-    --stagger-i: 4;
-  }
-  .stagger-item:nth-child(6) {
-    --stagger-i: 5;
-  }
-  .stagger-item:nth-child(7) {
-    --stagger-i: 6;
-  }
-  .stagger-item:nth-child(8) {
-    --stagger-i: 7;
-  }
-  .stagger-item:nth-child(9) {
-    --stagger-i: 8;
-  }
-  .stagger-item:nth-child(10) {
-    --stagger-i: 9;
-  }
-  .stagger-item:nth-child(11) {
-    --stagger-i: 10;
-  }
-  .stagger-item:nth-child(12) {
-    --stagger-i: 11;
-  }
-  /* Items 13+ use --stagger-i from parent via style="--stagger-i: N" or
-     inherit the calc()-based delay with --stagger-i: 0 (instant). */
-  .stagger-item:nth-child(n + 13) {
-    --stagger-i: 12;
-  }
-
   /* ── Reduced Motion ──────────────────────────────────────── */
   @media (prefers-reduced-motion: reduce) {
     .skeleton-morph-content,
-    .skeleton-morph-skeleton,
-    .stagger-item {
+    .skeleton-morph-skeleton {
       transition-duration: 0.01s !important;
       filter: none !important;
-    }
-
-    .stagger-item {
-      opacity: 1;
-      transform: none;
     }
 
     .refetch-shimmer::after {

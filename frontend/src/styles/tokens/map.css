@@ -745,14 +745,6 @@
   container-name: map-sidebar;
 }
 
-/* Hide scrollbar but keep scroll functionality */
-.scrollbar-hide {
-  scrollbar-width: none; /* Firefox */
-}
-.scrollbar-hide::-webkit-scrollbar {
-  display: none; /* Chrome, Safari, Edge */
-}
-
 /* ── Mobile sheet slide-up entrance ──
    CSS @keyframes avoids the "first paint" problem of CSS transitions:
    transitions can flash from default position before animating,
