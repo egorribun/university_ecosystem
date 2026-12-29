@@ -31,7 +31,6 @@ dependencies = [
   "brotli-asgi>=1.6.0,<2",                             # SEC-09: cap ASGI middleware major upgrades
   "clamd>=1.0.2,<2",                                   # SEC-09: cap scanner client major upgrades
   "cryptography>=50.0.0,<51",                          # SEC-09: cap crypto API changes; >=50 fixes CVE-2026-69247
-  "defusedxml>=0.7.1,<1",                              # SEC-09: cap XML parser major upgrades
   "email-validator>=2.3.0,<3",  # upper bound prevents silent major-version breakage
   "fastapi>=0.142.2,<0.143",                          # tight minor bound; update consciously
   "grpcio>=1.81.0,<1.85",  # 1.82.0 was yanked
@@ -403,6 +402,9 @@ dev = [
   "diff-cover>=9.2.0",
   # Runtime dependency hygiene gate ([tool.deptry], CI quality job).
   "deptry==0.25.1",
+  # XML parser of the JUnit report checks in scripts/ and .github/scripts/;
+  # app/ does not parse XML, so the production image does not carry it.
+  "defusedxml>=0.7.1,<1",                              # SEC-09: cap XML parser major upgrades
   # The deterministic OSV adapter imports pip-audit's frozen dependency
   # parser and service contracts in its backend regression tests. Keep the
   # exact security pin in the shared dev group so every pytest shard has the
