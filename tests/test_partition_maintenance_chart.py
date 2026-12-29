@@ -119,8 +119,8 @@ def test_failure_alert_watches_only_this_cronjob_jobs(
     alert = group["rules"][0]
     assert alert["alert"] == "PartitionMaintenanceJobFailed"
     assert alert["expr"] == (
-        'sum(kube_job_status_failed{namespace="university-ecosystem", '
-        f'job_name=~"{CRONJOB_NAME}-[0-9]+"}}) > 0'
+        'sum(kube_job_failed{namespace="university-ecosystem", '
+        f'job_name=~"{CRONJOB_NAME}-[0-9]+", condition="true"}}) > 0'
     )
     assert alert["for"] == "0m"
     assert alert["labels"] == {"severity": "critical"}
