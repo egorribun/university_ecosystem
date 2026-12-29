@@ -530,6 +530,17 @@
   {{- if not $temporal.database.host -}}
     {{- fail "temporal.server.database.host must be set when temporal.server.enabled" -}}
   {{- end -}}
+  {{- if or $temporal.database.namespaceSelector $temporal.database.podSelector -}}
+    {{- if not (and $temporal.database.namespaceSelector $temporal.database.podSelector) -}}
+      {{- fail "temporal.server.database.namespaceSelector and temporal.server.database.podSelector must both be set for an in-cluster PostgreSQL" -}}
+    {{- end -}}
+    {{- if $temporal.database.egressCIDRs -}}
+      {{- fail "declare the Temporal database by temporal.server.database.egressCIDRs or by temporal.server.database.namespaceSelector and temporal.server.database.podSelector, not both" -}}
+    {{- end -}}
+  {{- else if not $temporal.database.egressCIDRs -}}
+    {{- fail "temporal.server.database.egressCIDRs (or temporal.server.database.namespaceSelector and temporal.server.database.podSelector) must name the PostgreSQL peer when temporal.server.enabled" -}}
+  {{- end -}}
+  {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "temporal.server.database.egressCIDRs" "cidrs" $temporal.database.egressCIDRs) -}}
   {{- if and (has .Values.global.environment (list "staging" "production")) (not (and $temporal.database.tls.enabled $temporal.database.tls.hostVerification)) -}}
     {{- fail "temporal.server.database.tls.enabled and tls.hostVerification must be true in staging/production" -}}
   {{- end -}}

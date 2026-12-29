@@ -662,6 +662,9 @@ async def test_bypass_scheduler_persists_owned_reminders_and_outbox_events(
                 )
             # These are the same user/key pairs as the due reminders, but one
             # row is unowned and the other belongs to the wrong tenant.
+            occurrence_ts = int(
+                dt.datetime(2026, 1, 5, 0, 0, tzinfo=dt.UTC).timestamp()
+            )
             for identifier, user, lesson, tenant in zip(
                 stale, users[:2], lessons[:2], (None, _TENANT_A), strict=True
             ):
@@ -675,7 +678,7 @@ async def test_bypass_scheduler_persists_owned_reminders_and_outbox_events(
                         "id": identifier,
                         "user_id": user,
                         "tenant": tenant,
-                        "key": f"schedule-reminder:{lesson}",
+                        "key": f"schedule-reminder:{lesson}:{occurrence_ts}",
                         "created": fixed_now,
                     },
                 )

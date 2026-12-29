@@ -20,11 +20,17 @@ ENABLED = (
     "fileProcessor.enabled=true",
     "temporal.server.enabled=true",
     "temporal.server.database.host=postgres.example.internal",
+    "temporal.server.database.egressCIDRs[0]=198.51.100.10/32",
     "temporal.server.jwks.url=https://ue.example.internal:8443/.well-known/jwks.json",
     "temporal.server.jwks.egressCIDRs[0]=192.0.2.10/32",
     "fileProcessor.config.temporalTLSDisabled=false",
     "temporal.server.existingSecret=university-temporal-server",
     "temporal.server.namespaceInit.adminProfileSecret=university-temporal-admin",
+)
+ENABLED_WITHOUT_DB_CIDRS = tuple(
+    entry
+    for entry in ENABLED
+    if not entry.startswith("temporal.server.database.egressCIDRs")
 )
 SERVER_STORE = "university-temporal-server"
 STORE_DIR = f"/run/secrets/{SERVER_STORE}"
@@ -105,7 +111,9 @@ def test_server_is_off_by_default() -> None:
     assert not [d for d in docs if "temporal" in d["metadata"]["name"]]
     processor = _one(docs, "Deployment", "ue-university-ecosystem-file-processor")
     env = processor["spec"]["template"]["spec"]["containers"][0]["env"]
-    assert "SSL_CERT_FILE" not in {entry["name"] for entry in env}
+    env_names = {entry["name"] for entry in env}
+    assert "SSL_CERT_FILE" not in env_names
+    assert "SSL_CERT_DIR" not in env_names
 
 
 def test_config_replaces_only_the_database_and_shard_count(
@@ -251,8 +259,20 @@ def test_network_policy_admits_only_the_file_processor_and_prometheus(
         == "file-processor"
     )
     assert metrics["ports"] == [{"protocol": "TCP", "port": 8000}]
+    prom = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))[
+        "networkPolicy"
+    ]["prometheus"]
+    assert metrics["from"] == [
+        {
+            "namespaceSelector": {"matchLabels": prom["namespaceSelector"]},
+            "podSelector": {"matchLabels": prom["podSelector"]},
+        }
+    ]
     database, jwks, dns = policy["egress"]
-    assert database["ports"] == [{"protocol": "TCP", "port": 5432}]
+    assert database == {
+        "to": [{"ipBlock": {"cidr": "198.51.100.10/32"}}],
+        "ports": [{"protocol": "TCP", "port": 5432}],
+    }
     assert jwks == {
         "to": [{"ipBlock": {"cidr": "192.0.2.10/32"}}],
         "ports": [{"protocol": "TCP", "port": 8443}],
@@ -276,7 +296,8 @@ def test_file_processor_trusts_the_temporal_certificate_authority(
     processor = _one(rendered, "Deployment", "ue-university-ecosystem-file-processor")
     spec = processor["spec"]["template"]["spec"]
     env = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
-    assert env["SSL_CERT_FILE"] == f"{STORE_DIR}/ca.crt"
+    assert "SSL_CERT_FILE" not in env
+    assert env["SSL_CERT_DIR"] == STORE_DIR
     (volume,) = [
         v["secret"]
         for v in spec["volumes"]
@@ -302,6 +323,77 @@ def test_unsafe_settings_fail_the_render(override: str, message: str) -> None:
     status, _, errors = _template(*ENABLED, override)
     assert status != 0
     assert message in errors
+
+
+@pytest.mark.parametrize(
+    ("values", "messages"),
+    [
+        (ENABLED_WITHOUT_DB_CIDRS, ("database.egressCIDRs",)),
+        (
+            (
+                *ENABLED_WITHOUT_DB_CIDRS,
+                "temporal.server.database.egressCIDRs[0]=0.0.0.0/0",
+            ),
+            ("egressCIDRs",),
+        ),
+        (
+            (
+                *ENABLED_WITHOUT_DB_CIDRS,
+                "temporal.server.database.egressCIDRs[0]=10.0.0.0/7",
+            ),
+            ("egressCIDRs",),
+        ),
+        (
+            (
+                *ENABLED_WITHOUT_DB_CIDRS,
+                "temporal.server.database.namespaceSelector.name=database",
+            ),
+            ("namespaceSelector", "podSelector"),
+        ),
+        (
+            (
+                *ENABLED_WITHOUT_DB_CIDRS,
+                "temporal.server.database.podSelector.app=postgres",
+            ),
+            ("namespaceSelector", "podSelector"),
+        ),
+        (
+            (
+                *ENABLED,
+                "temporal.server.database.namespaceSelector.name=database",
+                "temporal.server.database.podSelector.app=postgres",
+            ),
+            ("not both",),
+        ),
+    ],
+)
+def test_database_peer_validation_rejects_invalid_configurations(
+    values: tuple[str, ...], messages: tuple[str, ...]
+) -> None:
+    status, _, errors = _template(*values)
+    assert status != 0
+    for message in messages:
+        assert message in errors
+
+
+def test_database_egress_accepts_namespace_and_pod_selectors() -> None:
+    docs = _render(
+        *ENABLED_WITHOUT_DB_CIDRS,
+        "temporal.server.database.namespaceSelector.name=database",
+        "temporal.server.database.podSelector.app=postgres",
+    )
+    expected = {
+        "to": [
+            {
+                "namespaceSelector": {"matchLabels": {"name": "database"}},
+                "podSelector": {"matchLabels": {"app": "postgres"}},
+            }
+        ],
+        "ports": [{"protocol": "TCP", "port": 5432}],
+    }
+    for name in ("ue-temporal-policy", "ue-temporal-schema-policy"):
+        database = _one(docs, "NetworkPolicy", name)["spec"]["egress"][0]
+        assert database == expected
 
 
 def _database_tls(
@@ -404,7 +496,10 @@ def test_schema_job_may_reach_only_the_database_and_dns(
 ) -> None:
     policy = _one(rendered, "NetworkPolicy", "ue-temporal-schema-policy")["spec"]
     database, dns = policy["egress"]
-    assert database == {"ports": [{"protocol": "TCP", "port": 5432}]}
+    assert database == {
+        "to": [{"ipBlock": {"cidr": "198.51.100.10/32"}}],
+        "ports": [{"protocol": "TCP", "port": 5432}],
+    }
     assert set(dns) == {"to", "ports"}
     assert {p["port"] for p in dns["ports"]} == {53}
 

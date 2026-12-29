@@ -45,12 +45,20 @@ def test_wrappers_share_the_launcher_legacy_storage_guard(script: str) -> None:
 
 
 def _write_env(
-    tmp_path: Path, env_project: str | None, trailing_newline: bool = True
+    tmp_path: Path,
+    env_project: str | None,
+    trailing_newline: bool = True,
+    extra_env_lines: tuple[str, ...] = (),
+    line_ending: str = "\n",
 ) -> None:
-    newline = "\n" if trailing_newline else ""
+    newline = line_ending if trailing_newline else ""
+    lines = [f"COMPOSE_PROJECT_NAME='{env_project}'"] if env_project else []
+    lines.extend(extra_env_lines)
+    content = line_ending.join(lines)
     (tmp_path / ".env.docker").write_text(
-        f"COMPOSE_PROJECT_NAME='{env_project}'{newline}" if env_project else "",
+        f"{content}{newline}" if content else "",
         encoding="utf-8",
+        newline="",
     )
 
 
@@ -108,11 +116,19 @@ def _run_powershell_wrapper(
     compose_fails: bool = False,
     attestation: str | None = None,
     trailing_newline: bool = True,
+    extra_env_lines: tuple[str, ...] = (),
+    line_ending: str = "\n",
 ) -> subprocess.CompletedProcess[str]:
     pwsh = shutil.which("pwsh")
     if pwsh is None:
         pytest.fail("PowerShell is required for Compose wrapper contracts")
-    _write_env(tmp_path, env_project, trailing_newline=trailing_newline)
+    _write_env(
+        tmp_path,
+        env_project,
+        trailing_newline=trailing_newline,
+        extra_env_lines=extra_env_lines,
+        line_ending=line_ending,
+    )
     command = (
         "function git { $env:TEST_COMPOSE_ROOT }; "
         "function docker { "
@@ -153,13 +169,21 @@ def _run_shell_wrapper(
     compose_fails: bool = False,
     attestation: str | None = None,
     trailing_newline: bool = True,
+    extra_env_lines: tuple[str, ...] = (),
+    line_ending: str = "\n",
 ) -> subprocess.CompletedProcess[str]:
     shell = shutil.which("sh")
     if shell is None:
         pytest.fail("POSIX shell is required for Compose wrapper contracts")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    _write_env(tmp_path, env_project, trailing_newline=trailing_newline)
+    _write_env(
+        tmp_path,
+        env_project,
+        trailing_newline=trailing_newline,
+        extra_env_lines=extra_env_lines,
+        line_ending=line_ending,
+    )
     git = bin_dir / "git"
     git.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_COMPOSE_ROOT"\n', encoding="utf-8")
     git.chmod(0o755)
@@ -595,3 +619,95 @@ def test_wrapper_selects_the_temporal_profile_to_stop_and_inspect_only(
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert ("--profile temporal" in result.stdout) is selected
+
+
+@pytest.mark.parametrize("run", WRAPPERS)
+def test_wrapper_down_resets_file_processing_enabled_in_env_docker(
+    tmp_path: Path, run
+) -> None:
+    result = run(
+        tmp_path,
+        "down",
+        env_project="university_ecosystem",
+        extra_env_lines=("FILE_PROCESSING_ENABLED=true",),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    env_lines = (tmp_path / ".env.docker").read_text(encoding="utf-8").splitlines()
+    assert "FILE_PROCESSING_ENABLED=false" in env_lines
+    assert "FILE_PROCESSING_ENABLED=true" not in env_lines
+    assert "COMPOSE_PROJECT_NAME='university_ecosystem'" in env_lines
+
+
+@pytest.mark.parametrize("run", WRAPPERS)
+def test_wrapper_down_keeps_file_processing_enabled_when_compose_fails(
+    tmp_path: Path, run
+) -> None:
+    result = run(
+        tmp_path,
+        "down",
+        compose_fails=True,
+        extra_env_lines=("FILE_PROCESSING_ENABLED=true",),
+    )
+
+    assert result.returncode != 0
+    env_lines = (tmp_path / ".env.docker").read_text(encoding="utf-8").splitlines()
+    assert "FILE_PROCESSING_ENABLED=true" in env_lines
+
+
+@pytest.mark.parametrize("run", WRAPPERS)
+def test_wrapper_up_preserves_file_processing_enabled_for_running_temporal_stack(
+    tmp_path: Path, run
+) -> None:
+    result = run(
+        tmp_path,
+        "up",
+        "-d",
+        "gateway",
+        extra_env_lines=("FILE_PROCESSING_ENABLED=true",),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    env_lines = (tmp_path / ".env.docker").read_text(encoding="utf-8").splitlines()
+    assert "FILE_PROCESSING_ENABLED=true" in env_lines
+
+
+@pytest.mark.parametrize("run", WRAPPERS)
+@pytest.mark.parametrize(
+    "extra_lines",
+    [("FILE_PROCESSING_ENABLED=false",), ()],
+    ids=["already-false", "absent"],
+)
+def test_wrapper_down_leaves_env_docker_unchanged_when_already_false_or_absent(
+    tmp_path: Path, run, extra_lines: tuple[str, ...]
+) -> None:
+    result = run(
+        tmp_path,
+        "down",
+        env_project="university_ecosystem",
+        extra_env_lines=extra_lines,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    expected_lines = ("COMPOSE_PROJECT_NAME='university_ecosystem'", *extra_lines)
+    expected_bytes = ("\n".join(expected_lines) + "\n").encode("utf-8")
+    assert (tmp_path / ".env.docker").read_bytes() == expected_bytes
+
+
+@pytest.mark.parametrize("run", WRAPPERS)
+def test_wrapper_down_resets_crlf_file_processing_enabled_in_env_docker(
+    tmp_path: Path, run
+) -> None:
+    result = run(
+        tmp_path,
+        "down",
+        env_project="university_ecosystem",
+        extra_env_lines=("FILE_PROCESSING_ENABLED=true",),
+        line_ending="\r\n",
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    env_lines = (tmp_path / ".env.docker").read_text(encoding="utf-8").splitlines()
+    assert "FILE_PROCESSING_ENABLED=false" in env_lines
+    assert "FILE_PROCESSING_ENABLED=true" not in env_lines
+    assert "COMPOSE_PROJECT_NAME='university_ecosystem'" in env_lines

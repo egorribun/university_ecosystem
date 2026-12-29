@@ -319,15 +319,23 @@ def build_schedule_reminder_message(
         filtered_data = {
             key: value for key, value in merged_data.items() if value not in (None, "")
         }
-        dedupe_candidate = (
-            template.get("dedupeKey")
-            if template and template.get("dedupeKey") not in (None, "")
-            else (
-                template.get("dedupe_key")
-                if template and template.get("dedupe_key") not in (None, "")
-                else tag_value
-            )
+        template_tag = (
+            str(template.get("tag"))
+            if template and template.get("tag") not in (None, "")
+            else None
         )
+        if template and template.get("dedupeKey") not in (None, ""):
+            dedupe_candidate: object = template.get("dedupeKey")
+        elif template and template.get("dedupe_key") not in (None, ""):
+            dedupe_candidate = template.get("dedupe_key")
+        elif template_tag is not None:
+            dedupe_candidate = (
+                template_tag
+                if template_tag.endswith(f":{timestamp_part}")
+                else f"{template_tag}:{timestamp_part}"
+            )
+        else:
+            dedupe_candidate = default_tag
         dedupe_value = (
             str(dedupe_candidate) if dedupe_candidate not in (None, "") else ""
         )

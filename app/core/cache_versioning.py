@@ -66,6 +66,9 @@ class CacheVersionManager:
             try:
                 client = await _resolve_redis_client(cache)
                 raw = await client.get(self.version_key)
+                if raw is None:
+                    await client.set(self.version_key, str(time.time_ns()), nx=True)
+                    raw = await client.get(self.version_key)
                 if raw is not None:
                     try:
                         return str(int(raw))

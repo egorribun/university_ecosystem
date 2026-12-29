@@ -156,7 +156,9 @@ def test_build_schedule_reminder_message():
     assert data_payload["category"] == "schedule"
     assert data_payload["lessonId"] == "lesson-1"
     assert data_payload["subject"] == "Math"
-    assert dedupe_value == tag
+    assert dedupe_value == (
+        f"schedule-reminder:lesson-1:{int(lesson.start_time.timestamp())}"
+    )
 
 
 @pytest.mark.asyncio

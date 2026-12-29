@@ -67,11 +67,13 @@ async def test_event_delete_event_not_found_returns_false():
     from app.services.event_service import EventService
 
     uow, repo = _make_mock_uow()
-    repo.get = AsyncMock(return_value=None)
+    repo.get = AsyncMock(return_value=MagicMock())
+    repo.get_for_edit = AsyncMock(return_value=None)
 
     service = EventService(uow=uow)
     result = await service.delete_event(uuid.uuid4())
     assert result is False, "delete_event MUST return False when event does not exist"
+    repo.get.assert_not_awaited()
 
 
 async def test_event_delete_event_happy_path_returns_true():
@@ -90,7 +92,7 @@ async def test_event_delete_event_happy_path_returns_true():
     repo.get = AsyncMock(return_value=mock_event)
     repo.get_for_edit = AsyncMock(return_value=mock_event)
     repo.get_event_file_urls = AsyncMock(return_value=[])
-    repo.delete_event_files = AsyncMock()
+    repo.delete_event_files = AsyncMock(return_value=[])
     repo.delete = AsyncMock()
 
     service = EventService(uow=uow)
@@ -98,6 +100,8 @@ async def test_event_delete_event_happy_path_returns_true():
     assert result is True, (
         "delete_event MUST return True when event exists and is deleted"
     )
+    repo.get.assert_not_awaited()
+    repo.get_event_file_urls.assert_not_awaited()
 
 
 async def test_event_delete_image_oserror_is_non_fatal(caplog):
@@ -118,7 +122,7 @@ async def test_event_delete_image_oserror_is_non_fatal(caplog):
     repo.get = AsyncMock(return_value=mock_event)
     repo.get_for_edit = AsyncMock(return_value=mock_event)
     repo.get_event_file_urls = AsyncMock(return_value=[])
-    repo.delete_event_files = AsyncMock()
+    repo.delete_event_files = AsyncMock(return_value=[])
     repo.delete = AsyncMock()
 
     with (
@@ -132,6 +136,8 @@ async def test_event_delete_image_oserror_is_non_fatal(caplog):
         result = await service.delete_event(event_id)
 
     assert result is True, "OSError during image cleanup MUST NOT prevent True return"
+    repo.get.assert_not_awaited()
+    repo.get_event_file_urls.assert_not_awaited()
 
 
 async def test_event_delete_file_urls_oserror_each_logged(caplog):
@@ -154,7 +160,9 @@ async def test_event_delete_file_urls_oserror_each_logged(caplog):
     repo.get_event_file_urls = AsyncMock(
         return_value=["http://s.com/a.pdf", "http://s.com/b.pdf"]
     )
-    repo.delete_event_files = AsyncMock()
+    repo.delete_event_files = AsyncMock(
+        return_value=["http://s.com/a.pdf", "http://s.com/b.pdf"]
+    )
     repo.delete = AsyncMock()
 
     call_count = 0
@@ -173,6 +181,8 @@ async def test_event_delete_file_urls_oserror_each_logged(caplog):
 
     assert result is True
     assert call_count == 2, "delete_static_file MUST be attempted for each file URL"
+    repo.get.assert_not_awaited()
+    repo.get_event_file_urls.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------

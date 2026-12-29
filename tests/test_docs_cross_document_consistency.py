@@ -187,3 +187,55 @@ def test_path_census_detects_a_stale_repository_path() -> None:
     stale = "Run `scripts/does_not_exist.py` before the release."
 
     assert _repository_path_tokens(stale) == {"scripts/does_not_exist.py"}
+
+
+def test_adr032_dynamic_scale_from_zero_matches_outbox_postgresql_trigger() -> None:
+    lines = _text("docs/adr/ADR-032-keda-autoscale-and-hibernation.md").splitlines()
+    heading = "### Dynamic Scale-from-Zero for Queued Workloads"
+    start = next(index for index, line in enumerate(lines) if line.strip() == heading)
+    paragraph_lines: list[str] = []
+    for line in lines[start + 1 :]:
+        if not line.strip():
+            if paragraph_lines:
+                break
+            continue
+        if line.startswith("#"):
+            break
+        paragraph_lines.append(line.strip())
+    paragraph = " ".join(paragraph_lines)
+
+    scaled_objects = _text(
+        "charts/university-ecosystem/templates/keda-scaledobjects.yaml"
+    )
+    outbox_block = scaled_objects.split(
+        "app.kubernetes.io/component: outbox-worker", 1
+    )[1].split("---", 1)[0]
+    assert "type: postgresql" in outbox_block
+    assert "stored_events WHERE processed_at IS NULL" in outbox_block
+
+    assert "stored_events" in paragraph
+    assert "processed_at IS NULL" in paragraph
+    assert "PostgreSQL" in paragraph
+    assert (
+        "if an asynchronous message enters NATS JetStream, KEDA activates"
+        not in paragraph
+    )
+
+
+def test_mvp_traceability_matrix_scopes_i18n_parity_content_pages_evidence() -> None:
+    lines = _text("docs/testing/mvp-traceability-matrix.md").splitlines()
+    (row,) = [
+        line
+        for line in lines
+        if line.startswith("| i18n-parity |") and "content pages" in line
+    ]
+    cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
+    evidence = cells[5]
+
+    assert not evidence.startswith("Passed locally on 2026-11-30")
+    assert "`content pages` (added 2026-12-22): source-verified, not run" in evidence
+    earlier_marker = "Earlier test set (excluding `content pages`)"
+    assert earlier_marker in evidence
+    earlier_index = evidence.index(earlier_marker)
+    for marker in ("2026-11-30", "befd48d66", "6 cases"):
+        assert earlier_index < evidence.index(marker)

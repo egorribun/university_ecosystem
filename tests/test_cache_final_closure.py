@@ -38,6 +38,12 @@ async def test_cache_version_manager_handles_disabled_fallback_and_empty_value()
         return_value=client,
     ):
         missing_version = await manager.get_version(redis_cache)
+        client.set.assert_awaited_once()
+        set_args, set_kwargs = client.set.await_args
+        assert set_args[0] == "events:list:version"
+        assert set_args[1].isdigit() and int(set_args[1]) > 0
+        assert set_kwargs == {"nx": True}
+        assert client.get.await_count == 2
         assert missing_version != "0"
         assert re.fullmatch(r"[0-9a-f]{32}", missing_version) is not None
 

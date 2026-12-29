@@ -232,15 +232,15 @@ async def test_serialize_event(event_service):
 async def test_delete_event(event_service, mock_uow, mock_repo):
     event_id = uuid4()
     mock_event = create_mock_event(event_id)
-    mock_repo.get.return_value = mock_event
-
-    mock_result = MagicMock()
-    mock_result.all.return_value = [("url1",), ("url2",)]
-    mock_repo.db.execute.return_value = mock_result
-
-    success = await event_service.delete_event(event_id)
+    mock_repo.get_for_edit.return_value = mock_event
+    mock_repo.delete_event_files.return_value = ["url1", "url2"]
+    with patch("app.utils.files.delete_static_file", new=AsyncMock()):
+        success = await event_service.delete_event(event_id)
     assert success is True
-    mock_repo.get.assert_awaited_once_with(event_id)
+    mock_repo.get.assert_not_awaited()
+    mock_repo.get_for_edit.assert_awaited_once_with(event_id)
+    mock_repo.get_event_file_urls.assert_not_awaited()
+    mock_repo.delete_event_files.assert_awaited_once_with(event_id)
     mock_repo.delete.assert_awaited_once_with(event_id)
     mock_uow.commit.assert_awaited_once()
 
@@ -481,8 +481,9 @@ async def test_unregister_attendance_not_found(event_service, mock_repo):
 
 @pytest.mark.asyncio
 async def test_delete_event_not_found_returns_false(event_service, mock_repo):
-    mock_repo.get.return_value = None
+    mock_repo.get_for_edit.return_value = None
     assert await event_service.delete_event(uuid4()) is False
+    mock_repo.get.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -490,9 +491,9 @@ async def test_delete_event_swallows_file_cleanup_errors(
     event_service, mock_uow, mock_repo, caplog: pytest.LogCaptureFixture
 ) -> None:
     event_id = uuid4()
-    mock_repo.get.return_value = create_mock_event(event_id)  # has image_url
+    mock_repo.get_for_edit.return_value = create_mock_event(event_id)  # has image_url
     private_file_urls = [f"/storage/event_files/{uuid4()}.png" for _ in range(2)]
-    mock_repo.get_event_file_urls.return_value = private_file_urls
+    mock_repo.delete_event_files.return_value = private_file_urls
 
     # Storage deletion failing is non-fatal — the commit already succeeded.
     with patch(
@@ -501,6 +502,8 @@ async def test_delete_event_swallows_file_cleanup_errors(
     ) as delete_static_file:
         assert await event_service.delete_event(event_id) is True
 
+    mock_repo.get.assert_not_awaited()
+    mock_repo.get_event_file_urls.assert_not_awaited()
     mock_uow.commit.assert_awaited_once()
     assert delete_static_file.await_count == 2
     assert caplog.text.count("Failed to delete event file") == 2

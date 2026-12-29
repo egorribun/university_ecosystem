@@ -29,9 +29,7 @@ spec:
     - Egress
   ingress: []
   egress:
-    - ports:
-        - protocol: TCP
-          port: {{ $server.database.port }}
+    {{- include "university-ecosystem.temporalDatabaseEgressRules" . | nindent 4 }}
     - to:
         - namespaceSelector:
             matchLabels:

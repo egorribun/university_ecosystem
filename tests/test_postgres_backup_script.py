@@ -1326,3 +1326,43 @@ def test_the_runbook_compose_helper_can_include_the_temporal_services(
     plain, with_temporal = result.stdout.splitlines()
     assert "--profile temporal" not in plain
     assert "--profile prod --profile temporal" in with_temporal
+
+
+def test_production_stack_quiesce_stop_lists_only_default_prod_services() -> None:
+    runbook = (ROOT / "docs" / "runbooks" / "database-backup-restore.md").read_text(
+        encoding="utf-8"
+    )
+    section = runbook.split("## Production Compose stack\n", 1)[1].split("\n## ", 1)[0]
+    step_one = section.split("\n1. ", 1)[1].split("\n2. ", 1)[0]
+    code_block = step_one.split("```bash\n", 1)[1].split("```", 1)[0]
+    prose = step_one.replace(f"```bash\n{code_block}```", "")
+
+    joined = re.sub(r"\\\r?\n\s*", " ", code_block).strip()
+    tokens = joined.split()
+    stop_index = tokens.index("stop")
+    services_to_stop = tokens[stop_index + 1 :]
+    assert services_to_stop
+
+    all_services: set[str] = set()
+    merged_profiles: dict[str, list[str]] = {}
+    for compose_name in (
+        "docker-compose.yml",
+        "docker-compose.go.yml",
+        "docker-compose.prod.yml",
+        "docker-compose.prod-tls.yml",
+    ):
+        raw = (ROOT / compose_name).read_text(encoding="utf-8")
+        doc = yaml.safe_load(raw.replace("!override", "").replace("!reset", ""))
+        for name, config in (doc.get("services") or {}).items():
+            all_services.add(name)
+            if isinstance(config, dict) and "profiles" in config:
+                merged_profiles[name] = list(config["profiles"] or [])
+
+    for service in services_to_stop:
+        assert service in all_services, service
+        profiles = merged_profiles.get(service, [])
+        assert not profiles or "prod" in profiles, (service, profiles)
+        assert "temporal" not in profiles, (service, profiles)
+
+    assert "--profile temporal" in prose
+    assert "file-processor" in prose

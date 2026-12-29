@@ -268,6 +268,7 @@ def test_keda_and_disabled_wshub_suppress_conflicting_hpas() -> None:
 
 
 def test_hibernated_backend_without_queue_scaler_suppresses_native_hpa() -> None:
+    expected = _merged_autoscaling("backend")
     resources = _render_contract(
         "--set",
         "backend.autoscaling.enabled=true",
@@ -280,7 +281,34 @@ def test_hibernated_backend_without_queue_scaler_suppresses_native_hpa() -> None
         release_name="hpa-keda-backend-hibernation",
     )
     assert _find_hpa(resources, "backend") is None
-    assert _find_scaled_object(resources, "-backend-hibernation") is not None
+    scaled_object = _find_scaled_object(resources, "-backend-hibernation")
+    assert scaled_object is not None
+    spec = scaled_object["spec"]
+    assert spec["maxReplicaCount"] == expected["maxReplicas"]
+    triggers = spec["triggers"]
+    assert len(triggers) == 4
+    assert sum(1 for trigger in triggers if trigger["type"] == "cron") == 2
+    resource_triggers = {
+        trigger["type"]: trigger
+        for trigger in triggers
+        if trigger["type"] in {"cpu", "memory"}
+    }
+    assert resource_triggers == {
+        "cpu": {
+            "type": "cpu",
+            "metricType": "Utilization",
+            "metadata": {
+                "value": str(expected["targetCPUUtilizationPercentage"]),
+            },
+        },
+        "memory": {
+            "type": "memory",
+            "metricType": "Utilization",
+            "metadata": {
+                "value": str(expected["targetMemoryUtilizationPercentage"]),
+            },
+        },
+    }
     backend_deployment = _find_deployment(resources, "backend")
     assert backend_deployment is not None
     assert "replicas" not in backend_deployment["spec"]

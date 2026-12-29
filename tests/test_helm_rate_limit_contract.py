@@ -144,6 +144,44 @@ def test_rate_limit_env_case_variants_are_dropped_but_other_env_is_kept(
     assert env["CUSTOM_FEATURE_FLAG"]["value"] == "retained"
 
 
+def test_backend_env_drops_case_variants_of_reserved_keys_and_quotes_scalars() -> None:
+    public_key = "B" + "a" * 86
+    reserved_variants = {
+        "database_url": "postgresql://untrusted",
+        "Jwt_Issuer": "https://untrusted.example",
+        "smtp_host": "untrusted.smtp.internal",
+        "vapid_public_key": "untrusted-vapid",
+        "mvp_tenant_id": "00000000-0000-0000-0000-000000000000",
+        "database_url_file": "/run/secrets/untrusted-db",
+        "mfa_trusted_device_hmac_keys": "untrusted-keys",
+    }
+    overrides = [
+        "--set-string",
+        "smtp.host=mail.example.internal",
+        "--set",
+        "smtp.egressCIDRs[0]=192.0.2.25/32",
+        "--set-string",
+        f"webPush.publicKey={public_key}",
+        "--set",
+        "backend.env.CUSTOM_INT=42",
+        "--set",
+        "backend.env.CUSTOM_BOOL=true",
+    ]
+    for name, value in reserved_variants.items():
+        overrides.extend(("--set-string", f"backend.env.{name}={value}"))
+
+    resources = _render_development(*overrides)
+    _, container = _backend(resources)
+    env = {item["name"]: item for item in container["env"]}
+
+    for name in reserved_variants:
+        assert name not in env
+    assert env["SMTP_HOST"]["value"] == "mail.example.internal"
+    assert env["VAPID_PUBLIC_KEY"]["value"] == public_key
+    assert env["CUSTOM_INT"]["value"] == "42"
+    assert env["CUSTOM_BOOL"]["value"] == "true"
+
+
 @pytest.mark.parametrize(
     "existing_key",
     [

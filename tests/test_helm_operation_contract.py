@@ -84,6 +84,46 @@ def test_every_database_rule_names_its_peer(mtls: tuple[str, ...]) -> None:
     assert open_ended == []
 
 
+def test_temporal_database_rules_name_their_peer_on_custom_port() -> None:
+    resources = _render_staging(
+        "--set",
+        "temporal.server.enabled=true",
+        "--set",
+        "fileProcessor.enabled=true",
+        "--set-string",
+        "fileProcessor.config.temporalHost=temporal:7233",
+        "--set-string",
+        "temporal.server.database.host=postgres.staging.internal",
+        "--set",
+        "temporal.server.database.port=5433",
+        "--set-json",
+        'temporal.server.database.egressCIDRs=["198.51.100.10/32"]',
+        "--set-string",
+        "temporal.server.jwks.url=https://university.staging.example.org/.well-known/jwks.json",
+        "--set-json",
+        'temporal.server.jwks.egressCIDRs=["192.0.2.0/24"]',
+        "--set-string",
+        "temporal.server.existingSecret=university-temporal-server",
+        "--set-string",
+        "temporal.server.namespaceInit.adminProfileSecret=university-temporal-admin",
+    )
+    _policy(resources, "-temporal-policy")
+    _policy(resources, "-temporal-schema-policy")
+    db_rules = [
+        (item["metadata"]["name"], rule)
+        for item in resources
+        if item["kind"] == "NetworkPolicy"
+        for rule in item["spec"].get("egress", [])
+        if 5433 in [port["port"] for port in rule.get("ports", [])]
+    ]
+    assert len(db_rules) >= 2
+    assert [
+        name
+        for name, rule in db_rules
+        if rule.get("to") != [{"ipBlock": {"cidr": "198.51.100.10/32"}}]
+    ] == []
+
+
 def _ingress_controller_rules(resources: list[dict[str, Any]]) -> list[Any]:
     values = yaml.safe_load(
         (ROOT / "charts/university-ecosystem/values.yaml").read_text("utf-8")

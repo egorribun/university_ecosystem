@@ -190,3 +190,27 @@ case "$compose_command" in
   down|stop|ps|logs|images|top|events|port|kill|rm) set -- --profile temporal "$@" ;;
 esac
 docker compose -f docker-compose.full.yml --env-file "$ENV_FILE" "$@"
+if [ "$compose_command" = down ] && grep -Eq '^[[:space:]]*FILE_PROCESSING_ENABLED[[:space:]]*=' "$ENV_FILE"; then
+  tmp_env=$(mktemp "$ROOT/.env.docker.tmp.XXXXXX")
+  trap 'rm -f "$tmp_env"' EXIT
+  awk_status=0
+  awk -v BINMODE=3 '{
+    cr = sub(/\r$/, "") ? "\r" : ""
+    if ($0 ~ /^[[:space:]]*FILE_PROCESSING_ENABLED[[:space:]]*=/ && $0 != "FILE_PROCESSING_ENABLED=false") {
+      changed = 1
+      print "FILE_PROCESSING_ENABLED=false" cr
+    } else {
+      print $0 cr
+    }
+  }
+  END {
+    exit (changed ? 0 : 10)
+  }' "$ENV_FILE" > "$tmp_env" || awk_status=$?
+  if [ "$awk_status" -eq 0 ]; then
+    cat "$tmp_env" > "$ENV_FILE"
+  elif [ "$awk_status" -ne 10 ]; then
+    exit "$awk_status"
+  fi
+  rm -f "$tmp_env"
+  trap - EXIT
+fi

@@ -52,6 +52,7 @@ services:
       FLAGD_HOST: "flagd"
       FLAGD_PORT: "8013"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
+      OTEL_SERVICE_NAME: "backend"
       # Authenticate ws-hub's exact room-participant callback with the same
       # existing internal trust secret, under the backend's canonical token key.
       INTERNAL_AUTH_TOKEN: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - run start-docker.ps1}
@@ -272,6 +273,10 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
       ENABLE_OTEL_LOGS: "false"
       ENABLE_OTEL_METRICS: "false"
+      OTEL_SERVICE_NAME: "notifications-worker"
+      OTEL_TRACES_EXPORTER: none
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
       NOTIFICATIONS_WORKER_METRICS_HOST: "0.0.0.0"
       NOTIFICATIONS_WORKER_METRICS_PORT: "9101"
     depends_on:
@@ -326,6 +331,7 @@ services:
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
       AUTO_CREATE_SCHEMA: "false"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
+      OTEL_SERVICE_NAME: "outbox-worker"
       ENABLE_OTEL_LOGS: "false"
       ENABLE_OTEL_METRICS: "false"
     # With local storage the worker deletes uploads; without the backend's

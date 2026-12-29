@@ -159,4 +159,26 @@ if ($composeCommand -in @("down", "stop", "ps", "logs", "images", "top", "events
   $profileArguments = @("--profile", "temporal")
 }
 & docker compose -f docker-compose.full.yml --env-file $envFile @profileArguments @args
-exit $LASTEXITCODE
+$composeExitCode = $LASTEXITCODE
+if ($composeExitCode -eq 0 -and $composeCommand -eq "down") {
+  $envLines = @(Get-Content -LiteralPath $envFile)
+  $updated = $false
+  $nextLines = @(
+    foreach ($line in $envLines) {
+      if ($line -match '^\s*FILE_PROCESSING_ENABLED\s*=' -and $line -cne 'FILE_PROCESSING_ENABLED=false') {
+        $updated = $true
+        'FILE_PROCESSING_ENABLED=false'
+      } else {
+        $line
+      }
+    }
+  )
+  if ($updated) {
+    [System.IO.File]::WriteAllText(
+      $envFile,
+      "$(($nextLines -join "`n").TrimEnd())`n",
+      (New-Object System.Text.UTF8Encoding($false))
+    )
+  }
+}
+exit $composeExitCode

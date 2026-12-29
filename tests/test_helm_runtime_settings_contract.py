@@ -853,3 +853,42 @@ def test_a_whole_web_push_public_key_is_accepted(key: str) -> None:
     result = _render("--set-string", f"webPush.publicKey={key}")
 
     assert result.returncode == 0, result.stderr
+
+
+def test_configuration_reference_lists_every_web_push_helm_workload() -> None:
+    lines = (ROOT / "CONFIGURATION.md").read_text(encoding="utf-8").splitlines()
+    (line,) = [
+        entry for entry in lines if entry.startswith("In the Helm chart, `smtp.host`")
+    ]
+    smtp_clause, web_push_clause = line.split("`webPush.publicKey`", maxsplit=1)
+
+    for name in ("SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_USER", "MAIL_FROM"):
+        assert f"`{name}`" in smtp_clause
+    assert "for the backend and the outbox worker" in smtp_clause
+    assert "notifications worker" not in smtp_clause
+
+    for name in ("VAPID_PUBLIC_KEY", "VAPID_SUBJECT"):
+        assert f"`{name}`" in web_push_clause
+    assert (
+        "for the backend, the outbox worker and the notifications worker"
+        in web_push_clause
+    )
+
+
+def test_deploy_guides_match_web_push_public_key_schema_padding() -> None:
+    schema = _mapping(
+        json.loads(
+            (ROOT / "charts/university-ecosystem/values.schema.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    )
+    properties = _mapping(schema["properties"])
+    web_push = _mapping(_mapping(properties["webPush"])["properties"])
+    public_key = _mapping(web_push["publicKey"])
+    assert _text(public_key["pattern"]).endswith("=?$")
+
+    english = (ROOT / "docs/DEPLOY.en.md").read_text(encoding="utf-8")
+    russian = (ROOT / "docs/DEPLOY.md").read_text(encoding="utf-8")
+    assert "`B` and 86 more characters, with an optional trailing `=`" in english
+    assert "`B` и ещё 86 символов, с необязательным завершающим `=`" in russian

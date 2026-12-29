@@ -116,10 +116,35 @@ async def test_get_version_logs_debug_and_returns_hex_when_client_resolution_fai
     ]
 
 
+class _StatefulRedisClient:
+    """In-memory Redis double supporting GET, SET NX, and INCR."""
+
+    def __init__(self) -> None:
+        self.store: dict[str, bytes] = {}
+        self.calls: list[tuple[object, ...]] = []
+
+    async def get(self, key: str) -> bytes | None:
+        self.calls.append(("get", key))
+        return self.store.get(key)
+
+    async def set(self, key: str, value: str, nx: bool = False) -> bool:
+        self.calls.append(("set", key, value, nx))
+        if nx and key in self.store:
+            return False
+        self.store[key] = value.encode()
+        return True
+
+    async def incr(self, key: str) -> int:
+        self.calls.append(("incr", key))
+        updated = int(self.store.get(key, b"0")) + 1
+        self.store[key] = str(updated).encode()
+        return updated
+
+
 @pytest.mark.parametrize(
     "raw_value",
-    [None, b"abc", "not-an-int", b"", object()],
-    ids=["missing", "invalid-bytes", "invalid-str", "empty-bytes", "non-numeric"],
+    [b"abc", "not-an-int", b"", object()],
+    ids=["invalid-bytes", "invalid-str", "empty-bytes", "non-numeric"],
 )
 async def test_get_version_returns_hex_silently_for_missing_or_invalid_redis_values(
     raw_value: object,
@@ -135,6 +160,55 @@ async def test_get_version_returns_hex_silently_for_missing_or_invalid_redis_val
     assert _is_hex_generation(result)
     assert result != "0"
     client.get.assert_awaited_once_with("news:list:version")
+    assert events == []
+
+
+async def test_get_version_seeds_missing_redis_key_with_set_nx_and_reuses_it() -> None:
+    manager = CacheVersionManager(prefix="news:list")
+    client = _StatefulRedisClient()
+    cache = _redis_cache(client_factory=AsyncMock(return_value=client))
+
+    with captured_log_events(cache_versioning) as events:
+        first = await manager.get_version(cache)
+        second = await manager.get_version(cache)
+        await manager.increment(cache)
+        incremented = await manager.get_version(cache)
+
+    assert first != "0"
+    assert first.isdigit()
+    assert int(first) > 0
+    assert second == first
+    assert incremented == str(int(first) + 1)
+    assert client.calls == [
+        ("get", "news:list:version"),
+        ("set", "news:list:version", first, True),
+        ("get", "news:list:version"),
+        ("get", "news:list:version"),
+        ("incr", "news:list:version"),
+        ("get", "news:list:version"),
+    ]
+    assert events == []
+
+
+async def test_get_version_falls_back_to_hex_when_missing_key_stays_absent_after_set_nx() -> (
+    None
+):
+    manager = CacheVersionManager(prefix="news:list")
+    client = AsyncMock()
+    client.get = AsyncMock(return_value=None)
+    cache = _redis_cache(client_factory=AsyncMock(return_value=client))
+
+    with captured_log_events(cache_versioning) as events:
+        result = await manager.get_version(cache)
+
+    client.set.assert_awaited_once()
+    set_args, set_kwargs = client.set.await_args
+    assert set_args[0] == "news:list:version"
+    assert set_args[1].isdigit() and int(set_args[1]) > 0
+    assert set_kwargs == {"nx": True}
+    assert client.get.await_count == 2
+    assert _is_hex_generation(result)
+    assert result != "0"
     assert events == []
 
 

@@ -306,9 +306,7 @@ spec:
         - protocol: TCP
           port: 8000
   egress:
-    - ports:
-        - protocol: TCP
-          port: {{ $server.database.port }}
+    {{- include "university-ecosystem.temporalDatabaseEgressRules" . | nindent 4 }}
     - to:
         {{- range $cidr := $server.jwks.egressCIDRs }}
         - ipBlock:

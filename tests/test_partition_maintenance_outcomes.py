@@ -76,6 +76,21 @@ class _Rows:
         return row
 
 
+class _PgError(Exception):
+    def __init__(
+        self,
+        message: str,
+        *,
+        sqlstate: str | None = None,
+        pgcode: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        if sqlstate is not None:
+            self.sqlstate = sqlstate
+        if pgcode is not None:
+            self.pgcode = pgcode
+
+
 class _Database:
     """One connection to a server that holds partitioned tables."""
 
@@ -83,6 +98,7 @@ class _Database:
         self.dialect = postgresql.dialect()
         self.leaves: dict[str, _Leaf] = {}
         self.granted: set[str] = set()
+        self.detached: set[str] = set()
         self.locks: set[str] = set()
         self.locks_at_change: dict[str, set[str]] = {}
         self.timeout_ms = 0
@@ -91,6 +107,7 @@ class _Database:
         self.can_create = True
         self.roles = {"ue_app"}
         self.busy: set[str] = set()
+        self.lock_error_attr = "sqlstate"
         self.failures: dict[str, Exception] = {}
         self.moved_after_lock: set[str] = set()
         self.drops: list[str] = []
@@ -106,10 +123,12 @@ class _Database:
         self._committed = self._snapshot()
 
     def _snapshot(self):
-        return copy.copy(self.leaves), set(self.granted)
+        return copy.copy(self.leaves), set(self.granted), set(self.detached)
 
     def _restore(self, snapshot) -> None:
-        self.leaves, self.granted = copy.copy(snapshot[0]), set(snapshot[1])
+        self.leaves = copy.copy(snapshot[0])
+        self.granted = set(snapshot[1])
+        self.detached = set(snapshot[2])
 
     def _fail(self, key: str) -> None:
         if key in self.failures:
@@ -245,11 +264,39 @@ class _Database:
             relation, mode = statement.removeprefix("LOCK TABLE ONLY ").split(" IN ")
             assert mode == "ACCESS EXCLUSIVE MODE NOWAIT"
             if _bare(relation) in self.busy:
-                raise OperationalError(statement, None, Exception("lock not available"))
+                raise OperationalError(
+                    statement,
+                    None,
+                    _PgError("lock not available", **{self.lock_error_attr: "55P03"}),
+                )
             self.locks.add(f"table:{relation}")
+        elif statement.startswith("ALTER TABLE ") and " DETACH PARTITION " in statement:
+            parent, child = (
+                part.strip()
+                for part in statement.removeprefix("ALTER TABLE ").split(
+                    " DETACH PARTITION ", 1
+                )
+            )
+            assert f"table:{parent}" in self.locks
+            assert f"table:{child}" in self.locks
+            child_name = _bare(child)
+            parent_name = _bare(parent)
+            self._fail(f"detach:{child_name}")
+            self.locks_at_change[f"detach:{child_name}"] = set(self.locks)
+            self.detached.add(child_name)
+            self.operations.append(("detach", child_name, {"parent": parent_name}))
         elif statement.startswith("DROP TABLE "):
             name = _bare(statement.removeprefix("DROP TABLE "))
             self._fail(f"drop:{name}")
+            if (
+                self.leaves[name].parent == "notifications"
+                and name not in self.detached
+            ):
+                raise OperationalError(
+                    statement,
+                    None,
+                    Exception("cannot drop table because other objects depend on it"),
+                )
             self.locks_at_change[f"drop:{name}"] = set(self.locks)
             self.drops.append(name)
             self.operations.append(("drop", name, {}))
@@ -939,6 +986,15 @@ async def test_deliveries_partition_and_cross_month_rows_are_removed_before_noti
         if kind == "delete" and 'from "public"."notification_deliveries"' in query
     ]
     assert len(prior_deletes) == 1
+    delete_index = next(
+        index
+        for index, (kind, query, _params) in enumerate(server.operations[:drop_index])
+        if kind == "delete" and 'from "public"."notification_deliveries"' in query
+    )
+    detach_index = server.operations.index(
+        ("detach", "notifications_y2020m01", {"parent": "notifications"})
+    )
+    assert delete_index < detach_index < drop_index
     query, params = prior_deletes[0]
     assert "::timestamp with time zone" in query
     assert all(
@@ -949,6 +1005,24 @@ async def test_deliveries_partition_and_cross_month_rows_are_removed_before_noti
         datetime(2020, 1, 1, tzinfo=UTC),
         datetime(2020, 2, 1, tzinfo=UTC),
     }
+
+
+@pytest.mark.parametrize("attr", ["sqlstate", "pgcode"])
+async def test_strict_mode_defers_lock_not_available_without_failing_prune(
+    server, rust, monkeypatch, attr
+) -> None:
+    server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
+    server.lock_error_attr = attr
+    server.busy.add("notifications_y2020m01")
+    _configure(monkeypatch, retention=30)
+
+    with captured_log_events(manager) as events:
+        assert await manager.ensure_partitions_exist(strict=True) is True
+
+    assert "notifications_y2020m01" in server.leaves
+    warnings = _events(events, "warning")
+    assert len(warnings) == 1
+    assert "notifications_y2020m01" in str(warnings[0])
 
 
 async def test_strict_mode_fails_when_a_partition_prune_fails(

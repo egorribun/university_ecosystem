@@ -607,36 +607,16 @@ class EventService:
 
     async def delete_event(self, event_id: uuid.UUID | int) -> bool:
         async with self.uow:
-            event = await self.repo.get(event_id)
-            if not event:
+            event = await self.repo.get_for_edit(event_id)
+            if event is None:
                 return False
-            locked = await self.repo.get_for_edit(event_id)
-            if locked is None:
-                return False
-
-            # Get file URLs before deletion and merge URLs returned by DELETE
-            # so concurrent uploads are not orphaned.
-            file_urls = await self.repo.get_event_file_urls(event_id)
-            locked_row: object = locked
-            image_url = (
-                locked_row.image_url
-                if isinstance(locked_row, Event)
-                else event.image_url
-            )
+            image_url = event.image_url
 
             # Delete DB records first, then clean up storage after a
             # successful commit. This prevents orphaned DB rows when the commit
             # fails; a failed storage delete is non-fatal (logged only).
-            deleted_urls: object = await self.repo.delete_event_files(event_id)
-            if isinstance(deleted_urls, list):
-                file_urls = list(
-                    dict.fromkeys(
-                        [
-                            *file_urls,
-                            *deleted_urls,
-                        ]
-                    )
-                )
+            deleted_urls = await self.repo.delete_event_files(event_id)
+            file_urls = list(dict.fromkeys(deleted_urls))
             await self.repo.delete(event_id)
             await self.uow.commit()
 

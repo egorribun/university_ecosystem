@@ -51,7 +51,7 @@ Key technical choices:
 - **Impact**: Automatically scaling non-production workload pod replicas to 0 during off-peak windows reduces requested CPU core-hours and memory allocations by **~60%**, yielding substantial cloud compute cost savings.
 
 ### Dynamic Scale-from-Zero for Queued Workloads
-For event-driven background workers (`outbox-worker`, `file-processor`, `backend`), even during off-peak hibernation, if an asynchronous message enters NATS JetStream, KEDA activates the queue trigger, scales the worker from 0 to 1+ replicas to drain the backlog, and returns to 0 when idle.
+For event-driven background workers (`outbox-worker`, `file-processor`, `backend`), even during off-peak hibernation, if an asynchronous message enters NATS JetStream (`file-processor`, `backend`) or an unprocessed row appears in PostgreSQL `stored_events` (`outbox-worker`, `processed_at IS NULL`), KEDA activates the queue trigger, scales the worker from 0 to 1+ replicas to drain the backlog, and returns to 0 when idle.
 
 ## Technical Architecture & Scaler Specifications
 

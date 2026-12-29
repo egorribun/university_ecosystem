@@ -742,6 +742,12 @@ async def test_cache_version_manager_redis_get_none() -> None:
         return_value=mock_client,
     ):
         version = await mgr.get_version(cache=mock_cache)
+    mock_client.set.assert_awaited_once()
+    set_args, set_kwargs = mock_client.set.await_args
+    assert set_args[0] == "test_none:version"
+    assert set_args[1].isdigit() and int(set_args[1]) > 0
+    assert set_kwargs == {"nx": True}
+    assert mock_client.get.await_count == 2
     assert version != "0"
     assert re.fullmatch(r"[0-9a-f]{32}", version) is not None
 
