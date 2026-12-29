@@ -675,8 +675,9 @@ reconciliation proof, and an explicit rollout applies the new values.
   direct chats stay unmerged with `dm_key = NULL`, and direct chats involving an
   erased account stay `dm_key = NULL` (never backfilled). The partial unique
   index `uq_chats_dm_key` is built concurrently so writes continue; lock waits
-  fail after 10 seconds, and backfill and index statements time out after
-  15 minutes (re-run safely after an interruption). For a database already at
+  fail after 10 seconds, and `statement_timeout = '15min'` spans the entire
+  `DO $$` backfill block (not per 1,000-row commit) as well as the index
+  statements (re-run safely after an interruption). For a database already at
   `202612280001`, apply it before starting the upgraded application; earlier
   instances keep working. Because `alembic upgrade head` will not re-run
   `202612290001` once it is stamped, after the rolling deploy finishes run the
@@ -684,11 +685,13 @@ reconciliation proof, and an explicit rollout applies the new values.
   `202612290001_enforce_unique_dm_chat_per_pair.py`) once more directly as a
   `ue_rls_bypass` role outside an explicit transaction block (autocommit mode,
   required by `COMMIT;` inside `DO $$`), with session `lock_timeout = '10s'` and
-  `statement_timeout = '15min'` reset to `DEFAULT` afterwards. Because
-  `uq_chats_dm_key` is already active under `READ COMMITTED`, handle or retry
-  `unique_violation` (`23505`) if upgraded instances are creating direct chats
-  concurrently. Downgrade drops the index concurrently, then the check constraint
-  and column; stop the upgraded application first.
+  `statement_timeout = '15min'` reset to `DEFAULT` afterwards;
+  `_BACKFILL_DM_KEYS` checks the `ue_rls_bypass` row-level security guard itself
+  when run directly. Because `uq_chats_dm_key` is already active under
+  `READ COMMITTED`, handle or retry `unique_violation` (`23505`) if upgraded
+  instances are creating direct chats concurrently. Downgrade drops the index
+  concurrently, then the check constraint and column; stop the upgraded
+  application first.
 - Update the backend before ws-hub. The new ws-hub reports presence to the
   backend ([ADR-067](adr/ADR-067-presence-under-ws-hub.md)); the previous backend
   refuses those reports and still counts them against ws-hub's chat rate limit,

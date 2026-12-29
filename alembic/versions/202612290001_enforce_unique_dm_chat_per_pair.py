@@ -10,7 +10,8 @@ unique index ``uq_chats_dm_key`` over non-null keys.
 
 Each phase is repeatable:
 
-* Role guard: raises an error before any DDL if row-level security filters
+* Role guard: raises an error before any DDL (and inside the backfill block
+  itself when executed directly) if row-level security filters
   ``public.chats`` or ``public.users`` for the current role and the role is not
   a member of ``ue_rls_bypass``.
 * Phase 1 (transaction, ``lock_timeout = 10s``, ``statement_timeout = 60s``):
@@ -66,6 +67,13 @@ _BACKFILL_DM_KEYS = """DO $$
 DECLARE
   updated integer;
 BEGIN
+  IF (
+    pg_catalog.row_security_active('public.chats')
+    OR pg_catalog.row_security_active('public.users')
+  )
+     AND NOT pg_catalog.pg_has_role(current_user, 'ue_rls_bypass', 'MEMBER') THEN
+    RAISE EXCEPTION 'dm_key backfill needs a role that row-level security does not filter';
+  END IF;
   LOOP
     WITH pair_chats AS (
       SELECT

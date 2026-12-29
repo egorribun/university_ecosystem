@@ -74,6 +74,10 @@ def test_upgrade_orders_rls_check_column_not_valid_check_backfill_and_concurrent
     backfill = statements[10]
     assert backfill.startswith("DO $$")
     for clause in (
+        "row_security_active('public.chats')",
+        "row_security_active('public.users')",
+        "pg_has_role(current_user, 'ue_rls_bypass', 'MEMBER')",
+        "RAISE EXCEPTION",
         "chat_type = 'dm'",
         "HAVING count(*) = 2",
         "count(DISTINCT member.user_id) = 2",
