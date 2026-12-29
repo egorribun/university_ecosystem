@@ -967,3 +967,50 @@ func TestStop_TimesOutWaitingForInFlightNATSCallback(t *testing.T) {
 		t.Fatal("in-flight NATS callback did not return after release")
 	}
 }
+
+func TestStartAdmissionWatcher_CleansFinishedWatchersAndCancelsActiveOnStop(t *testing.T) {
+	h := setupTestHub()
+	t.Cleanup(h.Stop)
+	ctx := context.Background()
+
+	for range 1000 {
+		h.startAdmissionWatcher(ctx, func(context.Context) {})
+	}
+	h.admissionWatchWG.Wait()
+
+	h.lifecycleMu.Lock()
+	finishedCount := len(h.admissionWatchCancels)
+	h.lifecycleMu.Unlock()
+	assert.Zero(t, finishedCount)
+
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	h.startAdmissionWatcher(ctx, func(watchCtx context.Context) {
+		close(started)
+		<-watchCtx.Done()
+		close(canceled)
+	})
+
+	startTimer := time.NewTimer(2 * time.Second)
+	defer startTimer.Stop()
+	select {
+	case <-started:
+	case <-startTimer.C:
+		t.Fatal("timed out waiting for admission watcher to start")
+	}
+
+	h.Stop()
+
+	cancelTimer := time.NewTimer(2 * time.Second)
+	defer cancelTimer.Stop()
+	select {
+	case <-canceled:
+	case <-cancelTimer.C:
+		t.Fatal("timed out waiting for admission watcher to cancel on Stop")
+	}
+
+	h.lifecycleMu.Lock()
+	afterStopCount := len(h.admissionWatchCancels)
+	h.lifecycleMu.Unlock()
+	assert.Zero(t, afterStopCount)
+}

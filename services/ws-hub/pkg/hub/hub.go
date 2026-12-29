@@ -313,11 +313,12 @@ type Hub struct {
 	// still route a revocation event.
 	sessionRevocationWG         sync.WaitGroup
 	sessionRevocationGeneration uint64
-	// admissionWatchCancel and admissionWatchWG track watcher goroutines
-	// (revocation catch-up and auth-cache admission) so Hub.Stop joins them
-	// before draining NATS subscriptions or closing Redis/NATS clients.
-	admissionWatchCancel context.CancelFunc
-	admissionWatchWG     sync.WaitGroup
+	// admissionWatchNextID, admissionWatchCancels, and admissionWatchWG track
+	// watcher goroutines (revocation catch-up and auth-cache admission) so
+	// Hub.Stop cancels and joins them before draining NATS or closing clients.
+	admissionWatchNextID  uint64
+	admissionWatchCancels map[uint64]context.CancelFunc
+	admissionWatchWG      sync.WaitGroup
 	// authCacheStartupResetTimeout bounds the first authorization-cache reset;
 	// non-positive means the default.
 	authCacheStartupResetTimeout time.Duration
@@ -1983,19 +1984,23 @@ func (h *Hub) startAdmissionWatcher(appCtx context.Context, fn func(context.Cont
 		return
 	}
 	watchCtx, watchCancel := context.WithCancel(appCtx)
-	prevCancel := h.admissionWatchCancel
-	h.admissionWatchCancel = func() {
-		watchCancel()
-		if prevCancel != nil {
-			prevCancel()
-		}
+	if h.admissionWatchCancels == nil {
+		h.admissionWatchCancels = make(map[uint64]context.CancelFunc)
 	}
+	watchID := h.admissionWatchNextID
+	h.admissionWatchNextID++
+	h.admissionWatchCancels[watchID] = watchCancel
 	h.admissionWatchWG.Add(1)
 	h.lifecycleMu.Unlock()
 
 	StartTrackedGoroutine(func() {
 		defer h.admissionWatchWG.Done()
-		defer watchCancel()
+		defer func() {
+			watchCancel()
+			h.lifecycleMu.Lock()
+			delete(h.admissionWatchCancels, watchID)
+			h.lifecycleMu.Unlock()
+		}()
 		fn(watchCtx)
 	})
 }
@@ -3402,9 +3407,9 @@ func (h *Hub) stop(ctx context.Context) {
 			h.sessionRevocationCancel()
 			h.sessionRevocationCancel = nil
 		}
-		if h.admissionWatchCancel != nil {
-			h.admissionWatchCancel()
-			h.admissionWatchCancel = nil
+		for id, cancel := range h.admissionWatchCancels {
+			cancel()
+			delete(h.admissionWatchCancels, id)
 		}
 		h.lifecycleMu.Unlock()
 		h.limiterCleanupWG.Wait()
