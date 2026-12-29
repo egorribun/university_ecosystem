@@ -39,12 +39,9 @@ const isValidPresenceStatus = (value: unknown): value is PresenceStatus =>
   (value.last_seen_at === null ||
     (typeof value.last_seen_at === "string" && value.last_seen_at.length < 50))
 
-const isNewerReadAt = (existing: string, incoming: string): boolean => {
-  const incomingEpoch = messageEpochMicroseconds(incoming)
+const isNewerReadAt = (existing: string, incomingEpoch: bigint): boolean => {
   const existingEpoch = messageEpochMicroseconds(existing)
-  if (incomingEpoch === null) return false
-  if (existingEpoch === null) return true
-  return incomingEpoch > existingEpoch
+  return existingEpoch === null || incomingEpoch > existingEpoch
 }
 
 export function MessengerProvider({ children }: { children: ReactNode }) {
@@ -171,13 +168,15 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
       if (!realtimeEnabledRef.current) return
       if (!isSafeId(chatId, 64) || !isSafeId(userId, 64)) return
       if (typeof readAt !== "string" || readAt.length === 0 || readAt.length >= 64) return
+      const incomingEpoch = messageEpochMicroseconds(readAt)
+      if (incomingEpoch === null) return
 
       // Update single chat detail cache
       queryClient.setQueryData<Chat | undefined>(["chats", chatId], (old) => {
         if (!old || typeof old !== "object") return old
         const receipts = Array.isArray(old.read_receipts) ? old.read_receipts : []
         const existing = receipts.find((r) => r?.user_id === userId)
-        if (existing && !isNewerReadAt(existing.last_read_at, readAt)) return old
+        if (existing && !isNewerReadAt(existing.last_read_at, incomingEpoch)) return old
         const newReceipts = existing
           ? receipts.map((r) => (r?.user_id === userId ? { ...r, last_read_at: readAt } : r))
           : [...receipts, { user_id: userId, last_read_at: readAt }]
@@ -192,7 +191,7 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
           if (!chat || typeof chat !== "object" || chat.id !== chatId) return chat
           const receipts = Array.isArray(chat.read_receipts) ? chat.read_receipts : []
           const existing = receipts.find((r) => r?.user_id === userId)
-          if (existing && !isNewerReadAt(existing.last_read_at, readAt)) return chat
+          if (existing && !isNewerReadAt(existing.last_read_at, incomingEpoch)) return chat
           changed = true
           const newReceipts = existing
             ? receipts.map((r) => (r?.user_id === userId ? { ...r, last_read_at: readAt } : r))

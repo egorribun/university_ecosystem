@@ -726,6 +726,43 @@ describe("MessengerContext", () => {
       expect(readReceipt(["chats"])).toBe("old")
     })
 
+    it("ignores unparseable read timestamps when no receipt exists yet", () => {
+      renderHook(() => useMessenger(), { wrapper })
+      const queryClient = currentQueryClient!
+      const callArgs = mocks.useChatWebSocket.mock.calls[0]![0]
+      const onRead = callArgs.onRead as (chatId: string, userId: string, readAt: string) => void
+
+      const chat = {
+        id: "chat-1",
+        participants: [],
+        unread_count: 0,
+        read_receipts: [],
+      }
+      const list = {
+        items: [chat],
+        has_more: false,
+        next_cursor: null,
+      }
+      queryClient.setQueryData(["chats", "chat-1"], chat)
+      queryClient.setQueryData(["chats"], list)
+      const chatBefore = queryClient.getQueryData(["chats", "chat-1"])
+      const listBefore = queryClient.getQueryData(["chats"])
+
+      act(() => {
+        onRead("chat-1", "user-2", "invalid-timestamp")
+      })
+
+      expect(queryClient.getQueryData(["chats", "chat-1"])).toBe(chatBefore)
+      expect(queryClient.getQueryData(["chats"])).toBe(listBefore)
+      expect(
+        queryClient.getQueryData<{ read_receipts: unknown[] }>(["chats", "chat-1"])?.read_receipts
+      ).toEqual([])
+      expect(
+        queryClient.getQueryData<{ items: Array<{ read_receipts: unknown[] }> }>(["chats"])
+          ?.items[0]?.read_receipts
+      ).toEqual([])
+    })
+
     it("clears presenceMap on logout and user switch, and ignores stale callbacks", async () => {
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
       let latest!: ReturnType<typeof useMessenger>
