@@ -72,6 +72,30 @@ describe("LiveRegionProvider / useAnnouncer", () => {
   })
 
   it.each([
+    { channel: "polite", role: "status" },
+    { channel: "assertive", role: "alert" },
+  ] as const)(
+    "replaces the live region child node when announcing the same $channel message again",
+    ({ channel, role }) => {
+      vi.useFakeTimers()
+      const { result } = renderHook(() => useAnnouncer(), { wrapper })
+
+      act(() => result.current.announce("Copied", channel))
+      const region = screen.getByRole(role)
+      const firstNode = region.firstChild
+      expect(firstNode).not.toBeNull()
+      expect(region).toHaveTextContent("Copied")
+
+      act(() => vi.advanceTimersByTime(500))
+      act(() => result.current.announce("Copied", channel))
+      const nextNode = screen.getByRole(role).firstChild
+      expect(nextNode).not.toBeNull()
+      expect(nextNode).not.toBe(firstNode)
+      expect(screen.getByRole(role)).toHaveTextContent("Copied")
+    }
+  )
+
+  it.each([
     { name: "polite only", channels: ["polite"] },
     { name: "assertive only", channels: ["assertive"] },
     { name: "both", channels: ["polite", "assertive"] },
