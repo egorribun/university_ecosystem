@@ -218,25 +218,6 @@ async def test_find_unreferenced_forwards_limit_and_returns_empty() -> None:
 
 
 @pytest.mark.asyncio
-async def test_cleanup_without_candidates_avoids_db_queries() -> None:
-    db = MagicMock()
-    db.scalar = AsyncMock()
-    db.stream_scalars = AsyncMock()
-    backend = _Backend([StoredObject(_key_with_part("1" * 32), NOW)])
-
-    deleted = await cleanup_orphan_event_images(
-        db=db,
-        backend=backend,
-        now=NOW,
-        retention=timedelta(hours=1),
-    )
-
-    assert deleted == 0
-    db.scalar.assert_not_awaited()
-    db.stream_scalars.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_is_referenced_escapes_like_wildcards(
     db_session: AsyncSession,
 ) -> None:

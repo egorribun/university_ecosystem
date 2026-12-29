@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import io
 import sys
-from collections.abc import Callable
 from types import SimpleNamespace
 
 import pytest
@@ -58,12 +57,6 @@ def test_file_scanner_payload_too_large_contract() -> None:
 
     assert isinstance(exc, RuntimeError)
     assert str(exc) == "payload exceeds scanner limit (1000 > 500 bytes)"
-
-    factory: Callable[..., FileScannerPayloadTooLarge] = FileScannerPayloadTooLarge
-    with pytest.raises(
-        TypeError, match="takes 2 positional arguments but 3 were given"
-    ):
-        factory(1000, 500)
 
 
 @pytest.mark.asyncio

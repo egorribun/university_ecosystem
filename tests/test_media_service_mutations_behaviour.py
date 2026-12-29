@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import uuid
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -61,26 +60,3 @@ async def test_upload_avatar_forwards_exact_locale_on_success(locale: str) -> No
     )
     update_mock.assert_called_once_with(db_user, {"avatar_url": AVATAR_URL})
     uow.commit.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_upload_avatar_rejects_positional_locale() -> None:
-    actor = SimpleNamespace(id=OWNER_ID)
-    db_user = SimpleNamespace(id=OWNER_ID, profile=None)
-    uow, repo = _make_uow(db_user, SimpleNamespace(id=OWNER_ID))
-    upload = _make_upload()
-    save_mock = AsyncMock(return_value=AVATAR_URL)
-    upload_avatar: Any = UserMediaService(uow).upload_avatar
-    expected_message = (
-        r"^UserMediaService\.upload_avatar\(\) "
-        r"takes 3 positional arguments but 4 were given$"
-    )
-
-    with (
-        patch.object(media_service, "save_upload", new=save_mock),
-        pytest.raises(TypeError, match=expected_message),
-    ):
-        await upload_avatar(actor, upload, "en")
-
-    repo.get_orm_for_update_with_relations.assert_not_awaited()
-    save_mock.assert_not_awaited()

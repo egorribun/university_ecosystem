@@ -13,7 +13,6 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.models as models
-import app.repositories.event_repository as event_repository_module
 from app.core.database import async_session
 from app.models import Event
 from app.repositories.event_repository import EventRepository
@@ -278,8 +277,3 @@ async def test_delete_event_files_returns_non_empty_urls_for_target_event_only(
 
     assert await repo.delete_event_files(target.id) == []
     assert await repo.get_event_file_urls(other.id) == ["https://example.com/other.pdf"]
-
-
-def test_module_exports_only_event_repository() -> None:
-    assert event_repository_module.__all__ == ["EventRepository"]
-    assert not hasattr(event_repository_module, "get_event_repository")

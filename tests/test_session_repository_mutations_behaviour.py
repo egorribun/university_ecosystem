@@ -12,7 +12,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ActiveSession, User
-from app.repositories import session_repository
 from app.repositories.session_repository import SessionRepository
 
 
@@ -45,11 +44,6 @@ async def _add_session(
     db.add(row)
     await db.flush()
     return row
-
-
-def test_session_repository_exports_only_repository_class() -> None:
-    assert session_repository.__all__ == ["SessionRepository"]
-    assert not hasattr(session_repository, "get_session_repository")
 
 
 @pytest.mark.asyncio

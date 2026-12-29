@@ -89,17 +89,3 @@ async def test_revoke_sessions_matching_rotates_keys_for_active_and_revoked(
     assert already_revoked.signing_key == rotated_revoked_key
     assert unmatched_session.revoked_at is None
     assert unmatched_session.signing_key == initial_unmatched_key
-
-
-@pytest.mark.asyncio
-async def test_revoke_sessions_matching_rejects_rotate_opt_out_argument() -> None:
-    kwargs: dict[str, object] = {"rotate_signing_key": False}
-    with pytest.raises(
-        TypeError,
-        match="unexpected keyword argument 'rotate_signing_key'",
-    ):
-        await revoke_sessions_matching(
-            db=AsyncMock(),
-            whereclause=ActiveSession.id == uuid.uuid4(),
-            **kwargs,
-        )

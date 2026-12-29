@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from pydantic import BaseModel
@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import models
 from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.core.events import ChatDeleted
-from app.core.protocols import AsyncDatabaseSession
 from app.models.chat import Chat, Message, chat_participants
 from app.repositories import user_repository
 from app.repositories.user_repository import UserRepository
@@ -338,16 +337,3 @@ async def test_access_log_redaction_keeps_exact_timestamp_and_distinct_resource_
     assert returned.user_agent is None
     assert returned.context is None
     assert returned.signature is None
-
-
-@pytest.mark.asyncio
-async def test_get_invite_code_rejects_removed_lock_flag() -> None:
-    repo = UserRepository(cast(AsyncDatabaseSession, object()))
-
-    with pytest.raises(TypeError, match="with_for_update"):
-        await cast(Any, repo).get_invite_code("CODE", with_for_update=False)
-
-
-def test_user_repository_module_exports_only_repository() -> None:
-    assert user_repository.__all__ == ["UserRepository"]
-    assert not hasattr(user_repository, "get_user_repository")

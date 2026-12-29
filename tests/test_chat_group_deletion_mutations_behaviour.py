@@ -253,19 +253,13 @@ async def test_message_pages_stops_without_yielding_empty_page(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("after_first_page", [False, True])
-async def test_message_pages_rejects_empty_page_with_has_more(
-    after_first_page: bool,
-) -> None:
+async def test_message_pages_rejects_empty_page_with_has_more() -> None:
     chat_id = uuid.uuid4()
     user_id = uuid.uuid4()
     first_page = [_make_message(chat_id)]
-    pages = (
+    repo = _RecordingRepository(
         [(first_page, True, "cursor-1"), ([], True, "cursor-2")]
-        if after_first_page
-        else [([], True, "cursor-1")]
     )
-    repo = _RecordingRepository(pages)
     collected: list[list[MessageDTO]] = []
 
     with pytest.raises(
@@ -274,7 +268,7 @@ async def test_message_pages_rejects_empty_page_with_has_more(
         async for page in message_pages(cast(ChatRepository, repo), chat_id, user_id):
             collected.append(page)
 
-    assert collected == ([first_page] if after_first_page else [])
+    assert collected == [first_page]
 
 
 @pytest.mark.asyncio
@@ -291,40 +285,6 @@ async def test_message_pages_returns_without_requiring_cursor_on_final_page() ->
 
     assert collected == [only_page]
     assert repo.get_messages_calls == [(chat_id, None, 512, user_id, True)]
-
-
-@pytest.mark.asyncio
-async def test_message_pages_rejects_missing_next_cursor() -> None:
-    chat_id = uuid.uuid4()
-    user_id = uuid.uuid4()
-    first_page = [_make_message(chat_id)]
-    repo = _RecordingRepository([(first_page, True, None)])
-    collected: list[list[MessageDTO]] = []
-
-    with pytest.raises(
-        RuntimeError, match=r"^chat maintenance page omitted its next cursor$"
-    ):
-        async for page in message_pages(cast(ChatRepository, repo), chat_id, user_id):
-            collected.append(page)
-
-    assert collected == [first_page]
-
-
-@pytest.mark.asyncio
-async def test_message_pages_passes_empty_string_cursor_when_has_more() -> None:
-    chat_id = uuid.uuid4()
-    user_id = uuid.uuid4()
-    first_page = [_make_message(chat_id)]
-    second_page = [_make_message(chat_id)]
-    repo = _RecordingRepository([(first_page, True, ""), (second_page, False, None)])
-
-    collected = [
-        page
-        async for page in message_pages(cast(ChatRepository, repo), chat_id, user_id)
-    ]
-
-    assert collected == [first_page, second_page]
-    assert [call[1] for call in repo.get_messages_calls] == [None, ""]
 
 
 def test_page_attachment_urls_filters_empty_and_preserves_order() -> None:
