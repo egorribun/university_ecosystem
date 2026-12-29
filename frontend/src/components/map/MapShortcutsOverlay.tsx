@@ -91,7 +91,7 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
               aria-modal="true"
               aria-labelledby={titleId}
               aria-describedby={descId}
-              className="relative w-full max-w-[24rem] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border border-border-subtle bg-surface p-6 shadow-xs"
+              className="relative w-full max-w-[24rem] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border border-border-subtle bg-surface shadow-xs"
               initial={reducedMotionInitial(prefersReduced, { scale: 0.95, y: 8 })}
               animate={{ scale: 1, y: 0 }}
               exit={reducedMotionExit(prefersReduced, { scale: 0.95, y: 8 })}
@@ -102,7 +102,7 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
               })}
             >
               {/* Header */}
-              <div className="mb-5 flex items-center justify-between">
+              <div className="sticky top-0 flex items-center justify-between bg-surface px-6 pt-6 pb-5">
                 <div className="flex items-center gap-2">
                   <KeyboardIcon size={18} className="text-brand" aria-hidden="true" />
                   <h2 id={titleId} className="text-lg font-semibold text-text-primary">
@@ -123,7 +123,7 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
               </p>
 
               {/* Shortcut list */}
-              <dl className="space-y-3">
+              <dl className="space-y-3 px-6 pb-6">
                 {SHORTCUTS.map(({ keys, labelKey }) => (
                   <div key={labelKey} className="flex items-center justify-between gap-4">
                     <dt className="text-sm text-text-secondary">{t(labelKey)}</dt>

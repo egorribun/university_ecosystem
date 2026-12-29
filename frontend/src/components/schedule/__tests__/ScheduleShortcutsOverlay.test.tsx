@@ -36,12 +36,23 @@ describe("ScheduleShortcutsOverlay", () => {
     expect(screen.getByText("Esc")).toBeInTheDocument()
   })
 
-  it("caps dialog height to the viewport and allows vertical scrolling", () => {
+  it("keeps the header sticky and scrolls the shortcuts dialog within the viewport", () => {
     render(<ScheduleShortcutsOverlay {...baseProps} />)
 
     const dialog = screen.getByRole("dialog", { name: "schedule:shortcuts.title" })
+    const heading = screen.getByRole("heading", { name: "schedule:shortcuts.title" })
+    const header = screen.getByRole("button", { name: "common:buttons.close" }).parentElement!
+    const list = dialog.querySelector("dl")!
+
     expectBaseUtility(dialog, "max-height", "calc(100dvh - 2rem)")
     expectBaseUtility(dialog, "overflow-y", "auto")
+    expect(dialog).toHaveClass("max-h-[calc(100dvh-2rem)]", "overflow-y-auto")
+    expect(dialog).not.toHaveClass("overflow-hidden")
+    expect(header).toContainElement(heading)
+    expect(header).toHaveClass("sticky", "top-0")
+    expectBaseUtility(header, "position", "sticky")
+    expect(dialog).toContainElement(list)
+    expect(dialog.querySelector('[role="region"]')).toBeNull()
   })
 
   it("uses the spring transition when reduced motion is disabled", () => {
