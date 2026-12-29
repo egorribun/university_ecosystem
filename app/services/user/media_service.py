@@ -179,10 +179,15 @@ class UserMediaService:
             db_user = await self.repo.get_orm_for_update_with_relations(user_identity)
             if not db_user:
                 raise EntityNotFound("User", user_identity)
-        except BaseException:  # RZ-22-01-JUSTIFIED: clean orphan upload before re-raise
-            await self._cleanup_after_commit(
-                file_url, owner_id=user_identity, media_kind="avatar"
-            )
+        except (
+            Exception
+        ):  # RZ-22-01-JUSTIFIED: clean uncommitted upload before re-raise
+            try:
+                await delete_static_file(
+                    file_url, owner_id=user_identity, media_kind="avatar"
+                )
+            except Exception:  # RZ-22-01-JUSTIFIED: preserve original if cleanup fails
+                logger.warning("profile_media_failure_cleanup_failed")
             raise
 
         old_url = db_user.profile.avatar_url if db_user.profile else None

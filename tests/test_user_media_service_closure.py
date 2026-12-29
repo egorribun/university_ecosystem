@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 from fastapi import UploadFile
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.models as models
@@ -797,3 +798,52 @@ async def test_upload_avatar_deletes_uploaded_file_when_user_lock_fails() -> Non
     assert raised.value is lock_error
     assert events == ["save_upload", "lock_user", "delete_static_file"]
     delete.assert_awaited_once_with(AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar")
+
+
+@pytest.mark.asyncio
+async def test_upload_avatar_deletes_uncommitted_upload_when_db_session_is_aborted() -> (
+    None
+):
+    lock_error = SQLAlchemyError("deadlock")
+    uow = _uow(None)
+    uow.users.get_orm_for_update_with_relations.side_effect = lock_error
+    uow.users.db.execute = AsyncMock(
+        side_effect=SQLAlchemyError("current transaction is aborted")
+    )
+    delete = AsyncMock()
+
+    with (
+        patch.object(
+            media_service, "save_upload", new=AsyncMock(return_value=AVATAR_URL)
+        ),
+        patch.object(media_service, "delete_static_file", new=delete),
+    ):
+        with pytest.raises(SQLAlchemyError) as raised:
+            await UserMediaService(uow).upload_avatar(OWNER_ID, _upload())
+
+    assert raised.value is lock_error
+    delete.assert_awaited_once_with(AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar")
+    uow.users.db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upload_avatar_preserves_original_error_when_pre_lock_cleanup_fails() -> (
+    None
+):
+    uow = _uow(None)
+    delete = AsyncMock(side_effect=RuntimeError("storage failure"))
+
+    with (
+        patch.object(
+            media_service, "save_upload", new=AsyncMock(return_value=AVATAR_URL)
+        ),
+        patch.object(media_service, "delete_static_file", new=delete),
+        captured_log_events(media_service) as events,
+    ):
+        with pytest.raises(EntityNotFound):
+            await UserMediaService(uow).upload_avatar(OWNER_ID, _upload())
+
+    delete.assert_awaited_once_with(AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar")
+    assert events == [
+        {"event": "profile_media_failure_cleanup_failed", "log_level": "warning"}
+    ]
