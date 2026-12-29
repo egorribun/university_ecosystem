@@ -785,7 +785,10 @@ describe("api/client — production CSRF bootstrap", () => {
     expect(fetchSpy).toHaveBeenCalledOnce()
     expect(fetchSpy).toHaveBeenCalledWith("/api/v1/auth/csrf-cookie", {
       method: "GET",
+      mode: "same-origin",
       credentials: "include",
+      cache: "no-store",
+      redirect: "error",
       headers: { "X-Requested-With": "XMLHttpRequest" },
       signal: expect.any(AbortSignal),
     })

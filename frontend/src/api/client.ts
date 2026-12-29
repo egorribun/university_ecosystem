@@ -443,6 +443,9 @@ export const ensureCsrfCookie = (): Promise<void> => {
       await fetch("/api/v1/auth/csrf-cookie", {
         method: "GET",
         credentials: "include",
+        mode: "same-origin",
+        cache: "no-store",
+        redirect: "error",
         headers: { "X-Requested-With": "XMLHttpRequest" },
         signal: controller.signal,
       })
