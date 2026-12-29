@@ -42,6 +42,7 @@ func InitTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvid
 			semconv.ServiceNameKey.String("ws-hub"),
 			attribute.String("environment", cfg.Environment),
 		),
+		resource.WithFromEnv(),
 	)
 	if err != nil {
 		_ = exporter.Shutdown(ctx) //nolint:errcheck // preserve the original resource error
