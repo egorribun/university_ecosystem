@@ -1447,7 +1447,10 @@ def command_cleanup(args: Any, environ: Mapping[str, str], runners: Runners) -> 
     targets.require_local_docker(cli, environ)
     outcome = targets.cleanup_resources(cli, registry)
     for filename in _APP_ARTIFACTS:
-        (state_path.parent / filename).unlink(missing_ok=True)
+        try:
+            (state_path.parent / filename).unlink(missing_ok=True)
+        except OSError:
+            outcome["leftovers"].append(f"file {filename}: could not be removed")
     if not outcome["leftovers"]:
         registry.forget_state()
     _emit(

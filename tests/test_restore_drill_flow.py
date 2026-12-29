@@ -893,6 +893,42 @@ def test_cleanup_deletes_leftover_app_secret_files_even_when_docker_left_behind(
         assert not path.exists()
 
 
+def test_cleanup_records_leftover_and_keeps_state_when_app_artifact_unlink_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ctx, _world, docker, _process = install(monkeypatch, tmp_path)
+    drill.step_preflight(ctx)
+    name = ctx.identity.resource_name("src-db")
+    ctx.registry.plan(targets.OwnedResource("container", name, "src-db"))
+    run_dir = state_file(ctx).parent
+    for filename in drill._APP_ARTIFACTS:
+        (run_dir / filename).write_text("synthetic", encoding="utf-8")
+    original_unlink = Path.unlink
+
+    def locked_unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.name == "app-secret-key.secret":
+            raise PermissionError("file in use")
+        original_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", locked_unlink)
+
+    code = drill.main(
+        ["cleanup", "--run-id", ctx.identity.run_id, "--state-dir", str(tmp_path)],
+        runners=drill.Runners(docker=docker),
+    )
+
+    output = capsys.readouterr().out
+    assert code == 4
+    assert state_file(ctx).is_file()
+    assert (run_dir / "app-secret-key.secret").is_file()
+    for filename in drill._APP_ARTIFACTS:
+        if filename != "app-secret-key.secret":
+            assert not (run_dir / filename).exists()
+    assert "LEFT BEHIND: file app-secret-key.secret" in output
+
+
 def test_a_daily_cadence_reports_a_missed_rpo_target_with_clean_integrity(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
