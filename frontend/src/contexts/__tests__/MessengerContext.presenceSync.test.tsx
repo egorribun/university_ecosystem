@@ -1,11 +1,19 @@
-import { act, render, waitFor } from "@testing-library/react"
-import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query"
+import { act, cleanup, render, waitFor } from "@testing-library/react"
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { useEffect } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Chat, ChatsListResponse, PresenceStatus } from "@/api/chat"
 import type { ChatParticipant } from "@/api/generated"
+import { announceRoomRevocation } from "@/hooks/roomRevocation"
 
 type PresenceCallback = (userId: string, active: boolean, lastSeen: string | null) => void
+type RoomRevokedCallback = (chatId: string) => void
 
 const mocks = vi.hoisted(() => ({
   useChatWebSocket: vi.fn(),
@@ -13,11 +21,19 @@ const mocks = vi.hoisted(() => ({
   getChats: vi.fn(),
   endExpiredSession: vi.fn(),
   onPresenceUpdate: null as PresenceCallback | null,
+  onAuthError: null as (() => void) | null,
+  onRoomAccessRevoked: null as RoomRevokedCallback | null,
 }))
 
 vi.mock("@/hooks/useChatWebSocket", () => ({
-  useChatWebSocket: (options: { onPresenceUpdate?: PresenceCallback }) => {
+  useChatWebSocket: (options: {
+    onPresenceUpdate?: PresenceCallback
+    onAuthError?: () => void
+    onRoomAccessRevoked?: RoomRevokedCallback
+  }) => {
     mocks.onPresenceUpdate = options.onPresenceUpdate ?? null
+    mocks.onAuthError = options.onAuthError ?? null
+    mocks.onRoomAccessRevoked = options.onRoomAccessRevoked ?? null
     return mocks.useChatWebSocket(options)
   },
 }))
@@ -165,6 +181,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.unstubAllEnvs()
   mocks.onPresenceUpdate = null
+  mocks.onAuthError = null
+  mocks.onRoomAccessRevoked = null
   mocks.useAuth.mockReturnValue({
     isAuth: true,
     user: { id: "user-a" },
@@ -479,6 +497,104 @@ describe("MessengerContext presence synchronization", () => {
       })
     } finally {
       unsubscribe()
+    }
+  })
+
+  it("wires onAuthError and onRoomAccessRevoked into useChatWebSocket", () => {
+    mountWithScreenQuery()
+
+    expect(mocks.onAuthError).toBe(mocks.endExpiredSession)
+    expect(mocks.onRoomAccessRevoked).toBe(announceRoomRevocation)
+  })
+
+  it("keeps the 60s periodic chats refetch timer working with cache-event presence tracking", async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 1, 10, 0, 0) })
+    focusManager.setFocused(true)
+    try {
+      mocks.getChats.mockResolvedValueOnce(
+        makeChatsResponse([
+          makeChat({
+            unreadCount: 1,
+            presence: {
+              "peer-1": { active: false, last_seen_at: "2026-12-01T10:00:00Z" },
+            },
+          }),
+        ])
+      )
+
+      const { getLatest, queryClient } = mountWithScreenQuery()
+      await act(() => vi.advanceTimersByTimeAsync(0))
+
+      expect(mocks.getChats).toHaveBeenCalledTimes(1)
+      expect(getLatest().presenceMap["peer-1"]).toEqual({
+        active: false,
+        last_seen_at: "2026-12-01T10:00:00Z",
+      })
+
+      act(() => {
+        emitPresence("peer-1", true, null)
+      })
+      expect(getLatest().presenceMap["peer-1"]).toEqual({ active: true, last_seen_at: null })
+
+      const secondRefetch = createDeferred<ChatsListResponse>()
+      mocks.getChats.mockReturnValueOnce(secondRefetch.promise)
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(mocks.getChats).toHaveBeenCalledTimes(2)
+
+      await act(async () => {
+        secondRefetch.resolve(
+          makeChatsResponse([
+            makeChat({
+              unreadCount: 2,
+              presence: {
+                "peer-1": { active: false, last_seen_at: "2026-12-01T10:15:00Z" },
+              },
+            }),
+          ])
+        )
+        await secondRefetch.promise
+      })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.unread_count).toBe(2)
+      expect(getLatest().unreadCount).toBe(2)
+      expect(getLatest().presenceMap["peer-1"]).toEqual({
+        active: false,
+        last_seen_at: "2026-12-01T10:15:00Z",
+      })
+
+      const inFlightRefetch = createDeferred<ChatsListResponse>()
+      mocks.getChats.mockReturnValueOnce(inFlightRefetch.promise)
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(mocks.getChats).toHaveBeenCalledTimes(3)
+
+      act(() => {
+        emitPresence("peer-1", true, null)
+      })
+      expect(getLatest().presenceMap["peer-1"]).toEqual({ active: true, last_seen_at: null })
+
+      await act(async () => {
+        inFlightRefetch.resolve(
+          makeChatsResponse([
+            makeChat({
+              unreadCount: 3,
+              presence: {
+                "peer-1": { active: false, last_seen_at: "2026-12-01T10:16:00Z" },
+              },
+            }),
+          ])
+        )
+        await inFlightRefetch.promise
+      })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+
+      expect(getLatest().unreadCount).toBe(3)
+      expect(getLatest().presenceMap["peer-1"]).toEqual({ active: true, last_seen_at: null })
+    } finally {
+      cleanup()
+      focusManager.setFocused(undefined)
+      vi.useRealTimers()
     }
   })
 })
