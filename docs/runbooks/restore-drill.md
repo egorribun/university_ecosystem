@@ -53,22 +53,34 @@ owner decides it, the numbers apply to the drill's synthetic dataset only.
    `restore_*` database and the new bucket), `bootstrap_roles` (runs the
    repository's own `infrastructure/postgres-roles/bootstrap-app-roles.sql` and
    `bootstrap-narrow-grants.sql` inside the recovery container with passwords
-   passed only via environment variables, never command-line arguments),
-   `usable_probe` (queries the restored database as `ue_app` and checks the
-   newest object), and `start_application` (starts `uvicorn app.main:app`
-   against the restored database using `ue_app` via `DATABASE_URL_FILE` until
-   `GET /health/ready` answers HTTP 200 with `{"status": "ready"}`).
-7. **Verifies (not timed)** the restored data, checks roles, memberships, and
-   grants against the rules parsed from
-   `infrastructure/postgres-roles/bootstrap-app-roles.sql` and
-   `bootstrap-narrow-grants.sql`, confirms `/health/ready` answered 200, and
-   proves row-level security for `ue_app` (one read with `app.current_tenant`
-   set returns the seeded group row; the same read without a tenant returns
-   nothing). Cleanup always stops the backend process, deletes its temporary
-   secret files (`app-database-url.secret`, `app-secret-key.secret`,
-   `app-jwt-rs256.pem`) and `app.log`, and removes containers and volumes — also
-   after a failure or interrupt. `cleanup --run-id <id>` also removes any
-   leftover application secret files and log from the run directory.
+   passed only via environment variables, never command-line arguments; those
+   scripts enforce column-level grants, leaf-partition revocations, and
+   sequence, schema, database, and default privileges inside PostgreSQL at
+   bootstrap time), `usable_probe` (queries the restored database as `ue_app`
+   and checks the newest object), and `start_application` (starts
+   `uvicorn app.main:app` under `ENVIRONMENT=testing` against the restored
+   database using `ue_app` via `DATABASE_URL_FILE` — with in-memory cache and
+   rate limiting, embedded outbox worker, partition management, and OTel
+   disabled, development-mode config validators relaxed, and the lifespan
+   Alembic head check bypassed in testing — until `GET /health/ready` answers
+   HTTP 200 with `{"status": "ready"}`).
+7. **Verifies (not timed)** the restored data and the Alembic revision
+   explicitly (`alembic_head` in `run`, `alembic_revision_known` in
+   `restore-dump`), checks roles and memberships against
+   `infrastructure/postgres-roles/bootstrap-app-roles.sql`, re-verifies
+   table-level `SELECT`, `INSERT`, `UPDATE`, `DELETE`, and `TRUNCATE` grants on
+   non-partition `public` tables against the rules parsed from
+   `bootstrap-app-roles.sql` and `bootstrap-narrow-grants.sql` (in addition to
+   the scripts' own bootstrap-time guards), confirms `/health/ready` answered
+   200, and proves row-level security for `ue_app` (one read with
+   `app.current_tenant` set returns the seeded group row, or in `restore-dump`
+   an existing `public.groups` row with a non-null `tenant_id` when present and
+   a throwaway row otherwise; the same read without a tenant returns nothing).
+   Cleanup always stops the backend process, deletes its temporary secret files
+   (`app-database-url.secret`, `app-secret-key.secret`, `app-jwt-rs256.pem`)
+   and `app.log`, and removes containers and volumes — also after a failure or
+   interrupt. `cleanup --run-id <id>` also removes any leftover application
+   secret files and log from the run directory.
 
 PostgreSQL client tools run inside the pinned PostgreSQL image over the
 container's local socket, so no host installation is needed and the client
@@ -161,10 +173,13 @@ uv run python -m scripts.restore_drill cleanup --run-id <id> --state-dir <state-
 
 Cleanup reads the state file, which the drill writes before it creates each
 resource, removes only resources that carry that run's labels, and removes any
-leftover application secret files and log from the run directory. Without the
-state file it refuses. The default state directory is `ue-restore-drill` under
-the operating system's temporary directory, which a reboot or a temp cleaner can
-empty, so give `--state-dir` a durable path when a run may outlive the session.
+leftover `app-*.secret`, `app-jwt-rs256.pem`, and `app.log` files from the run
+directory even if Docker reports leftovers. A `SIGKILL`-orphaned `uvicorn`
+process is not tracked in `state.json` and must be stopped manually if one
+survives. Without the state file it refuses. The default state directory is
+`ue-restore-drill` under the operating system's temporary directory, which a
+reboot or a temp cleaner can empty, so give `--state-dir` a durable path when a
+run may outlive the session.
 
 ## Restore one Compose dump
 
@@ -195,21 +210,31 @@ target. One run:
 4. Runs the repository's `infrastructure/postgres-roles/bootstrap-app-roles.sql`
    and `bootstrap-narrow-grants.sql` inside the container (stage
    `bootstrap_roles`), passing passwords only via environment variables.
-5. Reads the restored database as `ue_app` (stage `usable_probe`): at least one
-   table besides `alembic_version` must hold a row.
-6. Starts `uvicorn app.main:app` against the restored database using `ue_app`
-   via `DATABASE_URL_FILE` until `GET /health/ready` answers HTTP 200 with
-   `{"status": "ready"}` (stage `start_application`).
-7. Checks `alembic_revision_known` (every restored revision belongs to this
-   repository's migration history; a dump behind the head passes and is reported
-   as behind, because the `migrations` service upgrades it at start),
+   Those scripts enforce column-level grants, leaf-partition revocations, and
+   sequence, schema, database, and default privileges inside PostgreSQL.
+5. Reads exact row counts across every `public` table (including
+   `data_access_logs` partitions revoked from `ue_app`) as the disposable
+   admin login (stage `usable_probe`): at least one table besides
+   `alembic_version` must hold a row. `start_application` and the verification
+   checks below then exercise `ue_app` directly.
+6. Starts `uvicorn app.main:app` under `ENVIRONMENT=testing` against the
+   restored database using `ue_app` via `DATABASE_URL_FILE` (with in-memory
+   cache and rate limiting, embedded outbox worker, partition management, and
+   OTel disabled, development-mode config validators relaxed, and the lifespan
+   Alembic head check bypassed in testing) until `GET /health/ready` answers
+   HTTP 200 with `{"status": "ready"}` (stage `start_application`).
+7. Checks `alembic_revision_known` explicitly (every restored revision belongs
+   to this repository's migration history; a dump behind the head passes and is
+   reported as behind, because the `migrations` service upgrades it at start),
    `schema_present` and `rows_present`, records the exact row count of every
    table in the report (`profile.table_row_counts`) so an operator can compare
    tables with the source, and verifies `roles_match_bootstrap`,
    `grants_match_bootstrap`, `application_health_ready`, and
-   `row_level_security_enforced_for_ue_app`. When `tenants` and `groups` exist
-   without a row, the drill seeds one throwaway probe tenant and group row
-   after recording `profile.table_row_counts` so row-level security can be
+   `row_level_security_enforced_for_ue_app`. For
+   `row_level_security_enforced_for_ue_app`, the drill uses an existing
+   `public.groups` row with a non-null `tenant_id` when present; otherwise, if
+   `tenants` and `groups` exist, it seeds one throwaway probe tenant and group
+   row after recording `profile.table_row_counts` so row-level security can be
    checked against real policies.
 8. Stops the backend process, deletes its temporary secret files
    (`app-database-url.secret`, `app-secret-key.secret`, `app-jwt-rs256.pem`) and
@@ -265,7 +290,7 @@ explains why.
 | Check | What a failure means |
 | --- | --- |
 | `writer_ran_without_error`, `writer_was_active_during_backup` | The measurement is invalid: the writer failed, or the backup finished before it wrote. |
-| `alembic_head` | Restored, source and repository head differ. |
+| `alembic_head` | Restored, source and repository head differ (checked explicitly because the lifespan Alembic head check is bypassed under `ENVIRONMENT=testing`). |
 | `rows_contiguous`, `no_rows_the_writer_never_made`, `row_checksums_match_ledger` | The restore has a gap, an invented row or a changed row. |
 | `acknowledged_before_backup_are_present` | A write acknowledged before the backup began was lost: data loss beyond the window. |
 | `every_row_has_its_object`, `object_checksums_match_rows` | A row refers to a missing or different object. |
@@ -274,9 +299,9 @@ explains why.
 | `table_row_counts_match_source`, `schema_matches_source` | Another table or the schema (columns, indexes, constraints) differs from the source. |
 | `encrypted_field_*`, `plaintext_not_stored` | The field is unreadable with the right key, readable with a wrong one, unreadable through a key ring that lists another key first, or stored in clear. |
 | `roles_match_bootstrap` | Restored roles or memberships do not match `infrastructure/postgres-roles/bootstrap-app-roles.sql`. |
-| `grants_match_bootstrap` | Restored privileges do not match `infrastructure/postgres-roles/bootstrap-narrow-grants.sql`. |
-| `application_health_ready` | The backend started with `ue_app` did not return HTTP 200 with `{"status": "ready"}` from `GET /health/ready`. |
-| `row_level_security_enforced_for_ue_app` | As `ue_app`, reading with `app.current_tenant` set failed to return the seeded group row, or reading without a tenant returned a row. |
+| `grants_match_bootstrap` | Table-level `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or `TRUNCATE` privileges on non-partition `public` tables do not match the rules parsed from `bootstrap-app-roles.sql` and `bootstrap-narrow-grants.sql` (column-level grants, leaf-partition revocations, and sequence, schema, database, and default privileges are enforced inside PostgreSQL by those scripts at bootstrap time). |
+| `application_health_ready` | The backend started under `ENVIRONMENT=testing` with `ue_app` did not return HTTP 200 with `{"status": "ready"}` from `GET /health/ready`. |
+| `row_level_security_enforced_for_ue_app` | As `ue_app`, reading with `app.current_tenant` set failed to return the probed group row (the seeded row in `run`, or in `restore-dump` an existing `public.groups` row with a non-null `tenant_id` when present and a throwaway row seeded after recording `profile.table_row_counts` otherwise), or reading without a tenant returned a row. |
 
 A run is evidence for its own source revision, profile and the Docker host only.
 Attach the report and the commit to the release or audit record.
@@ -289,7 +314,10 @@ Attach the report and the commit to the release or audit record.
 - Everything in the `not_measured` list of each report: detection and decision,
   retrieval of the real key rings, DNS, ingress, TLS, gateway, workers,
   frontend services, transfer from a remote backup location, and real
-  infrastructure provisioning.
+  infrastructure provisioning. The backend readiness start runs under
+  `ENVIRONMENT=testing` and does not exercise production-mode startup checks
+  (`ENVIRONMENT=production`), DNS, ingress, TLS, gateway, workers, or frontend
+  services.
 - That the production encryption keys are available and correct. The drill uses
   the same primitive (Fernet and MultiFernet) with keys it generates.
 - Behaviour with a writer that updates or deletes, or that commits a row before

@@ -979,7 +979,9 @@ class ApplicationProcess:
 
 
 def _write_private_file(path: Path, content: str) -> None:
-    path.write_text(content, encoding="utf-8")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(content)
     with contextlib.suppress(OSError):
         path.chmod(0o600)
 
@@ -1069,18 +1071,14 @@ def launch_application(
             )
         finally:
             log_file.close()
-    except RefusedTargetError:
+    except BaseException as error:
         for path in (*secret_files, log_path):
             path.unlink(missing_ok=True)
         if port is not None:
             guard.forget_endpoint("app")
+        if isinstance(error, OSError):
+            raise DrillError(f"application could not be started: {error}") from None
         raise
-    except OSError as error:
-        for path in (*secret_files, log_path):
-            path.unlink(missing_ok=True)
-        if port is not None:
-            guard.forget_endpoint("app")
-        raise DrillError(f"application could not be started: {error}") from None
     return ApplicationProcess(
         port=port,
         process=process,

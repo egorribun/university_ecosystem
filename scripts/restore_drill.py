@@ -1239,7 +1239,7 @@ def new_context(
     docker_runner: Callable[..., Any] = subprocess.run,
     process_runner: Callable[..., Any] = subprocess.run,
     popen_runner: Callable[..., Any] = subprocess.Popen,
-    port_allocator: Callable[[], int] = targets.allocate_loopback_port,
+    port_allocator: Callable[[], int] | None = None,
 ) -> RunContext:
     identity = targets.RunIdentity.new()
     vault = checks.SecretVault()
@@ -1288,7 +1288,7 @@ def new_context(
         ),
         process_runner=process_runner,
         popen_runner=popen_runner,
-        port_allocator=port_allocator,
+        port_allocator=port_allocator or targets.allocate_loopback_port,
         role_passwords=role_passwords,
         app_secret_key=app_secret_key,
         sleep=_pause,
@@ -1387,10 +1387,9 @@ def _run_and_report(
         return 4
     report_path = config.report_path or run_directory / "report.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(
-        ctx.vault.redact(json.dumps(report, indent=2, sort_keys=True)) + "\n",
-        encoding="utf-8",
-    )
+    safe_report = ctx.vault.redact(json.dumps(report, indent=2, sort_keys=True)) + "\n"
+    ctx.vault.assert_clean(safe_report)
+    report_path.write_text(safe_report, encoding="utf-8")
     _emit(ctx.vault, checks.render_summary(report))
     _emit(ctx.vault, f"Report: {report_path}")
     code = exit_of(report)
@@ -1447,9 +1446,9 @@ def command_cleanup(args: Any, environ: Mapping[str, str], runners: Runners) -> 
     )
     targets.require_local_docker(cli, environ)
     outcome = targets.cleanup_resources(cli, registry)
+    for filename in _APP_ARTIFACTS:
+        (state_path.parent / filename).unlink(missing_ok=True)
     if not outcome["leftovers"]:
-        for filename in _APP_ARTIFACTS:
-            (state_path.parent / filename).unlink(missing_ok=True)
         registry.forget_state()
     _emit(
         vault,

@@ -559,10 +559,12 @@ It checks the file against its checksum, restores it with the options of
 objects are owned by it, as in production), applies
 `infrastructure/postgres-roles/bootstrap-app-roles.sql` and
 `bootstrap-narrow-grants.sql`, checks that the Alembic revision belongs to this
-repository and that tables and rows came back, starts the backend as `ue_app`
-until `GET /health/ready` answers 200, checks roles, grants and row-level
-security, and measures the time to that working backend against the 30-minute
-RTO target. It cannot measure RPO:
+repository and that tables and rows came back, starts the backend under
+`ENVIRONMENT=testing` with local in-memory settings as `ue_app` until
+`GET /health/ready` answers 200, checks roles, table-level grants (alongside the
+bootstrap scripts' own guards inside PostgreSQL) and row-level security, and
+measures the time to that working backend against the 30-minute RTO target. It
+cannot measure RPO:
 what a failure loses is the age of the newest backup at that moment, up to 12 hours
 while backups succeed. A local run on 2026-12-20 restored a dump with 1234 rows in
 about 17 seconds (before role bootstrap, backend startup and row-level security

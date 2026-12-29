@@ -868,6 +868,31 @@ def test_cleanup_deletes_leftover_app_secret_files_and_log(
     assert not state_file(ctx).exists()
 
 
+def test_cleanup_deletes_leftover_app_secret_files_even_when_docker_left_behind(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ctx, _world, docker, _process = install(monkeypatch, tmp_path)
+    drill.step_preflight(ctx)
+    name = ctx.identity.resource_name("src-db")
+    ctx.registry.plan(targets.OwnedResource("container", name, "src-db"))
+    docker.labelled(name, {"owner": "someone else"})
+    run_dir = state_file(ctx).parent
+    leftovers = [run_dir / filename for filename in drill._APP_ARTIFACTS]
+    for path in leftovers:
+        path.write_text("synthetic", encoding="utf-8")
+
+    code = drill.main(
+        ["cleanup", "--run-id", ctx.identity.run_id, "--state-dir", str(tmp_path)],
+        runners=drill.Runners(docker=docker),
+    )
+
+    assert code == 4
+    assert name in docker.containers
+    assert state_file(ctx).is_file()
+    for path in leftovers:
+        assert not path.exists()
+
+
 def test_a_daily_cadence_reports_a_missed_rpo_target_with_clean_integrity(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

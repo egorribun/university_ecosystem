@@ -1352,6 +1352,97 @@ def test_launch_application_cleans_up_files_and_guard_when_popen_fails(
         guard.require_http_endpoint("http://127.0.0.1:43211/health/ready")
 
 
+def test_launch_application_cleans_up_when_allocated_port_is_refused(
+    tmp_path: Path,
+) -> None:
+    (
+        guard,
+        _identity,
+        _db_port,
+        repo_root,
+        run_dir,
+        _password,
+        database_url,
+        secret_key,
+        jwt_key_text,
+    ) = _app_launch_fixture(tmp_path)
+    guard.register_endpoint("127.0.0.1", 43212, "app")
+    popen_calls: list[list[str]] = []
+
+    def fake_popen(command: list[str], **_kwargs: Any) -> FakeProcess:
+        popen_calls.append(list(command))
+        return FakeProcess()
+
+    with pytest.raises(targets.RefusedTargetError):
+        targets.launch_application(
+            guard=guard,
+            repo_root=repo_root,
+            run_dir=run_dir,
+            database_url=database_url,
+            secret_key=secret_key,
+            jwt_private_key_pem=jwt_key_text,
+            environ={"PATH": "/usr/bin"},
+            child_env_allowlist=("PATH",),
+            popen=fake_popen,
+            port_allocator=lambda: 80,
+        )
+
+    assert popen_calls == []
+    for name in (
+        "app-database-url.secret",
+        "app-secret-key.secret",
+        "app-jwt-rs256.pem",
+        "app.log",
+    ):
+        assert not (run_dir / name).exists()
+    for port in (80, 43212):
+        with pytest.raises(targets.RefusedTargetError):
+            guard.require_http_endpoint(f"http://127.0.0.1:{port}/health/ready")
+
+
+def test_launch_application_cleans_up_files_and_guard_when_popen_interrupted(
+    tmp_path: Path,
+) -> None:
+    (
+        guard,
+        _identity,
+        _db_port,
+        repo_root,
+        run_dir,
+        _password,
+        database_url,
+        secret_key,
+        jwt_key_text,
+    ) = _app_launch_fixture(tmp_path)
+
+    def interrupted_popen(_command: list[str], **_kwargs: Any) -> FakeProcess:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        targets.launch_application(
+            guard=guard,
+            repo_root=repo_root,
+            run_dir=run_dir,
+            database_url=database_url,
+            secret_key=secret_key,
+            jwt_private_key_pem=jwt_key_text,
+            environ={"PATH": "/usr/bin"},
+            child_env_allowlist=("PATH",),
+            popen=interrupted_popen,
+            port_allocator=lambda: 43213,
+        )
+
+    for name in (
+        "app-database-url.secret",
+        "app-secret-key.secret",
+        "app-jwt-rs256.pem",
+        "app.log",
+    ):
+        assert not (run_dir / name).exists()
+    with pytest.raises(targets.RefusedTargetError):
+        guard.require_http_endpoint("http://127.0.0.1:43213/health/ready")
+
+
 def _install_http_responses(
     monkeypatch: pytest.MonkeyPatch,
     outcomes: Iterator[tuple[int, bytes] | OSError],
@@ -1596,6 +1687,35 @@ def test_stop_application_reports_leftover_when_kill_raises_oserror(
     assert outcome["removed"] == []
     assert len(outcome["leftovers"]) == 1
     assert "process app" in outcome["leftovers"][0]
+
+
+def test_stop_application_reports_leftover_when_terminate_raises_oserror(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = FakeProcess()
+
+    def failing_terminate() -> None:
+        process.terminated = True
+        raise OSError("operation not permitted")
+
+    monkeypatch.setattr(process, "terminate", failing_terminate)
+    app, guard, run_dir, _process = _launch_fake_app(tmp_path, process=process)
+
+    outcome = targets.stop_application(app, guard)
+
+    assert process.terminated is True
+    assert process.killed is False
+    assert outcome["removed"] == []
+    assert outcome["leftovers"] == ["process app: could not be stopped"]
+    for name in (
+        "app-database-url.secret",
+        "app-secret-key.secret",
+        "app-jwt-rs256.pem",
+        "app.log",
+    ):
+        assert not (run_dir / name).exists()
+    with pytest.raises(targets.RefusedTargetError):
+        guard.require_http_endpoint(app.ready_url)
 
 
 def test_stop_application_handles_already_exited_process(tmp_path: Path) -> None:

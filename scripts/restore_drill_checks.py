@@ -795,6 +795,13 @@ def check_roles_and_grants(
             if relation.startswith("public.")
         }
     )
+    if not observed_tables:
+        return [
+            roles_result,
+            CheckResult(
+                "grants_match_bootstrap", False, "no public table grants observed"
+            ),
+        ]
     runtime_roles = sorted(rules.baseline_table_privileges)
     for relation in observed_tables:
         for role in runtime_roles:

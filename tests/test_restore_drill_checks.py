@@ -789,6 +789,7 @@ def test_parse_bootstrap_rules_handles_single_privileges_and_column_grants() -> 
             "BEGIN",
             "    REVOKE ALL ON public.custom_ro FROM ue_app;",
             "    GRANT SELECT ON public.custom_ro TO ue_app;",
+            "    GRANT SELECT ON public.custom_ro TO other_role;",
             "    REVOKE DELETE ON public.custom_log FROM ue_app;",
             "    REVOKE UPDATE ON public.t FROM ue_app;",
             "    GRANT UPDATE (col) ON public.t TO ue_app;",
@@ -809,6 +810,7 @@ def test_parse_bootstrap_rules_handles_single_privileges_and_column_grants() -> 
     assert rules.expected_table_privileges("ue_app", "public.t") == frozenset(
         {"SELECT", "INSERT", "DELETE"}
     )
+    assert ("other_role", "public.custom_ro") not in rules.narrowed_table_privileges
 
 
 def test_check_roles_and_grants_passes_against_repository_rules() -> None:
@@ -827,7 +829,14 @@ def test_check_roles_and_grants_passes_against_repository_rules() -> None:
 
 @pytest.mark.parametrize(
     "case",
-    ["missing_role", "extra_bypassrls", "extra_membership", "admin_option_true"],
+    [
+        "missing_role",
+        "extra_bypassrls",
+        "migrator_nologin",
+        "migrator_nosuperuser",
+        "extra_membership",
+        "admin_option_true",
+    ],
 )
 def test_check_roles_and_grants_flags_role_and_membership_drift(case: str) -> None:
     rules = checks.parse_bootstrap_rules(*_load_bootstrap_sql())
@@ -837,6 +846,10 @@ def test_check_roles_and_grants_flags_role_and_membership_drift(case: str) -> No
         del roles["ue_worker"]
     elif case == "extra_bypassrls":
         roles["ue_app"] = replace(roles["ue_app"], bypassrls=True)
+    elif case == "migrator_nologin":
+        roles["ue_migrator"] = replace(roles["ue_migrator"], login=False)
+    elif case == "migrator_nosuperuser":
+        roles["ue_migrator"] = replace(roles["ue_migrator"], superuser=False)
     elif case == "extra_membership":
         memberships.add(
             checks.RoleMembership("ue_rls_bypass", "ue_app", False, True, False)
@@ -858,6 +871,7 @@ def test_check_roles_and_grants_flags_role_and_membership_drift(case: str) -> No
     "case",
     [
         "empty_grants",
+        "non_public_only",
         "unexpected_truncate",
         "unexpected_update",
         "missing_select",
@@ -869,6 +883,8 @@ def test_check_roles_and_grants_flags_grant_drift(case: str) -> None:
     grants = _sample_actual_table_grants()
     if case == "empty_grants":
         grants = {}
+    elif case == "non_public_only":
+        grants = {("ue_app", "other.tbl"): frozenset({"SELECT"})}
     elif case == "unexpected_truncate":
         grants[("ue_app", "public.alembic_version")] = frozenset({"SELECT", "TRUNCATE"})
     elif case == "unexpected_update":
@@ -884,6 +900,11 @@ def test_check_roles_and_grants_flags_grant_drift(case: str) -> None:
     )
     assert results["roles_match_bootstrap"].passed
     assert not results["grants_match_bootstrap"].passed
+    if case == "non_public_only":
+        assert (
+            results["grants_match_bootstrap"].detail
+            == "no public table grants observed"
+        )
 
 
 def test_check_application_ready_requires_non_empty_detail() -> None:

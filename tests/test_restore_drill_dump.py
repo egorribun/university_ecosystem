@@ -562,6 +562,49 @@ def test_restore_dump_seeds_probe_row_after_table_row_counts_when_absent(
     assert rls_check["passed"] is True
 
 
+def test_restore_dump_reuses_existing_probe_row_without_seeding(
+    setup: Setup,
+) -> None:
+    tenant_id = "00000000-0000-4000-8000-000000000001"
+    group_id = "00000000-0000-4000-8000-000000000002"
+    setup.counts = {**TABLES, "tenants": 1, "groups": 1}
+    setup.seeded_tenants = [(tenant_id, "existing", "existing")]
+    setup.seeded_groups = [(group_id, "existing", tenant_id)]
+
+    code, report = setup.run("--dump", str(write_dump(setup.tmp_path)))
+
+    assert code == 0 and report is not None
+    assert setup.seeded_tenants == [(tenant_id, "existing", "existing")]
+    assert setup.seeded_groups == [(group_id, "existing", tenant_id)]
+    assert "ue_app" in setup.connected_users
+    rls_check = next(
+        c
+        for c in report["checks"]
+        if c["name"] == "row_level_security_enforced_for_ue_app"
+    )
+    assert rls_check["passed"] is True
+    assert f"probe={group_id}" in rls_check["detail"]
+
+
+def test_restore_dump_when_groups_empty_and_tenants_absent_fails_rls_and_cleans_up(
+    setup: Setup,
+) -> None:
+    setup.counts = {**TABLES, "groups": 0}
+    setup.seeded_tenants = []
+    setup.seeded_groups = []
+
+    code, report = setup.run("--dump", str(write_dump(setup.tmp_path)))
+
+    assert code == 1 and report is not None
+    failed = {c["name"] for c in report["checks"] if not c["passed"]}
+    assert "row_level_security_enforced_for_ue_app" in failed
+    assert setup.seeded_tenants == [] and setup.seeded_groups == []
+    assert setup.started_processes and setup.started_processes[-1].terminated is True
+    assert not list((setup.tmp_path / "state").rglob("app-*.secret"))
+    assert not list((setup.tmp_path / "state").rglob("app-jwt-rs256.pem"))
+    assert setup.docker.containers == {} and setup.docker.volumes == {}
+
+
 def test_restore_dump_when_groups_table_is_absent_fails_rls_and_cleans_up(
     setup: Setup,
 ) -> None:
