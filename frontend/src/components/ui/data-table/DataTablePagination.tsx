@@ -14,6 +14,8 @@ export function DataTablePagination<TData extends RowData>({
   table,
 }: DataTablePaginationProps<TData>) {
   const { t } = useTranslation(["common"])
+  const pageCount = table.getPageCount()
+  if (pageCount === 0) return null
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-2">
       <div className="flex-1 text-sm text-text-secondary">
@@ -47,7 +49,7 @@ export function DataTablePagination<TData extends RowData>({
         <div className="flex min-w-24 items-center justify-center whitespace-nowrap text-sm font-medium">
           {t("common:pagination.pageOf", {
             current: table.state.pagination.pageIndex + 1,
-            total: table.getPageCount(),
+            total: pageCount,
           })}
         </div>
         <div className="flex items-center gap-2">
@@ -81,7 +83,7 @@ export function DataTablePagination<TData extends RowData>({
           <Button
             variant="outline"
             className="hidden size-11 p-0 lg:flex"
-            onClick={() => table.setPageIndex(table.getPageCount() - 1)}
+            onClick={() => table.setPageIndex(pageCount - 1)}
             disabled={!table.getCanNextPage()}
           >
             <span className="sr-only">{t("common:pagination.lastPage")}</span>

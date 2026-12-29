@@ -26,7 +26,7 @@ export interface DataTableProps<TData extends RowData> {
 }
 
 function DataTableInner<TData extends RowData>({ columns, data }: DataTableProps<TData>) {
-  const { t } = useTranslation()
+  const { t } = useTranslation("common")
   const [rowSelection, setRowSelection] = React.useState({})
   const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>({})
   // Use a zero-argument Array factory for the initial collections. It keeps
