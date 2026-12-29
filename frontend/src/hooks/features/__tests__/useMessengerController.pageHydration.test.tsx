@@ -405,4 +405,38 @@ describe("useMessengerController page hydration", () => {
       }
     )
   })
+
+  it("drops cleared history when a single live message overlaps a has_more=false refetch", async () => {
+    const live = makeSequentialMessage(51)
+
+    await withRefetchedPage(
+      { items: [...makeRange(1, 50), live], has_more: true, next_cursor: "cursor-old" },
+      { items: [live], has_more: false, next_cursor: null },
+      (state, cache) => {
+        expect(cache.items.map(({ id }) => id)).toEqual(["m-51"])
+        expect(cache.has_more).toBe(false)
+        expect(cache.next_cursor).toBeNull()
+        expect(state.messages.map(({ id }) => id)).toEqual(["m-51"])
+        expect(state.hasMoreMessages).toBe(false)
+      }
+    )
+  })
+
+  it("replaces stale history and cursor when only a newest live message overlaps a disjoint has_more=true refetch", async () => {
+    const cached = [...makeRange(1, 50), makeSequentialMessage(101)]
+    const server = makeRange(52, 101)
+    const serverIds = server.map(({ id }) => id)
+
+    await withRefetchedPage(
+      { items: cached, has_more: true, next_cursor: "cursor-old" },
+      { items: server, has_more: true, next_cursor: "cursor-52" },
+      (state, cache) => {
+        expect(cache.items.map(({ id }) => id)).toEqual(serverIds)
+        expect(cache.has_more).toBe(true)
+        expect(cache.next_cursor).toBe("cursor-52")
+        expect(state.messages.map(({ id }) => id)).toEqual(serverIds)
+        expect(state.hasMoreMessages).toBe(true)
+      }
+    )
+  })
 })

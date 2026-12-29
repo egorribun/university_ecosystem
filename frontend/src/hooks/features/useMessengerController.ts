@@ -216,24 +216,30 @@ const mergeHydratedMessagePage = (
   const fetchedIds = new Set(fetched.items.map((message) => message.id))
   const beforeById = new Map<string, ApiMessage>()
   atRequestStart?.items.forEach((item) => beforeById.set(item.id, item))
-  // Overlap must compare the snapshot from when the request started, not
-  // `current`, or a live copy of a message in `fetched` arriving during the
-  // request would falsely keep stale cached history.
-  const pagesOverlap =
+  const fetchedOrdered = [...fetched.items].sort(compareMessages)
+  const fetchedOldest = fetchedOrdered[0]
+  const fetchedNewest = fetchedOrdered.at(-1)
+  // The cache joins the server page only if, at request start, it reached back to that
+  // page's oldest message. A live frame at the newest end proves no such thing.
+  const sharesHistory =
     !cleared &&
     current !== undefined &&
+    fetchedOldest !== undefined &&
     atRequestStart !== undefined &&
-    atRequestStart.items.some((message) => fetchedIds.has(message.id))
-  const fetchedNewest = [...fetched.items].sort(compareMessages).at(-1)
+    atRequestStart.items.some((message) => message.id === fetchedOldest.id)
+  // has_more=false: the server holds nothing older, so older cached rows are gone.
+  const pagesOverlap = sharesHistory && fetched.has_more
   // The cache is sampled only after this request resolves, so it may contain a
   // newer WebSocket edit/delete/read/reaction than the REST snapshot. Retain
-  // server-absent cached messages only when pages overlap, or when they arrived
-  // after the request started and are newer than the server page.
+  // server-absent cached messages only when pages overlap, or when they are
+  // newer than the server page and either arrived after the request started or
+  // belong to a cache that shares history with the server page.
   current?.items.forEach((message) => {
     const server = byId.get(message.id)
     const before = beforeById.get(message.id)
     if (!server) {
-      if (pagesOverlap || (before === undefined && isNewerThanFetched(message, fetchedNewest))) {
+      const mayBeCurrent = before === undefined || sharesHistory
+      if (pagesOverlap || (mayBeCurrent && isNewerThanFetched(message, fetchedNewest))) {
         byId.set(message.id, message)
       }
       return
