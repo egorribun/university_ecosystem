@@ -497,6 +497,10 @@ describe("word-adjacent bare tag-like text", () => {
     ["List<B> </b> List<B>", "List<B> </b> List&lt;B>"],
     ["List<B> </b></b>", "List<B> </b></b>"],
     ['List<B> <b id="x"></b>', 'List&lt;B> <b id="x"></b>'],
+    ['List<B> <b title="x', 'List&lt;B> &lt;b title="x'],
+    ["List<B> <b\ndata-x=1>ok", "List&lt;B> &lt;b\ndata-x=1>ok"],
+    ["List<B> <b\nid=1>ok", "List&lt;B> <b\nid=1>ok"],
+    ["List<B> <br>", "List&lt;B> <br>"],
   ])("tracks open and closing tag balance for %j", (source, expected) => {
     expect(escapeTextAngles(source)).toBe(expected)
   })
