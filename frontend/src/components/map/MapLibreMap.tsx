@@ -290,7 +290,7 @@ export function MapLibreMapComponent({
   if (selectedBuilding !== prevSelectedBuilding) {
     setPrevSelectedBuilding(selectedBuilding)
     if (
-      activePopupId?.startsWith("bldg-") &&
+      activePopupId !== null &&
       activePopupId !== (selectedBuilding ? `bldg-${selectedBuilding}` : null)
     ) {
       setActivePopupId(null)
