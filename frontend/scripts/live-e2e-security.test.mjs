@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import test from "node:test"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import ts from "typescript"
 import {
   assertNoLiveE2EOutputOverride,
   resolveLiveE2EOutputDirectory,
@@ -365,12 +366,147 @@ test("audit Playwright collection binds the eight cases to exact files and proje
   }
 })
 
+function unwrapTypeWrapper(node) {
+  let current = node
+  while (
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isParenthesizedExpression(current)
+  ) {
+    current = current.expression
+  }
+  return current
+}
+
+function getPropertyName(name) {
+  if (name && (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name))) {
+    return name.text
+  }
+  return null
+}
+
+function collectAstNodes(sourceFile) {
+  const nodes = []
+  const visit = (node) => {
+    nodes.push(node)
+    ts.forEachChild(node, visit)
+  }
+  visit(sourceFile)
+  return nodes
+}
+
+function isPropertyChain(node, segments) {
+  let current = node
+  for (let index = segments.length - 1; index > 0; index -= 1) {
+    if (!ts.isPropertyAccessExpression(current) || current.name.text !== segments[index]) {
+      return false
+    }
+    current = current.expression
+  }
+  return ts.isIdentifier(current) && current.text === segments[0]
+}
+
+function isExpectCall(node, matcherName, targetMatches, argsMatch) {
+  return (
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    node.expression.name.text === matcherName &&
+    ts.isCallExpression(node.expression.expression) &&
+    ts.isIdentifier(node.expression.expression.expression) &&
+    node.expression.expression.expression.text === "expect" &&
+    node.expression.expression.arguments.length >= 1 &&
+    targetMatches(node.expression.expression.arguments[0]) &&
+    argsMatch(node.arguments)
+  )
+}
+
+function assertStrictAdminPasswordCall(sourceText, fileName) {
+  const sourceFile = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true)
+  let rolesInitializer
+  for (const statement of sourceFile.statements) {
+    if (!ts.isVariableStatement(statement)) continue
+    for (const declaration of statement.declarationList.declarations) {
+      if (ts.isIdentifier(declaration.name) && declaration.name.text === "ROLES") {
+        rolesInitializer = declaration.initializer
+      }
+    }
+  }
+  assert.ok(rolesInitializer, "ROLES declaration must remain defined")
+  const rolesObject = unwrapTypeWrapper(rolesInitializer)
+  assert.ok(ts.isObjectLiteralExpression(rolesObject), "ROLES must be an object literal")
+  const adminMatches = rolesObject.properties.filter(
+    (property) => getPropertyName(property.name) === "admin"
+  )
+  assert.equal(adminMatches.length, 1, "the live admin role must remain defined once")
+  assert.ok(ts.isPropertyAssignment(adminMatches[0]))
+  const adminObject = unwrapTypeWrapper(adminMatches[0].initializer)
+  assert.ok(ts.isObjectLiteralExpression(adminObject), "ROLES.admin must be an object literal")
+  const passwordMatches = adminObject.properties.filter(
+    (property) => getPropertyName(property.name) === "password"
+  )
+  assert.equal(passwordMatches.length, 1, "ROLES.admin must define exactly one password property")
+  assert.ok(ts.isPropertyAssignment(passwordMatches[0]))
+  const initializer = passwordMatches[0].initializer
+  assert.ok(
+    ts.isCallExpression(initializer) &&
+      ts.isIdentifier(initializer.expression) &&
+      initializer.expression.text === "requireLiveAdminPassword" &&
+      initializer.arguments.length === 0,
+    "ROLES.admin.password must be strictly requireLiveAdminPassword() with no arguments or fallback"
+  )
+}
+
+async function loadLiveConfigWithCi(ciValue, cacheKey) {
+  const hadCi = Object.prototype.hasOwnProperty.call(process.env, "CI")
+  const previousCi = process.env.CI
+  process.env.CI = ciValue
+  try {
+    const configUrl = new URL("../playwright.live.config.ts", import.meta.url)
+    configUrl.searchParams.set("case", cacheKey)
+    const { default: liveConfig } = await import(configUrl.href)
+    return liveConfig
+  } finally {
+    if (hadCi) {
+      process.env.CI = previousCi
+    } else {
+      delete process.env.CI
+    }
+  }
+}
+
+function getTestUseObjects(nodes) {
+  return nodes
+    .filter(
+      (node) =>
+        ts.isCallExpression(node) &&
+        (isPropertyChain(node.expression, ["test", "use"]) ||
+          isPropertyChain(node.expression, ["test", "describe", "configure"])) &&
+        node.arguments.length >= 1
+    )
+    .map((node) => unwrapTypeWrapper(node.arguments[0]))
+    .filter((node) => ts.isObjectLiteralExpression(node))
+}
+
+function assertArtifactOptionsDisabled(sourceText, fileName) {
+  const sourceFile = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true)
+  const nodes = collectAstNodes(sourceFile)
+  for (const configObject of getTestUseObjects(nodes)) {
+    for (const property of configObject.properties) {
+      const name = getPropertyName(property.name)
+      if (!name || !["trace", "screenshot", "video"].includes(name)) continue
+      assert.ok(
+        ts.isPropertyAssignment(property) &&
+          ts.isStringLiteral(property.initializer) &&
+          property.initializer.text === "off",
+        `${fileName} must keep ${name} set to "off"`
+      )
+    }
+  }
+}
+
 test("live admin fixture requires a runtime password and has no static admin fallback", async () => {
   const fixture = await readFile(new URL("../tests/e2e-live/fixtures.ts", import.meta.url), "utf8")
-  const adminRole = fixture.match(/admin:\s*\{[^}]*\}/su)?.[0]
-  assert.ok(adminRole, "the live admin role must remain defined")
-  assert.match(adminRole, /password:\s*requireLiveAdminPassword\(\)/u)
-  assert.doesNotMatch(adminRole, /password:\s*["']/u)
+  assertStrictAdminPasswordCall(fixture, "fixtures.ts")
 })
 
 test("live admin password resolver fails closed when TEST_PASSWORD is missing or blank", async () => {
@@ -385,14 +521,35 @@ test("live admin password resolver fails closed when TEST_PASSWORD is missing or
 })
 
 test("live Playwright fails CI runs that pass only after retrying and disables retained artifacts", async () => {
-  const config = await readFile(new URL("../playwright.live.config.ts", import.meta.url), "utf8")
-  assert.match(config, /failOnFlakyTests:\s*Boolean\(process\.env\.CI\)/u)
-  assert.match(config, /reporter:\s*\[\["list"\], \["\.\/scripts\/live-case-reporter\.mjs"\]\]/u)
-  assert.doesNotMatch(config, /["']html["']/u)
-  assert.match(config, /trace:\s*["']off["']/u)
-  assert.match(config, /screenshot:\s*["']off["']/u)
-  assert.match(config, /video:\s*["']off["']/u)
-  assert.match(config, /outputDir:\s*resolveLiveE2EOutputDirectory\(\)/u)
+  const ciConfig = await loadLiveConfigWithCi("true", "ci-true")
+  const localConfig = await loadLiveConfigWithCi("", "ci-empty")
+  assert.equal(ciConfig.failOnFlakyTests, true)
+  assert.equal(localConfig.failOnFlakyTests, false)
+
+  for (const [label, config] of [
+    ["CI", ciConfig],
+    ["local", localConfig],
+  ]) {
+    assert.deepEqual(
+      config.reporter,
+      [["list"], ["./scripts/live-case-reporter.mjs"]],
+      `${label} must keep only list and live-case reporters`
+    )
+    assert.equal(config.outputDir, resolveLiveE2EOutputDirectory())
+    assert.equal(config.use.trace, "off")
+    assert.equal(config.use.screenshot, "off")
+    assert.equal(config.use.video, "off")
+    for (const project of config.projects) {
+      const effectiveUse = { ...config.use, ...project.use }
+      assert.equal(effectiveUse.trace, "off", `${label} ${project.name} must disable trace`)
+      assert.equal(
+        effectiveUse.screenshot,
+        "off",
+        `${label} ${project.name} must disable screenshot`
+      )
+      assert.equal(effectiveUse.video, "off", `${label} ${project.name} must disable video`)
+    }
+  }
 
   for (const file of [
     "../tests/e2e-live/auth-roles.live.spec.ts",
@@ -403,8 +560,7 @@ test("live Playwright fails CI runs that pass only after retrying and disables r
     "../tests/e2e-live/settings-radio-focus.live.spec.ts",
   ]) {
     const spec = await readFile(new URL(file, import.meta.url), "utf8")
-    assert.doesNotMatch(spec, /trace:\s*["'](?:on|retain-on-failure)["']/u)
-    assert.doesNotMatch(spec, /screenshot:\s*["']only-on-failure["']/u)
+    assertArtifactOptionsDisabled(spec, file)
   }
 })
 
@@ -533,34 +689,174 @@ test("live group messenger acceptance checks member delivery and non-member isol
     new URL("../tests/e2e-live/messenger-group-isolation.live.spec.ts", import.meta.url),
     "utf8"
   )
+  const sourceFile = ts.createSourceFile(
+    "messenger-group-isolation.live.spec.ts",
+    spec,
+    ts.ScriptTarget.Latest,
+    true
+  )
+  const nodes = collectAstNodes(sourceFile)
 
-  assert.match(spec, /browser\.newContext\(/u)
-  assert.match(spec, /findReusableGroup\(page, LIVE_GROUP_CHAT_NAME\)/u)
-  assert.match(spec, /expect\(group\.created_by\)\.toBe\(ownerId\)/u)
-  assert.match(spec, /matches\.length\)\.toBeLessThanOrEqual\(1\)/u)
-  assert.doesNotMatch(spec, /live-group-\$\{crypto\.randomUUID/u)
-  assert.match(spec, /socket\.on\(["']framesent["']/u)
-  assert.match(spec, /socket\.on\(["']framereceived["']/u)
-  assert.match(spec, /nonMemberSocket\.roomJoins/u)
-  assert.match(spec, /deniedChatResponse\.status\(\)\)\.toBe\(403\)/u)
-  assert.match(spec, /message_edited/u)
-  assert.match(spec, /message_deleted/u)
-  assert.match(
-    spec,
-    /eventsForMessage\(nonMemberSocket, chatId, sentMessage\.id\)\)\.toEqual\(\[\]\)/u
+  assert.ok(
+    nodes.some(
+      (node) =>
+        ts.isCallExpression(node) && isPropertyChain(node.expression, ["browser", "newContext"])
+    )
   )
-  const outsiderJoinAttempt = spec.indexOf("nonMemberSocket.roomJoins")
-  const messageSent = spec.indexOf("const message =")
-  const outsiderDeliveryAssertion = spec.indexOf(
-    "eventsForMessage(nonMemberSocket, chatId, sentMessage.id)"
+  assert.ok(
+    nodes.some(
+      (node) =>
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "findReusableGroup" &&
+        node.arguments.length === 2 &&
+        node.arguments[0].getText(sourceFile) === "page" &&
+        node.arguments[1].getText(sourceFile) === "LIVE_GROUP_CHAT_NAME"
+    )
   )
-  assert.ok(outsiderJoinAttempt >= 0 && outsiderJoinAttempt < messageSent)
-  assert.ok(outsiderDeliveryAssertion > messageSent)
-  assert.match(spec, /trace:\s*["']off["']/u)
-  assert.match(spec, /screenshot:\s*["']off["']/u)
-  assert.doesNotMatch(
-    spec,
-    /loginAs\([^\n]*["']admin["']|routeWebSocket|WebSocket\s*=\s*new\s+Mock/u
+  assert.ok(
+    nodes.some((node) =>
+      isExpectCall(
+        node,
+        "toBe",
+        (target) => isPropertyChain(target, ["group", "created_by"]),
+        (args) => args.length === 1 && ts.isIdentifier(args[0]) && args[0].text === "ownerId"
+      )
+    )
+  )
+  assert.ok(
+    nodes.some((node) =>
+      isExpectCall(
+        node,
+        "toBeLessThanOrEqual",
+        (target) => isPropertyChain(target, ["matches", "length"]),
+        (args) => args.length === 1 && ts.isNumericLiteral(args[0]) && args[0].text === "1"
+      )
+    )
+  )
+  assert.equal(
+    nodes.some(
+      (node) =>
+        ts.isTemplateExpression(node) &&
+        node.head.text === "live-group-" &&
+        node.templateSpans.length > 0 &&
+        isPropertyChain(node.templateSpans[0].expression, ["crypto", "randomUUID"])
+    ),
+    false
+  )
+  for (const eventName of ["framesent", "framereceived"]) {
+    assert.ok(
+      nodes.some(
+        (node) =>
+          ts.isCallExpression(node) &&
+          isPropertyChain(node.expression, ["socket", "on"]) &&
+          node.arguments.length >= 2 &&
+          ts.isStringLiteral(node.arguments[0]) &&
+          node.arguments[0].text === eventName
+      ),
+      `must attach active ${eventName} listener`
+    )
+  }
+  for (const frameType of ["message_edited", "message_deleted"]) {
+    assert.ok(
+      nodes.some((node) => ts.isStringLiteral(node) && node.text === frameType),
+      `must check active ${frameType} event`
+    )
+  }
+  assert.ok(
+    nodes.some((node) =>
+      isExpectCall(
+        node,
+        "toBe",
+        (target) =>
+          ts.isCallExpression(target) &&
+          isPropertyChain(target.expression, ["deniedChatResponse", "status"]),
+        (args) => args.length === 1 && ts.isNumericLiteral(args[0]) && args[0].text === "403"
+      )
+    ),
+    "must actively assert deniedChatResponse.status() is 403"
+  )
+
+  const outsiderDeliveryAssertionNode = nodes.find((node) =>
+    isExpectCall(
+      node,
+      "toEqual",
+      (target) =>
+        ts.isCallExpression(target) &&
+        ts.isIdentifier(target.expression) &&
+        target.expression.text === "eventsForMessage" &&
+        target.arguments.length === 3 &&
+        target.arguments[0].getText(sourceFile) === "nonMemberSocket" &&
+        target.arguments[1].getText(sourceFile) === "chatId" &&
+        target.arguments[2].getText(sourceFile) === "sentMessage.id",
+      (args) =>
+        args.length === 1 && ts.isArrayLiteralExpression(args[0]) && args[0].elements.length === 0
+    )
+  )
+  assert.ok(
+    outsiderDeliveryAssertionNode,
+    "must actively assert eventsForMessage(nonMemberSocket, chatId, sentMessage.id) equals []"
+  )
+  const outsiderJoinNode = nodes.find((node) =>
+    isPropertyChain(node, ["nonMemberSocket", "roomJoins"])
+  )
+  const messageDeclarationNode = nodes.find(
+    (node) =>
+      ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === "message"
+  )
+  assert.ok(outsiderJoinNode, "must reference nonMemberSocket.roomJoins")
+  assert.ok(messageDeclarationNode, "must declare the sent message")
+  assert.ok(
+    outsiderJoinNode.getStart(sourceFile) < messageDeclarationNode.getStart(sourceFile),
+    "nonMemberSocket.roomJoins check must precede message send"
+  )
+  assert.ok(
+    outsiderDeliveryAssertionNode.getStart(sourceFile) >
+      messageDeclarationNode.getStart(sourceFile),
+    "outsider delivery assertion must follow message send"
+  )
+
+  const hasDisabledTraceAndScreenshot = getTestUseObjects(nodes).some((configObject) => {
+    const trace = configObject.properties.find(
+      (property) => getPropertyName(property.name) === "trace"
+    )
+    const screenshot = configObject.properties.find(
+      (property) => getPropertyName(property.name) === "screenshot"
+    )
+    return (
+      trace &&
+      ts.isPropertyAssignment(trace) &&
+      ts.isStringLiteral(trace.initializer) &&
+      trace.initializer.text === "off" &&
+      screenshot &&
+      ts.isPropertyAssignment(screenshot) &&
+      ts.isStringLiteral(screenshot.initializer) &&
+      screenshot.initializer.text === "off"
+    )
+  })
+  assert.ok(
+    hasDisabledTraceAndScreenshot,
+    'must call test.use({ trace: "off", screenshot: "off" })'
+  )
+  assertArtifactOptionsDisabled(spec, "messenger-group-isolation.live.spec.ts")
+
+  assert.equal(
+    nodes.some(
+      (node) =>
+        (ts.isCallExpression(node) &&
+          ts.isIdentifier(node.expression) &&
+          node.expression.text === "loginAs" &&
+          node.arguments.some((arg) => ts.isStringLiteral(arg) && arg.text === "admin")) ||
+        (ts.isIdentifier(node) && node.text === "routeWebSocket") ||
+        (ts.isBinaryExpression(node) &&
+          node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+          ts.isIdentifier(node.left) &&
+          node.left.text === "WebSocket" &&
+          ts.isNewExpression(node.right) &&
+          ts.isIdentifier(node.right.expression) &&
+          node.right.expression.text === "Mock")
+    ),
+    false
   )
 })
 
