@@ -331,7 +331,7 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 		return true
 	}
 	if c.rejectRateLimitedMessage() {
-		return ctx.Err() == nil && (c.ctx == nil || c.ctx.Err() == nil)
+		return !c.connectionCancelled(ctx)
 	}
 
 	var msg Message
@@ -349,7 +349,7 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 
 	msg.From = c.UserID
 	if err := c.authorizeAndHandleIncomingMessage(ctx, msg, data); err != nil {
-		if ctx.Err() != nil || (c.ctx != nil && c.ctx.Err() != nil) {
+		if c.connectionCancelled(ctx) {
 			return false
 		}
 		if c.Hub != nil && c.Hub.Logger != nil {
@@ -363,7 +363,12 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 		c.RevokeSession(websocket.ClosePolicyViolation, "Session revoked")
 		return false
 	}
-	return ctx.Err() == nil && (c.ctx == nil || c.ctx.Err() == nil)
+	return !c.connectionCancelled(ctx)
+}
+
+// connectionCancelled reports whether the pump or the client is shutting down.
+func (c *Client) connectionCancelled(ctx context.Context) bool {
+	return ctx.Err() != nil || (c.ctx != nil && c.ctx.Err() != nil)
 }
 
 func (c *Client) authorizeAndHandleIncomingMessage(ctx context.Context, msg Message, data []byte) error {
