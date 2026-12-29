@@ -321,6 +321,77 @@ describe("useMessengerController — leaving a group and removing members", () =
     expect(mocks.navigate).not.toHaveBeenCalled()
   })
 
+  it("does not navigate when a leave-group response arrives after unmount", async () => {
+    const groupChat = makeGroupChat()
+    const msg = makeControllerMessage("msg-1", { chat_id: "group-1" })
+    const groupMessages: MessagesListResponse = {
+      items: [msg],
+      has_more: false,
+      next_cursor: null,
+    }
+    const queryClient = createQueryClient()
+    queryClient.setQueryData(["chats", "group-1"], groupChat)
+    queryClient.setQueryData<MessagesListResponse>(["messages", "group-1"], groupMessages)
+    writeReplayCheckpoint("user-1", "group-1", 5, "resume-cursor-unmount", "group-1")
+
+    let leftGroup = false
+    let resolveRemove!: (value: { status: string }) => void
+    mocks.paramsRef.current = { chatId: "group-1" }
+    mocks.chatApi.getChats.mockImplementation(async () => ({
+      items: leftGroup ? [] : [groupChat],
+      has_more: false,
+      next_cursor: null,
+    }))
+    mocks.chatApi.getChat.mockResolvedValue(groupChat)
+    mocks.chatApi.getMessages.mockResolvedValue(groupMessages)
+    mocks.chatApi.removeParticipant.mockImplementationOnce(
+      () =>
+        new Promise<{ status: string }>((resolve) => {
+          resolveRemove = resolve
+        })
+    )
+
+    const { HookWrapper } = createControllerHarness(queryClient)
+    const { result, unmount } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => {
+      expect(result.current.activeChat?.id).toBe("group-1")
+      expect(result.current.chatsFetching).toBe(false)
+      expect(queryClient.getQueryState(["chats", "group-1"])?.fetchStatus).toBe("idle")
+      expect(queryClient.getQueryState(["messages", "group-1"])?.fetchStatus).toBe("idle")
+    })
+
+    act(() => {
+      result.current.handleRemoveMember("user-1")
+    })
+    expect(result.current.confirmDialog).not.toBeNull()
+
+    act(() => {
+      result.current.confirmDialog?.onConfirm()
+    })
+    await waitFor(() => {
+      expect(mocks.chatApi.removeParticipant).toHaveBeenCalledWith("group-1", "user-1")
+      expect(resolveRemove).toBeTypeOf("function")
+    })
+
+    unmount()
+
+    await act(async () => {
+      leftGroup = true
+      resolveRemove({ status: "ok" })
+    })
+
+    await waitFor(() => {
+      expect(queryClient.getQueryData(["chats", "group-1"])).toBeUndefined()
+    })
+
+    expect(queryClient.getQueryState(["chats", "group-1"])).toBeUndefined()
+    expect(queryClient.getQueryData(["messages", "group-1"])).toBeUndefined()
+    expect(queryClient.getQueryState(["messages", "group-1"])).toBeUndefined()
+    expect(peekReplayCheckpoint("user-1", "group-1")).toBeUndefined()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
   it("keeps cached group state and replay checkpoint when removing another participant", async () => {
     const groupChat = makeGroupChat()
     const msg = makeControllerMessage("msg-1", { chat_id: "group-1" })

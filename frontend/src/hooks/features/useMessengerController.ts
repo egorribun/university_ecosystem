@@ -425,6 +425,9 @@ export const useMessengerController = () => {
   const selectedChatIdRef = useRef(selectedChatId)
   useIsomorphicLayoutEffect(() => {
     selectedChatIdRef.current = selectedChatId
+    return () => {
+      selectedChatIdRef.current = null
+    }
   }, [selectedChatId])
   const navigate = useNavigate()
   const queryClient = useQueryClient()
