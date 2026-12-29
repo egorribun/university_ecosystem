@@ -360,6 +360,7 @@ interface ReplayRestRecoveryState {
   refreshing: boolean
   nextAllowedAt: number
   timer: ReturnType<typeof setTimeout> | undefined
+  owns: () => boolean
 }
 
 /**
@@ -500,7 +501,7 @@ export function useChatWebSocket({
     const runPendingRefresh = (chatId: string, state: ReplayRestRecoveryState) => {
       if (rooms.get(chatId) !== state) return
       state.timer = undefined
-      if (!state.pending) {
+      if (!state.pending || !mountedRef.current || !transportEnabledRef.current || !state.owns()) {
         rooms.delete(chatId)
         return
       }
@@ -516,6 +517,7 @@ export function useChatWebSocket({
       state.nextAllowedAt = Date.now() + REPLAY_REST_RESYNC_MIN_INTERVAL_MS
       const earlier = queryClient.getQueryState(["messages", chatId])
       const sharesEarlierRequest = earlier?.fetchStatus === "fetching" && earlier.data === undefined
+      const ownsForRun = state.owns
       void Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["messages", chatId],
@@ -524,7 +526,15 @@ export function useChatWebSocket({
         queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" }),
       ])
         .then(() => {
-          if (!sharesEarlierRequest || rooms.get(chatId) !== state) return
+          if (
+            !sharesEarlierRequest ||
+            rooms.get(chatId) !== state ||
+            !mountedRef.current ||
+            !transportEnabledRef.current ||
+            !ownsForRun()
+          ) {
+            return
+          }
           return queryClient.invalidateQueries({
             queryKey: ["messages", chatId],
             refetchType: "active",
@@ -542,12 +552,13 @@ export function useChatWebSocket({
           state.timer = setTimeout(() => runPendingRefresh(chatId, state), cooldownDelay)
         })
     }
-    const schedule = (chatId: string) => {
+    const schedule = (chatId: string, owns: () => boolean = captureSessionEpoch()) => {
       let state = rooms.get(chatId)
       if (!state) {
-        state = { pending: false, refreshing: false, nextAllowedAt: 0, timer: undefined }
+        state = { pending: false, refreshing: false, nextAllowedAt: 0, timer: undefined, owns }
         rooms.set(chatId, state)
       }
+      state.owns = owns
       state.pending = true
       if (state.refreshing || state.timer !== undefined) return
 
@@ -658,31 +669,7 @@ export function useChatWebSocket({
         const items =
           queryClient.getQueryData<MessagesListResponse>(["messages", chatId])?.items ?? []
         if ([...ids].some((id) => !items.some((message) => message.id === id))) {
-          const earlier = queryClient.getQueryState(["messages", chatId])
-          const sharesEarlierRequest =
-            earlier?.fetchStatus === "fetching" && earlier.data === undefined
-          const accountEpoch = accountEpochRef.current
-          const invalidation = queryClient.invalidateQueries({
-            queryKey: ["messages", chatId],
-            refetchType: "active",
-          })
-          void queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" })
-          if (sharesEarlierRequest) {
-            void invalidation.then(() => {
-              if (
-                !mountedRef.current ||
-                !transportEnabledRef.current ||
-                accountEpochRef.current !== accountEpoch ||
-                !owns()
-              ) {
-                return
-              }
-              void queryClient.invalidateQueries({
-                queryKey: ["messages", chatId],
-                refetchType: "active",
-              })
-            })
-          }
+          replayRestRecoveryRef.schedule(chatId, owns)
         }
       }
     })
@@ -690,7 +677,7 @@ export function useChatWebSocket({
       unsubscribe()
       markSuppressedStale()
     }
-  }, [queryClient, enabled, currentUserId])
+  }, [queryClient, enabled, currentUserId, replayRestRecoveryRef])
 
   const sendRoomJoin = useConstant(
     () =>
@@ -1316,7 +1303,7 @@ export function useChatWebSocket({
                   isPendingSendEcho(queryClient, validated.chat_id, validated.message.content)
                 ) {
                   const existing = suppressedEchoesRef.current.get(validated.chat_id)
-                  const ids = existing?.ids ?? new Set<string>()
+                  const ids = existing?.owns() ? existing.ids : new Set<string>()
                   ids.add(validated.message.id)
                   suppressedEchoesRef.current.set(validated.chat_id, {
                     ids,

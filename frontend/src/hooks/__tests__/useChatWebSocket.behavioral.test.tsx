@@ -309,6 +309,7 @@ describe("pending send echo matching", () => {
       resolveSend()
       await sendPromise
     })
+    await flush()
 
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["messages", CHAT],
@@ -373,6 +374,7 @@ describe("pending send echo matching", () => {
       resolveSend()
       await sendPromise
     })
+    await flush()
 
     expect(
       queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id)
@@ -461,12 +463,14 @@ describe("pending send echo matching", () => {
       resolveFirst()
       await firstPromise
     })
+    await flush()
     expect(invalidateQueries).not.toHaveBeenCalled()
 
     await act(async () => {
       resolveSecond()
       await secondPromise
     })
+    await flush()
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["messages", CHAT],
       refetchType: "active",
@@ -519,6 +523,7 @@ describe("pending send echo matching", () => {
       resolveSend()
       await sendPromise
     })
+    await flush()
 
     expect(invalidateQueries).not.toHaveBeenCalled()
   })
@@ -559,6 +564,7 @@ describe("pending send echo matching", () => {
       resolveSend()
       await sendPromise
     })
+    await flush()
 
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["messages", CHAT],
@@ -618,6 +624,7 @@ describe("pending send echo matching", () => {
       resolveSend()
       await sendPromise
     })
+    await flush()
 
     expect(invalidateQueries).not.toHaveBeenCalled()
   })
@@ -661,6 +668,7 @@ describe("pending send echo matching", () => {
       resolveSend()
       await sendPromise
     })
+    await flush()
 
     expect(invalidateQueries).not.toHaveBeenCalled()
   })
@@ -727,6 +735,7 @@ describe("pending send echo matching", () => {
         rejectSend(new Error("send failed"))
         await sendPromise
       })
+      await flush()
 
       expect(fetchHistory).toHaveBeenCalledTimes(1)
 
@@ -816,6 +825,7 @@ describe("pending send echo matching", () => {
       resolveSend()
       await sendPromise
     })
+    await flush()
 
     expect(invalidateQueries).not.toHaveBeenCalledWith(
       expect.objectContaining({ refetchType: "active" })
@@ -870,6 +880,50 @@ describe("pending send echo matching", () => {
       queryKey: ["chats"],
       refetchType: "active",
     })
+  })
+
+  it("does not actively refetch when the session epoch invalidates before the scheduled suppressed echo recovery runs", async () => {
+    const { socket, queryClient, invalidateQueries } = await connected({
+      currentUserId: "user-a",
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+    await act(async () => {
+      invalidateSessionEpoch()
+    })
+    await flush()
+
+    expect(invalidateQueries).not.toHaveBeenCalledWith(
+      expect.objectContaining({ refetchType: "active" })
+    )
   })
 
   it("marks suppressed echoes stale without an active refetch during the unmount layout cleanup window", async () => {
