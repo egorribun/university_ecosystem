@@ -282,8 +282,6 @@ async def test_a_message_and_its_reaction_are_addressed_by_every_key(
         )
     ).all()
     assert {tuple(row) for row in left} == set(keys[1:])
-    users = await repo.get_users_by_ids([me.id, peer.id])
-    assert {user.id for user in users} == {me.id, peer.id}
 
 
 @pytest.mark.asyncio

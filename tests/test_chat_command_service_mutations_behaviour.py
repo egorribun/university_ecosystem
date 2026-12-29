@@ -416,7 +416,7 @@ async def test_add_participant_reports_configured_member_limit_not_current_size(
             participant_ids=(user.id, uuid.uuid4(), uuid.uuid4()),
         )
     )
-    uow.chats.get_user = AsyncMock()
+    uow.chats.get_active_user = AsyncMock()
     uow.chats.add_participant = AsyncMock()
     service = ChatMaintenanceService(uow, MagicMock())
 
@@ -424,7 +424,7 @@ async def test_add_participant_reports_configured_member_limit_not_current_size(
         await service.add_participant(chat_id, user, uuid.uuid4(), locale)
 
     assert (refused.value.status_code, refused.value.detail) == (400, expected_detail)
-    uow.chats.get_user.assert_not_awaited()
+    uow.chats.get_active_user.assert_not_awaited()
     uow.chats.add_participant.assert_not_awaited()
     uow.rollback.assert_awaited_once()
     uow.commit.assert_not_awaited()

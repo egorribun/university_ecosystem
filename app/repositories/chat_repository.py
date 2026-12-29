@@ -1501,18 +1501,6 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         stmt = update(Chat).where(Chat.id == chat_id).values(updated_at=timestamp)
         await self.db.execute(stmt)
 
-    async def get_user(self, user_id: uuid.UUID) -> User | None:
-        """Fetch a User by primary key — used by ChatService to resolve participants."""
-        return await self.db.get(User, user_id)
-
-    async def get_users_by_ids(self, user_ids: list[uuid.UUID]) -> list[User]:
-        """Fetch multiple User entities by primary keys in a single query."""
-        if not user_ids:
-            return []
-        stmt = select(User).where(User.id.in_(user_ids))
-        result = await self.db.execute(stmt)
-        return list(result.scalars().all())
-
     async def get_active_user(self, user_id: uuid.UUID) -> User | None:
         """Fetch an active, non-erased User by primary key."""
         stmt = select(User).where(
