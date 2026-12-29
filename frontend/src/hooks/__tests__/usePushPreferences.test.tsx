@@ -1402,6 +1402,10 @@ describe("usePushPreferences", () => {
       act(() => {
         secondToggle = result.current.handleTopicToggle("schedule.changed")(unusedEvent, false)
       })
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
       expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
 
       await act(async () => {

@@ -833,12 +833,17 @@ describe("NotificationsSection topic persistence without push", () => {
       })
 
       fireEvent.click(newsSwitch)
+      fireEvent.click(scheduleSwitch)
       await waitFor(() => expect(patchBodies).toHaveLength(1))
+      expect(scheduleSwitch).toBeDisabled()
       const afterFirst = ALL_CANONICAL_TOPICS.filter((topic) => topic !== "news.published")
       expect(patchBodies[0]).toEqual({ topics: afterFirst })
       expect("endpoint" in patchBodies[0]!).toBe(false)
 
-      fireEvent.click(scheduleSwitch)
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
       expect(patchBodies).toHaveLength(1)
 
       await act(async () => {
