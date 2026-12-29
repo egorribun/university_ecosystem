@@ -15,6 +15,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -122,6 +123,39 @@ func TestDownloadAndDecodeImage_DecodeError(t *testing.T) {
 	_, _, err := a.downloadAndDecodeImage(context.Background(), "in/garbage.png")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to decode image")
+}
+
+func TestDownloadAndDecodeImage_ReportsAFailedClose(t *testing.T) {
+	fs := &fakeS3{getBody: makeRGBAPNG(t, 1, 1)}
+	srv := httptest.NewServer(fs.handler())
+	defer srv.Close()
+
+	realGetObject := getObjectFunc
+	t.Cleanup(func() { getObjectFunc = realGetObject })
+	getObjectFunc = func(
+		client *minio.Client, ctx context.Context, bucket, key string, opts minio.GetObjectOptions,
+	) (*minio.Object, error) {
+		obj, err := realGetObject(client, ctx, bucket, key, opts)
+		if err != nil {
+			return nil, err
+		}
+		return obj, obj.Close()
+	}
+	var output bytes.Buffer
+	previous := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+
+	a := &FileActivities{MinioClient: minioClientFor(t, srv.URL), Bucket: "bucket"}
+	_, _, err := a.downloadAndDecodeImage(context.Background(), "in/img.png")
+	require.Error(t, err)
+	assert.Contains(t, output.String(), "closing the source image failed")
+
+	output.Reset()
+	getObjectFunc = realGetObject
+	_, _, err = a.downloadAndDecodeImage(context.Background(), "in/img.png")
+	require.NoError(t, err)
+	assert.Empty(t, output.String())
 }
 
 func TestResizeImageActivity_HappyPath(t *testing.T) {
