@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render } from "@testing-library/react"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -32,16 +33,22 @@ vi.mock("@/pages/settings/hooks/useAvatarUpload", () => ({
 
 import { ProfileSection } from "../ProfileSection"
 
+const createQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+let queryClient = createQueryClient()
+
 beforeEach(() => {
+  queryClient = createQueryClient()
   profileState.avatarInputRef.current = null
 })
 
 describe("ProfileSection contracts", () => {
   it("restricts the avatar file input to supported image MIME types", () => {
     const { container } = render(
-      <LazyMotion features={domAnimation}>
-        <ProfileSection setSnackbar={vi.fn()} />
-      </LazyMotion>
+      <QueryClientProvider client={queryClient}>
+        <LazyMotion features={domAnimation}>
+          <ProfileSection setSnackbar={vi.fn()} />
+        </LazyMotion>
+      </QueryClientProvider>
     )
 
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')

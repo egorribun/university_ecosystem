@@ -58,7 +58,7 @@ const profileChanges = (
   }
 }
 
-const PROFILE_DEPENDENT_QUERY_KEYS = [
+export const PROFILE_DEPENDENT_QUERY_KEYS = [
   ["chats"],
   ["messages"],
   ["admin", "users"],

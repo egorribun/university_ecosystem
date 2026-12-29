@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useProfileSessionGuard } from "@/hooks/useProfileSessionGuard"
 import { useSessionProfileRefresh } from "./useSessionProfileRefresh"
+import { PROFILE_DEPENDENT_QUERY_KEYS } from "./useProfileForm"
 import { useState, useCallback, useRef, useMemo, useEffect } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -14,15 +15,6 @@ import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 
 // Served by the app itself: img-src allows no third-party avatar service.
 const DEFAULT_AVATAR = AVATAR_PLACEHOLDER_URL
-
-const PROFILE_DEPENDENT_QUERY_KEYS = [
-  ["chats"],
-  ["messages"],
-  ["admin", "users"],
-  ["users", "search"],
-  ["schedule", "teacher-accounts"],
-  ["news"],
-] as const
 
 export function useAvatarUpload(setSnackbar: SetSnackbar) {
   const { t } = useTranslation(["settings", "common"])

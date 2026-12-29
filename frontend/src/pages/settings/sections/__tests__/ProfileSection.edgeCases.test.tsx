@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { LazyMotion, domAnimation } from "framer-motion"
@@ -84,12 +85,15 @@ async function renderLazyProfile(props: { editRequested?: boolean; onEditEnd?: (
     },
     { ...SUSPENDING_LAZY_I18N, failedNamespaces }
   )
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrap = (nextProps: { editRequested?: boolean; onEditEnd?: () => void } = {}) => (
-    <LazyMotion features={domAnimation}>
-      <I18nextProvider i18n={instance}>
-        <ProfileSection setSnackbar={vi.fn()} {...nextProps} />
-      </I18nextProvider>
-    </LazyMotion>
+    <QueryClientProvider client={queryClient}>
+      <LazyMotion features={domAnimation}>
+        <I18nextProvider i18n={instance}>
+          <ProfileSection setSnackbar={vi.fn()} {...nextProps} />
+        </I18nextProvider>
+      </LazyMotion>
+    </QueryClientProvider>
   )
   const view = render(wrap(props))
   await screen.findByRole("button", { name: enSettings.media.avatar.change })
