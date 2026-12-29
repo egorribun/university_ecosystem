@@ -291,15 +291,17 @@ class NatsTaskBroker:
 
             try:
                 nc = self._nc
-                if nc is not None and getattr(nc, "is_connected", False):
-                    async with asyncio.timeout_at(deadline):
-                        js = nc.jetstream()
-                        await self._ensure_streams(js)
-                        self._js = js
-                        _logger.info(
-                            "Re-provisioned NATS JetStream (6 file-backed streams)"
-                        )
-                    return
+                if nc is not None:
+                    if getattr(nc, "is_connected", False):
+                        async with asyncio.timeout_at(deadline):
+                            js = nc.jetstream()
+                            await self._ensure_streams(js)
+                            self._js = js
+                            _logger.info(
+                                "Re-provisioned NATS JetStream (6 file-backed streams)"
+                            )
+                        return
+                    await self._close_unlocked()
 
                 # Keep a client reference before awaiting its initial connection so
                 # cancellation can close its socket and any reconnect machinery.
@@ -882,9 +884,27 @@ class NatsTaskBroker:
                     nats.errors.NoServersError,
                     ServiceUnavailableError,
                     nats.errors.NoRespondersError,
-                    nats.errors.ConnectionClosedError,
+                    BadSubscriptionError,
+                    NotFoundError,
+                    BadRequestError,
+                    nats.errors.Error,
                 ) as exc:
+                    is_dead_sub = _is_dead_subscription_error(exc)
+                    if not is_dead_sub and not isinstance(
+                        exc,
+                        (
+                            OSError,
+                            ConnectionError,
+                            TimeoutError,
+                            nats.errors.NoServersError,
+                            ServiceUnavailableError,
+                            nats.errors.NoRespondersError,
+                        ),
+                    ):
+                        raise
                     if isinstance(exc, nats.errors.ConnectionClosedError):
+                        self._nc = None
+                    if is_dead_sub:
                         self._js = None
                     _logger.warning(
                         "NATS task worker connection failed; retrying",
