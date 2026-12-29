@@ -1,10 +1,11 @@
-import { useState, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { m, AnimatePresence } from "framer-motion"
 import { useTranslation } from "react-i18next"
 import { WifiOff } from "lucide-react"
 import { useRouter } from "@tanstack/react-router"
 import type { AnyRouter } from "@tanstack/router-core"
 import { APP_HYDRATED_EVENT } from "@/app/hydration"
+import { registerLayoutOfflineBanner } from "./feedback/OfflineIndicator"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import { fadeVariants } from "@/utils/animations"
@@ -48,6 +49,7 @@ const Layout = ({ children }: LayoutProps) => {
   })
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const isOnline = useOnlineStatus()
+  useEffect(() => registerLayoutOfflineBanner(), [])
   const { t } = useTranslation("system")
   const isLhci = import.meta.env.VITE_LHCI === "true"
   // A fading page stays clickable while it is still translucent, and
