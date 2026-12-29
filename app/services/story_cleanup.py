@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import delete
@@ -18,6 +18,8 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+ENDED_STORY_RETENTION_DAYS = 90
+
 
 def _now() -> datetime:
     return datetime.now(UTC)
@@ -26,7 +28,7 @@ def _now() -> datetime:
 async def cleanup_expired_stories(
     *, db: AsyncSession | None = None, now: datetime | None = None
 ) -> int:
-    """Remove stories whose expiration timestamp has already passed."""
+    """Remove stories 90 days after their expiration timestamp."""
 
     owns_session = db is None
     if now is None:
@@ -44,7 +46,8 @@ async def cleanup_expired_stories(
                 return await cleanup_expired_stories(db=session, now=now)
 
     assert db is not None  # noqa: S101
-    stmt = delete(Story).where(Story.expires_at <= now)
+    cutoff = now - timedelta(days=ENDED_STORY_RETENTION_DAYS)
+    stmt = delete(Story).where(Story.expires_at <= cutoff)
     result = await db.execute(stmt.execution_options(synchronize_session=False))
     await db.commit()
     deleted = int(getattr(result, "rowcount", None) or 0)

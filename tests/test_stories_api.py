@@ -176,14 +176,63 @@ async def test_story_patch_rejects_null_for_required_fields(
 
 @pytest.mark.asyncio
 async def test_cleanup_expired_stories_handles_naive_now(db_session, story_factory):
-    past_story = await story_factory(
-        title="Past",
-        expires_at=dt.datetime.now(dt.UTC) - dt.timedelta(minutes=30),
+    now = dt.datetime.now(dt.UTC)
+    recent_ended = await story_factory(
+        title="Recent ended",
+        published_at=now - dt.timedelta(days=1),
+        expires_at=now - dt.timedelta(minutes=30),
+    )
+    aged_ended = await story_factory(
+        title="Aged ended",
+        published_at=now - dt.timedelta(days=91),
+        expires_at=now - dt.timedelta(days=90, minutes=30),
     )
 
     # A time without a zone means UTC, on a host of any time zone.
-    naive_utc_now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+    naive_utc_now = now.replace(tzinfo=None)
     removed = await cleanup_expired_stories(db=db_session, now=naive_utc_now)
-    assert removed >= 1
+    assert removed == 1
     async with async_session() as verify_session:
-        assert await verify_session.get(models.Story, past_story.id) is None
+        assert await verify_session.get(models.Story, aged_ended.id) is None
+        assert await verify_session.get(models.Story, recent_ended.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_retained_ended_story_visible_to_admin_and_hidden_from_students_after_cleanup(
+    async_client: AsyncClient, db_session, user_factory, story_factory
+):
+    password = "StoryAdmin123!"
+    hashed = await get_password_hash(password)
+    admin = await user_factory(role="admin", hashed_password=hashed)
+    student = await user_factory(role="student", hashed_password=hashed)
+    admin_headers = await _login(async_client, admin.email, password)
+    student_headers = await _login(async_client, student.email, password)
+
+    now = dt.datetime.now(dt.UTC)
+    await story_factory(
+        title="Live story",
+        published_at=now - dt.timedelta(hours=1),
+        expires_at=now + dt.timedelta(days=1),
+    )
+    await story_factory(
+        title="Recent ended story",
+        published_at=now - dt.timedelta(days=31),
+        expires_at=now - dt.timedelta(days=30),
+    )
+    await story_factory(
+        title="Old ended story",
+        published_at=now - dt.timedelta(days=92),
+        expires_at=now - dt.timedelta(days=91),
+    )
+
+    removed = await cleanup_expired_stories(db=db_session, now=now)
+    assert removed == 1
+
+    student_response = await async_client.get("/stories", headers=student_headers)
+    assert student_response.status_code == 200
+    assert [item["title"] for item in student_response.json()] == ["Live story"]
+
+    admin_response = await async_client.get("/stories/all", headers=admin_headers)
+    assert admin_response.status_code == 200
+    admin_titles = [item["title"] for item in admin_response.json()]
+    assert admin_titles == ["Live story", "Recent ended story"]
