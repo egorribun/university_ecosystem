@@ -296,6 +296,32 @@ describe("NewsFeature", () => {
     expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({ queryKey: ["news"] })
   })
 
+  it("invalidates the updated QueryClient on manual retry after the client changes", () => {
+    const listKey = ["news", "list", { language: "en", limit: 12 }] as const
+    const initialClient = new QueryClient()
+    const updatedClient = new QueryClient()
+    activeClients.push(updatedClient)
+    initialClient.setQueryData(listKey, { pages: [] })
+    updatedClient.setQueryData(listKey, { pages: [] })
+    state.query = { ...state.query, news: [], isError: true }
+
+    const { rerender, i18n } = renderNewsFeature(initialClient)
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={updatedClient}>
+          <NewsFeature />
+        </QueryClientProvider>
+      </I18nextProvider>
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.statuses.tryAgain }))
+
+    expect(mockResetEtagCache).toHaveBeenCalledOnce()
+    expect(initialClient.getQueryState(listKey)?.isInvalidated).toBe(false)
+    expect(updatedClient.getQueryState(listKey)?.isInvalidated).toBe(true)
+  })
+
   it("invalidates every news query when a card requests a refresh", () => {
     const client = new QueryClient()
     const listKey = ["news", "list", { language: "en", limit: 12 }] as const

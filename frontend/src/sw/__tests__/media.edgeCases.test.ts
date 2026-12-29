@@ -467,4 +467,132 @@ describe("service-worker media caching edge cases", () => {
     expect(privateStore?.get("https://app.test/media/private-0.png")).toBeUndefined()
     expect(privateStore?.get("https://app.test/media/private-100.png")).toBeDefined()
   })
+
+  const confirmPrivateSession = () => {
+    api.setSessionHash("hash-a", "hash-a:scope-1")
+    const postMessage = vi.fn(
+      (_msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
+        ports[0]?.postMessage({ sessionHash: "hash-a", sessionScope: "hash-a:scope-1" })
+      }
+    )
+    vi.stubGlobal("self", {
+      caches: cachesMock,
+      location: new URL("https://app.test/"),
+      clients: { get: vi.fn(async () => ({ type: "window", postMessage })) },
+    })
+  }
+
+  const seedCache = (name: string, prefix: string, count: number) => {
+    const store = new Map(
+      Array.from({ length: count }, (_, i) => [
+        `https://app.test/media/${prefix}-${i}.png`,
+        new Response(`${prefix}-${i}`, { status: 200 }),
+      ])
+    )
+    cachesMock.stores.set(name, store)
+    return store
+  }
+
+  const overrideCache = (
+    target: string,
+    wrap: (
+      cache: Awaited<ReturnType<typeof cachesMock.open>>,
+      store: Map<string, Response>
+    ) => Awaited<ReturnType<typeof cachesMock.open>>
+  ) => {
+    const originalOpen = cachesMock.open.getMockImplementation()!
+    cachesMock.open.mockImplementation(async (name: string) => {
+      const cache = await originalOpen(name)
+      return name === target ? wrap(cache, cachesMock.stores.get(name)!) : cache
+    })
+  }
+
+  it("evicts multiple overflowing public entries in FIFO order", async () => {
+    const publicStore = seedCache("media-public:v2", "public", 202)
+    const deletedUrls: string[] = []
+    overrideCache("media-public:v2", (cache) => ({
+      ...cache,
+      delete: async (request: Request) => {
+        deletedUrls.push(request.url)
+        return cache.delete(request)
+      },
+    }))
+    const url = "https://app.test/media/public-202.png"
+    fetchMock.mockResolvedValueOnce(
+      new Response("public-202", {
+        status: 200,
+        headers: { "Cache-Control": "public, max-age=60" },
+      })
+    )
+
+    const response = await media.handleMediaRequest(url, makeFetchEvent("client-a"))
+
+    expect(response.status).toBe(200)
+    expect(publicStore.size).toBe(200)
+    expect(deletedUrls).toEqual([0, 1, 2].map((i) => `https://app.test/media/public-${i}.png`))
+    expect(publicStore.get("https://app.test/media/public-3.png")).toBeDefined()
+    expect(publicStore.get(url)).toBeDefined()
+  })
+
+  it("clones responses so a body-consuming cache.put leaves both readable", async () => {
+    overrideCache("media-public:v2", (cache, store) => ({
+      ...cache,
+      put: async (request: Request, response: Response) => {
+        const body = await response.text()
+        store.set(
+          request.url,
+          new Response(body, { status: response.status, headers: response.headers })
+        )
+      },
+    }))
+    const url = "https://app.test/media/clone-check.png"
+    fetchMock.mockResolvedValueOnce(
+      new Response("clone-safe-body", {
+        status: 200,
+        headers: { "Cache-Control": "public, max-age=60" },
+      })
+    )
+
+    const response = await media.handleMediaRequest(url, makeFetchEvent("client-a"))
+
+    expect(response.status).toBe(200)
+    await expect(response.text()).resolves.toBe("clone-safe-body")
+    await expect(cachesMock.stores.get("media-public:v2")?.get(url)?.text()).resolves.toBe(
+      "clone-safe-body"
+    )
+  })
+
+  const privCache = "media-private:hash-a:scope-1"
+  it.each([
+    { scope: "public", op: "keys", cacheName: "media-public:v2", header: "public, max-age=60" },
+    { scope: "private", op: "keys", cacheName: privCache, header: "private" },
+    { scope: "public", op: "delete", cacheName: "media-public:v2", header: "public, max-age=60" },
+    { scope: "private", op: "delete", cacheName: privCache, header: "private" },
+  ] as const)(
+    "serves a $scope media response when cache.$op rejects",
+    async ({ scope, op, cacheName, header }) => {
+      if (scope === "private") confirmPrivateSession()
+      if (op === "delete") seedCache(cacheName, scope, scope === "public" ? 200 : 100)
+      const failingOp = vi.fn(async (): Promise<never> => {
+        await Promise.resolve()
+        throw new DOMException(`${op} failed`, "UnknownError")
+      })
+      overrideCache(cacheName, (cache) => ({
+        ...cache,
+        ...(op === "keys" ? { keys: failingOp } : { delete: failingOp }),
+      }))
+      const url = `https://app.test/media/${scope}-${op}-error.png`
+      const body = `${scope}-${op}-failed`
+      fetchMock.mockResolvedValueOnce(
+        new Response(body, { status: 200, headers: { "Cache-Control": header } })
+      )
+
+      const response = await media.handleMediaRequest(url, makeFetchEvent("client-a"))
+
+      expect(response.status).toBe(200)
+      await expect(response.text()).resolves.toBe(body)
+      expect(failingOp).toHaveBeenCalledTimes(1)
+      expect(cachesMock.stores.get(cacheName)?.get(url)).toBeDefined()
+    }
+  )
 })
