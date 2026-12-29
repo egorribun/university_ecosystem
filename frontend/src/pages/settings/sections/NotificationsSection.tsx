@@ -24,6 +24,7 @@ interface NotificationsSectionProps extends SettingsSectionProps {
   dndStart: string
   dndEnd: string
   dndSaving: boolean
+  dndToggleDisabled?: boolean
   onDndToggle: (event: ChangeEvent<HTMLInputElement>, checked: boolean) => void
   onDndStartChange: (event: ChangeEvent<HTMLInputElement>) => void
   onDndStartBlur: (event: React.FocusEvent<HTMLInputElement>) => void
@@ -37,6 +38,7 @@ export function NotificationsSection({
   dndStart,
   dndEnd,
   dndSaving,
+  dndToggleDisabled,
   onDndToggle,
   onDndStartChange,
   onDndStartBlur,
@@ -204,7 +206,7 @@ export function NotificationsSection({
             <SwitchControl
               checked={dndEnabled}
               onChange={onDndToggle}
-              disabled={dndSaving || !confirmedUserId}
+              disabled={(dndToggleDisabled ?? dndSaving) || !confirmedUserId}
               aria-label={t("settings:notifications.toggles.dnd.aria")}
             />
             <span className="font-semibold text-text-primary">
