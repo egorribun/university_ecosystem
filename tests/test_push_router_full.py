@@ -732,6 +732,66 @@ class TestSendTest:
         assert wire["data"]["actionUrls"] == {"open": "/schedule"}
 
     @pytest.mark.asyncio
+    async def test_send_test_strips_caller_report_keys(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        alice = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=alice)
+        target_uuid = alice.id
+        target_id = str(target_uuid)
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_delivery(_subscription, payload):
+            captured_payloads.append(dict(payload))
+            return WebPushResult(
+                subscription_id=uuid.uuid4(),
+                endpoint="https://push.example.com/synthetic-report-keys",
+                user_id=target_uuid,
+                status="sent",
+            )
+
+        async def ignore_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            "app.services.push_service._deliver_to_subscription", capture_delivery
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", ignore_result_processing
+        )
+
+        headers = await _login(async_client, admin.email)
+        response = await async_client.post(
+            "/push/test",
+            json={
+                "title": "Report key guard",
+                "topic": "system",
+                "user_id": target_id,
+                "data": {
+                    "reportUrl": "/api/v1/admin/users",
+                    "reportPayload": {"role": "admin"},
+                    "custom": "kept",
+                },
+            },
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert len(captured_payloads) == 1
+        delivered_payload = captured_payloads[0]
+        data = delivered_payload["data"]
+        assert isinstance(data, dict)
+        assert "reportUrl" not in data
+        assert "reportPayload" not in data
+        assert data["custom"] == "kept"
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("extra_body", [{}, {"data": {}}], ids=["omitted", "empty"])
     async def test_send_test_binds_recipient_id_without_caller_data(
         self,

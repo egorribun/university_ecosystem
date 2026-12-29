@@ -149,6 +149,8 @@ _RESERVED_TEST_PUSH_DATA_KEYS: Final[frozenset[str]] = frozenset(
         "topic",
         "url",
         "actionUrls",
+        "reportUrl",
+        "reportPayload",
         ANNOUNCEMENT_KEY,
     }
 )
