@@ -63,13 +63,14 @@ func TestUpgradeOriginChecks_AllowOnlyExplicitOrigins(t *testing.T) {
 	t.Setenv("WS_ALLOWED_ORIGINS", "https://env.example, https://second.example")
 	fromEnv := httptest.NewRequest(http.MethodGet, "/ws", nil)
 	fromEnv.Header.Set("Origin", "https://second.example")
-	assert.False(t, upgrader.CheckOrigin(fromEnv))
+	assert.True(t, upgrader.CheckOrigin(fromEnv))
 
 	unknown := httptest.NewRequest(http.MethodGet, "/ws", nil)
 	unknown.Header.Set("Origin", "https://blocked.example")
 	assert.False(t, upgrader.CheckOrigin(unknown))
 
-	assert.True(t, upgrader.CheckOrigin(noOrigin))
+	t.Setenv("WS_ALLOWED_ORIGINS", "")
+	assert.False(t, upgrader.CheckOrigin(unknown))
 	assert.True(t, upgrader.CheckOrigin(configured))
 }
 

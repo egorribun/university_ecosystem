@@ -372,6 +372,10 @@ def test_prometheus_and_gateway_alert_rules_use_valid_queries_and_runbooks() -> 
     ]
     by_alert = {rule["alert"]: rule for rule in rules if "alert" in rule}
     assert (
+        'grpc_server_handling_seconds_bucket{job="spicedb"}'
+        in by_alert["SpiceDBLatencyHigh"]["expr"]
+    )
+    assert (
         "rate(redis_evicted_keys_total[5m])" in by_alert["ValkeyEvictionSpike"]["expr"]
     )
 
