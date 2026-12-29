@@ -22,7 +22,6 @@ export const breakpoints = {
 } as const
 
 export const motion = {
-  delayShort: 0.1,
   durationBase: 0.3,
   durationFast: 0.2,
   durationHero: 1.2,
