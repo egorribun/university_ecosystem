@@ -18,7 +18,6 @@ normal authorization path.
 from __future__ import annotations
 
 import asyncio
-import time
 from typing import Any
 
 from app.core.config import settings
@@ -129,9 +128,7 @@ async def _invalidate_for_update(
 
         redis_cache = get_cache()
         if is_user_subject:
-            await redis_cache.invalidate(
-                f"auth:perms:{user_id}*", f"auth:perms:{user_id}"
-            )
+            await redis_cache.invalidate(f"auth:perms:{user_id}*")
         else:
             await redis_cache.invalidate(f"auth:perms:*:{resource_id}")
     except Exception as exc:  # RZ-22-01-JUSTIFIED: defensive cache invalidation
@@ -203,13 +200,3 @@ async def start_permission_watch() -> None:
         await asyncio.sleep(backoff)
         backoff = min(backoff * 2, _MAX_BACKOFF_S)
         logger.info("SpiceDB Watch: reconnecting...")
-
-
-def get_watch_task_age() -> float | None:
-    """Return seconds since the watch cache was last populated, or None."""
-    from app.auth.rbac import _permission_cache
-
-    if not _permission_cache:
-        return None
-    oldest = min(v[1] for v in _permission_cache.values())
-    return time.monotonic() - oldest

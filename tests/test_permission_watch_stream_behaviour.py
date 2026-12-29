@@ -15,7 +15,7 @@ import pytest
 
 from app.auth import rbac
 from app.core import spicedb_watch
-from app.core.spicedb_watch import get_watch_task_age, start_permission_watch
+from app.core.spicedb_watch import start_permission_watch
 from app.deps import cache as cache_deps
 from app.services import ws_hub_client
 from tests.helpers.log_events import captured_log_events
@@ -184,7 +184,7 @@ async def test_user_delete_evicts_matching_entries_in_order_and_logs_details(
     assert observed_during_redis == expected_remaining
     assert list(cache.keys()) == expected_remaining
     assert harness.steps == ["redis", "ws"]
-    assert harness.redis_calls == [("auth:perms:user-1*", "auth:perms:user-1")]
+    assert harness.redis_calls == [("auth:perms:user-1*",)]
     assert harness.ws_calls == [("user-1", "disconnect", "access_revoked")]
     assert harness.requests == [authzed_v1.WatchRequest(optional_object_types=[])]
     harness.create_channel.assert_called_once_with(
@@ -237,7 +237,7 @@ async def test_concurrent_entry_removal_during_eviction_does_not_abort_stream(
         await start_permission_watch()
 
     assert list(cache.keys()) == [("user-2", "document", "doc-1", "view", "t1", "c1")]
-    assert harness.redis_calls == [("auth:perms:user-1*", "auth:perms:user-1")]
+    assert harness.redis_calls == [("auth:perms:user-1*",)]
     assert harness.ws_calls == [("user-1", "disconnect", "access_revoked")]
     harness.channel.close.assert_awaited_once_with()
     harness.pause_mock.assert_not_awaited()
@@ -283,7 +283,7 @@ async def test_user_grant_evicts_and_invalidates_redis_without_disconnect(
         await start_permission_watch()
 
     assert list(cache.keys()) == [("user-1", "document", "doc-2", "view", "t1", "c1")]
-    assert harness.redis_calls == [("auth:perms:user-1*", "auth:perms:user-1")]
+    assert harness.redis_calls == [("auth:perms:user-1*",)]
     assert harness.ws_calls == []
     assert events == [
         {
@@ -372,7 +372,7 @@ async def test_unrecognised_and_unmatched_updates_emit_expected_events(
         await start_permission_watch()
 
     assert list(cache.keys()) == [("user-1", "document", "doc-1", "view", "t1", "c1")]
-    assert harness.redis_calls == [("auth:perms:user-9*", "auth:perms:user-9")]
+    assert harness.redis_calls == [("auth:perms:user-9*",)]
     assert harness.ws_calls == [("user-9", "disconnect", "access_revoked")]
     assert events == [
         {
@@ -422,7 +422,7 @@ async def test_downstream_failures_are_logged_without_blocking_later_steps(
 
     assert list(cache.keys()) == [("user-2", "course", "crs-7", "view", "t1", "c1")]
     assert harness.steps == ["redis", "ws"]
-    assert harness.redis_calls == [("auth:perms:user-1*", "auth:perms:user-1")]
+    assert harness.redis_calls == [("auth:perms:user-1*",)]
     assert harness.ws_calls == [("user-1", "disconnect", "access_revoked")]
     harness.pause_mock.assert_not_awaited()
     assert events == [
@@ -452,38 +452,3 @@ async def test_downstream_failures_are_logged_without_blocking_later_steps(
             "log_level": "info",
         },
     ]
-
-
-def test_watch_task_age_tracks_oldest_cached_entry_and_empty_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    cache: OrderedDict[tuple[str, ...], tuple[bool, float]] = OrderedDict()
-    now = 112.5
-    monkeypatch.setattr(rbac, "_permission_cache", cache)
-    monkeypatch.setattr(spicedb_watch.time, "monotonic", lambda: now)
-
-    assert get_watch_task_age() is None
-
-    cache[("user-1", "document", "doc-1", "view", "t1", "c1")] = (True, 100.0)
-    assert get_watch_task_age() == 12.5
-
-    now = 125.5
-    cache[("user-2", "document", "doc-2", "view", "t1", "c1")] = (True, 120.0)
-    oldest_key = ("user-3", "document", "doc-3", "view", "t1", "c1")
-    cache[oldest_key] = (False, 95.5)
-    cache[("user-4", "document", "doc-4", "view", "t1", "c1")] = (True, 110.25)
-    assert get_watch_task_age() == 30.0
-
-    del cache[oldest_key]
-    assert get_watch_task_age() == 25.5
-
-    del cache[("user-1", "document", "doc-1", "view", "t1", "c1")]
-    assert get_watch_task_age() == 15.25
-
-    cache.clear()
-    now = 50.0
-    cache[("user-5", "document", "doc-5", "view", "t1", "c1")] = (True, 50.0)
-    assert get_watch_task_age() == 0.0
-
-    cache.clear()
-    assert get_watch_task_age() is None
