@@ -1,11 +1,15 @@
 package middleware
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -243,8 +247,20 @@ func TestRateLimiter_ClientCancellationDoesNotTripRedisCircuitBreaker(t *testing
 
 func TestJWTMiddleware_WaitAndBackoffResetAfterHealthySession(t *testing.T) {
 	oldHealthy := revocationHealthySessionDuration
-	revocationHealthySessionDuration = 5 * time.Millisecond
+	revocationHealthySessionDuration = 20 * time.Millisecond
 	t.Cleanup(func() { revocationHealthySessionDuration = oldHealthy })
+
+	oldRand := cryptoRandReadFunc
+	cryptoRandReadFunc = func(b []byte) (int, error) {
+		clear(b)
+		return len(b), nil
+	}
+	t.Cleanup(func() { cryptoRandReadFunc = oldRand })
+
+	var logs bytes.Buffer
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError})))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
 
 	redisClient := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
 	t.Cleanup(func() { _ = redisClient.Close() })
@@ -254,15 +270,32 @@ func TestJWTMiddleware_WaitAndBackoffResetAfterHealthySession(t *testing.T) {
 	defer cancel()
 
 	var calls atomic.Int32
+	starts := make([]time.Time, 4)
+	ends := make([]time.Time, 4)
 	m.listenOnceFunc = func(c context.Context) {
-		n := calls.Add(1)
-		if n == 1 {
-			// Simulate a healthy session exceeding revocationHealthySessionDuration.
-			time.Sleep(10 * time.Millisecond)
-			return
+		idx := int(calls.Add(1)) - 1
+		if idx < len(starts) {
+			starts[idx] = time.Now()
 		}
-		cancel()
-		<-c.Done()
+		switch idx {
+		case 0, 1:
+			// Quick failures grow exponential backoff from 750ms to 1.5s.
+			ends[idx] = time.Now()
+			return
+		case 2:
+			// Healthy session exceeds revocationHealthySessionDuration, resetting backoff.
+			timer := time.NewTimer(40 * time.Millisecond)
+			select {
+			case <-timer.C:
+			case <-c.Done():
+				timer.Stop()
+			}
+			ends[idx] = time.Now()
+			return
+		default:
+			cancel()
+			<-c.Done()
+		}
 	}
 
 	m.ListenForRevocations(ctx)
@@ -275,8 +308,39 @@ func TestJWTMiddleware_WaitAndBackoffResetAfterHealthySession(t *testing.T) {
 
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(8 * time.Second):
+		cancel()
 		t.Fatal("JWTMiddleware.Wait() did not return after cancellation")
 	}
-	require.GreaterOrEqual(t, calls.Load(), int32(2))
+	require.Equal(t, int32(4), calls.Load())
+
+	gap1 := starts[1].Sub(ends[0])
+	gap2 := starts[2].Sub(ends[1])
+	gap3 := starts[3].Sub(ends[2])
+	assert.Greater(t, gap2, gap1, "backoff must grow across consecutive quick failures (gap1=%v, gap2=%v)", gap1, gap2)
+	assert.Less(t, gap3, gap2, "backoff must reset after a healthy session (gap2=%v, gap3=%v)", gap2, gap3)
+	assert.Less(t, gap3, 2*time.Second, "reset backoff must return to initial delay (gap3=%v)", gap3)
+
+	type disconnectRecord struct {
+		Event   string  `json:"event"`
+		Attempt float64 `json:"attempt"`
+		Backoff string  `json:"backoff"`
+	}
+	var events []disconnectRecord
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var rec disconnectRecord
+		if err := json.Unmarshal([]byte(line), &rec); err == nil && rec.Event == "revocation_listener_disconnect" {
+			events = append(events, rec)
+		}
+	}
+	require.Len(t, events, 3)
+	assert.Equal(t, float64(1), events[0].Attempt)
+	assert.Equal(t, "750ms", events[0].Backoff)
+	assert.Equal(t, float64(2), events[1].Attempt)
+	assert.Equal(t, "1.5s", events[1].Backoff)
+	assert.Equal(t, float64(1), events[2].Attempt)
+	assert.Equal(t, "750ms", events[2].Backoff)
 }
