@@ -152,6 +152,8 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const pendingExplicitTopicsRef = useRef<string[] | undefined>(undefined)
   // The endpoint the server no longer has; switching on replaces it.
   const droppedEndpointRef = useRef<string | undefined>(undefined)
+  // Time the current subscription was bound locally, so an older answer cannot drop it.
+  const subscribedAtRef = useRef<number>(0)
   const [pushSupported, setPushSupported] = useState(true)
   const [notificationPermission, setNotificationPermission] = useState(readNotificationPermission)
   const [pushBusy, setPushBusy] = useState(false)
@@ -287,6 +289,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       }
       // The endpoint is bound now: reflect that before any topic update.
       droppedEndpointRef.current = undefined
+      subscribedAtRef.current = Date.now()
       setPushSubscription(subscription)
       setPushConsent(true)
       const pendingTopics = pendingExplicitTopicsRef.current
@@ -559,6 +562,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     // A topic choice belongs to the account that made it.
     pendingExplicitTopicsRef.current = undefined
     droppedEndpointRef.current = undefined
+    subscribedAtRef.current = 0
     setTopicWriteCount(0)
     setOptimisticEnabled(null)
     setPushBusy(false)
@@ -615,6 +619,33 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       active = false
     }
   }, [confirmedUserId, refetchTopics, sessionEpoch, sessionGeneration])
+
+  const registeredFingerprints = serverTopics?.device_fingerprints
+  const topicsUpdatedAt = pushTopicsQuery.dataUpdatedAt
+  const topicsQueryError = pushTopicsQuery.isError
+
+  useEffect(() => {
+    if (
+      pushBusy ||
+      !pushSubscription ||
+      !registeredFingerprints ||
+      topicsQueryError ||
+      topicsUpdatedAt < subscribedAtRef.current
+    ) {
+      return
+    }
+    let active = true
+    const checkReplacement = async () => {
+      const fingerprint = await endpointFingerprint(pushSubscription.endpoint)
+      if (!active || registeredFingerprints.includes(fingerprint)) return
+      droppedEndpointRef.current = pushSubscription.endpoint
+      setPushSubscription((current) => (current === pushSubscription ? null : current))
+    }
+    void checkReplacement()
+    return () => {
+      active = false
+    }
+  }, [pushBusy, pushSubscription, registeredFingerprints, topicsQueryError, topicsUpdatedAt])
 
   return {
     topicKeys: NOTIFICATION_TOPIC_KEYS,
