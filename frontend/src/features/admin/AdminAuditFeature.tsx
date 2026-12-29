@@ -538,7 +538,13 @@ export function AdminAuditFeature() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setPage((currentPage) => currentPage + 1)}
+                    onClick={() =>
+                      setPage((currentPage) => {
+                        const maxOffset = Math.min(total - 1, MAX_AUDIT_OFFSET)
+                        const nextPage = currentPage + 1
+                        return nextPage * rowsPerPage <= maxOffset ? nextPage : currentPage
+                      })
+                    }
                     disabled={nextDisabled}
                   >
                     {t("audit.pagination.next")}

@@ -647,4 +647,44 @@ describe("AdminAuditFeature", () => {
     expect(requestedOffsets).toEqual(["0", "100000"])
     expect(requestedOffsets).not.toContain("100050")
   })
+
+  it("clamps synchronous double clicks on Next to the maximum offset", async () => {
+    const requestedOffsets: string[] = []
+    server.use(
+      http.get("*/admin/audit", ({ request }) => {
+        const offset = new URL(request.url).searchParams.get("offset") ?? ""
+        requestedOffsets.push(offset)
+        return HttpResponse.json({
+          items: [makeAuditLog({ id: `clamp-offset-${offset}`, actor_name: `Actor ${offset}` })],
+          total: 100_100,
+        })
+      })
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderAuditFeature({ queryClient })
+    await screen.findByText("Actor 0")
+
+    const initialNextButton = screen.getByRole("button", { name: "Next" })
+    act(() => {
+      for (let i = 0; i < 1999; i += 1) {
+        initialNextButton.click()
+      }
+    })
+
+    await screen.findByText("Actor 99950")
+    const nextButton = screen.getByRole("button", { name: "Next" })
+    expect(nextButton).toBeEnabled()
+
+    act(() => {
+      nextButton.click()
+      nextButton.click()
+    })
+
+    await screen.findByText("Actor 100000")
+    expect(screen.getByText("Page 2001")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled()
+    expect(requestedOffsets).toEqual(["0", "99950", "100000"])
+    expect(requestedOffsets).not.toContain("100050")
+  })
 })
