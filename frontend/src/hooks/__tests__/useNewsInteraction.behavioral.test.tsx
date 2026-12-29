@@ -688,6 +688,88 @@ describe("useNewsInteraction — cursor, pagination, and cache contracts", () =>
       client.clear()
     }
   })
+
+  it("sends Accept-Language on authenticated interaction reads when language is supplied", async () => {
+    const langNewsId = "00000000-0000-4000-8000-000000000011"
+    const get = vi.spyOn(api, "get").mockResolvedValue(
+      okResponse<NewsInteractions>({
+        likes_count: 0,
+        is_liked: false,
+        comments: [],
+        comments_count: 0,
+      })
+    )
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(
+      () => useNewsInteraction(langNewsId, { language: "en" }),
+      { wrapper }
+    )
+    try {
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+      expect(get).toHaveBeenCalledOnce()
+      const config = get.mock.calls[0]?.[1] as AxiosRequestConfig | undefined
+      expect(config?.headers).toEqual({ "Accept-Language": "en" })
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("merges Accept-Language and Cache-Control headers after an own write", async () => {
+    const writtenNewsId = "00000000-0000-4000-8000-000000000012"
+    const get = vi.spyOn(api, "get").mockResolvedValue(
+      okResponse<NewsInteractions>({
+        likes_count: 1,
+        is_liked: false,
+        comments: [],
+        comments_count: 0,
+      })
+    )
+    vi.spyOn(api, "post").mockResolvedValueOnce(okResponse({ is_liked: true }))
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(
+      () => useNewsInteraction(writtenNewsId, { language: "ru" }),
+      { wrapper }
+    )
+    try {
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+      await act(async () => {
+        await result.current.toggleLikeAsync()
+      })
+      await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+      const secondConfig = get.mock.calls[1]?.[1] as AxiosRequestConfig | undefined
+      expect(secondConfig?.headers).toEqual({
+        "Accept-Language": "ru",
+        "Cache-Control": "no-store",
+      })
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("omits headers when neither language nor an own write is present", async () => {
+    const bareNewsId = "00000000-0000-4000-8000-000000000013"
+    const get = vi.spyOn(api, "get").mockResolvedValue(
+      okResponse<NewsInteractions>({
+        likes_count: 0,
+        is_liked: false,
+        comments: [],
+        comments_count: 0,
+      })
+    )
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(() => useNewsInteraction(bareNewsId), { wrapper })
+    try {
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+      expect(get).toHaveBeenCalledOnce()
+      const config = get.mock.calls[0]?.[1] as AxiosRequestConfig | undefined
+      expect(config?.headers).toBeUndefined()
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
 })
 
 describe("useNewsInteraction — optimistic mutations and query scoping", () => {

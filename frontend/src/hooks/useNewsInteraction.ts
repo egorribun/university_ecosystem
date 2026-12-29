@@ -370,8 +370,11 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         }
         interactions = (await response.json()) as NewsInteractions
       } else {
+        const headers: Record<string, string> = {}
+        if (options.language) headers["Accept-Language"] = options.language
+        if (ownWrites.get(newsId)?.()) headers["Cache-Control"] = "no-store"
         const response = await api.get<NewsInteractions>(`/news/${newsId}/interactions`, {
-          ...(ownWrites.get(newsId)?.() && { headers: { "Cache-Control": "no-store" } }),
+          ...(Object.keys(headers).length > 0 && { headers }),
           params: { limit: NEWS_COMMENTS_PAGE_SIZE, ...pagination },
           signal,
         })

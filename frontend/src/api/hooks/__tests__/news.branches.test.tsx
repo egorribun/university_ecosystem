@@ -440,6 +440,28 @@ describe("useNewsListQuery queryFn branches", () => {
     expect(result.current.news).toEqual(persisted)
     expect(window.localStorage.getItem(key)).toBe(JSON.stringify(persisted))
   })
+
+  it("sends Accept-Language matching the query language on authenticated list requests", async () => {
+    newsListMock.mockResolvedValue(okPage([makeNews("lang-en")], null))
+
+    const queryClient = freshClient()
+    const { result, unmount } = renderHook(() => useNewsListQuery({ language: "en" }), {
+      wrapper: makeWrapper(queryClient),
+    })
+
+    try {
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expect(newsListMock).toHaveBeenCalledOnce()
+      expect(newsListMock.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          headers: { "Accept-Language": "en" },
+        })
+      )
+    } finally {
+      unmount()
+      queryClient.clear()
+    }
+  })
 })
 
 // ── mergeNewsPages last-write-wins dedupe (news.ts:140) ───────────────────────
