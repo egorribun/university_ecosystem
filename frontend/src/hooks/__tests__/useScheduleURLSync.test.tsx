@@ -433,4 +433,64 @@ describe("useScheduleURLSync", () => {
       vi.useRealTimers()
     }
   })
+
+  it("revalidates the URL week offset when the campus timezone changes", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      // Sunday 2026-06-21 in UTC and local time; Monday 2026-06-22 in Pacific/Kiritimati (UTC+14).
+      vi.setSystemTime(new Date("2026-06-21T12:00:00.000Z"))
+      let currentTimeZone: string | null = null
+      let currentWeekOffset = 0
+      mockUrlWeek("14282767")
+      vi.mocked(useScheduleUIStore).mockImplementation((selector) =>
+        selector(buildState(currentWeekOffset))
+      )
+
+      const { rerender } = renderHook(() => useScheduleURLSync(), {
+        wrapper: ({ children }) => (
+          <CampusTimezoneProvider timeZone={currentTimeZone}>{children}</CampusTimezoneProvider>
+        ),
+      })
+
+      expect(mockSetWeekOffset).toHaveBeenCalledWith(14282767)
+
+      currentWeekOffset = 14282767
+      currentTimeZone = "Pacific/Kiritimati"
+      mockSetWeekOffset.mockClear()
+      act(() => {
+        rerender()
+      })
+
+      expect(mockSetWeekOffset).toHaveBeenCalledWith(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps a valid URL week offset unchanged when the campus timezone loads", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      vi.setSystemTime(new Date("2026-06-21T12:00:00.000Z"))
+      let currentTimeZone: string | null = null
+      mockUrlWeek("2")
+      vi.mocked(useScheduleUIStore).mockImplementation((selector) => selector(buildState(2)))
+
+      const { rerender } = renderHook(() => useScheduleURLSync(), {
+        wrapper: ({ children }) => (
+          <CampusTimezoneProvider timeZone={currentTimeZone}>{children}</CampusTimezoneProvider>
+        ),
+      })
+
+      expect(mockSetWeekOffset).not.toHaveBeenCalled()
+
+      currentTimeZone = "Pacific/Kiritimati"
+      act(() => {
+        rerender()
+      })
+
+      expect(mockSetWeekOffset).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

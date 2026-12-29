@@ -108,12 +108,14 @@ export function useScheduleURLSync(
   const isInitialSyncRef = useRef(true)
   const lastUrlWeekRef = useRef(urlWeek)
   const lastWeekOffsetRef = useRef(weekOffset)
+  const lastTimeZoneRef = useRef(timeZone)
 
   useEffect(() => {
     if (isInitialSyncRef.current) {
       isInitialSyncRef.current = false
       lastUrlWeekRef.current = urlWeek
       lastWeekOffsetRef.current = weekOffset
+      lastTimeZoneRef.current = timeZone
 
       const initialOffset = parseUrlWeek(urlWeek, getCampusToday(new Date(), timeZone))
       if (initialOffset !== weekOffset) {
@@ -124,8 +126,10 @@ export function useScheduleURLSync(
 
     const urlChanged = urlWeek !== lastUrlWeekRef.current
     const weekOffsetChanged = weekOffset !== lastWeekOffsetRef.current
+    const timeZoneChanged = timeZone !== lastTimeZoneRef.current
     lastUrlWeekRef.current = urlWeek
     lastWeekOffsetRef.current = weekOffset
+    lastTimeZoneRef.current = timeZone
 
     if (urlChanged) {
       const next = parseUrlWeek(urlWeek, getCampusToday(new Date(), timeZone))
@@ -141,6 +145,10 @@ export function useScheduleURLSync(
       if (expectedURL !== urlWeek) {
         setParam("w", expected)
       }
+    }
+
+    if (timeZoneChanged && !isValidWeekOffset(weekOffset, getCampusToday(new Date(), timeZone))) {
+      setWeekOffset(0)
     }
   }, [urlWeek, weekOffset, setWeekOffset, setParam, timeZone])
 }
