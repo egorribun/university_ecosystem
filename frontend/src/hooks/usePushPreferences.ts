@@ -101,7 +101,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       setPersistedTopics(response.has_preferences ? response.topics : null, {
         userId: confirmedUserId,
       })
-      latestTopicsBindSeqRef.current = startedAtBindSeq
+      latestTopicsBindSeqRef.current = Math.max(latestTopicsBindSeqRef.current, startedAtBindSeq)
       return response
     },
     enabled: confirmedUserId !== null && isPushSupported(),
