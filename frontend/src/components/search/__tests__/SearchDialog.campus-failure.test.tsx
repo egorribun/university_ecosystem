@@ -9,6 +9,8 @@ import { SearchDialog } from "@/components/search/SearchDialog"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { UserState } from "@/types/Auth"
 
+type CampusEntriesModule = typeof import("@/components/search/campusEntries")
+
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
@@ -33,7 +35,7 @@ vi.mock("@/app/logger", async (importOriginal) => ({
 
 vi.mock("@/components/search/campusEntries", async (importOriginal) => {
   if (failCampus.current) throw new Error("chunk not found")
-  return await importOriginal<typeof import("@/components/search/campusEntries")>()
+  return await importOriginal<CampusEntriesModule>()
 })
 
 const initialAuthState = useAuthStore.getState()
