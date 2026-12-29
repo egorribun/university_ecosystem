@@ -35,10 +35,13 @@ class CorsSettingsMixin:
     cors_allow_credentials: bool = True
     cors_allow_methods: str | list[str] = "GET,POST,PUT,PATCH,DELETE,OPTIONS"
     cors_allow_headers: str | list[str] = (
-        "Accept,Accept-Language,Authorization,Content-Language,Content-Type,"
-        "If-Match,Origin,X-Requested-With,x-profile-cache-envelope"
+        "Accept,Accept-Language,Authorization,Cache-Control,Content-Language,"
+        "Content-Type,Idempotency-Key,If-Match,If-None-Match,Origin,"
+        "X-CSRF-Token,X-Requested-With,x-profile-cache-envelope"
     )
-    cors_expose_headers: str | list[str] = ""
+    cors_expose_headers: str | list[str] = (
+        "ETag,Retry-After,X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset"
+    )
 
     request_id_header: str = "x-request-id"
     trace_header: str = "x-trace-id"
