@@ -766,6 +766,22 @@ def test_parse_bootstrap_rules_fails_closed_when_required_sql_is_missing(
         checks.parse_bootstrap_rules(mutated, narrow_sql)
 
 
+@pytest.mark.parametrize(
+    "narrow_sql",
+    [
+        "",
+        "-- comments only\n",
+        "REVOKE ALL ON public.tenants FROM unknown_role;",
+    ],
+)
+def test_parse_bootstrap_rules_fails_closed_when_narrow_sql_has_no_rules(
+    narrow_sql: str,
+) -> None:
+    bootstrap_sql, _ = _load_bootstrap_sql()
+    with pytest.raises(ValueError, match="narrow"):
+        checks.parse_bootstrap_rules(bootstrap_sql, narrow_sql)
+
+
 def test_parse_bootstrap_rules_handles_single_privileges_and_column_grants() -> None:
     bootstrap_sql = "\n".join(
         (

@@ -302,6 +302,8 @@ def parse_bootstrap_rules(bootstrap_sql: str, narrow_sql: str) -> BootstrapRules
             else:
                 current.update(privileges)
             narrowed[(role, relation)] = frozenset(current)
+    if not narrowed:
+        raise ValueError("narrow grants SQL contains no table REVOKE/GRANT statements")
     return BootstrapRules(
         role_attributes=role_attributes,
         memberships=memberships,
