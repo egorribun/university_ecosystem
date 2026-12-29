@@ -771,6 +771,32 @@ describe("useNewsInteraction — cursor, pagination, and cache contracts", () =>
     }
   })
 
+  it("omits Accept-Language when language is whitespace-only", async () => {
+    const blankLangNewsId = "00000000-0000-4000-8000-000000000014"
+    const get = vi.spyOn(api, "get").mockResolvedValue(
+      okResponse<NewsInteractions>({
+        likes_count: 0,
+        is_liked: false,
+        comments: [],
+        comments_count: 0,
+      })
+    )
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(
+      () => useNewsInteraction(blankLangNewsId, { language: "   " }),
+      { wrapper }
+    )
+    try {
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+      expect(get).toHaveBeenCalledOnce()
+      const config = get.mock.calls[0]?.[1] as AxiosRequestConfig | undefined
+      expect(config?.headers).toBeUndefined()
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
   it.each(["like", "edit", "delete"] as const)(
     "keeps the successor session's no-store header when a stale %s resolves later",
     async (operation) => {

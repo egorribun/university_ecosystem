@@ -462,6 +462,49 @@ describe("useNewsListQuery queryFn branches", () => {
       queryClient.clear()
     }
   })
+
+  it.each(["", "   "])(
+    "omits Accept-Language when the query language is blank (%j)",
+    async (blankLanguage) => {
+      newsListMock.mockResolvedValue(okPage([makeNews("lang-blank")], null))
+
+      const queryClient = freshClient()
+      const { result, unmount } = renderHook(() => useNewsListQuery({ language: blankLanguage }), {
+        wrapper: makeWrapper(queryClient),
+      })
+
+      try {
+        await waitFor(() => expect(result.current.isSuccess).toBe(true))
+        expect(newsListMock).toHaveBeenCalledOnce()
+        expect(newsListMock.mock.calls[0]?.[0]).not.toHaveProperty("headers")
+      } finally {
+        unmount()
+        queryClient.clear()
+      }
+    }
+  )
+
+  it("trims Accept-Language before sending it on authenticated list requests", async () => {
+    newsListMock.mockResolvedValue(okPage([makeNews("lang-trim")], null))
+
+    const queryClient = freshClient()
+    const { result, unmount } = renderHook(() => useNewsListQuery({ language: " en " }), {
+      wrapper: makeWrapper(queryClient),
+    })
+
+    try {
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expect(newsListMock).toHaveBeenCalledOnce()
+      expect(newsListMock.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          headers: { "Accept-Language": "en" },
+        })
+      )
+    } finally {
+      unmount()
+      queryClient.clear()
+    }
+  })
 })
 
 // ── mergeNewsPages last-write-wins dedupe (news.ts:140) ───────────────────────

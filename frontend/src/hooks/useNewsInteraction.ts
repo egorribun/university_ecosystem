@@ -375,7 +375,8 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         interactions = (await response.json()) as NewsInteractions
       } else {
         const headers: Record<string, string> = {}
-        if (options.language) headers["Accept-Language"] = options.language
+        const acceptLanguage = options.language?.trim()
+        if (acceptLanguage) headers["Accept-Language"] = acceptLanguage
         if (ownWrites.get(newsId)?.()) headers["Cache-Control"] = "no-store"
         const response = await api.get<NewsInteractions>(`/news/${newsId}/interactions`, {
           ...(Object.keys(headers).length > 0 && { headers }),

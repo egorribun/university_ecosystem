@@ -288,9 +288,10 @@ const createNewsListQueryFn =
       params.cursor = pageParam
     }
 
+    const acceptLanguage = normalized.language.trim()
     const requestConfig = {
       query: params,
-      headers: { "Accept-Language": normalized.language },
+      ...(acceptLanguage ? { headers: { "Accept-Language": acceptLanguage } } : {}),
       signal,
       // The generated client returns AxiosError values when throwOnError is
       // omitted. Let TanStack Query enter its error state so the persisted
