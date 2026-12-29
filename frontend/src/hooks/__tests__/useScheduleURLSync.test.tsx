@@ -493,4 +493,38 @@ describe("useScheduleURLSync", () => {
       vi.useRealTimers()
     }
   })
+
+  it("resets an offset that becomes invalid when weekOffset and campus timezone change together", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      // Sunday 2026-06-21 in UTC and local time; Monday 2026-06-22 in Pacific/Kiritimati (UTC+14).
+      vi.setSystemTime(new Date("2026-06-21T12:00:00.000Z"))
+      let currentTimeZone: string | null = null
+      let currentWeekOffset = 0
+      mockUrlWeek("")
+      vi.mocked(useScheduleUIStore).mockImplementation((selector) =>
+        selector(buildState(currentWeekOffset))
+      )
+
+      const { rerender } = renderHook(() => useScheduleURLSync(), {
+        wrapper: ({ children }) => (
+          <CampusTimezoneProvider timeZone={currentTimeZone}>{children}</CampusTimezoneProvider>
+        ),
+      })
+
+      expect(mockSetParam).not.toHaveBeenCalled()
+      expect(mockSetWeekOffset).not.toHaveBeenCalled()
+
+      currentWeekOffset = 14282767
+      currentTimeZone = "Pacific/Kiritimati"
+      act(() => {
+        rerender()
+      })
+
+      expect(mockSetParam).not.toHaveBeenCalled()
+      expect(mockSetWeekOffset).toHaveBeenCalledWith(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

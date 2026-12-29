@@ -139,16 +139,17 @@ export function useScheduleURLSync(
       return
     }
 
+    if (timeZoneChanged && !isValidWeekOffset(weekOffset, getCampusToday(new Date(), timeZone))) {
+      setWeekOffset(0)
+      return
+    }
+
     if (weekOffsetChanged) {
       const expected: number | "" = weekOffset === 0 ? "" : weekOffset
       const expectedURL = String(expected)
       if (expectedURL !== urlWeek) {
         setParam("w", expected)
       }
-    }
-
-    if (timeZoneChanged && !isValidWeekOffset(weekOffset, getCampusToday(new Date(), timeZone))) {
-      setWeekOffset(0)
     }
   }, [urlWeek, weekOffset, setWeekOffset, setParam, timeZone])
 }
