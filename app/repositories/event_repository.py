@@ -35,9 +35,9 @@ from app.repositories.text_search import (
 from app.schemas.dtos import (
     EventAttendanceDTO,
     EventDTO,
-    EventFileDTO,
     EventSearchResultDTO,
 )
+from app.schemas.dtos.event import event_file_dtos
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -342,17 +342,12 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         return [
             EventSearchResultDTO(
                 rank=float(row[3]) if rank_expr is not None else None,
-                event=row[0] if isinstance(row[0], EventDTO) else self._to_dto(row[0]),
+                event=self._to_dto(row[0]),
                 participant_count=row[1] or 0,
                 user_attendance=EventAttendanceDTO.model_validate(row[2])
                 if row[2]
                 else None,
-                files=()
-                if isinstance(row[0], EventDTO)
-                else tuple(
-                    EventFileDTO.model_validate(f)
-                    for f in sorted(row[0].files, key=lambda item: item.id)
-                ),
+                files=event_file_dtos(row[0].files),
             )
             for row in rows
         ]
@@ -409,14 +404,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
             event=self._to_dto(first[0]),
             participant_count=first[1] or 0,
             user_attendance=attendance_dto,
-            files=(
-                tuple(
-                    EventFileDTO.model_validate(f)
-                    for f in sorted(first[0].files, key=lambda item: item.id)
-                )
-                if include_files
-                else ()
-            ),
+            files=event_file_dtos(first[0].files) if include_files else (),
         )
 
     async def has_current_attendance(

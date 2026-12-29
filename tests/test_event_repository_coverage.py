@@ -1,5 +1,6 @@
 import datetime
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -185,10 +186,8 @@ async def test_event_repository_search_events_postgres_query_builder():
     # Mock AsyncDatabaseSession to verify generated SQL statement without running on SQLite
     mock_db = AsyncMock()
     mock_result = MagicMock()
-    # Mocking result.all() to return a mock row with a real EventDTO
-    from app.schemas.dtos import EventDTO
-
-    mock_event_dto = EventDTO(
+    # Mocking result.all() to return a mock row shaped like an Event ORM object
+    mock_event_row = SimpleNamespace(
         id=uuid.uuid4(),
         title="Rust Conf",
         title_en="Rust Conf EN",
@@ -207,8 +206,9 @@ async def test_event_repository_search_events_postgres_query_builder():
         image_url=None,
         about=None,
         about_en=None,
+        files=[],
     )
-    mock_row = (mock_event_dto, 1, None, 0.5)
+    mock_row = (mock_event_row, 1, None, 0.5)
     mock_result.all.return_value = [mock_row]
     mock_db.execute.return_value = mock_result
 

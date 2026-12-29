@@ -23,6 +23,7 @@ from app.models import Event
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas import schemas
 from app.schemas.dtos import EventAttendanceDTO, EventDTO, EventFileDTO
+from app.schemas.dtos.event import event_file_dtos
 from app.services import attendance_tokens, stats_cache
 from app.services.content_media import delete_unreferenced_owned_event_image
 from app.utils.edit_version import edit_needs_write, edit_version
@@ -808,12 +809,7 @@ class EventService:
             self.serialize_event(
                 event,
                 normalized_locale,
-                files=()
-                if isinstance(event, EventDTO)
-                else tuple(
-                    EventFileDTO.model_validate(f)
-                    for f in sorted(event.files, key=lambda item: item.id)
-                ),
+                files=event_file_dtos(event.files),
                 is_registered=True,
                 my_qr_token=attendance_tokens.issue_token(user_attendance),
             )
@@ -888,12 +884,7 @@ class EventService:
                     event,
                     normalized_locale,
                     participant_count=participant_count,
-                    files=()
-                    if isinstance(event, EventDTO)
-                    else tuple(
-                        EventFileDTO.model_validate(f)
-                        for f in sorted(event.files, key=lambda item: item.id)
-                    ),
+                    files=event_file_dtos(event.files),
                     is_registered=True,
                     my_qr_token=qr_token,
                 )
