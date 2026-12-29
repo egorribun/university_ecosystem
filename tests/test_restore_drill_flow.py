@@ -135,7 +135,6 @@ class SimWorld:
         self.restored_rows: list[tuple[Any, ...]] = []
         self.buckets: dict[tuple[int, str], dict[str, bytes]] = {}
         self.manifests: dict[str, dict[str, Any]] = {}
-        self.roles = ["ue_rls_bypass"]
         self.fault = ""
         self.restore_error: Exception | None = None
         self.fail_puts_after: int | None = None
@@ -254,7 +253,6 @@ class SimConnection:
             drill_io.CREATE_TABLE_SQL: [],
             drill_io.ROWS_SQL: rows,
             drill_io.ALEMBIC_SQL: [(head,)],
-            drill_io.ROLES_SQL: [(role,) for role in world.roles],
             drill_io.COUNTS_SQL: [
                 ("users", 1 if restored and fault == "table_drift" else 0),
                 ("alembic_version", 1),
@@ -1673,3 +1671,48 @@ def test_a_refused_run_command_exits_with_two(
         runners=drill.Runners(docker=docker, process=process),
     )
     assert result == 2
+
+
+def test_collect_source_facts_omits_unused_cluster_role_query(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ctx, _world, _docker, _process = install(monkeypatch, tmp_path)
+    ctx.src_db = targets.DatabaseEndpoint(
+        role="src-db",
+        container="ue-restore-drill-test-src-db",
+        port=45199,
+        user="drill_admin",
+        password=ctx.source_password,
+        database=ctx.identity.source_database,
+    )
+    ctx.guard.register_endpoint("127.0.0.1", 45199, "src-db")
+    executed: list[str] = []
+    responses: dict[str, list[tuple[Any, ...]]] = {
+        drill_io.ALEMBIC_SQL: [("head",)],
+        drill_io.COUNTS_SQL: [("users", 1)],
+        drill_io.COLUMNS_SQL: [("users", "id", "bigint", "NO")],
+        drill_io.INDEXES_SQL: [("users", "ix_users", "CREATE INDEX")],
+        drill_io.CONSTRAINTS_SQL: [("users", "pk_users", "PRIMARY KEY (id)")],
+    }
+
+    class RecordingConnection:
+        def __enter__(self) -> RecordingConnection:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        def execute(self, statement: str, parameters: Any = None) -> SimResult:
+            executed.append(statement)
+            return SimResult(responses[statement])
+
+    monkeypatch.setattr(
+        psycopg, "connect", lambda _url, **_kwargs: RecordingConnection()
+    )
+
+    facts = drill._collect_source_facts(ctx)
+
+    assert all("pg_roles" not in stmt for stmt in executed)
+    assert not hasattr(facts, "roles")
+    assert not hasattr(drill, "BOOTSTRAP_ROLES_DIR")
+    assert not hasattr(drill_io, "read_cluster_roles")

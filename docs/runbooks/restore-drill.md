@@ -45,7 +45,7 @@ owner decides it, the numbers apply to the drill's synthetic dataset only.
    for this disposable source whose single writer never overwrites or deletes.
    The manifest therefore says `operator_quiesced` although the source was live.
 5. **Simulates the disaster.** Stops the writer, reads reference facts from the
-   source (Alembic revision, per-table row counts, schema digest, roles) and
+   source (Alembic revision, per-table row counts, schema digest) and
    destroys the source containers and volumes.
 6. **Recovers (timed).** Runs in order: `provision_database` (starts a fresh
    database), `provision_object_bucket` (creates a fresh bucket),

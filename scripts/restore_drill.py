@@ -60,7 +60,6 @@ from scripts.restore_drill_writer import SyntheticWriter
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SANDBOX_COMPOSE = REPO_ROOT / "docker-compose.sandbox.yml"
-BOOTSTRAP_ROLES_DIR = REPO_ROOT / "infrastructure" / "postgres-roles"
 RESTORE_OBJECT_PREFIX = "drill-restore"
 BACKUP_KEY_PREFIX = "database"
 REGION = "us-east-1"
@@ -141,7 +140,6 @@ class SourceFacts:
     alembic: list[str]
     table_counts: dict[str, int]
     schema: str
-    roles: list[str]
 
 
 @dataclass
@@ -485,7 +483,6 @@ def _collect_source_facts(ctx: RunContext) -> SourceFacts:
             alembic=drill_io.read_alembic_revisions(connection),
             table_counts=drill_io.read_table_counts(connection),
             schema=drill_io.read_schema_fingerprint(connection),
-            roles=drill_io.read_cluster_roles(connection),
         )
 
 

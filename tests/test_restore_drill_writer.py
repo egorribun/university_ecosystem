@@ -215,7 +215,6 @@ def test_readers_map_rows_and_fingerprint_catalog_output() -> None:
     results: dict[str, list[tuple[Any, ...]]] = {
         drill_io.ROWS_SQL: [(1, T0, "k1", 3, "h" * 64, "ct")],
         drill_io.ALEMBIC_SQL: [("rev1",)],
-        drill_io.ROLES_SQL: [("ue_rls_bypass",)],
         drill_io.COUNTS_SQL: [("users", 0), ("events", 4)],
         drill_io.COLUMNS_SQL: [("users", "id", "bigint", "NO")],
         drill_io.INDEXES_SQL: [("users", "ix", "CREATE INDEX")],
@@ -227,7 +226,6 @@ def test_readers_map_rows_and_fingerprint_catalog_output() -> None:
     rows = drill_io.read_rows(connection)
     assert rows == [checks.RestoredRow(1, T0, "k1", 3, "h" * 64, "ct")]
     assert drill_io.read_alembic_revisions(connection) == ["rev1"]
-    assert drill_io.read_cluster_roles(connection) == ["ue_rls_bypass"]
     assert drill_io.read_table_counts(connection) == {"users": 0, "events": 4}
     assert drill_io.read_usable_probe(connection) == (3, 9)
     assert drill_io.read_newest_row(connection) == ("k9", "h" * 64)

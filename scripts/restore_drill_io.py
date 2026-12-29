@@ -44,10 +44,6 @@ ROWS_SQL = (
     "FROM restore_drill_writes ORDER BY seq"
 )
 ALEMBIC_SQL = "SELECT version_num FROM alembic_version ORDER BY version_num"
-ROLES_SQL = (
-    "SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' AND NOT rolsuper "
-    "ORDER BY rolname"
-)
 # An exact row count per table without interpolating names in Python: the
 # statement is generated and run inside the database by query_to_xml.
 COUNTS_SQL = (
@@ -167,10 +163,6 @@ def read_rows(connection: Any) -> list[RestoredRow]:
 
 def read_alembic_revisions(connection: Any) -> list[str]:
     return [str(row[0]) for row in connection.execute(ALEMBIC_SQL).fetchall()]
-
-
-def read_cluster_roles(connection: Any) -> list[str]:
-    return [str(row[0]) for row in connection.execute(ROLES_SQL).fetchall()]
 
 
 def read_table_counts(connection: Any) -> dict[str, int]:
