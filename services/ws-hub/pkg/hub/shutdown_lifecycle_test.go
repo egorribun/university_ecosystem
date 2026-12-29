@@ -1606,6 +1606,23 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 		assert.Zero(t, h.lastChatSeq.Load())
 	})
 
+	t.Run("handleNotifications after stopped flag set before drain closes is not broadcast or acked", func(t *testing.T) {
+		acks.Store(0)
+		h := setupTestHub()
+		h.stopped.Store(true)
+
+		notifMsg := &nats.Msg{
+			Subject: "notifications.user-1",
+			Reply:   "$JS.ACK.NOTIFICATIONS.ws-hub-notif.1.57.57.1700000000000000000.0",
+			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
+		}
+
+		h.handleNotifications(context.Background())(notifMsg)
+
+		assert.Empty(t, h.Broadcast)
+		assert.Zero(t, acks.Load())
+	})
+
 	t.Run("enqueueChatDelivery after Stop is not broadcast or acked", func(t *testing.T) {
 		acks.Store(0)
 		h := setupTestHub()

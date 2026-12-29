@@ -133,6 +133,29 @@ func TestTryForceRefreshJWKS_RespectsCooldown(t *testing.T) {
 	assert.Equal(t, cooldownStamp, _lastJWKSForceRefreshUnix.Load())
 }
 
+func TestTryForceRefreshJWKS_EmptyURLReturnsEarly(t *testing.T) {
+	previous := _lastJWKSForceRefreshUnix.Load()
+	oldCAS := jwksForceRefreshCASFunc
+	t.Cleanup(func() {
+		_lastJWKSForceRefreshUnix.Store(previous)
+		jwksForceRefreshCASFunc = oldCAS
+	})
+
+	_lastJWKSForceRefreshUnix.Store(0)
+
+	var casCalls int
+	jwksForceRefreshCASFunc = func(old, updated int64) bool {
+		casCalls++
+		return oldCAS(old, updated)
+	}
+
+	h := setupTestHub()
+	h.tryForceRefreshJWKS(context.Background())
+
+	assert.Zero(t, casCalls)
+	assert.Zero(t, _lastJWKSForceRefreshUnix.Load())
+}
+
 func TestHandleUpgrade_NilConfigAndLoggerSafetyAndAuthMetrics(t *testing.T) {
 	beforeToken := testutil.ToFloat64(AuthFailuresTotal.WithLabelValues("invalid_token"))
 	beforeOrigin := testutil.ToFloat64(AuthFailuresTotal.WithLabelValues("origin_rejected"))
