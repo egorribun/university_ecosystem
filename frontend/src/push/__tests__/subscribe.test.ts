@@ -2480,6 +2480,26 @@ describe("subscribe", () => {
         expect(saveSubscription).toHaveBeenLastCalledWith(fresh.toJSON(), undefined)
       })
 
+      it("persists again when a dropped endpoint returns the same subscription after unsubscribe fails", async () => {
+        const stale = {
+          ...makeSub(),
+          unsubscribe: vi.fn().mockRejectedValue(new Error("unsubscribe failed")),
+        }
+        const registration = makeReg(stale)
+        registration.pushManager.subscribe.mockResolvedValue(stale)
+        setIdentity("owner-a")
+        storageMod.pushOwnerStorage.set("owner-a")
+        storageMod.pushSubStorage.set(stale.toJSON())
+
+        await withExpectedConsole("warn", "Failed to unsubscribe push subscription", () =>
+          expect(ensure(registration, { droppedEndpoint: stale.endpoint })).resolves.toBe(stale)
+        )
+
+        expect(stale.unsubscribe).toHaveBeenCalledOnce()
+        expect(saveSubscription).toHaveBeenCalledOnce()
+        expect(saveSubscription).toHaveBeenCalledWith(stale.toJSON(), undefined)
+      })
+
       it("aborts without caching anything when the identity changes during the server write", async () => {
         const registration = makeReg()
         setIdentity("owner-a")

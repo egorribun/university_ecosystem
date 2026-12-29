@@ -664,6 +664,7 @@ async function runEnsurePushSubscription(
   // POST that re-binds an endpoint after an account change.
   const shouldPersist =
     topics !== undefined ||
+    options?.droppedEndpoint === sub.endpoint ||
     pushOwnerStorage.get() !== owner ||
     JSON.stringify(pushSubStorage.get()) !== JSON.stringify(payload)
 
