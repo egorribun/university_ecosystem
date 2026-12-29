@@ -487,6 +487,9 @@ func TestInternalAPIAuthClient_InvalidateRoomAuthorizationBoundsRedisTimeout(t *
 		}
 	}()
 
+	// The option makes the hung reply show the deadline the call carries. The
+	// hub's own client does not set it: there ReadTimeout bounds a hung reply
+	// and the deadline bounds the wait for a connection.
 	rc := goredis.NewClient(&goredis.Options{
 		Addr:     ln.Addr().String(),
 		Protocol: 2,
