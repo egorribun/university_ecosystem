@@ -2097,3 +2097,19 @@ describe("an edit by someone else against a message whose own edit was just save
     ).toBe("mine")
   })
 })
+
+describe("typing indicator echoes", () => {
+  it("ignores typing frames sent by the current user while showing peer typing", async () => {
+    const { socket, result } = await connected({ currentUserId: "me" })
+
+    act(() => socket.receive({ type: "typing", chat_id: CHAT, user_id: "me", user_name: "Me" }))
+    expect(result.current.getTypingUsersForChat(CHAT)).toStrictEqual([])
+
+    act(() =>
+      socket.receive({ type: "typing", chat_id: CHAT, user_id: "peer-1", user_name: "Peer" })
+    )
+    expect(result.current.getTypingUsersForChat(CHAT)).toStrictEqual([
+      { userId: "peer-1", userName: "Peer" },
+    ])
+  })
+})

@@ -1316,6 +1316,7 @@ export function useChatWebSocket({
               }
 
               case "typing": {
+                if (validated.user_id === currentUserId) break
                 // Per-chat cap replaces global 100 cap (was).
                 // Global cap starved low-activity chats when many chats were active.
                 const MAX_TYPING_PER_CHAT = 20
