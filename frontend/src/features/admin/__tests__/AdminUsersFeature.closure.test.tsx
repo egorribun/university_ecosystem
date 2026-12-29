@@ -488,7 +488,7 @@ describe("AdminUsersFeature closure", () => {
   it("opens, confirms, and closes the delete dialog with invalidation", async () => {
     renderFeature()
 
-    const deleteButtons = screen.getAllByRole("button", { name: "users.table.deleteUser" })
+    const deleteButtons = screen.getAllByRole("button", { name: "users.table.deleteUserFor" })
     expect(deleteButtons.length).toBeGreaterThan(0)
     fireEvent.click(deleteButtons[0]!)
 
@@ -503,7 +503,7 @@ describe("AdminUsersFeature closure", () => {
 
     // Exercise the mobile-card delete callback and the dialog cancel path.
     const mobileDeleteButton = screen
-      .getAllByRole("button", { name: "users.table.deleteUser" })
+      .getAllByRole("button", { name: "users.table.deleteUserFor" })
       .at(-1)
     expect(mobileDeleteButton).toBeDefined()
     fireEvent.click(mobileDeleteButton!)
@@ -678,7 +678,7 @@ describe("AdminUsersFeature mutation failure feedback", () => {
     fireEvent.change(studentGroup, { target: { value: "g2" } })
     expect(await screen.findByRole("alert")).toBeInTheDocument()
 
-    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUser" })[0]!)
+    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUserFor" })[0]!)
     fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }))
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true")
 
@@ -695,7 +695,7 @@ describe("AdminUsersFeature mutation failure feedback", () => {
 
     // The new acting admin can start deleting the same target before the old
     // admin's request completes. The old completion must not close this dialog.
-    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUser" })[0]!)
+    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUserFor" })[0]!)
     fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }))
     expect(apiDeleteMock).toHaveBeenCalledTimes(2)
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true")
@@ -725,7 +725,7 @@ describe("AdminUsersFeature mutation failure feedback", () => {
 
     fireEvent.click(
       within(screen.getByTestId("admin-users-row-u-student")).getByRole("button", {
-        name: "users.table.deleteUser",
+        name: "users.table.deleteUserFor",
       })
     )
     fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }))
@@ -733,7 +733,7 @@ describe("AdminUsersFeature mutation failure feedback", () => {
 
     fireEvent.click(
       within(screen.getByTestId("admin-users-row-u-student-empty")).getByRole("button", {
-        name: "users.table.deleteUser",
+        name: "users.table.deleteUserFor",
       })
     )
     fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }))
@@ -760,7 +760,7 @@ describe("AdminUsersFeature mutation failure feedback", () => {
     apiDeleteMock.mockRejectedValueOnce(new Error("upstream detail"))
     renderFeature()
 
-    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUser" })[0]!)
+    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUserFor" })[0]!)
     fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }))
 
     const alert = await screen.findByRole("alert")
@@ -849,7 +849,7 @@ describe("AdminUsersFeature MFA step-up", () => {
     apiDeleteMock.mockRejectedValueOnce(stepUpRequired())
     renderFeature()
 
-    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUser" })[0]!)
+    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUserFor" })[0]!)
     fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }))
 
     expect(await screen.findByTestId("step-up-dialog")).toBeInTheDocument()
@@ -872,7 +872,7 @@ describe("AdminUsersFeature MFA step-up", () => {
     apiDeleteMock.mockRejectedValue(stepUpRequired())
     renderFeature()
 
-    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUser" })[0]!)
+    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUserFor" })[0]!)
     fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }))
     fireEvent.click(await screen.findByRole("button", { name: "step-up-complete" }))
 
@@ -887,12 +887,12 @@ describe("AdminUsersFeature MFA step-up", () => {
     apiDeleteMock.mockReturnValueOnce(firstDelete.promise as never)
     renderFeature()
 
-    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUser" })[0]!)
+    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUserFor" })[0]!)
     fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }))
     // While that deletion is in flight the administrator opens another account.
     fireEvent.click(
       within(screen.getByTestId("admin-users-row-u-student-empty")).getByRole("button", {
-        name: "users.table.deleteUser",
+        name: "users.table.deleteUserFor",
       })
     )
 
@@ -950,7 +950,7 @@ describe("AdminUsersFeature MFA step-up", () => {
     const askToDeleteStudent = () =>
       fireEvent.click(
         within(screen.getByTestId("admin-users-row-u-student")).getByRole("button", {
-          name: "users.table.deleteUser",
+          name: "users.table.deleteUserFor",
         })
       )
 

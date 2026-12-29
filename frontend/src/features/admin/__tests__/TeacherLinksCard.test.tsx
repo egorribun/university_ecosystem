@@ -51,7 +51,7 @@ function renderCard(user: { id: string } | null = { id: "admin-1" }) {
       </QueryClientProvider>
     </I18nextProvider>
   )
-  return { ...view, client, translated }
+  return { ...view, client, i18n, translated }
 }
 
 beforeEach(() => {
@@ -294,6 +294,83 @@ describe("TeacherLinksCard", () => {
       "/schedule/unlinked-teachers",
     ])
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it("resets a selected account when a refetch no longer includes it", async () => {
+    let accounts = ACCOUNTS
+    vi.mocked(api.get).mockImplementation(async (url: string) => ({
+      data: url === "/schedule/unlinked-teachers" ? unlinked : accounts,
+    }))
+    const user = userEvent.setup()
+    const { client } = renderCard()
+
+    const select = await screen.findByRole("combobox", { name: "Account for “A. Lovelace”" })
+    await within(select).findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    const linkButton = screen.getByRole("button", { name: "Link “A. Lovelace”" })
+
+    await user.selectOptions(select, "t-1")
+    expect(select).toHaveValue("t-1")
+    expect(linkButton).toBeEnabled()
+
+    accounts = ACCOUNTS.filter((account) => account.id === "t-2")
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["schedule", "teacher-accounts", "admin-1"] })
+    })
+
+    await waitFor(() =>
+      expect(
+        within(select).queryByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+      ).not.toBeInTheDocument()
+    )
+    expect(within(select).getByRole("option", { name: "noname@example.com" })).toBeInTheDocument()
+    expect(select).toHaveValue("")
+    expect(select).toHaveDisplayValue(enAdmin.teacherLinks.choose)
+    expect(linkButton).toBeDisabled()
+
+    accounts = ACCOUNTS
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["schedule", "teacher-accounts", "admin-1"] })
+    })
+
+    await within(select).findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    expect(select).toHaveValue("")
+    expect(select).toHaveDisplayValue(enAdmin.teacherLinks.choose)
+    expect(linkButton).toBeDisabled()
+  })
+
+  it("clears a selected account when the signed-in admin changes", async () => {
+    const user = userEvent.setup()
+    const { client, i18n, rerender } = renderCard({ id: "admin-1" })
+
+    const select = await screen.findByRole("combobox", { name: "Account for “A. Lovelace”" })
+    await within(select).findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    const linkButton = screen.getByRole("button", { name: "Link “A. Lovelace”" })
+
+    await user.selectOptions(select, "t-1")
+    expect(select).toHaveValue("t-1")
+    expect(linkButton).toBeEnabled()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={client}>
+          <AuthContext value={{ user: { id: "admin-2" } } as ContextType<typeof AuthContext>}>
+            <TeacherLinksCard />
+          </AuthContext>
+        </QueryClientProvider>
+      </I18nextProvider>
+    )
+
+    await waitFor(() =>
+      expect(client.getQueryState(["schedule", "teacher-accounts", "admin-2"])?.status).toBe(
+        "success"
+      )
+    )
+    const nextSelect = await screen.findByRole("combobox", { name: "Account for “A. Lovelace”" })
+    await within(nextSelect).findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    const nextLinkButton = screen.getByRole("button", { name: "Link “A. Lovelace”" })
+    expect(nextSelect).toHaveValue("")
+    expect(nextSelect).toHaveDisplayValue(enAdmin.teacherLinks.choose)
+    expect(nextLinkButton).toBeDisabled()
   })
 
   it("asks for nothing without an account", async () => {

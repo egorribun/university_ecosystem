@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Self
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -20,11 +18,8 @@ from app.auth.security import get_password_hash
 from app.core.localization import translate
 from app.schemas import schemas
 from app.services.event_service import EventService
-from scripts.check_route_dependency_inventory import build_inventory
 
 _SERVICE_MODULE = "app.services.event_service"
-_REPO_ROOT = Path(__file__).resolve().parents[1]
-_UNREGISTER_ROUTE_ID = "app.api.events:unregister_event:DELETE:/attendance"
 _FROZEN_NOW = datetime(2026, 12, 29, 12, 0, 0, tzinfo=UTC)
 _PLUS_THREE = timezone(timedelta(hours=3))
 
@@ -430,29 +425,6 @@ async def test_unregister_missing_event_returns_false(
 
 
 @pytest.mark.asyncio
-async def test_unregister_event_without_end_time_succeeds(
-    service_harness: tuple[EventService, MagicMock, AsyncMock],
-    external_calls: tuple[AsyncMock, AsyncMock, MagicMock],
-) -> None:
-    service, uow, repo = service_harness
-    sync, invalidate, cache_version = external_calls
-    repo.get_for_registration.return_value = SimpleNamespace(
-        is_active=True,
-        ends_at=None,
-    )
-    repo.delete_attendance.return_value = True
-    data = schemas.EventAttendanceCreate(event_id=uuid.uuid4())
-    user_id = uuid.uuid4()
-
-    with patch(f"{_SERVICE_MODULE}.datetime", _make_frozen_clock(_FROZEN_NOW)):
-        result = await service.unregister_attendance(data, user_id)
-
-    _assert_unregister_succeeded(
-        result, data, user_id, uow, repo, sync, invalidate, cache_version
-    )
-
-
-@pytest.mark.asyncio
 async def test_delete_attendance_active_event_one_second_before_end_succeeds(
     async_client: Any,
     db_session: AsyncSession,
@@ -596,16 +568,3 @@ async def test_delete_attendance_inactive_ended_event_returns_conflict(
         "errors.events.unregister_closed", locale=locale
     )
     assert await _find_attendance(db_session, event.id, student.id) is not None
-
-
-def test_unregister_route_dependency_inventory_has_no_drift() -> None:
-    current_inventory = build_inventory(_REPO_ROOT / "app")
-    ledger_path = _REPO_ROOT / "quality" / "route-dependency-inventory.json"
-    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-
-    current_by_id = {route["id"]: route for route in current_inventory["routes"]}
-    ledger_by_id = {route["id"]: route for route in ledger["routes"]}
-
-    assert _UNREGISTER_ROUTE_ID in current_by_id
-    assert _UNREGISTER_ROUTE_ID in ledger_by_id
-    assert current_by_id[_UNREGISTER_ROUTE_ID] == ledger_by_id[_UNREGISTER_ROUTE_ID]

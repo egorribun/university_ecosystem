@@ -1267,8 +1267,9 @@ describe("Schedule page behavior", () => {
     // The fixed box the shared Snackbar places the visible toast in.
     const box = document.querySelector<HTMLElement>(".z-toast")
     expect(box).toHaveTextContent("Lesson saved")
-    expect(box).toHaveClass("left-1/2", "-translate-x-1/2", "md:bottom-8")
+    expect(box).toHaveClass("inset-x-4", "flex", "justify-center", "md:bottom-8")
     expect(box).not.toHaveClass("top-1/2")
+    expect(box).not.toHaveClass("left-1/2", "-translate-x-1/2")
   })
 
   it.each([false, true])(

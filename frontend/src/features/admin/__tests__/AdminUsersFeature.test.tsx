@@ -1,7 +1,7 @@
 import type { ContextType } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { AxiosError, AxiosHeaders, type AxiosResponse } from "axios"
+import { AxiosError, AxiosHeaders, type AxiosRequestConfig, type AxiosResponse } from "axios"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -285,9 +285,11 @@ describe("AdminUsersFeature behavioral contracts", () => {
     expect(within(desktopStudentGroup).getByRole("option", { name: "Beta" })).toHaveValue("g2")
     expect(desktopStudentGroup).toHaveValue("g1")
 
-    const desktopDeleteButton = within(studentRow).getByRole("button", { name: "Delete user" })
-    expect(desktopDeleteButton).toHaveAttribute("aria-label", "Delete user")
-    expect(desktopDeleteButton).toHaveAttribute("title", "Delete user")
+    const desktopDeleteButton = within(studentRow).getByRole("button", {
+      name: "Delete user Alice Student",
+    })
+    expect(desktopDeleteButton).toHaveAttribute("aria-label", "Delete user Alice Student")
+    expect(desktopDeleteButton).toHaveAttribute("title", "Delete user Alice Student")
 
     const unassignedRow = getDesktopRow(table, "Bob Unassigned")
     const unassignedSelect = within(unassignedRow).getByRole("combobox", {
@@ -317,13 +319,15 @@ describe("AdminUsersFeature behavioral contracts", () => {
 
     const currentCard = getMobileCard("Current Admin")
     expect(
-      within(currentCard).queryByRole("button", { name: "Delete user" })
+      within(currentCard).queryByRole("button", { name: /^Delete user/ })
     ).not.toBeInTheDocument()
 
     const studentCard = getMobileCard("Alice Student")
-    const mobileDeleteButton = within(studentCard).getByRole("button", { name: "Delete user" })
-    expect(mobileDeleteButton).toHaveAttribute("aria-label", "Delete user")
-    expect(mobileDeleteButton).toHaveAttribute("title", "Delete user")
+    const mobileDeleteButton = within(studentCard).getByRole("button", {
+      name: "Delete user Alice Student",
+    })
+    expect(mobileDeleteButton).toHaveAttribute("aria-label", "Delete user Alice Student")
+    expect(mobileDeleteButton).toHaveAttribute("title", "Delete user Alice Student")
 
     const mobileGroupSelect = within(studentCard).getByRole("combobox", {
       name: "Group for Alice Student",
@@ -445,12 +449,10 @@ describe("AdminUsersFeature behavioral contracts", () => {
     const table = await screen.findByRole("table")
     const studentRow = getDesktopRow(table, "Alice Student")
 
-    await user.click(within(studentRow).getByRole("button", { name: "Delete user" }))
+    await user.click(within(studentRow).getByRole("button", { name: "Delete user Alice Student" }))
 
     const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
-    expect(dialog).toHaveAccessibleDescription(
-      "Are you sure you want to delete this user? This action cannot be undone."
-    )
+    expect(dialog).toHaveAccessibleDescription(/Alice Student/)
     const confirmButton = within(dialog).getByRole("button", { name: "Delete" })
     const cancelButton = within(dialog).getByRole("button", { name: "Cancel" })
 
@@ -481,7 +483,9 @@ describe("AdminUsersFeature behavioral contracts", () => {
     const table = await screen.findByRole("table")
 
     await user.click(
-      within(getDesktopRow(table, "Alice Student")).getByRole("button", { name: "Delete user" })
+      within(getDesktopRow(table, "Alice Student")).getByRole("button", {
+        name: "Delete user Alice Student",
+      })
     )
     const firstDialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
     await user.click(within(firstDialog).getByRole("button", { name: "Delete" }))
@@ -496,7 +500,9 @@ describe("AdminUsersFeature behavioral contracts", () => {
     // Re-open delete for the exact same user under the new admin before confirming:
     // the prior admin's in-flight scope must have been cleared.
     await user.click(
-      within(getDesktopRow(table, "Alice Student")).getByRole("button", { name: "Delete user" })
+      within(getDesktopRow(table, "Alice Student")).getByRole("button", {
+        name: "Delete user Alice Student",
+      })
     )
     const nextDialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
     const nextConfirmButton = within(nextDialog).getByRole("button", { name: "Delete" })
@@ -558,7 +564,9 @@ describe("AdminUsersFeature behavioral contracts", () => {
     rerenderWithAuth(makeAuthValue(currentAdmin, false, { requireMfa }))
 
     await user.click(
-      within(getDesktopRow(table, "Alice Student")).getByRole("button", { name: "Delete user" })
+      within(getDesktopRow(table, "Alice Student")).getByRole("button", {
+        name: "Delete user Alice Student",
+      })
     )
     const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
     await user.click(within(dialog).getByRole("button", { name: "Delete" }))
@@ -601,7 +609,9 @@ describe("AdminUsersFeature behavioral contracts", () => {
     const table = await screen.findByRole("table")
 
     await user.click(
-      within(getDesktopRow(table, "Carol Teacher")).getByRole("button", { name: "Delete user" })
+      within(getDesktopRow(table, "Carol Teacher")).getByRole("button", {
+        name: "Delete user Carol Teacher",
+      })
     )
     const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
     await user.click(within(dialog).getByRole("button", { name: "Delete" }))
@@ -614,5 +624,151 @@ describe("AdminUsersFeature behavioral contracts", () => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["admin", "users"] })
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["schedule", "teacher-accounts"] })
     })
+  })
+
+  it("keeps the current table page when loading more users", async () => {
+    const firstPage: AdminUser[] = Array.from({ length: 50 }, (_, index) => ({
+      id: `u-${index + 1}`,
+      full_name: `User ${index + 1}`,
+      email: `user${index + 1}@example.edu`,
+      role: "student",
+      group_id: null,
+      avatar_url: null,
+    }))
+    const secondPage: AdminUser[] = Array.from({ length: 10 }, (_, index) => ({
+      id: `u-${index + 51}`,
+      full_name: `User ${index + 51}`,
+      email: `user${index + 51}@example.edu`,
+      role: "student",
+      group_id: null,
+      avatar_url: null,
+    }))
+    let usersPageCalls = 0
+    apiGetMock.mockImplementation(async (url: string) => {
+      if (url === "/groups") return makeAxiosResponse(sampleGroups)
+      if (url === "/users") {
+        usersPageCalls += 1
+        return makeAxiosResponse(usersPageCalls === 1 ? firstPage : secondPage)
+      }
+      return makeAxiosResponse([])
+    })
+
+    const { user } = renderFeature()
+    await screen.findByRole("table")
+    expect(screen.getByText("Page 1 of 5")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Go to last page" }))
+    expect(screen.getByText("Page 5 of 5")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Load more" }))
+    await screen.findByText(/Page \d+ of 6/)
+
+    expect(apiGetMock).toHaveBeenCalledWith(
+      "/users",
+      expect.objectContaining({
+        params: { limit: 50, after_id: "u-50" },
+      })
+    )
+    expect(screen.getByText("Page 5 of 6")).toBeInTheDocument()
+  })
+
+  it("resets back to page 1 when debounced filters change", async () => {
+    const allUsers: AdminUser[] = Array.from({ length: 50 }, (_, index) => ({
+      id: `u-${index + 1}`,
+      full_name: `User ${index + 1}`,
+      email: `user${index + 1}@example.edu`,
+      role: "student",
+      group_id: null,
+      avatar_url: null,
+    }))
+    const filteredUsers = allUsers.slice(0, 25)
+    apiGetMock.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
+      if (url === "/groups") return makeAxiosResponse(sampleGroups)
+      if (url === "/users") {
+        const params = config?.params as { full_name?: string } | undefined
+        return makeAxiosResponse(params?.full_name === "Alice" ? filteredUsers : allUsers)
+      }
+      return makeAxiosResponse([])
+    })
+
+    const { user } = renderFeature()
+    expect(await screen.findByText("Page 1 of 5")).toBeInTheDocument()
+
+    const searchInput = screen.getByLabelText("Full name")
+    // Populate both filter cache slots so switching back keeps the table mounted.
+    fireEvent.change(searchInput, { target: { value: "Alice" } })
+    expect(await screen.findByText("Page 1 of 3")).toBeInTheDocument()
+
+    fireEvent.change(searchInput, { target: { value: "" } })
+    expect(await screen.findByText("Page 1 of 5")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Go to last page" }))
+    expect(await screen.findByText("Page 5 of 5")).toBeInTheDocument()
+
+    fireEvent.change(searchInput, { target: { value: "Alice" } })
+    expect(await screen.findByText("Page 1 of 3")).toBeInTheDocument()
+  })
+
+  it("clamps to the new last page when deleting the final user shrinks the table", async () => {
+    const allUsers: AdminUser[] = Array.from({ length: 41 }, (_, index) => ({
+      id: `u-${index + 1}`,
+      full_name: `User ${index + 1}`,
+      email: `user${index + 1}@example.edu`,
+      role: "student",
+      group_id: null,
+      avatar_url: null,
+    }))
+    let currentUsers = allUsers
+    apiGetMock.mockImplementation(async (url: string) => {
+      if (url === "/groups") return makeAxiosResponse(sampleGroups)
+      if (url === "/users") return makeAxiosResponse(currentUsers)
+      return makeAxiosResponse([])
+    })
+    apiDeleteMock.mockImplementationOnce(async () => {
+      currentUsers = allUsers.slice(0, 40)
+      return makeAxiosResponse({ success: true })
+    })
+
+    const { user } = renderFeature()
+    const table = await screen.findByRole("table")
+    expect(screen.getByText("Page 1 of 5")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Go to last page" }))
+    expect(screen.getByText("Page 5 of 5")).toBeInTheDocument()
+
+    await user.click(
+      within(getDesktopRow(table, "User 41")).getByRole("button", { name: "Delete user User 41" })
+    )
+    const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    })
+    expect(await screen.findByText("Page 4 of 4")).toBeInTheDocument()
+    expect(apiDeleteMock).toHaveBeenCalledExactlyOnceWith("/users/u-41")
+  })
+
+  it("sets aria-sort only on sortable desktop table headers", async () => {
+    renderFeature()
+    const table = await screen.findByRole("table")
+
+    expect(within(table).getByRole("columnheader", { name: "Avatar" })).not.toHaveAttribute(
+      "aria-sort"
+    )
+    expect(within(table).getByRole("columnheader", { name: "Role" })).not.toHaveAttribute(
+      "aria-sort"
+    )
+    expect(within(table).getByRole("columnheader", { name: "Group" })).not.toHaveAttribute(
+      "aria-sort"
+    )
+    expect(within(table).getByRole("columnheader", { name: /Full name/ })).toHaveAttribute(
+      "aria-sort",
+      "none"
+    )
+    expect(within(table).getByRole("columnheader", { name: /Email/ })).toHaveAttribute(
+      "aria-sort",
+      "none"
+    )
   })
 })

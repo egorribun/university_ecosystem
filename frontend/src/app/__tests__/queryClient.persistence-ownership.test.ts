@@ -21,6 +21,7 @@ import { anonymousNewsListQueryKey, newsListQueryKey } from "@/api/hooks/news"
 import { adminAuditLogsQueryOptions } from "@/api/hooks/adminAudit"
 import { adminFeatureFlagsQueryOptions } from "@/api/hooks/adminFeatureFlags"
 import { adminGroupsQueryOptions, adminUsersQueryOptions } from "@/api/hooks/adminUsers"
+import { etagCache } from "@/api/interceptors/etagCache"
 
 // Keep real IndexedDB transactions and structured cloning. Only the delivery of
 // an operation's result is held, so account transitions can occur while the
@@ -1509,6 +1510,32 @@ describe("offline data left at rest by an account", () => {
 
     publishAccount(null)
     expect(localStorage.getItem("ue:recent-searches:B")).toBeNull()
+  })
+
+  it("clears the in-memory etag cache on account switch and does not re-persist it on hide", () => {
+    const key = "/api/v1/events?search=user-a-private&location=hall-3"
+    const originalVisibilityState = Object.getOwnPropertyDescriptor(document, "visibilityState")
+    try {
+      publishAccount("A")
+      etagCache.set(key, 'W/"user-a-etag"')
+
+      publishAccount("B")
+
+      expect(etagCache.get(key)).toBeUndefined()
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "hidden",
+      })
+      document.dispatchEvent(new Event("visibilitychange"))
+      expect(localStorage.getItem("ue:etag-cache:v1") ?? "").not.toContain(key)
+    } finally {
+      if (originalVisibilityState) {
+        Object.defineProperty(document, "visibilityState", originalVisibilityState)
+      } else {
+        Reflect.deleteProperty(document, "visibilityState")
+      }
+      etagCache.clear()
+    }
   })
 
   describe("lesson notes", () => {

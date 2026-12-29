@@ -35,7 +35,12 @@ import { IMAGE_UPLOAD_ACCEPT, checkImageUpload, type ImageUploadRefusal } from "
 import { useLocaleFormatters } from "@/i18n/formatters"
 import { formatCampusDate } from "@/utils/campusTimezone"
 import { cn } from "@/utils/cn"
-import { formatEventDateInput, resolveCampusEventDateRange } from "@/utils/eventDateTime"
+import {
+  formatEventDateInput,
+  formatInstantForCampusInput,
+  resolveCampusEventDateRange,
+  resolveCampusWallTime,
+} from "@/utils/eventDateTime"
 import {
   Alert,
   Button,
@@ -61,24 +66,68 @@ const STORY_DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
 }
 // Like the server default, a new story lasts 24 hours.
 const STORY_DEFAULT_LIFETIME_MS = 24 * 60 * 60 * 1000
+const STORIES_PAGE_SIZE = 100
+const MAX_STORIES_OFFSET = 100_000
 
+const HAS_EXPLICIT_OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/i
+type StoryDateInput = { value: string; timeZone: string | null }
+type ResolvedStoryDate = { instant: string; epochMilliseconds: number }
 type StoryDateErrorKey = "stories:errors.invalidDate" | "stories:errors.expirationAfterPublish"
 type StoryDates = { published_at: string; expires_at: string } | { error: StoryDateErrorKey }
 
+function resolveStoryDateField(
+  input: StoryDateInput,
+  fallbackTimeZone: string | null,
+  original?: string
+): ResolvedStoryDate | null {
+  const effectiveZone = input.timeZone ?? fallbackTimeZone
+  if (!effectiveZone || !input.value) return null
+  if (original) {
+    const originalEpoch = HAS_EXPLICIT_OFFSET.test(original) ? Date.parse(original) : Number.NaN
+    const originalInput = formatInstantForCampusInput(original, effectiveZone)
+    if (Number.isFinite(originalEpoch) && input.value === originalInput) {
+      return { instant: original, epochMilliseconds: originalEpoch }
+    }
+  }
+  if (HAS_EXPLICIT_OFFSET.test(input.value)) {
+    const epochMilliseconds = Date.parse(input.value)
+    return Number.isFinite(epochMilliseconds) ? { instant: input.value, epochMilliseconds } : null
+  }
+  const resolution = resolveCampusWallTime(input.value, effectiveZone)
+  if (resolution.status !== "valid") return null
+  return { instant: resolution.iso, epochMilliseconds: resolution.epochMilliseconds }
+}
+
 function resolveStoryDates(
-  publishedAt: string,
-  expiresAt: string,
-  timeZone: string | null,
+  publishedAt: StoryDateInput,
+  expiresAt: StoryDateInput,
+  fallbackTimeZone: string | null,
   original?: { startsAt: string; endsAt: string }
 ): StoryDates {
-  const range = resolveCampusEventDateRange(publishedAt, expiresAt, timeZone, original)
-  if (range.valid) return { published_at: range.startsAt!, expires_at: range.endsAt! }
-  return {
-    error:
-      range.endError === "endsBeforeStarts"
-        ? "stories:errors.expirationAfterPublish"
-        : "stories:errors.invalidDate",
+  const startZone = publishedAt.timeZone ?? fallbackTimeZone
+  const endZone = expiresAt.timeZone ?? fallbackTimeZone
+  if (startZone === endZone) {
+    const range = resolveCampusEventDateRange(
+      publishedAt.value,
+      expiresAt.value,
+      startZone,
+      original
+    )
+    if (range.valid) return { published_at: range.startsAt!, expires_at: range.endsAt! }
+    return {
+      error:
+        range.endError === "endsBeforeStarts"
+          ? "stories:errors.expirationAfterPublish"
+          : "stories:errors.invalidDate",
+    }
   }
+  const start = resolveStoryDateField(publishedAt, fallbackTimeZone, original?.startsAt)
+  const end = resolveStoryDateField(expiresAt, fallbackTimeZone, original?.endsAt)
+  if (!start || !end) return { error: "stories:errors.invalidDate" }
+  if (end.epochMilliseconds <= start.epochMilliseconds) {
+    return { error: "stories:errors.expirationAfterPublish" }
+  }
+  return { published_at: start.instant, expires_at: end.instant }
 }
 
 function formatTimeLeft(expiresAt: string, now: Date, locale: string) {
@@ -107,7 +156,9 @@ type StoryFormState = {
   shortTextEn: string
   ctaUrl: string
   publishedAt: string
+  publishedAtTimeZone: string | null
   expiresAt: string
+  expiresAtTimeZone: string | null
 }
 
 const createInitialFormState = (): StoryFormState => {
@@ -120,7 +171,9 @@ const createInitialFormState = (): StoryFormState => {
     shortTextEn: "",
     ctaUrl: "",
     publishedAt: new Date(publishedAt).toISOString(),
+    publishedAtTimeZone: null,
     expiresAt: new Date(publishedAt + STORY_DEFAULT_LIFETIME_MS).toISOString(),
+    expiresAtTimeZone: null,
   }
 }
 
@@ -209,13 +262,24 @@ type StoryAdminItemProps = {
   nowTick: Date
   localeCode: string
   timeZone: string | null
+  sessionSnapshot: string
   onRefresh: () => void
 }
 
-function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: StoryAdminItemProps) {
+function StoryAdminItem({
+  story,
+  nowTick,
+  localeCode,
+  timeZone,
+  sessionSnapshot,
+  onRefresh,
+}: StoryAdminItemProps) {
+  const isCurrentSession = () => sessionSnapshot === getSessionIdentitySnapshot()
   const { t } = useTranslation(["stories", "common", "news"])
   const [publishedAt, setPublishedAt] = useState(story.published_at)
+  const [publishedAtTimeZone, setPublishedAtTimeZone] = useState<string | null>(null)
   const [expiresAt, setExpiresAt] = useState(story.expires_at)
+  const [expiresAtTimeZone, setExpiresAtTimeZone] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [savingTime, setSavingTime] = useState(false)
   const {
@@ -227,14 +291,17 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
     resolvePendingCover,
   } = useStoryCoverUpload((refusal) => setActionError(refusal ? t(refusal) : null))
   const [updatingCover, setUpdatingCover] = useState(false)
-  const updatingCoverRef = useRef(false)
+  const itemActionRef = useRef(false)
   const [unpublishing, setUnpublishing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const itemBusy = savingTime || updatingCover || unpublishing || deleting
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
   useEffect(() => {
     setPublishedAt(story.published_at)
     setExpiresAt(story.expires_at)
+    setPublishedAtTimeZone(null)
+    setExpiresAtTimeZone(null)
   }, [story.published_at, story.expires_at])
 
   const timeLeft = useMemo(
@@ -255,15 +322,22 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
   const statusVariant = storyStatus === "unpublished" ? "outline" : "solid"
 
   const handleTimeSave = async () => {
+    if (itemActionRef.current) return
     setActionError(null)
-    const dates = resolveStoryDates(publishedAt, expiresAt, timeZone, {
-      startsAt: story.published_at,
-      endsAt: story.expires_at,
-    })
+    const dates = resolveStoryDates(
+      { value: publishedAt, timeZone: publishedAtTimeZone },
+      { value: expiresAt, timeZone: expiresAtTimeZone },
+      timeZone,
+      {
+        startsAt: story.published_at,
+        endsAt: story.expires_at,
+      }
+    )
     if ("error" in dates) {
       setActionError(t(dates.error))
       return
     }
+    itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setSavingTime(true)
     try {
@@ -273,17 +347,21 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
           expires_at: dates.expires_at,
         })
       )
+      if (!isCurrentSession()) return
       telemetryContext.run(onRefresh)
     } catch (error: unknown) {
-      setActionError(getErrorMessage(error, t("stories:errors.updateFailed")))
+      if (isCurrentSession()) {
+        setActionError(getErrorMessage(error, t("stories:errors.updateFailed")))
+      }
     } finally {
+      itemActionRef.current = false
       setSavingTime(false)
     }
   }
 
   const handleCoverUpdate = async (selectedCover: File) => {
-    if (updatingCoverRef.current) return
-    updatingCoverRef.current = true
+    if (itemActionRef.current) return
+    itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
     setUpdatingCover(true)
@@ -292,52 +370,71 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
       const pendingCover = resolvePendingCover()
       if (pendingCover) {
         const checkedCover = await pendingCover
-        if (!checkedCover) return
+        if (!isCurrentSession() || !checkedCover) return
         coverToUpload = checkedCover
       }
       const uploaded = await telemetryContext.run(() => uploadStoryCover(coverToUpload))
+      if (!isCurrentSession()) return
       const url = ((uploaded as Record<string, unknown>).url as string | undefined) ?? ""
       await telemetryContext.run(() => updateStory(story.id, { cover_url: url }))
+      if (!isCurrentSession()) return
       handleCoverReset()
       telemetryContext.run(onRefresh)
     } catch (error: unknown) {
-      setActionError(getErrorMessage(error, t("stories:errors.coverUpdateFailed")))
+      if (isCurrentSession()) {
+        setActionError(getErrorMessage(error, t("stories:errors.coverUpdateFailed")))
+      }
     } finally {
-      updatingCoverRef.current = false
+      itemActionRef.current = false
       setUpdatingCover(false)
     }
   }
 
   const handleUnpublish = async () => {
+    if (itemActionRef.current) return
+    itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
     setUnpublishing(true)
     try {
       await telemetryContext.run(() => updateStory(story.id, { is_active: false }))
+      if (!isCurrentSession()) return
       telemetryContext.run(onRefresh)
     } catch (error: unknown) {
-      setActionError(getErrorMessage(error, t("stories:errors.unpublishFailed")))
+      if (isCurrentSession()) {
+        setActionError(getErrorMessage(error, t("stories:errors.unpublishFailed")))
+      }
     } finally {
+      itemActionRef.current = false
       setUnpublishing(false)
     }
   }
 
   const executeDelete = async () => {
+    if (itemActionRef.current) return
+    itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
     setDeleting(true)
     try {
       await telemetryContext.run(() => deleteStory(story.id))
+      if (!isCurrentSession()) return
       telemetryContext.run(onRefresh)
       setShowDeleteConfirm(false)
     } catch (error: unknown) {
-      setActionError(getErrorMessage(error, t("stories:errors.deleteFailed")))
+      if (isCurrentSession()) {
+        setActionError(getErrorMessage(error, t("stories:errors.deleteFailed")))
+      }
     } finally {
+      itemActionRef.current = false
       setDeleting(false)
     }
   }
 
-  const handleDelete = () => setShowDeleteConfirm(true)
+  const handleDelete = () => {
+    if (itemActionRef.current) return
+    setShowDeleteConfirm(true)
+  }
 
   return (
     <Card padding="none" className="overflow-hidden">
@@ -429,7 +526,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                     variant="outline"
                     size="sm"
                     className="flex-1"
-                    disabled={updatingCover}
+                    disabled={itemBusy}
                     startIcon={<PhotoCamera className="h-4 w-4" />}
                   >
                     {coverFile
@@ -440,7 +537,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                     type="file"
                     accept={IMAGE_UPLOAD_ACCEPT}
                     hidden
-                    disabled={updatingCover}
+                    disabled={itemBusy}
                     aria-label={t("stories:list.actions.pickCover")}
                     onChange={handleCoverChange}
                     ref={fileInputRef}
@@ -449,7 +546,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={updatingCover}
+                      disabled={itemBusy}
                       onClick={handleCoverReset}
                       aria-label={t("stories:list.actions.clearCover")}
                       startIcon={<RestartAltIcon className="h-4 w-4" />}
@@ -461,7 +558,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                   variant="solid"
                   size="sm"
                   className="w-full"
-                  disabled={!coverFile || updatingCover}
+                  disabled={!coverFile || itemBusy}
                   onClick={coverFile ? () => handleCoverUpdate(coverFile) : undefined}
                   loading={updatingCover}
                 >
@@ -480,21 +577,27 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                 type="datetime-local"
                 value={formatEventDateInput(publishedAt, timeZone)}
                 fullWidth
-                onChange={(event) => setPublishedAt(event.target.value)}
+                onChange={(event) => {
+                  setPublishedAt(event.target.value)
+                  setPublishedAtTimeZone(timeZone)
+                }}
               />
               <TextField
                 label={t("stories:form.expiresAt")}
                 type="datetime-local"
                 value={formatEventDateInput(expiresAt, timeZone)}
                 fullWidth
-                onChange={(event) => setExpiresAt(event.target.value)}
+                onChange={(event) => {
+                  setExpiresAt(event.target.value)
+                  setExpiresAtTimeZone(timeZone)
+                }}
               />
             </div>
             <div className="flex flex-wrap gap-3 mt-2">
               <Button
                 variant="solid"
                 onClick={handleTimeSave}
-                disabled={savingTime}
+                disabled={itemBusy}
                 loading={savingTime}
               >
                 {t("stories:list.actions.updateTimer")}
@@ -503,7 +606,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                 variant="outline"
                 className="text-warning-text hover:bg-warning-bg"
                 onClick={handleUnpublish}
-                disabled={unpublishing || !story.is_active}
+                disabled={itemBusy || !story.is_active}
                 loading={unpublishing}
               >
                 {t("stories:list.actions.unpublish")}
@@ -512,7 +615,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                 variant="outline"
                 className="ml-auto text-error-text hover:bg-error-bg"
                 onClick={handleDelete}
-                disabled={deleting}
+                disabled={itemBusy}
                 loading={deleting}
                 startIcon={<DeleteIcon className="h-4 w-4" />}
               >
@@ -570,6 +673,9 @@ function StoriesAdminSession({
   const nowTick = useScheduleClock(isAdmin)
   const [stories, setStories] = useState<StoryItem[]>([])
   const [loading, setLoading] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const loadingMoreRef = useRef(false)
   const [formState, setFormState] = useState<StoryFormState>(() => createInitialFormState())
   const [formError, setFormError] = useState<string | null>(null)
   const {
@@ -601,17 +707,21 @@ function StoriesAdminSession({
       mounted.current &&
       request === latestListRequest.current &&
       sessionSnapshot === getSessionIdentitySnapshot()
+    loadingMoreRef.current = false
+    setLoadingMore(false)
     setLoading(true)
     setListError(null)
     try {
       // Mutations target individual story URLs, so a cached collection can
       // otherwise hide their changes. Bypass both HTTP and service-worker caches.
       const response = await apiClient.get<StoryItem[]>("/stories/all", {
+        params: { limit: STORIES_PAGE_SIZE, offset: 0 },
         headers: { "Cache-Control": "no-cache, no-store" },
       })
       if (!isCurrent()) return
       const data = Array.isArray(response.data) ? response.data : []
       setStories(data)
+      setHasMore(data.length >= STORIES_PAGE_SIZE && data.length <= MAX_STORIES_OFFSET)
     } catch (error: unknown) {
       if (isCurrent()) setListError(getErrorMessage(error, t("stories:errors.loadFailed")))
     } finally {
@@ -619,22 +729,83 @@ function StoriesAdminSession({
     }
   }, [t, sessionSnapshot])
 
+  const fetchMoreStories = useCallback(async () => {
+    if (
+      !mounted.current ||
+      loading ||
+      loadingMoreRef.current ||
+      sessionSnapshot !== getSessionIdentitySnapshot()
+    ) {
+      return
+    }
+    const request = ++latestListRequest.current
+    const isCurrent = () =>
+      mounted.current &&
+      request === latestListRequest.current &&
+      sessionSnapshot === getSessionIdentitySnapshot()
+    loadingMoreRef.current = true
+    setLoadingMore(true)
+    setListError(null)
+    try {
+      const response = await apiClient.get<StoryItem[]>("/stories/all", {
+        params: { limit: STORIES_PAGE_SIZE, offset: stories.length },
+        headers: { "Cache-Control": "no-cache, no-store" },
+      })
+      if (!isCurrent()) return
+      const data = Array.isArray(response.data) ? response.data : []
+      const existingIds = new Set(stories.map((item) => item.id))
+      const unique = data.filter((item) => !existingIds.has(item.id))
+      const nextStories = unique.length > 0 ? [...stories, ...unique] : stories
+      setStories(nextStories)
+      setHasMore(
+        data.length >= STORIES_PAGE_SIZE &&
+          unique.length > 0 &&
+          nextStories.length <= MAX_STORIES_OFFSET
+      )
+    } catch (error: unknown) {
+      if (isCurrent()) setListError(getErrorMessage(error, t("stories:errors.loadFailed")))
+    } finally {
+      if (isCurrent()) {
+        loadingMoreRef.current = false
+        setLoadingMore(false)
+      }
+    }
+  }, [loading, stories, t, sessionSnapshot])
+
   useEffect(() => {
     if (!isAdmin) return
     void fetchStories()
   }, [fetchStories, isAdmin])
 
   const refreshAfterChange = useCallback(() => {
+    if (!mounted.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
     void queryClient.invalidateQueries({ queryKey: ["dashboard", "stories"] })
     void fetchStories()
-  }, [fetchStories, queryClient])
+  }, [fetchStories, queryClient, sessionSnapshot])
 
-  const handleFormChange = (field: keyof StoryFormState) => (value: string) => {
-    setFormState((prev) => ({ ...prev, [field]: value }))
+  const handleFormChange =
+    (field: "titleRu" | "titleEn" | "shortTextRu" | "shortTextEn" | "ctaUrl") =>
+    (value: string) => {
+      setFormState((prev) => ({ ...prev, [field]: value }))
+    }
+
+  const handleFormDateChange = (field: "publishedAt" | "expiresAt") => (value: string) => {
+    const zoneField = field === "publishedAt" ? "publishedAtTimeZone" : "expiresAtTimeZone"
+    setFormState((prev) => ({ ...prev, [field]: value, [zoneField]: timeZone }))
+  }
+
+  const clearForm = () => {
+    setFormState(createInitialFormState())
+    resetCoverOnly()
   }
 
   const resetForm = () => {
-    setFormState(createInitialFormState())
+    if (submittingRef.current) return
+    clearForm()
+  }
+
+  const handleResetCover = () => {
+    if (submittingRef.current) return
     resetCoverOnly()
   }
 
@@ -648,12 +819,17 @@ function StoriesAdminSession({
       setFormError(t("stories:errors.required"))
       return
     }
-    const dates = resolveStoryDates(formState.publishedAt, formState.expiresAt, timeZone)
+    const dates = resolveStoryDates(
+      { value: formState.publishedAt, timeZone: formState.publishedAtTimeZone },
+      { value: formState.expiresAt, timeZone: formState.expiresAtTimeZone },
+      timeZone
+    )
     if ("error" in dates) {
       setFormError(t(dates.error))
       return
     }
     const telemetryContext = captureActiveTelemetryContext()
+    const isCurrentSession = () => sessionSnapshot === getSessionIdentitySnapshot()
     submittingRef.current = true
     setSubmitting(true)
     try {
@@ -661,13 +837,14 @@ function StoriesAdminSession({
       const pendingCover = resolvePendingCover()
       if (pendingCover) {
         const checkedCover = await pendingCover
-        if (!mounted.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
+        if (!mounted.current || !isCurrentSession()) return
         if (!checkedCover) return
         selectedCover = checkedCover
       }
       let coverUrl: string | null = null
       if (selectedCover) {
         const uploaded = await telemetryContext.run(() => uploadStoryCover(selectedCover))
+        if (!mounted.current || !isCurrentSession()) return
         coverUrl = ((uploaded as Record<string, unknown>).url as string | undefined) ?? null
       }
       await telemetryContext.run(() =>
@@ -683,14 +860,17 @@ function StoriesAdminSession({
           is_active: true,
         })
       )
-      resetForm()
+      if (!mounted.current || !isCurrentSession()) return
+      clearForm()
       setFormSuccess(t("stories:form.success"))
       void telemetryContext.run(refreshAfterChange)
     } catch (error: unknown) {
-      setFormError(getErrorMessage(error, t("stories:errors.createFailed")))
+      if (mounted.current && isCurrentSession()) {
+        setFormError(getErrorMessage(error, t("stories:errors.createFailed")))
+      }
     } finally {
       submittingRef.current = false
-      setSubmitting(false)
+      if (mounted.current) setSubmitting(false)
     }
   }
 
@@ -732,12 +912,14 @@ function StoriesAdminSession({
                     label={t("stories:form.titleRu")}
                     value={formState.titleRu}
                     fullWidth
+                    disabled={submitting}
                     onChange={(event) => handleFormChange("titleRu")(event.target.value)}
                   />
                   <TextField
                     label={t("stories:form.titleEn")}
                     value={formState.titleEn}
                     fullWidth
+                    disabled={submitting}
                     onChange={(event) => handleFormChange("titleEn")(event.target.value)}
                   />
                 </div>
@@ -745,6 +927,7 @@ function StoriesAdminSession({
                   <TextField
                     label={t("stories:form.shortTextRu")}
                     value={formState.shortTextRu}
+                    disabled={submitting}
                     onChange={(event) => handleFormChange("shortTextRu")(event.target.value)}
                     multiline
                     rows={2}
@@ -752,6 +935,7 @@ function StoriesAdminSession({
                   <TextField
                     label={t("stories:form.shortTextEn")}
                     value={formState.shortTextEn}
+                    disabled={submitting}
                     onChange={(event) => handleFormChange("shortTextEn")(event.target.value)}
                     multiline
                     rows={2}
@@ -761,6 +945,7 @@ function StoriesAdminSession({
                   label={t("stories:form.ctaUrl")}
                   value={formState.ctaUrl}
                   fullWidth
+                  disabled={submitting}
                   onChange={(event) => handleFormChange("ctaUrl")(event.target.value)}
                 />
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -769,14 +954,16 @@ function StoriesAdminSession({
                     type="datetime-local"
                     value={formatEventDateInput(formState.publishedAt, timeZone)}
                     fullWidth
-                    onChange={(event) => handleFormChange("publishedAt")(event.target.value)}
+                    disabled={submitting}
+                    onChange={(event) => handleFormDateChange("publishedAt")(event.target.value)}
                   />
                   <TextField
                     label={t("stories:form.expiresAt")}
                     type="datetime-local"
                     value={formatEventDateInput(formState.expiresAt, timeZone)}
                     fullWidth
-                    onChange={(event) => handleFormChange("expiresAt")(event.target.value)}
+                    disabled={submitting}
+                    onChange={(event) => handleFormDateChange("expiresAt")(event.target.value)}
                   />
                 </div>
 
@@ -786,6 +973,7 @@ function StoriesAdminSession({
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       variant="outline"
+                      disabled={submitting}
                       startIcon={<PhotoCamera className="h-4 w-4" />}
                     >
                       {coverFile
@@ -796,6 +984,7 @@ function StoriesAdminSession({
                       type="file"
                       accept={IMAGE_UPLOAD_ACCEPT}
                       hidden
+                      disabled={submitting}
                       aria-label={t("common:buttons.uploadPhoto")}
                       onChange={handleCoverChange}
                       ref={fileInputRef}
@@ -803,7 +992,8 @@ function StoriesAdminSession({
                     {coverFile && (
                       <Button
                         variant="ghost"
-                        onClick={resetCoverOnly}
+                        disabled={submitting}
+                        onClick={handleResetCover}
                         startIcon={<RestartAltIcon className="h-4 w-4" />}
                         className="text-text-secondary"
                       >
@@ -845,6 +1035,7 @@ function StoriesAdminSession({
                   <Button
                     onClick={resetForm}
                     variant="ghost"
+                    disabled={submitting}
                     startIcon={<RestartAltIcon className="h-4 w-4" />}
                   >
                     {t("common:buttons.reset")}
@@ -889,18 +1080,34 @@ function StoriesAdminSession({
                 </div>
               )
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {stories.map((story) => (
-                  <StoryAdminItem
-                    key={story.id}
-                    story={story}
-                    nowTick={nowTick}
-                    localeCode={localeCode}
-                    timeZone={timeZone}
-                    onRefresh={refreshAfterChange}
-                  />
-                ))}
-              </div>
+              <>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {stories.map((story) => (
+                    <StoryAdminItem
+                      key={story.id}
+                      story={story}
+                      nowTick={nowTick}
+                      localeCode={localeCode}
+                      timeZone={timeZone}
+                      sessionSnapshot={sessionSnapshot}
+                      onRefresh={refreshAfterChange}
+                    />
+                  ))}
+                </div>
+                {hasMore && (
+                  <div className="flex justify-center pt-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={loadingMore || loading}
+                      loading={loadingMore}
+                      onClick={() => void fetchMoreStories()}
+                    >
+                      {t("common:buttons.loadMore")}
+                    </Button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

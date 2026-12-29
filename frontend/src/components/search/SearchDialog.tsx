@@ -145,6 +145,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
   const [recentSearches, setRecentSearches] = useState<string[]>([])
   // Recent searches belong to the confirmed account; nobody else reads or writes them.
   const owner = useAuthStore(getConfirmedUserId)
+  const hasUser = useAuthStore((state) => state.user !== null)
   const signedOut = useAuthStore((state) => !state.loading && state.user === null)
   // The typed text belongs to the account that typed it. "" stands for a settled
   // sign-out and null for an account that is not, or not again, confirmed.
@@ -223,7 +224,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
       return res.data
     },
     // Only what is still in the field is sent, for the account that typed it.
-    enabled: showResults && !verifying && !signedOut,
+    enabled: showResults && !verifying && hasUser,
     staleTime: 30_000,
     meta: { persist: false },
   })
@@ -284,7 +285,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     chats: t("common:search.groups.chats"),
     content: t("common:search.groups.content"),
   }
-  const loading = isLoading || local.isPending || verifying
+  const loading = isLoading || local.isPending || verifying || (!signedOut && !hasUser)
   // Offline the server request waits, and so does a schedule never loaded.
   const offline = (isPaused && !data) || (local.isPaused && allResults.length === 0)
   const failed = isError || local.isError
@@ -532,7 +533,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                     <button
                       type="button"
                       onClick={() => {
-                        void refetch()
+                        if (isError && !verifying && hasUser) void refetch()
                         local.retry()
                         inputRef.current?.focus()
                       }}

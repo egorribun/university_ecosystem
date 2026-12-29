@@ -252,6 +252,25 @@ describe("clearAccountLocalStorage", () => {
     })
   })
 
+  describe("etag cache", () => {
+    const ETAG_CACHE_KEY = "ue:etag-cache:v1"
+
+    it("removes cached event search and location etags on account switch", () => {
+      localStorage.setItem(
+        ETAG_CACHE_KEY,
+        JSON.stringify([
+          [
+            "/api/v1/events?search=private+meeting&location=room+402",
+            { tag: 'W/"etag-a"', lastUsed: 1700000000000 },
+          ],
+        ])
+      )
+
+      expect(clearAccountLocalStorage("B")).toBe(true)
+      expect(localStorage.getItem(ETAG_CACHE_KEY)).toBeNull()
+    })
+  })
+
   describe("push last topics pruning", () => {
     const PUSH_TOPICS_KEY = "push:last_topics"
 
