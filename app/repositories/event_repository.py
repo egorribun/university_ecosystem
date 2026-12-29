@@ -25,6 +25,7 @@ import app.models as models
 from app.core.events import EventCreated, EventUpdated
 from app.core.protocols import AsyncDatabaseSession
 from app.models import Event
+from app.models.domain_events import StoredEvent
 from app.repositories.base import BaseRepository
 from app.repositories.text_search import (
     SearchHit,
@@ -64,31 +65,68 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
     ) -> EventDTO:
         result = await super().create(obj_in)
         record = await self._get_orm(result.id)
-        assert record is not None  # noqa: S101
-        record.record_event(
-            EventCreated(
-                event_id_entity=record.id,
-                title=record.title,
-                organizer_id=record.created_by,
-                locale=locale,
-            )
-        )
-        # Capture in this transaction so rollback cannot retain an emitter.
-        flag_dirty(record)
-        await self.db.flush()
-        return result
-
-    async def update(self, id: Any, obj_in: dict[str, Any]) -> EventDTO | None:
-        result = await super().update(id, obj_in)
-        if result is not None:
-            record = await self._get_orm(result.id)
-            assert record is not None  # noqa: S101
+        if record is not None and record.is_active:
             record.record_event(
-                EventUpdated(event_id_entity=record.id, title=record.title)
+                EventCreated(
+                    event_id_entity=record.id,
+                    title=record.title,
+                    organizer_id=record.created_by,
+                    locale=locale,
+                )
             )
             # Capture in this transaction so rollback cannot retain an emitter.
             flag_dirty(record)
             await self.db.flush()
+        return result
+
+    async def _has_prior_creation_notice(self, event_id: uuid.UUID) -> bool:
+        stored = await self.db.scalar(
+            select(StoredEvent.id)
+            .where(
+                StoredEvent.event_type == EventCreated.EVENT_TYPE,
+                StoredEvent.aggregate_id == str(event_id),
+            )
+            .limit(1)
+        )
+        if stored is not None:
+            return True
+        notified = await self.db.scalar(
+            select(models.Notification.id)
+            .where(models.Notification.dedupe_key == f"events.created:{event_id}")
+            .limit(1)
+        )
+        return notified is not None
+
+    async def update(
+        self, id: Any, obj_in: dict[str, Any], *, locale: str | None = None
+    ) -> EventDTO | None:
+        existing = await self._get_orm(id)
+        if existing is None:
+            return None
+        was_active = bool(existing.is_active)
+        result = await super().update(id, obj_in)
+        if result is not None:
+            record = await self._get_orm(result.id)
+            if record is not None:
+                record.record_event(
+                    EventUpdated(event_id_entity=record.id, title=record.title)
+                )
+                if (
+                    not was_active
+                    and record.is_active
+                    and not await self._has_prior_creation_notice(record.id)
+                ):
+                    record.record_event(
+                        EventCreated(
+                            event_id_entity=record.id,
+                            title=record.title,
+                            organizer_id=record.created_by,
+                            locale=locale,
+                        )
+                    )
+                # Capture in this transaction so rollback cannot retain an emitter.
+                flag_dirty(record)
+                await self.db.flush()
         return result
 
     @property

@@ -82,10 +82,17 @@ type EventCreateDialogProps = {
   open: boolean
   onClose: () => void
   onCreated: (data: EventDraft, options?: EventCreateSubmitOptions) => void | Promise<void>
+  onDiscardCreatedEvent?: (eventId: string) => void | Promise<void>
   language: "ru" | "en"
 }
 
-export function EventCreateDialog({ open, onClose, onCreated, language }: EventCreateDialogProps) {
+export function EventCreateDialog({
+  open,
+  onClose,
+  onCreated,
+  onDiscardCreatedEvent,
+  language,
+}: EventCreateDialogProps) {
   const { t } = useTranslation(TRANSLATION_NAMESPACES)
   const campusTimezone = useCampusTimezone()
 
@@ -231,10 +238,12 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   }
 
   const discardAndClose = () => {
+    const pendingEventId = createdEventId
     setDiscardConfirmationOpen(false)
     cancelUpload()
     handleClose()
     proceedLeave()
+    if (pendingEventId) void onDiscardCreatedEvent?.(pendingEventId)
   }
 
   const formInput = {

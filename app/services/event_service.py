@@ -566,6 +566,7 @@ class EventService:
         data: schemas.EventUpdate,
         *,
         if_match: str | None = None,
+        locale: str | None = None,
     ) -> EventDTO:
         async with self.uow:
             event = await self.repo.get_for_edit(event_id)
@@ -586,7 +587,10 @@ class EventService:
                 if new_start >= new_end:
                     raise ValueError(translate("validation.events.end_after_start"))
 
-            updated_event = await self.repo.update(event_id, updates)
+            if locale is None:
+                updated_event = await self.repo.update(event_id, updates)
+            else:
+                updated_event = await self.repo.update(event_id, updates, locale=locale)
             assert updated_event is not None  # noqa: S101
             await self.uow.commit()
         stats_patterns: list[str] = []

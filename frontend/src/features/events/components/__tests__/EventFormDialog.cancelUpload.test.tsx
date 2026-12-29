@@ -341,6 +341,10 @@ describe("EventFormDialog upload cancellation", () => {
 
       expect(firstSignal).toBeInstanceOf(AbortSignal)
       expect(firstSignal?.aborted).toBe(true)
+      expect(mocks.createEvent).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ is_active: false })
+      )
       await waitFor(() =>
         expect(mocks.deleteEvent).toHaveBeenCalledWith({
           path: { event_id: "created-1" },
@@ -365,6 +369,10 @@ describe("EventFormDialog upload cancellation", () => {
 
       await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
       expect(mocks.createEvent).toHaveBeenCalledTimes(2)
+      expect(mocks.createEvent).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ is_active: false })
+      )
       expect(mocks.uploadEventImage).toHaveBeenCalledTimes(2)
       expect(mocks.uploadEventImage).toHaveBeenNthCalledWith(2, file, "created-2", secondSignal)
       expect(secondSignal).toBeInstanceOf(AbortSignal)
@@ -373,6 +381,7 @@ describe("EventFormDialog upload cancellation", () => {
       expect(mocks.apiPatch).toHaveBeenCalledOnce()
       expect(mocks.apiPatch).toHaveBeenCalledWith("/events/created-2", {
         image_url: "https://cdn.example/created-2.png",
+        is_active: true,
       })
       expect(onSuccess).toHaveBeenCalledOnce()
     }
@@ -416,11 +425,12 @@ describe("EventFormDialog upload cancellation", () => {
     expect(screen.getByLabelText(copy.endLabel)).toBeDisabled()
     expect(mocks.apiPatch).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
-    expect(onSuccess).toHaveBeenCalledOnce()
+    expect(onSuccess).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole("button", { name: copy.createButton }))
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
     expect(mocks.createEvent).toHaveBeenCalledOnce()
+    expect(mocks.createEvent).toHaveBeenCalledWith(expect.objectContaining({ is_active: false }))
     expect(mocks.uploadEventImage).toHaveBeenCalledTimes(2)
     expect(mocks.uploadEventImage).toHaveBeenNthCalledWith(
       2,
@@ -431,8 +441,9 @@ describe("EventFormDialog upload cancellation", () => {
     expect(mocks.apiPatch).toHaveBeenCalledOnce()
     expect(mocks.apiPatch).toHaveBeenCalledWith("/events/created-rollback-fail", {
       image_url: "https://cdn.example/retried.png",
+      is_active: true,
     })
-    expect(onSuccess).toHaveBeenCalledTimes(2)
+    expect(onSuccess).toHaveBeenCalledOnce()
   })
 
   it("cancels a retried upload on an earlier-created event without deleting it or showing a new error alert", async () => {
@@ -453,7 +464,7 @@ describe("EventFormDialog upload cancellation", () => {
     await fillFormAndPickImage(user, copy)
     await user.click(screen.getByRole("button", { name: copy.createButton }))
     expect(await screen.findByRole("alert")).toHaveTextContent(copy.uploadFailed)
-    expect(onSuccess).toHaveBeenCalledOnce()
+    expect(onSuccess).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole("button", { name: copy.createButton }))
     await waitFor(() => expect(mocks.uploadEventImage).toHaveBeenCalledTimes(2))
@@ -471,7 +482,7 @@ describe("EventFormDialog upload cancellation", () => {
     expect(mocks.deleteEvent).not.toHaveBeenCalled()
     expect(mocks.apiPatch).not.toHaveBeenCalled()
     expect(mocks.createEvent).toHaveBeenCalledOnce()
-    expect(onSuccess).toHaveBeenCalledOnce()
+    expect(onSuccess).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(screen.getByLabelText(copy.titleLabel)).toBeDisabled()
@@ -571,5 +582,61 @@ describe("EventFormDialog upload cancellation", () => {
     expect(screen.getByRole("dialog", { name: copy.createTitle })).toBeInTheDocument()
     expect(screen.getByLabelText(copy.titleLabel)).toHaveValue(copy.titleValue)
     expect(screen.getByAltText(copy.previewAlt)).toHaveAttribute("src", "blob:preview-1")
+  })
+
+  it("deletes an unpublished draft event when discarding after an upload failure", async () => {
+    const copy = COPY.en
+    mocks.createEvent.mockResolvedValueOnce({ id: "created-discard" })
+    mocks.uploadEventImage.mockRejectedValueOnce(new Error("upload failed"))
+
+    const { user, onClose, onSuccess } = await mountCreateDialog()
+    await fillFormAndPickImage(user, copy)
+    await user.click(screen.getByRole("button", { name: copy.createButton }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.uploadFailed)
+    expect(onSuccess).not.toHaveBeenCalled()
+
+    await user.keyboard("{Escape}")
+    await screen.findByRole("dialog", { name: copy.discardTitle })
+    await user.click(screen.getByRole("button", { name: copy.discardChanges }))
+
+    await waitFor(() =>
+      expect(mocks.deleteEvent).toHaveBeenCalledWith({
+        path: { event_id: "created-discard" },
+        throwOnError: true,
+      })
+    )
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("still closes the dialog and logs the error when discard delete fails after an upload failure", async () => {
+    const copy = COPY.en
+    const deleteError = new Error("discard delete failed")
+    mocks.createEvent.mockResolvedValueOnce({ id: "created-discard-fail" })
+    mocks.uploadEventImage.mockRejectedValueOnce(new Error("upload failed"))
+    mocks.deleteEvent.mockRejectedValueOnce(deleteError)
+
+    const { user, onClose, onSuccess } = await mountCreateDialog()
+    await fillFormAndPickImage(user, copy)
+    await user.click(screen.getByRole("button", { name: copy.createButton }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.uploadFailed)
+    expect(onSuccess).not.toHaveBeenCalled()
+
+    await user.keyboard("{Escape}")
+    await screen.findByRole("dialog", { name: copy.discardTitle })
+    await user.click(screen.getByRole("button", { name: copy.discardChanges }))
+
+    await waitFor(() =>
+      expect(mocks.deleteEvent).toHaveBeenCalledWith({
+        path: { event_id: "created-discard-fail" },
+        throwOnError: true,
+      })
+    )
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(mocks.logError).toHaveBeenCalledWith(
+      "[EventFormDialog] discard delete failed:",
+      deleteError
+    )
+    expect(onSuccess).not.toHaveBeenCalled()
   })
 })
