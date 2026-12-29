@@ -3,10 +3,12 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { useLayoutEffect, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import { I18nextProvider } from "react-i18next"
 
 import { useScheduleData } from "@/hooks/useScheduleData"
 import { createQueryClient, getQueryCacheIdentity } from "@/app/queryClient"
 import { CampusTimezoneProvider, useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { createI18nInstance } from "@/i18n/config"
 import {
   anonymousScheduleGroupsQueryKey,
   scheduleGroupsQueryOptions,
@@ -14,7 +16,11 @@ import {
 } from "@/api/hooks/schedule"
 import { OWN_LESSONS_QUERY_KEY } from "@/api/hooks/teacherSchedule"
 import { currentUserQueryOptions } from "@/api/hooks/users"
-import type { ScheduleGroup, Lesson } from "@/components/schedule/scheduleUtils"
+import {
+  scheduleQueryKey,
+  type ScheduleGroup,
+  type Lesson,
+} from "@/components/schedule/scheduleUtils"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { UserState } from "@/types/Auth"
 import {
@@ -785,7 +791,7 @@ describe("useScheduleData (factory integration)", () => {
       result.current.refresh()
     })
     expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: pageScheduleQueryOptions("group-object", false, "en").queryKey,
+      queryKey: scheduleQueryKey("group-object"),
     })
   })
 
@@ -1038,8 +1044,7 @@ describe("useScheduleData (factory integration)", () => {
     })
 
     expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: scheduleKey,
-      exact: true,
+      queryKey: scheduleQueryKey(groupId),
     })
     expect(client.getQueryData<Lesson[]>(scheduleKey)?.[0]?.subject).toBe("Saved")
   })
@@ -1106,8 +1111,7 @@ describe("useScheduleData (factory integration)", () => {
     expect(firstReceipt?.isCurrent()).toBe(false)
     await act(async () => firstReceipt?.invalidate())
     expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: scheduleKeys[0],
-      exact: true,
+      queryKey: scheduleQueryKey(groupIds[0]),
     })
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: OWN_LESSONS_QUERY_KEY })
     expect(client.getQueryState(scheduleKeys[1]!)?.isInvalidated).toBe(false)
@@ -1133,8 +1137,7 @@ describe("useScheduleData (factory integration)", () => {
     invalidateQueries.mockClear()
     await act(async () => secondReceipt?.invalidate())
     expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: scheduleKeys[1],
-      exact: true,
+      queryKey: scheduleQueryKey(groupIds[1]),
     })
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: OWN_LESSONS_QUERY_KEY })
     expect(unsubscriptions[1]).toHaveBeenCalledOnce()
@@ -2021,6 +2024,97 @@ describe("useScheduleData unavailable campus timezone", () => {
     } finally {
       rendered.unmount()
       fetchSpy.mockRestore()
+    }
+  })
+})
+
+describe("useScheduleData cross-locale cache invalidation", () => {
+  beforeEach(() => {
+    apiGetMock.mockReset()
+    useAuthMock.mockReset()
+  })
+
+  afterEach(() => {
+    cleanup()
+    useAuthStore.setState({ user: null, loading: true })
+  })
+
+  function seedCrossLocaleCache(groupId: string) {
+    const client = createQueryClient()
+    const ruKey = pageScheduleQueryOptions(groupId, false, "ru").queryKey
+    const enKey = pageScheduleQueryOptions(groupId, false, "en").queryKey
+    const lesson: Lesson = {
+      id: `lesson-${groupId}`,
+      group_id: groupId,
+      weekday: "monday",
+      parity: "both",
+      start_time: "09:00",
+      end_time: "10:30",
+      subject: "Cross-locale lesson",
+      teacher: "Teacher",
+      room: "101",
+      lesson_type: "lecture",
+    }
+    setAuthFixture({
+      id: `user-${groupId}`,
+      role: "student",
+      group_id: groupId,
+    } as UserState)
+    client.setQueryData(scheduleGroupsQueryOptions(false, "ru").queryKey, [
+      { id: groupId, name: "Group" },
+    ])
+    client.setQueryData(ruKey, [lesson])
+    client.setQueryData(enKey, [lesson])
+    const ruI18n = createI18nInstance("ru")
+    const ruWrapper = ({ children }: { children: ReactNode }) => (
+      <I18nextProvider i18n={ruI18n}>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      </I18nextProvider>
+    )
+    return { client, ruKey, enKey, ruWrapper }
+  }
+
+  it("invalidates both ru and en cached schedules when refresh runs", async () => {
+    const { client, ruKey, enKey, ruWrapper } = seedCrossLocaleCache("cross-locale-refresh")
+    apiGetMock.mockImplementation(() => new Promise(() => {}))
+    const view = renderHook(() => useScheduleData(), { wrapper: ruWrapper })
+    try {
+      await waitFor(() => expect(view.result.current.selectedGroup).toBe("cross-locale-refresh"))
+      expect(client.getQueryState(ruKey)?.isInvalidated).toBe(false)
+      expect(client.getQueryState(enKey)?.isInvalidated).toBe(false)
+
+      act(() => {
+        view.result.current.refresh()
+      })
+
+      expect(client.getQueryState(ruKey)?.isInvalidated).toBe(true)
+      expect(client.getQueryState(enKey)?.isInvalidated).toBe(true)
+    } finally {
+      view.unmount()
+      client.clear()
+    }
+  })
+
+  it("invalidates both ru and en cached schedules when a captured receipt invalidates", async () => {
+    const { client, ruKey, enKey, ruWrapper } = seedCrossLocaleCache("cross-locale-receipt")
+    const view = renderHook(() => useScheduleData(), { wrapper: ruWrapper })
+    try {
+      await waitFor(() => expect(view.result.current.selectedGroup).toBe("cross-locale-receipt"))
+      const receipt = view.result.current.captureScheduleReceipt()
+      expect(receipt).toBeDefined()
+      expect(client.getQueryState(ruKey)?.isInvalidated).toBe(false)
+      expect(client.getQueryState(enKey)?.isInvalidated).toBe(false)
+
+      view.unmount()
+      await act(async () => {
+        await receipt?.invalidate()
+      })
+
+      expect(client.getQueryState(ruKey)?.isInvalidated).toBe(true)
+      expect(client.getQueryState(enKey)?.isInvalidated).toBe(true)
+    } finally {
+      view.unmount()
+      client.clear()
     }
   })
 })
