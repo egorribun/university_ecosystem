@@ -50,8 +50,14 @@ class ScriptedWebSocket {
   })
 
   receive(frame: unknown) {
-    mocks.parseWsMessage.mockReturnValueOnce(frame)
-    this.onmessage?.({ data: "frame" } as MessageEvent)
+    const prev = mocks.parseWsMessage.getMockImplementation()
+    mocks.parseWsMessage.mockImplementation(() => frame)
+    try {
+      this.onmessage?.({ data: "frame" } as MessageEvent)
+    } finally {
+      if (prev) mocks.parseWsMessage.mockImplementation(prev)
+      else mocks.parseWsMessage.mockReturnValue(null)
+    }
   }
 }
 
@@ -350,23 +356,10 @@ describe("read receipts and edit timestamp ordering", () => {
   })
 })
 
-function AdmissionCommitProbe({
-  admittedRoom,
-  onCommit,
-}: {
-  admittedRoom: string | null
-  onCommit: (room: string | null) => void
-}) {
-  useLayoutEffect(() => {
-    onCommit(admittedRoom)
-  })
-  return <output>{admittedRoom ?? "none"}</output>
-}
-
 describe("room admission render gating and lifecycle", () => {
-  it("clears admittedRoom on the first commit when enabled becomes false", async () => {
+  it("clears pending admission on the first commit when enabled becomes false", async () => {
     const queryClient = new QueryClient()
-    const committed: (string | null)[] = []
+    const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")
     let sendJoinRef: ((room: string) => void) | null = null
 
     function Host({ enabled }: { enabled: boolean }) {
@@ -374,9 +367,7 @@ describe("room admission render gating and lifecycle", () => {
       useLayoutEffect(() => {
         sendJoinRef = ws.sendJoin
       })
-      return (
-        <AdmissionCommitProbe admittedRoom={ws.admittedRoom} onCommit={(r) => committed.push(r)} />
-      )
+      return null
     }
 
     const view = render(
@@ -398,9 +389,15 @@ describe("room admission render gating and lifecycle", () => {
         nonce: join1.payload!.admission_nonce,
       })
     )
-    expect(committed.at(-1)).toBe(UUID_ROOM)
+    expect(invalidateQueries).toHaveBeenCalledTimes(1)
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", UUID_ROOM],
+      refetchType: "active",
+    })
 
-    committed.length = 0
+    act(() => sendJoinRef?.(UUID_ROOM))
+    const join2 = sentJoins(socket1)[1]!
+    invalidateQueries.mockClear()
     view.rerender(
       <QueryClientProvider client={queryClient}>
         <WebSocketProvider>
@@ -408,13 +405,19 @@ describe("room admission render gating and lifecycle", () => {
         </WebSocketProvider>
       </QueryClientProvider>
     )
-    expect(committed.length).toBeGreaterThan(0)
-    expect(committed.every((room) => room === null)).toBe(true)
+    act(() =>
+      socket1.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce: join2.payload!.admission_nonce,
+      })
+    )
+    expect(invalidateQueries).not.toHaveBeenCalled()
   })
 
-  it("clears admittedRoom immediately on account switch and does not revive it on a synchronous switch back", async () => {
+  it("clears pending admission on account switch and does not revive it on a synchronous switch back", async () => {
     const queryClient = new QueryClient()
-    const committed: { userId: string; room: string | null }[] = []
+    const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")
     let sendJoinRef: ((room: string) => void) | null = null
     let triggerBounce: (() => void) | null = null
 
@@ -433,12 +436,7 @@ describe("room admission render gating and lifecycle", () => {
           setUserId("user-a")
         }
       }, [ws.sendJoin, bouncing, userId])
-      return (
-        <AdmissionCommitProbe
-          admittedRoom={ws.admittedRoom}
-          onCommit={(room) => committed.push({ userId, room })}
-        />
-      )
+      return null
     }
 
     render(
@@ -460,16 +458,27 @@ describe("room admission render gating and lifecycle", () => {
         nonce: join.payload!.admission_nonce,
       })
     )
-    expect(committed.at(-1)).toStrictEqual({ userId: "user-a", room: UUID_ROOM })
+    expect(invalidateQueries).toHaveBeenCalledTimes(1)
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", UUID_ROOM],
+      refetchType: "active",
+    })
 
-    committed.length = 0
+    act(() => sendJoinRef?.(UUID_ROOM))
+    const pendingJoin = sentJoins(socket)[1]!
+    invalidateQueries.mockClear()
     act(() => triggerBounce?.())
-    expect(committed.some((entry) => entry.userId === "user-b")).toBe(true)
-    expect(committed.some((entry) => entry.userId === "user-a")).toBe(true)
-    expect(committed.every((entry) => entry.room === null)).toBe(true)
+    act(() =>
+      socket.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce: pendingJoin.payload!.admission_nonce,
+      })
+    )
+    expect(invalidateQueries).not.toHaveBeenCalled()
   })
 
-  it("clears admittedRoom on offline disconnect and socket close", async () => {
+  it("clears admission on offline disconnect and socket close", async () => {
     const session = await connected({ currentUserId: "user-a" })
     act(() => session.result.current.sendJoin(UUID_ROOM))
     const first = sentJoins(session.socket)[0]!
@@ -480,16 +489,31 @@ describe("room admission render gating and lifecycle", () => {
         nonce: first.payload!.admission_nonce,
       })
     )
-    expect(session.result.current.admittedRoom).toBe(UUID_ROOM)
+    expect(session.invalidateQueries).toHaveBeenCalledTimes(1)
+    expect(session.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", UUID_ROOM],
+      refetchType: "active",
+    })
 
+    act(() => session.result.current.sendJoin(UUID_ROOM))
+    const pendingOffline = sentJoins(session.socket)[1]!
+    session.invalidateQueries.mockClear()
     act(() => window.dispatchEvent(new Event("offline")))
-    expect(session.result.current.admittedRoom).toBeNull()
+    act(() =>
+      session.socket.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce: pendingOffline.payload!.admission_nonce,
+      })
+    )
+    expect(session.invalidateQueries).not.toHaveBeenCalled()
 
     act(() => window.dispatchEvent(new Event("online")))
     await flush()
     const secondSocket = lastSocket()
     act(() => secondSocket.onopen?.())
     const second = sentJoins(secondSocket)[0]!
+    session.invalidateQueries.mockClear()
     act(() =>
       secondSocket.receive({
         type: "room_admitted",
@@ -497,10 +521,24 @@ describe("room admission render gating and lifecycle", () => {
         nonce: second.payload!.admission_nonce,
       })
     )
-    expect(session.result.current.admittedRoom).toBe(UUID_ROOM)
+    expect(session.invalidateQueries).toHaveBeenCalledTimes(1)
+    expect(session.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", UUID_ROOM],
+      refetchType: "active",
+    })
 
+    act(() => session.result.current.sendJoin(UUID_ROOM))
+    const pendingClose = sentJoins(secondSocket)[1]!
+    session.invalidateQueries.mockClear()
     act(() => secondSocket.close(1000))
-    expect(session.result.current.admittedRoom).toBeNull()
+    act(() =>
+      secondSocket.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce: pendingClose.payload!.admission_nonce,
+      })
+    )
+    expect(session.invalidateQueries).not.toHaveBeenCalled()
   })
 
   it("omits admission nonces for room identifiers with extra prefixes or suffixes around a UUID", async () => {
@@ -544,7 +582,6 @@ describe("room admission render gating and lifecycle", () => {
 
     act(() => session.result.current.sendJoin(UUID_ROOM))
 
-    expect(session.result.current.admittedRoom).toBeNull()
     expect(session.invalidateQueries).not.toHaveBeenCalled()
   })
 
@@ -568,7 +605,11 @@ describe("room admission render gating and lifecycle", () => {
       })
     )
 
-    expect(session.result.current.admittedRoom).toBe(UUID_ROOM)
+    expect(session.invalidateQueries).toHaveBeenCalledTimes(1)
+    expect(session.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", UUID_ROOM],
+      refetchType: "active",
+    })
   })
 
   it("rejects room_admitted on a replacement socket when the pending attempt belongs to an earlier closed socket", async () => {
@@ -590,7 +631,7 @@ describe("room admission render gating and lifecycle", () => {
       })
     )
 
-    expect(session.result.current.admittedRoom).toBeNull()
+    expect(session.invalidateQueries).not.toHaveBeenCalled()
   })
 
   it("rejects room_admitted when the active room changed while the socket was no longer open", async () => {
@@ -608,7 +649,7 @@ describe("room admission render gating and lifecycle", () => {
       })
     )
 
-    expect(session.result.current.admittedRoom).toBeNull()
+    expect(session.invalidateQueries).not.toHaveBeenCalled()
   })
 
   it("rejects room_admitted and skips history resync if the session identity rotated before confirmation", async () => {
@@ -632,7 +673,7 @@ describe("room admission render gating and lifecycle", () => {
       })
     )
 
-    expect(session.result.current.admittedRoom).toBeNull()
+    expect(session.invalidateQueries).not.toHaveBeenCalled()
     expect(session.queryClient.getQueryState(["messages", UUID_ROOM])?.isInvalidated).toBe(false)
   })
 })
@@ -1066,6 +1107,7 @@ describe("replay join retry, invalidation, and rejection debt", () => {
 
     act(() => session.result.current.sendJoin(OTHER_UUID_ROOM))
     const otherJoin = sentJoins(session.socket)[1]!
+    session.invalidateQueries.mockClear()
     act(() =>
       session.socket.receive({
         type: "room_admitted",
@@ -1073,10 +1115,15 @@ describe("replay join retry, invalidation, and rejection debt", () => {
         nonce: otherJoin.payload!.admission_nonce,
       })
     )
-    expect(session.result.current.admittedRoom).toBe(OTHER_UUID_ROOM)
+    expect(session.invalidateQueries).toHaveBeenCalledTimes(1)
+    expect(session.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", OTHER_UUID_ROOM],
+      refetchType: "active",
+    })
 
     await act(() => vi.advanceTimersByTimeAsync(1_050))
-    expect(session.result.current.admittedRoom).toBe(OTHER_UUID_ROOM)
+    expect(sentJoins(session.socket)).toHaveLength(2)
+    expect(session.invalidateQueries).toHaveBeenCalledTimes(1)
   })
 
   it("skips a pending replay retry when the sequence advances with the same resume token", async () => {

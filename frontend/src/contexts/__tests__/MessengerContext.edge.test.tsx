@@ -36,7 +36,6 @@ const mocks = vi.hoisted(() => ({
     (options: UseChatWebSocketOptions) => {
       isConnected: boolean
       tooManyTabs?: boolean
-      admittedRoom: string | null
       sendTyping: ReturnType<typeof vi.fn>
       sendJoin: ReturnType<typeof vi.fn>
       sendLeave: ReturnType<typeof vi.fn>
@@ -123,7 +122,6 @@ describe("MessengerContext edge contracts", () => {
     mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-a" } })
     mocks.useChatWebSocket.mockReturnValue({
       isConnected: true,
-      admittedRoom: null,
       sendTyping: vi.fn(),
       sendJoin: vi.fn(),
       sendLeave: vi.fn(),
@@ -902,7 +900,6 @@ describe("MessengerContext edge contracts", () => {
     it("passes a refusal on when nothing else changed", () => {
       const socket = {
         isConnected: false,
-        admittedRoom: null,
         sendTyping: vi.fn(),
         sendJoin: vi.fn(),
         sendLeave: vi.fn(),
