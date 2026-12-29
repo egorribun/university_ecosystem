@@ -245,6 +245,8 @@ def test_hibernated_backend_without_queue_scaler_renders_hibernation_scaled_obje
         *HIBERNATION_OVERRIDES,
         "--set",
         "keda.backend.enabled=false",
+        "--set",
+        "backend.autoscaling.enabled=false",
     )
 
     deployment = next(
@@ -284,6 +286,78 @@ def test_hibernated_backend_without_queue_scaler_renders_hibernation_scaled_obje
         if item.get("kind") == "ScaledObject"
     ]
     assert not any(name.endswith("-backend") for name in scaled_names)
+
+
+@pytest.mark.parametrize(
+    ("cpu", "memory"),
+    [
+        pytest.param(65, None, id="cpu-only"),
+        pytest.param(None, 75, id="memory-only"),
+        pytest.param(65, 75, id="cpu-and-memory"),
+    ],
+)
+def test_hibernated_backend_with_autoscaling_renders_resource_triggers_and_max_replicas(
+    cpu: int | None, memory: int | None
+) -> None:
+    _helm()
+    cpu_arg = "null" if cpu is None else str(cpu)
+    memory_arg = "null" if memory is None else str(memory)
+    resources = _render_staging(
+        *HIBERNATION_OVERRIDES,
+        "--set",
+        "keda.backend.enabled=false",
+        "--set",
+        "backend.autoscaling.enabled=true",
+        "--set",
+        "backend.autoscaling.maxReplicas=12",
+        "--set",
+        f"backend.autoscaling.targetCPUUtilizationPercentage={cpu_arg}",
+        "--set",
+        f"backend.autoscaling.targetMemoryUtilizationPercentage={memory_arg}",
+    )
+
+    spec = _scaled_object(resources, "-backend-hibernation")["spec"]
+    assert spec["maxReplicaCount"] == 12
+    triggers = spec["triggers"]
+    expected_resources: dict[str, dict[str, Any]] = {}
+    if cpu is not None:
+        expected_resources["cpu"] = {
+            "type": "cpu",
+            "metricType": "Utilization",
+            "metadata": {"value": str(cpu)},
+        }
+    if memory is not None:
+        expected_resources["memory"] = {
+            "type": "memory",
+            "metricType": "Utilization",
+            "metadata": {"value": str(memory)},
+        }
+    assert len(triggers) == 2 + len(expected_resources)
+    assert sum(1 for trigger in triggers if trigger["type"] == "cron") == 2
+    resource_triggers = {
+        trigger["type"]: trigger
+        for trigger in triggers
+        if trigger["type"] in {"cpu", "memory"}
+    }
+    assert resource_triggers == expected_resources
+
+
+def test_hibernated_backend_with_autoscaling_requires_a_resource_target() -> None:
+    _helm()
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _render_staging(
+            *HIBERNATION_OVERRIDES,
+            "--set",
+            "keda.backend.enabled=false",
+            "--set",
+            "backend.autoscaling.enabled=true",
+            "--set",
+            "backend.autoscaling.targetCPUUtilizationPercentage=null",
+            "--set",
+            "backend.autoscaling.targetMemoryUtilizationPercentage=null",
+        )
+
+    assert "backend.autoscaling needs a CPU or a memory target" in error.value.stderr
 
 
 @pytest.mark.parametrize(

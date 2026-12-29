@@ -159,6 +159,9 @@ spec:
 {{- end }}
 
 {{- if and (not .Values.keda.backend.enabled) .Values.hibernation.enabled .Values.hibernation.workloads.backend.enabled }}
+{{- if and .Values.backend.autoscaling.enabled (not (or .Values.backend.autoscaling.targetCPUUtilizationPercentage .Values.backend.autoscaling.targetMemoryUtilizationPercentage)) }}
+{{- fail "backend.autoscaling needs a CPU or a memory target" }}
+{{- end }}
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -174,7 +177,7 @@ spec:
     kind: Deployment
     name: {{ include "university-ecosystem.fullname" . }}-backend
   minReplicaCount: 0
-  maxReplicaCount: {{ .Values.hibernation.workloads.backend.maxReplicasDay }}
+  maxReplicaCount: {{ ternary .Values.backend.autoscaling.maxReplicas .Values.hibernation.workloads.backend.maxReplicasDay .Values.backend.autoscaling.enabled }}
   triggers:
     - type: cron
       metadata:
@@ -188,6 +191,20 @@ spec:
         start: {{ .Values.hibernation.schedules.offPeak.end | quote }}
         end: {{ .Values.hibernation.schedules.offPeak.start | quote }}
         desiredReplicas: {{ .Values.hibernation.workloads.backend.minReplicasDay | quote }}
+    {{- if .Values.backend.autoscaling.enabled }}
+    {{- if .Values.backend.autoscaling.targetCPUUtilizationPercentage }}
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: {{ .Values.backend.autoscaling.targetCPUUtilizationPercentage | quote }}
+    {{- end }}
+    {{- if .Values.backend.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: {{ .Values.backend.autoscaling.targetMemoryUtilizationPercentage | quote }}
+    {{- end }}
+    {{- end }}
 {{- end }}
 
 {{- if and .Values.hibernation.enabled .Values.hibernation.workloads.frontend.enabled }}
