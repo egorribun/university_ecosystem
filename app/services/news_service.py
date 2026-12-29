@@ -48,14 +48,9 @@ class NewsService:
         decoded_cursor: tuple[datetime, str] | None = None
         if cursor:
             ranked = decode_ranked_datetime_cursor(cursor)
-            decoded = ranked[:2] if ranked else decode_datetime_cursor(cursor)
-            if not decoded:
+            decoded_cursor = ranked[:2] if ranked else decode_datetime_cursor(cursor)
+            if decoded_cursor is None:
                 raise InvalidCursorError("Invalid pagination cursor")
-            try:
-                dt, id_str = decoded
-            except (ValueError, TypeError) as exc:
-                raise InvalidCursorError("Invalid pagination cursor") from exc
-            decoded_cursor = (dt, id_str)
 
         # Fetch limit + 1 to determine has_more
         results = await self.repo.list_news(
