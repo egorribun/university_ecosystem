@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import type { ButtonHTMLAttributes, ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Event } from "@/types/Event"
@@ -6,7 +6,14 @@ import { EventsList } from "../EventsList"
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock("@/components/events/EventCard/EventCard", () => ({
-  default: ({ id }: { id: string }) => <div>{id}</div>,
+  default: ({ id, onChange }: { id: string; onChange?: () => void }) => (
+    <article>
+      <span>{id}</span>
+      <button type="button" onClick={onChange}>
+        {`change-${id}`}
+      </button>
+    </article>
+  ),
 }))
 vi.mock("@/components/events/EventCard/EventCardSkeleton", () => ({
   EventCardSkeleton: () => <div>loading</div>,
@@ -104,5 +111,24 @@ describe("My Events page controls", () => {
     expect(screen.getByRole("button", { name: "common:pagination.firstPage" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "common:pagination.prevPage" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "common:pagination.nextPage" })).toBeDisabled()
+  })
+
+  it("refreshes the list on card changes while keeping error retries separate", () => {
+    const props = makeProps()
+    const { rerender } = render(<EventsList {...props} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "change-event-1" }))
+    expect(props.refreshEvents).toHaveBeenCalledOnce()
+    expect(props.onRetry).not.toHaveBeenCalled()
+
+    props.refreshEvents.mockClear()
+    props.onRetry.mockClear()
+
+    rerender(<EventsList {...props} queryError />)
+    fireEvent.click(
+      within(screen.getByRole("alert")).getByRole("button", { name: "common:statuses.tryAgain" })
+    )
+    expect(props.onRetry).toHaveBeenCalledOnce()
+    expect(props.refreshEvents).not.toHaveBeenCalled()
   })
 })

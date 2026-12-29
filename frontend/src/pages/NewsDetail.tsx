@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react"
 import { isAxiosError } from "axios"
-import { useNavigate, useParams } from "@tanstack/react-router"
+import * as tanstackRouter from "@tanstack/react-router"
 import { useIsRestoring, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft as ArrowBackIcon, Copy as CopyIcon } from "lucide-react"
 import "@/styles/tokens/news.css"
@@ -47,6 +47,18 @@ import { TIMEOUTS } from "@/config/timeouts"
 import { setNewsHeroId } from "@/utils/newsTransition"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 
+const { useNavigate, useParams } = tanstackRouter
+
+function useMissingRouter() {
+  return undefined
+}
+
+function useActiveRouter() {
+  return tanstackRouter.useRouter({ warn: false })
+}
+
+const useOptionalRouter = "useRouter" in tanstackRouter ? useActiveRouter : useMissingRouter
+
 type NewsSnackbarSeverity = "success" | "error"
 type NewsSnackbarNotice = { message: string; severity: NewsSnackbarSeverity }
 
@@ -60,6 +72,7 @@ export default function NewsDetail() {
 
 function NewsDetailArticle({ id }: { id: string }) {
   const navigate = useNavigate()
+  const router = useOptionalRouter()
   const { user } = useAuth()
   const { anonymous } = useAnonymousReadMode()
   const { t } = useTranslation(["news", "common"])
@@ -184,6 +197,11 @@ function NewsDetailArticle({ id }: { id: string }) {
   const progressRef = useReadingProgressBar()
 
   /* ── Handlers ── */
+  const goBack = () => {
+    if (router?.history.canGoBack()) router.history.back()
+    else void navigate({ to: "/news" })
+  }
+
   const handleDelete = async () => {
     if (!query.data) return
     const telemetryContext = captureActiveTelemetryContext()
@@ -195,8 +213,7 @@ function NewsDetailArticle({ id }: { id: string }) {
       await telemetryContext.run(() =>
         queryClient.invalidateQueries({ queryKey: ["news", "list"] })
       )
-      if (window.history.length > 1) window.history.back()
-      else void navigate({ to: "/news" })
+      goBack()
     } catch {
       showSnackbar(t("news:notifications.deleteError"), "error")
     } finally {
@@ -206,8 +223,7 @@ function NewsDetailArticle({ id }: { id: string }) {
   }
 
   const handleBack = () => {
-    if (window.history.length > 1) window.history.back()
-    else navigate({ to: "/news" })
+    goBack()
   }
 
   /* ── Derived data ── */
@@ -282,6 +298,8 @@ function NewsDetailArticle({ id }: { id: string }) {
         : isAxiosError(query.error)
           ? query.error.response?.status
           : undefined
+    const canRetry =
+      query.isError && (errorStatus === undefined || errorStatus === 429 || errorStatus >= 500)
     return (
       <>
         <SEO title={t("news:pageTitle")} description={t("news:pageDescription")} />
@@ -291,7 +309,7 @@ function NewsDetailArticle({ id }: { id: string }) {
               {t("news:states.loadError")}
             </p>
             <div className="flex flex-wrap justify-center gap-3">
-              {(errorStatus ?? 0) >= 500 && (
+              {canRetry && (
                 <Button
                   variant="outline"
                   disabled={query.isFetching}

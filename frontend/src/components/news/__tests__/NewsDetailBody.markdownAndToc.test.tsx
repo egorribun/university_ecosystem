@@ -1,6 +1,6 @@
-import { act, render, screen, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createMediaQueryList } from "@/tests/helpers/matchMedia"
 import { NewsDetailBody } from "@/components/news/NewsDetailBody"
 import { createI18nInstance } from "@/i18n/config"
@@ -152,5 +152,84 @@ describe("NewsDetailBody Markdown rendering, ToC, and localization", () => {
 
     expect(screen.getByRole("checkbox", { name: "Completed task" })).toBeChecked()
     expect(screen.getByRole("checkbox", { name: "Incomplete task" })).not.toBeChecked()
+  })
+
+  it("assigns distinct ids to duplicate and colliding headings and targets the matching h2 from the ToC", () => {
+    const { container } = render(
+      <NewsDetailBody
+        content={[
+          "# Overview",
+          "",
+          "## Overview",
+          "",
+          "## Overview",
+          "",
+          "## Overview 2",
+          "",
+          "## ???",
+          "",
+          "## !!!",
+        ].join("\n")}
+      />
+    )
+
+    const allHeadings = Array.from(container.querySelectorAll<HTMLHeadingElement>("h1, h2"))
+    expect(allHeadings).toHaveLength(6)
+    const allIds = allHeadings.map((heading) => heading.id)
+    expect(allIds.every((id) => id.length > 0)).toBe(true)
+    expect(new Set(allIds).size).toBe(allHeadings.length)
+
+    const scrollSpies = allHeadings.map((heading) => {
+      const spy = vi.fn()
+      heading.scrollIntoView = spy
+      return spy
+    })
+
+    const h2Headings = allHeadings.filter((heading) => heading.tagName === "H2")
+    const toc = screen.getByRole("navigation", { name: "Table of contents" })
+    const tocButtons = within(within(toc).getByRole("list")).getAllByRole("button")
+
+    expect(tocButtons.map((button) => button.textContent)).toEqual(
+      h2Headings.map((heading) => heading.textContent)
+    )
+
+    const secondOverviewTocButton = tocButtons[1]
+    const secondOverviewH2 = h2Headings[1]
+    if (!secondOverviewTocButton || !secondOverviewH2) {
+      throw new Error("Expected a second Overview heading and ToC button")
+    }
+    fireEvent.click(secondOverviewTocButton)
+
+    expect(secondOverviewH2).toHaveFocus()
+    expect(scrollSpies[2]).toHaveBeenCalledOnce()
+    expect(scrollSpies[0]).not.toHaveBeenCalled()
+    expect(scrollSpies[1]).not.toHaveBeenCalled()
+
+    for (const [index, button] of tocButtons.entries()) {
+      for (const spy of scrollSpies) spy.mockClear()
+      fireEvent.click(button)
+      expect(h2Headings[index]).toHaveFocus()
+      for (const [headingIndex, spy] of scrollSpies.entries()) {
+        if (headingIndex === index + 1) {
+          expect(spy).toHaveBeenCalledOnce()
+        } else {
+          expect(spy).not.toHaveBeenCalled()
+        }
+      }
+    }
+  })
+
+  it("assigns distinct ids to headings inside blockquotes and list items alongside matching h2 headings", () => {
+    render(
+      <NewsDetailBody
+        content={["> ## Quoted", "", "## Quoted", "", "- ## Listed", "", "## Listed"].join("\n")}
+      />
+    )
+
+    const headings = screen.getAllByRole("heading", { level: 2 })
+    expect(headings).toHaveLength(4)
+    const ids = headings.map((heading) => heading.id)
+    expect(ids.every((id) => id.length > 0)).toBe(true)
+    expect(new Set(ids).size).toBe(headings.length)
   })
 })

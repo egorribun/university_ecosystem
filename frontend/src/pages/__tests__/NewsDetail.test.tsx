@@ -4,6 +4,7 @@ type SettingsModule = typeof import("@/components/settings")
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { NewsRequestError } from "@/api/news"
 import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import NewsDetail from "../NewsDetail"
 
@@ -24,6 +25,8 @@ const article = {
 const mocks = vi.hoisted(() => ({
   query: {} as Record<string, unknown>,
   navigate: vi.fn(),
+  historyCanGoBack: vi.fn(() => false),
+  historyBack: vi.fn(),
   removeQueries: vi.fn(),
   invalidateQueries: vi.fn(),
   deleteNews: vi.fn(),
@@ -49,6 +52,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mocks.navigate,
   useParams: () => ({ id: mocks.routeId }),
+  useRouter: () => ({
+    history: {
+      canGoBack: mocks.historyCanGoBack,
+      back: mocks.historyBack,
+    },
+  }),
 }))
 
 vi.mock("@tanstack/react-query", () => ({
@@ -303,6 +312,8 @@ describe("NewsDetail", () => {
     vi.spyOn(window.history, "length", "get").mockReturnValue(1)
     mocks.query = { isLoading: false, isError: false, data: article }
     mocks.navigate.mockReset()
+    mocks.historyCanGoBack.mockReset().mockReturnValue(false)
+    mocks.historyBack.mockReset()
     mocks.removeQueries.mockReset()
     mocks.invalidateQueries.mockReset().mockResolvedValue(undefined)
     mocks.deleteNews.mockReset().mockResolvedValue(undefined)
@@ -461,14 +472,6 @@ describe("NewsDetail", () => {
     expect(screen.getByRole("button", { name: "common:errorBoundary.retry" })).toBeDisabled()
   })
 
-  it("does not offer a server retry for an Axios error without a response", () => {
-    mocks.query = { isLoading: false, isError: true, error: { isAxiosError: true } }
-    render(<NewsDetail />)
-    expect(
-      screen.queryByRole("button", { name: "common:errorBoundary.retry" })
-    ).not.toBeInTheDocument()
-  })
-
   it.each([404, 401, 422])("does not offer a server retry for HTTP %s", (status) => {
     mocks.query = {
       isLoading: false,
@@ -481,19 +484,6 @@ describe("NewsDetail", () => {
       screen.queryByRole("button", { name: "common:errorBoundary.retry" })
     ).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "common:buttons.back" })).toBeEnabled()
-  })
-
-  it("uses browser history when a previous page exists", () => {
-    const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined)
-    vi.spyOn(window.history, "length", "get").mockReturnValue(2)
-    mocks.query = { isLoading: false, isError: true, data: undefined }
-
-    render(<NewsDetail />)
-
-    fireEvent.click(screen.getByRole("button", { name: "common:buttons.back" }))
-
-    expect(back).toHaveBeenCalledOnce()
-    back.mockRestore()
   })
 
   it("navigates through swipe callbacks and updates the reading progress fallback", () => {
@@ -935,9 +925,8 @@ describe("NewsDetail", () => {
     expect(screen.queryByText("snackbar-notification")).not.toBeInTheDocument()
   })
 
-  it("uses browser history after a successful delete when a previous page exists", async () => {
-    const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined)
-    const historyLength = vi.spyOn(window.history, "length", "get").mockReturnValue(2)
+  it("uses router history after a successful delete when a previous page exists", async () => {
+    mocks.historyCanGoBack.mockReturnValue(true)
 
     render(<NewsDetail />)
 
@@ -948,9 +937,8 @@ describe("NewsDetail", () => {
     fireEvent.click(screen.getByRole("button", { name: "delete" }))
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.delete" }))
 
-    await waitFor(() => expect(back).toHaveBeenCalledOnce())
-    historyLength.mockRestore()
-    back.mockRestore()
+    await waitFor(() => expect(mocks.historyBack).toHaveBeenCalledOnce())
+    expect(mocks.navigate).not.toHaveBeenCalled()
   })
 
   it("falls back to empty interaction values when the interaction snapshot is absent", () => {
@@ -959,5 +947,83 @@ describe("NewsDetail", () => {
     render(<NewsDetail />)
 
     expect(screen.getByRole("button", { name: "like" })).toBeInTheDocument()
+  })
+
+  it.each([
+    ["an Axios error without a response", { isAxiosError: true }],
+    ["a generic error", new Error("Network Error")],
+    ["an Axios 429", { isAxiosError: true, response: { status: 429 } }],
+    ["a NewsRequestError(429)", new NewsRequestError(429)],
+  ])("offers a query retry for %s", (_label, error) => {
+    const refetch = vi.fn()
+    mocks.query = {
+      isLoading: false,
+      isError: true,
+      isFetching: false,
+      data: undefined,
+      error,
+      refetch,
+    }
+
+    render(<NewsDetail />)
+
+    fireEvent.click(screen.getByRole("button", { name: "common:errorBoundary.retry" }))
+    expect(refetch).toHaveBeenCalledWith({ cancelRefetch: false })
+  })
+
+  it("navigates to /news from the error screen when router history cannot go back despite window history length", () => {
+    const windowBack = vi.spyOn(window.history, "back").mockImplementation(() => undefined)
+    vi.spyOn(window.history, "length", "get").mockReturnValue(2)
+    mocks.historyCanGoBack.mockReturnValue(false)
+    mocks.query = { isLoading: false, isError: true, data: undefined }
+
+    render(<NewsDetail />)
+
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.back" }))
+
+    expect(mocks.navigate).toHaveBeenCalledWith({ to: "/news" })
+    expect(windowBack).not.toHaveBeenCalled()
+    expect(mocks.historyBack).not.toHaveBeenCalled()
+  })
+
+  it("uses router history back from the error screen when router history can go back", () => {
+    mocks.historyCanGoBack.mockReturnValue(true)
+    mocks.query = { isLoading: false, isError: true, data: undefined }
+
+    render(<NewsDetail />)
+
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.back" }))
+
+    expect(mocks.historyBack).toHaveBeenCalledOnce()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
+  it("navigates to /news from the loaded article when router history cannot go back despite window history length", () => {
+    const windowBack = vi.spyOn(window.history, "back").mockImplementation(() => undefined)
+    vi.spyOn(window.history, "length", "get").mockReturnValue(2)
+    mocks.historyCanGoBack.mockReturnValue(false)
+
+    render(<NewsDetail />)
+
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.back" }))
+
+    expect(mocks.navigate).toHaveBeenCalledWith({ to: "/news" })
+    expect(windowBack).not.toHaveBeenCalled()
+    expect(mocks.historyBack).not.toHaveBeenCalled()
+  })
+
+  it("navigates to /news after delete when router history cannot go back despite window history length", async () => {
+    const windowBack = vi.spyOn(window.history, "back").mockImplementation(() => undefined)
+    vi.spyOn(window.history, "length", "get").mockReturnValue(2)
+    mocks.historyCanGoBack.mockReturnValue(false)
+
+    render(<NewsDetail />)
+
+    fireEvent.click(screen.getByRole("button", { name: "delete" }))
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.delete" }))
+
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith({ to: "/news" }))
+    expect(windowBack).not.toHaveBeenCalled()
+    expect(mocks.historyBack).not.toHaveBeenCalled()
   })
 })

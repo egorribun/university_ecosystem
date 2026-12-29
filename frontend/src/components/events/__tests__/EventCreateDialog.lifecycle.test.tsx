@@ -1,4 +1,4 @@
-import { act, createEvent, fireEvent, render, screen } from "@testing-library/react"
+import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("framer-motion", async () =>
@@ -8,6 +8,8 @@ vi.mock("framer-motion", async () =>
 import { EventCreateDialog, EventImageAttachError } from "@/components/events/EventCreateDialog"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { deferred } from "@/tests/helpers/testHarness"
+
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 type DialogProps = {
   open?: boolean
@@ -104,8 +106,9 @@ describe("EventCreateDialog lifecycle and helpers", () => {
     fillRequiredFields()
     const input = fileInputIn(document.body)
     fireEvent.change(input, {
-      target: { files: [new File(["first"], "first.png", { type: "image/png" })] },
+      target: { files: [new File([PNG_BYTES], "first.png", { type: "image/png" })] },
     })
+    await screen.findByAltText("Event image preview")
 
     const titleInput = screen.getByLabelText("Title (English)")
     const createButton = screen.getByRole("button", { name: "Create" })
@@ -134,10 +137,10 @@ describe("EventCreateDialog lifecycle and helpers", () => {
     expect(createButton).not.toHaveFocus()
 
     fireEvent.change(fileInputIn(document.body), {
-      target: { files: [new File(["second"], "second.png", { type: "image/png" })] },
+      target: { files: [new File([PNG_BYTES], "second.png", { type: "image/png" })] },
     })
 
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
     expect(cancelButton).toHaveFocus()
     expect(createButton).not.toHaveFocus()
   })
@@ -199,8 +202,9 @@ describe("EventCreateDialog lifecycle and helpers", () => {
     // 2. Trigger imageUploadFailed + createdEventId, then discard and confirm both clear.
     fillRequiredFields()
     fireEvent.change(fileInputIn(document.body), {
-      target: { files: [new File(["img"], "cover.png", { type: "image/png" })] },
+      target: { files: [new File([PNG_BYTES], "cover.png", { type: "image/png" })] },
     })
+    await screen.findByAltText("Event image preview")
 
     await act(async () => {
       fireEvent.submit(formOf(screen.getByRole("button", { name: "Create" })))

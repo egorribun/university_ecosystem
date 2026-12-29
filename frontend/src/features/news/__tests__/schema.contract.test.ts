@@ -2,8 +2,25 @@ import * as v from "valibot"
 import { describe, expect, it } from "vitest"
 
 import { MAX_IMAGE_UPLOAD_BYTES } from "@/constants/uploads"
-import { newsFormSchema } from "@/features/news/schema"
+import { newsFormResolver, newsFormSchema, type NewsFormValues } from "@/features/news/schema"
 import { newsSearchSchema } from "@/features/news/searchSchema"
+
+const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const WEBP_BYTES = new Uint8Array([
+  0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+])
+const HEIC_BYTES = new Uint8Array([
+  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63,
+])
+const oversizedBytes = (header: Uint8Array) => {
+  const bytes = new Uint8Array(MAX_IMAGE_UPLOAD_BYTES + 1)
+  bytes.set(header)
+  return bytes
+}
+const emptyJpeg = () => new File([], "empty.jpg", { type: "image/jpeg" })
+const fakeHeicAsJpeg = () => new File([HEIC_BYTES], "photo.jpg", { type: "image/jpeg" })
+const resolveOptions = { fields: {}, shouldUseNativeValidation: false } as const
 
 const validForm = (overrides: Record<string, unknown> = {}) => ({
   title: "Campus update",
@@ -118,23 +135,26 @@ describe("news public schemas", () => {
       )
     })
 
-    it.each(["image/jpeg", "image/png", "image/webp"] as const)(
-      "accepts supported image type %s",
-      (type) => {
-        const result = v.safeParse(
-          newsFormSchema,
-          validForm({ image: new File(["image"], "cover", { type }) })
-        )
+    it.each([
+      ["image/jpeg", JPEG_BYTES],
+      ["image/png", PNG_BYTES],
+      ["image/webp", WEBP_BYTES],
+    ] as const)("accepts supported image type %s", (type, bytes) => {
+      const result = v.safeParse(
+        newsFormSchema,
+        validForm({ image: new File([bytes], "cover", { type }) })
+      )
 
-        expect(result.success).toBe(true)
-      }
-    )
+      expect(result.success).toBe(true)
+    })
 
     it("allows the image-size limit and rejects the first byte above it", () => {
+      const atLimitBytes = new Uint8Array(MAX_IMAGE_UPLOAD_BYTES)
+      atLimitBytes.set(PNG_BYTES)
       const atLimit = v.safeParse(
         newsFormSchema,
         validForm({
-          image: new File([new Uint8Array(MAX_IMAGE_UPLOAD_BYTES)], "cover.png", {
+          image: new File([atLimitBytes], "cover.png", {
             type: "image/png",
           }),
         })
@@ -144,7 +164,7 @@ describe("news public schemas", () => {
       const overLimit = v.safeParse(
         newsFormSchema,
         validForm({
-          image: new File([new Uint8Array(MAX_IMAGE_UPLOAD_BYTES + 1)], "cover.png", {
+          image: new File([oversizedBytes(PNG_BYTES)], "cover.png", {
             type: "image/png",
           }),
         })
@@ -155,6 +175,93 @@ describe("news public schemas", () => {
       expect(overLimit.issues.map((issue) => issue.message)).toContain(
         "news:form.validation.imageMaxSize"
       )
+    })
+
+    it("reports the format error before the size error when an image is unsupported and too large", () => {
+      const result = v.safeParse(
+        newsFormSchema,
+        validForm({
+          image: new File([new Uint8Array(MAX_IMAGE_UPLOAD_BYTES + 1)], "cover.gif", {
+            type: "image/gif",
+          }),
+        })
+      )
+
+      expect(result.success).toBe(false)
+      if (result.success) return
+      expect(result.issues[0]?.message).toBe("news:form.validation.imageFormats")
+    })
+
+    it("rejects an empty image file", () => {
+      const result = v.safeParse(newsFormSchema, validForm({ image: emptyJpeg() }))
+
+      expect(result.success).toBe(false)
+      if (result.success) return
+      expect(result.issues[0]?.message).toBe("common:errors.emptyFile")
+    })
+  })
+
+  describe("news form resolver", () => {
+    it.each([
+      ["image/jpeg", JPEG_BYTES, "cover.jpg"],
+      ["image/png", PNG_BYTES, "cover.png"],
+      ["image/webp", WEBP_BYTES, "cover.webp"],
+    ] as const)("accepts a valid %s image", async (type, bytes, name) => {
+      const file = new File([bytes], name, { type })
+      const result = await newsFormResolver(
+        validForm({ image: file }) as NewsFormValues,
+        undefined,
+        resolveOptions
+      )
+      expect(result.errors).toEqual({})
+    })
+
+    it("accepts a null image without errors", async () => {
+      const result = await newsFormResolver(
+        validForm({ image: null }) as NewsFormValues,
+        undefined,
+        resolveOptions
+      )
+      expect(result.errors).toEqual({})
+    })
+
+    it("rejects a HEIC file renamed to .jpg", async () => {
+      const result = await newsFormResolver(
+        validForm({ image: fakeHeicAsJpeg() }) as NewsFormValues,
+        undefined,
+        resolveOptions
+      )
+      expect(result.errors.image?.message).toBe("news:form.validation.imageFormats")
+    })
+
+    it("reports format before size for an oversized HEIC file renamed to .jpg", async () => {
+      const file = new File([oversizedBytes(HEIC_BYTES)], "big.jpg", { type: "image/jpeg" })
+      const result = await newsFormResolver(
+        validForm({ image: file }) as NewsFormValues,
+        undefined,
+        resolveOptions
+      )
+      expect(result.errors.image?.message).toBe("news:form.validation.imageFormats")
+    })
+
+    it("reports max size for an oversized valid PNG", async () => {
+      const file = new File([oversizedBytes(PNG_BYTES)], "big.png", { type: "image/png" })
+      const result = await newsFormResolver(
+        validForm({ image: file }) as NewsFormValues,
+        undefined,
+        resolveOptions
+      )
+      expect(result.errors.image?.message).toBe("news:form.validation.imageMaxSize")
+    })
+
+    it("reports empty file without reading header bytes", async () => {
+      const file = emptyJpeg()
+      const result = await newsFormResolver(
+        validForm({ image: file }) as NewsFormValues,
+        undefined,
+        resolveOptions
+      )
+      expect(result.errors.image?.message).toBe("common:errors.emptyFile")
     })
   })
 

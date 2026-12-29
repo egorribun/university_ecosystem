@@ -45,7 +45,12 @@ const freshUser = {
   avatar_url: "/media/avatar-new.png",
 }
 
-const imageFile = (name = "photo.png") => new File(["image"], name, { type: "image/png" })
+const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const WEBP_BYTES = new Uint8Array([
+  0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+])
+const imageFile = (name = "photo.png") => new File([PNG_BYTES], name, { type: "image/png" })
 
 const oversizedImage = () => {
   const file = imageFile("large.png")
@@ -181,8 +186,7 @@ describe.each([["avatar", useAvatarUpload, "/users/me/avatar", "settings:media.a
       act(() => {
         uploadPromise = result.current.upload(imageFile())
       })
-      const src = result.current.avatarSrc
-      expect(src).toBe("blob:local-preview")
+      await waitFor(() => expect(result.current.avatarSrc).toBe("blob:local-preview"))
 
       await act(async () => {
         resolveUpload?.()
@@ -194,6 +198,7 @@ describe.each([["avatar", useAvatarUpload, "/users/me/avatar", "settings:media.a
       act(() => {
         void result.current.upload(imageFile("second.png"))
       })
+      await waitFor(() => expect(mocks.api.post).toHaveBeenCalledTimes(2))
       unmount()
       expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2)
     })
@@ -243,8 +248,12 @@ describe.each([["avatar", useAvatarUpload, "/users/me/avatar", "settings:media.a
       const setSnackbar = vi.fn()
       const { result } = renderHook(() => useUpload(setSnackbar))
 
-      for (const mimeType of ["image/png", "image/jpeg", "image/webp"]) {
-        const file = new File(["image"], `photo.${mimeType.split("/")[1]}`, {
+      for (const [mimeType, bytes] of [
+        ["image/png", PNG_BYTES],
+        ["image/jpeg", JPEG_BYTES],
+        ["image/webp", WEBP_BYTES],
+      ] as const) {
+        const file = new File([bytes], `photo.${mimeType.split("/")[1]}`, {
           type: mimeType,
         })
         if (mimeType === "image/png") {
@@ -454,6 +463,7 @@ describe.each([["avatar", useAvatarUpload, "/users/me/avatar", "settings:media.a
       act(() => {
         operation = result.current.upload(imageFile())
       })
+      await waitFor(() => expect(mocks.api.post).toHaveBeenCalledOnce())
 
       mocks.useAuth.mockReturnValue({
         user: { ...user, id: "user-2" },
@@ -609,7 +619,7 @@ describe.each([["avatar", useAvatarUpload, "/users/me/avatar", "settings:media.a
       act(() => {
         uploadPromise = result.current.upload(imageFile())
       })
-      expect(result.current.avatarSrc).toBe("blob:local-preview")
+      await waitFor(() => expect(result.current.avatarSrc).toBe("blob:local-preview"))
 
       await act(async () => {
         rejectUpload?.(new Error("synthetic upload failure"))

@@ -38,6 +38,7 @@ type EventFilterPopoverProps = {
   onDateRangeChange: (value: EventDateRange) => void
   location: string
   onLocationChange: (value: string) => void
+  showLocation?: boolean
 }
 
 /**
@@ -49,12 +50,13 @@ export function useEventFilterPopover({
   onDateRangeChange,
   location,
   onLocationChange,
+  showLocation = true,
 }: EventFilterPopoverProps) {
   const { t } = useTranslation(["events", "common"])
   const [isOpen, setIsOpen] = useState(false)
 
   const normalizedLocation = typeof location === "string" ? location.trim() : ""
-  const filtersActive = Boolean(dateRange || normalizedLocation)
+  const filtersActive = Boolean(dateRange || (showLocation && normalizedLocation))
 
   const {
     refs: { setReference, setFloating },
@@ -76,7 +78,9 @@ export function useEventFilterPopover({
 
   const handleReset = () => {
     onDateRangeChange("")
-    onLocationChange("")
+    if (showLocation) {
+      onLocationChange("")
+    }
   }
 
   return {
@@ -118,13 +122,15 @@ export function useEventFilterPopover({
             </fieldset>
 
             {/* Location filter */}
-            <TextField
-              id="events-filter-location"
-              label={t("events:filters.location")}
-              value={location}
-              onChange={(event) => onLocationChange(event.target.value)}
-              fullWidth
-            />
+            {showLocation && (
+              <TextField
+                id="events-filter-location"
+                label={t("events:filters.location")}
+                value={location}
+                onChange={(event) => onLocationChange(event.target.value)}
+                fullWidth
+              />
+            )}
 
             <div className="flex justify-end gap-2">
               <Button variant="ghost" size="sm" onClick={handleReset}>

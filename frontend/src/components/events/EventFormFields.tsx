@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { ImagePlus } from "lucide-react"
 
@@ -6,7 +6,7 @@ import SmartImage from "@/components/media/SmartImage"
 import { Button } from "@/components/ui/Button"
 import { TextField } from "@/components/ui/TextField"
 import { cn } from "@/utils/cn"
-import { IMAGE_UPLOAD_ACCEPT, imageUploadRefusal } from "@/constants/uploads"
+import { IMAGE_UPLOAD_ACCEPT, checkImageUpload, type ImageUploadRefusal } from "@/constants/uploads"
 import {
   EVENT_TEXT_MAX_LENGTH,
   EVENT_TYPE_MAX_LENGTH,
@@ -38,6 +38,7 @@ type EventFormImage = {
   /** The image stays choosable while the text fields are final (a retried attach). */
   disabled: boolean
   onSelect: (file: File) => void
+  onPendingCheck?: (pending: Promise<File | null> | null) => void
   /** Drops a chosen, not yet uploaded image; omitted when there is none. */
   onClear?: () => void
 }
@@ -82,8 +83,25 @@ export function EventFormFields({
   const { t } = useTranslation(TRANSLATION_NAMESPACES)
   const imageLabelId = useId()
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const pickIdRef = useRef(0)
+  const activePendingRef = useRef<Promise<File | null> | null>(null)
+  const onPendingCheck = image.onPendingCheck
+  const onPendingCheckRef = useRef(onPendingCheck)
+  useEffect(() => {
+    onPendingCheckRef.current = onPendingCheck
+  }, [onPendingCheck])
+
+  useEffect(
+    () => () => {
+      pickIdRef.current += 1
+      activePendingRef.current = null
+      onPendingCheckRef.current?.(null)
+    },
+    []
+  )
+
   // Why the last chosen photo was not taken; the next choice or Clear ends it.
-  const [imageRefusal, setImageRefusal] = useState<ReturnType<typeof imageUploadRefusal>>(null)
+  const [imageRefusal, setImageRefusal] = useState<ImageUploadRefusal>(null)
   const [visited, setVisited] = useState<ReadonlySet<EventFormRequiredField>>(() => new Set())
   const english = language === "en"
 
@@ -221,6 +239,9 @@ export function EventFormFields({
                     variant="ghost"
                     size="sm"
                     onClick={() => {
+                      pickIdRef.current += 1
+                      activePendingRef.current = null
+                      image.onPendingCheck?.(null)
                       setImageRefusal(null)
                       image.onClear?.()
                     }}
@@ -240,13 +261,25 @@ export function EventFormFields({
                 onClick={(event) => event.stopPropagation()}
                 onChange={(event) => {
                   const file = firstSelectedFile(event.currentTarget.files)
-                  if (file) {
-                    const refusal = imageUploadRefusal(file)
-                    setImageRefusal(refusal)
-                    if (!refusal) image.onSelect(file)
-                  }
                   // Choosing the same file again must still report a change.
                   event.currentTarget.value = ""
+                  if (!file) return
+                  const pickId = ++pickIdRef.current
+                  const pending: Promise<File | null> = checkImageUpload(file).then((refusal) => {
+                    if (pickIdRef.current !== pickId) return null
+                    setImageRefusal(refusal)
+                    if (refusal) return null
+                    image.onSelect(file)
+                    return file
+                  })
+                  activePendingRef.current = pending
+                  image.onPendingCheck?.(pending)
+                  void pending.finally(() => {
+                    if (activePendingRef.current === pending) {
+                      activePendingRef.current = null
+                      image.onPendingCheck?.(null)
+                    }
+                  })
                 }}
               />
               {imageRefusal && (

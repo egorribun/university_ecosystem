@@ -45,6 +45,7 @@ import { testUser } from "@/tests/mocks/handlers"
 type SupportedLocale = "en" | "ru"
 type CloseWay = "Escape" | "Cancel"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const LOCALES: readonly { language: SupportedLocale; cancelUploadLabel: string }[] = [
   { language: "en", cancelUploadLabel: "Cancel upload" },
   { language: "ru", cancelUploadLabel: "Отменить загрузку" },
@@ -235,7 +236,7 @@ async function editDraftAndStartUpload(
 ) {
   await user.type(titleInput(i18n), " updated")
   await user.type(textInput(i18n), " More details.")
-  await user.upload(getFileInput(), new File(["image"], "cover.png", { type: "image/png" }))
+  await user.upload(getFileInput(), new File([PNG_BYTES], "cover.png", { type: "image/png" }))
   expect(screen.getByRole("img", { name: i18n.t("news:alt.preview") })).toHaveAttribute(
     "src",
     "blob:card-cover"

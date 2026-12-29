@@ -69,6 +69,8 @@ function captureDialogSnapshot(): DialogCommitSnapshot {
   }
 }
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const initialData = {
   title: "Campus research grant",
   content: "Summary of the annual campus research grant program.",
@@ -410,9 +412,9 @@ describe("NewsDetailEditDialog source lifecycle", () => {
       throw new Error("Expected file input to be rendered")
     }
 
-    await user.upload(fileInput, new File(["preview"], "preview.png", { type: "image/png" }))
+    await user.upload(fileInput, new File([PNG_BYTES], "preview.png", { type: "image/png" }))
 
-    expect(screen.getByRole("button", { name: "Change photo" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Change photo" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Reset" })).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Cancel" }))

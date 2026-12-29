@@ -17,7 +17,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import { NEWS_CONTENT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH } from "@/features/news/schema"
 import { awaitUpload } from "@/utils/awaitUpload"
-import { IMAGE_UPLOAD_ACCEPT, imageUploadRefusal } from "@/constants/uploads"
+import { IMAGE_UPLOAD_ACCEPT, checkImageUpload, type ImageUploadRefusal } from "@/constants/uploads"
 
 /* ── Form field helper ── */
 type FieldProps = {
@@ -101,12 +101,15 @@ export function NewsDetailEditDialog({
   const [imageLoading, setImageLoading] = useState(false)
   const [newImage, setNewImage] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [imageRefusal, setImageRefusal] = useState<ReturnType<typeof imageUploadRefusal>>(null)
+  const [imageRefusal, setImageRefusal] = useState<ImageUploadRefusal>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const dirtyRef = useRef(false)
   // Counts the openings, so that a save knows the form it was made from.
   const openingRef = useRef(0)
+  const imageCheckIdRef = useRef(0)
+  const pendingImageCheckRef = useRef<Promise<File | null> | null>(null)
+  const savingRef = useRef(false)
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
@@ -124,9 +127,13 @@ export function NewsDetailEditDialog({
 
   useEffect(() => {
     openingRef.current += 1
+    imageCheckIdRef.current += 1
+    pendingImageCheckRef.current = null
+    savingRef.current = false
     cancelUpload()
     setSaving(false)
     setImageLoading(false)
+    setImageRefusal(null)
     dirtyRef.current = false
     clearConflict()
     setNewImage(null)
@@ -187,6 +194,8 @@ export function NewsDetailEditDialog({
   )
 
   const resetPreview = useCallback(() => {
+    imageCheckIdRef.current += 1
+    pendingImageCheckRef.current = null
     setImageRefusal(null)
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl)
@@ -214,29 +223,43 @@ export function NewsDetailEditDialog({
 
   const handleImageChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = getSelectedNewsImageFile(event.target.files)
+    // Choosing the same file again must still report a change.
+    event.target.value = ""
     if (!file) return
-    const refusal = imageUploadRefusal(file)
-    setImageRefusal(refusal)
-    if (refusal) {
-      // Choosing the same file again must report it again.
-      event.target.value = ""
-      return
-    }
-    dirtyRef.current = true
-    if (previewUrl) URL.revokeObjectURL(previewUrl)
-    setNewImage(file)
-    setPreviewUrl(URL.createObjectURL(file))
+    const checkId = ++imageCheckIdRef.current
+    const check: Promise<File | null> = checkImageUpload(file).then((refusal) => {
+      if (imageCheckIdRef.current !== checkId) return null
+      setImageRefusal(refusal)
+      if (refusal) return null
+      dirtyRef.current = true
+      setNewImage(file)
+      setPreviewUrl(URL.createObjectURL(file))
+      return file
+    })
+    pendingImageCheckRef.current = check
+    void check.finally(() => {
+      if (pendingImageCheckRef.current === check) pendingImageCheckRef.current = null
+    })
   }
 
   const imageUrl = previewUrl || editData.image_url
 
   const save = async (values: NewsDetailFormData) => {
+    if (savingRef.current) return
     const telemetryContext = captureActiveTelemetryContext()
     const opening = openingRef.current
+    savingRef.current = true
     setSaving(true)
     try {
+      let image = newImage
+      const pendingImageCheck = pendingImageCheckRef.current
+      if (pendingImageCheck) {
+        const checkedFile = await pendingImageCheck
+        if (openingRef.current !== opening) return
+        if (!checkedFile) return
+        image = checkedFile
+      }
       let finalImageUrl = values.image_url
-      const image = newImage
       if (image) {
         const controller = new AbortController()
         uploadAbortRef.current = controller
@@ -286,7 +309,10 @@ export function NewsDetailEditDialog({
         conflict.report(values.version)
       } else onError(textProcessingError(error, t) ?? t("news:notifications.savedError"))
     } finally {
-      if (openingRef.current === opening) setSaving(false)
+      if (openingRef.current === opening) {
+        savingRef.current = false
+        setSaving(false)
+      }
     }
   }
 

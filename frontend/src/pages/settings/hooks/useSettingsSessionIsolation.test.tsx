@@ -55,6 +55,8 @@ vi.mock("@/api/mfa", () => ({
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }))
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const account = (id: string) =>
   ({
     id,
@@ -132,7 +134,7 @@ async function prepareAction(kind: AsyncAction, hook: SettingsHook) {
     return {
       request: mocks.post,
       run: () =>
-        result.current.avatar.upload(new File(["image"], "profile.png", { type: "image/png" })),
+        result.current.avatar.upload(new File([PNG_BYTES], "profile.png", { type: "image/png" })),
     }
   }
   if (kind === "email") {
@@ -500,7 +502,7 @@ describe("settings session isolation", () => {
     act(() => {
       operation = action.run()
     })
-    expect(action.request).toHaveBeenCalled()
+    await waitFor(() => expect(action.request).toHaveBeenCalled())
     rotateBrowserSession()
     const nextUser = account("account-b")
     mocks.user = nextUser

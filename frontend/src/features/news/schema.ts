@@ -1,6 +1,13 @@
+import { valibotResolver } from "@hookform/resolvers/valibot"
+import type { Resolver } from "react-hook-form"
 import * as v from "valibot"
 
-import { isImageUploadSize, isImageUploadType } from "@/constants/uploads"
+import {
+  isImageUploadNonEmpty,
+  isImageUploadSize,
+  isImageUploadType,
+  readImageUploadHeader,
+} from "@/constants/uploads"
 
 /** Mirrors the backend `_NewsInput` bounds in `app/schemas/news.py`. */
 export const NEWS_TITLE_MAX_LENGTH = 512
@@ -37,11 +44,33 @@ export const newsFormSchema = v.object({
     v.optional(
       v.pipe(
         v.instance(File),
-        v.check(isImageUploadSize, "news:form.validation.imageMaxSize"),
-        v.check(isImageUploadType, "news:form.validation.imageFormats")
+        v.check(isImageUploadNonEmpty, "common:errors.emptyFile"),
+        v.check(isImageUploadType, "news:form.validation.imageFormats"),
+        v.check(isImageUploadSize, "news:form.validation.imageMaxSize")
       )
     )
   ),
 })
 
 export type NewsFormValues = v.InferInput<typeof newsFormSchema>
+
+const baseNewsFormResolver = valibotResolver(newsFormSchema)
+
+export const newsFormResolver: Resolver<NewsFormValues> = async (values, context, options) => {
+  const result = await baseNewsFormResolver(values, context, options)
+  if (
+    values.image instanceof File &&
+    isImageUploadNonEmpty(values.image) &&
+    isImageUploadType(values.image) &&
+    !(await readImageUploadHeader(values.image))
+  ) {
+    return {
+      values: {},
+      errors: {
+        ...result.errors,
+        image: { type: "check", message: "news:form.validation.imageFormats" },
+      },
+    }
+  }
+  return result
+}

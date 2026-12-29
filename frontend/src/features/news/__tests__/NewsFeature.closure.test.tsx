@@ -224,7 +224,7 @@ describe("NewsFeature closure", () => {
     expect(state.query.current.fetchNextPage).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByTestId("news-refresh"))
     expect(invalidate).toHaveBeenCalledTimes(1)
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: state.query.current.queryKey, exact: true })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["news"] })
     fireEvent.click(screen.getByTestId("news-add"))
     expect(screen.getByTestId("news-form")).toHaveAttribute("data-open", "true")
     fireEvent.click(screen.getByTestId("news-form-close"))

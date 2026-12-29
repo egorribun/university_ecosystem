@@ -42,6 +42,15 @@ vi.mock("@/app/logger", () => ({ logError: apiMocks.logError }))
 import { NewsCardEditDialog, type NewsEditData } from "@/components/news/NewsCardEditDialog"
 import { editConflictError } from "@/tests/helpers/editConflictError"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const emptyJpeg = () => new File([], "empty.jpg", { type: "image/jpeg" })
+const fakeHeicAsJpeg = () =>
+  new File(
+    [new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63])],
+    "photo.jpg",
+    { type: "image/jpeg" }
+  )
+
 const initialData: NewsEditData = {
   title: "Открыт набор в студенческий совет",
   content: "Подавайте заявки до конца месяца.",
@@ -315,8 +324,8 @@ describe("NewsCardEditDialog", () => {
 
   it("uploads a selected image, previews it, and revokes the previous preview", async () => {
     const user = userEvent.setup()
-    const firstFile = new File(["first"], "first.png", { type: "image/png" })
-    const secondFile = new File(["second"], "second.png", { type: "image/png" })
+    const firstFile = new File([PNG_BYTES], "first.png", { type: "image/png" })
+    const secondFile = new File([PNG_BYTES], "second.png", { type: "image/png" })
     const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:first")
     const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
     apiMocks.post.mockResolvedValue({ data: { url: "https://example.test/new-image.png" } })
@@ -374,7 +383,7 @@ describe("NewsCardEditDialog", () => {
 
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
     fireEvent.change(fileInput as HTMLInputElement, {
-      target: { files: [new File(["image"], "image.png", { type: "image/png" })] },
+      target: { files: [new File([PNG_BYTES], "image.png", { type: "image/png" })] },
     })
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
@@ -401,6 +410,21 @@ describe("NewsCardEditDialog", () => {
     await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
   })
 
+  it.each([
+    ["an empty file", emptyJpeg, "common:errors.emptyFile"],
+    ["a HEIC file renamed to .jpg", fakeHeicAsJpeg, "news:form.validation.imageFormats"],
+  ])("shows the image validation error for %s", async (_name, createFile, message) => {
+    const user = userEvent.setup()
+    render(<NewsCardEditDialog {...baseProps} />)
+
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    fireEvent.change(fileInput as HTMLInputElement, { target: { files: [createFile()] } })
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+  })
+
   it("logs API failures and still clears image-loading state after upload failure", async () => {
     const user = userEvent.setup()
     const uploadError = new Error("upload failed")
@@ -409,7 +433,7 @@ describe("NewsCardEditDialog", () => {
 
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
     fireEvent.change(fileInput as HTMLInputElement, {
-      target: { files: [new File(["image"], "image.png", { type: "image/png" })] },
+      target: { files: [new File([PNG_BYTES], "image.png", { type: "image/png" })] },
     })
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
@@ -541,6 +565,31 @@ describe("NewsCardEditDialog", () => {
     })
     expect(apiMocks.patch).toHaveBeenCalledOnce()
   })
+  it("ignores a second submit while the resolver waits for the image header check", async () => {
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pendingBuffer = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const image = new File([PNG_BYTES], "slow.png", { type: "image/png" })
+    vi.spyOn(image, "slice").mockReturnValue({
+      arrayBuffer: () => pendingBuffer,
+    } as Blob)
+    apiMocks.post.mockResolvedValueOnce({ data: { url: "https://example.test/slow.png" } })
+    const onClose = vi.fn()
+    render(<NewsCardEditDialog {...baseProps} onClose={onClose} />)
+
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    fireEvent.change(fileInput, { target: { files: [image] } })
+    const form = document.getElementById("news-edit-form-news-1") as HTMLFormElement
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+
+    resolveBuffer(PNG_BYTES.buffer.slice(0))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(apiMocks.post).toHaveBeenCalledTimes(1)
+    expect(apiMocks.patch).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe("NewsCardEditDialog - somebody else saved first", () => {
@@ -632,7 +681,7 @@ describe("NewsCardEditDialog - somebody else saved first", () => {
   })
 
   it("uploads the chosen picture again for the second save", async () => {
-    const picture = new File(["picture"], "mine.png", { type: "image/png" })
+    const picture = new File([PNG_BYTES], "mine.png", { type: "image/png" })
     const { user } = await refuseSave((events) =>
       events.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, picture)
     )

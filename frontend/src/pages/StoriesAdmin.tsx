@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { formatRelativeTime } from "@/utils/date"
 import { useTranslation } from "react-i18next"
 import { isAxiosError } from "axios"
@@ -30,7 +31,7 @@ import {
   uploadStoryCover,
 } from "@/api/stories"
 import apiClient from "@/api/client"
-import { IMAGE_UPLOAD_ACCEPT, imageUploadRefusal } from "@/constants/uploads"
+import { IMAGE_UPLOAD_ACCEPT, checkImageUpload, type ImageUploadRefusal } from "@/constants/uploads"
 import { useLocaleFormatters } from "@/i18n/formatters"
 import { formatCampusDate } from "@/utils/campusTimezone"
 import { cn } from "@/utils/cn"
@@ -123,10 +124,17 @@ const createInitialFormState = (): StoryFormState => {
   }
 }
 
-function useStoryCoverUpload(onPick: (refusal: ReturnType<typeof imageUploadRefusal>) => void) {
+function useStoryCoverUpload(onPick: (refusal: ImageUploadRefusal) => void) {
   const [coverFile, setCoverFile] = useState<File | null>(null)
   const [coverPreview, setCoverPreview] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const onPickRef = useRef(onPick)
+  const checkIdRef = useRef(0)
+  const pendingCheckRef = useRef<Promise<File | null> | null>(null)
+
+  useEffect(() => {
+    onPickRef.current = onPick
+  }, [onPick])
 
   useEffect(() => {
     return () => {
@@ -134,21 +142,36 @@ function useStoryCoverUpload(onPick: (refusal: ReturnType<typeof imageUploadRefu
     }
   }, [coverPreview])
 
+  useEffect(() => {
+    return () => {
+      checkIdRef.current += 1
+      pendingCheckRef.current = null
+    }
+  }, [])
+
   const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
+    event.target.value = ""
     if (!file) return
-    const refusal = imageUploadRefusal(file)
-    onPick(refusal)
-    if (refusal) {
-      event.target.value = ""
-      return
-    }
-    setCoverFile(file)
-    // The effect cleanup revokes the preview this one replaces.
-    setCoverPreview(URL.createObjectURL(file))
+    const checkId = ++checkIdRef.current
+    const pending: Promise<File | null> = checkImageUpload(file).then((refusal) => {
+      if (checkIdRef.current !== checkId) return null
+      onPickRef.current(refusal)
+      if (refusal) return null
+      setCoverFile(file)
+      // The effect cleanup revokes the preview this one replaces.
+      setCoverPreview(URL.createObjectURL(file))
+      return file
+    })
+    pendingCheckRef.current = pending
+    void pending.finally(() => {
+      if (pendingCheckRef.current === pending) pendingCheckRef.current = null
+    })
   }
 
   const resetCover = () => {
+    checkIdRef.current += 1
+    pendingCheckRef.current = null
     setCoverFile(null)
     if (coverPreview) {
       URL.revokeObjectURL(coverPreview)
@@ -157,7 +180,16 @@ function useStoryCoverUpload(onPick: (refusal: ReturnType<typeof imageUploadRefu
     if (fileInputRef.current) fileInputRef.current.value = ""
   }
 
-  return { coverFile, coverPreview, fileInputRef, handleCoverChange, resetCover }
+  const resolvePendingCover = useCallback(() => pendingCheckRef.current, [])
+
+  return {
+    coverFile,
+    coverPreview,
+    fileInputRef,
+    handleCoverChange,
+    resetCover,
+    resolvePendingCover,
+  }
 }
 
 type StoryAdminItemProps = {
@@ -180,10 +212,9 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
     fileInputRef,
     handleCoverChange,
     resetCover: handleCoverReset,
-  } = useStoryCoverUpload((refusal) => {
-    if (refusal) setActionError(t(refusal))
-  })
+  } = useStoryCoverUpload((refusal) => setActionError(refusal ? t(refusal) : null))
   const [updatingCover, setUpdatingCover] = useState(false)
+  const updatingCoverRef = useRef(false)
   const [unpublishing, setUnpublishing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
@@ -226,6 +257,8 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
   }
 
   const handleCoverUpdate = async (selectedCover: File) => {
+    if (updatingCoverRef.current) return
+    updatingCoverRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
     setUpdatingCover(true)
@@ -238,6 +271,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
     } catch (error: unknown) {
       setActionError(getErrorMessage(error, t("stories:errors.coverUpdateFailed")))
     } finally {
+      updatingCoverRef.current = false
       setUpdatingCover(false)
     }
   }
@@ -487,6 +521,7 @@ function StoriesAdminSession({
   sessionSnapshot: string
 }) {
   const { t } = useTranslation(["stories", "common", "news"])
+  const queryClient = useQueryClient()
   const { localeCode } = useLocaleFormatters()
   const timeZone = useCampusDisplayTimezone()
   const isAdmin = user?.role === "admin"
@@ -501,9 +536,11 @@ function StoriesAdminSession({
     fileInputRef,
     handleCoverChange,
     resetCover: resetCoverOnly,
+    resolvePendingCover,
   } = useStoryCoverUpload((refusal) => setFormError(refusal ? t(refusal) : null))
   const [formSuccess, setFormSuccess] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const submittingRef = useRef(false)
   const [listError, setListError] = useState<string | null>(null)
   const latestListRequest = useRef(0)
   const mounted = useRef(false)
@@ -545,6 +582,11 @@ function StoriesAdminSession({
     void fetchStories()
   }, [fetchStories, isAdmin])
 
+  const refreshAfterChange = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["dashboard", "stories"] })
+    void fetchStories()
+  }, [fetchStories, queryClient])
+
   const handleFormChange = (field: keyof StoryFormState) => (value: string) => {
     setFormState((prev) => ({ ...prev, [field]: value }))
   }
@@ -555,6 +597,7 @@ function StoriesAdminSession({
   }
 
   const handleSubmit = async () => {
+    if (submittingRef.current) return
     setFormError(null)
     setFormSuccess(null)
     const titleRu = formState.titleRu.trim()
@@ -569,10 +612,18 @@ function StoriesAdminSession({
       return
     }
     const telemetryContext = captureActiveTelemetryContext()
+    submittingRef.current = true
     setSubmitting(true)
     try {
+      let selectedCover = coverFile
+      const pendingCover = resolvePendingCover()
+      if (pendingCover) {
+        const checkedCover = await pendingCover
+        if (!mounted.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
+        if (!checkedCover) return
+        selectedCover = checkedCover
+      }
       let coverUrl: string | null = null
-      const selectedCover = coverFile
       if (selectedCover) {
         const uploaded = await telemetryContext.run(() => uploadStoryCover(selectedCover))
         coverUrl = ((uploaded as Record<string, unknown>).url as string | undefined) ?? null
@@ -592,10 +643,11 @@ function StoriesAdminSession({
       )
       resetForm()
       setFormSuccess(t("stories:form.success"))
-      void telemetryContext.run(fetchStories)
+      void telemetryContext.run(refreshAfterChange)
     } catch (error: unknown) {
       setFormError(getErrorMessage(error, t("stories:errors.createFailed")))
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
   }
@@ -803,7 +855,7 @@ function StoriesAdminSession({
                     nowTick={nowTick}
                     localeCode={localeCode}
                     timeZone={timeZone}
-                    onRefresh={() => void fetchStories()}
+                    onRefresh={refreshAfterChange}
                   />
                 ))}
               </div>
