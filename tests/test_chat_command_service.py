@@ -1166,6 +1166,196 @@ class TestGroupMemberManagement:
         uow.chats.seed_read_receipt.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_add_participant_invalidates_ws_hub_cache_after_commit(self):
+        owner = _mock_user()
+        newcomer = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user = AsyncMock(return_value=newcomer)
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        operations: list[str] = []
+        uow.commit.side_effect = lambda: operations.append("commit")
+        invalidate_ws = AsyncMock(
+            side_effect=lambda *_args, **_kwargs: operations.append("ws-hub")
+        )
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with (
+            patch(
+                f"{_CACHE_MOD}.invalidate_chat_participants_cache",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                f"{_CACHE_MOD}.invalidate_presence_audience_cache",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.ws_hub_client.invalidate_ws_hub_cache",
+                new=invalidate_ws,
+            ),
+        ):
+            await svc.add_participant(chat.id, owner, newcomer.id, "en")
+
+        invalidate_ws.assert_awaited_once_with(
+            str(newcomer.id), str(chat.id), evict_room=False
+        )
+        assert operations == ["commit", "ws-hub"]
+
+    @pytest.mark.asyncio
+    async def test_add_participant_duplicate_does_not_invalidate_ws_hub_cache(self):
+        owner = _mock_user()
+        existing = _mock_user()
+        chat = _mock_chat(owner.id, existing.id, chat_type="group", created_by=owner.id)
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user = AsyncMock(return_value=existing)
+        uow.chats.add_participant = AsyncMock(return_value=False)
+        invalidate_ws = AsyncMock()
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with (
+            patch(
+                f"{_CACHE_MOD}.invalidate_chat_participants_cache",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                f"{_CACHE_MOD}.invalidate_presence_audience_cache",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.ws_hub_client.invalidate_ws_hub_cache",
+                new=invalidate_ws,
+            ),
+        ):
+            await svc.add_participant(chat.id, owner, existing.id, "en")
+
+        uow.commit.assert_awaited_once()
+        invalidate_ws.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_add_participant_succeeds_and_logs_when_ws_hub_invalidation_fails(
+        self,
+    ):
+        owner = _mock_user()
+        newcomer = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user = AsyncMock(return_value=newcomer)
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        invalidate_ws = AsyncMock(side_effect=ConnectionError("ws-hub unavailable"))
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with (
+            captured_log_events(cs_module) as events,
+            patch(
+                f"{_CACHE_MOD}.invalidate_chat_participants_cache",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                f"{_CACHE_MOD}.invalidate_presence_audience_cache",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.ws_hub_client.invalidate_ws_hub_cache",
+                new=invalidate_ws,
+            ),
+        ):
+            await svc.add_participant(chat.id, owner, newcomer.id, "en")
+
+        uow.commit.assert_awaited_once()
+        invalidate_ws.assert_awaited_once_with(
+            str(newcomer.id), str(chat.id), evict_room=False
+        )
+        assert {
+            "event": "chat_add_participant_hub_invalidation_deferred",
+            "log_level": "warning",
+        } in events
+
+    @pytest.mark.asyncio
+    async def test_add_participant_defers_hub_invalidation_when_jetstream_unavailable(
+        self,
+    ):
+        owner = _mock_user()
+        newcomer = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user = AsyncMock(return_value=newcomer)
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        invalidate_ws = AsyncMock(
+            side_effect=RuntimeError("NATS JetStream not available")
+        )
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with (
+            captured_log_events(cs_module) as events,
+            patch(
+                f"{_CACHE_MOD}.invalidate_chat_participants_cache",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                f"{_CACHE_MOD}.invalidate_presence_audience_cache",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.ws_hub_client.invalidate_ws_hub_cache",
+                new=invalidate_ws,
+            ),
+        ):
+            await svc.add_participant(chat.id, owner, newcomer.id, "en")
+
+        uow.commit.assert_awaited_once()
+        assert {
+            "event": "chat_add_participant_hub_invalidation_deferred",
+            "log_level": "warning",
+        } in events
+
+    @pytest.mark.asyncio
+    async def test_add_participant_reraises_unexpected_hub_invalidation_runtime_error(
+        self,
+    ):
+        owner = _mock_user()
+        newcomer = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user = AsyncMock(return_value=newcomer)
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        invalidate_ws = AsyncMock(side_effect=RuntimeError("boom"))
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with (
+            captured_log_events(cs_module) as events,
+            patch(
+                f"{_CACHE_MOD}.invalidate_chat_participants_cache",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                f"{_CACHE_MOD}.invalidate_presence_audience_cache",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.ws_hub_client.invalidate_ws_hub_cache",
+                new=invalidate_ws,
+            ),
+            pytest.raises(RuntimeError, match="boom"),
+        ):
+            await svc.add_participant(chat.id, owner, newcomer.id, "en")
+
+        uow.commit.assert_awaited_once()
+        assert events == []
+
+    @pytest.mark.asyncio
     async def test_add_participant_non_participant_forbidden(self):
         owner = _mock_user()
         outsider = _mock_user()

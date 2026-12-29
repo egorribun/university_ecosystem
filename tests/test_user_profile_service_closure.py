@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+from datetime import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
 
-from app.core.exceptions.domain import EntityNotFound, PermissionDenied
+from app.core.exceptions.domain import (
+    BusinessRuleViolation,
+    EntityNotFound,
+    PermissionDenied,
+)
 from app.schemas import schemas
 from app.services.user.profile_service import UserProfileService
 
@@ -519,3 +524,166 @@ def test_only_a_clash_on_the_address_counts_as_an_email_conflict(
     )
 
     assert check(error) is email_conflict
+
+
+@pytest.mark.asyncio
+async def test_update_user_profile_rejects_clearing_dnd_start_while_enabled(
+    profile_service,
+) -> None:
+    user_id = uuid4()
+    preferences = SimpleNamespace(
+        dnd_enabled=True,
+        dnd_start=time(22, 0),
+        dnd_end=time(7, 0),
+        timezone="UTC",
+    )
+    db_user = SimpleNamespace(
+        id=user_id,
+        preferences=preferences,
+        profile=None,
+        education_path=None,
+    )
+    updated_user = SimpleNamespace(id=user_id)
+    profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
+    profile_service.repo._to_dto.return_value = updated_user
+    data = schemas.UserProfileUpdate(dnd_start=None)
+
+    with (
+        patch(
+            "app.services.user.profile_service.attach_pending_email",
+            new=AsyncMock(return_value=updated_user),
+        ),
+        pytest.raises(BusinessRuleViolation) as exc_info,
+    ):
+        await profile_service.update_user_profile(
+            SimpleNamespace(id=user_id), data, MagicMock()
+        )
+
+    assert exc_info.value.message == "validation.dnd.times_required"
+    assert preferences.dnd_enabled is True
+    assert preferences.dnd_start == time(22, 0)
+    assert preferences.dnd_end == time(7, 0)
+    profile_service.repo.add.assert_not_called()
+    profile_service.uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_user_profile_rejects_clearing_dnd_end_while_enabled(
+    profile_service,
+) -> None:
+    user_id = uuid4()
+    preferences = SimpleNamespace(
+        dnd_enabled=True,
+        dnd_start=time(22, 0),
+        dnd_end=time(7, 0),
+        timezone="UTC",
+    )
+    db_user = SimpleNamespace(
+        id=user_id,
+        preferences=preferences,
+        profile=None,
+        education_path=None,
+    )
+    updated_user = SimpleNamespace(id=user_id)
+    profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
+    profile_service.repo._to_dto.return_value = updated_user
+    data = schemas.UserProfileUpdate(dnd_end=None)
+
+    with (
+        patch(
+            "app.services.user.profile_service.attach_pending_email",
+            new=AsyncMock(return_value=updated_user),
+        ),
+        pytest.raises(BusinessRuleViolation) as exc_info,
+    ):
+        await profile_service.update_user_profile(
+            SimpleNamespace(id=user_id), data, MagicMock()
+        )
+
+    assert exc_info.value.message == "validation.dnd.times_required"
+    assert preferences.dnd_enabled is True
+    assert preferences.dnd_start == time(22, 0)
+    assert preferences.dnd_end == time(7, 0)
+    profile_service.repo.add.assert_not_called()
+    profile_service.uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_user_profile_rejects_nested_clearing_dnd_start_while_enabled(
+    profile_service,
+) -> None:
+    user_id = uuid4()
+    preferences = SimpleNamespace(
+        dnd_enabled=True,
+        dnd_start=time(22, 0),
+        dnd_end=time(7, 0),
+        timezone="UTC",
+    )
+    db_user = SimpleNamespace(
+        id=user_id,
+        preferences=preferences,
+        profile=None,
+        education_path=None,
+    )
+    updated_user = SimpleNamespace(id=user_id)
+    profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
+    profile_service.repo._to_dto.return_value = updated_user
+    data = schemas.UserProfileUpdate(
+        preferences=schemas.UserPreferencesBase(dnd_start=None)
+    )
+
+    with (
+        patch(
+            "app.services.user.profile_service.attach_pending_email",
+            new=AsyncMock(return_value=updated_user),
+        ),
+        pytest.raises(BusinessRuleViolation) as exc_info,
+    ):
+        await profile_service.update_user_profile(
+            SimpleNamespace(id=user_id), data, MagicMock()
+        )
+
+    assert exc_info.value.message == "validation.dnd.times_required"
+    assert preferences.dnd_enabled is True
+    assert preferences.dnd_start == time(22, 0)
+    assert preferences.dnd_end == time(7, 0)
+    profile_service.repo.add.assert_not_called()
+    profile_service.uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_user_profile_allows_clearing_dnd_start_when_disabling(
+    profile_service,
+) -> None:
+    user_id = uuid4()
+    preferences = SimpleNamespace(
+        dnd_enabled=True,
+        dnd_start=time(22, 0),
+        dnd_end=time(7, 0),
+        timezone="UTC",
+    )
+    db_user = SimpleNamespace(
+        id=user_id,
+        preferences=preferences,
+        profile=None,
+        education_path=None,
+    )
+    updated_user = SimpleNamespace(id=user_id)
+    profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
+    profile_service.repo._to_dto.return_value = updated_user
+    data = schemas.UserProfileUpdate(dnd_enabled=False, dnd_start=None)
+
+    with patch(
+        "app.services.user.profile_service.attach_pending_email",
+        new=AsyncMock(return_value=updated_user),
+    ):
+        result = await profile_service.update_user_profile(
+            SimpleNamespace(id=user_id), data, MagicMock()
+        )
+
+    assert result is updated_user
+    assert preferences.dnd_enabled is False
+    assert preferences.dnd_start is None
+    assert preferences.dnd_end == time(7, 0)
+    profile_service.repo.add.assert_called_once_with(db_user)
+    profile_service.uow.commit.assert_awaited_once()

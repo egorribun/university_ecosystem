@@ -34,6 +34,8 @@ async def test_svc_016_group_mark_messages_read_uses_atomic_monotonic_upsert() -
             res.scalar_one_or_none.return_value = None
         elif len(executed) == 2:
             res.scalar_one.return_value = 3
+        elif len(executed) == 3:
+            res.scalar_one.return_value = dt.datetime.now(dt.UTC)
         return res
 
     db = MagicMock()
@@ -57,6 +59,7 @@ async def test_svc_016_group_mark_messages_read_uses_atomic_monotonic_upsert() -
     assert "ON CONFLICT" in upsert_sql
     assert "DO UPDATE" in upsert_sql
     assert "CASE" in upsert_sql
+    assert "RETURNING" in upsert_sql
 
 
 @pytest.mark.asyncio
@@ -568,7 +571,9 @@ async def test_svc_016_and_027_sqlite_dialect_branches() -> None:
         executed.append(stmt)
         res = MagicMock()
         res.scalar_one_or_none.return_value = None
-        res.scalar_one.return_value = 0
+        res.scalar_one.return_value = (
+            dt.datetime.now(dt.UTC) if len(executed) == 3 else 0
+        )
         res.all.return_value = []
         return res
 
