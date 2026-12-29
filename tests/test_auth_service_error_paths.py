@@ -7,8 +7,6 @@ style) targeting the previously-uncovered branches:
   normalization (L172), HIBP ValueError wrap (L204-205)
 - initiate_email_change: wrong password (L233), invalid email (L239-240),
   same-email guard (L243), missing db user + full success path (L252-296)
-- confirm_email_change: invalid record (L313), naive expires_at (L320),
-  missing user after update (L346-347), full success path (L354-374)
 - change_password: wrong current password (L387), same password (L389),
   HIBP ValueError wrap (L396-397), no-active-session revoke-all branch (L411)
 - _hash_token production guard (L457)
@@ -33,7 +31,6 @@ import app.auth.security as security_module
 import app.core.csrf as csrf_module
 import app.models as models
 import app.services.auth_service as auth_module
-from app.auth.constants import MFA_METHOD_EMAIL_OTP
 from app.core.exceptions.domain import EntityNotFound
 from app.schemas import schemas
 from app.services.auth_service import (
@@ -56,6 +53,7 @@ def auth_service():
     uow.__aenter__.return_value = uow
     uow.__aexit__.return_value = None
     uow.commit = AsyncMock()
+    uow.rollback = AsyncMock()
     uow.session = MagicMock()
     uow.session.refresh = AsyncMock()
 
@@ -384,10 +382,10 @@ async def test_perform_password_reset_rejects_token_expiring_at_locked_read(
     auth_service.user_repo.update.assert_not_called()
 
 
-async def test_perform_password_reset_awaits_fallback_session_revoke(
+async def test_perform_password_reset_reports_the_revoked_sessions(
     auth_service, request_mock, monkeypatch
 ):
-    """Lightweight repository doubles still exercise the awaitable fallback."""
+    """The audit record carries the number of sessions the reset revoked."""
 
     user_id = uuid.uuid4()
     record = MagicMock()
@@ -397,7 +395,7 @@ async def test_perform_password_reset_awaits_fallback_session_revoke(
     auth_service.auth_repo.get_valid_password_reset_token = AsyncMock(
         side_effect=[record, record]
     )
-    auth_service.auth_repo.db = MagicMock()
+    auth_service.auth_repo.db = MagicMock(execute=AsyncMock())
     auth_service.auth_repo.mark_password_reset_token_used = AsyncMock()
     auth_service.auth_repo.invalidate_all_user_password_reset_tokens = AsyncMock()
     user = MagicMock(spec=models.User)
@@ -406,7 +404,8 @@ async def test_perform_password_reset_awaits_fallback_session_revoke(
     user.mfa_epoch = 0
     auth_service.user_repo.get = AsyncMock(return_value=user)
     auth_service.user_repo.update = AsyncMock()
-    auth_service.session_repo.revoke_all_for_user = AsyncMock(return_value=4)
+    revoke = AsyncMock(return_value=4)
+    monkeypatch.setattr(auth_module, "revoke_sessions_matching", revoke)
     monkeypatch.setattr(
         security_module, "validate_password_hibp", AsyncMock(return_value=None)
     )
@@ -418,9 +417,10 @@ async def test_perform_password_reset_awaits_fallback_session_revoke(
         "fallback-token", "new-password-888", request_mock
     )
 
-    auth_service.session_repo.revoke_all_for_user.assert_awaited_once_with(
-        user_id=user_id
-    )
+    revoke.assert_awaited_once()
+    scope = revoke.await_args.kwargs["whereclause"].compile()
+    assert scope.params == {"user_id_1": user_id}
+    assert revoke.await_args.kwargs["lock_rows"] is True
     auth_service.audit.log.assert_called_with(
         "password.reset.completed",
         request_mock,
@@ -430,10 +430,10 @@ async def test_perform_password_reset_awaits_fallback_session_revoke(
     )
 
 
-async def test_perform_password_reset_awaits_rollback_after_fallback_failure(
+async def test_perform_password_reset_awaits_rollback_after_revoke_failure(
     auth_service, request_mock, monkeypatch
 ):
-    """Any fallback revoke failure must trigger the async unit-of-work rollback."""
+    """A failed revocation must trigger the unit-of-work rollback."""
 
     user_id = uuid.uuid4()
     record = MagicMock()
@@ -443,17 +443,18 @@ async def test_perform_password_reset_awaits_rollback_after_fallback_failure(
     auth_service.auth_repo.get_valid_password_reset_token = AsyncMock(
         side_effect=[record, record]
     )
-    auth_service.auth_repo.db = MagicMock()
+    auth_service.auth_repo.db = MagicMock(execute=AsyncMock())
     auth_service.user_repo.get = AsyncMock(
         return_value=MagicMock(
             spec=models.User, id=user_id, is_active=True, mfa_epoch=0
         )
     )
     auth_service.user_repo.update = AsyncMock()
-    auth_service.session_repo.revoke_all_for_user = AsyncMock(
-        side_effect=RuntimeError("revoke failed")
+    monkeypatch.setattr(
+        auth_module,
+        "revoke_sessions_matching",
+        AsyncMock(side_effect=RuntimeError("revoke failed")),
     )
-    auth_service.uow.rollback = AsyncMock()
     monkeypatch.setattr(
         security_module, "validate_password_hibp", AsyncMock(return_value=None)
     )
@@ -488,9 +489,7 @@ async def test_initiate_email_change_wrong_password(
     )
 
     with pytest.raises(HTTPException) as exc:
-        await auth_service.initiate_email_change(
-            user, payload, request_mock, MagicMock()
-        )
+        await auth_service.initiate_email_change(user, payload, request_mock)
 
     assert exc.value.status_code == 400
 
@@ -511,9 +510,7 @@ async def test_initiate_email_change_invalid_email(
     )
 
     with pytest.raises(HTTPException) as exc:
-        await auth_service.initiate_email_change(
-            user, payload, request_mock, MagicMock()
-        )
+        await auth_service.initiate_email_change(user, payload, request_mock)
 
     assert exc.value.status_code == 400
 
@@ -532,9 +529,7 @@ async def test_initiate_email_change_same_email(
     )
 
     with pytest.raises(HTTPException) as exc:
-        await auth_service.initiate_email_change(
-            user, payload, request_mock, MagicMock()
-        )
+        await auth_service.initiate_email_change(user, payload, request_mock)
 
     assert exc.value.status_code == 400
 
@@ -555,9 +550,7 @@ async def test_initiate_email_change_missing_db_user(
     auth_service.user_repo.get = AsyncMock(return_value=None)
 
     with pytest.raises(EntityNotFound):
-        await auth_service.initiate_email_change(
-            user, payload, request_mock, MagicMock()
-        )
+        await auth_service.initiate_email_change(user, payload, request_mock)
 
 
 async def test_initiate_email_change_success(auth_service, request_mock, monkeypatch):
@@ -593,9 +586,7 @@ async def test_initiate_email_change_success(auth_service, request_mock, monkeyp
     auth_service.user_repo.get = AsyncMock(return_value=db_user)
     auth_service.auth_repo.create_email_change_token = AsyncMock()
 
-    result = await auth_service.initiate_email_change(
-        user, payload, request_mock, MagicMock()
-    )
+    result = await auth_service.initiate_email_change(user, payload, request_mock)
 
     assert result is enriched_user
     auth_service.auth_repo.create_email_change_token.assert_awaited_once()
@@ -618,132 +609,6 @@ async def test_initiate_email_change_success(auth_service, request_mock, monkeyp
 # ---------------------------------------------------------------------------
 # confirm_email_change — guards + success path (L313-374)
 # ---------------------------------------------------------------------------
-
-
-async def test_confirm_email_change_missing_record(auth_service, request_mock):
-    """No matching token record raises email_confirmation_invalid (L313)."""
-    user = _spec_user()
-    auth_service.auth_repo.get_valid_email_change_token = AsyncMock(return_value=None)
-
-    with pytest.raises(HTTPException) as exc:
-        await auth_service.confirm_email_change(user, "token", request_mock)
-
-    assert exc.value.status_code == 400
-
-
-async def test_confirm_email_change_naive_expired_token(auth_service, request_mock):
-    """Naive expires_at gets UTC attached (L320) before the expiry check."""
-    user = _spec_user()
-    record = MagicMock()
-    record.user_id = user.id
-    record.used = False
-    record.expires_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(minutes=5)
-    auth_service.auth_repo.get_valid_email_change_token = AsyncMock(return_value=record)
-
-    with pytest.raises(HTTPException) as exc:
-        await auth_service.confirm_email_change(user, "token", request_mock)
-
-    assert exc.value.status_code == 400
-
-
-async def test_confirm_email_change_update_missing_user(auth_service, request_mock):
-    """Update returning no user raises EntityNotFound (L346-347)."""
-    user = _spec_user()
-    record = MagicMock()
-    record.id = 11
-    record.user_id = user.id
-    record.used = False
-    record.new_email = "confirmed@example.com"
-    record.expires_at = datetime.now(UTC) + timedelta(minutes=30)
-
-    auth_service.auth_repo.get_valid_email_change_token = AsyncMock(return_value=record)
-    auth_service.user_repo.check_email_exists = AsyncMock(return_value=False)
-    auth_service.user_repo._get_orm = AsyncMock(return_value=None)
-
-    with pytest.raises(EntityNotFound):
-        await auth_service.confirm_email_change(user, "token", request_mock)
-
-
-async def test_confirm_email_change_success(auth_service, request_mock, monkeypatch):
-    """Full happy path: token consumed, CSRF rotated, audit logged (L343-374)."""
-    user = _spec_user()
-    record = MagicMock()
-    record.id = 12
-    record.user_id = user.id
-    record.used = False
-    record.new_email = "confirmed@example.com"
-    record.expires_at = datetime.now(UTC) + timedelta(minutes=30)
-
-    db_user = MagicMock(spec=models.User)
-    db_user.id = user.id
-    db_user.mfa_epoch = 0
-    db_user.mfa_default_method = MFA_METHOD_EMAIL_OTP
-
-    auth_service.auth_repo.get_valid_email_change_token = AsyncMock(return_value=record)
-    auth_service.user_repo.check_email_exists = AsyncMock(return_value=False)
-    auth_service.user_repo._get_orm = AsyncMock(return_value=db_user)
-    auth_service.auth_repo.mark_email_change_token_used = AsyncMock()
-    auth_service.auth_repo.invalidate_other_email_change_tokens = AsyncMock()
-    auth_service.auth_repo.db = MagicMock()
-    auth_service.auth_repo.db.execute = AsyncMock()
-
-    attach_mock = AsyncMock()
-    monkeypatch.setattr(auth_module, "attach_pending_email", attach_mock)
-    monkeypatch.setattr(auth_module, "ensure_mfa_relationships_loaded", AsyncMock())
-    monkeypatch.setattr(auth_module, "refresh_user_mfa_preferences", AsyncMock())
-    revocation = object()
-    revocations = [revocation]
-    lifecycle_events: list[str] = []
-    collect_revocations = AsyncMock(
-        side_effect=lambda *args, **kwargs: (
-            lifecycle_events.append("collect"),
-            revocations,
-        )[1]
-    )
-    publish_revocations = AsyncMock(
-        side_effect=lambda pending: lifecycle_events.append("publish")
-    )
-    monkeypatch.setattr(
-        auth_module,
-        "collect_mfa_session_revocations",
-        collect_revocations,
-        raising=False,
-    )
-    monkeypatch.setattr(
-        auth_module,
-        "publish_mfa_session_revocations",
-        publish_revocations,
-        raising=False,
-    )
-    auth_service.uow.commit.side_effect = lambda: lifecycle_events.append("commit")
-    csrf_mock = MagicMock()
-    monkeypatch.setattr(csrf_module, "signal_csrf_rotation", csrf_mock)
-
-    result = await auth_service.confirm_email_change(user, "token", request_mock)
-
-    assert result is db_user
-    assert db_user.email == record.new_email
-    assert db_user.email_verified_at <= datetime.now(UTC)
-    assert db_user.email_verified_at >= datetime.now(UTC) - timedelta(seconds=2)
-    assert db_user.mfa_default_method is None
-    auth_service.auth_repo.mark_email_change_token_used.assert_awaited_once_with(12)
-    collect_revocations.assert_awaited_once_with(
-        auth_service.auth_repo.db,
-        user_id=db_user.id,
-        current_session_id=None,
-    )
-    publish_revocations.assert_awaited_once_with(revocations)
-    assert lifecycle_events.index("collect") < lifecycle_events.index("commit")
-    assert lifecycle_events.index("publish") < lifecycle_events.index("commit")
-    # db_user is not the original user → second attach call fires (L359-360)
-    assert attach_mock.await_count == 2
-    csrf_mock.assert_called_once_with(request_mock)
-    auth_service.audit.log.assert_called_with(
-        "users.email.changed",
-        request_mock,
-        user_id=user.id,
-        reason="confirmed",
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -966,355 +831,6 @@ def test_attach_pending_email_sync_sets_attribute_for_plain_object():
 
 
 @pytest.mark.parametrize(
-    ("locale_headers", "user_locale", "expected_detail"),
-    [
-        (
-            {},
-            "ru",
-            "Ссылка для подтверждения email недействительна или устарела",
-        ),
-        (
-            {"accept-language": "en"},
-            None,
-            "The email confirmation link is invalid or has expired",
-        ),
-    ],
-)
-@pytest.mark.parametrize(
-    "case", ["missing", "wrong-user", "used", "expired", "exact-boundary"]
-)
-async def test_confirm_email_change_invalid_cases_localize_from_user_or_header(
-    auth_service, monkeypatch, locale_headers, user_locale, expected_detail, case
-):
-    frozen_now = datetime(2030, 6, 1, 12, 0, tzinfo=UTC)
-
-    class FrozenDateTime(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return frozen_now if tz is None else frozen_now.astimezone(tz)
-
-    monkeypatch.setattr(auth_module, "datetime", FrozenDateTime)
-    user = SimpleNamespace(
-        id=uuid.uuid4(),
-        email="old@example.com",
-        preferred_locale=user_locale,
-    )
-    req = MagicMock(spec=Request)
-    req.state = MagicMock()
-    req.headers = locale_headers
-
-    if case == "missing":
-        record = None
-    elif case == "wrong-user":
-        record = SimpleNamespace(
-            id=1,
-            user_id=uuid.uuid4(),
-            used=False,
-            expires_at=frozen_now + timedelta(minutes=5),
-        )
-    elif case == "used":
-        record = SimpleNamespace(
-            id=1,
-            user_id=user.id,
-            used=True,
-            expires_at=frozen_now + timedelta(minutes=5),
-        )
-    elif case == "expired":
-        record = SimpleNamespace(
-            id=1,
-            user_id=user.id,
-            used=False,
-            expires_at=frozen_now - timedelta(seconds=1),
-        )
-    else:
-        record = SimpleNamespace(
-            id=1,
-            user_id=user.id,
-            used=False,
-            expires_at=frozen_now,
-        )
-
-    auth_service.auth_repo.get_valid_email_change_token = AsyncMock(return_value=record)
-
-    with pytest.raises(HTTPException) as exc:
-        await auth_service.confirm_email_change(user, "token", req)
-
-    assert exc.value.status_code == 400
-    assert exc.value.detail == expected_detail
-
-
-@pytest.mark.parametrize(
-    ("locale_headers", "user_locale", "expected_detail"),
-    [
-        ({}, "ru", "Этот email уже используется другим аккаунтом"),
-        (
-            {"accept-language": "en"},
-            None,
-            "That email is already used by another account",
-        ),
-    ],
-)
-async def test_confirm_email_change_conflict_localizes_and_invalidates_tokens(
-    auth_service, monkeypatch, locale_headers, user_locale, expected_detail
-):
-    user = SimpleNamespace(
-        id=uuid.uuid4(),
-        email="old@example.com",
-        preferred_locale=user_locale,
-    )
-    req = MagicMock(spec=Request)
-    req.state = MagicMock()
-    req.headers = locale_headers
-    record = SimpleNamespace(
-        id=42,
-        user_id=user.id,
-        used=False,
-        new_email="taken@example.com",
-        expires_at=datetime.now(UTC) + timedelta(minutes=30),
-    )
-    auth_service.auth_repo.get_valid_email_change_token = AsyncMock(return_value=record)
-    auth_service.auth_repo.mark_email_change_token_used = AsyncMock()
-    auth_service.auth_repo.invalidate_other_email_change_tokens = AsyncMock()
-    auth_service.user_repo.check_email_exists = AsyncMock(return_value=True)
-    monkeypatch.setattr(auth_module, "attach_pending_email", AsyncMock())
-
-    with pytest.raises(HTTPException) as exc:
-        await auth_service.confirm_email_change(user, "token", req)
-
-    assert exc.value.status_code == 400
-    assert exc.value.detail == expected_detail
-    auth_service.auth_repo.mark_email_change_token_used.assert_awaited_once_with(42)
-    auth_service.auth_repo.invalidate_other_email_change_tokens.assert_awaited_once_with(
-        user.id, exclude_token_id=42
-    )
-    auth_service.uow.commit.assert_awaited_once()
-
-
-@pytest.mark.parametrize(
-    ("initial_epoch", "expected_epoch"), [(None, 1), (0, 1), (3, 4)]
-)
-@pytest.mark.parametrize(
-    ("default_method", "expected_method"),
-    [(MFA_METHOD_EMAIL_OTP, None), ("totp", "totp")],
-)
-async def test_confirm_email_change_updates_epoch_locks_and_loads_relationships(
-    auth_service,
-    request_mock,
-    monkeypatch,
-    initial_epoch,
-    expected_epoch,
-    default_method,
-    expected_method,
-):
-    user = _spec_user()
-    record = SimpleNamespace(
-        id=19,
-        user_id=user.id,
-        used=False,
-        new_email="updated@example.com",
-        expires_at=datetime.now(UTC) + timedelta(minutes=15),
-    )
-    db_user = MagicMock(spec=models.User)
-    db_user.id = user.id
-    db_user.mfa_epoch = initial_epoch
-    db_user.email_mfa_enabled_at = datetime(2026, 1, 1, tzinfo=UTC)
-    db_user.mfa_default_method = default_method
-
-    auth_service.auth_repo.get_valid_email_change_token = AsyncMock(return_value=record)
-    auth_service.user_repo.check_email_exists = AsyncMock(return_value=False)
-    auth_service.user_repo._get_orm = AsyncMock(return_value=db_user)
-    auth_service.auth_repo.mark_email_change_token_used = AsyncMock()
-    auth_service.auth_repo.invalidate_other_email_change_tokens = AsyncMock()
-    auth_service.auth_repo.db = MagicMock()
-    auth_service.auth_repo.db.execute = AsyncMock()
-
-    ensure_loaded = AsyncMock(return_value=db_user)
-    monkeypatch.setattr(auth_module, "ensure_mfa_relationships_loaded", ensure_loaded)
-    monkeypatch.setattr(auth_module, "refresh_user_mfa_preferences", AsyncMock())
-    monkeypatch.setattr(auth_module, "attach_pending_email", AsyncMock())
-    monkeypatch.setattr(
-        auth_module, "collect_mfa_session_revocations", AsyncMock(return_value=[])
-    )
-    monkeypatch.setattr(auth_module, "publish_mfa_session_revocations", AsyncMock())
-    monkeypatch.setattr(csrf_module, "signal_csrf_rotation", MagicMock())
-
-    result = await auth_service.confirm_email_change(user, "token", request_mock)
-
-    assert result is db_user
-    auth_service.user_repo._get_orm.assert_awaited_once_with(
-        record.user_id, with_for_update=True
-    )
-    assert db_user.email_mfa_enabled_at is None
-    assert db_user.mfa_epoch == expected_epoch
-    assert db_user.mfa_default_method == expected_method
-    auth_service.auth_repo.invalidate_other_email_change_tokens.assert_awaited_once_with(
-        user.id, exclude_token_id=19
-    )
-    ensure_loaded.assert_awaited_once_with(auth_service.auth_repo.db, db_user)
-
-
-@pytest.mark.asyncio
-async def test_confirm_email_change_deletes_only_target_users_email_otp_and_devices(
-    db_session, user_factory, monkeypatch
-):
-    from sqlalchemy import select
-
-    from app.repositories.active_session_repository import ActiveSessionRepository
-    from app.repositories.auth_repository import AuthRepository
-    from app.repositories.unit_of_work import uow_from_session
-    from app.repositories.user_repository import UserRepository
-
-    target_user = await user_factory(email="target-before@example.com")
-    other_user = await user_factory(email="other-keep@example.com")
-    target_id = target_user.id
-    other_id = other_user.id
-    now = datetime.now(UTC)
-    raw_token = "confirm-token-value-for-db-check"
-    token_hash = _hash_token(raw_token)
-    sibling_hash = _hash_token("sibling-token-value-for-db-check")
-    other_hash = _hash_token("other-token-value-for-db-check")
-
-    target_email_otp = models.MfaChallenge(
-        user_id=target_id,
-        challenge_type="email_otp",
-        flow="login",
-        session_identifier="target-email-otp",
-        client_fingerprint="1" * 64,
-        method=MFA_METHOD_EMAIL_OTP,
-        token_digest="a" * 64,
-        token_key_id="k1",
-        recipient_digest="7" * 64,
-        otp_digest="8" * 64,
-        otp_key_id="k1",
-        expires_at=now + timedelta(minutes=10),
-    )
-    target_totp = models.MfaChallenge(
-        user_id=target_id,
-        challenge_type="totp",
-        flow="login",
-        session_identifier="target-totp",
-        client_fingerprint="2" * 64,
-        method="totp",
-        token_digest="b" * 64,
-        token_key_id="k1",
-        expires_at=now + timedelta(minutes=10),
-    )
-    other_email_otp = models.MfaChallenge(
-        user_id=other_id,
-        challenge_type="email_otp",
-        flow="login",
-        session_identifier="other-email-otp",
-        client_fingerprint="3" * 64,
-        method=MFA_METHOD_EMAIL_OTP,
-        token_digest="c" * 64,
-        token_key_id="k1",
-        recipient_digest="9" * 64,
-        otp_digest="6" * 64,
-        otp_key_id="k1",
-        expires_at=now + timedelta(minutes=10),
-    )
-    target_device = models.TrustedDevice(
-        user_id=target_id,
-        token_hash="d" * 64,
-        token_key_id="k1",
-        binding_digest="e" * 64,
-        expires_at=now + timedelta(days=1),
-    )
-    other_device = models.TrustedDevice(
-        user_id=other_id,
-        token_hash="f" * 64,
-        token_key_id="k1",
-        binding_digest="0" * 64,
-        expires_at=now + timedelta(days=1),
-    )
-    confirm_token = models.EmailChangeToken(
-        user_id=target_id,
-        new_email="target-after@example.com",
-        token_hash=token_hash,
-        expires_at=now + timedelta(minutes=30),
-        used=False,
-    )
-    sibling_token = models.EmailChangeToken(
-        user_id=target_id,
-        new_email="target-sibling@example.com",
-        token_hash=sibling_hash,
-        expires_at=now + timedelta(minutes=30),
-        used=False,
-    )
-    other_token = models.EmailChangeToken(
-        user_id=other_id,
-        new_email="other-after@example.com",
-        token_hash=other_hash,
-        expires_at=now + timedelta(minutes=30),
-        used=False,
-    )
-    db_session.add_all(
-        [
-            target_email_otp,
-            target_totp,
-            other_email_otp,
-            target_device,
-            other_device,
-            confirm_token,
-            sibling_token,
-            other_token,
-        ]
-    )
-    await db_session.commit()
-    target_email_otp_id = target_email_otp.id
-    target_totp_id = target_totp.id
-    other_email_otp_id = other_email_otp.id
-    target_device_id = target_device.id
-    other_device_id = other_device.id
-    confirm_token_id = confirm_token.id
-    sibling_token_id = sibling_token.id
-    other_token_id = other_token.id
-
-    monkeypatch.setattr(auth_module, "publish_mfa_session_revocations", AsyncMock())
-    monkeypatch.setattr(csrf_module, "signal_csrf_rotation", MagicMock())
-
-    service = AuthService(
-        audit=MagicMock(),
-        auth_repo=AuthRepository(db_session),
-        user_repo=UserRepository(db_session),
-        session_repo=ActiveSessionRepository(db_session),
-        uow=uow_from_session(db_session),
-    )
-    req = MagicMock(spec=Request)
-    req.state = MagicMock()
-    req.headers = {"accept-language": "en"}
-
-    updated = await service.confirm_email_change(target_user, raw_token, req)
-    assert updated.email == "target-after@example.com"
-
-    db_session.expire_all()
-    refreshed_target = await db_session.get(models.User, target_id)
-    assert refreshed_target is not None
-    assert refreshed_target.email == "target-after@example.com"
-    assert refreshed_target.mfa_epoch == 1
-
-    remaining_challenges = set(
-        (await db_session.scalars(select(models.MfaChallenge.id))).all()
-    )
-    assert target_email_otp_id not in remaining_challenges
-    assert target_totp_id in remaining_challenges
-    assert other_email_otp_id in remaining_challenges
-
-    remaining_devices = set(
-        (await db_session.scalars(select(models.TrustedDevice.id))).all()
-    )
-    assert target_device_id not in remaining_devices
-    assert other_device_id in remaining_devices
-
-    db_confirm = await db_session.get(models.EmailChangeToken, confirm_token_id)
-    db_sibling = await db_session.get(models.EmailChangeToken, sibling_token_id)
-    db_other = await db_session.get(models.EmailChangeToken, other_token_id)
-    assert db_confirm is not None and db_confirm.used is True
-    assert db_sibling is not None and db_sibling.used is True
-    assert db_other is not None and db_other.used is False
-
-
-@pytest.mark.parametrize(
     ("profile", "expected_name"),
     [
         (None, ""),
@@ -1351,7 +867,7 @@ async def test_initiate_email_change_passes_safe_recipient_name(
     auth_service.user_repo.get = AsyncMock(return_value=db_user)
     auth_service.auth_repo.create_email_change_token = AsyncMock()
 
-    await auth_service.initiate_email_change(user, payload, request_mock, MagicMock())
+    await auth_service.initiate_email_change(user, payload, request_mock)
 
     kick_mock.assert_awaited_once()
     assert kick_mock.await_args.args[2] == expected_name

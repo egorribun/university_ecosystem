@@ -61,7 +61,7 @@ async def test_password_reset_timing_normalization(
         avg_fake = sum(fake_times) / 3
 
         print(f"DEBUG: Avg Real: {avg_real:.4f}s, Avg Fake: {avg_fake:.4f}s")
-        # Both MUST be ~2.5s due to hard-coded test override in AuthService
-        assert avg_real > 2.0
-        assert avg_fake > 2.0
+        # Both are padded to the 0.5 s floor of AuthService.
+        assert avg_real > 0.45
+        assert avg_fake > 0.45
         assert abs(avg_real - avg_fake) < 0.8

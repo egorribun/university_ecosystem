@@ -62,7 +62,6 @@ class SecurityEvent(StrEnum):
 
     # User events
     USER_PROFILE_UPDATE = "users.profile.update"
-    USER_DELETE = "users.delete"
 
     # Admin events
     ADMIN_USER_CREATE = "admin.user.create"

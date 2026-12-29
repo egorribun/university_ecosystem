@@ -114,7 +114,7 @@
       "companions": [
         {
           "path": "frontend/scripts/i18n-scanner.test.mjs",
-          "sha256": "86467eeb774361a37750964a9dd2954b96ec0a164d1d77cce7b3d2e04002c5e4"
+          "sha256": "d4ed1790e2763f537b68d30b7d8446f29c344450bcbf25100d80b4ccae03742a"
         }
       ],
       "context": {
@@ -394,11 +394,11 @@
       "companions": [
         {
           "path": "app/services/user/compliance_service.py",
-          "sha256": "fafa7dff5453dd6377f236c9492ab5eec0e08d7caf5ee1edba89208bdeeb76bb"
+          "sha256": "ab575e7180251613b007a4dfd3b9d28978036c6ad51c06e22899332ec29daf62"
         },
         {
           "path": "app/services/auth_service.py",
-          "sha256": "b71541997cf531548765bc18cc6e74bd633cc8281e428c0dcc22e6137826446a"
+          "sha256": "9dff65696dd9c5d9c5ca97a618c5f95f9c649a48e00d93ff0ee1acc59d1d47f8"
         },
         {
           "path": "app/core/config/mixins/mfa_settings.py",
@@ -406,7 +406,7 @@
         },
         {
           "path": "app/schemas/users.py",
-          "sha256": "ddcdb98489e83db81adb1c28b78e6c98a8c961c089965d2e8f166eeef7db91f1"
+          "sha256": "fc022356ce0150c884d9353f93f98d3f7409f3623562b18f3d62d64f6b11cebc"
         },
         {
           "path": "app/schemas/identity.py",

@@ -247,27 +247,6 @@ class AuthRepository(
         obj = result.scalar_one_or_none()
         return EmailChangeTokenDTO.model_validate(obj) if obj else None
 
-    async def mark_email_change_token_used(self, token_id: uuid.UUID | str) -> None:
-        """Mark an email change token as used."""
-        await self.db.execute(
-            update(models.EmailChangeToken)
-            .where(models.EmailChangeToken.id == token_id)
-            .values(used=True)
-        )
-
-    async def invalidate_other_email_change_tokens(
-        self, user_id: uuid.UUID | str, exclude_token_id: uuid.UUID | str
-    ) -> None:
-        """Invalidate all other email change tokens for a user."""
-        await self.db.execute(
-            update(models.EmailChangeToken)
-            .where(
-                models.EmailChangeToken.user_id == user_id,
-                models.EmailChangeToken.id != exclude_token_id,
-            )
-            .values(used=True)
-        )
-
     # Login and MFA Methods
 
     async def get_user_mfa_capabilities(

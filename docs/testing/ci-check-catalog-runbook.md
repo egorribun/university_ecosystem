@@ -33,11 +33,11 @@ not a fresh shard run.
 
 For the latest nightly result, check the tested commit and failed jobs in the
 [Nightly Full Quality Gate run history](https://github.com/egorribun/university_ecosystem/actions/workflows/nightly-full-gate.yml).
-The failure issue and optional Slack alert are not the run history. If
-`main` advances during the run, `Report nightly regression` rejects the
-outdated event or workflow SHA before updating the issue or sending Slack.
-Use the failed run and its logs in Actions; retrying the same obsolete source
-does not make it eligible to send an alert.
+The failure issue and optional Slack alert are not the run history. `main` may
+advance during the run: `Report nightly regression` still reports the run when
+its commit is part of protected `main`. It rejects a commit that `main` does not
+contain before updating the issue or sending Slack. Use the failed run and its
+logs in Actions.
 
 ## Nightly test-order check
 

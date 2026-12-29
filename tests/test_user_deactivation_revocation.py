@@ -250,44 +250,6 @@ async def test_admin_delete_user_revokes_sessions_via_redis(db_session, user_fac
 
 
 @pytest.mark.asyncio
-async def test_delete_user_data_revokes_sessions_via_redis(db_session, user_factory):
-    """delete_user_data (self-delete) → revoke_user_sessions → Redis backend per JTI."""
-    from app.repositories.unit_of_work import UnitOfWork
-    from app.services.audit_service import AuditService
-    from app.services.user.compliance_service import UserComplianceService
-
-    user = await user_factory(is_active=True)
-
-    session = await _create_active_session(db_session, user.id, ip_octet=1)
-    await db_session.commit()
-    target_jti = session.jti
-
-    mock_backend = AsyncMock()
-    mock_backend.revoke_session = AsyncMock()
-
-    with patch(
-        "app.services.session_cleanup.get_session_backend",
-        return_value=mock_backend,
-    ):
-        uow = UnitOfWork(lambda: db_session)
-        uow._session = db_session  # type: ignore[assignment]
-        uow._bind_repositories(db_session)
-
-        audit = AuditService()
-        service = UserComplianceService(uow, audit)
-
-        request = _build_test_request("/me")
-        await service.delete_user_data(
-            user=user,
-            request=request,
-            confirm=True,
-        )
-
-    revoked_jtis = {call.args[0] for call in mock_backend.revoke_session.call_args_list}
-    assert target_jti in revoked_jtis, "user session JTI not revoked via Redis"
-
-
-@pytest.mark.asyncio
 async def test_only_the_live_sessions_of_that_account_are_revoked(
     db_session, user_factory
 ):

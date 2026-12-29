@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, time
-from typing import Any, ClassVar
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -343,11 +343,6 @@ class UserProfile(Base):
     achievements: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     position: Mapped[str | None] = mapped_column(String(256), nullable=True)
     department: Mapped[str | None] = mapped_column(String(256), nullable=True)
-
-    # Not a column: revision 202612260001 dropped it. The protected
-    # compliance_service.py still reads the name, and only the owner changes that
-    # file, so the name goes together with it.
-    cover_url: ClassVar[None] = None
 
     # Hot-path name search indexes restored by the MVP baseline.
     __table_args__ = (

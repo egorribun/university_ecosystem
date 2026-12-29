@@ -445,7 +445,6 @@ test("business-rule exception messages resolve only the finite translated servic
   const expectedKeys = [
     "errors.chat.invalid_participants",
     "errors.users.cannot_delete_self",
-    "errors.users.confirmation_required",
     "errors.users.invalid_invite",
     "errors.users.create_failed",
     "errors.users.invalid_invite_code",

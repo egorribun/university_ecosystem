@@ -638,10 +638,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Некорректный срок действия кэша профиля",
         "en": "The profile cache expiry is invalid",
     },
-    "errors.users.confirmation_required": {
-        "ru": "Требуется подтверждение действия",
-        "en": "Confirmation is required",
-    },
     "errors.users.invalid_invite_code": {
         "ru": "Недействительный код приглашения",
         "en": "Invalid invite code",

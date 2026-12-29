@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import inspect as py_inspect
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -26,12 +25,6 @@ if TYPE_CHECKING:
 
 import app.models as models
 from app.api.validation import raise_unauthorized, raise_validation_error
-from app.auth.constants import MFA_METHOD_EMAIL_OTP
-from app.auth.mfa.lifecycle import (
-    collect_mfa_session_revocations,
-    publish_mfa_session_revocations,
-    refresh_user_mfa_preferences,
-)
 from app.auth.security import (
     get_password_hash,
     validate_password_hibp,
@@ -58,18 +51,6 @@ _UserT = TypeVar("_UserT", bound=UserLike)
 logger = get_logger(__name__)
 
 _RESET_RATE_LIMIT_DOMAIN = b"password-reset-rate-limit-v1\x1f"
-
-
-def _is_async_database(db: object) -> bool:
-    """Return whether *db* exposes SQLAlchemy's awaitable ``execute``.
-
-    Production dependencies always provide :class:`AsyncSession`.  The small
-    compatibility branch is intentionally limited to unit-test doubles, which
-    historically supplied a ``MagicMock`` database while exercising the
-    password-reset service through its public contract.
-    """
-
-    return bool(py_inspect.iscoroutinefunction(getattr(type(db), "execute", None)))
 
 
 def _token_hmac_secret() -> str:
@@ -197,14 +178,11 @@ class AuthService:
                 )
         finally:
             import asyncio
-            import os
 
             # RZ-002: Absolute Timing Normalization.
             # Covers the ENTIRE logic including rate limiting and DB lookups.
-            # 2.5s is well above any CI jitter.
             elapsed = time.perf_counter() - start
-            target = 2.5 if os.environ.get("ENVIRONMENT") == "testing" else 0.5
-            shortfall = target - elapsed
+            shortfall = 0.5 - elapsed
 
             if shortfall > 0:
                 await asyncio.sleep(shortfall)
@@ -334,51 +312,37 @@ class AuthService:
             # Invalidate every pending MFA challenge (email delivery rows are
             # FK-cascaded from the challenge) and every trusted-device token
             # before committing the epoch rotation.
-            if _is_async_database(db):
-                await db.execute(
-                    delete(models.MfaChallenge).where(
-                        models.MfaChallenge.user_id == user.id
-                    )
+            await db.execute(
+                delete(models.MfaChallenge).where(
+                    models.MfaChallenge.user_id == user.id
                 )
-                await db.execute(
-                    delete(models.TrustedDevice).where(
-                        models.TrustedDevice.user_id == user.id
-                    )
+            )
+            await db.execute(
+                delete(models.TrustedDevice).where(
+                    models.TrustedDevice.user_id == user.id
                 )
-                # Password reset must discard any TOTP bootstrap secret created
-                # by a session that may have been compromised. Confirmed factors
-                # remain intact; only live, unconfirmed setup rows are removed.
-                await db.execute(
-                    delete(models.MfaTotpEnrollment)
-                    .where(models.MfaTotpEnrollment.user_id == user.id)
-                    .where(models.MfaTotpEnrollment.confirmed_at.is_(None))
-                    .where(models.MfaTotpEnrollment.revoked_at.is_(None))
-                )
+            )
+            # Password reset must discard any TOTP bootstrap secret created
+            # by a session that may have been compromised. Confirmed factors
+            # remain intact; only live, unconfirmed setup rows are removed.
+            await db.execute(
+                delete(models.MfaTotpEnrollment)
+                .where(models.MfaTotpEnrollment.user_id == user.id)
+                .where(models.MfaTotpEnrollment.confirmed_at.is_(None))
+                .where(models.MfaTotpEnrollment.revoked_at.is_(None))
+            )
 
             # Revoke DB sessions and publish durable Redis JTI tombstones in
             # the same security transaction.  Redis failures propagate, so a
             # reset cannot report success while old sessions remain usable.
-            if _is_async_database(db):
-                revoked_sessions = await revoke_sessions_matching(
-                    db=db,
-                    whereclause=and_(
-                        models.ActiveSession.user_id == user.id,
-                        models.ActiveSession.revoked_at.is_(None),
-                    ),
-                    lock_rows=True,
-                )
-            else:
-                # Compatibility for lightweight unit-test doubles that expose
-                # no awaitable SQLAlchemy session; production always takes the
-                # branch above and therefore always writes Redis tombstones.
-                fallback_result: object = self.session_repo.revoke_all_for_user(
-                    user_id=user.id
-                )
-                if py_inspect.isawaitable(fallback_result):
-                    fallback_result = await fallback_result
-                revoked_sessions = (
-                    int(fallback_result) if isinstance(fallback_result, int) else 0
-                )
+            revoked_sessions = await revoke_sessions_matching(
+                db=db,
+                whereclause=and_(
+                    models.ActiveSession.user_id == user.id,
+                    models.ActiveSession.revoked_at.is_(None),
+                ),
+                lock_rows=True,
+            )
 
             # Mark this token and invalidate any sibling reset links while the
             # account row lock is still held.
@@ -391,9 +355,7 @@ class AuthService:
             async with self.uow:
                 await self.uow.commit()
         except Exception:  # RZ-22-01-JUSTIFIED: rollback security mutation and re-raise
-            rollback_result = self.uow.rollback()
-            if py_inspect.isawaitable(rollback_result):
-                await rollback_result
+            await self.uow.rollback()
             raise
 
         self.audit.log(
@@ -409,7 +371,6 @@ class AuthService:
         user: models.User | UserAuthDTO,
         payload: schemas.UserEmailChangeIn,
         request: Request,
-        bg: BackgroundTasks,
     ) -> models.User | UserAuthDTO | UserDTO:
         locale = resolve_locale(request=request, user=user)
         from app.auth.security import verify_password
@@ -482,108 +443,6 @@ class AuthService:
         from typing import cast
 
         return cast(models.User | UserDTO, enriched_user)
-
-    async def confirm_email_change(
-        self,
-        user: models.User | UserAuthDTO | UserDTO,
-        token: str,
-        request: Request,
-    ) -> models.User | UserAuthDTO | UserDTO:
-        locale = resolve_locale(request=request, user=user)
-        token_hash = _hash_token(token)
-        now = datetime.now(UTC)
-
-        record = await self.auth_repo.get_valid_email_change_token(
-            token_hash, with_for_update=True
-        )
-
-        if record is None or record.user_id != user.id or record.used:
-            raise_validation_error(
-                "errors.users.email_confirmation_invalid",
-                locale,
-            )
-
-        expires_at = record.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
-        if expires_at <= now:
-            raise_validation_error(
-                "errors.users.email_confirmation_invalid",
-                locale,
-            )
-
-        if await self.user_repo.check_email_exists(
-            str(record.new_email), exclude_user_id=user.id
-        ):
-            await self.auth_repo.mark_email_change_token_used(record.id)
-            await self.auth_repo.invalidate_other_email_change_tokens(
-                user.id, exclude_token_id=record.id
-            )
-
-            async with self.uow:
-                await self.uow.commit()
-            await attach_pending_email(self.auth_repo.db, user)
-            raise_validation_error(
-                "errors.users.email_confirmation_conflict",
-                locale,
-            )
-
-        db_user = await self.user_repo._get_orm(record.user_id, with_for_update=True)
-        if not db_user:
-            raise EntityNotFound("User", record.user_id)
-        db_user.email = record.new_email
-        # The link proves the new address, but an email MFA factor is bound to
-        # the previous recipient and must be re-enabled explicitly.
-        db_user.email_verified_at = now
-        db_user.email_mfa_enabled_at = None
-        db_user.mfa_epoch = int(db_user.mfa_epoch or 0) + 1
-        if db_user.mfa_default_method == MFA_METHOD_EMAIL_OTP:
-            db_user.mfa_default_method = None
-        await self.auth_repo.db.execute(
-            delete(models.MfaChallenge).where(
-                models.MfaChallenge.user_id == db_user.id,
-                models.MfaChallenge.method == MFA_METHOD_EMAIL_OTP,
-            )
-        )
-        await self.auth_repo.db.execute(
-            delete(models.TrustedDevice).where(
-                models.TrustedDevice.user_id == db_user.id
-            )
-        )
-        await refresh_user_mfa_preferences(self.auth_repo.db, user=db_user)
-
-        await self.auth_repo.mark_email_change_token_used(record.id)
-        await self.auth_repo.invalidate_other_email_change_tokens(
-            user.id, exclude_token_id=record.id
-        )
-
-        async with self.uow:
-            pending_revocations = await collect_mfa_session_revocations(
-                self.auth_repo.db,
-                user_id=db_user.id,
-                current_session_id=None,
-            )
-            await publish_mfa_session_revocations(pending_revocations)
-            await self.uow.commit()
-        await ensure_mfa_relationships_loaded(self.auth_repo.db, db_user)
-        await attach_pending_email(self.auth_repo.db, db_user)
-
-        if user is not db_user:
-            await attach_pending_email(self.auth_repo.db, user)
-
-        # AUTH-4 (audit 2026-03): email change is a privilege escalation —
-        # rotate CSRF token so any pre-change CSRF cookies become invalid.
-        from app.core.csrf import signal_csrf_rotation
-
-        signal_csrf_rotation(request)
-
-        self.audit.log(
-            "users.email.changed",
-            request,
-            user_id=user.id,
-            reason="confirmed",
-        )
-        return db_user
 
     async def change_password(
         self,

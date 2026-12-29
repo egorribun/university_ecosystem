@@ -334,7 +334,6 @@ async def test_email_change_queues_an_encrypted_link_with_the_record_expiry(
         user,
         SimpleNamespace(email="new@example.com", password=uuid.uuid4().hex),
         MagicMock(),
-        BackgroundTasks(),
     )
 
     kick.assert_awaited_once()

@@ -151,6 +151,20 @@ def _assert_loopback_webhook(webhook: str) -> None:
         pytest.fail("Only the synthetic loopback webhook is permitted")
 
 
+def _run_body(
+    tmp_path: Path, body: str, env: dict[str, str], timeout: int
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603  # fixed argv: Git Bash runs a repository workflow step body
+        [_bash(), "-c", body],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
 def _run_detect(tmp_path: Path, webhook: str, detect: dict[str, Any]) -> str:
     if webhook:
         _assert_loopback_webhook(webhook)
@@ -161,15 +175,7 @@ def _run_detect(tmp_path: Path, webhook: str, detect: dict[str, Any]) -> str:
         "SLACK_WEBHOOK_URL": webhook,
         "GITHUB_OUTPUT": str(output),
     }
-    completed = subprocess.run(  # noqa: S603  # fixed argv: Git Bash runs a repository workflow step body
-        [_bash(), "-c", detect["run"]],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+    completed = _run_body(tmp_path, detect["run"], env, timeout=60)
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout == ""
     assert completed.stderr == ""
@@ -190,15 +196,7 @@ def _run_send(
         "GITHUB_REPOSITORY": "owner/repo",
         "GITHUB_RUN_ID": "1",
     }
-    return subprocess.run(  # noqa: S603  # fixed argv: Git Bash runs a repository workflow step body
-        [_bash(), "-c", send["run"]],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
+    return _run_body(tmp_path, send["run"], env, timeout=120)
 
 
 def _run_optional_notification(
@@ -368,3 +366,66 @@ def test_configuration_detection_is_gated_only_on_the_trusted_source() -> None:
     assert "continue-on-error" not in detect
     assert detect["env"] == SECRET_ENV
     assert send["env"] == SECRET_ENV
+
+
+# A fake ``gh`` for the source check: main's head and the compare verdict.
+_FAKE_GH = """
+gh() {
+  case "$2" in
+    */git/ref/heads/main) printf '%s\\n' "$FAKE_MAIN_SHA" ;;
+    */compare/*)
+      printf '%s\\n' "$2" >>"$FAKE_LOG"
+      if [[ "$FAKE_STATUS" == "api-error" ]]; then return 1; fi
+      printf '%s\\n' "$FAKE_STATUS"
+      ;;
+    *) return 97 ;;
+  esac
+}
+"""
+RUN_SHA = "a" * 40
+MOVED_SHA = "b" * 40
+
+
+@pytest.mark.parametrize(
+    ("main_sha", "status", "changed", "accepted"),
+    [
+        (RUN_SHA, "identical", {}, True),
+        (MOVED_SHA, "ahead", {}, True),
+        (MOVED_SHA, "diverged", {}, False),
+        (MOVED_SHA, "behind", {}, False),
+        (MOVED_SHA, "", {}, False),
+        (MOVED_SHA, "api-error", {}, False),
+        ("not-a-sha", "ahead", {}, False),
+        (MOVED_SHA, "ahead", {"WORKFLOW_SHA": MOVED_SHA}, False),
+        (MOVED_SHA, "ahead", {"EVENT_SHA": "x", "WORKFLOW_SHA": "x"}, False),
+        (MOVED_SHA, "ahead", {"GITHUB_REF": "refs/heads/egorribun"}, False),
+    ],
+)
+def test_report_accepts_only_a_commit_of_protected_main(
+    tmp_path: Path,
+    main_sha: str,
+    status: str,
+    changed: dict[str, str],
+    accepted: bool,
+) -> None:
+    verify = _step(_notify_job(), "Verify trusted main source")
+    log = tmp_path / "compare.txt"
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_REPOSITORY": "owner/repo",
+        "EVENT_SHA": RUN_SHA,
+        "WORKFLOW_SHA": RUN_SHA,
+        "FAKE_MAIN_SHA": main_sha,
+        "FAKE_STATUS": status,
+        "FAKE_LOG": log.as_posix(),
+        **changed,
+    }
+
+    completed = _run_body(tmp_path, _FAKE_GH + verify["run"], env, timeout=60)
+
+    assert (completed.returncode == 0) is accepted, completed.stdout + completed.stderr
+    if accepted:
+        assert log.read_text(encoding="utf-8").split() == [
+            f"repos/owner/repo/compare/{RUN_SHA}...{main_sha}"
+        ]
