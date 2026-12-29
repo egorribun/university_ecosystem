@@ -50,7 +50,6 @@ from app.services.notifications import (
 )
 from app.services.notifications.dedupe import lock_notification_dedupe
 from app.services.notifications.schedule_reminders import (
-    legacy_schedule_reminder_tag,
     schedule_occurrences_in_window,
     schedule_window_weekdays,
 )
@@ -643,7 +642,6 @@ async def check_schedule_and_generate(
         # instead of issuing an N+1 COUNT(*) per upcoming lesson.
         prepared: list[tuple[Any, ...]] = []
         candidate_keys: set[str] = set()
-        legacy_keys: set[str] = set()
         candidate_titles: set[str] = set()
         for les, occurrence in lessons:
             msg = build_schedule_reminder_message(
@@ -651,25 +649,20 @@ async def check_schedule_and_generate(
             )
             title, _body, tag, _data_payload, _tt, _bt, dedupe_key = msg
             key_for_dedupe = dedupe_key or tag or ""
-            legacy_tag: str | None = None
             if key_for_dedupe:
                 candidate_keys.add(key_for_dedupe)
-                legacy_tag = legacy_schedule_reminder_tag(tag, key_for_dedupe)
-                if legacy_tag is not None:
-                    legacy_keys.add(legacy_tag)
             elif title:
                 candidate_titles.add(title)
-            prepared.append((*msg, key_for_dedupe, legacy_tag))
+            prepared.append((*msg, key_for_dedupe))
 
         # Match the worker's per-key advisory lock order before reading existing
         # rows so the route and worker serialize on every candidate reminder key.
         for key in sorted(candidate_keys):
             await lock_notification_dedupe(db, key)
 
-        query_keys = candidate_keys | legacy_keys
         predicates: list[Any] = []
-        if query_keys:
-            predicates.append(Notification.dedupe_key.in_(sorted(query_keys)))
+        if candidate_keys:
+            predicates.append(Notification.dedupe_key.in_(sorted(candidate_keys)))
         if candidate_titles:
             predicates.append(Notification.title.in_(sorted(candidate_titles)))
 
@@ -704,12 +697,9 @@ async def check_schedule_and_generate(
             body_translations,
             _dedupe_key,
             key_for_dedupe,
-            legacy_tag,
         ) in prepared:
             if key_for_dedupe:
-                if key_for_dedupe in seen_keys or (
-                    legacy_tag is not None and legacy_tag in seen_keys
-                ):
+                if key_for_dedupe in seen_keys:
                     continue
             elif title and title in seen_titles:
                 continue
