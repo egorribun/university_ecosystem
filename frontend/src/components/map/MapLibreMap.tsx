@@ -565,6 +565,23 @@ export function MapLibreMapComponent({
     map.setSky(getSkyConfig(isDark, timePeriod))
   }, [isDark, timePeriod, mapRef])
 
+  /* ── Re-apply sky after MapLibre finishes loading a new style (e.g. theme toggle) ── */
+  useEffect(() => {
+    const map = mapRef?.current?.getMap()
+    if (!map || typeof map.on !== "function") return
+
+    const applySky = () => {
+      map.setSky(getSkyConfig(isDark, timePeriod))
+    }
+    map.on("style.load", applySky)
+
+    return () => {
+      if (typeof map.off === "function") {
+        map.off("style.load", applySky)
+      }
+    }
+  }, [isDark, timePeriod, mapRef, mapReady])
+
   return (
     <div
       className="maplibre-map-wrapper relative h-full min-h-[inherit]"

@@ -1647,6 +1647,92 @@ describe("MapLibreMap", () => {
     }
   })
 
+  it("reapplies the night sky preset on style.load after switching to dark mode and removes the listener on unmount", () => {
+    const styleLoadHandlers = new Set<() => void>()
+    const on = vi.fn((event: string, handler: () => void) => {
+      if (event === "style.load") styleLoadHandlers.add(handler)
+    })
+    const off = vi.fn((event: string, handler: () => void) => {
+      if (event === "style.load") styleLoadHandlers.delete(handler)
+    })
+    const map = { ...makeMap(), on, off }
+    const ref = makeRef(map)
+
+    const { rerender, unmount } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} isDark={false} />
+    )
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} isDark />)
+
+    map.setSky.mockClear()
+    expect(styleLoadHandlers.size).toBeGreaterThan(0)
+
+    act(() => {
+      for (const handler of [...styleLoadHandlers]) handler()
+    })
+
+    expect(map.setSky).toHaveBeenCalledWith({
+      "sky-color": "#100f0e",
+      "sky-horizon-blend": 0.3,
+      "horizon-color": "#1a1917",
+      "horizon-fog-blend": 0.8,
+      "fog-color": "#1a1917",
+      "fog-ground-blend": 0.5,
+    })
+
+    const activeHandlers = [...styleLoadHandlers]
+    unmount()
+
+    for (const handler of activeHandlers) {
+      expect(off).toHaveBeenCalledWith("style.load", handler)
+    }
+    expect(styleLoadHandlers.size).toBe(0)
+  })
+
+  it("reapplies the night sky preset on style.load while the map reports unloaded", () => {
+    const styleLoadHandlers = new Set<() => void>()
+    const on = vi.fn((event: string, handler: () => void) => {
+      if (event === "style.load") styleLoadHandlers.add(handler)
+    })
+    const off = vi.fn((event: string, handler: () => void) => {
+      if (event === "style.load") styleLoadHandlers.delete(handler)
+    })
+    const map = { ...makeMap(), on, off }
+    map.loaded.mockReturnValue(false)
+    const ref = makeRef(map)
+
+    const { rerender, unmount } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} isDark={false} />
+    )
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} isDark />)
+
+    expect(map.setSky).not.toHaveBeenCalled()
+    expect(styleLoadHandlers.size).toBeGreaterThan(0)
+
+    act(() => {
+      for (const handler of [...styleLoadHandlers]) handler()
+    })
+
+    expect(map.setSky).toHaveBeenCalledWith({
+      "sky-color": "#100f0e",
+      "sky-horizon-blend": 0.3,
+      "horizon-color": "#1a1917",
+      "horizon-fog-blend": 0.8,
+      "fog-color": "#1a1917",
+      "fog-ground-blend": 0.5,
+    })
+
+    unmount()
+  })
+
+  it("unmounts cleanly when a map exposes on without off for style.load", () => {
+    const on = vi.fn()
+    const map = { ...makeMap(), on }
+    const { unmount } = render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} isDark />)
+
+    expect(on).toHaveBeenCalledWith("style.load", expect.any(Function))
+    expect(() => unmount()).not.toThrow()
+  })
+
   it("subscribes to map.once('load') when unloaded and runs readiness when load fires", () => {
     const frames = captureReadinessFrames()
     let loadHandler: (() => void) | undefined
