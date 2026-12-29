@@ -1,11 +1,14 @@
 import asyncio
+import re
 import time
+from pathlib import Path
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from structlog.testing import capture_logs
 
 from app.core.spicedb_watch import (
+    _INHERITING_TYPES,
     _invalidate_for_update,
     _watch_once,
     get_watch_task_age,
@@ -355,3 +358,69 @@ async def test_non_user_subject_delete_evicts_resource_caches_without_disconnect
     assert ("user-1", "chat", "chat-other", "read") in cache
     mock_redis_cache.invalidate.assert_awaited_once_with("auth:perms:*:chat-9")
     mock_ws_client.publish_control_event.assert_not_awaited()
+
+
+def _inheriting_types_of_the_schema() -> dict[str, set[str]]:
+    source = (Path(__file__).resolve().parents[1] / "schema.zed").read_text(
+        encoding="utf-8"
+    )
+    children: dict[str, set[str]] = {}
+    for name, body in re.findall(r"definition (\w+) \{(.*?)\}", source, re.DOTALL):
+        for subject in re.findall(r"relation \w+: (\w+)", body):
+            if subject != "user":
+                children.setdefault(subject, set()).add(name)
+
+    def reach(name: str) -> set[str]:
+        found = set(children.get(name, ()))
+        for child in children.get(name, ()):
+            found |= reach(child)
+        return found
+
+    return {name: reach(name) for name in children}
+
+
+def test_the_inheriting_types_follow_the_schema():
+    assert {
+        name: set(types) for name, types in _INHERITING_TYPES.items()
+    } == _inheriting_types_of_the_schema()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("resource", "subject", "evicted"),
+    [
+        (
+            ("semester", "current"),
+            ("user", "u1"),
+            {("u1", "event", "e1"), ("u1", "group", "g1")},
+        ),
+        (
+            ("course", "c1"),
+            ("campus", "x"),
+            {("u1", "group", "g1"), ("u2", "group", "g1")},
+        ),
+    ],
+    ids=["a-parent-grant-of-one-user", "a-structural-edge"],
+)
+async def test_a_change_on_a_parent_drops_what_is_inherited_from_it(
+    resource, subject, evicted
+):
+    cached = [
+        (user, kind, ident)
+        for user in ("u1", "u2")
+        for kind, ident in (("event", "e1"), ("group", "g1"), ("tenant", "t1"))
+    ]
+    if resource[0] == "course":
+        cached = [key for key in cached if key[1] != "event"]
+    cache = {(*key, "view", "", ""): (True, time.monotonic()) for key in cached}
+    update = MagicMock()
+    update.operation = 2  # OPERATION_TOUCH: no disconnect event
+    update.relationship.resource.object_type = resource[0]
+    update.relationship.resource.object_id = resource[1]
+    update.relationship.subject.object.object_type = subject[0]
+    update.relationship.subject.object.object_id = subject[1]
+
+    with patch("app.deps.cache.get_cache", return_value=AsyncMock()):
+        await _invalidate_for_update(update, cache)
+
+    assert {key[:3] for key in cache} == set(cached) - evicted
