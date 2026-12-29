@@ -708,9 +708,14 @@ function StoriesAdminSession({
     setFormState((prev) => ({ ...prev, [field]: value }))
   }
 
-  const resetForm = () => {
+  const clearForm = () => {
     setFormState(createInitialFormState())
     resetCoverOnly()
+  }
+
+  const resetForm = () => {
+    if (submittingRef.current) return
+    clearForm()
   }
 
   const handleSubmit = async () => {
@@ -761,7 +766,7 @@ function StoriesAdminSession({
         })
       )
       if (!mounted.current || !isCurrentSession()) return
-      resetForm()
+      clearForm()
       setFormSuccess(t("stories:form.success"))
       void telemetryContext.run(refreshAfterChange)
     } catch (error: unknown) {
@@ -812,12 +817,14 @@ function StoriesAdminSession({
                     label={t("stories:form.titleRu")}
                     value={formState.titleRu}
                     fullWidth
+                    disabled={submitting}
                     onChange={(event) => handleFormChange("titleRu")(event.target.value)}
                   />
                   <TextField
                     label={t("stories:form.titleEn")}
                     value={formState.titleEn}
                     fullWidth
+                    disabled={submitting}
                     onChange={(event) => handleFormChange("titleEn")(event.target.value)}
                   />
                 </div>
@@ -825,6 +832,7 @@ function StoriesAdminSession({
                   <TextField
                     label={t("stories:form.shortTextRu")}
                     value={formState.shortTextRu}
+                    disabled={submitting}
                     onChange={(event) => handleFormChange("shortTextRu")(event.target.value)}
                     multiline
                     rows={2}
@@ -832,6 +840,7 @@ function StoriesAdminSession({
                   <TextField
                     label={t("stories:form.shortTextEn")}
                     value={formState.shortTextEn}
+                    disabled={submitting}
                     onChange={(event) => handleFormChange("shortTextEn")(event.target.value)}
                     multiline
                     rows={2}
@@ -841,6 +850,7 @@ function StoriesAdminSession({
                   label={t("stories:form.ctaUrl")}
                   value={formState.ctaUrl}
                   fullWidth
+                  disabled={submitting}
                   onChange={(event) => handleFormChange("ctaUrl")(event.target.value)}
                 />
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -849,6 +859,7 @@ function StoriesAdminSession({
                     type="datetime-local"
                     value={formatEventDateInput(formState.publishedAt, timeZone)}
                     fullWidth
+                    disabled={submitting}
                     onChange={(event) => handleFormChange("publishedAt")(event.target.value)}
                   />
                   <TextField
@@ -856,6 +867,7 @@ function StoriesAdminSession({
                     type="datetime-local"
                     value={formatEventDateInput(formState.expiresAt, timeZone)}
                     fullWidth
+                    disabled={submitting}
                     onChange={(event) => handleFormChange("expiresAt")(event.target.value)}
                   />
                 </div>
@@ -866,6 +878,7 @@ function StoriesAdminSession({
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       variant="outline"
+                      disabled={submitting}
                       startIcon={<PhotoCamera className="h-4 w-4" />}
                     >
                       {coverFile
@@ -876,6 +889,7 @@ function StoriesAdminSession({
                       type="file"
                       accept={IMAGE_UPLOAD_ACCEPT}
                       hidden
+                      disabled={submitting}
                       aria-label={t("common:buttons.uploadPhoto")}
                       onChange={handleCoverChange}
                       ref={fileInputRef}
@@ -883,6 +897,7 @@ function StoriesAdminSession({
                     {coverFile && (
                       <Button
                         variant="ghost"
+                        disabled={submitting}
                         onClick={resetCoverOnly}
                         startIcon={<RestartAltIcon className="h-4 w-4" />}
                         className="text-text-secondary"
@@ -925,6 +940,7 @@ function StoriesAdminSession({
                   <Button
                     onClick={resetForm}
                     variant="ghost"
+                    disabled={submitting}
                     startIcon={<RestartAltIcon className="h-4 w-4" />}
                   >
                     {t("common:buttons.reset")}

@@ -1000,6 +1000,80 @@ describe("StoriesAdmin", () => {
     }
   })
 
+  it("disables create form fields, cover controls, and reset button while submitting a story", async () => {
+    const pendingUpload = deferred<{ url: string }>()
+    const pendingCreate = deferred<{ id: string }>()
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:submit-disabled")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.uploadStoryCover.mockReturnValueOnce(pendingUpload.promise)
+    mocks.createStory.mockReturnValueOnce(pendingCreate.promise)
+    const { unmount } = renderStoriesAdmin()
+
+    try {
+      await screen.findByText("stories:list.empty")
+      const titleRu = screen.getByLabelText("stories:form.titleRu")
+      const titleEn = screen.getByLabelText("stories:form.titleEn")
+      const shortTextRu = screen.getByLabelText("stories:form.shortTextRu")
+      const shortTextEn = screen.getByLabelText("stories:form.shortTextEn")
+      const ctaUrl = screen.getByLabelText("stories:form.ctaUrl")
+      const publishedAt = screen.getByLabelText("stories:form.publishedAt")
+      const expiresAt = screen.getByLabelText("stories:form.expiresAt")
+      const coverInput = screen.getByLabelText("common:buttons.uploadPhoto")
+      const resetButton = screen.getByRole("button", { name: "common:buttons.reset" })
+
+      fireEvent.change(titleRu, { target: { value: "Submitting story" } })
+      fireEvent.change(shortTextRu, { target: { value: "Submitting text" } })
+      fireEvent.change(publishedAt, { target: { value: "2026-08-01T10:00" } })
+      fireEvent.change(expiresAt, { target: { value: "2026-08-02T10:00" } })
+      fireEvent.change(coverInput, { target: { files: [pngFile("submit.png")] } })
+
+      const changePhotoButton = await screen.findByRole("button", {
+        name: "common:buttons.changePhoto",
+      })
+      const resetCoverButton = screen.getByRole("button", { name: "stories:form.resetCover" })
+      fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
+
+      await waitFor(() => expect(mocks.uploadStoryCover).toHaveBeenCalledOnce())
+      for (const control of [
+        titleRu,
+        titleEn,
+        shortTextRu,
+        shortTextEn,
+        ctaUrl,
+        publishedAt,
+        expiresAt,
+        changePhotoButton,
+        coverInput,
+        resetCoverButton,
+        resetButton,
+      ]) {
+        expect(control).toBeDisabled()
+      }
+
+      await act(async () => {
+        pendingUpload.resolve({ url: "https://cdn.example/submit.png" })
+        await pendingUpload.promise
+      })
+      await waitFor(() => expect(mocks.createStory).toHaveBeenCalledOnce())
+      expect(titleRu).toBeDisabled()
+      expect(resetButton).toBeDisabled()
+
+      await act(async () => {
+        pendingCreate.resolve({ id: "created-story" })
+        await pendingCreate.promise
+      })
+      expect(await screen.findByRole("status")).toHaveTextContent("stories:form.success")
+      expect(titleRu).toBeEnabled()
+      expect(screen.getByRole("button", { name: "common:buttons.uploadPhoto" })).toBeEnabled()
+      expect(coverInput).toBeEnabled()
+      expect(resetButton).toBeEnabled()
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
   it.each(["upload", "save"])(
     "keeps the selected cover available to retry after a failed %s",
     async (failedStage) => {
