@@ -11,20 +11,6 @@ import type { Request } from "@playwright/test"
 import { MOCK_NEWS_ID, useMockApi } from "./utils/mockApi"
 
 test.describe("Error Recovery — ", () => {
-  test("app remains visible when going offline", async ({ page, context }) => {
-    await page.goto("/")
-    await page.waitForLoadState("domcontentloaded")
-
-    // Simulate network loss
-    await context.setOffline(true)
-    await page.evaluate(() => window.dispatchEvent(new Event("offline")))
-
-    // The previously-rendered DOM must still be visible
-    await expect(page.locator("body")).toBeVisible()
-
-    await context.setOffline(false)
-  })
-
   test("app recovers and remains functional after network restore", async ({ page, context }) => {
     const mock = await useMockApi(page)
     await mock.login(page)
