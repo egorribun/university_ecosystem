@@ -523,11 +523,7 @@ describe("subscribe", () => {
         return {} as any
       })
 
-      await withExpectedConsole("error", "Failed to persist push subscription", () =>
-        withExpectedConsole("warn", "Failed to re-sync recovered push subscription", () =>
-          expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
-        )
-      )
+      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
       expect(mod.hasPushConsent()).toBe(false)
       expect(localStorage.getItem("push:last_owner")).toBeNull()
     })
@@ -633,6 +629,73 @@ describe("subscribe", () => {
       await expect(mod.recoverPushConsentFromBrowser(registration, owner)).resolves.toBe(false)
       expect(saveSubscription).not.toHaveBeenCalled()
       expect(storageMod.pushConsentStorage.get()).toBe("denied")
+    })
+
+    it("does not recover consent when the active user switches while looking up the subscription", async () => {
+      const subscription = makeRecoverableSub("https://push.example.com/switch-during-lookup")
+      const lookup = createDeferred<typeof subscription | null>()
+      const registration = installRecoverableRegistration(subscription)
+      registration.pushManager.getSubscription.mockReturnValueOnce(lookup.promise)
+
+      const recovery = mod.recoverPushConsentFromBrowser(registration)
+      await flushRecoveryMicrotasks()
+      expect(registration.pushManager.getSubscription).toHaveBeenCalledOnce()
+
+      authStore.setState({ user: { id: "owner-b" }, loading: false })
+      lookup.resolve(subscription)
+
+      await expect(recovery).resolves.toBe(false)
+      expect(saveSubscription).not.toHaveBeenCalled()
+      expect(mod.hasPushConsent()).toBe(false)
+      expect(storageMod.pushConsentStorage.get()).toBeNull()
+      expect(storageMod.pushOwnerStorage.get()).toBeNull()
+    })
+
+    it.each([
+      ["another account", { id: "owner-b" }],
+      ["no active user", null],
+    ])(
+      "does not recover consent or mutate the browser when the active user switches to %s while fetching the VAPID key",
+      async (_label, nextUser) => {
+        const staleSub = {
+          endpoint: "https://push.example.com/stale-during-vapid-fetch",
+          options: { applicationServerKey: new Uint8Array([0]).buffer },
+          unsubscribe: vi.fn().mockResolvedValue(true),
+          toJSON: () => ({ endpoint: "https://push.example.com/stale-during-vapid-fetch" }),
+        }
+        const registration = installRecoverableRegistration(staleSub)
+        registration.pushManager.subscribe.mockResolvedValue(
+          makeRecoverableSub("https://push.example.com/fresh-after-switch")
+        )
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "")
+        const keyFetch = createDeferred<string | null>()
+        vi.mocked(getVapidPublicKey).mockReturnValueOnce(keyFetch.promise)
+
+        const recovery = mod.recoverPushConsentFromBrowser(registration)
+        await flushRecoveryMicrotasks()
+        expect(getVapidPublicKey).toHaveBeenCalledOnce()
+
+        authStore.setState({ user: nextUser, loading: false })
+        keyFetch.resolve(RECOVERY_KEY)
+
+        await expect(recovery).resolves.toBe(false)
+        expect(staleSub.unsubscribe).not.toHaveBeenCalled()
+        expect(registration.pushManager.subscribe).not.toHaveBeenCalled()
+        expect(saveSubscription).not.toHaveBeenCalled()
+        expect(mod.hasPushConsent()).toBe(false)
+      }
+    )
+
+    it("does not look up the subscription when the supplied owner does not match the active user", async () => {
+      const registration = installRecoverableRegistration(
+        makeRecoverableSub("https://push.example.com/wrong-owner")
+      )
+      authStore.setState({ user: { id: "owner-b" }, loading: false })
+
+      await expect(mod.recoverPushConsentFromBrowser(registration, "owner-a")).resolves.toBe(false)
+      expect(registration.pushManager.getSubscription).not.toHaveBeenCalled()
+      expect(saveSubscription).not.toHaveBeenCalled()
+      expect(mod.hasPushConsent()).toBe(false)
     })
 
     it("returns false until browser recovery prerequisites are satisfied", async () => {
