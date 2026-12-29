@@ -2,6 +2,9 @@
 
 {{- if and .Values.outboxWorker.enabled .Values.keda.outboxWorker.enabled -}}
 {{- $outboxHibernated := and .Values.hibernation.enabled .Values.hibernation.workloads.outboxWorker.enabled -}}
+{{- if not (or .Values.keda.outboxWorker.postgresql.enabled $outboxHibernated) }}
+{{- fail "keda.outboxWorker has no trigger: set keda.outboxWorker.postgresql.enabled=true or keda.outboxWorker.enabled=false" }}
+{{- end }}
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
@@ -47,6 +50,9 @@ spec:
 
 {{- if and .Values.fileProcessor.enabled .Values.keda.fileProcessor.enabled }}
 {{- $fileProcessorHibernated := and .Values.hibernation.enabled .Values.hibernation.workloads.fileProcessor.enabled }}
+{{- if not (or .Values.keda.fileProcessor.natsJetstream.enabled $fileProcessorHibernated) }}
+{{- fail "keda.fileProcessor has no trigger: set keda.fileProcessor.natsJetstream.enabled=true or keda.fileProcessor.enabled=false" }}
+{{- end }}
 {{- $fpMonitoringRaw := default (printf "%s-nats:8222" .Release.Name) .Values.keda.fileProcessor.natsJetstream.monitoringEndpoint }}
 {{- $fpUseHttps := hasPrefix "https://" $fpMonitoringRaw }}
 {{- $fpMonitoringEndpoint := $fpMonitoringRaw | trimPrefix "https://" | trimPrefix "http://" }}
@@ -150,6 +156,38 @@ spec:
         end: {{ .Values.hibernation.schedules.offPeak.start | quote }}
         desiredReplicas: {{ .Values.hibernation.workloads.backend.minReplicasDay | quote }}
     {{- end }}
+{{- end }}
+
+{{- if and (not .Values.keda.backend.enabled) .Values.hibernation.enabled .Values.hibernation.workloads.backend.enabled }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "university-ecosystem.fullname" . }}-backend-hibernation
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "university-ecosystem.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "university-ecosystem.fullname" . }}-backend
+  minReplicaCount: 0
+  maxReplicaCount: {{ .Values.hibernation.workloads.backend.maxReplicasDay }}
+  triggers:
+    - type: cron
+      metadata:
+        timezone: {{ .Values.hibernation.schedules.offPeak.timezone | quote }}
+        start: {{ .Values.hibernation.schedules.offPeak.start | quote }}
+        end: {{ .Values.hibernation.schedules.offPeak.end | quote }}
+        desiredReplicas: {{ .Values.hibernation.schedules.offPeak.desiredReplicas | quote }}
+    - type: cron
+      metadata:
+        timezone: {{ .Values.hibernation.schedules.offPeak.timezone | quote }}
+        start: {{ .Values.hibernation.schedules.offPeak.end | quote }}
+        end: {{ .Values.hibernation.schedules.offPeak.start | quote }}
+        desiredReplicas: {{ .Values.hibernation.workloads.backend.minReplicasDay | quote }}
 {{- end }}
 
 {{- if and .Values.hibernation.enabled .Values.hibernation.workloads.frontend.enabled }}

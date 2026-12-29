@@ -234,27 +234,99 @@ def test_backend_scaler_has_no_dead_redis_queue_trigger_or_auth() -> None:
     assert "redisQueue" not in keda["backend"]
 
 
-def test_a_backend_scaler_without_a_trigger_is_refused() -> None:
+def test_hibernated_backend_without_queue_scaler_renders_hibernation_scaled_object() -> (
+    None
+):
+    _helm()
+    values = _values(CHART / "values.yaml")["hibernation"]
+    schedule = values["schedules"]["offPeak"]
+    backend_values = values["workloads"]["backend"]
+    resources = _render_staging(
+        *HIBERNATION_OVERRIDES,
+        "--set",
+        "keda.backend.enabled=false",
+    )
+
+    deployment = next(
+        item
+        for item in resources
+        if item.get("kind") == "Deployment"
+        and item.get("metadata", {})
+        .get("labels", {})
+        .get("app.kubernetes.io/component")
+        == "backend"
+    )
+    scaled_object = _scaled_object(resources, "-backend-hibernation")
+    spec = scaled_object["spec"]
+    assert spec["scaleTargetRef"]["name"] == deployment["metadata"]["name"]
+    assert spec["minReplicaCount"] == 0
+    assert spec["maxReplicaCount"] == backend_values["maxReplicasDay"]
+
+    off_peak, daytime = spec["triggers"]
+    assert off_peak["type"] == "cron"
+    assert off_peak["metadata"] == {
+        "timezone": schedule["timezone"],
+        "start": schedule["start"],
+        "end": schedule["end"],
+        "desiredReplicas": "0",
+    }
+    assert daytime["type"] == "cron"
+    assert daytime["metadata"] == {
+        "timezone": schedule["timezone"],
+        "start": schedule["end"],
+        "end": schedule["start"],
+        "desiredReplicas": str(backend_values["minReplicasDay"]),
+    }
+
+    scaled_names = [
+        item["metadata"]["name"]
+        for item in resources
+        if item.get("kind") == "ScaledObject"
+    ]
+    assert not any(name.endswith("-backend") for name in scaled_names)
+
+
+@pytest.mark.parametrize(
+    ("workload", "trigger"),
+    [
+        ("backend", "natsJetstream"),
+        ("outboxWorker", "postgresql"),
+        ("fileProcessor", "natsJetstream"),
+    ],
+)
+def test_a_backend_scaler_without_a_trigger_is_refused(
+    workload: str, trigger: str
+) -> None:
     with pytest.raises(subprocess.CalledProcessError) as error:
         _render_staging(
             "--set",
             "keda.enabled=true",
             "--set",
-            "keda.backend.natsJetstream.enabled=false",
+            f"keda.{workload}.{trigger}.enabled=false",
         )
 
-    assert "keda.backend has no trigger" in error.value.stderr
+    assert f"keda.{workload} has no trigger" in error.value.stderr
 
 
-def test_a_hibernated_backend_scales_on_its_schedule_alone() -> None:
+@pytest.mark.parametrize(
+    ("workload", "trigger", "suffix"),
+    [
+        ("backend", "natsJetstream", "-backend"),
+        ("outboxWorker", "postgresql", "-outbox-worker"),
+        ("fileProcessor", "natsJetstream", "-file-processor"),
+    ],
+)
+def test_a_hibernated_backend_scales_on_its_schedule_alone(
+    workload: str, trigger: str, suffix: str
+) -> None:
     resources = _render_staging(
         *HIBERNATION_OVERRIDES,
         "--set",
-        "keda.backend.natsJetstream.enabled=false",
+        f"keda.{workload}.{trigger}.enabled=false",
     )
 
-    triggers = _scaled_object(resources, "-backend")["spec"]["triggers"]
-    assert [trigger["type"] for trigger in triggers] == ["cron", "cron"]
+    triggers = _scaled_object(resources, suffix)["spec"]["triggers"]
+    assert [item["type"] for item in triggers] == ["cron", "cron"]
 
 
 def test_the_keda_operator_reaches_only_the_ports_its_scalers_read() -> None:

@@ -267,6 +267,25 @@ def test_keda_and_disabled_wshub_suppress_conflicting_hpas() -> None:
     assert _find_deployment(disabled_wshub_resources, "ws-hub") is None
 
 
+def test_hibernated_backend_without_queue_scaler_suppresses_native_hpa() -> None:
+    resources = _render_contract(
+        "--set",
+        "backend.autoscaling.enabled=true",
+        "--set",
+        "keda.enabled=true",
+        "--set",
+        "keda.backend.enabled=false",
+        "--set",
+        "hibernation.enabled=true",
+        release_name="hpa-keda-backend-hibernation",
+    )
+    assert _find_hpa(resources, "backend") is None
+    assert _find_scaled_object(resources, "-backend-hibernation") is not None
+    backend_deployment = _find_deployment(resources, "backend")
+    assert backend_deployment is not None
+    assert "replicas" not in backend_deployment["spec"]
+
+
 def test_removing_hpa_template_guards_breaks_exclusivity_or_null_handling(
     tmp_path: Path,
 ) -> None:
@@ -277,7 +296,9 @@ def test_removing_hpa_template_guards_breaks_exclusivity_or_null_handling(
             "backend",
             "hpa.yaml",
             "{{- if and .Values.backend.autoscaling.enabled "
-            "(not (and .Values.keda.enabled .Values.keda.backend.enabled)) -}}",
+            "(not (and .Values.keda.enabled (or .Values.keda.backend.enabled "
+            "(and .Values.hibernation.enabled "
+            ".Values.hibernation.workloads.backend.enabled)))) -}}",
             "{{- if .Values.backend.autoscaling.enabled -}}",
             "-backend",
             (
