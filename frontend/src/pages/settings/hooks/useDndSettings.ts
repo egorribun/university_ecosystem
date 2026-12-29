@@ -83,12 +83,16 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
   // zone, so it travels with that save instead of in a second request that
   // races the next edit. A zone the server refuses must never block the range:
   // the save is repeated without it, and the zone is not offered again.
-  const putQuietHours = async (range: Record<string, unknown>, zone: string | null) => {
+  const putQuietHours = async (
+    range: Record<string, unknown>,
+    zone: string | null,
+    isCurrent: () => boolean
+  ) => {
     if (zone === null) return putPreferences(range)
     try {
       return await putPreferences({ ...range, timezone: zone })
     } catch (error: unknown) {
-      if (!isAxiosError(error) || error.response?.status !== 422) throw error
+      if (!isCurrent() || !isAxiosError(error) || error.response?.status !== 422) throw error
       reportedZonesRef.current.add(`${userId}:${zone}`)
       return putPreferences(range)
     }
@@ -166,7 +170,8 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
                   dnd_end: toServerTime(normalizedEnd),
                 }
               : { dnd_enabled: false, dnd_start: null, dnd_end: null },
-            zone
+            zone,
+            isCurrent
           )
           if (!isCurrent() || response.data.id !== userId) return
           baseUser = response.data

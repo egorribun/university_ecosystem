@@ -23,8 +23,14 @@ vi.mock("workbox-routing", () => ({
   ) => routes.push({ match, handle }),
 }))
 vi.mock("workbox-expiration", () => ({
-  ExpirationPlugin: class {},
+  ExpirationPlugin: class {
+    async cachedResponseWillBeUsed({ cachedResponse }: { cachedResponse?: Response | null }) {
+      return cachedResponse ?? null
+    }
+  },
   CacheExpiration: class {
+    updateTimestamp = async () => undefined
+    expireEntries = async () => undefined
     delete = async () => undefined
   },
 }))

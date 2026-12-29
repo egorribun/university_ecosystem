@@ -398,6 +398,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                     variant="outline"
                     size="sm"
                     className="flex-1"
+                    disabled={updatingCover}
                     startIcon={<PhotoCamera className="h-4 w-4" />}
                   >
                     {coverFile
@@ -408,6 +409,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                     type="file"
                     accept={IMAGE_UPLOAD_ACCEPT}
                     hidden
+                    disabled={updatingCover}
                     aria-label={t("stories:list.actions.pickCover")}
                     onChange={handleCoverChange}
                     ref={fileInputRef}
@@ -416,6 +418,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                     <Button
                       variant="outline"
                       size="sm"
+                      disabled={updatingCover}
                       onClick={handleCoverReset}
                       aria-label={t("stories:list.actions.clearCover")}
                       startIcon={<RestartAltIcon className="h-4 w-4" />}

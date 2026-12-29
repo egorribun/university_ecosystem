@@ -64,7 +64,11 @@ vi.mock("workbox-expiration", () => {
   }
 
   return {
-    ExpirationPlugin: class ExpirationPluginMock {},
+    ExpirationPlugin: class ExpirationPluginMock {
+      async cachedResponseWillBeUsed({ cachedResponse }: { cachedResponse?: Response | null }) {
+        return cachedResponse ?? null
+      }
+    },
     CacheExpiration,
   }
 })

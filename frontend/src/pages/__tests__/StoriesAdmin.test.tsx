@@ -955,6 +955,50 @@ describe("StoriesAdmin", () => {
     revokeObjectUrl.mockRestore()
   })
 
+  it("disables the story cover picker, file input, and clear button while updating the cover", async () => {
+    const pendingUpload = deferred<{ url: string }>()
+    const file = pngFile("cover.png")
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:item-cover")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    mocks.uploadStoryCover.mockReturnValueOnce(pendingUpload.promise)
+    const { unmount } = renderStoriesAdmin()
+
+    try {
+      await screen.findByText(story.title)
+      const coverInput = screen.getByLabelText("stories:list.actions.pickCover")
+      fireEvent.change(coverInput, { target: { files: [file] } })
+
+      const clearCover = await screen.findByRole("button", {
+        name: "stories:list.actions.clearCover",
+      })
+      const updateCover = screen.getByRole("button", {
+        name: "stories:list.actions.updateCover",
+      })
+      await waitFor(() => expect(updateCover).toBeEnabled())
+      fireEvent.click(updateCover)
+
+      expect(screen.getByRole("button", { name: "common:buttons.changePhoto" })).toBeDisabled()
+      expect(coverInput).toBeDisabled()
+      expect(clearCover).toBeDisabled()
+
+      await act(async () => {
+        pendingUpload.resolve({ url: "https://cdn.example/updated.png" })
+        await pendingUpload.promise
+      })
+      await waitFor(() => expect(mocks.updateStory).toHaveBeenCalledOnce())
+      const pickCover = await screen.findByRole("button", {
+        name: "stories:list.actions.pickCover",
+      })
+      await waitFor(() => expect(pickCover).toBeEnabled())
+      expect(coverInput).toBeEnabled()
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
   it.each(["upload", "save"])(
     "keeps the selected cover available to retry after a failed %s",
     async (failedStage) => {
