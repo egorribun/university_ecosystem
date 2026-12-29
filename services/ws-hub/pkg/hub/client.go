@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net"
 	"sort"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -709,7 +708,7 @@ func (c *Client) finishAuthorizedRoomJoin(
 			return
 		}
 		if decision.replayState != nil {
-			c.runRoomReplay(ctx, msg.Room, decision.replaySeq, "", decision.replayState)
+			c.runRoomReplay(ctx, msg.Room, decision.replaySeq, decision.replayState)
 		}
 		return
 	}
@@ -952,7 +951,6 @@ func (c *Client) runRoomReplay(
 	ctx context.Context,
 	room string,
 	lastSeq uint64,
-	lastMsgID string,
 	state *roomReplayState,
 ) {
 	if ctx.Err() != nil || state.ctx.Err() != nil {
@@ -971,7 +969,6 @@ func (c *Client) runRoomReplay(
 			replayCtx,
 			room,
 			lastSeq,
-			lastMsgID,
 		)
 		if !completed {
 			wasActive := replayCtx.Err() == nil
@@ -1002,9 +999,8 @@ func (c *Client) replayOfflineMessagesContext(
 	replayCtx context.Context,
 	room string,
 	lastSeq uint64,
-	lastMsgID string,
 ) (uint64, bool) {
-	sub, subscribed := c.subscribeOfflineReplay(replayCtx, room, lastSeq, lastMsgID)
+	sub, subscribed := c.subscribeOfflineReplay(replayCtx, room, lastSeq)
 	if !subscribed {
 		return lastSeq, false
 	}
@@ -1017,7 +1013,6 @@ func (c *Client) replayOfflineMessagesContext(
 		return lastSeq, false
 	}
 
-	foundLastMsgID := (lastMsgID == "" || lastSeq > 0)
 	maxSequence := lastSeq
 	for {
 		select {
@@ -1047,8 +1042,6 @@ func (c *Client) replayOfflineMessagesContext(
 			replayCtx,
 			room,
 			msgs,
-			lastMsgID,
-			&foundLastMsgID,
 			&maxSequence,
 		) {
 			return maxSequence, false
@@ -1060,7 +1053,6 @@ func (c *Client) subscribeOfflineReplay(
 	ctx context.Context,
 	room string,
 	lastSeq uint64,
-	lastMsgID string,
 ) (*nats.Subscription, bool) {
 	if ctx.Err() != nil {
 		return nil, false
@@ -1071,7 +1063,7 @@ func (c *Client) subscribeOfflineReplay(
 	sub, err := c.Hub.js.PullSubscribe(
 		"chat."+room,
 		"",
-		offlineReplaySubscriptionOptions(c.Hub.streamChat, lastSeq, lastMsgID)...,
+		offlineReplaySubscriptionOptions(c.Hub.streamChat, lastSeq)...,
 	)
 	if err != nil {
 		c.Hub.Logger.DebugContext(ctx, "Failed to create pull subscription for offline replay",
@@ -1081,7 +1073,7 @@ func (c *Client) subscribeOfflineReplay(
 	return sub, true
 }
 
-func offlineReplaySubscriptionOptions(streamName string, lastSeq uint64, lastMsgID string) []nats.SubOpt {
+func offlineReplaySubscriptionOptions(streamName string, lastSeq uint64) []nats.SubOpt {
 	if streamName == "" {
 		streamName = "CHAT_EVENTS"
 	}
@@ -1089,14 +1081,7 @@ func offlineReplaySubscriptionOptions(streamName string, lastSeq uint64, lastMsg
 	if lastSeq > 0 {
 		return append(opts, nats.StartSequence(lastSeq+1))
 	}
-	if lastMsgID == "" {
-		return opts
-	}
-	parsedSeq, err := strconv.ParseUint(lastMsgID, 10, 64)
-	if err == nil && parsedSeq > 0 {
-		return append(opts, nats.StartSequence(parsedSeq+1))
-	}
-	return append(opts, nats.DeliverAll())
+	return opts
 }
 
 func isExpectedOfflineReplayFetchError(err error) bool {
@@ -1112,15 +1097,13 @@ func (c *Client) deliverOfflineMessageBatch(
 	replayCtx context.Context,
 	room string,
 	msgs []*nats.Msg,
-	lastMsgID string,
-	foundLastMsgID *bool,
 	maxSequence *uint64,
 ) bool {
 	for _, m := range msgs {
 		if replayCtx.Err() != nil {
 			return false
 		}
-		if !c.deliverOfflineMessage(replayCtx, room, m, lastMsgID, foundLastMsgID, maxSequence) {
+		if !c.deliverOfflineMessage(replayCtx, room, m, maxSequence) {
 			return false
 		}
 	}
@@ -1131,13 +1114,8 @@ func (c *Client) deliverOfflineMessage(
 	ctx context.Context,
 	room string,
 	msg *nats.Msg,
-	lastMsgID string,
-	foundLastMsgID *bool,
 	maxSequence *uint64,
 ) bool {
-	if c.skipOfflineMessageBeforeCursor(ctx, msg, lastMsgID, foundLastMsgID) {
-		return true
-	}
 	raw, decodeErr := decodeOfflineReplayMessage(msg)
 	sequence, stream, metadataErr := offlineReplayMetadata(msg)
 	if decodeErr != nil || raw == nil || sequence == 0 {
@@ -1163,24 +1141,6 @@ func (c *Client) deliverOfflineMessage(
 		)
 	}
 	return c.deliverValidOfflineMessage(ctx, room, msg, raw, stream, sequence, maxSequence)
-}
-
-func (c *Client) skipOfflineMessageBeforeCursor(
-	ctx context.Context,
-	msg *nats.Msg,
-	lastMsgID string,
-	foundLastMsgID *bool,
-) bool {
-	if *foundLastMsgID {
-		return false
-	}
-	if natsMessageID(msg) == lastMsgID {
-		*foundLastMsgID = true
-	}
-	if err := ackOfflineMessageFunc(msg); err != nil && c.Hub != nil && c.Hub.Logger != nil {
-		c.Hub.Logger.DebugContext(ctx, "Failed to ack skipped NATS replay message", "err", err)
-	}
-	return true
 }
 
 func natsMessageID(msg *nats.Msg) string {

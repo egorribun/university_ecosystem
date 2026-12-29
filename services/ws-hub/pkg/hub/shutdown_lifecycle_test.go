@@ -132,7 +132,7 @@ func TestHubStopWaitsForDetachedReplayWorker(t *testing.T) {
 	h.mu.Lock()
 	state := client.prepareRoomReplayLocked(ctx, room)
 	h.mu.Unlock()
-	client.runRoomReplay(state.ctx, room, 0, "", state)
+	client.runRoomReplay(state.ctx, room, 0, state)
 	require.Eventually(t, func() bool {
 		select {
 		case <-pullStarted:
@@ -174,7 +174,7 @@ func TestHubStopWaitsForDetachedReplayWorker(t *testing.T) {
 	require.True(t, h.stopped.Load(), "late replay setup must observe sealed shutdown admission")
 	require.NoError(t, lateParentCtx.Err(), "late replay caller must remain live to exercise shutdown admission")
 	require.NoError(t, lateStateContext.Err(), "prepared replay state must remain live before admission")
-	client.runRoomReplay(lateParentCtx, room+"-late", 0, "", lateState)
+	client.runRoomReplay(lateParentCtx, room+"-late", 0, lateState)
 	client.replayMu.Lock()
 	_, retainedLateState := client.replays[room+"-late"]
 	client.replayMu.Unlock()
@@ -197,7 +197,7 @@ func TestHubStopWaitsForDetachedReplayWorker(t *testing.T) {
 
 	cancelledReplayContext, cancelReplay := context.WithCancel(context.Background())
 	cancelReplay()
-	_, completed := client.replayOfflineMessagesContext(cancelledReplayContext, room, 0, "")
+	_, completed := client.replayOfflineMessagesContext(cancelledReplayContext, room, 0)
 	require.False(t, completed, "cancelled replay must stop before creating a pull subscription")
 	require.Equal(t, int32(1), pullCalls.Load(), "a replay cancelled before setup must not create another pull subscription")
 	require.False(t, stopReturnedBeforeReplayCleanup, "Stop returned while a detached replay worker still owned its PullSubscribe setup")

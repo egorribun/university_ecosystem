@@ -326,6 +326,6 @@ func TestClient_ReplayOfflineMessages_ContextCancelled(t *testing.T) {
 	}
 
 	assert.NotPanics(t, func() {
-		c.replayOfflineMessagesContext(c.ctx, "room-cancel", 0, "msg-1")
+		c.replayOfflineMessagesContext(c.ctx, "room-cancel", 0)
 	})
 }

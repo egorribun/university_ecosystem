@@ -319,24 +319,8 @@ func TestIntegration_ClientReplayOfflineMessagesFromJetStream(t *testing.T) {
 		ctx:    context.Background(),
 		Send:   make(chan []byte, 10),
 	}
-	client.replayOfflineMessagesContext(client.ctx, room, 0, "msg-1")
-
-	for _, wantIndex := range []float64{1, 2} {
-		select {
-		case raw := <-client.Send:
-			var replayed map[string]any
-			require.NoError(t, json.Unmarshal(raw, &replayed))
-			require.Equal(t, true, replayed["replayed"])
-			require.Equal(t, wantIndex, replayed["payload"].(map[string]any)["index"])
-			require.NotZero(t, replayed["seq"])
-		case <-time.After(2 * time.Second):
-			t.Fatalf("timed out waiting for replayed message %v", wantIndex)
-		}
-	}
-
-	// A numeric stream sequence uses the other resume cursor and must replay
-	// messages after the requested sequence without relying on message IDs.
-	client.replayOfflineMessagesContext(client.ctx, room, 1, "")
+	// A numeric stream sequence replays messages after the requested sequence.
+	client.replayOfflineMessagesContext(client.ctx, room, 1)
 	select {
 	case raw := <-client.Send:
 		var replayed map[string]any

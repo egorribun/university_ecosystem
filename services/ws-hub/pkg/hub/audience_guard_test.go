@@ -417,9 +417,8 @@ func TestChatAudienceReplayFiltersExcludedRowsAndStripsAllowedAudience(t *testin
 		`{"type":"new_message","room":"room","payload":{"chat_id":"room","n":42},"audience":[%q]}`,
 		allowedID,
 	))
-	foundLastMsgID := true
 	maxSequence := uint64(41)
-	require.True(t, excluded.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{excludedMessage}, "", &foundLastMsgID, &maxSequence))
+	require.True(t, excluded.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{excludedMessage}, &maxSequence))
 	var checkpoint map[string]any
 	require.NoError(t, json.Unmarshal(<-excluded.Send, &checkpoint))
 	assert.Equal(t, "replay_checkpoint", checkpoint["type"])
@@ -437,9 +436,8 @@ func TestChatAudienceReplayFiltersExcludedRowsAndStripsAllowedAudience(t *testin
 		`{"type":"new_message","room":"room","payload":{"chat_id":"room","n":43},"audience":[%q]}`,
 		allowedID,
 	))
-	foundLastMsgID = true
 	maxSequence = 42
-	require.True(t, allowed.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{allowedMessage}, "", &foundLastMsgID, &maxSequence))
+	require.True(t, allowed.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{allowedMessage}, &maxSequence))
 	var replayed map[string]any
 	require.NoError(t, json.Unmarshal(<-allowed.Send, &replayed))
 	assert.Equal(t, float64(43), replayed["seq"])
@@ -458,9 +456,8 @@ func TestChatAudienceMissingReplayUsesCheckpointAndAcksWithoutContent(t *testing
 	ackCount, termCount := 0, 0
 	ackOfflineMessageFunc = func(*nats.Msg) error { ackCount++; return nil }
 	termOfflineMessageFunc = func(*nats.Msg) error { termCount++; return nil }
-	foundLastMsgID := true
 	maxSequence := uint64(43)
-	require.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, "", &foundLastMsgID, &maxSequence))
+	require.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, &maxSequence))
 	var checkpoint map[string]any
 	require.NoError(t, json.Unmarshal(<-client.Send, &checkpoint))
 	assert.Equal(t, "replay_checkpoint", checkpoint["type"])
@@ -500,11 +497,10 @@ func TestChatAudienceMissingReplayCheckpointRefreshesPersistedTypes(t *testing.T
 			t.Cleanup(func() { ackOfflineMessageFunc = oldAck })
 			ackCount := 0
 			ackOfflineMessageFunc = func(*nats.Msg) error { ackCount++; return nil }
-			foundLastMsgID := true
 			maxSequence := sequence - 1
 
 			require.True(t, client.deliverOfflineMessageBatch(
-				context.Background(), "room", []*nats.Msg{message}, "", &foundLastMsgID, &maxSequence,
+				context.Background(), "room", []*nats.Msg{message}, &maxSequence,
 			))
 			var checkpoint map[string]any
 			require.NoError(t, json.Unmarshal(<-client.Send, &checkpoint))
@@ -532,10 +528,9 @@ func TestChatAudienceMalformedReplayIsCheckpointedWithoutEventContent(t *testing
 	t.Cleanup(func() { termOfflineMessageFunc = oldTerm })
 	termCount := 0
 	termOfflineMessageFunc = func(*nats.Msg) error { termCount++; return nil }
-	foundLastMsgID := true
 	maxSequence := uint64(44)
 
-	require.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, "", &foundLastMsgID, &maxSequence))
+	require.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, &maxSequence))
 	require.Equal(t, 1, termCount)
 	var checkpoint map[string]any
 	require.NoError(t, json.Unmarshal(<-client.Send, &checkpoint))
@@ -572,10 +567,9 @@ func TestChatAudienceMissingReplayCheckpointOmitsRefreshForEphemeralAndUnknownTy
 			t.Cleanup(func() { ackOfflineMessageFunc = oldAck })
 			ackCount := 0
 			ackOfflineMessageFunc = func(*nats.Msg) error { ackCount++; return nil }
-			foundLastMsgID := true
 			maxSequence := uint64(49 + index)
 
-			require.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, "", &foundLastMsgID, &maxSequence))
+			require.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, &maxSequence))
 			var checkpoint map[string]any
 			require.NoError(t, json.Unmarshal(<-client.Send, &checkpoint))
 			payload, ok := checkpoint["payload"].(map[string]any)

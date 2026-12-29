@@ -86,7 +86,7 @@ func TestSupersededReplayAdmissionDefersToSuccessor(t *testing.T) {
 	client.replayMu.Unlock()
 	h.stopped.Store(true)
 
-	client.runRoomReplay(ctx, admissionRoom, 12, "", superseded)
+	client.runRoomReplay(ctx, admissionRoom, 12, superseded)
 
 	require.NoError(t, ctx.Err(), "the successor, not the superseded admission, owns the connection")
 	require.Empty(t, closeCodes(t, session))
@@ -112,7 +112,7 @@ func TestRefusedReplayAdmissionRacesCancellationWithoutDoubleOwnership(t *testin
 		go func() {
 			defer wg.Done()
 			<-start
-			client.runRoomReplay(ctx, admissionRoom, 12, "", state)
+			client.runRoomReplay(ctx, admissionRoom, 12, state)
 		}()
 		go func() {
 			defer wg.Done()
