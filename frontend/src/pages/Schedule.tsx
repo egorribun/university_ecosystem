@@ -469,7 +469,12 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
         <ScheduleHeader
           {...scheduleData}
           nowTick={nowTick}
-          scheduleUnavailable={scheduleUnavailable}
+          scheduleUnavailable={
+            scheduleUnavailable ||
+            isLoading ||
+            timeZone === null ||
+            (!isOnline && rawSchedule.length === 0)
+          }
           onOpenSettings={settingsReady ? () => setSettingsOpen(true) : undefined}
         />
 

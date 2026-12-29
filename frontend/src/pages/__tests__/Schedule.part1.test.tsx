@@ -383,7 +383,7 @@ function openGoogleCalendarMenuItem() {
   fireEvent.click(screen.getByRole("button", { name: "Settings" }))
   const dialog = screen.getByRole("dialog", { name: "Schedule settings" })
   fireEvent.click(within(dialog).getByRole("button", { name: "Export" }))
-  return within(dialog).getByRole("menuitem", { name: /Google Calendar/i })
+  return screen.getByRole("menuitem", { name: /Google Calendar/i })
 }
 
 describe("Schedule page orchestration and filtering", () => {
@@ -846,5 +846,58 @@ describe("Schedule page orchestration and filtering", () => {
 
     fireEvent.keyDown(document.body, { key: "?" })
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).not.toBeInTheDocument()
+  })
+
+  it("hides the empty-day summary when campus timezone is unavailable", async () => {
+    updateFixture({
+      schedule: [MONDAY_LESSON],
+      rawSchedule: [MONDAY_LESSON],
+      todayLessons: [],
+      currentLesson: null,
+      nextLesson: null,
+      hasToday: false,
+    })
+
+    await renderSchedule({ timeZone: null })
+
+    expect(screen.queryByText(enSchedule.summary.noMoreToday)).not.toBeInTheDocument()
+    expect(screen.getByText("Linear Algebra")).toBeInTheDocument()
+  })
+
+  it("hides the empty-day summary while the schedule is loading", async () => {
+    updateFixture({
+      isLoading: true,
+      schedule: [],
+      rawSchedule: [],
+      todayLessons: [],
+      currentLesson: null,
+      nextLesson: null,
+    })
+
+    await renderSchedule()
+
+    expect(screen.queryByText(enSchedule.summary.noMoreToday)).not.toBeInTheDocument()
+  })
+
+  it("hides the empty-day summary when offline with no cached schedule", async () => {
+    updateFixture({
+      online: false,
+      error: null,
+      schedule: [],
+      rawSchedule: [],
+      todayLessons: [],
+      currentLesson: null,
+      nextLesson: null,
+    })
+
+    await renderSchedule()
+
+    expect(screen.queryByText(enSchedule.summary.noMoreToday)).not.toBeInTheDocument()
+    expect(screen.queryByText(enSchedule.table.noLessons)).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", {
+        name: /This section is unavailable offline|offlineFallback\.title/,
+      })
+    ).toBeInTheDocument()
   })
 })
