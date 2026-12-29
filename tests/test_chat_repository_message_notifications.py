@@ -21,7 +21,7 @@ from app.core.chat_notification_keys import (
 )
 from app.core.tenant import set_current_tenant, tenant_id_ctx
 from app.models import Notification
-from app.models.chat import Chat
+from app.models.chat import Attachment, Chat, Message
 from app.repositories.chat_repository import ChatRepository
 
 
@@ -236,3 +236,102 @@ async def test_deletes_only_one_members_notifications_for_this_chat(
 
     assert deleted == 2
     assert await _remaining(db_session) == untouched_ids
+
+
+@pytest.mark.asyncio
+async def test_delete_message_attachments_is_scoped_to_chat(
+    db_session, user_factory
+) -> None:
+    sender = await user_factory()
+    peer = await user_factory()
+    chat = Chat(chat_type="dm", participants=[sender, peer])
+    other_chat = Chat(chat_type="dm", participants=[sender, peer])
+    db_session.add_all([chat, other_chat])
+    await db_session.flush()
+
+    message = Message(chat_id=chat.id, sender_id=sender.id, content="hello")
+    db_session.add(message)
+    await db_session.flush()
+
+    url = f"https://objects.example/chat_uploads/chat_{chat.id}/file.pdf"
+    db_session.add(
+        Attachment(
+            message_id=message.id,
+            url=url,
+            file_type="file",
+            filename="file.pdf",
+            size=10,
+        )
+    )
+    await db_session.commit()
+    chat_id = chat.id
+    other_chat_id = other_chat.id
+    message_id = message.id
+    repo = ChatRepository(db_session)
+
+    assert (
+        await repo.delete_message_attachments(message_id, chat_id=other_chat_id) == []
+    )
+    kept = (
+        (
+            await db_session.execute(
+                select(Attachment.url).where(Attachment.message_id == message_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert list(kept) == [url]
+
+    assert await repo.delete_message_attachments(message_id, chat_id=chat_id) == [url]
+    remaining = (
+        (
+            await db_session.execute(
+                select(Attachment.id).where(Attachment.message_id == message_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert list(remaining) == []
+
+
+@pytest.mark.asyncio
+async def test_postgres_user_chat_notifications_delete_is_scoped_to_tenant() -> None:
+    tenant = uuid.uuid4()
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=SimpleNamespace(rowcount=2))
+    session.get_bind.return_value = SimpleNamespace(
+        dialect=SimpleNamespace(name="postgresql")
+    )
+    token = set_current_tenant(tenant)
+    try:
+        deleted = await ChatRepository(session).delete_chat_notifications_for_user(
+            uuid.uuid4(), uuid.uuid4()
+        )
+    finally:
+        tenant_id_ctx.reset(token)
+
+    assert deleted == 2
+    sql = str(session.execute.await_args.args[0].compile(dialect=postgresql.dialect()))
+    assert "tenant_id = " in sql
+    assert "notifications.user_id = " in sql
+    assert "notifications.url = " in sql
+    assert "notifications.type IN " in sql
+    assert "LIKE" not in sql.upper()
+
+
+@pytest.mark.asyncio
+async def test_postgres_user_chat_notifications_delete_without_tenant() -> None:
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=SimpleNamespace(rowcount=1))
+    session.get_bind.return_value = SimpleNamespace(
+        dialect=SimpleNamespace(name="postgresql")
+    )
+
+    await ChatRepository(session).delete_chat_notifications_for_user(
+        uuid.uuid4(), uuid.uuid4()
+    )
+
+    sql = str(session.execute.await_args.args[0].compile(dialect=postgresql.dialect()))
+    assert "tenant_id" not in sql

@@ -970,11 +970,20 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         result = await self.db.execute(stmt)
         return max(_rowcount(result), 0)
 
-    async def delete_message_attachments(self, message_id: uuid.UUID) -> list[str]:
-        """Delete Attachment rows for a message and return their stored URLs."""
+    async def delete_message_attachments(
+        self, message_id: uuid.UUID, *, chat_id: uuid.UUID
+    ) -> list[str]:
+        """Delete Attachment rows for a message in ``chat_id`` and return URLs."""
         result = await self.db.execute(
             delete(Attachment)
-            .where(Attachment.message_id == message_id)
+            .where(
+                Attachment.message_id.in_(
+                    select(Message.id).where(
+                        Message.id == message_id,
+                        Message.chat_id == chat_id,
+                    )
+                )
+            )
             .returning(Attachment.url)
         )
         return [url for url in result.scalars().all() if url]

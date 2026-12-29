@@ -1243,21 +1243,33 @@ class ChatMaintenanceService:
         if user.id not in participant_ids:
             raise_forbidden(locale, "errors.chat.not_participant")
 
-        _, affected = await self.repository.soft_delete_message(
-            message_id, user.id, chat_id=chat_id
-        )
-        if affected == 0:
-            raise_not_found("message", locale)
+        try:
+            _, affected = await self.repository.soft_delete_message(
+                message_id, user.id, chat_id=chat_id
+            )
+            if affected == 0:
+                raise_not_found("message", locale)
 
-        # The recipients' bell entries quote the message's first characters, so
-        # they go with it, in the same transaction.
-        await self.repository.delete_message_notifications(chat_id, [message_id])
-        attachment_urls = await self.repository.delete_message_attachments(message_id)
-        if attachment_urls:
-            stage_attachment_cleanup_events(self.repository, chat_id, attachment_urls)
+            # The recipients' bell entries quote the message's first characters, so
+            # they go with it, in the same transaction.
+            await self.repository.delete_message_notifications(chat_id, [message_id])
+            attachment_urls = await self.repository.delete_message_attachments(
+                message_id, chat_id=chat_id
+            )
+            if attachment_urls:
+                stage_attachment_cleanup_events(
+                    self.repository, chat_id, attachment_urls
+                )
 
-        async with self.uow:
             await self.uow.commit()
+        except (
+            BaseException
+        ):  # RZ-22-01-JUSTIFIED: rollback before re-raising transaction failure
+            try:
+                await self.uow.rollback()
+            except Exception:  # RZ-22-01-JUSTIFIED: cleanup preserves original failure
+                logger.warning("chat_soft_delete_rollback_failed")
+            raise
 
     async def add_reaction(
         self,
