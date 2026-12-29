@@ -13,6 +13,7 @@ import {
   discardSessionRecords,
   STORES,
 } from "../offline"
+import { OTHER_SESSION_RECORD_TTL_MS } from "../replayPolicy"
 import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 vi.mock("../logger", () => ({
@@ -361,6 +362,67 @@ describe("Service Worker - Offline Storage & Sync", () => {
       expect(await readPendingReports()).toEqual([
         expect.objectContaining({ sessionNonce: null }),
         expect.objectContaining({ sessionNonce: null }),
+      ])
+    })
+
+    it("drops an expired unbound report during replay without sending it", async () => {
+      const answeringWindow = {
+        postMessage: (_message: unknown, transfer: MessagePort[]) =>
+          transfer[0]?.postMessage({ csrfToken: "csrf-live", sessionNonce: "session-live" }),
+      }
+      vi.stubGlobal("clients", { matchAll: async () => [answeringWindow] })
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 })
+      vi.stubGlobal("fetch", fetchMock)
+
+      await addRecord(
+        STORES.REPORT,
+        reportRecord({
+          url: "http://localhost/api/expired-unbound",
+          method: "POST",
+          payload: { stale: true },
+          idempotencyKey: "k-expired-unbound",
+          timestamp: Date.now() - OTHER_SESSION_RECORD_TTL_MS - 1,
+          sessionNonce: null,
+        })
+      )
+
+      await processOfflineQueues()
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(await readPendingReports()).toEqual([])
+    })
+
+    it("keeps a fresh unbound report during replay without sending it", async () => {
+      const answeringWindow = {
+        postMessage: (_message: unknown, transfer: MessagePort[]) =>
+          transfer[0]?.postMessage({ csrfToken: "csrf-live", sessionNonce: "session-live" }),
+      }
+      vi.stubGlobal("clients", { matchAll: async () => [answeringWindow] })
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 })
+      vi.stubGlobal("fetch", fetchMock)
+      const freshTimestamp = Date.now()
+
+      await addRecord(
+        STORES.REPORT,
+        reportRecord({
+          url: "http://localhost/api/fresh-unbound",
+          method: "POST",
+          payload: { fresh: true },
+          idempotencyKey: "k-fresh-unbound",
+          timestamp: freshTimestamp,
+          sessionNonce: null,
+        })
+      )
+
+      await processOfflineQueues()
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(await readPendingReports()).toEqual([
+        expect.objectContaining({
+          idempotencyKey: "k-fresh-unbound",
+          sessionNonce: null,
+          timestamp: freshTimestamp,
+        }),
       ])
     })
   })

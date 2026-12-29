@@ -918,6 +918,7 @@ async def send_test(
             or translate("notifications.push.test.body_default", locale=language),
         }
         _mark_announcement(localized)
+        localized["data"]["recipientUserId"] = str(target.id)
         results += await deliver_and_process_push_results(
             browsers,
             localized,

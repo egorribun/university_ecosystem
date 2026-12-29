@@ -88,11 +88,12 @@ describe(": worker lifecycle keeps queued records on hold", () => {
 
   it("retains every queued record across bootstrap, message, and sync triggers", async () => {
     const offline = await import("../offline")
-    await offline.storePendingNavigation({ url: "/target", timestamp: 1 })
+    const now = Date.now()
+    await offline.storePendingNavigation({ url: "/target", timestamp: now - 3 })
     await offline.storePendingReport({
       url: "/target",
       reportUrl: "/api/v1/notifications/click",
-      timestamp: 2,
+      timestamp: now - 2,
       payload: { action: "open" },
     })
     await offline.addRecord(
@@ -102,7 +103,7 @@ describe(": worker lifecycle keeps queued records on hold", () => {
         method: "PATCH",
         payload: { displayName: "queued" },
         idempotencyKey: "queued-operation",
-        timestamp: 4,
+        timestamp: now,
       })
     )
     const db = await openDB(NOTIFICATION_INTERACTIONS_DB_NAME, NOTIFICATION_INTERACTIONS_DB_VERSION)

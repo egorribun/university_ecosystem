@@ -113,12 +113,13 @@ describe(": legacy news records have no session owner", () => {
   })
 
   it("keeps unbound records held even when a live window answers the replay-credential request", async () => {
-    await storePendingNavigation({ url: "http://localhost/private-page", timestamp: 1 })
+    const now = Date.now()
+    await storePendingNavigation({ url: "http://localhost/private-page", timestamp: now - 2 })
     await storePendingReport({
       url: "http://localhost/private-page",
       reportUrl: "http://localhost/api/v1/notifications/report",
       payload: { action: "click" },
-      timestamp: 2,
+      timestamp: now - 1,
     })
     await addRecord(
       STORES.REPORT,
@@ -127,7 +128,7 @@ describe(": legacy news records have no session owner", () => {
         method: "PATCH",
         payload: { text: "queued text" },
         idempotencyKey: "operation-live-window",
-        timestamp: 3,
+        timestamp: now,
       })
     )
     const before = {

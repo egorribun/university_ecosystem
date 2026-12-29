@@ -807,6 +807,8 @@ describe("usePushPreferences", () => {
     expect(mockEnsurePushSubscription).toHaveBeenCalledWith({
       registration,
       requestPermission: false,
+      owner: "7",
+      droppedEndpoint: undefined,
       connect: { timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS, onRetry: expect.any(Function) },
     })
     expect(mockUpdatePushTopics).not.toHaveBeenCalled()
@@ -1246,12 +1248,15 @@ describe("usePushPreferences", () => {
         throw new Error("unsub fail")
       }),
     }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
     mockResolveServiceWorkerRegistration.mockResolvedValue({
       pushManager: { getSubscription: vi.fn(async () => sub) },
-    } as any)
+    } as unknown as ServiceWorkerRegistration)
     mockDeleteSubscription.mockRejectedValue(new Error("delete fail"))
     const onNotify = vi.fn()
     const { result } = renderHook(() => usePushPreferences({ onNotify }), { wrapper })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
       await result.current.disableNotifications()
@@ -1262,6 +1267,8 @@ describe("usePushPreferences", () => {
       "Failed to delete push subscription on server",
       expect.anything()
     )
+    expect(result.current.notificationsEnabled).toBe(true)
+    expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
     // unsubscribed=false and delete failed -> disableFailed warning
     expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1269,6 +1276,33 @@ describe("usePushPreferences", () => {
         severity: "warning",
       })
     )
+  })
+
+  it("keeps push enabled and consent intact when unsubscribe returns false and server deletion fails", async () => {
+    const sub = {
+      endpoint: "https://endpoint",
+      unsubscribe: vi.fn(async () => false),
+    }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
+    mockResolveServiceWorkerRegistration.mockResolvedValue({
+      pushManager: { getSubscription: vi.fn(async () => sub) },
+    } as unknown as ServiceWorkerRegistration)
+    mockDeleteSubscription.mockRejectedValue(new Error("delete fail"))
+    const onNotify = vi.fn()
+    const { result } = await renderReady({ onNotify })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    await act(async () => {
+      await result.current.disableNotifications()
+    })
+
+    expect(result.current.notificationsEnabled).toBe(true)
+    expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+    expect(onNotify).toHaveBeenCalledWith({
+      text: "notifications:messages.disableFailed",
+      severity: "warning",
+    })
   })
 
   it("disableNotifications: outer error → disableFailed + logError (267-271)", async () => {
@@ -2147,17 +2181,22 @@ describe("usePushPreferences", () => {
       endpoint: "https://endpoint",
       unsubscribe: vi.fn(async () => true),
     }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
     mockResolveServiceWorkerRegistration.mockResolvedValue({
       pushManager: { getSubscription: vi.fn(async () => sub) },
     } as unknown as ServiceWorkerRegistration)
     mockDeleteSubscription.mockRejectedValue(new Error("delete fail"))
     const onNotify = vi.fn()
     const { result } = await renderReady({ onNotify })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
       await result.current.disableNotifications()
     })
 
+    expect(result.current.notificationsEnabled).toBe(false)
+    expect(mockSetPushConsent).toHaveBeenCalledWith(false, { explicit: true })
     expect(onNotify).toHaveBeenCalledWith({
       text: "notifications:messages.disabledLocal",
       severity: "warning",
@@ -2169,17 +2208,22 @@ describe("usePushPreferences", () => {
       endpoint: "https://endpoint",
       unsubscribe: vi.fn(async () => false),
     }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
     mockResolveServiceWorkerRegistration.mockResolvedValue({
       pushManager: { getSubscription: vi.fn(async () => sub) },
     } as unknown as ServiceWorkerRegistration)
     mockDeleteSubscription.mockResolvedValue(undefined)
     const onNotify = vi.fn()
     const { result } = await renderReady({ onNotify })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
       await result.current.disableNotifications()
     })
 
+    expect(result.current.notificationsEnabled).toBe(false)
+    expect(mockSetPushConsent).toHaveBeenCalledWith(false, { explicit: true })
     expect(onNotify).toHaveBeenCalledWith({
       text: "notifications:messages.disableFailed",
       severity: "warning",
@@ -2347,5 +2391,580 @@ describe("usePushPreferences", () => {
     } finally {
       digest.mockRestore()
     }
+  })
+
+  describe("account changes while push actions are pending", () => {
+    function deferred<T>() {
+      let resolve!: (value: T) => void
+      let reject!: (reason: unknown) => void
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res
+        reject = rej
+      })
+      return { promise, resolve, reject }
+    }
+
+    const createSubscription = (
+      endpoint: string,
+      unsubscribe: () => Promise<boolean> = vi.fn(async () => true)
+    ): PushSubscription => ({
+      endpoint,
+      expirationTime: null,
+      options: { applicationServerKey: null, userVisibleOnly: true },
+      getKey: () => null,
+      toJSON: () => ({ endpoint, expirationTime: null, keys: {} }),
+      unsubscribe,
+    })
+
+    it("does not enable notifications or send pending topics when the account changes during permission prompt", async () => {
+      setIdentity("7")
+      const permissionRequest = deferred<NotificationPermission>()
+      const notification = {
+        permission: "default" as NotificationPermission,
+        requestPermission: vi.fn(() => permissionRequest.promise),
+      }
+      vi.stubGlobal("Notification", notification)
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValue(
+        createSubscription("https://push.example/account-7")
+      )
+      const onNotify = vi.fn()
+      try {
+        const { result } = await renderReady({ onNotify })
+        await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+        await act(async () => {
+          await result.current.handleTopicToggle("news.published")(unusedEvent, false)
+        })
+        expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+
+        let enabling!: Promise<void>
+        act(() => {
+          enabling = result.current.enableNotifications()
+        })
+        expect(notification.requestPermission).toHaveBeenCalledOnce()
+
+        act(() => {
+          setIdentity("8")
+        })
+        await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+        notification.permission = "granted"
+        await act(async () => {
+          permissionRequest.resolve("granted")
+          await enabling
+        })
+
+        expect(mockEnsurePushSubscription).not.toHaveBeenCalled()
+        expect(mockSetPushConsent).not.toHaveBeenCalledWith(true)
+        expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+        expect(onNotify).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it("does not subscribe or grant consent when the account changes while waiting for the service worker", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const registrationRequest = deferred<ServiceWorkerRegistration>()
+      mockResolveServiceWorkerRegistration.mockReturnValueOnce(registrationRequest.promise)
+      mockEnsurePushSubscription.mockResolvedValue(
+        createSubscription("https://push.example/account-7")
+      )
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let enabling!: Promise<void>
+      act(() => {
+        enabling = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(mockResolveServiceWorkerRegistration).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        registrationRequest.resolve({} as ServiceWorkerRegistration)
+        await enabling
+      })
+
+      expect(mockEnsurePushSubscription).not.toHaveBeenCalled()
+      expect(mockSetPushConsent).not.toHaveBeenCalledWith(true)
+      expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not clear consent or show a disable toast when the account changes while waiting for the service worker", async () => {
+      setIdentity("7")
+      const unsubscribe = vi.fn(async () => true)
+      const subscription = createSubscription("https://push.example/account-7", unsubscribe)
+      const registration = {
+        pushManager: { getSubscription: vi.fn(async () => subscription) },
+      } as unknown as ServiceWorkerRegistration
+      const registrationRequest = deferred<ServiceWorkerRegistration>()
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockResolveServiceWorkerRegistration.mockReturnValueOnce(registrationRequest.promise)
+      mockDeleteSubscription.mockResolvedValue(undefined)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let disabling!: Promise<void>
+      act(() => {
+        disabling = result.current.disableNotifications()
+      })
+      await waitFor(() => expect(mockResolveServiceWorkerRegistration).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        registrationRequest.resolve(registration)
+        await disabling
+      })
+
+      expect(unsubscribe).not.toHaveBeenCalled()
+      expect(mockDeleteSubscription).not.toHaveBeenCalled()
+      expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not clear consent or show a disable toast when the account changes while deleting the subscription", async () => {
+      setIdentity("7")
+      const subscription = createSubscription("https://push.example/account-7")
+      const registration = {
+        pushManager: { getSubscription: vi.fn(async () => subscription) },
+      } as unknown as ServiceWorkerRegistration
+      const deleteRequest = deferred<undefined>()
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce(registration)
+      mockDeleteSubscription.mockReturnValueOnce(deleteRequest.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let disabling!: Promise<void>
+      act(() => {
+        disabling = result.current.disableNotifications()
+      })
+      await waitFor(() => expect(mockDeleteSubscription).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        deleteRequest.resolve(undefined)
+        await disabling
+      })
+
+      expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not send a queued topic update or show a topic toast when the account changes during an in-flight write", async () => {
+      setIdentity("7")
+      const subscription = createSubscription("https://push.example/account-7")
+      const firstWrite = deferred<undefined>()
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockUpdatePushTopics.mockReturnValueOnce(firstWrite.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+      let newsWrite!: Promise<void>
+      let eventsWrite!: Promise<void>
+      act(() => {
+        newsWrite = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+
+      act(() => {
+        eventsWrite = result.current.handleTopicToggle("events.published")(unusedEvent, false)
+      })
+      expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        firstWrite.resolve(undefined)
+        await newsWrite
+        await eventsWrite
+      })
+
+      expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not grant consent or notify when the account changes while subscribing", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const subscriptionRequest = deferred<PushSubscription>()
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockReturnValueOnce(subscriptionRequest.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let enabling!: Promise<void>
+      act(() => {
+        enabling = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(mockEnsurePushSubscription).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        subscriptionRequest.resolve(createSubscription("https://push.example/account-7"))
+        await enabling
+      })
+
+      expect(mockSetPushConsent).not.toHaveBeenCalledWith(true)
+      expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not show an enabled toast when the account changes while saving pending topics", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const topicsUpdate = deferred<undefined>()
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValueOnce(
+        createSubscription("https://push.example/account-7")
+      )
+      mockUpdatePushTopics.mockReturnValueOnce(topicsUpdate.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+
+      let enabling!: Promise<void>
+      act(() => {
+        enabling = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        topicsUpdate.resolve(undefined)
+        await enabling
+      })
+
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not show a topic update error when the account changes before saving pending topics fails", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const topicsUpdate = deferred<undefined>()
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValueOnce(
+        createSubscription("https://push.example/account-7")
+      )
+      mockUpdatePushTopics.mockReturnValueOnce(topicsUpdate.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+
+      let enabling!: Promise<void>
+      act(() => {
+        enabling = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        topicsUpdate.reject(new Error("patch failed"))
+        await enabling
+      })
+
+      expect(mockLogError).toHaveBeenCalledWith("Failed to update topics", expect.any(Error))
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not show an enable error when the account changes before subscribing fails", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const subscriptionRequest = deferred<PushSubscription>()
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockReturnValueOnce(subscriptionRequest.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let enabling!: Promise<void>
+      act(() => {
+        enabling = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(mockEnsurePushSubscription).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        subscriptionRequest.reject(new Error("subscribe failed"))
+        await enabling
+      })
+
+      expect(mockLogError).toHaveBeenCalledWith("Failed to enable notifications", expect.any(Error))
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not unsubscribe or clear consent when the account changes while reading the browser subscription", async () => {
+      setIdentity("7")
+      const unsubscribe = vi.fn(async () => true)
+      const subscription = createSubscription("https://push.example/account-7", unsubscribe)
+      const browserSubscription = deferred<PushSubscription | null>()
+      const getSubscription = vi.fn(() => browserSubscription.promise)
+      const registration = {
+        pushManager: { getSubscription },
+      } as unknown as ServiceWorkerRegistration
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce(registration)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let disabling!: Promise<void>
+      act(() => {
+        disabling = result.current.disableNotifications()
+      })
+      await waitFor(() => expect(getSubscription).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        browserSubscription.resolve(subscription)
+        await disabling
+      })
+
+      expect(unsubscribe).not.toHaveBeenCalled()
+      expect(mockDeleteSubscription).not.toHaveBeenCalled()
+      expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not delete or clear consent when the account changes while unsubscribing", async () => {
+      setIdentity("7")
+      const unsubscribeRequest = deferred<boolean>()
+      const unsubscribe = vi.fn(() => unsubscribeRequest.promise)
+      const subscription = createSubscription("https://push.example/account-7", unsubscribe)
+      const registration = {
+        pushManager: { getSubscription: vi.fn(async () => subscription) },
+      } as unknown as ServiceWorkerRegistration
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce(registration)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let disabling!: Promise<void>
+      act(() => {
+        disabling = result.current.disableNotifications()
+      })
+      await waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        unsubscribeRequest.resolve(true)
+        await disabling
+      })
+
+      expect(mockDeleteSubscription).not.toHaveBeenCalled()
+      expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not show a disable error when the account changes before disabling fails", async () => {
+      setIdentity("7")
+      const subscription = createSubscription("https://push.example/account-7")
+      const registrationRequest = deferred<ServiceWorkerRegistration>()
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockResolveServiceWorkerRegistration.mockReturnValueOnce(registrationRequest.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let disabling!: Promise<void>
+      act(() => {
+        disabling = result.current.disableNotifications()
+      })
+      await waitFor(() => expect(mockResolveServiceWorkerRegistration).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        registrationRequest.reject(new Error("sw failed"))
+        await disabling
+      })
+
+      expect(mockLogError).toHaveBeenCalledWith(
+        "Failed to disable notifications",
+        expect.any(Error)
+      )
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not revert topics or show an error when the account changes before a topic update fails", async () => {
+      setIdentity("7")
+      const subscription = createSubscription("https://push.example/account-7")
+      const firstWrite = deferred<undefined>()
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockUpdatePushTopics.mockReturnValueOnce(firstWrite.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+      let newsWrite!: Promise<void>
+      act(() => {
+        newsWrite = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        firstWrite.reject(new Error("patch failed"))
+        await newsWrite
+      })
+
+      expect(mockLogError).toHaveBeenCalledWith("Failed to update topics", expect.any(Error))
+      expect(onNotify).not.toHaveBeenCalled()
+      expect(result.current.pushBusy).toBe(false)
+    })
+
+    it("passes an undefined owner to ensurePushSubscription when no account is confirmed", async () => {
+      setIdentity(null)
+      installNotification("granted")
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValueOnce(null)
+      const { result } = renderHook(() => usePushPreferences(), { wrapper })
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+
+      expect(mockEnsurePushSubscription).toHaveBeenCalledOnce()
+      expect(mockEnsurePushSubscription).toHaveBeenCalledWith(
+        expect.objectContaining({ owner: undefined })
+      )
+    })
+
+    it("does not send a topic update when the account changes while cancelling queries", async () => {
+      setIdentity("7")
+      const subscription = createSubscription("https://push.example/account-7")
+      const cancelRequest = deferred<void>()
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, gcTime: 0 },
+          mutations: { retry: false },
+        },
+      })
+      const localWrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children)
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockFetchPushTopics.mockResolvedValue(serverTopics(false))
+      const onNotify = vi.fn()
+      const { result } = renderHook(() => usePushPreferences({ onNotify }), {
+        wrapper: localWrapper,
+      })
+      await waitFor(() => expect(result.current.topicsReady).toBe(true))
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+      const cancelSpy = vi.spyOn(client, "cancelQueries").mockReturnValueOnce(cancelRequest.promise)
+      try {
+        let newsWrite!: Promise<void>
+        act(() => {
+          newsWrite = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+        })
+        await waitFor(() => expect(cancelSpy).toHaveBeenCalledOnce())
+
+        act(() => {
+          setIdentity("8")
+        })
+        await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+        await act(async () => {
+          cancelRequest.resolve(undefined)
+          await newsWrite
+        })
+
+        expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+        expect(onNotify).not.toHaveBeenCalled()
+      } finally {
+        cancelSpy.mockRestore()
+      }
+    })
   })
 })
