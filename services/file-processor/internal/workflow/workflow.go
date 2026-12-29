@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
@@ -304,7 +305,8 @@ func (a *FileActivities) downloadAndDecodeImage(ctx context.Context, key string)
 		return nil, "", err
 	}
 	defer func() {
-		_ = obj.Close()
+		// The image is read or refused by now; a failed close is only noted.
+		slog.DebugContext(ctx, "Closed the downloaded object", "err", obj.Close())
 	}()
 
 	type decodeResult struct {
