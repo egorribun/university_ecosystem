@@ -48,7 +48,10 @@ router = APIRouter(prefix="/admin/dlq", tags=["admin"])
 @functools.lru_cache(maxsize=1)
 def get_dlq_circuit_breaker() -> RedisCircuitBreaker:
     """Return the dedicated DLQ replay circuit breaker."""
-    return RedisCircuitBreaker(record_metrics=False)
+    return RedisCircuitBreaker(
+        record_metrics=False,
+        transition_event="dlq_circuit_breaker_transition",
+    )
 
 
 class DLQStatsResponse(BaseModel):

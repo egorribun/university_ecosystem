@@ -62,6 +62,7 @@ class RedisCircuitBreaker:
         recovery_timeout: Initial seconds before transitioning OPEN → HALF_OPEN.
         max_recovery_timeout: Upper bound for exponential backoff.
         record_metrics: Whether to emit rate-limit Prometheus metrics.
+        transition_event: Structured log event name emitted on state transitions.
     """
 
     def __init__(
@@ -71,11 +72,13 @@ class RedisCircuitBreaker:
         recovery_timeout: float = 30.0,
         max_recovery_timeout: float = 300.0,
         record_metrics: bool = True,
+        transition_event: str = "rate_limit_circuit_breaker_transition",
     ) -> None:
         self._failure_threshold = failure_threshold
         self._base_recovery_timeout = recovery_timeout
         self._max_recovery_timeout = max_recovery_timeout
         self._record_metrics = record_metrics
+        self._transition_event = transition_event
 
         self._state = CircuitState.CLOSED
         self._failure_count = 0
@@ -260,7 +263,7 @@ class RedisCircuitBreaker:
                 from_state=old_state.name, to_state=new_state.name
             ).inc()
         _log.info(
-            "rate_limit_circuit_breaker_transition",
+            self._transition_event,
             extra={
                 "from_state": old_state.name,
                 "to_state": new_state.name,

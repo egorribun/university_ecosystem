@@ -298,26 +298,35 @@ def test_circuit_breaker_can_disable_prometheus_metrics(
             failure_threshold=1,
             recovery_timeout=10.0,
             record_metrics=False,
+            transition_event="dlq_circuit_breaker_transition",
         )
         assert breaker.state is CircuitState.CLOSED
         assert _gauge_value() == gauge_before
 
-        breaker.record_failure()
-        assert breaker.state is CircuitState.OPEN
-        assert _gauge_value() == gauge_before
-        assert _transition_count("CLOSED", "OPEN") == open_before
+        with captured_log_events(cb_module, "_log") as events:
+            breaker.record_failure()
+            assert breaker.state is CircuitState.OPEN
+            assert _gauge_value() == gauge_before
+            assert _transition_count("CLOSED", "OPEN") == open_before
 
-        clock[0] = 320.0
-        assert breaker.state is CircuitState.HALF_OPEN
-        assert _gauge_value() == gauge_before
-        assert _transition_count("OPEN", "HALF_OPEN") == half_before
+            clock[0] = 320.0
+            assert breaker.state is CircuitState.HALF_OPEN
+            assert _gauge_value() == gauge_before
+            assert _transition_count("OPEN", "HALF_OPEN") == half_before
 
-        probe = breaker.admit_request()
-        assert probe.allowed is True
-        breaker.record_success(probe)
-        assert breaker.state is CircuitState.CLOSED
-        assert _gauge_value() == gauge_before
-        assert _transition_count("HALF_OPEN", "CLOSED") == close_before
+            probe = breaker.admit_request()
+            assert probe.allowed is True
+            breaker.record_success(probe)
+            assert breaker.state is CircuitState.CLOSED
+            assert _gauge_value() == gauge_before
+            assert _transition_count("HALF_OPEN", "CLOSED") == close_before
+
+        assert [entry["event"] for entry in events] == [
+            "dlq_circuit_breaker_transition"
+        ] * 3
+        assert "rate_limit_circuit_breaker_transition" not in {
+            entry["event"] for entry in events
+        }
 
         breaker.reset_for_testing()
         assert breaker.state is CircuitState.CLOSED

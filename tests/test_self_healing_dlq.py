@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from app.api import dlq as dlq_api
 from app.api.deps import get_current_admin_user_from_dishka, get_current_user
 from app.core.database import get_db, get_read_db
+from app.core.ratelimit import circuit_breaker as cb_module
 from app.core.ratelimit.circuit_breaker import (
     CircuitState,
     RedisCircuitBreaker,
@@ -29,6 +30,7 @@ from app.workers.dead_letter_queue import (
     DeadLetterQueue as DBDeadLetterQueue,
 )
 from tests.conftest import call_injected
+from tests.helpers.log_events import captured_log_events
 
 # ---------------------------------------------------------------------------
 # 1. DB-Backed DeadLetterJob Worker Tests
@@ -275,6 +277,9 @@ async def test_dlq_replay_failures_do_not_open_rate_limit_breaker_or_mutate_metr
         def __init__(self, _db: Any) -> None:
             pass
 
+        async def get_queue_stats(self) -> dict[str, int]:
+            return {}
+
         async def auto_replay_jobs(
             self,
             _handler: Any,
@@ -295,28 +300,48 @@ async def test_dlq_replay_failures_do_not_open_rate_limit_breaker_or_mutate_metr
                 circuit_breaker.abandon_request(admission)
 
     monkeypatch.setattr(dlq_api, "DeadLetterQueue", _FailingDLQ)
+    monkeypatch.setattr(
+        dlq_api,
+        "_count_unresolved_outbox_failures",
+        AsyncMock(return_value=0),
+    )
     mock_db = AsyncMock()
     mock_broker = MagicMock()
     mock_broker.replay_dead_letter = AsyncMock()
 
     try:
-        for _ in range(5):
-            await call_injected(
-                dlq_api.trigger_dlq_replay,
-                request=dlq_api.DLQReplayRequest(target="db", force=False),
-                locale="en",
-                _=MagicMock(role="admin"),
-                provides={
-                    "AsyncDatabaseSession": mock_db,
-                    "NatsTaskBroker": mock_broker,
-                },
-            )
+        with captured_log_events(cb_module, "_log") as events:
+            for _ in range(5):
+                await call_injected(
+                    dlq_api.trigger_dlq_replay,
+                    request=dlq_api.DLQReplayRequest(target="db", force=False),
+                    locale="en",
+                    _=MagicMock(role="admin"),
+                    provides={
+                        "AsyncDatabaseSession": mock_db,
+                        "NatsTaskBroker": mock_broker,
+                    },
+                )
 
         assert seen_breakers
         assert all(breaker is not None for breaker in seen_breakers)
+        assert seen_breakers[0].state is CircuitState.OPEN
+        assert any(
+            entry.get("event") == "dlq_circuit_breaker_transition" for entry in events
+        )
+        assert all(
+            entry.get("event") != "rate_limit_circuit_breaker_transition"
+            for entry in events
+        )
         assert rate_limit_breaker.state is CircuitState.CLOSED
         assert _rate_limit_gauge_value() == gauge_before
         assert _rate_limit_transition_count("CLOSED", "OPEN") == open_before
+        status = await call_injected(
+            dlq_api.get_dlq_status,
+            _=MagicMock(role="admin"),
+            provides={"AsyncDatabaseSession": mock_db},
+        )
+        assert status.circuit_breaker_state == "OPEN"
     finally:
         rate_limit_breaker.reset_for_testing()
         for breaker in seen_breakers:
@@ -335,6 +360,9 @@ async def test_open_rate_limit_breaker_does_not_bypass_or_get_closed_by_dlq_repl
     class _RecordingDLQ:
         def __init__(self, _db: Any) -> None:
             pass
+
+        async def get_queue_stats(self) -> dict[str, int]:
+            return {}
 
         async def auto_replay_jobs(
             self,
@@ -369,6 +397,11 @@ async def test_open_rate_limit_breaker_does_not_bypass_or_get_closed_by_dlq_repl
                     circuit_breaker.abandon_request(admission)
 
     monkeypatch.setattr(dlq_api, "DeadLetterQueue", _RecordingDLQ)
+    monkeypatch.setattr(
+        dlq_api,
+        "_count_unresolved_outbox_failures",
+        AsyncMock(return_value=0),
+    )
     mock_db = AsyncMock()
     mock_broker = MagicMock()
     mock_broker.replay_dead_letter = AsyncMock()
@@ -377,6 +410,12 @@ async def test_open_rate_limit_breaker_does_not_bypass_or_get_closed_by_dlq_repl
         for _ in range(rate_limit_breaker._failure_threshold):
             rate_limit_breaker.record_failure()
         assert rate_limit_breaker.state is CircuitState.OPEN
+        status = await call_injected(
+            dlq_api.get_dlq_status,
+            _=MagicMock(role="admin"),
+            provides={"AsyncDatabaseSession": mock_db},
+        )
+        assert status.circuit_breaker_state == "CLOSED"
 
         normal_response = await call_injected(
             dlq_api.trigger_dlq_replay,
