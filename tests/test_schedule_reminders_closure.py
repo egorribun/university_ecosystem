@@ -601,7 +601,8 @@ def test_reminder_from_the_registered_template_in_both_languages(templates):
     english = f"Starts at: {_WHEN_EN}\nLecture · room 101 · Ann · G-1"
     russian = f"Начало: {_WHEN}\nЛекция · ауд. 101 · Ann · G-1"
     assert (title, body) == ("Upcoming class: Algebra", english)
-    assert tag == dedupe == "schedule-reminder:lesson-1"
+    assert tag == "schedule-reminder:lesson-1"
+    assert dedupe == "schedule-reminder:lesson-1:1784790000"
     assert data == _default_data(
         lessonType="Lecture", room="room 101", group="G-1", startText=_WHEN_EN
     )
@@ -685,7 +686,7 @@ def test_a_room_that_already_carries_its_label_is_not_labelled_again(templates, 
     [
         ({"dedupeKey": "first", "dedupe_key": "second"}, "first"),
         ({"dedupeKey": "", "dedupe_key": "second"}, "second"),
-        ({"dedupeKey": None, "dedupe_key": ""}, "own-tag"),
+        ({"dedupeKey": None, "dedupe_key": ""}, "own-tag:1784790000"),
     ],
 )
 def test_what_an_operator_template_says_wins(templates, extra, dedupe):

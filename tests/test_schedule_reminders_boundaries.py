@@ -190,7 +190,7 @@ def test_build_reminder_real_template_ru_locale_and_full_payload(
     assert title == "Скоро занятие: Math"
     assert body == "Начало: 23.07 · 10:00\nЛекция · ауд. 204 · Prof. Ada · Group-101"
     assert tag == "schedule-reminder:lesson-1"
-    assert dedupe == "schedule-reminder:lesson-1"
+    assert dedupe == f"schedule-reminder:lesson-1:{int(start.timestamp())}"
     assert data_payload["url"] == "/schedule"
     assert data_payload["group"] == "Group-101"
     assert data_payload["groupId"] == group_id
@@ -315,7 +315,7 @@ def test_build_reminder_fallback_partial_template_dedupe_variants(
         schedule_reminders.build_schedule_reminder_message(lesson, occurrence_at=start)[
             6
         ]
-        == "t1"
+        == f"t1:{int(start.timestamp())}"
     )
 
 
@@ -486,8 +486,14 @@ async def test_generate_reminders_tenant_scoped_locks_and_same_tenant_dedupe(
         parity="both",
         start_time=dt.datetime(1970, 1, 5, 10, 3, tzinfo=dt.UTC),
     )
-    dedupe_a = f"schedule-reminder:{sched_a.id}"
-    dedupe_b = f"schedule-reminder:{sched_b.id}"
+    dedupe_a = (
+        f"schedule-reminder:{sched_a.id}:"
+        f"{int(dt.datetime(2026, 1, 5, 10, 2, tzinfo=dt.UTC).timestamp())}"
+    )
+    dedupe_b = (
+        f"schedule-reminder:{sched_b.id}:"
+        f"{int(dt.datetime(2026, 1, 5, 10, 3, tzinfo=dt.UTC).timestamp())}"
+    )
 
     class _PgSession:
         bind = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
@@ -615,8 +621,10 @@ async def test_generate_reminders_sqlite_skips_out_of_window_empty_group_and_ded
     db_session.add_all([s_out, s_empty, s_due, s_exact])
     await db_session.flush()
 
-    due_key = f"schedule-reminder:{s_due.id}"
-    exact_key = f"schedule-reminder:{s_exact.id}"
+    due_ts = int(dt.datetime(2026, 1, 5, 10, 2, tzinfo=dt.UTC).timestamp())
+    exact_ts = int(dt.datetime(2026, 1, 5, 10, 3, tzinfo=dt.UTC).timestamp())
+    due_key = f"schedule-reminder:{s_due.id}:{due_ts}"
+    exact_key = f"schedule-reminder:{s_exact.id}:{exact_ts}"
     seeded_notifications = [
         Notification(
             user_id=active_user.id,
@@ -671,3 +679,95 @@ async def test_generate_reminders_sqlite_skips_out_of_window_empty_group_and_ded
         .all()
     )
     assert sent_users == [active_user.id]
+
+
+def test_build_schedule_reminder_message_keeps_tag_and_timestamps_dedupe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(schedule_reminders.settings, "campus_timezone", "UTC")
+    occurrence_at = dt.datetime(2026, 7, 23, 10, 0, tzinfo=dt.UTC)
+    lesson = _lesson(id="lesson-42", start_time=occurrence_at)
+
+    (
+        _title,
+        _body,
+        tag,
+        _data_payload,
+        _title_translations,
+        _body_translations,
+        dedupe_value,
+    ) = schedule_reminders.build_schedule_reminder_message(
+        lesson, locale="en", occurrence_at=occurrence_at
+    )
+
+    assert tag == "schedule-reminder:lesson-42"
+    assert (
+        dedupe_value == f"schedule-reminder:lesson-42:{int(occurrence_at.timestamp())}"
+    )
+
+
+@pytest.mark.asyncio
+async def test_generate_schedule_reminders_reschedules_within_four_hours_and_dedupes_repeat(
+    db_session: AsyncSession,
+    user_factory: _UserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(schedule_reminders.settings, "campus_timezone", "UTC")
+    t1 = dt.datetime(2026, 1, 5, 10, 2, tzinfo=dt.UTC)
+    t2 = dt.datetime(2026, 1, 5, 10, 45, tzinfo=dt.UTC)
+    _freeze_clock(monkeypatch, dt.datetime(2026, 1, 5, 10, 0, tzinfo=dt.UTC))
+
+    group = Group(name="Reschedule-Group")
+    db_session.add(group)
+    await db_session.flush()
+    user = await user_factory(is_active=True, group_id=group.id)
+
+    lesson = Schedule(
+        group_id=group.id,
+        subject="Physics",
+        weekday="monday",
+        parity="both",
+        start_time=dt.datetime(1970, 1, 5, 10, 2, tzinfo=dt.UTC),
+        end_time=dt.datetime(1970, 1, 5, 11, 32, tzinfo=dt.UTC),
+    )
+    db_session.add(lesson)
+    await db_session.commit()
+
+    assert (
+        await schedule_reminders.generate_schedule_reminders(
+            db_session, window_minutes=6
+        )
+        == 1
+    )
+
+    lesson.start_time = dt.datetime(1970, 1, 5, 10, 45, tzinfo=dt.UTC)
+    lesson.end_time = dt.datetime(1970, 1, 5, 12, 15, tzinfo=dt.UTC)
+    await db_session.commit()
+
+    _freeze_clock(monkeypatch, dt.datetime(2026, 1, 5, 10, 43, tzinfo=dt.UTC))
+    assert (
+        await schedule_reminders.generate_schedule_reminders(
+            db_session, window_minutes=6
+        )
+        == 1
+    )
+    assert (
+        await schedule_reminders.generate_schedule_reminders(
+            db_session, window_minutes=6
+        )
+        == 0
+    )
+
+    rows = (
+        (
+            await db_session.execute(
+                select(Notification).where(Notification.user_id == user.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert {row.dedupe_key for row in rows} == {
+        f"schedule-reminder:{lesson.id}:{int(t1.timestamp())}",
+        f"schedule-reminder:{lesson.id}:{int(t2.timestamp())}",
+    }

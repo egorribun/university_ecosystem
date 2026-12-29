@@ -245,7 +245,10 @@ async def test_reminder_is_not_repeated_within_four_hours(
             body="body",
             type="schedule.reminder",
             url=url,
-            dedupe_key=f"schedule-reminder:{lesson.id}",
+            dedupe_key=(
+                f"schedule-reminder:{lesson.id}:"
+                f"{int(datetime(2026, 1, 5, 10, 2, tzinfo=UTC).timestamp())}"
+            ),
             created_at=now - timedelta(minutes=minutes_ago),
             read=False,
         )
