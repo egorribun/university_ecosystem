@@ -308,6 +308,8 @@ func (c *InternalAPIAuthClient) StartEviction(ctx context.Context) {
 	// Expired entries are ignored on read and eventually evicted when space is needed.
 }
 
+const roomAuthCacheInvalidateTimeout = 1500 * time.Millisecond
+
 // Invalidate removes a (user, room) entry from the local cache.
 //
 // When roomID is empty, performs a
@@ -320,7 +322,7 @@ func (c *InternalAPIAuthClient) Invalidate(userID, roomID string) {
 	if !isValidUUID(userID) || (roomID != "" && !isValidUUID(roomID)) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), roomAuthCacheInvalidateTimeout)
 	defer cancel()
 	// This compatibility interface has no error result. Durable revocation
 	// uses RefreshRoomAuthorization, which propagates invalidation failures.
@@ -334,7 +336,9 @@ func (c *InternalAPIAuthClient) InvalidateRoomAuthorization(ctx context.Context,
 	if !isValidUUID(userID) || (roomID != "" && !isValidUUID(roomID)) {
 		return nil
 	}
-	return c.invalidateRoomAuthorizationCache(ctx, userID, roomID)
+	invalidateCtx, cancel := context.WithTimeout(ctx, roomAuthCacheInvalidateTimeout)
+	defer cancel()
+	return c.invalidateRoomAuthorizationCache(invalidateCtx, userID, roomID)
 }
 
 func (c *InternalAPIAuthClient) addLocalCacheLocked(userID, key string, entry cacheEntry) {

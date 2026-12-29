@@ -278,13 +278,15 @@ func redisOptions(cfg *config.Config) (*redis.Options, error) {
 		if options.TLSConfig != nil && options.TLSConfig.InsecureSkipVerify {
 			return nil, errors.New("REDIS_URL must not disable TLS certificate verification")
 		}
+		options.ContextTimeoutEnabled = true
 		return options, nil
 	}
 
 	return &redis.Options{
-		Addr:     cfg.RedisURL,
-		Password: cfg.RedisPassword,
-		DB:       cfg.RedisDB,
+		Addr:                  cfg.RedisURL,
+		Password:              cfg.RedisPassword,
+		DB:                    cfg.RedisDB,
+		ContextTimeoutEnabled: true,
 	}, nil
 }
 
