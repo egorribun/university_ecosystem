@@ -898,6 +898,37 @@ describe("Select — keyboard", () => {
       }
     }
   )
+
+  it.each(["altKey", "ctrlKey", "metaKey"] as const)(
+    "ignores %s-modified Enter when closed or open",
+    (modifier) => {
+      const onValueChange = vi.fn()
+      renderSelect({ onValueChange })
+      const btn = trigger()
+      const closedEvent = new KeyboardEvent("keydown", {
+        key: "Enter",
+        [modifier]: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      fireEvent(btn, closedEvent)
+      expect(closedEvent.defaultPrevented).toBe(false)
+      expect(btn).toHaveAttribute("aria-expanded", "false")
+
+      fireEvent.click(btn)
+      expect(btn).toHaveAttribute("aria-expanded", "true")
+      const openEvent = new KeyboardEvent("keydown", {
+        key: "Enter",
+        [modifier]: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      fireEvent(btn, openEvent)
+      expect(openEvent.defaultPrevented).toBe(false)
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(btn).toHaveAttribute("aria-expanded", "true")
+    }
+  )
 })
 
 describe("Select — disabled", () => {

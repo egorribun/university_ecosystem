@@ -157,7 +157,7 @@ const Select = ({
     switch (event.key) {
       case "Enter":
       case " ": {
-        if (event.key === " " && (event.ctrlKey || event.metaKey || event.altKey)) {
+        if (event.ctrlKey || event.metaKey || event.altKey) {
           break
         }
         event.preventDefault()
