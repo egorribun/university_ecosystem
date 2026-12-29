@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   chatBeingRead,
-  chatInView,
   isTabVisible,
   onChatReadRequested,
   publishReadingChat,
@@ -38,9 +37,11 @@ afterEach(() => {
 
 describe("the condition that decides a chat is being read", () => {
   it("needs a selected chat whose unread source has settled", () => {
-    expect(chatInView({ selectedChatId: "chat-1", unreadSourceSettled: true })).toBe("chat-1")
-    expect(chatInView({ selectedChatId: null, unreadSourceSettled: true })).toBeNull()
-    expect(chatInView({ selectedChatId: "chat-1", unreadSourceSettled: false })).toBeNull()
+    expect(chatBeingRead({ selectedChatId: "chat-1", unreadSourceSettled: true }, true)).toBe(
+      "chat-1"
+    )
+    expect(chatBeingRead({ selectedChatId: null, unreadSourceSettled: true }, true)).toBeNull()
+    expect(chatBeingRead({ selectedChatId: "chat-1", unreadSourceSettled: false }, true)).toBeNull()
   })
 
   it("also needs the tab to be visible", () => {

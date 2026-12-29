@@ -7,9 +7,17 @@ import {
   useMemo,
   useOptimistic,
   useRef,
+  useSyncExternalStore,
 } from "react"
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  hashKey,
+  subscribeToSnapshot,
+  type QueryClient,
+} from "@tanstack/react-query"
 import { isAxiosError } from "axios"
 import { useTranslation } from "react-i18next"
 import type { TFunction } from "i18next"
@@ -48,13 +56,13 @@ import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { NOTIFICATIONS_QUERY_KEY } from "@/hooks/useNotifications"
 import {
   chatBeingRead,
-  chatInView,
   onChatReadRequested,
   publishReadingChat,
   reportMarkReadFailed,
   reportMarkReadSucceeded,
   useTabVisible,
 } from "@/hooks/chatReading"
+import { removeReplayCheckpoint } from "@/hooks/chatReplayCheckpoints"
 import { useUnreadDivider } from "@/hooks/features/useUnreadDivider"
 import { onRoomRevocation } from "@/hooks/roomRevocation"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
@@ -102,12 +110,52 @@ const formatMessageTime = (dateString: string, timeZone: string | null) => {
 // sender, or a new calendar day starts a fresh group.
 const GROUP_GAP_MS = 5 * 60 * 1000
 
-const mergeMessageVersions = (live: ApiMessage, fetched: ApiMessage): ApiMessage => {
-  const merged = { ...fetched, ...live }
-  const reply = merged.reply_to
-  const replyDeletedAt = live.reply_to?.deleted_at ?? fetched.reply_to?.deleted_at
-  if (reply && replyDeletedAt) {
-    merged.reply_to = { ...reply, content: "", deleted_at: replyDeletedAt }
+const compareMessages = (left: ApiMessage, right: ApiMessage): number =>
+  compareMessageOrder(left, right) ?? left.id.localeCompare(right.id)
+
+const pickNewerTimestamp = (
+  liveValue: string | null | undefined,
+  fetchedValue: string | null | undefined
+): string | null | undefined => {
+  if (!liveValue) return fetchedValue
+  if (!fetchedValue) return liveValue
+  const liveTime = Date.parse(liveValue)
+  const fetchedTime = Date.parse(fetchedValue)
+  if (!Number.isFinite(liveTime)) return Number.isFinite(fetchedTime) ? fetchedValue : liveValue
+  if (!Number.isFinite(fetchedTime)) return liveValue
+  return fetchedTime > liveTime ? fetchedValue : liveValue
+}
+
+const mergeReplyTo = (
+  liveReply: ApiMessage["reply_to"],
+  fetchedReply: ApiMessage["reply_to"],
+  preserveLiveReply: boolean
+): ApiMessage["reply_to"] => {
+  const keepsLive =
+    fetchedReply === undefined ||
+    Boolean(liveReply?.deleted_at) ||
+    (preserveLiveReply && !fetchedReply?.deleted_at)
+  const reply = keepsLive ? liveReply : fetchedReply
+  // A deleted quote stays empty, whichever copy reported the deletion.
+  const deletedAt = liveReply?.deleted_at ?? fetchedReply?.deleted_at
+  return reply && deletedAt ? { ...reply, content: "", deleted_at: deletedAt } : reply
+}
+
+const mergeMessageVersions = (
+  live: ApiMessage,
+  fetched: ApiMessage,
+  preserveLiveReply: boolean
+): ApiMessage => {
+  const readAt = pickNewerTimestamp(live.read_at, fetched.read_at)
+  const sender = live.sender ?? fetched.sender
+  const replyTo = mergeReplyTo(live.reply_to, fetched.reply_to, preserveLiveReply)
+  const merged: ApiMessage = {
+    ...fetched,
+    ...live,
+    read_status: live.read_status || fetched.read_status,
+    ...(readAt !== undefined ? { read_at: readAt } : {}),
+    ...(sender !== undefined ? { sender } : {}),
+    ...(replyTo !== undefined ? { reply_to: replyTo } : {}),
   }
   const deletedAt = live.deleted_at ?? fetched.deleted_at
   if (deletedAt) {
@@ -137,16 +185,23 @@ const mergeOlderMessagePage = (
   // contain a newer edit/delete/read or WebSocket update than the REST page.
   current?.items.forEach((message) => {
     const fetched = byId.get(message.id)
-    byId.set(message.id, fetched ? mergeMessageVersions(message, fetched) : message)
+    byId.set(message.id, fetched ? mergeMessageVersions(message, fetched, false) : message)
   })
-  const items = [...byId.values()].sort(
-    (left, right) => compareMessageOrder(left, right) ?? left.id.localeCompare(right.id)
-  )
+  const items = [...byId.values()].sort(compareMessages)
   return {
     items,
     has_more: olderPage.has_more,
     next_cursor: olderPage.next_cursor,
   }
+}
+
+const isNewerThanFetched = (
+  message: ApiMessage,
+  fetchedNewest: ApiMessage | undefined
+): boolean => {
+  if (!fetchedNewest) return true
+  const order = compareMessageOrder(message, fetchedNewest)
+  return order !== null && order > 0
 }
 
 const mergeHydratedMessagePage = (
@@ -158,42 +213,83 @@ const mergeHydratedMessagePage = (
 ): MessagesListResponse => {
   const byId = new Map<string, ApiMessage>()
   fetched.items.forEach((message) => byId.set(message.id, message))
+  const fetchedIds = new Set(fetched.items.map((message) => message.id))
+  const beforeById = new Map<string, ApiMessage>()
+  atRequestStart?.items.forEach((item) => beforeById.set(item.id, item))
+  const fetchedOrdered = [...fetched.items].sort(compareMessages)
+  const fetchedOldest = fetchedOrdered[0]
+  const fetchedNewest = fetchedOrdered.at(-1)
+  // The cache joins the server page only if, at request start, it reached back to that
+  // page's oldest message. A live frame at the newest end proves no such thing.
+  const sharesHistory =
+    !cleared &&
+    current !== undefined &&
+    fetchedOldest !== undefined &&
+    atRequestStart !== undefined &&
+    atRequestStart.items.some((message) => message.id === fetchedOldest.id)
+  // has_more=false: the server holds nothing older, so older cached rows are gone.
+  const pagesOverlap = sharesHistory && fetched.has_more
   // The cache is sampled only after this request resolves, so it may contain a
-  // newer WebSocket edit/delete/read/reaction than the REST snapshot. Compare
-  // edit timestamps when available, preserve either deletion tombstone, and
-  // otherwise retain the live record plus live-only ids.
+  // newer WebSocket edit/delete/read/reaction than the REST snapshot. Retain
+  // server-absent cached messages only when pages overlap, or when they are
+  // newer than the server page and either arrived after the request started or
+  // belong to a cache that shares history with the server page.
   current?.items.forEach((message) => {
     const server = byId.get(message.id)
-    const before = atRequestStart?.items.find((item) => item.id === message.id)
-    if (cleared && !server && before === message) return
-    let merged = server ? mergeMessageVersions(message, server) : message
-    if (server && authoritativeEdits.has(message.id) && !message.deleted_at) {
+    const before = beforeById.get(message.id)
+    if (!server) {
+      const mayBeCurrent = before === undefined || sharesHistory
+      if (pagesOverlap || (mayBeCurrent && isNewerThanFetched(message, fetchedNewest))) {
+        byId.set(message.id, message)
+      }
+      return
+    }
+    let merged = mergeMessageVersions(
+      message,
+      server,
+      Boolean(before && before.reply_to !== message.reply_to)
+    )
+    if (authoritativeEdits.has(message.id) && !message.deleted_at) {
       merged = { ...merged, content: server.content, edited_at: server.edited_at }
     }
     // A fresh aggregate repairs missed or duplicated deltas. If a live frame
     // changed reactions during the request, retain that later transport state.
     byId.set(
       message.id,
-      server && before && before.reactions === message.reactions
+      before && before.reactions === message.reactions
         ? { ...merged, reactions: server.reactions }
         : merged
     )
   })
-  const items = [...byId.values()].sort(
-    (left, right) => compareMessageOrder(left, right) ?? left.id.localeCompare(right.id)
-  )
-  const fetchedIds = new Set(fetched.items.map((message) => message.id))
-  const preservesOlderFrontier =
-    !cleared && current !== undefined && current.items.length > 0 && !fetchedIds.has(items[0]!.id)
+  const items = [...byId.values()].sort(compareMessages)
+  const preservesOlderFrontier = pagesOverlap && !fetchedIds.has(items[0]!.id)
   return {
     ...fetched,
     items,
-    has_more: preservesOlderFrontier ? current.has_more : fetched.has_more,
-    next_cursor: preservesOlderFrontier ? current.next_cursor : fetched.next_cursor,
+    has_more: preservesOlderFrontier ? current!.has_more : fetched.has_more,
+    next_cursor: preservesOlderFrontier ? current!.next_cursor : fetched.next_cursor,
   }
 }
 
+const latestPeerMessageId = (
+  messages: readonly ApiMessage[],
+  currentUserId: string | undefined
+): string | null => {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!
+    if (message.sender_id !== currentUserId) return message.id
+  }
+  return null
+}
+
 const NO_CONFIRMED_SENDS: ReadonlySet<string> = new Set()
+
+type PendingOptimisticMessage = {
+  chatId: string
+  message: UiMessage
+}
+
+const NO_PENDING_SENDS: readonly PendingOptimisticMessage[] = []
 
 type SendPayloadIdentity = {
   owner: number
@@ -265,6 +361,56 @@ const mergeReadReceipts = (
   return [...latest].map(([user_id, last_read_at]) => ({ user_id, last_read_at }))
 }
 
+const CHATS_QUERY_HASH = hashKey(chatsQueryKey)
+
+function useChatsSettlementCount(queryClient: QueryClient): number {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      subscribeToSnapshot(
+        (listener) =>
+          queryClient.getQueryCache().subscribe((event) => {
+            if (event.type === "updated" && event.query.queryHash === CHATS_QUERY_HASH) {
+              listener()
+            }
+          }),
+        onStoreChange
+      ),
+    [queryClient]
+  )
+  const getSnapshot = useCallback(() => {
+    const state = queryClient.getQueryState(chatsQueryKey)
+    return state ? state.dataUpdateCount + state.errorUpdateCount : 0
+  }, [queryClient])
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
+interface ScopedChatUiState {
+  chatId: string | null
+  showSearchInChat: boolean
+  searchQuery: string
+  showChatMenu: boolean
+  forwardSourceMessageId: string | null
+  showGroupInfo: boolean
+}
+
+const EMPTY_CHAT_UI: Omit<ScopedChatUiState, "chatId"> = {
+  showSearchInChat: false,
+  searchQuery: "",
+  showChatMenu: false,
+  forwardSourceMessageId: null,
+  showGroupInfo: false,
+}
+
+type ConfirmDialogState = {
+  open: boolean
+  title: string
+  message: string
+  variant: "danger" | "warning" | "default"
+  confirmText?: string
+  cancelText?: string
+  onConfirm: () => void
+}
+
 export const useMessengerController = () => {
   const { t, i18n } = useTranslation(["messenger", "common"])
   const { user } = useAuth()
@@ -280,16 +426,62 @@ export const useMessengerController = () => {
   // `string | undefined` natively. Matches NewsDetail.tsx + EventDetail.tsx +
   // ResetPassword.tsx codebase convention (4 callsites; all use strict:false).
   const { chatId } = useParams({ strict: false })
-  const selectedChatId = chatId ?? null
+  const routeChatId = chatId ?? null
+  const [departedChatId, setDepartedChatId] = useState<string | null>(null)
+  useEffect(() => {
+    setDepartedChatId(null)
+  }, [routeChatId, accountId])
+  const selectedChatId = routeChatId !== null && routeChatId === departedChatId ? null : routeChatId
+  const selectedChatIdRef = useRef(selectedChatId)
+  useIsomorphicLayoutEffect(() => {
+    selectedChatIdRef.current = selectedChatId
+    return () => {
+      selectedChatIdRef.current = null
+    }
+  }, [selectedChatId])
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { presenceMap, sendJoin, sendLeave, isConnected } = useMessenger()
 
   // UI State
   const [isNewChatModalOpen, setIsNewChatModalOpen] = useState(false)
-  const [showSearchInChat, setShowSearchInChat] = useState(false)
-  const [searchQuery, setSearchQuery] = useState("")
-  const [showChatMenu, setShowChatMenu] = useState(false)
+  const [chatUi, setChatUi] = useState<ScopedChatUiState | null>(null)
+  const activeChatUi =
+    selectedChatId !== null && chatUi?.chatId === selectedChatId ? chatUi : EMPTY_CHAT_UI
+  const { showSearchInChat, searchQuery, showChatMenu, forwardSourceMessageId, showGroupInfo } =
+    activeChatUi
+
+  const updateChatUi = useCallback(
+    (patch: Partial<Omit<ScopedChatUiState, "chatId">>) => {
+      setChatUi((current) => ({
+        ...(current?.chatId === selectedChatId ? current : EMPTY_CHAT_UI),
+        chatId: selectedChatId,
+        ...patch,
+      }))
+    },
+    [selectedChatId]
+  )
+
+  useEffect(() => {
+    setChatUi((current) => (current && current.chatId !== selectedChatId ? null : current))
+  }, [selectedChatId])
+
+  const setShowSearchInChat = useCallback(
+    (show: boolean) => updateChatUi({ showSearchInChat: show }),
+    [updateChatUi]
+  )
+  const setSearchQuery = useCallback(
+    (query: string) => updateChatUi({ searchQuery: query }),
+    [updateChatUi]
+  )
+  const setShowChatMenu = useCallback(
+    (show: boolean) => updateChatUi({ showChatMenu: show }),
+    [updateChatUi]
+  )
+  const setShowGroupInfo = useCallback(
+    (show: boolean) => updateChatUi({ showGroupInfo: show }),
+    [updateChatUi]
+  )
   // The last refused action that no dialog reports: clear, delete, edit, react.
   const [actionFailure, setActionFailure] = useState<{
     accountId: string | null
@@ -354,27 +546,27 @@ export const useMessengerController = () => {
     )
   }, [composeOwner, selectedChatId])
 
-  // Forward compose state. The id of the message being forwarded
-  // (null = ForwardModal closed). Set by handleStartForward when the user taps
-  // "forward" on a bubble; the ForwardModal destination picker renders while
-  // non-null; cleared on cancel + on a successful forward.
-  const [forwardSourceMessageId, setForwardSourceMessageId] = useState<string | null>(null)
-
   // Profile State
   const [profileUser, setProfileUser] = useState<UserPublicOut | null>(null)
 
   // Dialog State
-  const [confirmDialog, setConfirmDialog] = useState<{
-    open: boolean
-    title: string
-    message: string
-    variant: "danger" | "warning" | "default"
-    confirmText?: string
-    cancelText?: string
-    onConfirm: () => void
+  const [confirmDialogState, setConfirmDialogState] = useState<{
+    chatId: string | null
+    dialog: ConfirmDialogState
   } | null>(null)
-  // group info / member-management panel open state.
-  const [showGroupInfo, setShowGroupInfo] = useState(false)
+  const confirmDialog =
+    selectedChatId !== null && confirmDialogState?.chatId === selectedChatId
+      ? confirmDialogState.dialog
+      : null
+  const setConfirmDialog = useCallback(
+    (next: ConfirmDialogState | null) => {
+      setConfirmDialogState(next ? { chatId: selectedChatId, dialog: next } : null)
+    },
+    [selectedChatId]
+  )
+  useEffect(() => {
+    setConfirmDialogState(null)
+  }, [selectedChatId])
 
   // Track Blob URLs created by optimistic message attachments
   // so they can be revoked on cleanup (component unmount) AND on mutation
@@ -429,7 +621,7 @@ export const useMessengerController = () => {
     setIsLoadingOlderMessages(false)
     setOlderMessagesError(false)
     return () => olderHistoryAbortRef.current?.abort()
-  }, [chatId])
+  }, [selectedChatId])
 
   // --- Queries ---
 
@@ -445,11 +637,11 @@ export const useMessengerController = () => {
   // "no chats" from "network error". Only a list that never arrived is an error:
   // a failed reread keeps the one on screen.
   const messageQueryOptions = messagesQueryOptions(selectedChatId)
+  const chatsSettlementCount = useChatsSettlementCount(queryClient)
   const {
     data: canonicalChats,
     isLoading: chatsLoading,
     isFetching: chatsFetching,
-    isFetchedAfterMount: chatsFetchedAfterMount,
     isLoadingError: chatsError,
     refetch: refetchChats,
   } = useQuery({
@@ -561,7 +753,7 @@ export const useMessengerController = () => {
   // factory + preserves previous `enabled` gate (chatId present AND not already
   // in list) + `retry: false` override (chat-not-found should surface quickly
   // without exponential backoff, matching the previous behaviour).
-  const listedChat = (canonicalChats?.items ?? []).find((c) => c.id === chatId)
+  const listedChat = (canonicalChats?.items ?? []).find((c) => c.id === selectedChatId)
   const selectedChatListed = listedChat !== undefined
   // The list omits a group's persisted read receipts, which only its detail has,
   // so a listed group loads the detail as well.
@@ -572,7 +764,7 @@ export const useMessengerController = () => {
     isError: singleChatError,
     refetch: refetchSingleChat,
   } = useQuery({
-    ...chatQueryOptions(chatId, (deniedChatId) => {
+    ...chatQueryOptions(selectedChatId ?? undefined, (deniedChatId) => {
       // The server denied the chat: its restored history must not stay readable either.
       queryClient.setQueryData<MessagesListResponse>(["messages", deniedChatId], {
         items: [],
@@ -580,7 +772,7 @@ export const useMessengerController = () => {
         next_cursor: null,
       })
     }),
-    enabled: !!chatId && detailNeeded,
+    enabled: !!selectedChatId && detailNeeded,
     retry: false,
     // This runs only when the server's list lacks the chat, so a cached copy, even a
     // fresh one restored on reload, may belong to a chat this user has just lost.
@@ -777,6 +969,7 @@ export const useMessengerController = () => {
           return new Date(receipt.last_read_at).getTime() >= new Date(m.created_at).getTime()
         }).length
       }
+      const isRead = seenByCount !== undefined ? seenByCount > 0 : m.read_status
 
       return {
         id: m.id,
@@ -790,7 +983,7 @@ export const useMessengerController = () => {
         text: m.content,
         timestamp: formatMessageTime(m.created_at, displayTimeZone),
         isMe,
-        status: (m.read_status ? "read" : "sent") as "read" | "sent",
+        status: (isRead ? "read" : "sent") as "read" | "sent",
         readAt: m.read_at ?? null,
         readAtLabel: m.read_at ? formatMessageTime(m.read_at, displayTimeZone) : undefined,
         isLastRead: m.id === lastReadId,
@@ -856,10 +1049,46 @@ export const useMessengerController = () => {
   // later page) takes its count from its own fresh detail response. Until
   // that source has settled the chat is not marked read (see markAsRead
   // below), or the server could zero the count before it was captured.
-  const unreadSourceSettled =
-    (chatsFetchedAfterMount || !chatsFetching) && (selectedChatListed || !singleChatFetching)
+  const chatsSettlementCountRef = useRef(chatsSettlementCount)
+  useIsomorphicLayoutEffect(() => {
+    chatsSettlementCountRef.current = chatsSettlementCount
+  }, [chatsSettlementCount])
+
+  const chatVisitKey =
+    accountId && selectedChatId ? JSON.stringify([accountId, selectedChatId]) : null
+  const [visitRefresh, setVisitRefresh] = useState<{
+    visitKey: string | null
+    settlementCount: number
+    settled: boolean
+  }>(() => ({ visitKey: chatVisitKey, settlementCount: chatsSettlementCount, settled: false }))
+
+  useEffect(() => {
+    if (visitRefresh.visitKey === chatVisitKey) return
+    setVisitRefresh({
+      visitKey: chatVisitKey,
+      settlementCount: chatsSettlementCountRef.current,
+      settled: false,
+    })
+    if (chatVisitKey) void refetchChats()
+  }, [chatVisitKey, visitRefresh.visitKey, refetchChats])
+
+  // Latched: a later reread of the list must not stop the chat from being read.
+  const visitAnswered =
+    chatVisitKey !== null &&
+    visitRefresh.visitKey === chatVisitKey &&
+    (visitRefresh.settled ||
+      (chatsSettlementCount > visitRefresh.settlementCount && !chatsFetching))
+
+  useEffect(() => {
+    if (visitAnswered && !visitRefresh.settled) {
+      setVisitRefresh((current) => ({ ...current, settled: true }))
+    }
+  }, [visitAnswered, visitRefresh.settled])
+
+  const listSettledForVisit = chatVisitKey === null ? !chatsFetching : visitAnswered
+  const unreadSourceSettled = listSettledForVisit && (selectedChatListed || !singleChatFetching)
   const unreadDivider = useUnreadDivider({
-    scope: accountId && selectedChatId ? JSON.stringify([accountId, selectedChatId]) : null,
+    scope: chatVisitKey,
     unreadCount: activeChat && unreadSourceSettled ? activeChat.unread_count : null,
     messages,
     historySettled: !messagesLoading && !messagesFetching,
@@ -872,11 +1101,19 @@ export const useMessengerController = () => {
   // open. A confirmed optimistic row must leave at that moment, or both would render.
   const [confirmedOptimisticIds, setConfirmedOptimisticIds] =
     useState<ReadonlySet<string>>(NO_CONFIRMED_SENDS)
-  const [optimisticMessages, addOptimisticMessage] = useOptimistic(
-    transformedMessages,
-    (state: UiMessage[], newMessage: UiMessage) =>
-      confirmedOptimisticIds.has(newMessage.id) ? state : [...state, newMessage]
+  const [pendingOptimisticMessages, addOptimisticMessage] = useOptimistic(
+    NO_PENDING_SENDS,
+    (state: readonly PendingOptimisticMessage[], pending: PendingOptimisticMessage) =>
+      confirmedOptimisticIds.has(pending.message.id) ? state : [...state, pending]
   )
+  const optimisticMessages = useMemo<UiMessage[]>(() => {
+    const pendingForChat = pendingOptimisticMessages
+      .filter((entry) => entry.chatId === selectedChatId)
+      .map((entry) => entry.message)
+    return pendingForChat.length > 0
+      ? [...transformedMessages, ...pendingForChat]
+      : transformedMessages
+  }, [transformedMessages, pendingOptimisticMessages, selectedChatId])
 
   const revokeOwnedBlobUrls = useCallback((urls: readonly string[]) => {
     for (const url of urls) {
@@ -1002,13 +1239,21 @@ export const useMessengerController = () => {
     mutationFn: ({ chatId, userId }: { chatId: string; userId: string }) =>
       chatApi.removeParticipant(chatId, userId),
     onSuccess: (_data, { chatId, userId }) => {
-      queryClient.invalidateQueries({ queryKey: ["chats"] })
-      queryClient.invalidateQueries({ queryKey: ["chats", chatId] })
-      // Leaving (removing self) exits the chat + closes the panel.
+      queryClient.invalidateQueries({ queryKey: ["chats"], exact: true })
+      // Leaving (removing self) drops this group's cached detail, history, and
+      // replay checkpoint; exit the route only if the reader is still viewing it.
       if (userId === user?.id) {
-        setShowGroupInfo(false)
-        navigate({ to: "/messenger", ignoreBlocker: true })
+        if (selectedChatIdRef.current === chatId) {
+          setDepartedChatId(chatId)
+          setShowGroupInfo(false)
+          navigate({ to: "/messenger", ignoreBlocker: true })
+        }
+        queryClient.removeQueries({ queryKey: ["chats", chatId], exact: true })
+        queryClient.removeQueries({ queryKey: ["messages", chatId], exact: true })
+        removeReplayCheckpoint(userId, chatId)
+        return
       }
+      queryClient.invalidateQueries({ queryKey: ["chats", chatId] })
     },
   })
 
@@ -1029,7 +1274,7 @@ export const useMessengerController = () => {
     onSuccess: (_messages, { destChatId }) => {
       queryClient.invalidateQueries({ queryKey: ["messages", destChatId] })
       queryClient.invalidateQueries({ queryKey: ["chats"] })
-      setForwardSourceMessageId(null)
+      updateChatUi({ forwardSourceMessageId: null })
       navigate({ to: "/messenger/$chatId", params: { chatId: destChatId } })
     },
   })
@@ -1222,64 +1467,48 @@ export const useMessengerController = () => {
     [markReadMutate]
   )
 
-  // Once per opened chat, and only after its unread source has settled: the
-  // divider captures the count in that same render, before this request can
-  // zero it. Every read path below waits for the same moment.
+  const tabVisible = useTabVisible()
+  const readingChatId = chatBeingRead({ selectedChatId, unreadSourceSettled }, tabVisible)
+
+  // Once per opened chat (or upon returning to a visible tab), and only after
+  // its unread source has settled: the divider captures the count in that same
+  // render, before this request can zero it. Keeping the ref across transient
+  // unreadSourceSettled flickers avoids re-marking the same visible chat (for
+  // example after deleting it removes it from the list).
   const openedReadChatRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!selectedChatId) {
+    if (!selectedChatId || !tabVisible) {
       openedReadChatRef.current = null
       return
     }
-    if (!unreadSourceSettled || openedReadChatRef.current === selectedChatId) return
+    if (openedReadChatRef.current === selectedChatId) return
+    openedReadChatRef.current = null
+    if (!unreadSourceSettled) return
     openedReadChatRef.current = selectedChatId
     markAsRead(selectedChatId)
-  }, [selectedChatId, unreadSourceSettled, markAsRead])
+  }, [selectedChatId, unreadSourceSettled, tabVisible, markAsRead])
 
-  // Mark-read while the chat is open AND focused. Previously,
-  // markAsRead fired only on selectedChatId change (the effect above). If a
-  // message arrived while the user was LOOKING at the open chat, it was never
-  // marked read → the sender never saw "Seen" until the reader navigated away
-  // and back. This closes the gap: when the live `messages` cache (which the WS
-  // hub updates on `new_message`) grows with a message NOT sent by me, and the
-  // tab is visible, re-fire markAsRead → REST mark_read → broadcast → the
-  // sender's bubble flips to "Seen · HH:MM" live. No cross-subtree wiring — it
-  // piggybacks on the cache the WS hub already mutates. The previous snapshot
-  // distinguishes "switched chats" (reset, don't fire — the open-effect handles
-  // it) from "new message in the same chat" (fire). No infinite loop:
-  // markAsRead invalidates ["chats"], not ["messages"], so it can't re-trigger.
-  const messageSnapshotRef = useRef<{ chatId: string | null; length: number } | null>(null)
+  // Mark-read while the chat is open AND focused whenever a newer peer message
+  // arrives, even when a capped 200-message window stops growing in length.
+  const peerReadSnapshotRef = useRef<{
+    chatId: string | null
+    latestPeerId: string | null
+  } | null>(null)
   useEffect(() => {
-    const previous = messageSnapshotRef.current
-    messageSnapshotRef.current = { chatId: selectedChatId, length: messages.length }
+    const previous = peerReadSnapshotRef.current
+    const latestPeerId = latestPeerMessageId(messages, user?.id)
+    peerReadSnapshotRef.current = { chatId: selectedChatId, latestPeerId }
     const reading = chatBeingRead({ selectedChatId, unreadSourceSettled })
     if (
       reading === null ||
       previous === null ||
       previous.chatId !== reading ||
-      messages.length <= previous.length
+      latestPeerId === null ||
+      latestPeerId === previous.latestPeerId
     )
       return
-    const newest = messages.at(-1)
-    if (!newest || newest.sender_id === user?.id) return
     markAsRead(reading)
   }, [messages, selectedChatId, unreadSourceSettled, markAsRead, user?.id])
-
-  // Refocusing the tab with a chat open marks it read too. The
-  // growth effect above can't fire on a pure refocus (messages.length is
-  // unchanged — messages that arrived while hidden bumped the length ref without
-  // firing). markAsRead is idempotent server-side (mark_read broadcasts only
-  // when affected > 0), so an unconditional fire on refocus is a cheap no-op
-  // when nothing is unread.
-  useEffect(() => {
-    if (chatInView({ selectedChatId, unreadSourceSettled }) === null) return
-    const onVisible = () => {
-      const reading = chatBeingRead({ selectedChatId, unreadSourceSettled })
-      if (reading !== null) markAsRead(reading)
-    }
-    document.addEventListener("visibilitychange", onVisible)
-    return () => document.removeEventListener("visibilitychange", onVisible)
-  }, [selectedChatId, unreadSourceSettled, markAsRead])
 
   // The bell must not light up for a message this tab is already showing, so
   // the notifications hook is told which chat is being read: the one condition
@@ -1288,8 +1517,6 @@ export const useMessengerController = () => {
   // a guess there would store a false "read". An unread entry the bell sees for
   // that chat makes this tab mark the chat read through the normal path, which
   // finds the entry because it is committed or the list would not carry it.
-  const tabVisible = useTabVisible()
-  const readingChatId = chatBeingRead({ selectedChatId, unreadSourceSettled }, tabVisible)
   useEffect(() => {
     publishReadingChat(readingChatId)
     return () => publishReadingChat(null)
@@ -1340,11 +1567,12 @@ export const useMessengerController = () => {
 
   const handleSendMessage = (text: string, files: File[]): Promise<boolean | string> => {
     if (!selectedChatId) return Promise.resolve(false)
+    const targetChatId = selectedChatId
 
     const replyToMessageId = replyingTo ? replyingTo.id : null
     const identity: SendPayloadIdentity = {
       owner: composeOwner,
-      chatId: selectedChatId,
+      chatId: targetChatId,
       content: text,
       replyToMessageId,
       // Snapshot order and object identity; the caller may keep its mutable
@@ -1379,6 +1607,7 @@ export const useMessengerController = () => {
       timestamp: formatMessageTime(now.toISOString(), displayTimeZone),
       isMe: true,
       status: "sent",
+      isPending: true,
       // Optimistic reply preview from the in-compose replyingTo state
       // (copied verbatim; the server-confirmed message replaces this with the real
       // ReplyPreview). isMe is the QUOTED message's isMe so the bubble renders the
@@ -1408,10 +1637,10 @@ export const useMessengerController = () => {
 
     const delivered = new Promise<boolean | string>((resolve) => {
       startTransition(async () => {
-        addOptimisticMessage(optimisticMsg)
+        addOptimisticMessage({ chatId: targetChatId, message: optimisticMsg })
         try {
           await sendMessageMutation.mutateAsync({
-            chatId: selectedChatId,
+            chatId: targetChatId,
             content: text,
             files,
             replyToMessageId: replyToMessageId ?? undefined,
@@ -1483,12 +1712,15 @@ export const useMessengerController = () => {
     (messageId: string) => {
       const target = transformedMessages.find((m) => m.id === messageId)
       if (!target || target.deletedAt) return
-      setForwardSourceMessageId(messageId)
+      updateChatUi({ forwardSourceMessageId: messageId })
     },
-    [transformedMessages]
+    [transformedMessages, updateChatUi]
   )
 
-  const handleCancelForward = useCallback(() => setForwardSourceMessageId(null), [])
+  const handleCancelForward = useCallback(
+    () => updateChatUi({ forwardSourceMessageId: null }),
+    [updateChatUi]
+  )
 
   const forwardMutate = forwardMutation.mutate
   const handleForwardToChat = useCallback(
@@ -1578,7 +1810,9 @@ export const useMessengerController = () => {
           ? t("messenger:confirmLeaveGroupLast")
           : t("messenger:confirmLeaveGroup")
         // Only the dialog that asked: it may be closed or replaced by now.
-        setConfirmDialog((shown) => (shown === dialog ? { ...dialog, message } : shown))
+        setConfirmDialogState((shown) =>
+          shown?.dialog === dialog ? { ...shown, dialog: { ...dialog, message } } : shown
+        )
       },
       () => undefined
     )

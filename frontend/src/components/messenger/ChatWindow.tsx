@@ -315,6 +315,8 @@ export const ChatWindow = memo(function ChatWindow({
   // they return to (or auto-scroll back to) the latest message.
   const [showJumpButton, setShowJumpButton] = useState(false)
 
+  const hasScrollableList = !isLoading && !isError && filteredMessages.length > 0
+
   // Scroll once when history first arrives: to the unread divider when the
   // visit has one (it tops the view, the first unread message right below),
   // otherwise to the latest message. Both jumps are instant, never smooth, so
@@ -324,26 +326,35 @@ export const ChatWindow = memo(function ChatWindow({
   // when older history is prepended.
   useEffect(() => {
     const nextLength = messages.length
-    if (nextLength === 0) {
+    if (!hasScrollableList) {
       didInitialScrollRef.current = false
-    } else {
-      if (!isSearchActive && !didInitialScrollRef.current) {
-        if (unreadDividerIndex >= 0) {
-          virtualizer.scrollToIndex(unreadDividerIndex, { align: "start", behavior: "auto" })
-        } else {
-          virtualizer.scrollToIndex(nextLength - 1, { align: "end", behavior: "auto" })
-        }
-        didInitialScrollRef.current = true
-        awaitingUnreadDividerRef.current = unreadDividerPending
-        readerScrolledRef.current = false
-      }
-      // The preceding render sees the prior boundary, so only an appended tail
-      // animates. Always re-base after any non-empty length change: this prevents
-      // messages incorporated during search from replaying when search closes,
-      // and lets a later append animate correctly after history contracts.
-      setAnimateFromIndex(nextLength)
+      awaitingUnreadDividerRef.current = false
+      if (nextLength > 0) setAnimateFromIndex(nextLength)
+      return
     }
-  }, [messages.length, isSearchActive, unreadDividerIndex, unreadDividerPending, virtualizer])
+    if (!isSearchActive && !didInitialScrollRef.current) {
+      if (unreadDividerIndex >= 0) {
+        virtualizer.scrollToIndex(unreadDividerIndex, { align: "start", behavior: "auto" })
+      } else {
+        virtualizer.scrollToIndex(nextLength - 1, { align: "end", behavior: "auto" })
+      }
+      didInitialScrollRef.current = true
+      awaitingUnreadDividerRef.current = unreadDividerPending
+      readerScrolledRef.current = false
+    }
+    // The preceding render sees the prior boundary, so only an appended tail
+    // animates. Always re-base after any non-empty length change: this prevents
+    // messages incorporated during search from replaying when search closes,
+    // and lets a later append animate correctly after history contracts.
+    setAnimateFromIndex(nextLength)
+  }, [
+    hasScrollableList,
+    messages.length,
+    isSearchActive,
+    unreadDividerIndex,
+    unreadDividerPending,
+    virtualizer,
+  ])
 
   // The divider can settle after the history arrived (the chat's unread count
   // was still loading), which opened the history at its end. Move to it then,
@@ -382,7 +393,6 @@ export const ChatWindow = memo(function ChatWindow({
   // box shrinks (a multi-line draft grows the composer, the reconnect banner
   // opens) a reader at the latest message stays on it instead of losing its
   // last lines under the composer.
-  const hasScrollableList = !isLoading && !isError && filteredMessages.length > 0
   useEffect(() => {
     const el = containerRef.current
     if (!el || !hasScrollableList || typeof ResizeObserver === "undefined") return undefined
@@ -1056,7 +1066,7 @@ export const ChatWindow = memo(function ChatWindow({
                           received reply/forward controls keep opacity-medium. Hover
                           and focus bring controls to full opacity. The icon remains
                           size-4 within the shared 44px hit area. */}
-                          {onStartReply || onForward || message.isMe ? (
+                          {!message.isPending && (onStartReply || onForward || message.isMe) ? (
                             <div className="flex items-center gap-0.5">
                               {/* Reply affordance on ALL bubbles (not just
                               own). On the accent sent bubble it uses text-inverse +
@@ -1197,6 +1207,7 @@ export const ChatWindow = memo(function ChatWindow({
                       reactedByMe pills get the accent tint; clicking a pill toggles
                       that emoji. data-reaction-ui marks the outside-click exemptions. */}
                     {!message.deletedAt &&
+                    !message.isPending &&
                     editingMessageId !== message.id &&
                     ((message.reactions && message.reactions.length > 0) || onToggleReaction) ? (
                       <div
