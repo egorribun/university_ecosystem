@@ -145,7 +145,14 @@ vi.mock("@/components/map/POIMarker", () => ({
         "button",
         { type: "button", "data-testid": "poi-close", onClick: () => invoke(props.onPopupClose) },
         "poi close"
-      )
+      ),
+      props.isPopupOpen
+        ? createElement(
+            "div",
+            { className: "maplibregl-popup" },
+            createElement("button", { type: "button", "data-testid": "poi-popup-close" }, "close")
+          )
+        : null
     )
   },
 }))
@@ -1116,6 +1123,32 @@ describe("MapLibreMap", () => {
 
     expect(escapeEvent.defaultPrevented).toBe(true)
     expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(false)
+  })
+
+  it("restores focus to the POI trigger when Escape closes a popup from inside it", () => {
+    render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(makeMap())} />)
+
+    const poiOpenButton = screen.getAllByTestId("poi-open")[0]!
+    poiOpenButton.focus()
+    fireEvent.click(poiOpenButton)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+
+    const popupCloseButton = screen.getByTestId("poi-popup-close")
+    popupCloseButton.focus()
+    expect(popupCloseButton).toHaveFocus()
+
+    const escapeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      cancelable: true,
+      bubbles: true,
+    })
+    act(() => {
+      popupCloseButton.dispatchEvent(escapeEvent)
+    })
+
+    expect(escapeEvent.defaultPrevented).toBe(true)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(false)
+    expect(poiOpenButton).toHaveFocus()
   })
 
   it("closes an open event popup on Escape dispatched on document", () => {
