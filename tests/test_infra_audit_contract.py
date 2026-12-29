@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import ntpath
 import os
 import re
@@ -157,15 +158,53 @@ def test_helm_hpas_target_matching_deployments_and_avoid_keda_conflicts() -> Non
         assert f".Values.{component}.autoscaling.enabled" in deployment
 
 
+def _runtime_healthcheck_cmd(dockerfile: str) -> list[str]:
+    active_lines = [
+        line
+        for line in dockerfile.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    folded = re.sub(r"\\\s*\n\s*", " ", "\n".join(active_lines))
+    stage: str | None = None
+    healthchecks: list[list[str]] = []
+    for line in folded.splitlines():
+        stripped = line.strip()
+        from_match = re.match(r"^FROM\s+\S+(?:\s+AS\s+(\S+))?", stripped, re.IGNORECASE)
+        if from_match:
+            stage = from_match.group(1).lower() if from_match.group(1) else None
+            continue
+        if stage != "runtime":
+            continue
+        hc_match = re.match(r"^HEALTHCHECK\s+(.*)$", stripped, re.IGNORECASE)
+        if not hc_match:
+            continue
+        rest = hc_match.group(1).strip()
+        while rest.startswith("--"):
+            parts = rest.split(None, 1)
+            rest = parts[1].strip() if len(parts) == 2 else ""
+        cmd_match = re.match(r"^CMD\s+(\[.*\])$", rest, re.IGNORECASE)
+        assert cmd_match is not None, f"expected JSON exec HEALTHCHECK CMD: {rest!r}"
+        parsed = json.loads(cmd_match.group(1))
+        assert isinstance(parsed, list) and all(
+            isinstance(item, str) for item in parsed
+        )
+        healthchecks.append(parsed)
+    assert len(healthchecks) == 1, "expected one HEALTHCHECK in runtime stage"
+    return healthchecks[0]
+
+
 def test_backend_image_and_go_overlay_use_readiness_probes() -> None:
     dockerfile = (ROOT / "backend.Dockerfile").read_text(encoding="utf-8")
     # The image probe is the strict SPIFFE/mTLS probe (ADR-052), which matches
     # the Kubernetes readiness command; a plain loopback HTTP probe would fail
     # closed on every request once the listener requires client certificates.
-    assert (
-        'CMD ["python", "-m", "app.server.internal_mtls", "probe", "/health/ready"]'
-        in dockerfile
-    )
+    assert _runtime_healthcheck_cmd(dockerfile) == [
+        "python",
+        "-m",
+        "app.server.internal_mtls",
+        "probe",
+        "/health/ready",
+    ]
     assert "127.0.0.1:8000/health/ready" not in dockerfile
     assert "127.0.0.1:8000/healthz" not in dockerfile
 
