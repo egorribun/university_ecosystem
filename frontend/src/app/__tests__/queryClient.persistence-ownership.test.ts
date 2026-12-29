@@ -1065,6 +1065,49 @@ describe("profile persistence boundaries", () => {
     expect(await get<PersistedClient>(accountKey("B"))).toEqual(dormant)
   })
 
+  it("leaves the remaining stored keys unread once the account changes during migration", async () => {
+    await signInAndSettle("A")
+    acceptBrowserSessionGeneration()
+    const malformedKey = "reactQuery:v2:"
+    await set(malformedKey, snapshot("A"))
+    await set(accountKey("B"), snapshot("B"))
+    const read: IDBValidKey[] = []
+    io.afterRead = async (key) => {
+      read.push(key)
+    }
+    io.beforeDelete = async (key) => {
+      if (key !== malformedKey) return
+      io.beforeDelete = undefined
+      publishAccount("B")
+    }
+
+    await expect(idbPersister.restoreClient()).resolves.toBeUndefined()
+
+    expect(read).toEqual([])
+  })
+
+  it("fails restore when the cleaned copy cannot be written and keeps its queue usable", async () => {
+    publishAccount("A")
+    setQueryCacheIdentity("A")
+    acceptBrowserSessionGeneration()
+    const key = accountKey("A")
+    const old = snapshot("A")
+    await set(key, old)
+    const failure = new Error("write refused")
+
+    // The migration writes the cleaned copy. The old one goes back behind it, so
+    // that the restore cleans it again, and that write fails.
+    io.afterWrite = async () => {
+      io.afterWrite = undefined
+      await set(key, old)
+      io.writeError = failure
+    }
+    await expect(idbPersister.restoreClient()).rejects.toBe(failure)
+
+    io.writeError = undefined
+    await expect(idbPersister.restoreClient()).resolves.toEqual(withoutCurrentUserProfile(old))
+  })
+
   it("skips a persisted key deleted after enumeration", async () => {
     publishAccount("A")
     setQueryCacheIdentity("A")

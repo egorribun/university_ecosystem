@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -326,7 +327,7 @@ class TestSessionRepository:
         from app.repositories.session_repository import SessionRepository
 
         assert callable(SessionRepository.get_by_jti)
-        assert callable(SessionRepository.touch_by_jti)
+        assert callable(SessionRepository.touch_by_jtis)
 
     @pytest.mark.asyncio
     async def test_get_by_jti(self, db_session):
@@ -337,7 +338,7 @@ class TestSessionRepository:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_touch_by_jti(self, db_session):
+    async def test_touch_by_jtis(self, db_session):
         from app.repositories.session_repository import SessionRepository
 
         repo = SessionRepository(db_session)
@@ -350,10 +351,11 @@ class TestSessionRepository:
             return result
 
         with patch.object(db_session, "execute", new=execute_and_capture):
-            assert (await repo.touch_by_jti("nonexistent-jti")) is None
+            seen_at = datetime.now(UTC)
+            assert (await repo.touch_by_jtis(["nonexistent-jti"], seen_at)) is None
 
         assert len(statements_and_rowcounts) == 1
         statement, rowcount = statements_and_rowcounts[0]
         assert "active_sessions.jti" in str(statement)
-        assert "nonexistent-jti" in statement.compile().params.values()
+        assert ["nonexistent-jti"] in statement.compile().params.values()
         assert rowcount == 0

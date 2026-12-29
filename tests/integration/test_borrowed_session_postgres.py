@@ -1,4 +1,4 @@
-"""Owned PostgreSQL proof for borrowed WebSocket authorization sessions.
+"""Owned PostgreSQL proof for chat roster reads on a borrowed database session.
 
 Run only against the dedicated disposable database and restricted role
 created by the private launcher after the resource coordinator grants a slot,
@@ -19,12 +19,11 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.orm import make_transient_to_detached
 
-from app.api.ws import auth, connection_manager, presence
+from app.api.ws import connection_manager
 from app.core.nats_broker import broker
 from app.core.tenant import set_current_tenant, tenant_id_ctx
-from app.models import ActiveSession, User
+from app.models import User
 from app.models.chat import chat_participants
 from app.repositories.chat_repository import ChatRepository
 from app.services.chat import command_service
@@ -176,43 +175,44 @@ async def owned_postgres() -> AsyncIterator[SimpleNamespace]:
                 await bootstrap.dispose()
 
 
-def _revocation_store(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        auth,
-        "get_revocation_redis_client",
-        AsyncMock(return_value=SimpleNamespace(exists=AsyncMock(return_value=0))),
-    )
+def _publisher(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    publisher = AsyncMock()
+    monkeypatch.setattr(broker, "publish_core", publisher)
+    return publisher
+
+
+def _audiences(publisher: AsyncMock) -> list[list[str]]:
+    return [call.args[1]["audience"] for call in publisher.await_args_list]
+
+
+def _everyone(owned_postgres: SimpleNamespace) -> list[str]:
+    return sorted([str(owned_postgres.actor_id), str(owned_postgres.recipient_id)])
+
+
+async def _remove_the_recipient(owned_postgres: SimpleNamespace) -> None:
+    async with owned_postgres.sessions.begin() as writer:
+        deleted = await writer.execute(
+            chat_participants.delete().where(
+                chat_participants.c.chat_id == owned_postgres.chat_id,
+                chat_participants.c.user_id == owned_postgres.recipient_id,
+            )
+        )
+        assert deleted.rowcount == 1
 
 
 @pytest.mark.asyncio
-async def test_read_committed_revalidation_respects_rls_and_preserves_dirty_uow(
+async def test_borrowed_roster_read_leaves_the_unit_of_work_alone(
     owned_postgres: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _revocation_store(monkeypatch)
+    publisher = _publisher(monkeypatch)
+    manager = connection_manager.ConnectionManager()
     token = set_current_tenant(owned_postgres.tenant_a)
     try:
         async with owned_postgres.sessions() as session:
             assert (
-                await session.scalar(text("SELECT row_security_active('users')"))
-                is True
-            )
-            assert (
                 await session.scalar(text("SELECT row_security_active('chats')"))
                 is True
             )
-            stale = User(id=owned_postgres.recipient_id, is_active=True, mfa_epoch=0)
-            make_transient_to_detached(stale)
-            cached_user = await session.merge(stale, load=False)
-            stale_session = ActiveSession(
-                id=uuid.uuid4(),
-                user_id=owned_postgres.recipient_id,
-                jti="local-session",
-                expires_at=datetime.now(UTC) + timedelta(hours=1),
-                revoked_at=None,
-                mfa_epoch=0,
-            )
-            make_transient_to_detached(stale_session)
-            cached_session = await session.merge(stale_session, load=False)
             pending = User(id=uuid.uuid4(), is_active=True, mfa_epoch=0)
             session.add(pending)
             with (
@@ -220,111 +220,52 @@ async def test_read_committed_revalidation_respects_rls_and_preserves_dirty_uow(
                 patch.object(session, "rollback", wraps=session.rollback) as rollback,
                 patch.object(session, "close", wraps=session.close) as close,
             ):
-                assert await auth.validate_borrowed_ws_session(
-                    owned_postgres.recipient_id,
-                    "local-session",
-                    session,
-                    asyncio.Lock(),
-                )
-                assert not await auth.validate_borrowed_ws_session(
-                    owned_postgres.foreign_id,
-                    "foreign-session",
-                    session,
-                    asyncio.Lock(),
-                )
-                async with owned_postgres.sessions.begin() as writer:
-                    await writer.execute(
-                        text(
-                            "UPDATE active_sessions SET revoked_at = now() WHERE jti = 'local-session'"
-                        )
-                    )
-                assert not await auth.validate_borrowed_ws_session(
-                    owned_postgres.recipient_id,
-                    "local-session",
-                    session,
-                    asyncio.Lock(),
+                await manager.broadcast_to_chat(
+                    owned_postgres.chat_id, {"type": "read"}, db_session=session
                 )
                 commit.assert_not_awaited()
                 rollback.assert_not_awaited()
                 close.assert_not_awaited()
             assert session.in_transaction()
             assert pending in session.new
-            assert cached_user.is_active is True
-            assert cached_session.revoked_at is None
     finally:
         tenant_id_ctx.reset(token)
+    assert _audiences(publisher) == [_everyone(owned_postgres)]
 
 
 @pytest.mark.asyncio
 async def test_borrowed_read_committed_broadcast_observes_committed_removal(
     owned_postgres: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _revocation_store(monkeypatch)
-    publisher = AsyncMock()
-    monkeypatch.setattr(broker, "publish_core", publisher)
+    publisher = _publisher(monkeypatch)
     manager = connection_manager.ConnectionManager()
-    websocket = AsyncMock()
-    assert await manager.connect(
-        websocket, owned_postgres.recipient_id, session_jti="local-session"
-    )
-
     token = set_current_tenant(owned_postgres.tenant_a)
     try:
         async with owned_postgres.sessions() as session:
             assert await session.scalar(text("SHOW transaction_isolation")) == (
                 "read committed"
             )
-            pending = User(id=uuid.uuid4(), is_active=True, mfa_epoch=0)
-            session.add(pending)
-            with (
-                patch.object(session, "commit", wraps=session.commit) as commit,
-                patch.object(session, "rollback", wraps=session.rollback) as rollback,
-                patch.object(session, "close", wraps=session.close) as close,
-            ):
-                assert (
-                    await manager.broadcast_to_chat(
-                        owned_postgres.chat_id, {"type": "before"}, db_session=session
-                    )
-                    == 1
-                )
-                websocket.send_json.assert_awaited_once_with({"type": "before"})
-                assert session.in_transaction()
-
-                async with owned_postgres.sessions.begin() as writer:
-                    deleted = await writer.execute(
-                        chat_participants.delete().where(
-                            chat_participants.c.chat_id == owned_postgres.chat_id,
-                            chat_participants.c.user_id == owned_postgres.recipient_id,
-                        )
-                    )
-                    assert deleted.rowcount == 1
-
-                assert (
-                    await manager.broadcast_to_chat(
-                        owned_postgres.chat_id, {"type": "after"}, db_session=session
-                    )
-                    == 0
-                )
-                websocket.send_json.assert_awaited_once_with({"type": "before"})
-                websocket.close.assert_not_awaited()
-                assert manager.is_online(owned_postgres.recipient_id)
-                assert session.in_transaction()
-                assert pending in session.new
-                commit.assert_not_awaited()
-                rollback.assert_not_awaited()
-                close.assert_not_awaited()
-            assert publisher.await_count == 2
+            await manager.broadcast_to_chat(
+                owned_postgres.chat_id, {"type": "before"}, db_session=session
+            )
+            await _remove_the_recipient(owned_postgres)
+            await manager.broadcast_to_chat(
+                owned_postgres.chat_id, {"type": "after"}, db_session=session
+            )
+            assert session.in_transaction()
     finally:
         tenant_id_ctx.reset(token)
+    assert _audiences(publisher) == [
+        _everyone(owned_postgres),
+        [str(owned_postgres.actor_id)],
+    ]
 
 
 @pytest.mark.asyncio
-async def test_repeatable_read_cannot_authorize_or_publish(
+async def test_repeatable_read_cannot_publish(
     owned_postgres: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _revocation_store(monkeypatch)
-    publisher = AsyncMock()
-    monkeypatch.setattr(broker, "publish_core", publisher)
+    publisher = _publisher(monkeypatch)
     repeatable = owned_postgres.engine.execution_options(
         isolation_level="REPEATABLE READ"
     )
@@ -333,9 +274,6 @@ async def test_repeatable_read_cannot_authorize_or_publish(
     token = set_current_tenant(owned_postgres.tenant_a)
     try:
         async with sessions() as session:
-            assert not await auth.validate_borrowed_ws_session(
-                owned_postgres.recipient_id, "local-session", session, asyncio.Lock()
-            )
             with pytest.raises(RuntimeError, match="READ COMMITTED"):
                 await manager.broadcast_to_chat(
                     owned_postgres.chat_id, {"type": "typing"}, db_session=session
@@ -346,23 +284,15 @@ async def test_repeatable_read_cannot_authorize_or_publish(
 
 
 @pytest.mark.asyncio
-async def test_typing_and_presence_progress_under_saturated_pool(
+async def test_typing_progresses_under_saturated_pool(
     owned_postgres: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _revocation_store(monkeypatch)
     sessions = owned_postgres.sessions
-    monkeypatch.setattr(presence, "async_session", sessions)
-    publisher = AsyncMock()
-    monkeypatch.setattr(broker, "publish_core", publisher)
+    publisher = _publisher(monkeypatch)
     manager = connection_manager.ConnectionManager(session_factory=sessions)
     monkeypatch.setattr(command_service, "ws_manager", manager)
-    websocket = AsyncMock()
-    await manager.connect(
-        websocket, owned_postgres.recipient_id, session_jti="local-session"
-    )
     ready, all_checked = 0, asyncio.Event()
     release_typing = asyncio.Event()
-    presence_started = asyncio.Event()
 
     class CheckedRepository(ChatRepository):
         async def check_participant(self, chat_id, user_id):
@@ -374,36 +304,14 @@ async def test_typing_and_presence_progress_under_saturated_pool(
             await release_typing.wait()
             return result
 
-    real_presence_audience = presence._get_presence_audience
-
-    async def observed_presence_audience(user_id):
-        presence_started.set()
-        return await real_presence_audience(user_id)
-
-    monkeypatch.setattr(presence, "_get_presence_audience", observed_presence_audience)
-
-    async def fresh_session_validator(user_id, jti):
-        # Presence uses the ordinary fresh-session path; keep the real scalar
-        # validator and a real second pool checkout without requiring unrelated
-        # ORM columns in this isolated schema.
-        async with sessions() as session:
-            valid = await auth.validate_borrowed_ws_session(
-                user_id, jti, session, asyncio.Lock()
-            )
-        return (SimpleNamespace(id=uuid.UUID(user_id)) if valid else None, jti)
-
-    monkeypatch.setattr(
-        connection_manager, "_resolve_user_from_ids", fresh_session_validator
-    )
     user = SimpleNamespace(
         id=owned_postgres.actor_id, profile=None, email="actor@example.test"
     )
     token = set_current_tenant(owned_postgres.tenant_a)
-    typing = []
-    presence_task = None
+    typing: list[asyncio.Task[None]] = []
     try:
 
-        async def issue_typing():
+        async def issue_typing() -> None:
             async with sessions() as session:
                 service = command_service.ChatMaintenanceService(
                     SimpleNamespace(chats=CheckedRepository(session), session=session),
@@ -414,29 +322,15 @@ async def test_typing_and_presence_progress_under_saturated_pool(
         typing = [asyncio.create_task(issue_typing()) for _ in range(4)]
         await asyncio.wait_for(all_checked.wait(), timeout=5)
         assert owned_postgres.engine.pool.checkedout() == 4
-        presence_task = asyncio.create_task(
-            manager.broadcast_presence(
-                owned_postgres.actor_id,
-                True,
-                datetime.now(UTC),
-                force=True,
-                publish=False,
-            )
-        )
-        await asyncio.wait_for(presence_started.wait(), timeout=5)
-        assert owned_postgres.engine.pool.checkedout() == 4
-        assert not presence_task.done()
         release_typing.set()
-        await asyncio.wait_for(asyncio.gather(*typing, presence_task), timeout=10)
-        assert publisher.await_count == 4
-        assert websocket.send_json.await_count == 5
+        await asyncio.wait_for(asyncio.gather(*typing), timeout=10)
+        assert _audiences(publisher) == [_everyone(owned_postgres)] * 4
     finally:
         release_typing.set()
-        tasks = [*typing, *([presence_task] if presence_task is not None else [])]
-        for task in tasks:
+        for task in typing:
             if not task.done():
                 task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(*typing, return_exceptions=True)
         tenant_id_ctx.reset(token)
 
 
@@ -444,88 +338,53 @@ async def test_typing_and_presence_progress_under_saturated_pool(
 async def test_removal_committed_while_broadcast_prepares_is_not_delivered(
     owned_postgres: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Late removal: a commit between call start and fan-out is honored."""
-    _revocation_store(monkeypatch)
-    publisher = AsyncMock()
-    monkeypatch.setattr(broker, "publish_core", publisher)
+    """Late removal: a commit between call start and the roster read is honored."""
+    publisher = _publisher(monkeypatch)
     manager = connection_manager.ConnectionManager()
-    websocket = AsyncMock()
-    assert await manager.connect(
-        websocket, owned_postgres.recipient_id, session_jti="local-session"
-    )
-    real_room_semaphore = connection_manager._get_room_semaphore
+    real_freshness_check = connection_manager.require_fresh_ws_reads
 
-    async def commit_removal_then_prepare(room_key: str) -> asyncio.Semaphore:
-        async with owned_postgres.sessions.begin() as writer:
-            deleted = await writer.execute(
-                chat_participants.delete().where(
-                    chat_participants.c.chat_id == owned_postgres.chat_id,
-                    chat_participants.c.user_id == owned_postgres.recipient_id,
-                )
-            )
-            assert deleted.rowcount == 1
-        return await real_room_semaphore(room_key)
+    async def commit_removal_after_the_check(session: object) -> None:
+        await real_freshness_check(session)
+        await _remove_the_recipient(owned_postgres)
 
     monkeypatch.setattr(
-        connection_manager, "_get_room_semaphore", commit_removal_then_prepare
+        connection_manager, "require_fresh_ws_reads", commit_removal_after_the_check
     )
     token = set_current_tenant(owned_postgres.tenant_a)
     try:
         async with owned_postgres.sessions() as session:
-            assert (
-                await manager.broadcast_to_chat(
-                    owned_postgres.chat_id, {"type": "late"}, db_session=session
-                )
-                == 0
+            await manager.broadcast_to_chat(
+                owned_postgres.chat_id, {"type": "late"}, db_session=session
             )
     finally:
         tenant_id_ctx.reset(token)
-    websocket.send_json.assert_not_awaited()
-    websocket.close.assert_not_awaited()
-    assert manager.is_online(owned_postgres.recipient_id)
+    assert _audiences(publisher) == [[str(owned_postgres.actor_id)]]
 
 
 @pytest.mark.asyncio
-async def test_removal_during_inflight_send_bounds_exposure_to_that_broadcast(
+async def test_removal_during_inflight_publish_bounds_exposure_to_that_broadcast(
     owned_postgres: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """In-flight: a frame already past the roster check is not recalled,
-    but the next broadcast on the same borrowed session is denied."""
-    _revocation_store(monkeypatch)
-    publisher = AsyncMock()
-    monkeypatch.setattr(broker, "publish_core", publisher)
+    """In-flight: a frame already past the roster read is not recalled,
+    but the next broadcast on the same borrowed session leaves the member out."""
+    publisher = _publisher(monkeypatch)
     manager = connection_manager.ConnectionManager()
-    websocket = AsyncMock()
-    assert await manager.connect(
-        websocket, owned_postgres.recipient_id, session_jti="local-session"
-    )
 
-    async def commit_removal_during_send(_payload: object) -> None:
-        async with owned_postgres.sessions.begin() as writer:
-            deleted = await writer.execute(
-                chat_participants.delete().where(
-                    chat_participants.c.chat_id == owned_postgres.chat_id,
-                    chat_participants.c.user_id == owned_postgres.recipient_id,
-                )
-            )
-            assert deleted.rowcount == 1
+    async def commit_removal_during_the_first_publish(*_args, **_kwargs) -> None:
+        if publisher.await_count == 1:
+            await _remove_the_recipient(owned_postgres)
 
-    websocket.send_json.side_effect = commit_removal_during_send
+    publisher.side_effect = commit_removal_during_the_first_publish
     token = set_current_tenant(owned_postgres.tenant_a)
     try:
         async with owned_postgres.sessions() as session:
-            assert (
+            for frame in ("inflight", "after"):
                 await manager.broadcast_to_chat(
-                    owned_postgres.chat_id, {"type": "inflight"}, db_session=session
+                    owned_postgres.chat_id, {"type": frame}, db_session=session
                 )
-                == 1
-            )
-            assert (
-                await manager.broadcast_to_chat(
-                    owned_postgres.chat_id, {"type": "after"}, db_session=session
-                )
-                == 0
-            )
     finally:
         tenant_id_ctx.reset(token)
-    websocket.send_json.assert_awaited_once_with({"type": "inflight"})
+    assert _audiences(publisher) == [
+        _everyone(owned_postgres),
+        [str(owned_postgres.actor_id)],
+    ]

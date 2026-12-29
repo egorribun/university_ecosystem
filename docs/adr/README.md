@@ -66,4 +66,5 @@ This directory contains architectural decision records (ADRs) for the University
 64. [ADR-064: Removal of semantic search](ADR-064-remove-semantic-search.md)
 65. [ADR-065: Removal of self-service data export and account deletion](ADR-065-remove-own-data-export-and-account-deletion.md)
 66. [ADR-066: News and events are searched in PostgreSQL](ADR-066-search-in-postgresql.md)
+67. [ADR-067: Presence is recorded by ws-hub](ADR-067-presence-under-ws-hub.md)
 68. [ADR-068: Signed Head Mark of Each Audit Hash Chain](ADR-068-signed-audit-chain-head.md)

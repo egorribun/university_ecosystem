@@ -9,13 +9,13 @@ import (
 
 func TestAuthLRUConstructorBehavior(t *testing.T) {
 	for _, size := range []int{-1, 0} {
-		got, err := newAuthLRUFunc(size)
+		got, err := newAuthLRUFunc(size, nil)
 		want, wantErr := lru.New[string, cacheEntry](size)
 		if err == nil || wantErr == nil || err.Error() != wantErr.Error() || (got == nil) != (want == nil) {
 			t.Fatalf("size %d: got (%v, %v), want same nil status and error as (%v, %v)", size, got == nil, err, want == nil, wantErr)
 		}
 	}
-	cache, err := newAuthLRUFunc(1)
+	cache, err := newAuthLRUFunc(1, nil)
 	if err != nil || cache == nil {
 		t.Fatalf("size 1: cache=%v err=%v", cache, err)
 	}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import weakref
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -219,8 +220,8 @@ def _postgres_sessions(lock: bool) -> tuple[MagicMock, list[str]]:
 
 def _report(valid: bool = True) -> SimpleNamespace:
     return SimpleNamespace(
-        chain_failures=(),
-        head_problems=(),
+        broken_chains=0,
+        head_faults={},
         chains=0,
         unmarked=0,
         behind=0,
@@ -232,7 +233,7 @@ def _report(valid: bool = True) -> SimpleNamespace:
 async def test_only_the_replica_that_holds_the_lock_checks(lock: bool) -> None:
     sessions, calls = _postgres_sessions(lock)
 
-    async def verify_chains(db, *, batch_size: int):
+    async def verify_chains(db, *, batch_size: int, list_findings: bool):
         calls.append("read")
         return _report()
 
@@ -384,3 +385,62 @@ async def test_the_notifications_worker_runs_the_check_until_it_stops(
 
     assert registries == [registry]
     assert events == ["check started", "check stopped"]
+
+
+class _Finding(str):
+    """An error message that a weak reference can watch."""
+
+
+async def _most_findings_kept(
+    path: Path, chains: int, monkeypatch: pytest.MonkeyPatch
+) -> int:
+    """Run the nightly check with a replaced key and every second chain's records
+    gone; return how many findings were alive at once, at most."""
+    stand = _Stand(path)
+    for number in range(chains):
+        await stand.write(1, chain=f"chain-{number}")
+    lost = [f"chain-{number}" for number in range(0, chains, 2)]
+    async with stand.sessions() as db, db.begin():
+        await db.execute(delete(StoredEvent).where(StoredEvent.aggregate_id.in_(lost)))
+    replaced = SecureAuditService(signing_key=b"the-key-that-replaced-it")
+    watched: list[weakref.ref] = []
+    alive = [0]
+
+    def watch(finding):
+        watched.append(weakref.ref(finding))
+        alive.append(sum(one() is not None for one in watched))
+        return finding
+
+    verify, judge = replaced._verify_events_batch, replaced._head_problem
+
+    def verify_watched(*args):
+        valid, event_id, error = verify(*args)
+        return valid, event_id, None if error is None else watch(_Finding(error))
+
+    def judge_watched(*args):
+        problem = judge(*args)
+        return None if problem is None else watch(problem)
+
+    monkeypatch.setattr(replaced, "_verify_events_batch", verify_watched)
+    monkeypatch.setattr(replaced, "_head_problem", judge_watched)
+    stand.registry = CollectorRegistry()
+    check = AuditChainCheck(
+        registry=stand.registry, sessions=stand.sessions, service=replaced
+    )
+
+    assert await check.run_once() is True
+
+    assert stand.faulty() == {"records": chains // 2, "head_marks": chains}
+    return max(alive)
+
+
+async def test_the_nightly_check_keeps_nothing_per_faulty_chain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A replaced key makes every chain faulty, and the worker has 384 MiB."""
+    monkeypatch.setattr(audit_chain_check, "_BATCH_SIZE", 1)
+
+    few = await _most_findings_kept(tmp_path / "few.sqlite", 6, monkeypatch)
+    many = await _most_findings_kept(tmp_path / "many.sqlite", 18, monkeypatch)
+
+    assert many == few

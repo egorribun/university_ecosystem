@@ -34,8 +34,8 @@ async def test_root_endpoints(async_client: AsyncClient):
     assert response.json()["status"] == "ready"
 
 
-def test_websocket_endpoint_path(app):
-    """Test WebSocket endpoint path."""
+def test_the_chat_socket_is_not_served_by_the_application(app):
+    """/ws/chat belongs to ws-hub: every edge and the dev server route it there."""
     from starlette.testclient import TestClient
     from starlette.websockets import WebSocketDisconnect
 
@@ -43,7 +43,8 @@ def test_websocket_endpoint_path(app):
     with pytest.raises(WebSocketDisconnect) as exc:
         with client.websocket_connect("/ws/chat"):
             pass
-    assert exc.value.code in (1008, 4001)
+    # Starlette's answer for an address without a route.
+    assert exc.value.code == 1000
 
 
 def test_removal_list_names_the_addresses_the_application_served() -> None:

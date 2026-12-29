@@ -13,7 +13,6 @@ import pyotp
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
-from redis.exceptions import RedisError
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -172,125 +171,6 @@ async def test_api_019_admin_create_user_preserves_password_rejected_contract(
     assert isinstance(exc_info.value.detail, dict)
     assert exc_info.value.detail["error"] == "password_rejected"
     assert exc_info.value.detail["reason"] == "password_too_weak"
-
-
-# ---------------------------------------------------------------------------
-#  PresencePubSub catches RedisError & closes owned client
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_api_022_presence_pubsub_handles_redis_error_and_closes_fallback(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.api.ws import presence as presence_mod
-
-    monkeypatch.setattr(presence_mod.settings, "presence_pubsub_enabled", True)
-    pubsub = presence_mod.PresencePubSub()
-    fake_redis = MagicMock()
-    fake_redis.publish = AsyncMock(side_effect=RedisError("connection reset"))
-    fake_redis.aclose = AsyncMock()
-    pubsub._redis = fake_redis
-    pubsub._owns_redis = True
-
-    # Must not raise RedisError
-    await pubsub.publish({"type": "presence", "user_id": str(uuid.uuid4())})
-    await pubsub.shutdown()
-    fake_redis.aclose.assert_awaited_once()
-    assert pubsub._redis is None
-
-
-# ---------------------------------------------------------------------------
-#  WS auth enforces mvp_tenant_id claim & user.tenant_id
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_api_023_ws_auth_rejects_mismatched_tenant_claim(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.api.ws import auth as ws_auth
-
-    configured_tenant = uuid.uuid4()
-    other_tenant = uuid.uuid4()
-    monkeypatch.setattr(ws_auth.settings, "mvp_tenant_id", configured_tenant)
-    monkeypatch.setattr(
-        "app.auth.security.decode_token",
-        lambda _t: {
-            "sub": str(uuid.uuid4()),
-            "jti": str(uuid.uuid4()),
-            "tenant_id": str(other_tenant),
-        },
-    )
-
-    user, jti = await ws_auth.get_user_from_token("dummy.jwt.token")
-    assert user is None
-    assert jti is None
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("same_tenant", [True, False])
-async def test_api_023_ws_auth_checks_tenant_of_the_repository_user_dto(
-    db_session: Any,
-    user_factory: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    same_tenant: bool,
-) -> None:
-    """Token and ticket auth compare the real UserDTO tenant, not a stand-in."""
-    from contextlib import asynccontextmanager
-
-    from app.api.ws import auth as ws_auth
-    from app.models.tenant import Tenant
-    from app.schemas.dtos import UserDTO
-
-    configured = Tenant(name="Configured", slug=f"ws-{uuid.uuid4().hex[:12]}")
-    other = Tenant(name="Other", slug=f"ws-{uuid.uuid4().hex[:12]}")
-    db_session.add_all([configured, other])
-    await db_session.flush()
-    user = await user_factory()
-    user.tenant_id = configured.id if same_tenant else other.id
-    await db_session.commit()
-    monkeypatch.setattr(ws_auth.settings, "mvp_tenant_id", configured.id)
-
-    @asynccontextmanager
-    async def shared_session() -> Any:
-        yield db_session
-
-    monkeypatch.setattr(ws_auth, "async_session", shared_session)
-    revocation_redis = MagicMock()
-    revocation_redis.exists = AsyncMock(return_value=0)
-    monkeypatch.setattr(
-        ws_auth,
-        "get_revocation_redis_client",
-        AsyncMock(return_value=revocation_redis),
-    )
-    # Only the session row is stubbed; the user comes from UserRepository.get.
-    monkeypatch.setattr(
-        ws_auth,
-        "SessionRepository",
-        lambda _s: SimpleNamespace(get_by_jti=AsyncMock(return_value=object())),
-    )
-    monkeypatch.setattr(ws_auth, "session_is_usable", lambda _session, _user: True)
-    monkeypatch.setattr(
-        "app.auth.security.decode_token",
-        lambda _t: {
-            "sub": str(user.id),
-            "jti": "j1",
-            "tenant_id": str(configured.id),
-        },
-    )
-
-    token_user, token_jti = await ws_auth.get_user_from_token("tok")
-    ticket_user, ticket_jti = await ws_auth._resolve_user_from_ids(str(user.id), "j1")
-
-    if same_tenant:
-        assert isinstance(token_user, UserDTO)
-        assert isinstance(ticket_user, UserDTO)
-        assert token_user.tenant_id == ticket_user.tenant_id == configured.id
-        assert token_jti == ticket_jti == "j1"
-    else:
-        assert (token_user, token_jti) == (None, None)
-        assert (ticket_user, ticket_jti) == (None, None)
 
 
 # ---------------------------------------------------------------------------
@@ -762,25 +642,6 @@ async def test_api_039_get_locale_is_async_and_matches_resolve_locale() -> None:
     assert await get_locale(req, cast(Any, user)) == "ru"
 
 
-@pytest.mark.asyncio
-async def test_api_044_ws_dispatcher_does_not_reflect_untrusted_msg_type() -> None:
-    from app.api.ws.dispatcher import MessageDispatcher
-
-    ws = MagicMock()
-    ws.send_json = AsyncMock()
-    dispatcher = MessageDispatcher(manager=MagicMock())
-    user = SimpleNamespace(id=uuid.uuid4())
-    await dispatcher.dispatch(
-        ws,
-        cast(Any, user),
-        None,
-        {"type": "<script>alert(1)</script>"},
-    )
-    ws.send_json.assert_awaited_once_with(
-        {"type": "error", "message": "Unknown message type"}
-    )
-
-
 def test_api_046_shared_dto_model() -> None:
     from app.schemas.dtos.base import DTOModel
     from app.schemas.dtos.event import EventDTO
@@ -924,34 +785,6 @@ async def test_sec_008_collect_mfa_session_revocations_invalidates_email_change_
     await lifecycle_mod.collect_mfa_session_revocations(db, user_id=uid)
     inv_pw.assert_awaited_once_with(db, user_id=uid)
     inv_email.assert_awaited_once_with(db, user_id=uid)
-
-
-# ---------------------------------------------------------------------------
-#  PresencePubSub.shutdown closes owned client only
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_api_022_presence_shutdown_closes_only_owned_redis_client() -> None:
-    from app.api.ws.presence import PresencePubSub
-
-    owned_client = MagicMock()
-    owned_client.aclose = AsyncMock()
-    ps = PresencePubSub()
-    ps._redis = owned_client
-    ps._owns_redis = True
-    await ps.shutdown()
-    owned_client.aclose.assert_awaited_once()
-    assert ps._redis is None
-
-    ext_client = MagicMock()
-    ext_client.aclose = AsyncMock()
-    ps2 = PresencePubSub()
-    ps2._redis = ext_client
-    ps2._owns_redis = False
-    await ps2.shutdown()
-    ext_client.aclose.assert_not_awaited()
-    assert ps2._redis is ext_client
 
 
 # ---------------------------------------------------------------------------
@@ -1140,34 +973,6 @@ async def test_api_031_cli_db_hardening(
 
 
 # ---------------------------------------------------------------------------
-#  ConnectionManager bounded room semaphores & lazy locks
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_api_037_connection_manager_bounded_semaphores_and_cleanup(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.api.ws import connection_manager as cm_mod
-
-    monkeypatch.setattr(cm_mod, "_MAX_ROOM_SEMAPHORES", 2)
-    cm_mod._room_semaphores.clear()
-    try:
-        s1 = await cm_mod._get_room_semaphore("r1")
-        s2 = await cm_mod._get_room_semaphore("r2")
-        assert s1 is not None and s2 is not None
-        _s3 = await cm_mod._get_room_semaphore("r3")
-        assert len(cm_mod._room_semaphores) == 2
-        assert "r1" not in cm_mod._room_semaphores
-    finally:
-        cm_mod._room_semaphores.clear()
-
-    mgr = cm_mod.ConnectionManager()
-    assert mgr._get_lock() is mgr._get_lock()
-    assert cm_mod._get_presence_semaphore() is cm_mod._get_presence_semaphore()
-
-
-# ---------------------------------------------------------------------------
 #  Push topic PATCH 429 Retry-After
 # ---------------------------------------------------------------------------
 
@@ -1209,12 +1014,7 @@ async def test_api_027_patch_topics_429_includes_retry_after(
 async def test_api_diff_coverage_edge_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import asyncio
-
     from app.api import users as users_api
-    from app.api.ws import auth as ws_auth
-    from app.api.ws.connection_manager import ConnectionManager
-    from app.api.ws.presence import PresencePubSub
     from app.core.ratelimit.exceptions import RateLimitExceeded
     from app.core.ratelimit.models import RateLimitInfo
     from app.routers import notifications as push_router
@@ -1252,63 +1052,7 @@ async def test_api_diff_coverage_edge_paths(
     # The message is whole: no "{reason}" left for the person to read.
     assert exc_u.value.detail == "Failed to create user"
 
-    # 3. ws/auth tenant mismatch returns (None, None) on both token & ticket paths
-    configured_tenant = uuid.uuid4()
-    other_tenant = uuid.uuid4()
-    monkeypatch.setattr(ws_auth.settings, "mvp_tenant_id", configured_tenant)
-    wrong_user = SimpleNamespace(
-        id=uuid.uuid4(), is_active=True, tenant_id=other_tenant
-    )
-
-    class _WsSessCM:
-        async def __aenter__(self) -> Any:
-            return MagicMock()
-
-        async def __aexit__(self, *_a: Any) -> None:
-            return None
-
-    monkeypatch.setattr(ws_auth, "async_session", lambda: _WsSessCM())
-    fake_user_repo = MagicMock()
-    fake_user_repo.get = AsyncMock(return_value=wrong_user)
-    monkeypatch.setattr(ws_auth, "UserRepository", lambda _s: fake_user_repo)
-    monkeypatch.setattr(ws_auth, "SessionRepository", lambda _s: MagicMock())
-    fake_revocation_redis = MagicMock()
-    fake_revocation_redis.exists = AsyncMock(return_value=0)
-    monkeypatch.setattr(
-        ws_auth,
-        "get_revocation_redis_client",
-        AsyncMock(return_value=fake_revocation_redis),
-    )
-    monkeypatch.setattr(
-        "app.auth.security.decode_token",
-        lambda _t: {
-            "sub": str(wrong_user.id),
-            "jti": "j1",
-            "tenant_id": str(configured_tenant),
-        },
-    )
-    assert await ws_auth.get_user_from_token("tok") == (None, None)
-    assert await ws_auth._resolve_user_from_ids(str(wrong_user.id), "j1") == (
-        None,
-        None,
-    )
-
-    # 4. PresencePubSub.shutdown fallback .close() + RedisError swallow
-    close_client = SimpleNamespace(close=AsyncMock())
-    ps_close = PresencePubSub()
-    ps_close._redis = cast(Any, close_client)
-    ps_close._owns_redis = True
-    await ps_close.shutdown()
-    close_client.close.assert_awaited_once()
-
-    err_client = SimpleNamespace(aclose=AsyncMock(side_effect=RedisError("close fail")))
-    ps_err = PresencePubSub()
-    ps_err._redis = cast(Any, err_client)
-    ps_err._owns_redis = True
-    await ps_err.shutdown()
-    assert ps_err._redis is None
-
-    # 5. routers/notifications 429 Retry-After on subscribe/unsubscribe/send_test/release
+    # 3. routers/notifications 429 Retry-After on subscribe/unsubscribe/send_test/release
     monkeypatch.setattr(
         push_router,
         "enforce_rate_limit",
@@ -1354,17 +1098,3 @@ async def test_api_diff_coverage_edge_paths(
             await call()
         assert rl_exc.value.status_code == 429
         assert rl_exc.value.headers == {"Retry-After": "7"}
-
-    # 6. ConnectionManager._get_lock() outside a running loop (sync helper below)
-    assert isinstance(ConnectionManager()._get_lock(), asyncio.Lock)
-
-
-def test_ws_connection_manager_get_lock_without_running_loop() -> None:
-    import asyncio
-
-    from app.api.ws.connection_manager import ConnectionManager
-
-    mgr = ConnectionManager()
-    lock = mgr._get_lock()
-    assert isinstance(lock, asyncio.Lock)
-    assert mgr._get_lock() is lock

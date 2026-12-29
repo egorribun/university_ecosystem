@@ -921,3 +921,40 @@ func TestRevocationEventReservesCloseBeforeSessionGate(t *testing.T) {
 	assert.Equal(t, websocket.CloseMessage, session.writes[0].messageType)
 	assert.Equal(t, websocket.FormatCloseMessage(4401, "Session revoked"), session.writes[0].data)
 }
+
+// TestSessionRevocationStartFailsWhenTheSubscriptionIsNeverConfirmed covers a
+// Redis that takes the SUBSCRIBE and never confirms it. The start must end, say
+// why, and not come up without revocation.
+func TestSessionRevocationStartFailsWhenTheSubscriptionIsNeverConfirmed(t *testing.T) {
+	server := newStalledSubscribeServer(t)
+	redisClient := goredis.NewClient(&goredis.Options{
+		Addr:            server.Addr(),
+		Protocol:        2,
+		DisableIdentity: true,
+		MaxRetries:      0,
+	})
+	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
+	logs := &lockedLogBuffer{}
+	h := mustNewTestHub(t, nil, slog.New(slog.NewJSONHandler(logs, nil)), nil, nil, nil, redisClient)
+	h.sessionRevocationSubscribeTimeout = 500 * time.Millisecond
+	t.Cleanup(h.Stop)
+
+	startResult := make(chan error, 1)
+	go func() { startResult <- h.StartSessionRevocationListener(context.Background()) }()
+
+	select {
+	case err := <-startResult:
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the start still waits for the SUBSCRIBE confirmation")
+	}
+	select {
+	case <-server.subscribeSeen:
+	default:
+		t.Fatal("the limit ran out before SUBSCRIBE was sent")
+	}
+	assert.Contains(t, logs.String(), `"event":"session_revocation_subscribe_timeout"`)
+	h.lifecycleMu.Lock()
+	defer h.lifecycleMu.Unlock()
+	assert.Nil(t, h.sessionRevocationCancel, "no listener may be left behind")
+}

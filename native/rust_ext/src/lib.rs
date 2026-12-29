@@ -322,9 +322,11 @@ pub fn detect_conflicts(
     catch_unwind_value(
         "detect_conflicts",
         std::panic::AssertUnwindSafe(|| {
+            // Once per check: the target is the same for every lesson of the list.
+            let target = conflict_metadata(&target);
             existing
                 .into_iter()
-                .filter(|item| check_conflict_proto(&target, item))
+                .filter(|item| check_conflict_with_metadata(&target, &conflict_metadata(item)))
                 .collect()
         }),
     )
@@ -2017,6 +2019,45 @@ mod tests {
                 start_time: start_b.min(end_b), end_time: start_b.max(end_b) + 1,
                 parity: "both".to_string() };
             prop_assert_eq!(check_conflict_proto(&a, &b), check_conflict_proto(&b, &a));
+        }
+
+        /// The check of one lesson against a list answers like the pairwise
+        /// check for every lesson of it, in the order of the list.
+        #[test]
+        fn prop_detect_conflicts_matches_the_pairwise_check(
+            values in prop::collection::vec(
+                (
+                    prop::sample::select(vec!["monday", " Mon ", "sunday", "custom"]),
+                    prop::sample::select(vec!["both", " odd ", "EVEN", "custom"]),
+                    0i64..172_800,
+                    0i64..172_800,
+                ),
+                1..24,
+            ),
+        ) {
+            let mut existing: Vec<ScheduleItem> = values
+                .into_iter()
+                .zip(0..)
+                .map(|((weekday, parity, start_time, end_time), id)| ScheduleItem {
+                    id: Some(id),
+                    weekday: weekday.to_string(),
+                    start_time,
+                    end_time,
+                    parity: parity.to_string(),
+                })
+                .collect();
+            let target = existing.remove(0);
+            let expected: Vec<Option<i32>> = existing
+                .iter()
+                .filter(|item| check_conflict_proto(&target, item))
+                .map(|item| item.id)
+                .collect();
+            let found: Vec<Option<i32>> = detect_conflicts(target, existing)
+                .unwrap()
+                .into_iter()
+                .map(|item| item.id)
+                .collect();
+            prop_assert_eq!(found, expected);
         }
 
         /// Different weekdays with non-overnight windows never conflict.

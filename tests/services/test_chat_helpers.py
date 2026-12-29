@@ -300,9 +300,8 @@ async def test_notify_new_message_broadcasts_via_ws_excluding_sender() -> None:
     payload = call_args.args[1]
     assert payload["type"] == "new_message"
     assert payload["chat_id"] == str(chat_id)
-    # Sender is excluded from the WS broadcast.
+    # The frame goes to the whole chat: ws-hub delivers it.
     assert call_args.kwargs == {
-        "exclude_user_id": sender.id,
         "propagate_nats_failure": False,
         "db_session": session,
         "event_id": None,
@@ -353,7 +352,6 @@ async def test_strict_message_broadcast_failure_prevents_notification_writes() -
             "chat_id": str(message.chat_id),
             "message": frame,
         },
-        exclude_user_id=sender.id,
         propagate_nats_failure=True,
         db_session=session,
         event_id=None,

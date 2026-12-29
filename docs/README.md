@@ -14,7 +14,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
 ## Current secret-scanning inventory
 
 **Secret-scanning inventory.**
-- The current baseline contains 237 identities, after the
+- The current baseline contains 232 identities, after the
   [62 deleted-source identities were retired](adr/ADR-047-risk-based-quality-policy.md#deleted-source-baseline-retirement-2026-11-02).
 - The detect-secrets disposition working tree contains 524 approved records.
   The cap is 525: the freeze change appends one more record, the commit identity of the frozen

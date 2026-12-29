@@ -447,4 +447,18 @@ describe("useLocalStorage", () => {
     })
     syncHook.unmount()
   })
+
+  it("asks a lazy initial value again after a removal here or in another tab", () => {
+    const { result } = renderHook(() => useLocalStorage("lazy-key", () => "lazy"))
+
+    act(() => result.current[1]("changed"))
+    act(() => result.current[2]())
+    expect(result.current[0]).toBe("lazy")
+
+    act(() => result.current[1]("changed again"))
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "lazy-key", newValue: null }))
+    })
+    expect(result.current[0]).toBe("lazy")
+  })
 })

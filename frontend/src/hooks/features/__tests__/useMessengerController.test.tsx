@@ -2281,3 +2281,32 @@ describe("concurrent HTTP send ordering", () => {
     }
   })
 })
+
+describe("chat list errors", () => {
+  it("reports a chat list that never arrived", async () => {
+    mocks.chatApi.getChats.mockRejectedValue(new Error("down"))
+    const { result } = renderHook(() => useMessengerController(), { wrapper })
+
+    await waitFor(() => expect(result.current.chatsError).toBe(true))
+  })
+
+  it("keeps the list on screen when a reread fails", async () => {
+    const chat = { id: "chat-1", participants: [{ id: "current-user-id" }, { id: "peer" }] }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [chat],
+      has_more: false,
+      next_cursor: null,
+    })
+    const { result } = renderHook(() => useMessengerController(), { wrapper })
+    await waitFor(() => expect(result.current.contacts).toHaveLength(1))
+
+    mocks.chatApi.getChats.mockRejectedValue(new Error("down"))
+    await act(async () => {
+      await result.current.refetchChats()
+    })
+
+    await waitFor(() => expect(activeQueryClient.getQueryState(["chats"])?.status).toBe("error"))
+    expect(result.current.chatsError).toBe(false)
+    expect(result.current.contacts).toHaveLength(1)
+  })
+})

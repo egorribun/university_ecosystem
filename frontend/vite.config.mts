@@ -145,6 +145,13 @@ export default defineConfig(({ mode }) => {
     ...(rewrite ? { rewrite: (p: string) => p.replace(/^\/api/, "") } : {}),
   })
 
+  // ws-hub serves the chat socket; the backend does not. Beside a bare local
+  // backend it is the hub that start-docker publishes, and any other backend
+  // origin is an edge that routes the path itself.
+  const socketTarget = /^http:\/\/(localhost|127\.0\.0\.1):8000$/.test(target)
+    ? "http://127.0.0.1:8083"
+    : target
+
   // API v1 routes are proxied directly (no rewrite needed)
   // Backend now serves all endpoints under /api/v1
   // When disableProxy is true (E2E tests), don't configure proxy - Playwright handles mocking
@@ -158,7 +165,8 @@ export default defineConfig(({ mode }) => {
         "/media/": mk(),
         "/notifications": mk(),
         "/push": mk(),
-        "/ws": { ...mk(), ws: true }, // WebSocket support for future
+        "/ws/chat": { ...mk(), target: socketTarget }, // must precede "/ws"
+        "/ws": mk(), // the upgrade ticket
       }
 
   const plugins: PluginOption[] = [

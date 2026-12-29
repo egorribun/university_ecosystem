@@ -478,11 +478,8 @@ class NatsTaskBroker:
     ) -> None:
         """Publish via CORE NATS without waiting for a JetStream PubAck.
 
-        Mirrors in-process ``ws_manager`` chat broadcasts onto the
-        ws-hub ``chat.*`` core subscription (``services/ws-hub`` hub.go:375) so
-        frames reach browser clients LIVE — the browser connects to ws-hub, NOT
-        the in-process FastAPI WebSocket, so the in-process fan-out never reaches
-        it (the messenger has been refetch/self-heal only).
+        Carries ``ws_manager`` chat broadcasts to the ws-hub ``chat.*`` core
+        subscription, so frames reach browser clients LIVE.
 
         Unlike :meth:`publish`, this uses the raw core connection and does not
         wait for a JetStream PubAck. The configured ``CHAT_EVENTS`` stream

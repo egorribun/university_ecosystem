@@ -21,12 +21,12 @@ from defusedxml.common import DefusedXmlException
 _MODULE = "tests.integration.test_borrowed_session_postgres"
 _COMPOSE_FILE = Path(__file__).resolve().parents[2] / "docker-compose.test.yml"
 _CASES = (
-    "test_read_committed_revalidation_respects_rls_and_preserves_dirty_uow",
+    "test_borrowed_roster_read_leaves_the_unit_of_work_alone",
     "test_borrowed_read_committed_broadcast_observes_committed_removal",
-    "test_repeatable_read_cannot_authorize_or_publish",
-    "test_typing_and_presence_progress_under_saturated_pool",
+    "test_repeatable_read_cannot_publish",
+    "test_typing_progresses_under_saturated_pool",
     "test_removal_committed_while_broadcast_prepares_is_not_delivered",
-    "test_removal_during_inflight_send_bounds_exposure_to_that_broadcast",
+    "test_removal_during_inflight_publish_bounds_exposure_to_that_broadcast",
 )
 
 
