@@ -137,6 +137,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_PLATPUSHKEY_PINS") or {}),
         **(globals().get("_OWNERNIGHT_PINS") or {}),
         **(globals().get("_OWNERONE_PINS") or {}),
+        **(globals().get("_AUDITENUM_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -84233,6 +84234,8 @@ _DEADNODES_HUNKS = {
 
 
 def _deadnodes_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer auditenum layer restores its exact predecessor first.
+    actual = _auditenum_source_if_current(path, actual)
     # The join of both stacks gives the pr3 layers their own view first.
     actual = _pr4join_source_if_current(path, actual)
     if (
@@ -84245,7 +84248,10 @@ def _deadnodes_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _deadnodes_live_bytes(path: str) -> bytes:
-    return _pr4join_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    return _pr4join_source_if_current(
+        path,
+        _auditenum_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes()),
+    )
 
 
 @pytest.mark.parametrize("path", sorted(_DEADNODES_PINS))
@@ -94892,3 +94898,104 @@ def test_ownerone_leaves_other_sources_alone() -> None:
 
 
 # --- ownerone layer: end ---
+
+
+# --- auditenum layer: begin ---
+# The owner's command removed the last use of the event "users.delete" with its
+# member of SecurityEvent; the test that lists all members follows. This
+# restore-only layer gives the older layer the exact previous bytes.
+# path -> (exact predecessor digest, exact current digest)
+_AUDITENUM_PINS = {
+    "tests/test_audit_service.py": (
+        bytes.fromhex(
+            "c0 76 65 01 44 95 df 7f ba 6e 46 78 ea 53 6c 1c"
+            " a4 e2 4a c1 45 f1 98 33 dc f4 ae 42 6e 52 76 8d"
+        ),
+        bytes.fromhex(
+            "eb 3d 35 09 20 05 25 0d 35 47 3e e9 f8 f3 d1 2a"
+            " 1c 74 d4 91 39 bb 9a 2b 6a 33 56 fa 3a 53 ee 30"
+        ),
+    ),
+}
+_AUDITENUM_HUNKS = {
+    "tests/test_audit_service.py": bytes.fromhex(
+        "78 da 8b 8e 36 b2 d0 31 d0 89 56 52 80 82 18 a5 d2 e2 d4 a2 62 bd 94 d4 9c d4 92 d4"
+        " 18 25 1d a5 d8 d8 58 00 b6 1b 0a 5a"
+    ),
+}
+
+
+def _auditenum_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _AUDITENUM_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_AUDITENUM_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _auditenum_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _AUDITENUM_PINS
+        and hashlib.sha256(actual).digest() == _AUDITENUM_PINS[path][1]
+    ):
+        return _auditenum_source_predecessor(path, actual)
+    return actual
+
+
+def _auditenum_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_AUDITENUM_PINS))
+def test_auditenum_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _AUDITENUM_PINS[path]
+    live = _auditenum_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _auditenum_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _auditenum_source_predecessor(path, restored) == restored
+    assert _auditenum_source_if_current(path, live) == restored
+    assert _auditenum_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _auditenum_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _deadnodes_source_if_current(path, live) == _deadnodes_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_AUDITENUM_PINS))
+def test_auditenum_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _auditenum_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _auditenum_source_predecessor(path, changed)
+    previous, _current = _AUDITENUM_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _AUDITENUM_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _auditenum_source_predecessor(path, changed)
+
+
+def test_auditenum_leaves_other_sources_alone() -> None:
+    assert _auditenum_source_predecessor("unrelated", b"same") == b"same"
+    assert _auditenum_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- auditenum layer: end ---

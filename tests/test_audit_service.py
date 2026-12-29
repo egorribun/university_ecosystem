@@ -26,7 +26,6 @@ def test_security_event_enum_values():
     assert {event.value for event in SecurityEvent} == {
         "mfa.recovery_code.used",
         "users.profile.update",
-        "users.delete",
         "admin.user.create",
         "admin.user.modify",
         "admin.user.delete",
