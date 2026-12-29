@@ -1501,25 +1501,20 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         stmt = update(Chat).where(Chat.id == chat_id).values(updated_at=timestamp)
         await self.db.execute(stmt)
 
-    async def get_active_user(self, user_id: uuid.UUID) -> User | None:
-        """Fetch an active, non-erased User by primary key."""
-        stmt = select(User).where(
-            User.id == user_id,
-            User.is_active.is_(True),
-            ~_account_erased(),
-        )
+    async def get_user_not_erased(self, user_id: uuid.UUID) -> User | None:
+        """Fetch a User by primary key; an erased account is not found.
+
+        A deactivated account that is not erased is found: the website lists it.
+        """
+        stmt = select(User).where(User.id == user_id, ~_account_erased())
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_active_users_by_ids(self, user_ids: list[uuid.UUID]) -> list[User]:
-        """Fetch active, non-erased User entities by primary keys."""
+    async def get_users_not_erased(self, user_ids: list[uuid.UUID]) -> list[User]:
+        """Fetch User entities by primary keys, leaving out erased accounts."""
         if not user_ids:
             return []
-        stmt = select(User).where(
-            User.id.in_(user_ids),
-            User.is_active.is_(True),
-            ~_account_erased(),
-        )
+        stmt = select(User).where(User.id.in_(user_ids), ~_account_erased())
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 

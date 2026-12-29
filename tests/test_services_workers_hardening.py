@@ -360,7 +360,7 @@ async def test_be_svc_012_add_participant_enforces_group_max_members(
     u1, u2, u3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     uow = MagicMock()
     uow.chats = MagicMock()
-    uow.chats.get_active_user = AsyncMock(return_value=SimpleNamespace(id=u3))
+    uow.chats.get_user_not_erased = AsyncMock(return_value=SimpleNamespace(id=u3))
     uow.chats.add_participant = AsyncMock(return_value=True)
     uow.commit = AsyncMock()
     uow.rollback = AsyncMock()

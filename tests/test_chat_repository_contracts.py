@@ -694,7 +694,7 @@ async def test_a_deleted_message_is_not_unread_and_still_dates_its_chat(
 
 
 @pytest.mark.asyncio
-async def test_active_user_lookups_exclude_deactivated_and_erased_accounts(
+async def test_member_lookups_leave_out_only_erased_accounts(
     db_session, user_factory, repo
 ):
     with_profile = await user_factory(full_name="Active Member")
@@ -715,25 +715,27 @@ async def test_active_user_lookups_exclude_deactivated_and_erased_accounts(
     )
     await db_session.commit()
 
-    found_with_profile = await repo.get_active_user(with_profile.id)
-    found_without_profile = await repo.get_active_user(without_profile.id)
-    found_deactivated = await repo.get_active_user(deactivated.id)
-    found_erased = await repo.get_active_user(erased.id)
-    found_missing = await repo.get_active_user(uuid.uuid4())
+    found_with_profile = await repo.get_user_not_erased(with_profile.id)
+    found_without_profile = await repo.get_user_not_erased(without_profile.id)
+    found_deactivated = await repo.get_user_not_erased(deactivated.id)
+    found_erased = await repo.get_user_not_erased(erased.id)
+    found_missing = await repo.get_user_not_erased(uuid.uuid4())
 
     assert found_with_profile is not None
     assert found_with_profile.id == with_profile.id
     assert found_without_profile is not None
     assert found_without_profile.id == without_profile.id
-    assert found_deactivated is None
+    assert found_deactivated is not None
+    assert found_deactivated.id == deactivated.id
     assert found_erased is None
     assert found_missing is None
 
-    active_users = await repo.get_active_users_by_ids(
+    found = await repo.get_users_not_erased(
         [with_profile.id, without_profile.id, deactivated.id, erased.id]
     )
-    assert {user.id for user in active_users} == {
+    assert {user.id for user in found} == {
         with_profile.id,
         without_profile.id,
+        deactivated.id,
     }
-    assert await repo.get_active_users_by_ids([]) == []
+    assert await repo.get_users_not_erased([]) == []

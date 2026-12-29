@@ -404,7 +404,7 @@ async def test_adding_a_member_refreshes_the_audience_of_old_and_new_members(
     uow.chats.lock_membership_snapshot = AsyncMock(
         return_value=MagicMock(participant_ids=[user.id], chat_type="group")
     )
-    uow.chats.get_active_user = AsyncMock(return_value=MagicMock())
+    uow.chats.get_user_not_erased = AsyncMock(return_value=MagicMock())
     uow.chats.add_participant = AsyncMock(return_value=True)
     uow.chats.seed_read_receipt = AsyncMock()
     audience = AsyncMock()

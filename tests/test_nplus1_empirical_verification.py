@@ -1,7 +1,7 @@
 """Empirical N+1 Query Verification Tests.
 
 Verifies that:
-1. ChatCreationService.create_group fetches N group members in O(1) DB query via get_active_users_by_ids.
+1. ChatCreationService.create_group fetches N group members in O(1) DB query via get_users_not_erased.
 2. generate_schedule_reminders checks deduplication for N schedule lessons in O(1) batched query.
 """
 

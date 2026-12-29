@@ -7,6 +7,7 @@ clear_history, delete_chat), and _make_idempotency_key.
 
 from __future__ import annotations
 
+import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, call, patch
@@ -1128,7 +1129,7 @@ class TestGroupMemberManagement:
         )
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
-        uow.chats.get_active_user = AsyncMock(return_value=_mock_user())
+        uow.chats.get_user_not_erased = AsyncMock(return_value=_mock_user())
         uow.chats.add_participant = AsyncMock(return_value=True)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
@@ -1148,7 +1149,7 @@ class TestGroupMemberManagement:
         )
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
-        uow.chats.get_active_user = AsyncMock(return_value=_mock_user())
+        uow.chats.get_user_not_erased = AsyncMock(return_value=_mock_user())
         uow.chats.add_participant = AsyncMock(return_value=True)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
         before = datetime.now(UTC)
@@ -1170,7 +1171,7 @@ class TestGroupMemberManagement:
         )
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
-        uow.chats.get_active_user = AsyncMock(return_value=_mock_user())
+        uow.chats.get_user_not_erased = AsyncMock(return_value=_mock_user())
         uow.chats.add_participant = AsyncMock(return_value=False)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
@@ -1189,7 +1190,7 @@ class TestGroupMemberManagement:
         )
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
-        uow.chats.get_active_user = AsyncMock(return_value=newcomer)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=newcomer)
         uow.chats.add_participant = AsyncMock(return_value=True)
         operations: list[str] = []
         uow.commit.side_effect = lambda: operations.append("commit")
@@ -1226,7 +1227,7 @@ class TestGroupMemberManagement:
         chat = _mock_chat(owner.id, existing.id, chat_type="group", created_by=owner.id)
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
-        uow.chats.get_active_user = AsyncMock(return_value=existing)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=existing)
         uow.chats.add_participant = AsyncMock(return_value=False)
         invalidate_ws = AsyncMock()
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
@@ -1261,7 +1262,7 @@ class TestGroupMemberManagement:
         )
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
-        uow.chats.get_active_user = AsyncMock(return_value=newcomer)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=newcomer)
         uow.chats.add_participant = AsyncMock(return_value=True)
         invalidate_ws = AsyncMock(side_effect=ConnectionError("ws-hub unavailable"))
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
@@ -1303,7 +1304,7 @@ class TestGroupMemberManagement:
         )
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
-        uow.chats.get_active_user = AsyncMock(return_value=newcomer)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=newcomer)
         uow.chats.add_participant = AsyncMock(return_value=True)
         invalidate_ws = AsyncMock(
             side_effect=RuntimeError("NATS JetStream not available")
@@ -1344,7 +1345,7 @@ class TestGroupMemberManagement:
         )
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
-        uow.chats.get_active_user = AsyncMock(return_value=newcomer)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=newcomer)
         uow.chats.add_participant = AsyncMock(return_value=True)
         invalidate_ws = AsyncMock(side_effect=RuntimeError("boom"))
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
@@ -1806,9 +1807,11 @@ class TestGroupMemberManagement:
         )
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("account_state", ["deactivated", "erased"])
-    async def test_add_participant_rejects_inactive_or_erased_user(
-        self, db_session, user_factory, account_state
+    @pytest.mark.parametrize(
+        ("account_state", "added"), [("deactivated", True), ("erased", False)]
+    )
+    async def test_add_participant_refuses_only_an_erased_account(
+        self, db_session, user_factory, account_state, added
     ):
         owner = await user_factory()
         member = await user_factory()
@@ -1835,21 +1838,20 @@ class TestGroupMemberManagement:
             uow_from_session(db_session), _mock_attachment_service()
         )
         p1, p2, p3, p4 = _patch_member_caches()
-        with p1, p2, p3, p4, pytest.raises(HTTPException) as exc:
+        refusal = contextlib.nullcontext() if added else pytest.raises(HTTPException)
+        with p1, p2, p3, p4, refusal as exc:
             await svc.add_participant(chat_id, owner, target_id, "en")
 
-        assert exc.value.status_code == 404
-        assert (
-            await db_session.scalar(
-                select(func.count())
-                .select_from(chat_participants)
-                .where(
-                    chat_participants.c.chat_id == chat_id,
-                    chat_participants.c.user_id == target_id,
-                )
+        if not added:
+            assert exc.value.status_code == 404
+        assert await db_session.scalar(
+            select(func.count())
+            .select_from(chat_participants)
+            .where(
+                chat_participants.c.chat_id == chat_id,
+                chat_participants.c.user_id == target_id,
             )
-            == 0
-        )
+        ) == int(added)
 
 
 # ---------------------------------------------------------------------------
@@ -2154,7 +2156,7 @@ async def test_membership_changes_need_a_member_of_an_existing_group(
 
 async def test_an_unknown_person_cannot_be_added() -> None:
     uow, user, chat, service = _maintenance_setup()
-    uow.chats.get_active_user = AsyncMock(return_value=None)
+    uow.chats.get_user_not_erased = AsyncMock(return_value=None)
 
     await _assert_refused(
         service.add_participant(chat.id, user, uuid.uuid4(), "ru"),

@@ -83,7 +83,8 @@ async def test_create_chat_rejects_missing_self_and_missing_participant():
         await service.create_chat(user, user.id, "en")
     assert self_chat.value.status_code == 400
 
-    uow.chats.get_active_user = AsyncMock(return_value=None)
+    uow.chats.get_user_not_erased = AsyncMock(return_value=None)
+    uow.chats.find_existing_dm = AsyncMock(return_value=None)
     with pytest.raises(HTTPException) as not_found:
         await service.create_chat(user, uuid.uuid4(), "en")
     assert not_found.value.status_code == 404
@@ -94,7 +95,7 @@ async def test_create_chat_requires_redis_backend_and_valid_ids():
     user = _user()
     participant_id = uuid.uuid4()
     uow = _uow()
-    uow.chats.get_active_user = AsyncMock(
+    uow.chats.get_user_not_erased = AsyncMock(
         return_value=_participant(participant_id or uuid.uuid4())
     )
 
@@ -114,7 +115,7 @@ async def test_create_chat_lock_timeout_and_release_failure():
     user = _user()
     participant_id = uuid.uuid4()
     uow = _uow()
-    uow.chats.get_active_user = AsyncMock(
+    uow.chats.get_user_not_erased = AsyncMock(
         return_value=_participant(participant_id or uuid.uuid4())
     )
 
@@ -140,7 +141,7 @@ async def test_create_chat_returns_existing_chat_and_releases_lock():
     participant = _participant(participant_id)
     existing = _chat([_participant(user.id), participant])
     uow = _uow()
-    uow.chats.get_active_user = AsyncMock(return_value=participant)
+    uow.chats.get_user_not_erased = AsyncMock(return_value=participant)
     uow.chats.find_existing_dm = AsyncMock(return_value=existing)
     lock = AsyncMock(return_value=True)
     cache = _cache(lock=lock)
@@ -161,7 +162,7 @@ async def test_create_chat_creates_and_hydrates_presence():
     people = [_participant(user.id), _participant(participant_id)]
     created = _chat(people)
     uow = _uow()
-    uow.chats.get_active_user = AsyncMock(return_value=people[1])
+    uow.chats.get_user_not_erased = AsyncMock(return_value=people[1])
     uow.chats.find_existing_dm = AsyncMock(return_value=None)
     uow.chats.create_chat = AsyncMock(return_value=created)
     lock = AsyncMock(return_value=True)
@@ -205,7 +206,7 @@ async def test_create_group_rejects_too_many_and_missing_member():
         )
     assert too_many.value.status_code == 400
 
-    uow.chats.get_active_users_by_ids = AsyncMock(return_value=[])
+    uow.chats.get_users_not_erased = AsyncMock(return_value=[])
     with pytest.raises(HTTPException) as missing:
         await service.create_group(creator, "Team", [uuid.uuid4(), uuid.uuid4()], "en")
     assert missing.value.status_code == 404
@@ -220,7 +221,7 @@ async def test_create_group_deduplicates_creator_and_members():
     created.name = "Clean Team"
     created.created_by = creator.id
     uow = _uow()
-    uow.chats.get_active_users_by_ids = AsyncMock(return_value=members)
+    uow.chats.get_users_not_erased = AsyncMock(return_value=members)
     uow.chats.create_group = AsyncMock(return_value=created)
     service = ChatCreationService(uow, "db", MagicMock())
 
@@ -247,7 +248,7 @@ async def test_create_group_deduplicates_creator_and_members():
         )
 
     assert result.name == "Clean Team"
-    uow.chats.get_active_users_by_ids.assert_awaited_once_with([first_id, second_id])
+    uow.chats.get_users_not_erased.assert_awaited_once_with([first_id, second_id])
     uow.chats.create_group.assert_awaited_once_with(creator, "Clean Team", members)
 
 
@@ -267,7 +268,7 @@ def _quiet_fan_out(presence: dict | None = None):
 
 def _dm_setup(user, participant_id, *, existing=None, created=None, acquire=None):
     uow = _uow()
-    uow.chats.get_active_user = AsyncMock(
+    uow.chats.get_user_not_erased = AsyncMock(
         return_value=_participant(participant_id or uuid.uuid4())
     )
     uow.chats.find_existing_dm = AsyncMock(return_value=existing)
@@ -305,7 +306,7 @@ async def test_a_refused_direct_chat_says_why_in_the_callers_language(
     participant_id = {"none": None, "self": user.id}.get(other, uuid.uuid4())
     service, _, _ = _dm_setup(user, participant_id, acquire=acquire)
     if other == "unknown":
-        service.repository.get_active_user = AsyncMock(return_value=None)
+        service.repository.get_user_not_erased = AsyncMock(return_value=None)
 
     with pytest.raises(HTTPException) as refused:
         await service.create_chat(user, participant_id, "en")
@@ -317,7 +318,7 @@ async def test_a_refused_direct_chat_says_why_in_the_callers_language(
 @pytest.mark.asyncio
 async def test_a_cache_without_redis_cannot_guard_a_direct_chat():
     uow = _uow()
-    uow.chats.get_active_user = AsyncMock(return_value=_participant(uuid.uuid4()))
+    uow.chats.get_user_not_erased = AsyncMock(return_value=_participant(uuid.uuid4()))
     service = ChatCreationService(uow, AsyncMock(), object())
 
     with pytest.raises(RuntimeError) as refused:
@@ -388,7 +389,7 @@ async def test_a_new_group_announces_itself_and_shows_who_is_online():
     created = _chat([_participant(creator.id), *members], chat_type="group")
     created.name, created.created_by = "Team", creator.id
     uow = _uow()
-    uow.chats.get_active_users_by_ids = AsyncMock(return_value=members[::-1])
+    uow.chats.get_users_not_erased = AsyncMock(return_value=members[::-1])
     uow.chats.create_group = AsyncMock(return_value=created)
     session = AsyncMock()
     everyone = [creator.id, first_id, second_id]
@@ -431,7 +432,7 @@ async def test_a_refused_group_says_why_in_the_callers_language(
 ):
     ids = [uuid.uuid4() for _ in range(members)]
     uow = _uow()
-    uow.chats.get_active_users_by_ids = AsyncMock(
+    uow.chats.get_users_not_erased = AsyncMock(
         return_value=[_participant(pid) for pid in ids[:found]]
     )
     service = ChatCreationService(uow, AsyncMock(), MagicMock())
@@ -448,7 +449,7 @@ async def test_a_lock_that_was_never_taken_is_not_released():
     user = _user()
     participant_id = uuid.uuid4()
     uow = _uow()
-    uow.chats.get_active_user = AsyncMock(return_value=_participant(participant_id))
+    uow.chats.get_user_not_erased = AsyncMock(return_value=_participant(participant_id))
     cache = _cache(lock=AsyncMock(side_effect=TimeoutError))
 
     with pytest.raises(HTTPException) as timed_out:
@@ -468,7 +469,7 @@ async def test_a_stuck_lookup_is_given_up_and_the_lock_released(monkeypatch):
     user = _user()
     participant_id = uuid.uuid4()
     uow = _uow()
-    uow.chats.get_active_user = AsyncMock(return_value=_participant(participant_id))
+    uow.chats.get_user_not_erased = AsyncMock(return_value=_participant(participant_id))
     cache = _cache(lock=AsyncMock(return_value=True))
     loop = asyncio.get_running_loop()
     real_time = loop.time
@@ -497,7 +498,7 @@ async def test_a_stuck_lookup_is_given_up_and_the_lock_released(monkeypatch):
 async def test_a_user_without_an_identifier_cannot_open_a_chat():
     participant_id = uuid.uuid4()
     uow = _uow()
-    uow.chats.get_active_user = AsyncMock(return_value=_participant(participant_id))
+    uow.chats.get_user_not_erased = AsyncMock(return_value=_participant(participant_id))
     service = ChatCreationService(
         uow, AsyncMock(), _cache(lock=AsyncMock(return_value=True))
     )
@@ -517,7 +518,7 @@ async def test_a_new_chat_is_answered_as_it_was_stored():
     created.name = "Stored name"
     created.created_by = user.id
     uow = _uow()
-    uow.chats.get_active_user = AsyncMock(return_value=people[1])
+    uow.chats.get_user_not_erased = AsyncMock(return_value=people[1])
     uow.chats.find_existing_dm = AsyncMock(return_value=None)
     uow.chats.create_chat = AsyncMock(return_value=created)
 

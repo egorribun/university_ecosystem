@@ -1459,7 +1459,7 @@ class ChatMaintenanceService:
                     locale,
                     max_members=settings.chat_group_max_members,
                 )
-            target = await self.repository.get_active_user(new_user_id)
+            target = await self.repository.get_user_not_erased(new_user_id)
             ensure_exists(target, "users", locale)
             added = await self.repository.add_participant(chat_id, new_user_id)
             if added:
