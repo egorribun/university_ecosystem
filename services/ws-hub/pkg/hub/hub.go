@@ -2045,7 +2045,7 @@ func (h *Hub) awaitRevocationCatchUp(ctx context.Context, sub *nats.Subscription
 			return
 		}
 		if !sub.IsValid() {
-			h.closeRevocationAdmission(ctx, &lastReason, "the cache.revoke subscription is closed", nil)
+			h.closeRevocationAdmissionIfCurrent(ctx, sub, &lastReason, "the cache.revoke subscription is closed", nil)
 			return
 		}
 		timer.Reset(h.checkRevocationCatchUp(ctx, sub, &lastReason))
@@ -2056,27 +2056,33 @@ func (h *Hub) awaitRevocationCatchUp(ctx context.Context, sub *nats.Subscription
 // before the next evaluation.
 func (h *Hub) checkRevocationCatchUp(ctx context.Context, sub *nats.Subscription, lastReason *string) time.Duration {
 	if !h.natsConnectionUp() {
-		h.closeRevocationAdmission(ctx, lastReason, "the NATS connection is down", nil)
+		if !h.closeRevocationAdmissionIfCurrent(ctx, sub, lastReason, "the NATS connection is down", nil) {
+			return h.revocationWatchdogInterval
+		}
 		return revocationCatchUpPollInterval
 	}
 	reconnects := h.natsReconnects()
+	h.subsMu.Lock()
+	if h.revocationSub != nil && h.revocationSub != sub {
+		h.subsMu.Unlock()
+		return h.revocationWatchdogInterval
+	}
 	if h.revocationDrainedReconnects.Load() != reconnects {
 		h.revocationCatchingUp.Store(true)
 	}
-	if !h.isCurrentRevocationSub(sub) {
-		return h.revocationWatchdogInterval
-	}
+	h.subsMu.Unlock()
 	info, err := revocationConsumerInfoFunc(sub)
 	if err != nil {
-		if !h.isCurrentRevocationSub(sub) {
+		if !h.closeRevocationAdmissionIfCurrent(ctx, sub, lastReason, "the cache.revoke consumer position is unavailable", err) {
 			return h.revocationWatchdogInterval
 		}
-		h.closeRevocationAdmission(ctx, lastReason, "the cache.revoke consumer position is unavailable", err)
 		return revocationCatchUpPollInterval
 	}
 	// A position requested in an earlier session cannot certify the new session.
 	if !h.natsConnectionUp() || h.natsReconnects() != reconnects {
-		h.closeRevocationAdmission(ctx, lastReason, "the NATS session changed during the cache.revoke consumer position check", nil)
+		if !h.closeRevocationAdmissionIfCurrent(ctx, sub, lastReason, "the NATS session changed during the cache.revoke consumer position check", nil) {
+			return h.revocationWatchdogInterval
+		}
 		return revocationCatchUpPollInterval
 	}
 	if info.NumPending == 0 && info.NumAckPending == 0 {
@@ -2102,16 +2108,24 @@ func (h *Hub) checkRevocationCatchUp(ctx context.Context, sub *nats.Subscription
 	return h.revocationWatchdogInterval
 }
 
-// closeRevocationAdmission closes the admission barrier. The loss is logged when it
+// closeRevocationAdmissionIfCurrent closes the admission barrier only when sub
+// is still the active cache.revoke subscription. The loss is logged when it
 // starts and whenever its reason changes, not on every poll.
-func (h *Hub) closeRevocationAdmission(ctx context.Context, lastReason *string, reason string, err error) {
+func (h *Hub) closeRevocationAdmissionIfCurrent(ctx context.Context, sub *nats.Subscription, lastReason *string, reason string, err error) bool {
+	h.subsMu.Lock()
+	if h.revocationSub != nil && h.revocationSub != sub {
+		h.subsMu.Unlock()
+		return false
+	}
 	h.revocationCatchingUp.Store(true)
+	h.subsMu.Unlock()
 	if *lastReason == reason {
-		return
+		return true
 	}
 	*lastReason = reason
 	h.Logger.WarnContext(ctx, "Room revocation replay not current; WebSocket admission closed until it drains",
 		"reason", reason, "err", err)
+	return true
 }
 
 // natsConnectionUp reports whether the connection that carries the replay consumer is up.

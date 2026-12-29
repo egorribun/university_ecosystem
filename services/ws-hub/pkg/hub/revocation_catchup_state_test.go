@@ -305,3 +305,106 @@ func TestAwaitRevocationCatchUp_ExitsWhenSubscriptionReplaced(t *testing.T) {
 	assert.Zero(t, previousCalls.Load())
 	assert.False(t, h.RevocationCatchingUp())
 }
+
+func TestCheckRevocationCatchUp_StaleWatcherDoesNotFlipCatchingUpWhenReconnectsDiffer(t *testing.T) {
+	origConsumerInfo := revocationConsumerInfoFunc
+	t.Cleanup(func() { revocationConsumerInfoFunc = origConsumerInfo })
+
+	previous := &nats.Subscription{}
+	fresh := &nats.Subscription{}
+	require.NotSame(t, previous, fresh)
+
+	var calls atomic.Int32
+	revocationConsumerInfoFunc = func(*nats.Subscription) (*nats.ConsumerInfo, error) {
+		calls.Add(1)
+		return nil, errors.New("unexpected consumer info call")
+	}
+
+	h := &Hub{
+		Logger:                     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		revocationWatchdogInterval: 3 * time.Second,
+		revocationConnected:        func(*nats.Conn) bool { return true },
+		natsReconnectCount:         func(*nats.Conn) uint64 { return 1 },
+		revocationSub:              fresh,
+	}
+	h.revocationDrainedReconnects.Store(2)
+	h.revocationCatchingUp.Store(false)
+
+	lastReason := ""
+	delay := h.checkRevocationCatchUp(context.Background(), previous, &lastReason)
+
+	assert.Equal(t, h.revocationWatchdogInterval, delay)
+	assert.Zero(t, calls.Load())
+	assert.False(t, h.revocationCatchingUp.Load())
+	assert.Equal(t, "", lastReason)
+}
+
+func TestCheckRevocationCatchUp_StaleWatcherDoesNotCloseAdmissionOnSessionChangeAfterConsumerInfo(t *testing.T) {
+	origConsumerInfo := revocationConsumerInfoFunc
+	t.Cleanup(func() { revocationConsumerInfoFunc = origConsumerInfo })
+
+	previous := &nats.Subscription{}
+	fresh := &nats.Subscription{}
+	require.NotSame(t, previous, fresh)
+
+	var calls atomic.Int32
+	var reconnects atomic.Uint64
+	h := &Hub{
+		Logger:                     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		revocationWatchdogInterval: 3 * time.Second,
+		revocationConnected:        func(*nats.Conn) bool { return true },
+		natsReconnectCount:         func(*nats.Conn) uint64 { return reconnects.Load() },
+		revocationSub:              previous,
+	}
+	h.revocationDrainedReconnects.Store(0)
+	h.revocationCatchingUp.Store(false)
+
+	revocationConsumerInfoFunc = func(sub *nats.Subscription) (*nats.ConsumerInfo, error) {
+		require.Same(t, previous, sub)
+		calls.Add(1)
+		h.subsMu.Lock()
+		h.revocationSub = fresh
+		h.subsMu.Unlock()
+		reconnects.Store(1)
+		return &nats.ConsumerInfo{NumPending: 0, NumAckPending: 0}, nil
+	}
+
+	lastReason := ""
+	delay := h.checkRevocationCatchUp(context.Background(), previous, &lastReason)
+
+	assert.Equal(t, h.revocationWatchdogInterval, delay)
+	assert.Equal(t, int32(1), calls.Load())
+	assert.False(t, h.revocationCatchingUp.Load())
+	assert.Equal(t, "", lastReason)
+}
+
+func TestCheckRevocationCatchUp_StaleWatcherDoesNotCloseAdmissionWhenConnectionDown(t *testing.T) {
+	origConsumerInfo := revocationConsumerInfoFunc
+	t.Cleanup(func() { revocationConsumerInfoFunc = origConsumerInfo })
+
+	previous := &nats.Subscription{}
+	fresh := &nats.Subscription{}
+	require.NotSame(t, previous, fresh)
+
+	var calls atomic.Int32
+	revocationConsumerInfoFunc = func(*nats.Subscription) (*nats.ConsumerInfo, error) {
+		calls.Add(1)
+		return nil, errors.New("unexpected consumer info call")
+	}
+
+	h := &Hub{
+		Logger:                     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		revocationWatchdogInterval: 3 * time.Second,
+		revocationConnected:        func(*nats.Conn) bool { return false },
+		revocationSub:              fresh,
+	}
+	h.revocationCatchingUp.Store(false)
+
+	lastReason := ""
+	delay := h.checkRevocationCatchUp(context.Background(), previous, &lastReason)
+
+	assert.Equal(t, h.revocationWatchdogInterval, delay)
+	assert.Zero(t, calls.Load())
+	assert.False(t, h.revocationCatchingUp.Load())
+	assert.Equal(t, "", lastReason)
+}
