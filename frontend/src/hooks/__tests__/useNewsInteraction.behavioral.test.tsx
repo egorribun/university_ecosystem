@@ -770,6 +770,82 @@ describe("useNewsInteraction — cursor, pagination, and cache contracts", () =>
       client.clear()
     }
   })
+
+  it.each(["like", "edit", "delete"] as const)(
+    "keeps the successor session's no-store header when a stale %s resolves later",
+    async (operation) => {
+      const sharedNewsId = `00000000-0000-4000-8000-00000000002${operation === "like" ? "1" : operation === "edit" ? "2" : "3"}`
+      const comment = makeComment(1, "Shared")
+      const get = vi.spyOn(api, "get").mockResolvedValue(
+        okResponse<NewsInteractions>({
+          likes_count: 1,
+          is_liked: false,
+          comments: [comment],
+          comments_count: 1,
+        })
+      )
+      const staleGate = deferred<AxiosResponse<{ is_liked: boolean }>>()
+      const post = vi.spyOn(api, "post")
+      const patch = vi.spyOn(api, "patch")
+      const del = vi.spyOn(api, "delete")
+
+      if (operation === "like") post.mockReturnValueOnce(staleGate.promise)
+      if (operation === "edit") patch.mockReturnValueOnce(staleGate.promise)
+      if (operation === "delete") del.mockReturnValueOnce(staleGate.promise)
+
+      const { client, wrapper } = createWrapper()
+      const { result, unmount } = renderHook(
+        () => useNewsInteraction(sharedNewsId, { language: "en" }),
+        { wrapper }
+      )
+      try {
+        await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+
+        let stalePromise!: Promise<unknown>
+        act(() => {
+          if (operation === "like") stalePromise = result.current.toggleLikeAsync()
+          if (operation === "edit")
+            stalePromise = result.current.updateCommentAsync(comment.id, "Old edit")
+          if (operation === "delete") stalePromise = result.current.deleteCommentAsync(comment.id)
+        })
+        const activeSpy = operation === "like" ? post : operation === "edit" ? patch : del
+        await waitFor(() => expect(activeSpy).toHaveBeenCalledTimes(1))
+
+        // Switch to another session and confirm a fresh write for the same article.
+        act(() => {
+          invalidateSessionEpoch()
+          const successor = makeUser(OTHER_USER_ID, "Successor")
+          authFixture.user = successor
+          useAuthStore.setState({ user: successor, loading: false })
+        })
+        post.mockResolvedValueOnce(okResponse({ is_liked: true }))
+        await act(async () => {
+          await result.current.toggleLikeAsync()
+        })
+
+        // Late resolution of Account A's request must not clobber Account B's ownWrites entry.
+        await act(async () => {
+          staleGate.resolve(okResponse({ is_liked: false }))
+          await stalePromise
+        })
+
+        const callsBefore = get.mock.calls.length
+        await act(async () => {
+          await client.refetchQueries({ queryKey: interactionKey(sharedNewsId) })
+        })
+        await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(callsBefore))
+        const latestConfig = get.mock.calls.at(-1)?.[1] as AxiosRequestConfig | undefined
+        expect(latestConfig?.headers).toEqual({
+          "Accept-Language": "en",
+          "Cache-Control": "no-store",
+        })
+      } finally {
+        staleGate.resolve(okResponse({ is_liked: false }))
+        unmount()
+        client.clear()
+      }
+    }
+  )
 })
 
 describe("useNewsInteraction — optimistic mutations and query scoping", () => {

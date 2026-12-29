@@ -519,8 +519,8 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       return { ...write, likeId }
     },
     onSuccess: (serverLiked, { ownsSession }, context) => {
-      ownWrites.set(newsId, ownsSession)
       if (!ownsSession()) return
+      ownWrites.set(String(context.queryKey[1]), ownsSession)
       editCache(context.queryKey, (current) =>
         mapPages(current, (page) => {
           if (!page.pendingLikes?.includes(context.likeId)) return page
@@ -642,15 +642,15 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       const res = await api.patch(`/news/comments/${commentId}`, { content })
       return res.data
     },
-    onSuccess: (_data, { ownsSession }) => {
-      ownWrites.set(newsId, ownsSession)
-    },
     onMutate: async ({ commentId, content, ownsSession }) => {
       const write = await beginWrite(ownsSession)
       if (write.previous) {
         editCache(write.queryKey, (data) => mapComment(data, commentId, (c) => ({ ...c, content })))
       }
       return write
+    },
+    onSuccess: (_data, { ownsSession }, context) => {
+      if (ownsSession()) ownWrites.set(String(context.queryKey[1]), ownsSession)
     },
     onError: (_err, { commentId }, context) => {
       if (context?.previous && context.ownsSession()) {
@@ -675,15 +675,15 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         if (!isAxiosError(error) || error.response?.status !== 404) throw error
       }
     },
-    onSuccess: (_data, { ownsSession }) => {
-      ownWrites.set(newsId, ownsSession)
-    },
     onMutate: async ({ commentId, ownsSession }) => {
       const write = await beginWrite(ownsSession)
       if (write.previous) {
         editCache(write.queryKey, (data) => withoutComment(data, commentId))
       }
       return write
+    },
+    onSuccess: (_data, { ownsSession }, context) => {
+      if (ownsSession()) ownWrites.set(String(context.queryKey[1]), ownsSession)
     },
     onError: (_err, { commentId }, context) => {
       if (context?.previous && context.ownsSession()) {
