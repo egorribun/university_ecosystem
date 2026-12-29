@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { awaitUpload } from "@/utils/awaitUpload"
+import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void
@@ -108,5 +108,37 @@ describe("awaitUpload", () => {
 
     expect(removeSpy).toHaveBeenCalledTimes(1)
     expect(removeSpy).toHaveBeenCalledWith("abort", expect.any(Function))
+  })
+})
+
+describe("createUploadedImageCache", () => {
+  it("returns undefined for uncached files and reuses the URL for the same File instance", () => {
+    const cache = createUploadedImageCache()
+    const file = new File(["img"], "photo.png", { type: "image/png" })
+
+    expect(cache.get(file)).toBeUndefined()
+    cache.set(file, "https://cdn.example/photo-1.png")
+    expect(cache.get(file)).toBe("https://cdn.example/photo-1.png")
+  })
+
+  it("distinguishes separate File instances even with identical name, type, and content", () => {
+    const cache = createUploadedImageCache()
+    const first = new File(["img"], "photo.png", { type: "image/png" })
+    const second = new File(["img"], "photo.png", { type: "image/png" })
+
+    cache.set(first, "https://cdn.example/first.png")
+
+    expect(cache.get(first)).toBe("https://cdn.example/first.png")
+    expect(cache.get(second)).toBeUndefined()
+  })
+
+  it("overwrites the cached URL when set is called again for the same File instance", () => {
+    const cache = createUploadedImageCache()
+    const file = new File(["img"], "photo.png", { type: "image/png" })
+
+    cache.set(file, "https://cdn.example/old.png")
+    cache.set(file, "https://cdn.example/new.png")
+
+    expect(cache.get(file)).toBe("https://cdn.example/new.png")
   })
 })

@@ -20,7 +20,7 @@ import { EditConflictNotice, type ConflictField } from "@/components/feedback/Ed
 import { blocksSaving, useEditConflict } from "@/hooks/useEditConflict"
 import { ifMatch, isEditConflict } from "@/utils/editConflict"
 import { cn } from "@/utils/cn"
-import { awaitUpload } from "@/utils/awaitUpload"
+import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
 
 export interface NewsEditData {
   title: string
@@ -92,7 +92,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const uploadAbortRef = useRef<AbortController | null>(null)
   const submittingRef = useRef(false)
   const openSessionRef = useRef(0)
-  const uploadedImageRef = useRef<{ file: File; url: string } | null>(null)
+  const [uploadedImageCache] = useState(createUploadedImageCache)
   const [submissionError, setSubmissionError] = useState<"upload" | "save" | "text" | null>(null)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
   const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
@@ -171,7 +171,6 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   // Reset form when dialog opens with new data, and abort any upload when closed.
   useEffect(() => {
     clearConflict()
-    uploadedImageRef.current = null
     if (open) {
       reset(formValues(initialData))
       setBase(initialData)
@@ -181,7 +180,6 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     } else {
       openSessionRef.current += 1
       submittingRef.current = false
-      uploadedImageRef.current = null
       cancelUpload()
     }
   }, [open, initialData, reset, cancelUpload, clearConflict])
@@ -190,7 +188,6 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     () => () => {
       openSessionRef.current += 1
       submittingRef.current = false
-      uploadedImageRef.current = null
       cancelUpload()
     },
     [cancelUpload]
@@ -198,7 +195,6 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
 
   const discardAndClose = () => {
     cancelUpload()
-    uploadedImageRef.current = null
     reset(formValues(initialData))
     setBase(initialData)
     clearConflict()
@@ -241,8 +237,9 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
 
       if (data.image instanceof File) {
         const image = data.image
-        if (uploadedImageRef.current?.file === image) {
-          imgUrl = uploadedImageRef.current.url
+        const cachedImageUrl = uploadedImageCache.get(image)
+        if (cachedImageUrl !== undefined) {
+          imgUrl = cachedImageUrl
         } else {
           const controller = new AbortController()
           uploadAbortRef.current = controller
@@ -272,7 +269,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
             setImageLoading(false)
           }
           if (controller.signal.aborted) return
-          uploadedImageRef.current = { file: image, url: imgUrl }
+          uploadedImageCache.set(image, imgUrl)
         }
       }
 
@@ -298,7 +295,6 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
         return
       }
       if (openSessionRef.current !== session) return
-      uploadedImageRef.current = null
       telemetryContext.run(() => onSuccess?.())
       onClose()
     } catch (e) {
@@ -346,7 +342,6 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   }
 
   const takeLatest = (latest: NewsEditData) => {
-    uploadedImageRef.current = null
     reset(formValues(latest))
     setBase(latest)
     setImagePreview(null)
@@ -540,10 +535,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
                     value=""
                     onChange={(e) => {
                       const file = e.target.files?.[0]
-                      if (file) {
-                        uploadedImageRef.current = null
-                        onChange(file)
-                      }
+                      if (file) onChange(file)
                     }}
                   />
                 </>

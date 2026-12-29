@@ -14,7 +14,7 @@ import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { eventDateErrorTranslationKey, resolveCampusEventDateRange } from "@/utils/eventDateTime"
 import { useMinuteClock } from "@/hooks/useMinuteClock"
 import { changedFields } from "@/utils/changedFields"
-import { awaitUpload } from "@/utils/awaitUpload"
+import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
 
 // dayjs extensions removed
 
@@ -66,7 +66,6 @@ export function useEventCardLogic({
     return () => {
       mountedRef.current = false
       editSessionRef.current += 1
-      uploadedImageRef.current = null
     }
   }, [])
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
@@ -75,7 +74,7 @@ export function useEventCardLogic({
   const [newImage, setNewImage] = useState<File | null>(null)
   const [imageLoading, setImageLoading] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const uploadedImageRef = useRef<{ file: File; url: string } | null>(null)
+  const [uploadedImageCache] = useState(createUploadedImageCache)
 
   // -- Edit Form State --
   // The form stays null until the user edits it, so it always reflects the card's
@@ -136,7 +135,6 @@ export function useEventCardLogic({
     (open: boolean) => {
       editSessionRef.current += 1
       clearConflict()
-      uploadedImageRef.current = null
       // Closing a draft does not cancel its already-dispatched server writes.
       // Keep busy until the entire earlier upload/PATCH chain settles.
       if (open) setEdit(null)
@@ -184,7 +182,6 @@ export function useEventCardLogic({
 
   // -- Side Effects --
   useEffect(() => {
-    uploadedImageRef.current = null
     if (newImage) {
       const url = URL.createObjectURL(newImage)
       setPreviewUrl(url)
@@ -222,8 +219,9 @@ export function useEventCardLogic({
       let imgUrl = values.image_url
       const image = newImage
       if (image) {
-        if (uploadedImageRef.current?.file === image) {
-          imgUrl = uploadedImageRef.current.url
+        const cachedImageUrl = uploadedImageCache.get(image)
+        if (cachedImageUrl !== undefined) {
+          imgUrl = cachedImageUrl
         } else {
           setImageLoading(true)
           const data = new FormData()
@@ -245,7 +243,7 @@ export function useEventCardLogic({
             uploadedUrl = uploadRes.data.url
           }
           imgUrl = uploadedUrl
-          if (isCurrentEdit()) uploadedImageRef.current = { file: image, url: uploadedUrl }
+          uploadedImageCache.set(image, uploadedUrl)
           setImageLoading(false)
         }
       }
@@ -267,7 +265,6 @@ export function useEventCardLogic({
       // Refresh mounted consumers even when this particular editor was closed.
       if (mountedRef.current) telemetryContext.run(() => onChange?.())
       if (isCurrentEdit()) {
-        uploadedImageRef.current = null
         setEditOpen(false)
         setNewImage(null)
         clearConflict()
@@ -289,7 +286,6 @@ export function useEventCardLogic({
 
   const takeLatest = (latest: EventFormDraft) => {
     setEdit({ draft: latest, opened: latest })
-    uploadedImageRef.current = null
     setNewImage(null)
     conflict.accept()
   }

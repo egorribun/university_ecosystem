@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import { NEWS_CONTENT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH } from "@/features/news/schema"
-import { awaitUpload } from "@/utils/awaitUpload"
+import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
 import { IMAGE_UPLOAD_ACCEPT, checkImageUpload, type ImageUploadRefusal } from "@/constants/uploads"
 
 /* ── Form field helper ── */
@@ -110,7 +110,7 @@ export function NewsDetailEditDialog({
   const imageCheckIdRef = useRef(0)
   const pendingImageCheckRef = useRef<Promise<File | null> | null>(null)
   const savingRef = useRef(false)
-  const uploadedImageRef = useRef<{ file: File; url: string } | null>(null)
+  const [uploadedImageCache] = useState(createUploadedImageCache)
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
@@ -138,7 +138,6 @@ export function NewsDetailEditDialog({
     dirtyRef.current = false
     clearConflict()
     setNewImage(null)
-    uploadedImageRef.current = null
     setPreviewUrl(null)
     if (imageInputRef.current) imageInputRef.current.value = ""
   }, [open, newsId, language, cancelUpload, clearConflict])
@@ -149,7 +148,6 @@ export function NewsDetailEditDialog({
       imageCheckIdRef.current += 1
       pendingImageCheckRef.current = null
       savingRef.current = false
-      uploadedImageRef.current = null
       cancelUpload()
     },
     [cancelUpload]
@@ -212,7 +210,6 @@ export function NewsDetailEditDialog({
     setImageRefusal(null)
     setPreviewUrl(null)
     if (imageInputRef.current) imageInputRef.current.value = ""
-    uploadedImageRef.current = null
     setNewImage(null)
   }, [])
 
@@ -243,7 +240,6 @@ export function NewsDetailEditDialog({
       setImageRefusal(refusal)
       if (refusal) return null
       dirtyRef.current = true
-      uploadedImageRef.current = null
       setNewImage(file)
       setPreviewUrl(URL.createObjectURL(file))
       return file
@@ -273,8 +269,9 @@ export function NewsDetailEditDialog({
       }
       let finalImageUrl = values.image_url
       if (image) {
-        if (uploadedImageRef.current?.file === image) {
-          finalImageUrl = uploadedImageRef.current.url
+        const cachedImageUrl = uploadedImageCache.get(image)
+        if (cachedImageUrl !== undefined) {
+          finalImageUrl = cachedImageUrl
         } else {
           const controller = new AbortController()
           uploadAbortRef.current = controller
@@ -292,7 +289,7 @@ export function NewsDetailEditDialog({
             if (openingRef.current === opening) setImageLoading(false)
           }
           if (controller.signal.aborted) return
-          uploadedImageRef.current = { file: image, url: finalImageUrl }
+          uploadedImageCache.set(image, finalImageUrl)
         }
       }
       const { data } = await telemetryContext.run(() =>
