@@ -207,7 +207,10 @@ privileged `workflow_dispatch`/`workflow_run` jobs; the canonical image builder
 is main-only and `reusable-build-and-sign.yml` uses a per-image BuildKit cache
 scope.  PR frontend npm caches use `frontend/package-lock.json`, while the
 release tool's npm cache uses the repository-root `package-lock.json`.
-No focused contract test currently protects the two pre-commit namespaces;
+`tests/test_precommit_cache_boundary_contract.py` verifies that the two
+pre-commit cache namespaces and `~/.cache/pre-commit` appear only in `ci.yml`
+and never in privileged `workflow_dispatch`, `workflow_run`, release, or
+deploy workflows;
 `test_reusable_node_cache_never_restores_stale_node_modules` checks that the
 reusable npm cache contains only lock-bound package downloads.
 This is not a complete cache-trust certification: no focused contract proves

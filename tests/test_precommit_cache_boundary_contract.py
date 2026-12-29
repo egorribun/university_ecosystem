@@ -1,0 +1,121 @@
+"""Contract tests isolating CI pre-commit cache namespaces."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOWS_DIR = ROOT / ".github" / "workflows"
+CI_WORKFLOW_NAME = "ci.yml"
+PRECOMMIT_CACHE_MARKERS = (
+    "pre-commit-fast-v2",
+    "pre-commit-security-types-v2",
+    "~/.cache/pre-commit",
+)
+PRIVILEGED_TRIGGERS = frozenset({"workflow_dispatch", "workflow_run"})
+PRIVILEGED_NAME_FRAGMENTS = ("release", "deploy")
+
+
+def _iter_workflow_paths() -> list[Path]:
+    paths = [
+        *WORKFLOWS_DIR.glob("*.yml"),
+        *WORKFLOWS_DIR.glob("*.yaml"),
+    ]
+    return sorted(paths)
+
+
+def _load_workflow(path: Path) -> dict[str, Any]:
+    parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert isinstance(parsed, dict), f"Expected mapping in {path.name}"
+    return parsed
+
+
+def _iter_strings(node: Any) -> Iterator[str]:
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if isinstance(key, str):
+                yield key
+            yield from _iter_strings(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _iter_strings(item)
+
+
+def _trigger_names(workflow: dict[str, Any]) -> set[str]:
+    # YAML 1.1 safe_load parses the unquoted top-level `on` key as boolean True.
+    raw = workflow[True] if True in workflow else workflow.get("on")
+    if isinstance(raw, str):
+        return {raw}
+    if isinstance(raw, list):
+        return {item for item in raw if isinstance(item, str)}
+    if isinstance(raw, dict):
+        return {key for key in raw if isinstance(key, str)}
+    return set()
+
+
+def _is_privileged_workflow(path: Path, workflow: dict[str, Any]) -> bool:
+    lower_name = path.name.lower()
+    if any(fragment in lower_name for fragment in PRIVILEGED_NAME_FRAGMENTS):
+        return True
+    return bool(_trigger_names(workflow) & PRIVILEGED_TRIGGERS)
+
+
+def test_precommit_cache_markers_stay_confined_to_ci_workflow() -> None:
+    workflows = _iter_workflow_paths()
+    assert workflows, "Expected workflow definitions under .github/workflows"
+
+    found: dict[str, list[str]] = {marker: [] for marker in PRECOMMIT_CACHE_MARKERS}
+    for path in workflows:
+        workflow = _load_workflow(path)
+        strings = list(_iter_strings(workflow))
+        for marker in PRECOMMIT_CACHE_MARKERS:
+            if any(marker in value for value in strings):
+                found[marker].append(path.name)
+
+    for marker, owners in found.items():
+        assert owners == [CI_WORKFLOW_NAME], (
+            f"Expected {marker!r} only in {CI_WORKFLOW_NAME}, got {owners}"
+        )
+
+
+def test_privileged_workflows_never_reference_precommit_cache_markers() -> None:
+    for path in _iter_workflow_paths():
+        workflow = _load_workflow(path)
+        if not _is_privileged_workflow(path, workflow):
+            continue
+        strings = list(_iter_strings(workflow))
+        for marker in PRECOMMIT_CACHE_MARKERS:
+            assert not any(marker in value for value in strings), (
+                f"Privileged workflow {path.name} references {marker!r}"
+            )
+
+
+def test_ci_precommit_cache_steps_are_read_only_and_disjoint() -> None:
+    ci_workflow = _load_workflow(WORKFLOWS_DIR / CI_WORKFLOW_NAME)
+    assert not (_trigger_names(ci_workflow) & PRIVILEGED_TRIGGERS)
+
+    jobs = ci_workflow.get("jobs", {})
+    expected_jobs = {
+        "pre-commit-check": "pre-commit-fast-v2-",
+        "pre-commit-security-and-types": "pre-commit-security-types-v2-",
+    }
+    for job_id, key_prefix in expected_jobs.items():
+        job = jobs[job_id]
+        assert job.get("permissions") == {"contents": "read"}, job_id
+        cache_steps = [
+            step
+            for step in job.get("steps", [])
+            if isinstance(step, dict)
+            and str(step.get("uses", "")).startswith("actions/cache@")
+        ]
+        assert len(cache_steps) == 1, job_id
+        inputs = cache_steps[0].get("with", {})
+        assert inputs.get("path") == "~/.cache/pre-commit", job_id
+        assert str(inputs.get("key", "")).startswith(key_prefix), job_id
+        assert "restore-keys" not in inputs, job_id
