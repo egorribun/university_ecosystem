@@ -44,6 +44,8 @@ guard_required=1
 compose_command=
 compose_command_index=0
 expect_project=0
+probe_project_set=0
+probe_project=
 argument_index=0
 for argument; do
   argument_index=$((argument_index + 1))
@@ -53,12 +55,14 @@ for argument; do
       exit 2 ;;
   esac
   if [ "$expect_project" -eq 1 ]; then
+    probe_project_set=1
+    probe_project=$argument
     expect_project=0
     continue
   fi
   case "$argument" in
     -p|--project-name) expect_project=1 ;;
-    --project-name=*) ;;
+    --project-name=*) probe_project_set=1; probe_project=${argument#*=} ;;
     -*)
       echo "scripts/dc.sh: Unsupported global Compose option; refusing an unreviewed command shape." >&2
       exit 2 ;;
@@ -184,33 +188,72 @@ if [ "$guard_required" -eq 1 ]; then
     fi
 fi
 
+is_dry_run=0
+if [ "$compose_command" = down ]; then
+  argument_index=0
+  for argument; do
+    argument_index=$((argument_index + 1))
+    if [ "$argument_index" -gt "$compose_command_index" ] && [ "$argument" = "--dry-run" ]; then
+      is_dry_run=1
+      break
+    fi
+  done
+fi
 # Temporal and the file processor carry the "temporal" profile; without it these
 # commands would leave containers started with -Temporal untouched.
 case "$compose_command" in
   down|stop|ps|logs|images|top|events|port|kill|rm) set -- --profile temporal "$@" ;;
 esac
 docker compose -f docker-compose.full.yml --env-file "$ENV_FILE" "$@"
-if [ "$compose_command" = down ] && grep -Eq '^[[:space:]]*FILE_PROCESSING_ENABLED[[:space:]]*=' "$ENV_FILE"; then
-  tmp_env=$(mktemp "$ROOT/.env.docker.tmp.XXXXXX")
-  trap 'rm -f "$tmp_env"' EXIT
-  awk_status=0
+if [ "$compose_command" = down ] && [ "$is_dry_run" -eq 0 ] && grep -Eq '^[[:space:]]*FILE_PROCESSING_ENABLED[[:space:]]*=' "$ENV_FILE"; then
+  needs_fp_reset=0
+  check_status=0
   awk -v BINMODE=3 '{
-    cr = sub(/\r$/, "") ? "\r" : ""
+    sub(/\r$/, "")
     if ($0 ~ /^[[:space:]]*FILE_PROCESSING_ENABLED[[:space:]]*=/ && $0 != "FILE_PROCESSING_ENABLED=false") {
-      changed = 1
-      print "FILE_PROCESSING_ENABLED=false" cr
-    } else {
-      print $0 cr
+      found = 1
     }
   }
   END {
-    exit (changed ? 0 : 10)
-  }' "$ENV_FILE" > "$tmp_env" || awk_status=$?
-  if [ "$awk_status" -eq 0 ]; then
-    cat "$tmp_env" > "$ENV_FILE"
-  elif [ "$awk_status" -ne 10 ]; then
-    exit "$awk_status"
+    exit (found ? 0 : 10)
+  }' "$ENV_FILE" || check_status=$?
+  if [ "$check_status" -eq 0 ]; then
+    needs_fp_reset=1
+  elif [ "$check_status" -ne 10 ]; then
+    exit "$check_status"
   fi
-  rm -f "$tmp_env"
-  trap - EXIT
+  if [ "$needs_fp_reset" -eq 1 ]; then
+    if [ "$probe_project_set" -eq 1 ]; then
+      set -- -p "$probe_project" --profile temporal ps -q file-processor
+    else
+      set -- --profile temporal ps -q file-processor
+    fi
+    if fp_running=$(docker compose -f docker-compose.full.yml --env-file "$ENV_FILE" "$@" 2>/dev/null); then
+      fp_running=$(printf '%s' "$fp_running" | tr -d '[:space:]')
+      if [ -z "$fp_running" ]; then
+        tmp_env=$(mktemp "$ROOT/.env.docker.tmp.XXXXXX")
+        trap 'rm -f "$tmp_env"' EXIT
+        awk_status=0
+        awk -v BINMODE=3 '{
+          cr = sub(/\r$/, "") ? "\r" : ""
+          if ($0 ~ /^[[:space:]]*FILE_PROCESSING_ENABLED[[:space:]]*=/ && $0 != "FILE_PROCESSING_ENABLED=false") {
+            changed = 1
+            print "FILE_PROCESSING_ENABLED=false" cr
+          } else {
+            print $0 cr
+          }
+        }
+        END {
+          exit (changed ? 0 : 10)
+        }' "$ENV_FILE" > "$tmp_env" || awk_status=$?
+        if [ "$awk_status" -eq 0 ]; then
+          cat "$tmp_env" > "$ENV_FILE"
+        elif [ "$awk_status" -ne 10 ]; then
+          exit "$awk_status"
+        fi
+        rm -f "$tmp_env"
+        trap - EXIT
+      fi
+    fi
+  fi
 fi
