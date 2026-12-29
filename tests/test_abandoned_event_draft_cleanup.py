@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -577,3 +578,105 @@ async def test_abandoned_draft_deletes_unreferenced_event_files_and_keeps_shared
     ]
     assert unique_file_url in backend.deleted
     assert shared_file_url not in backend.deleted
+
+
+@pytest.mark.asyncio
+async def test_abandoned_draft_keeps_event_file_referenced_under_alternate_url_or_other_table(
+    db_session: AsyncSession,
+) -> None:
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(hours=25)
+    draft_shared_url = "/static/event_files/event_shared_abcd1234.pdf"
+    live_shared_url = "event_files/event_shared_abcd1234.pdf"
+    draft_news_url = "/static/event_files/event_news_ef567890.pdf"
+
+    draft_alt = await repo.create(_draft_data("Draft with alternate url", old_time))
+    live = await repo.create(
+        _draft_data("Live event with shared file", old_time, is_active=True)
+    )
+    draft_news = await repo.create(
+        _draft_data("Draft with news-referenced file", old_time)
+    )
+    db_session.add_all(
+        [
+            EventFile(event_id=draft_alt.id, file_url=draft_shared_url),
+            EventFile(event_id=live.id, file_url=live_shared_url),
+            EventFile(event_id=draft_news.id, file_url=draft_news_url),
+            News(
+                title="News referencing event file",
+                content="See event_news_ef567890.pdf for details.",
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    backend = _Backend([])
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 2
+    assert await _event_ids(db_session) == {live.id}
+    remaining_files = (await db_session.execute(sa.select(EventFile))).scalars().all()
+    assert [(item.event_id, item.file_url) for item in remaining_files] == [
+        (live.id, live_shared_url)
+    ]
+    assert draft_shared_url not in backend.deleted
+    assert draft_news_url not in backend.deleted
+
+
+@pytest.mark.asyncio
+async def test_abandoned_draft_deletes_event_files_via_single_returning_statement(
+    db_session: AsyncSession,
+) -> None:
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(hours=25)
+    file_url = "/static/event_files/event_only_12345678.pdf"
+
+    draft = await repo.create(_draft_data("Draft with one file", old_time))
+    db_session.add(EventFile(event_id=draft.id, file_url=file_url))
+    await db_session.commit()
+
+    bind = db_session.bind
+    assert bind is not None
+    sync_engine = bind.sync_engine
+    statements: list[str] = []
+
+    def _capture(
+        _conn: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: object,
+    ) -> None:
+        statements.append(statement)
+
+    backend = _Backend([])
+    event.listen(sync_engine, "before_cursor_execute", _capture)
+    try:
+        deleted = await cleanup_abandoned_event_drafts(
+            db=db_session,
+            backend=backend,
+            now=NOW,
+        )
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", _capture)
+
+    assert deleted == 1
+    assert await _event_ids(db_session) == set()
+    normalized = [" ".join(stmt.lower().split()) for stmt in statements]
+    assert not any(
+        stmt.startswith("select ")
+        and "from event_files" in stmt
+        and "union all" not in stmt
+        for stmt in normalized
+    )
+    delete_event_file_stmts = [
+        stmt for stmt in normalized if stmt.startswith("delete from event_files")
+    ]
+    assert len(delete_event_file_stmts) == 1
+    assert "returning" in delete_event_file_stmts[0]
+    assert file_url in backend.deleted

@@ -18,8 +18,10 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from itertools import batched
+from pathlib import PurePosixPath
 from time import monotonic
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import (
     JSON,
@@ -218,20 +220,49 @@ async def find_unreferenced_event_images(
     return await _without_references(db, candidates)
 
 
-async def is_referenced(db: AsyncSession, key: str) -> bool:
-    """Ask the database, now, whether anything mentions this object."""
-    wanted = _random_part(key.lower())
+async def _any_table_contains(db: AsyncSession, needle: str) -> bool:
+    """Return True if any searchable column in any table contains ``needle``."""
+    lowered = needle.lower()
     found = await db.scalar(
         union_all(
             *(
                 select(literal(1))
                 .select_from(table)
-                .where(_row_text(columns).contains(wanted, autoescape=True))
+                .where(_row_text(columns).contains(lowered, autoescape=True))
                 for table, columns in _reference_tables(db.get_bind().dialect.name)
             )
         ).limit(1)
     )
     return found is not None
+
+
+async def is_referenced(db: AsyncSession, key: str) -> bool:
+    """Ask the database, now, whether anything mentions this object."""
+    return await _any_table_contains(db, _random_part(key))
+
+
+def _file_url_reference_needle(file_url: str, storage: object) -> str:
+    """Extract the canonical basename used to search for references to ``file_url``."""
+    key: object = None
+    extract_relative = getattr(storage, "_extract_relative_path", None)
+    extract_key = getattr(storage, "_extract_key", None)
+    if callable(extract_relative):
+        key = extract_relative(file_url)
+    elif callable(extract_key):
+        key = extract_key(file_url)
+    if key:
+        return PurePosixPath(str(key).replace("\\", "/")).name
+    return PurePosixPath(urlsplit(file_url).path).name or file_url.strip()
+
+
+async def _is_file_url_referenced(
+    db: AsyncSession, file_url: str, storage: object
+) -> bool:
+    """Return True when ``file_url`` is empty or referenced anywhere in the database."""
+    needle = _file_url_reference_needle(file_url, storage)
+    if not needle:
+        return True
+    return await _any_table_contains(db, needle)
 
 
 def _expired_uploads(
@@ -483,14 +514,17 @@ async def cleanup_abandoned_event_drafts(
             dict.fromkeys(
                 url
                 for url in (
-                    await db.scalars(
-                        select(EventFile.file_url).where(EventFile.event_id == draft_id)
+                    await db.execute(
+                        delete(EventFile)
+                        .where(EventFile.event_id == draft_id)
+                        .returning(EventFile.file_url)
                     )
-                ).all()
+                )
+                .scalars()
+                .all()
                 if url
             )
         )
-        await db.execute(delete(EventFile).where(EventFile.event_id == draft_id))
         result = await db.execute(
             delete(Event)
             .where(
@@ -520,10 +554,7 @@ async def cleanup_abandoned_event_drafts(
                     )
 
         for file_url in file_urls:
-            still_used = await db.scalar(
-                select(EventFile.id).where(EventFile.file_url == file_url).limit(1)
-            )
-            if still_used is None:
+            if not await _is_file_url_referenced(db, file_url, storage):
                 try:
                     await storage.delete_file(file_url)
                 except (FileNotFoundError, OSError) as exc:
