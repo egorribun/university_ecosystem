@@ -847,3 +847,92 @@ async def test_upload_avatar_preserves_original_error_when_pre_lock_cleanup_fail
     assert events == [
         {"event": "profile_media_failure_cleanup_failed", "log_level": "warning"}
     ]
+
+
+@pytest.mark.asyncio
+async def test_upload_avatar_rejects_inactive_anonymized_user_and_deletes_upload() -> (
+    None
+):
+    erased_user = SimpleNamespace(
+        id=OWNER_ID,
+        is_active=False,
+        profile=SimpleNamespace(avatar_url=None),
+    )
+    uow = _uow(erased_user)
+    events: list[str] = []
+
+    async def record_rollback() -> None:
+        events.append("rollback")
+
+    async def record_delete(*_args: object, **_kwargs: object) -> None:
+        events.append("delete_static_file")
+
+    uow.rollback = AsyncMock(side_effect=record_rollback)
+    delete = AsyncMock(side_effect=record_delete)
+
+    with (
+        patch.object(
+            media_service, "save_upload", new=AsyncMock(return_value=AVATAR_URL)
+        ),
+        patch.object(media_service, "delete_static_file", new=delete),
+    ):
+        with pytest.raises(EntityNotFound):
+            await UserMediaService(uow).upload_avatar(OWNER_ID, _upload())
+
+    assert events == ["rollback", "delete_static_file"]
+    delete.assert_awaited_once_with(AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar")
+    uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upload_avatar_rolls_back_before_deleting_uncommitted_upload_on_lock_error() -> (
+    None
+):
+    uow = _uow(None)
+    events: list[str] = []
+    uow.users.get_orm_for_update_with_relations.side_effect = SQLAlchemyError(
+        "deadlock"
+    )
+
+    async def record_rollback() -> None:
+        events.append("rollback")
+
+    async def record_delete(*_args: object, **_kwargs: object) -> None:
+        events.append("delete_static_file")
+
+    uow.rollback = AsyncMock(side_effect=record_rollback)
+    delete = AsyncMock(side_effect=record_delete)
+
+    with (
+        patch.object(
+            media_service, "save_upload", new=AsyncMock(return_value=AVATAR_URL)
+        ),
+        patch.object(media_service, "delete_static_file", new=delete),
+    ):
+        with pytest.raises(SQLAlchemyError):
+            await UserMediaService(uow).upload_avatar(OWNER_ID, _upload())
+
+    assert events == ["rollback", "delete_static_file"]
+    delete.assert_awaited_once_with(AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar")
+
+
+@pytest.mark.asyncio
+async def test_upload_avatar_logs_and_still_deletes_upload_when_pre_lock_rollback_fails() -> (
+    None
+):
+    uow = _uow(None)
+    uow.rollback.side_effect = RuntimeError("rollback boom")
+    delete = AsyncMock()
+
+    with (
+        patch.object(
+            media_service, "save_upload", new=AsyncMock(return_value=AVATAR_URL)
+        ),
+        patch.object(media_service, "delete_static_file", new=delete),
+        captured_log_events(media_service) as events,
+    ):
+        with pytest.raises(EntityNotFound):
+            await UserMediaService(uow).upload_avatar(OWNER_ID, _upload())
+
+    delete.assert_awaited_once_with(AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar")
+    assert {"event": "profile_media_rollback_failed", "log_level": "warning"} in events

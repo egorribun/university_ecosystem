@@ -177,11 +177,15 @@ class UserMediaService:
         # _to_dto() remains the one private call pending a public to_dto().
         try:
             db_user = await self.repo.get_orm_for_update_with_relations(user_identity)
-            if not db_user:
+            if not db_user or getattr(db_user, "is_active", True) is False:
                 raise EntityNotFound("User", user_identity)
         except (
             Exception
         ):  # RZ-22-01-JUSTIFIED: clean uncommitted upload before re-raise
+            try:
+                await self.uow.rollback()
+            except Exception:  # RZ-22-01-JUSTIFIED: preserve original if rollback fails
+                logger.warning("profile_media_rollback_failed")
             try:
                 await delete_static_file(
                     file_url, owner_id=user_identity, media_kind="avatar"
