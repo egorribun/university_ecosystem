@@ -99,13 +99,13 @@ export const markAllNotificationsRead = () =>
 export const clearNotifications = () =>
   clearNotificationsApiV1NotificationsDelete({ throwOnError: true })
 
-export const checkSchedule = async (lookaheadMinutes: number = 15) => {
+export const checkSchedule = async () => {
   // The bell asks for this check at mount, in case the background worker is
   // idle, and nobody waits for the answer. A 429 holds back this request only;
   // a client-wide pause would also hold back the page the user is opening.
   const background: Pick<ApiRequestConfig, "backgroundRequest"> = { backgroundRequest: true }
   const result = await checkScheduleAndGenerateApiV1NotificationsCheckSchedulePost({
-    query: { lookahead_minutes: lookaheadMinutes },
+    query: { lookahead_minutes: 15 },
     ...background,
   })
   if (result.error) throw result.error
