@@ -2,8 +2,13 @@ type StoriesApiModule = typeof import("@/api/stories")
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { AxiosError } from "axios"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ChangeEventHandler, ReactNode } from "react"
+import {
+  acceptBrowserSessionGeneration,
+  invalidateSessionEpoch,
+  rotateBrowserSession,
+} from "@/stores/sessionEpoch"
 import enCommon from "@/i18n/locales/en/common.json"
 import enStories from "@/i18n/locales/en/stories.json"
 import ruCommon from "@/i18n/locales/ru/common.json"
@@ -338,6 +343,187 @@ describe("StoriesAdmin admin list", () => {
     expect(
       screen.queryByRole("button", { name: enCommon.buttons.loadMore })
     ).not.toBeInTheDocument()
+  })
+
+  it("hides Load more and keeps existing stories when a full page contains only duplicates", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      makeStory({
+        id: `story-${index + 1}`,
+        title: `Campus story ${index + 1}`,
+      })
+    )
+    mocks.getStories
+      .mockResolvedValueOnce({ data: firstPage })
+      .mockResolvedValueOnce({ data: firstPage })
+
+    renderStoriesAdmin()
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*100$/ })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.loadMore }))
+
+    await waitFor(() => {
+      expect(mocks.getStories).toHaveBeenCalledTimes(2)
+      expect(
+        screen.queryByRole("button", { name: enCommon.buttons.loadMore })
+      ).not.toBeInTheDocument()
+    })
+    expect(
+      screen.getByRole("heading", { level: 2, name: /^All stories\s*100$/ })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps loaded stories on a Load more error and allows retrying", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      makeStory({
+        id: `story-${index + 1}`,
+        title: `Campus story ${index + 1}`,
+      })
+    )
+    const extraStory = makeStory({
+      id: "story-101",
+      title: "Campus story 101",
+    })
+    mocks.getStories
+      .mockResolvedValueOnce({ data: firstPage })
+      .mockRejectedValueOnce(new AxiosError("Request failed"))
+      .mockResolvedValueOnce({ data: [extraStory] })
+
+    renderStoriesAdmin()
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*100$/ })
+    ).toBeInTheDocument()
+
+    const loadMoreButton = screen.getByRole("button", { name: enCommon.buttons.loadMore })
+    fireEvent.click(loadMoreButton)
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(enStories.errors.loadFailed)
+    expect(
+      screen.getByRole("heading", { level: 2, name: /^All stories\s*100$/ })
+    ).toBeInTheDocument()
+    expect(loadMoreButton).toBeEnabled()
+
+    fireEvent.click(loadMoreButton)
+
+    await findStoryCard(extraStory.title)
+    expect(mocks.getStories).toHaveBeenCalledTimes(3)
+    expect(mocks.getStories).toHaveBeenNthCalledWith(3, "/stories/all", {
+      params: { limit: 100, offset: 100 },
+      headers: { "Cache-Control": "no-cache, no-store" },
+    })
+    expect(
+      screen.getByRole("heading", { level: 2, name: /^All stories\s*101$/ })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: enCommon.buttons.loadMore })
+    ).not.toBeInTheDocument()
+  })
+
+  it("ignores a duplicate synchronous click on Load more", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      makeStory({
+        id: `story-${index + 1}`,
+        title: `Campus story ${index + 1}`,
+      })
+    )
+    const extraStory = makeStory({
+      id: "story-101",
+      title: "Campus story 101",
+    })
+    let resolveNext!: (value: { data: StoryItem[] }) => void
+    const pendingNext = new Promise<{ data: StoryItem[] }>((resolve) => {
+      resolveNext = resolve
+    })
+    mocks.getStories.mockResolvedValueOnce({ data: firstPage }).mockReturnValueOnce(pendingNext)
+
+    renderStoriesAdmin()
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*100$/ })
+    ).toBeInTheDocument()
+
+    const loadMoreButton = screen.getByRole("button", { name: enCommon.buttons.loadMore })
+    act(() => {
+      loadMoreButton.click()
+      loadMoreButton.click()
+    })
+
+    expect(mocks.getStories).toHaveBeenCalledTimes(2)
+    expect(loadMoreButton).toBeDisabled()
+
+    await act(async () => {
+      resolveNext({ data: [extraStory] })
+      await pendingNext
+    })
+
+    await findStoryCard(extraStory.title)
+    expect(
+      screen.getByRole("heading", { level: 2, name: /^All stories\s*101$/ })
+    ).toBeInTheDocument()
+  })
+
+  it("discards a stale Load more response after the session rotates", async () => {
+    const generationKey = "ecosystem.session.generation.v1"
+    localStorage.removeItem(generationKey)
+    acceptBrowserSessionGeneration()
+    rotateBrowserSession()
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      makeStory({
+        id: `story-${index + 1}`,
+        title: `Campus story ${index + 1}`,
+      })
+    )
+    const staleStory = makeStory({
+      id: "story-stale",
+      title: "Stale session story",
+    })
+    const freshStory = makeStory({
+      id: "story-fresh",
+      title: "Fresh session story",
+    })
+    let resolveStale!: (value: { data: StoryItem[] }) => void
+    const pendingStale = new Promise<{ data: StoryItem[] }>((resolve) => {
+      resolveStale = resolve
+    })
+    mocks.getStories
+      .mockResolvedValueOnce({ data: firstPage })
+      .mockReturnValueOnce(pendingStale)
+      .mockResolvedValueOnce({ data: [freshStory] })
+
+    const { unmount } = renderStoriesAdmin()
+    try {
+      expect(
+        await screen.findByRole("heading", { level: 2, name: /^All stories\s*100$/ })
+      ).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.loadMore }))
+      await waitFor(() => expect(mocks.getStories).toHaveBeenCalledTimes(2))
+
+      await act(async () => {
+        invalidateSessionEpoch()
+        rotateBrowserSession()
+        resolveStale({ data: [staleStory] })
+        await pendingStale
+        await Promise.resolve()
+      })
+
+      await findStoryCard(freshStory.title)
+      expect(
+        screen.queryByRole("heading", { level: 3, name: staleStory.title })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole("heading", { level: 2, name: /^All stories\s*1$/ })
+      ).toBeInTheDocument()
+    } finally {
+      unmount()
+      localStorage.removeItem(generationKey)
+      acceptBrowserSessionGeneration()
+    }
   })
 
   it.each([

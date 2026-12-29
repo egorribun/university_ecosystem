@@ -721,7 +721,7 @@ function StoriesAdminSession({
       if (!isCurrent()) return
       const data = Array.isArray(response.data) ? response.data : []
       setStories(data)
-      setHasMore(data.length >= STORIES_PAGE_SIZE && data.length < MAX_STORIES_OFFSET)
+      setHasMore(data.length >= STORIES_PAGE_SIZE && data.length <= MAX_STORIES_OFFSET)
     } catch (error: unknown) {
       if (isCurrent()) setListError(getErrorMessage(error, t("stories:errors.loadFailed")))
     } finally {
@@ -760,7 +760,7 @@ function StoriesAdminSession({
       setHasMore(
         data.length >= STORIES_PAGE_SIZE &&
           unique.length > 0 &&
-          nextStories.length < MAX_STORIES_OFFSET
+          nextStories.length <= MAX_STORIES_OFFSET
       )
     } catch (error: unknown) {
       if (isCurrent()) setListError(getErrorMessage(error, t("stories:errors.loadFailed")))
