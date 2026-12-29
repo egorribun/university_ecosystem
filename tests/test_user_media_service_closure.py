@@ -994,3 +994,25 @@ async def test_upload_and_delete_avatar_preserve_pending_email(
     deleted = await service.delete_avatar(actor)
     assert deleted.avatar_url is None
     assert deleted.pending_email == pending_email
+
+
+@pytest.mark.asyncio
+async def test_upload_avatar_cleans_up_when_pre_lock_lookup_is_cancelled() -> None:
+    user = SimpleNamespace(id=OWNER_ID, profile=SimpleNamespace(avatar_url=None))
+    uow = _uow(user)
+    uow.users.get_orm_for_update_with_relations.side_effect = asyncio.CancelledError(
+        "cancelled"
+    )
+    delete = AsyncMock()
+
+    with (
+        patch.object(
+            media_service, "save_upload", new=AsyncMock(return_value=AVATAR_URL)
+        ),
+        patch.object(media_service, "delete_static_file", new=delete),
+    ):
+        with pytest.raises(asyncio.CancelledError):
+            await UserMediaService(uow).upload_avatar(user.id, _upload())
+
+    uow.rollback.assert_awaited_once()
+    delete.assert_awaited_once_with(AVATAR_URL, owner_id=user.id, media_kind="avatar")

@@ -184,7 +184,7 @@ class UserMediaService:
             if not db_user or getattr(db_user, "is_active", True) is False:
                 raise EntityNotFound("User", user_identity)
         except (
-            Exception
+            BaseException
         ):  # RZ-22-01-JUSTIFIED: clean uncommitted upload before re-raise
             try:
                 await self.uow.rollback()
