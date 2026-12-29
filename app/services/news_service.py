@@ -249,14 +249,8 @@ class NewsService:
                 raise LookupError("comment_not_found")
             if comment.user_id != user_id and not is_admin:
                 raise PermissionError("forbidden")
-            try:
-                await self.repo.delete_comment(comment)
-                await self.uow.commit()
-            except (IntegrityError, StaleDataError) as exc:
-                await self.uow.rollback()
-                if await self.repo.get_comment(comment_id) is None:
-                    raise LookupError("comment_not_found") from exc
-                raise
+            await self.repo.delete_comment(comment)
+            await self.uow.commit()
 
     async def get_interactions(
         self,

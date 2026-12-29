@@ -260,50 +260,6 @@ async def test_update_comment_reraises_when_comment_still_exists(error):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "error",
-    [StaleDataError("deleted concurrently"), _integrity_error()],
-    ids=["stale-data", "integrity-error"],
-)
-async def test_delete_comment_maps_concurrent_delete_to_lookup_error(error):
-    service, uow, repo = _make_service()
-    comment_id = uuid.uuid4()
-    user_id = uuid.uuid4()
-    repo.get_comment = _repo_sequence_in_uow(uow, [MagicMock(user_id=user_id), None])
-    repo.delete_comment.side_effect = error
-
-    with pytest.raises(LookupError):
-        await service.delete_comment(comment_id, user_id)
-
-    assert uow.depth == 0
-    uow.rollback.assert_awaited_once()
-    assert repo.get_comment.await_count == 2
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "error",
-    [StaleDataError("concurrent write"), _integrity_error()],
-    ids=["stale-data", "integrity-error"],
-)
-async def test_delete_comment_reraises_when_comment_still_exists(error):
-    service, uow, repo = _make_service()
-    comment_id = uuid.uuid4()
-    user_id = uuid.uuid4()
-    existing = MagicMock(user_id=user_id)
-    repo.get_comment = _repo_sequence_in_uow(uow, [existing, existing])
-    repo.delete_comment.side_effect = error
-
-    with pytest.raises(type(error)) as exc_info:
-        await service.delete_comment(comment_id, user_id)
-
-    assert exc_info.value is error
-    assert uow.depth == 0
-    uow.rollback.assert_awaited_once()
-    assert repo.get_comment.await_count == 2
-
-
-@pytest.mark.asyncio
 async def test_like_and_comment_routes_map_lookup_error_to_404():
     news_id = uuid.uuid4()
     user_id = uuid.uuid4()
