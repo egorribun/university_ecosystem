@@ -97,13 +97,6 @@ body {
   background-color: var(--initial-bg, #100f0e) !important;
   min-height: 100dvh;
   height: auto;
-  opacity: 0;
-  transition: opacity 0.15s ease-in;
-}
-
-#root.ready,
-.lhci-mode #root {
-  opacity: 1;
 }
 
 html::before,
@@ -472,23 +465,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
           >
             LHCI RENDER START
           </div>
-          {/*
-           `className="ready"` rendered server-side via JSX
-          so the opacity-1 state is in the SSR HTML from the start. Previously
-           main.tsx imperatively added `.ready` via classList.add post-
-          hydrateRoot; React 19 hydration is concurrent + may span multiple
-          frames, so the imperative mutation (even via requestAnimationFrame)
-          races React's hydration comparison → "won't be patched up" warning.
-          Emitting the class via JSX gives both SSR and client the same
-          attribute from the start — no mismatch.
-          Trade-off: the opacity 0 → 1 transition (INITIAL_PAINT_CSS at line ~115)
-          never fires now (#root starts at opacity 1). Acceptable for SSR (content
-          is already rendered, no FOUC to hide); for noscript users, the existing
-          <noscript><style>{`#root { display: block !important; }`}</style></noscript>
-          fallback below preserves visibility independently.
-          main.tsx still hides the lhci-marker on LHCI builds (separate concern).
-        */}
-          <div id="root" className="ready" data-ssr-auth={ssrAuthMarker}>
+          <div id="root" data-ssr-auth={ssrAuthMarker}>
             {children}
           </div>
           <noscript>
