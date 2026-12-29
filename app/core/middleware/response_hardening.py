@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any
 
@@ -31,6 +32,26 @@ def _ensure_vary_header(response: Response, header_name: str) -> None:
     _ensure_vary_on_headers(response.headers, header_name)
 
 
+_PRIVATE_FILE_PATH_RE = re.compile(
+    r"^/api/v1/(?:chats/[^/]+/attachments|events/[^/]+/files)/"
+)
+
+
+def _is_private_no_store_path(path: str) -> bool:
+    return (
+        path
+        in {
+            "/api/v1/users",
+            "/api/v1/admin",
+            "/api/v1/push/admin",
+            "/api/v1/search",
+            "/api/v1/search/",
+        }
+        or path.startswith(("/api/v1/users/", "/api/v1/admin/", "/api/v1/push/admin/"))
+        or bool(_PRIVATE_FILE_PATH_RE.match(path))
+    )
+
+
 def _apply_response_hardening_headers(
     headers: MutableHeaders,
     *,
@@ -42,9 +63,7 @@ def _apply_response_hardening_headers(
     if path.startswith("/static/") and status_code == 200:
         # Encourage browsers to keep avatars locally without marking them immutable.
         headers.setdefault("Cache-Control", "public, max-age=86400")
-    elif path == "/api/v1/users" or path.startswith(
-        ("/api/v1/users/", "/api/v1/admin/", "/api/v1/push/admin/")
-    ):
+    elif _is_private_no_store_path(path):
         headers.setdefault("Cache-Control", "private, no-store")
 
     acao = headers.get("access-control-allow-origin")

@@ -257,7 +257,7 @@ export function allowsStorage(response: Response): boolean {
   )
 }
 
-/** Applies to every private response, including events, attendance, attachments
+/** Applies to every private response, including events, attendance
  * and news interactions. Cookies (especially HttpOnly cookies) are not identity. */
 function sessionCachePlugin(
   scope: string,
@@ -299,14 +299,28 @@ function isPublicImageProxy(url: URL, request: Request): boolean {
 }
 
 function isUncachedPrivateApiPath(pathname: string): boolean {
+  let decoded = pathname
+  for (let pass = 0; pass < 2; pass++) {
+    let next: string
+    try {
+      next = decodeURIComponent(decoded)
+    } catch {
+      return true
+    }
+    if (next === decoded) break
+    decoded = next
+  }
   return (
-    pathname === "/api/v1/search" ||
-    pathname === "/api/v1/users" ||
-    pathname.startsWith("/api/v1/users/") ||
-    pathname.startsWith("/api/v1/admin/") ||
-    pathname.startsWith("/api/v1/push/admin/") ||
-    /^\/api\/v1\/chats\/[^/]+\/attachments\//.test(pathname) ||
-    /^\/api\/v1\/events\/[^/]+\/files\//.test(pathname)
+    decoded === "/api/v1/search" ||
+    decoded === "/api/v1/search/" ||
+    decoded === "/api/v1/users" ||
+    decoded.startsWith("/api/v1/users/") ||
+    decoded === "/api/v1/admin" ||
+    decoded.startsWith("/api/v1/admin/") ||
+    decoded === "/api/v1/push/admin" ||
+    decoded.startsWith("/api/v1/push/admin/") ||
+    /^\/api\/v1\/chats\/[^/]+\/attachments\//.test(decoded) ||
+    /^\/api\/v1\/events\/[^/]+\/files\//.test(decoded)
   )
 }
 

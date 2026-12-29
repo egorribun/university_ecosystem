@@ -662,6 +662,18 @@ describe("service-worker precaching and route bypass", () => {
         sameOrigin: true,
       })
     ).toBe(false)
+
+    const chatFileUrl = new URL("https://app.test/api/v1/chats/chat-1/attachments/file.pdf")
+    const chatFileRequest = createNavigateRequest(chatFileUrl.href)
+    const chatFileEvent = createFetchEvent(chatFileRequest).event
+    expect(
+      navRoute.match({
+        url: chatFileUrl,
+        request: chatFileRequest,
+        event: chatFileEvent,
+        sameOrigin: true,
+      })
+    ).toBe(false)
   })
 
   it.each(["/api/v1/chats/123/attachments/photo.png", "/api/v1/events/123/files/doc.pdf"])(
@@ -756,7 +768,48 @@ describe("service-worker precaching and route bypass", () => {
     "/api/v1/users",
     "/api/v1/users/123",
     "/api/v1/push/admin/topics/123",
-  ])("does not read from or write to CacheStorage for %s", async (pathname) => {
+  ])("evicts stale cache without reading or writing CacheStorage for %s", async (pathname) => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "private, no-store",
+          },
+        })
+    )
+    vi.stubGlobal("fetch", fetchMock)
+
+    const api = await import("../api")
+    api.initApiCaching()
+    const route = registeredApiRoutes[0]
+    expect(route).toBeDefined()
+
+    const url = new URL(`https://app.test${pathname}`)
+    const request = new Request(url.href, { method: "GET" })
+    const { event, waitUntilTasks } = createFetchEvent(request)
+
+    expect(route!.match({ url, request, event, sameOrigin: true })).toBe(true)
+    const response = await route!.handler({ url, request, event })
+    expect(response.status).toBe(200)
+    await Promise.allSettled(waitUntilTasks)
+
+    expect(trackedCaches.match).not.toHaveBeenCalled()
+    expect(trackedCaches.cache.match).not.toHaveBeenCalled()
+    expect(trackedCaches.cache.put).not.toHaveBeenCalled()
+    expect(trackedCaches.open).toHaveBeenCalledWith("api-cache:hash-a:scope-1")
+    expect(trackedCaches.cache.delete).toHaveBeenCalledWith(request)
+  })
+
+  it.each([
+    "/api/v1/%75sers/123",
+    "/api/v1/chats/chat-1/attachments%2Fsecret.pdf",
+    "/api/v1/events/ev-1/files%2Fdoc.pdf",
+    "/api/v1/search/",
+    "/api/v1/admin",
+    "/api/v1/push/admin",
+  ])("never reads from or writes to CacheStorage for bypass path %s", async (pathname) => {
     const fetchMock = vi.fn(
       async () =>
         new Response(JSON.stringify({ ok: true }), {
@@ -775,14 +828,44 @@ describe("service-worker precaching and route bypass", () => {
     const request = new Request(url.href, { method: "GET" })
     const { event, waitUntilTasks } = createFetchEvent(request)
 
-    if (route!.match({ url, request, event, sameOrigin: true })) {
-      const response = await route!.handler({ url, request, event })
-      expect(response.status).toBe(200)
-      await Promise.allSettled(waitUntilTasks)
-    }
+    expect(route!.match({ url, request, event, sameOrigin: true })).toBe(true)
+    const response = await route!.handler({ url, request, event })
+    expect(response.status).toBe(200)
+    await Promise.allSettled(waitUntilTasks)
 
     expect(trackedCaches.open).not.toHaveBeenCalled()
     expect(trackedCaches.match).not.toHaveBeenCalled()
+    expect(trackedCaches.cache.match).not.toHaveBeenCalled()
+    expect(trackedCaches.cache.put).not.toHaveBeenCalled()
+  })
+
+  it("clears session caches on 401 for an uncached private path", async () => {
+    await trackedCaches.open("api-cache:hash-a:scope-1")
+    await trackedCaches.open("media-private:hash-a:scope-1")
+    trackedCaches.open.mockClear()
+
+    const fetchMock = vi.fn(async () => new Response("unauthorized", { status: 401 }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    const api = await import("../api")
+    api.initApiCaching()
+    const route = registeredApiRoutes[0]
+    expect(route).toBeDefined()
+
+    const url = new URL("https://app.test/api/v1/users/123")
+    const request = new Request(url.href, { method: "GET" })
+    const { event, waitUntilTasks } = createFetchEvent(request)
+
+    expect(route!.match({ url, request, event, sameOrigin: true })).toBe(true)
+    const response = await route!.handler({ url, request, event })
+    expect(response.status).toBe(401)
+    await Promise.allSettled(waitUntilTasks)
+
+    expect(api.getSessionHash()).toBeNull()
+    expect(api.getSessionCacheScope()).toBeNull()
+    expect(trackedCaches.delete).toHaveBeenCalledWith("api-cache:hash-a:scope-1")
+    expect(trackedCaches.delete).toHaveBeenCalledWith("media-private:hash-a:scope-1")
+    expect(trackedCaches.open).not.toHaveBeenCalled()
     expect(trackedCaches.cache.match).not.toHaveBeenCalled()
     expect(trackedCaches.cache.put).not.toHaveBeenCalled()
   })
