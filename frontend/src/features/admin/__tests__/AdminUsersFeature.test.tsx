@@ -741,6 +741,7 @@ describe("AdminUsersFeature behavioral contracts", () => {
     })
 
     expect(invalidateSpy).not.toHaveBeenCalled()
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
   })
 
   it("does not show an error alert when a user deletion fails with HTTP 500 after session epoch invalidation", async () => {
@@ -766,6 +767,7 @@ describe("AdminUsersFeature behavioral contracts", () => {
     })
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
   })
 
   it("does not open step-up MFA when a user deletion fails with HTTP 428 after session epoch invalidation", async () => {
@@ -794,6 +796,7 @@ describe("AdminUsersFeature behavioral contracts", () => {
     })
 
     expect(screen.queryByRole("dialog", { name: "Confirm it's you" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(requireMfa).not.toHaveBeenCalled()
   })
 

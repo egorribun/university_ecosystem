@@ -29,7 +29,11 @@ import { DataTableColumnHeader } from "@/components/ui/data-table/DataTableColum
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { StepUpDialog } from "@/components/mfa/StepUpDialog"
 import { useStepUpAction } from "@/hooks/useStepUpAction"
-import { captureSessionEpoch } from "@/stores/sessionEpoch"
+import {
+  captureSessionEpoch,
+  getSessionEpoch,
+  subscribeSessionIdentity,
+} from "@/stores/sessionEpoch"
 import { TeacherLinksCard } from "./components/TeacherLinksCard"
 
 type UserFilters = AdminUserFilters
@@ -87,6 +91,7 @@ export function AdminUsersFeature() {
   const { user: userContext } = useAuth()
   const { dialogId, openStepUpFor, closeStepUp, completeStepUp } = useStepUpAction()
   const actingUserId = userContext?.id
+  const [sessionEpoch, setSessionEpoch] = useState(getSessionEpoch)
   const { t } = useTranslation("admin")
   const [userToDelete, setUserToDelete] = useState<string | null>(null)
   const [deletingMutationScope, setDeletingMutationScope] = useState<MutationScope | null>(null)
@@ -96,12 +101,14 @@ export function AdminUsersFeature() {
   const isDeleting =
     userToDelete !== null && deletingMutationScope === deleteMutationScope(userToDelete)
 
+  useEffect(() => subscribeSessionIdentity(() => setSessionEpoch(getSessionEpoch())), [])
+
   useEffect(() => {
     latestMutationRequestIds.current.clear()
     setMutationErrors(new Map())
     setUserToDelete(null)
     setDeletingMutationScope(null)
-  }, [actingUserId])
+  }, [actingUserId, sessionEpoch])
 
   const clearMutationError = useCallback(() => setMutationErrors(new Map()), [])
   const clearMutationErrorFor = useCallback((scope: MutationScope) => {
