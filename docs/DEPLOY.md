@@ -1271,8 +1271,8 @@ PostgreSQL, и индексы `news` и `events` больше никто не ч
 | gateway -> file-processor (gRPC) | `file-processor-grpc-server`, SAN `file-processor` | `gateway-grpc-client`, URI SAN `spiffe://university.ecosystem/ns/default/sa/gateway` |
 | health probe file-processor | тот же сервер | `file-processor-health-client`, URI SAN `spiffe://university.ecosystem/ns/default/sa/file-processor-health` |
 | file-processor -> Temporal frontend | `temporal-frontend`, SAN `temporal` | нет; доступ даёт JWT Temporal |
-| gateway, ws-hub, file-processor, backend -> Tempo (OTLP) | `tempo-otlp`, SAN `tempo` | нет |
-| file-processor и Caddy -> объектное хранилище S3 | `object-storage`, SAN `minio` (и `localhost` для health probe) | нет |
+| gateway, ws-hub, file-processor, backend, notifications-worker -> Tempo (OTLP) | `tempo-otlp`, SAN `tempo` | нет |
+| backend, outbox-worker, file-processor, backup-agent, minio-init и Caddy -> объектное хранилище S3 | `object-storage`, SAN `minio` (и `localhost`, `127.0.0.1` для health probe) | нет |
 
 File-processor принимает ровно два URI SAN клиента из таблицы; сертификат того же CA с другой идентичностью отклоняется.
 
@@ -1286,7 +1286,7 @@ File-processor принимает ровно два URI SAN клиента из 
    ```
 
    Утилита пишет в `--output-dir` тринадцать файлов (сертификат CA, а также сертификат и ключ каждого сервиса). Листовые сертификаты действуют 180 дней (`--leaf-days`), CA пять лет (`--ca-days`).
-2. Задайте `INTERNAL_TLS_SOURCE_DIR=/etc/university/tls`. Compose монтирует файлы как file secrets и не меняет uid, gid и режим, поэтому выдайте чтение каждого ключа тому пользователю, который его читает: `gateway-grpc-client.key`, `file-processor-grpc-server.key` и `file-processor-health-client.key` для gateway и file-processor (UID 65532 в штатных образах; ключ health-клиента только для file-processor), `temporal-frontend.key` для Temporal (UID 1000), `tempo-otlp.key` для Tempo (UID 10001), `object-storage.key` для объектного хранилища (root). Сертификаты публичные. Не делайте ключи доступными всем.
+2. Задайте `INTERNAL_TLS_SOURCE_DIR=/etc/university/tls`. Compose монтирует файлы как file secrets и не меняет uid, gid и режим, поэтому выдайте чтение каждого ключа тому пользователю, который его читает: `gateway-grpc-client.key` для gateway, `file-processor-grpc-server.key` и `file-processor-health-client.key` только для file-processor (оба UID 65532 в штатных образах), `temporal-frontend.key` для Temporal (UID 1000), `tempo-otlp.key` для Tempo (UID 10001), `object-storage.key` для объектного хранилища (root). Сертификаты публичные. Не делайте ключи доступными всем.
 3. Запускайте командой из четырёх файлов выше. Если любое production-требование не выполнено, gateway, ws-hub и file-processor останавливаются при старте и называют недостающую переменную; с `--profile temporal` `docker compose ps` показывает file-processor healthy только после успешного TLS health probe.
 4. Обновляйте до истечения листовых сертификатов: повторите ту же команду с тем же `--ca-dir` и `--force`, затем перезапустите затронутые сервисы (они читают сертификаты один раз). Чтобы заменить сам CA, создайте новый `--ca-dir`, выпустите новые листовые сертификаты и перезапустите всё вместе.
 
@@ -1302,7 +1302,7 @@ Plaintext остаётся в двух местах, не входящих в э
 
 - `frontend.Dockerfile` использует отдельные stages для сборки Rust/WASM, установки build/runtime-зависимостей и TanStack Start SSR. Финальный образ использует закреплённую по digest ссылку `node:24.24.0-alpine3.24`, запускается непривилегированным пользователем `app` (UID `10001`) и содержит только production-зависимости, WASM-пакеты, `dist/` и SSR launcher.
 - `VITE_BACKEND_ORIGIN` остаётся build-time fallback для фронтенда. Node SSR сначала читает runtime-переменную `BACKEND_ORIGIN`, поэтому один immutable image можно безопасно использовать с разными Compose/Helm service names; chart и Compose уже задают внутренний адрес backend. Браузерные API-запросы остаются same-origin и идут через gateway.
-- Статику и SSR отдаёт `frontend/scripts/server-prod.mjs`: хешированные файлы в `assets/` получают `Cache-Control: public, max-age=31536000, immutable`, HTML — `no-cache`/`no-store`.
+- Статику и SSR отдаёт `frontend/scripts/server-prod.mjs`: файлы в `/assets/` и `/fonts/` получают `Cache-Control: public, max-age=31536000, immutable`, HTML — `no-store, private, max-age=0`, `/sw.js` и `/registerSW.js` — `no-store, no-cache, must-revalidate, max-age=0`, прочая статика — `no-cache`.
 - Контейнер слушает порт `3000` во внутренней сети `frontend_net`; Compose публикует Caddy на хостовых портах `80` и `443`. Локальный full-Compose Caddyfile обслуживает приложение на `:80` без HTTPS redirect; в production браузерный трафик должен идти через HTTPS. Caddy проксирует запросы на `frontend:3000`. Docker healthcheck проверяет `/healthz` внутри контейнера, а `start-docker.ps1` отдельно проверяет отрисованный `/login` через Caddy.
 
 Используйте [инструкцию по запуску полного стека Compose](../README.md#2-ignition), чтобы собрать фронтенд и запустить его через Caddy вместе с API-шлюзом и WebSocket-сервисом.
@@ -1404,7 +1404,7 @@ ingress proxy не требуются.
   - Эндпоинт `/healthz` проверяет доступность сканера лёгкой командой `PING` без загрузки тестовых данных.
   - Он же помечает `db` как `error`, если `alembic_version` в базе не совпадает с текущим `head`.
   - При недоступности сканера запросы загрузки файлов вернут HTTP 503, а при обнаружении угрозы — HTTP 422 с локализованным сообщением.
-- Отправка писем (например, восстановления пароля) должна выполняться неблокирующе. Backend использует `anyio.to_thread.run_sync`, чтобы SMTP-вызовы выполнялись в отдельном потоке и не блокировали event loop; при кастомизации не вызывайте SMTP напрямую из корутин.
+- Отправка писем (например, восстановления пароля) должна выполняться неблокирующе. Очередные письма отправляются через асинхронный `aiosmtplib.SMTP` (`app/tasks/email.py`), не блокируя event loop; при кастомизации не вызывайте синхронный `smtplib` напрямую из корутин.
 
 ## Notifications worker
 
@@ -1443,7 +1443,7 @@ API запускает один почасовой планировщик (`app/
 Окна хранения настраиваются (`NOTIFICATIONS_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
 Задачи с точкой входа модуля можно запустить вручную, например `python -m app.services.session_cleanup` или `python -m app.services.mfa_challenge_cleanup`.
 Следите за метриками `periodic_task_*_runs_total`, `_errors_total` и `_deleted_total` для задач, которые их публикуют (см. [Метрики фоновых задач](#метрики-фоновых-задач)).
-Очистка изображений событий (`app/services/event_image_cleanup.py`) не имеет точки входа `__main__` (`python -m app.services.event_image_cleanup` завершается с кодом 0 и ничего не делает), а из метрик `periodic_task_*` публикует только одну. Если row-level security фильтрует её сессию или не видно ни одного события, она ничего не удаляет, а пока какая-то старая загрузка выглядит неиспользуемой, пишет в лог `event_image_cleanup_refused` и увеличивает `periodic_task_event_image_cleanup_errors_total`; поэтому под обычными ролями приложения она ничего не удаляет (`event_image_orphans_removed` — строка запуска, который удаляет). Чтобы освободить место, запустите `python -m app.management.reclaim_event_images` с учётной записью миграций ([хранение изображений событий](runbooks/event-image-retention.md#reclaiming-by-hand), на английском).
+Очистка изображений событий (`app/services/event_image_cleanup.py`) не имеет точки входа `__main__` (`python -m app.services.event_image_cleanup` завершается с кодом 0 и ничего не делает), а из метрик `periodic_task_*` регистрирует все четыре, но увеличивает только `errors_total`. Если row-level security фильтрует её сессию или не видно ни одного события, она ничего не удаляет, а пока какая-то старая загрузка выглядит неиспользуемой, пишет в лог `event_image_cleanup_refused` и увеличивает `periodic_task_event_image_cleanup_errors_total`; поэтому под обычными ролями приложения она ничего не удаляет (`event_image_orphans_removed` — строка запуска, который удаляет). Чтобы освободить место, запустите `python -m app.management.reclaim_event_images` с учётной записью миграций ([хранение изображений событий](runbooks/event-image-retention.md#reclaiming-by-hand), на английском).
 
 Успешный logout и операции отзыва сессий помечают существующие строки сессий полем `revoked_at`, а не удаляют их сразу. `/auth/sessions` отфильтровывает отозванные строки. Плановая или ручная очистка сессий удаляет истёкшие или отозванные строки; наличие отозванной строки само по себе не означает, что отзыв не сработал.
 

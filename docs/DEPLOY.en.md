@@ -1254,8 +1254,8 @@ In production the Go services run with `VITE_ENVIRONMENT=production` (gateway an
 | gateway to file-processor (gRPC) | `file-processor-grpc-server`, SAN `file-processor` | `gateway-grpc-client`, URI SAN `spiffe://university.ecosystem/ns/default/sa/gateway` |
 | file-processor health probe | same server | `file-processor-health-client`, URI SAN `spiffe://university.ecosystem/ns/default/sa/file-processor-health` |
 | file-processor to Temporal frontend | `temporal-frontend`, SAN `temporal` | none; the Temporal JWT authorizes |
-| gateway, ws-hub, file-processor, backend to Tempo (OTLP) | `tempo-otlp`, SAN `tempo` | none |
-| file-processor and Caddy to the S3 object store | `object-storage`, SAN `minio` (and `localhost` for the health probe) | none |
+| gateway, ws-hub, file-processor, backend, notifications-worker to Tempo (OTLP) | `tempo-otlp`, SAN `tempo` | none |
+| backend, outbox-worker, file-processor, backup-agent, minio-init, and Caddy to the S3 object store | `object-storage`, SAN `minio` (and `localhost`, `127.0.0.1` for the health probe) | none |
 
 The file-processor accepts exactly the two client URI SANs above; a certificate from the same CA with another identity is refused.
 
@@ -1269,7 +1269,7 @@ Operator steps:
    ```
 
    The tool writes thirteen files into `--output-dir` (the CA certificate plus a certificate and key for each service). Leaves are valid for 180 days (`--leaf-days`), the CA for five years (`--ca-days`).
-2. Set `INTERNAL_TLS_SOURCE_DIR=/etc/university/tls`. Compose mounts the files as file secrets and does not remap uid, gid or mode, so grant read access to each key for the identity that reads it: `gateway-grpc-client.key`, `file-processor-grpc-server.key` and `file-processor-health-client.key` to the gateway and file-processor identities (UID 65532 in the shipped images; the health client key only to file-processor), `temporal-frontend.key` to Temporal (UID 1000), `tempo-otlp.key` to Tempo (UID 10001), `object-storage.key` to the object store (root). Certificates are public. Do not make keys world-readable.
+2. Set `INTERNAL_TLS_SOURCE_DIR=/etc/university/tls`. Compose mounts the files as file secrets and does not remap uid, gid or mode, so grant read access to each key for the identity that reads it: `gateway-grpc-client.key` to gateway, `file-processor-grpc-server.key` and `file-processor-health-client.key` only to file-processor (both UID 65532 in the shipped images), `temporal-frontend.key` to Temporal (UID 1000), `tempo-otlp.key` to Tempo (UID 10001), `object-storage.key` to the object store (root). Certificates are public. Do not make keys world-readable.
 3. Start with the four-file command above. The gateway, ws-hub and file-processor fail at startup, with the missing variable named, if any production requirement is absent; with `--profile temporal`, `docker compose ps` shows the file-processor healthy only after its TLS health probe passes.
 4. Renew before the leaves expire: run the same command again with the same `--ca-dir` and `--force`, then restart the affected services (they load certificates once). To replace the CA itself, create a new `--ca-dir`, issue new leaves, and restart everything together.
 
@@ -1285,7 +1285,7 @@ Plaintext remains in two places and is not part of this decision: gateway and ws
 
 - `frontend.Dockerfile` uses separate stages for Rust/WASM compilation, build/runtime dependency installation, and the TanStack Start SSR build. The final image uses the digest-pinned `node:24.24.0-alpine3.24` reference, runs as the unprivileged `app` user (UID `10001`), and contains only production dependencies, WASM packages, `dist/`, and the SSR launcher.
 - `VITE_BACKEND_ORIGIN` remains the frontend build-time fallback. Node SSR first reads the runtime `BACKEND_ORIGIN`, so one immutable image works with different Compose/Helm service names; the chart and Compose already provide the internal backend address. Browser API requests stay same-origin and flow through the gateway.
-- Static files and SSR are served by `frontend/scripts/server-prod.mjs`: hashed files in `assets/` receive `Cache-Control: public, max-age=31536000, immutable`, while HTML receives `no-cache`/`no-store`.
+- Static files and SSR are served by `frontend/scripts/server-prod.mjs`: files in `/assets/` and `/fonts/` receive `Cache-Control: public, max-age=31536000, immutable`, HTML receives `no-store, private, max-age=0`, `/sw.js` and `/registerSW.js` receive `no-store, no-cache, must-revalidate, max-age=0`, and other static files receive `no-cache`.
 - The container listens on port `3000` on the internal `frontend_net`; Compose publishes Caddy on host ports `80` and `443`. The local full-Compose Caddyfile serves the app on `:80` without an HTTPS redirect; production browser access must use HTTPS. Caddy proxies requests to `frontend:3000`. Docker health checks `/healthz` inside the container, while `start-docker.ps1` separately verifies the rendered `/login` route through Caddy.
 
 Use the [full Compose startup instructions](../README.md#2-ignition) to build and serve the frontend through Caddy along with the API gateway and WebSocket hub.
@@ -1385,7 +1385,7 @@ Development and direct-mode renders do not require ingress proxy ranges.
   - The `/healthz` endpoint verifies availability with a lightweight `PING` command and does not upload probe data.
   - It also marks `db` as `error` when `alembic_version` differs from the current `head`.
   - When the scanner is unavailable, upload requests return HTTP 503, and when a threat is detected they return HTTP 422 with a localized message.
-- Email delivery (such as password resets) must be non-blocking. The backend uses `anyio.to_thread.run_sync` so SMTP calls run in a separate thread and do not block the event loop; avoid calling SMTP directly from coroutines when customizing.
+- Email delivery (such as password resets) must be non-blocking. Queued emails use async `aiosmtplib.SMTP` (`app/tasks/email.py`) without blocking the event loop; avoid calling synchronous `smtplib` directly from coroutines when customizing.
 
 ## Notifications worker
 
@@ -1424,7 +1424,7 @@ The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_lo
 Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
 Jobs with a module entry point can also be run manually, e.g. `python -m app.services.session_cleanup` or `python -m app.services.mfa_challenge_cleanup`.
 Monitor `periodic_task_*_runs_total`, `_errors_total` and `_deleted_total` for the jobs that export them (see [Background task metrics](#background-task-metrics)).
-Event image cleanup (`app/services/event_image_cleanup.py`) has no `__main__` entry point (`python -m app.services.event_image_cleanup` exits 0 and does nothing) and exports only one of the `periodic_task_*` metrics.
+Event image cleanup (`app/services/event_image_cleanup.py`) has no `__main__` entry point (`python -m app.services.event_image_cleanup` exits 0 and does nothing) and registers all four `periodic_task_*` metrics, but increments only `errors_total`.
 When row-level security filters its session or no event is visible, it deletes nothing, and while an old upload looks unused it logs `event_image_cleanup_refused` and counts `periodic_task_event_image_cleanup_errors_total`; under the normal runtime roles it therefore deletes nothing (`event_image_orphans_removed` is its line for a run that deletes).
 To free the storage, run `python -m app.management.reclaim_event_images` with the migration login ([event image retention](runbooks/event-image-retention.md#reclaiming-by-hand)).
 

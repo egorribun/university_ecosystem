@@ -125,3 +125,72 @@ def test_deploy_guides_match_web_vitals_vapid_staging_and_rate_limit_dbs() -> No
         assert "RATE_LIMIT_STORAGE_URI" in text, relative
         assert "DB 1" in text, relative
         assert "DB 3" in text, relative
+
+
+def test_deploy_guides_match_async_smtp_and_event_image_cleanup_metrics() -> None:
+    email_task = _read("app/tasks/email.py")
+    cleanup = _read("app/services/event_image_cleanup.py")
+    observability = _read("app/core/observability.py")
+
+    assert "aiosmtplib.SMTP" in email_task
+    assert "anyio.to_thread.run_sync" not in email_task
+    assert 'get_periodic_task_metrics("event_image_cleanup")' in cleanup
+    assert "_METRICS.errors_total.inc()" in cleanup
+    assert "_METRICS.runs_total.inc()" not in cleanup
+    assert "_METRICS.deleted_total.inc()" not in cleanup
+    for suffix in ("runs_total", "errors_total", "deleted_total", "duration_seconds"):
+        assert suffix in observability
+
+    for relative in ("docs/DEPLOY.md", "docs/DEPLOY.en.md"):
+        text = _collapse(_read(relative))
+        assert "anyio.to_thread.run_sync" not in text, relative
+        assert "aiosmtplib.SMTP" in text, relative
+        assert "exports only one of the `periodic_task_*` metrics" not in text, relative
+        assert "публикует только одну" not in text, relative
+        assert re.search(
+            r"increments only `errors_total`|увеличивает только `errors_total`", text
+        ), relative
+
+
+def test_deploy_guides_match_internal_tls_hops_keys_and_ssr_cache_headers() -> None:
+    prod_tls = _load_compose("docker-compose.prod-tls.yml")["services"]
+    tls_script = _read("scripts/generate_internal_tls.py")
+    server_prod = _read("frontend/scripts/server-prod.mjs")
+
+    assert prod_tls["notifications-worker"]["environment"][
+        "OTEL_EXPORTER_OTLP_ENDPOINT"
+    ] == ("https://tempo:4317")
+    for service in ("backend", "outbox-worker", "backup-agent"):
+        assert prod_tls[service]["environment"]["STORAGE_S3_ENDPOINT_URL"] == (
+            "https://minio:9000"
+        )
+    assert "https://minio:9000/status" in " ".join(prod_tls["minio-init"]["command"])
+    assert 'ip_addresses=("127.0.0.1",)' in tls_script
+    assert "gateway_grpc_client_key" in prod_tls["gateway"]["secrets"]
+    assert "gateway_grpc_client_key" not in prod_tls["file-processor"]["secrets"]
+    assert "file_processor_grpc_server_key" in prod_tls["file-processor"]["secrets"]
+    assert "file_processor_health_client_key" in prod_tls["file-processor"]["secrets"]
+    assert '"/fonts/"' in server_prod
+    assert '"no-store, private, max-age=0"' in server_prod
+    assert '"no-store, no-cache, must-revalidate, max-age=0"' in server_prod
+
+    for relative in ("docs/DEPLOY.md", "docs/DEPLOY.en.md"):
+        raw = _read(relative)
+        text = _collapse(raw)
+        tempo_row = next(line for line in raw.splitlines() if "Tempo (OTLP)" in line)
+        s3_row = next(line for line in raw.splitlines() if "`object-storage`" in line)
+        assert "notifications-worker" in tempo_row, relative
+        for service in ("backend", "outbox-worker", "backup-agent", "minio-init"):
+            assert service in s3_row, f"{relative}: S3 row missing {service}"
+        assert "127.0.0.1" in s3_row, relative
+        assert (
+            "gateway-grpc-client.key`, `file-processor-grpc-server.key` and `file-processor-health-client.key` to the gateway and file-processor"
+            not in text
+        ), relative
+        assert (
+            "gateway-grpc-client.key`, `file-processor-grpc-server.key` и `file-processor-health-client.key` для gateway и file-processor"
+            not in text
+        ), relative
+        assert "/fonts/" in text, relative
+        assert "no-store, private, max-age=0" in text, relative
+        assert "no-store, no-cache, must-revalidate, max-age=0" in text, relative
