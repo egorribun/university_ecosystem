@@ -394,8 +394,9 @@ describe("Service Worker - Offline Storage & Sync", () => {
 
     it("keeps a fresh unbound report during replay without sending it", async () => {
       const answeringWindow = {
-        postMessage: (_message: unknown, transfer: MessagePort[]) =>
-          transfer[0]?.postMessage({ csrfToken: "csrf-live", sessionNonce: "session-live" }),
+        postMessage: vi.fn((_message: unknown, transfer: MessagePort[]) =>
+          transfer[0]?.postMessage({ csrfToken: "csrf-live", sessionNonce: "session-live" })
+        ),
       }
       vi.stubGlobal("clients", { matchAll: async () => [answeringWindow] })
       const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 })
@@ -416,6 +417,7 @@ describe("Service Worker - Offline Storage & Sync", () => {
 
       await processOfflineQueues()
 
+      expect(answeringWindow.postMessage).toHaveBeenCalledOnce()
       expect(fetchMock).not.toHaveBeenCalled()
       expect(await readPendingReports()).toEqual([
         expect.objectContaining({
