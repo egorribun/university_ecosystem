@@ -887,6 +887,10 @@ export const useMessengerController = () => {
       return inList.chat_type === "group" && detail
         ? {
             ...inList,
+            ...detail,
+            unread_count: inList.unread_count,
+            last_message: detail.last_message ?? inList.last_message,
+            presence: detail.presence ?? inList.presence,
             read_receipts: mergeReadReceipts(inList.read_receipts, detail.read_receipts),
           }
         : inList
