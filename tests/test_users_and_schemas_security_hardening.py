@@ -808,9 +808,14 @@ def test_admin_update_limits_the_name_to_its_column() -> None:
 
     assert schemas.UserAdminUpdate(full_name=None).full_name is None
     assert schemas.UserAdminUpdate(full_name="x" * limit).full_name == "x" * limit
-    assert _only_error(
-        lambda: schemas.UserAdminUpdate(full_name="x" * (limit + 1))
-    ) == ("string_too_long", ("full_name",))
+    assert limit == 256
+    with pytest.raises(ValidationError) as exc_info:
+        schemas.UserAdminUpdate(full_name="x" * (limit + 1))
+    [error] = exc_info.value.errors()
+    assert error["type"] == "string_too_long"
+    assert error["loc"] == ("full_name",)
+    assert error["msg"] == "String should have at most 256 characters"
+    assert error["ctx"] == {"max_length": 256}
 
 
 def test_new_account_time_zone_follows_the_profile_rule() -> None:
