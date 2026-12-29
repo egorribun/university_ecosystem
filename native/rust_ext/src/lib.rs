@@ -272,11 +272,10 @@ fn detect_conflicts_py(
     existing: Bound<'_, PyAny>,
 ) -> PyResult<Vec<ScheduleItem>> {
     let target: ScheduleItem = target.extract()?;
-    let existing: Vec<ScheduleItem> = extract_bounded_vec(
-        existing.as_borrowed(),
-        MAX_CONFLICT_ITEMS,
-        || format!("existing exceeds maximum allowed items ({MAX_CONFLICT_ITEMS})"),
-    )?;
+    let existing: Vec<ScheduleItem> =
+        extract_bounded_vec(existing.as_borrowed(), MAX_CONFLICT_ITEMS, || {
+            format!("existing exceeds maximum allowed items ({MAX_CONFLICT_ITEMS})")
+        })?;
 
     // Extraction above is GIL-bound by necessity. The pure Rust scan operates
     // only on owned values, so release the interpreter lock during the work.
