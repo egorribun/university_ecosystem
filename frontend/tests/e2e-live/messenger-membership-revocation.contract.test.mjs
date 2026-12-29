@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
 import { URL } from "node:url"
+import ts from "typescript"
 
 const specUrl = new URL("./messenger-membership-revocation.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
@@ -161,17 +162,191 @@ test("cleanup is owner-bounded and the live report cannot capture chat payloads"
   assert.doesNotMatch(spec, /console\.(?:log|info|debug)\(/u)
 })
 
+const REVOCATION_TEST_TITLE =
+  "a removed member loses detail, history, reactor, attachment, send, and live access"
+const EXPECTED_ADMISSION_SOCKETS = [
+  "ownerSocket",
+  "removedSocket",
+  "removedSecondSocket",
+  "remainingSocket",
+]
+
+function unwrapParens(node) {
+  let current = node
+  while (ts.isParenthesizedExpression(current)) current = current.expression
+  return current
+}
+
+function isAlwaysTrueCondition(expr) {
+  const node = unwrapParens(expr)
+  if (node.kind === ts.SyntaxKind.TrueKeyword) return true
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    return isAlwaysFalseCondition(node.operand)
+  }
+  return false
+}
+
+function isAlwaysFalseCondition(expr) {
+  const node = unwrapParens(expr)
+  if (node.kind === ts.SyntaxKind.FalseKeyword || node.kind === ts.SyntaxKind.NullKeyword) {
+    return true
+  }
+  if (ts.isNumericLiteral(node) && Number(node.text.replaceAll("_", "")) === 0) return true
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    return isAlwaysTrueCondition(node.operand)
+  }
+  return false
+}
+
+function visitActiveScenarioNodes(root, visitor) {
+  function visit(node) {
+    if (ts.isFunctionLike(node) && node !== root) return
+    if (ts.isTryStatement(node)) {
+      visit(node.tryBlock)
+      if (node.catchClause) visit(node.catchClause.block)
+      return
+    }
+    if (ts.isIfStatement(node)) {
+      if (isAlwaysFalseCondition(node.expression)) {
+        if (node.elseStatement) visit(node.elseStatement)
+        return
+      }
+      if (isAlwaysTrueCondition(node.expression)) {
+        visit(node.expression)
+        visit(node.thenStatement)
+        return
+      }
+    }
+    if (ts.isConditionalExpression(node)) {
+      if (isAlwaysFalseCondition(node.condition)) {
+        visit(node.whenFalse)
+        return
+      }
+      if (isAlwaysTrueCondition(node.condition)) {
+        visit(node.whenTrue)
+        return
+      }
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+      isAlwaysFalseCondition(node.left)
+    ) {
+      visit(node.left)
+      return
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.BarBarToken &&
+      isAlwaysTrueCondition(node.left)
+    ) {
+      visit(node.left)
+      return
+    }
+    visitor(node)
+    ts.forEachChild(node, visit)
+  }
+  visit(root)
+}
+
+function findRevocationScenarioBody(sourceFile) {
+  let body = null
+  function visit(node) {
+    if (body !== null) return
+    if (ts.isCallExpression(node)) {
+      if (
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "test" &&
+        node.arguments.length >= 2 &&
+        ts.isStringLiteralLike(node.arguments[0]) &&
+        node.arguments[0].text === REVOCATION_TEST_TITLE &&
+        (ts.isArrowFunction(node.arguments[1]) || ts.isFunctionExpression(node.arguments[1]))
+      ) {
+        body = node.arguments[1].body
+        return
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sourceFile)
+  return body
+}
+
+function readAdmissionGateLoop(node) {
+  if (!ts.isForOfStatement(node)) return null
+  if (!ts.isVariableDeclarationList(node.initializer)) return null
+  if (node.initializer.declarations.length !== 1) return null
+  const loopDecl = node.initializer.declarations[0]
+  if (!ts.isIdentifier(loopDecl.name)) return null
+  const loopVar = loopDecl.name.text
+
+  const iterable = unwrapParens(node.expression)
+  if (!ts.isArrayLiteralExpression(iterable)) return null
+  if (!iterable.elements.every((el) => ts.isIdentifier(el))) return null
+  const sockets = iterable.elements.map((el) => el.text)
+
+  const statements = ts.isBlock(node.statement) ? node.statement.statements : [node.statement]
+  if (statements.length !== 1) return null
+  const stmt = statements[0]
+  if (!ts.isExpressionStatement(stmt)) return null
+  const awaited = unwrapParens(stmt.expression)
+  if (!ts.isAwaitExpression(awaited)) return null
+  const call = unwrapParens(awaited.expression)
+  if (!ts.isCallExpression(call)) return null
+  if (!ts.isIdentifier(call.expression) || call.expression.text !== "expectRoomAdmitted") {
+    return null
+  }
+  if (call.arguments.length !== 2) return null
+  const [socketArg, roomArg] = call.arguments
+  if (!ts.isIdentifier(socketArg) || socketArg.text !== loopVar) return null
+  if (!ts.isIdentifier(roomArg) || roomArg.text !== "groupId") return null
+  return { sockets }
+}
+
+function isRemainingGotoCall(node) {
+  return (
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    ts.isIdentifier(node.expression.expression) &&
+    node.expression.expression.text === "remainingPage" &&
+    node.expression.name.text === "goto"
+  )
+}
+
+function isFirstSendClickCall(node) {
+  if (
+    !ts.isCallExpression(node) ||
+    !ts.isPropertyAccessExpression(node.expression) ||
+    node.expression.name.text !== "click"
+  ) {
+    return false
+  }
+  const locatorCall = node.expression.expression
+  return (
+    ts.isCallExpression(locatorCall) &&
+    ts.isPropertyAccessExpression(locatorCall.expression) &&
+    ts.isIdentifier(locatorCall.expression.expression) &&
+    locatorCall.expression.expression.text === "page" &&
+    locatorCall.expression.name.text === "locator" &&
+    locatorCall.arguments.length === 1 &&
+    ts.isStringLiteralLike(locatorCall.arguments[0]) &&
+    locatorCall.arguments[0].text === "#chat-send-btn"
+  )
+}
+
 // A join frame being sent proves nothing about the hub, which authorizes the join
 // asynchronously. Every socket whose delivery the scenario asserts must have
 // received the hub's room_admitted acknowledgement before the first message is sent.
 function assertRoomAdmissionGate(source) {
-  const scenarioStart = source.indexOf(
-    'test("a removed member loses detail, history, reactor, attachment, send, and live access"'
+  const sourceFile = ts.createSourceFile(
+    "messenger-membership-revocation.live.spec.ts",
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS
   )
-  assert.notEqual(scenarioStart, -1, "the revocation scenario must remain explicit")
-  const cleanupStart = source.indexOf("    } finally {", scenarioStart)
-  assert.ok(cleanupStart > scenarioStart, "the scenario cleanup boundary must remain explicit")
-  const scenario = source.slice(scenarioStart, cleanupStart)
+  const scenarioBody = findRevocationScenarioBody(sourceFile)
+  assert.ok(scenarioBody !== null, "the revocation scenario must remain explicit")
 
   // The observation records acknowledgements the hub sends, not frames the page sends.
   const observeStart = source.indexOf("function observeSocket(")
@@ -198,23 +373,57 @@ function assertRoomAdmissionGate(source) {
     /async function expectRoomAdmitted\(socket: SocketObservation, roomId: string\): Promise<void> \{\s*await expect\s*\.poll\(\(\) => socket\.roomAdmissions\.filter\(\(room\) => room === roomId\)\.length\)\s*\.toBeGreaterThan\(0\)\s*\}/u
   assert.match(source, helper)
 
-  // All four sockets wait for it, after they navigate and before the first send.
-  const gate =
-    /for \(const socket of \[ownerSocket, removedSocket, removedSecondSocket, remainingSocket\]\) \{\s*await expectRoomAdmitted\(socket, groupId\)\s*\}/u
-  const matched = gate.exec(scenario)
-  assert.ok(matched, "every asserted socket must wait for its room admission")
-  assert.equal(scenario.split("expectRoomAdmitted(").length - 1, 1, "the gate must exist once")
-  const lastGoto = scenario.lastIndexOf("await remainingPage.goto(")
-  const firstSend = scenario.indexOf('await page.locator("#chat-send-btn").click()')
-  assert.ok(lastGoto >= 0 && firstSend >= 0)
-  assert.ok(lastGoto < matched.index, "the gate must follow the navigation to the room")
-  assert.ok(matched.index < firstSend, "the gate must precede the first message send")
-  const firstSendHelper = scenario.indexOf("sendGroupTextMessage(")
-  assert.ok(matched.index < firstSendHelper, "the gate must precede every later send")
+  // All four sockets wait for it as an active loop, after navigation and before the first send.
+  const gates = []
+  const admissionCalls = []
+  let lastGoto = -1
+  let firstSend = -1
+  let firstSendHelper = -1
+
+  visitActiveScenarioNodes(scenarioBody, (node) => {
+    const start = node.getStart(sourceFile)
+    const gate = readAdmissionGateLoop(node)
+    if (gate !== null) gates.push({ start, sockets: gate.sockets })
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "expectRoomAdmitted"
+    ) {
+      admissionCalls.push(start)
+    }
+    if (isRemainingGotoCall(node) && start > lastGoto) lastGoto = start
+    if (isFirstSendClickCall(node) && (firstSend < 0 || start < firstSend)) firstSend = start
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "sendGroupTextMessage" &&
+      (firstSendHelper < 0 || start < firstSendHelper)
+    ) {
+      firstSendHelper = start
+    }
+  })
+
+  assert.equal(gates.length, 1, "every asserted socket must wait for its room admission once")
+  assert.equal(admissionCalls.length, 1, "the gate must exist once")
+  assert.deepEqual(
+    gates[0].sockets,
+    EXPECTED_ADMISSION_SOCKETS,
+    "every asserted socket must wait for its room admission"
+  )
+  assert.ok(lastGoto >= 0 && firstSend >= 0 && firstSendHelper >= 0)
+  assert.ok(lastGoto < gates[0].start, "the gate must follow the navigation to the room")
+  assert.ok(gates[0].start < firstSend, "the gate must precede the first message send")
+  assert.ok(gates[0].start < firstSendHelper, "the gate must precede every later send")
 }
 
 test("every asserted socket waits for the hub's room admission before the first send", () => {
   assertRoomAdmissionGate(spec)
+  assertRoomAdmissionGate(
+    spec.replace(
+      '      await page.locator("#chat-send-btn").click()',
+      '      // await expectRoomAdmitted(ownerSocket, groupId)\n      await page.locator("#chat-send-btn").click()'
+    )
+  )
 })
 
 test("the room admission gate rejects each way of weakening it", () => {
@@ -225,8 +434,27 @@ test("the room admission gate rejects each way of weakening it", () => {
     "",
   ].join("\n")
   assert.ok(spec.includes(gate), "the gate must be present in the source")
+  const commentedGate = gate
+    .split("\n")
+    .map((line) => (line.trim() ? `// ${line}` : ""))
+    .join("\n")
   const variants = [
     ["gate removed", spec.replace(gate, "")],
+    ["gate commented out", spec.replace(gate, commentedGate)],
+    [
+      "gate turned into a string literal",
+      spec.replace(gate, `      void ${JSON.stringify(gate)}\n`),
+    ],
+    ["gate wrapped in if (false)", spec.replace(gate, `      if (false) {\n${gate}      }\n`)],
+    ["gate wrapped in if (!true)", spec.replace(gate, `      if (!true) {\n${gate}      }\n`)],
+    [
+      "gate placed in else branch of if (true)",
+      spec.replace(gate, `      if (true) {\n      } else {\n${gate}      }\n`),
+    ],
+    [
+      "gate inside an uncalled arrow function",
+      spec.replace(gate, `      void (async () => {\n${gate}      })\n`),
+    ],
     [
       "gate after the first send",
       spec
