@@ -81,7 +81,6 @@ vi.mock("workbox-expiration", () => ({
 }))
 
 vi.mock("./logger", () => ({
-  log: vi.fn(),
   warn: vi.fn(),
   error: vi.fn(),
 }))

@@ -43,8 +43,7 @@
       "unknown": "Weather unavailable"
     },
     "aria": {
-      "status": "{{label}}. {{condition}}. Temperature {{temperature}}°C.",
-      "statusNoTemp": "{{label}}. {{condition}}. Temperature unavailable."
+      "status": "{{label}}. {{condition}}. Temperature {{temperature}}°C."
     }
   },
   "fullSchedule": "Full schedule",

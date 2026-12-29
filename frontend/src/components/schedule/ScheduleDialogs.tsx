@@ -12,7 +12,6 @@ type ScheduleDialogsProps = Pick<
   | "lessonTypeOptions"
   | "lessonTypeConfigs"
   | "refresh"
-  | "rawSchedule"
   | "toBackendLessonType"
   | "applyScheduleUpdate"
   | "getLessonTypeColor"
@@ -29,7 +28,6 @@ export function ScheduleDialogs({
   lessonTypeOptions,
   lessonTypeConfigs,
   refresh,
-  rawSchedule,
   toBackendLessonType,
   applyScheduleUpdate,
   captureScheduleReceipt,
@@ -53,7 +51,6 @@ export function ScheduleDialogs({
         captureScheduleReceipt={captureScheduleReceipt}
       />
       <EditLessonDialog
-        schedule={rawSchedule}
         lessonTypeOptions={lessonTypeOptions}
         toBackendLessonType={toBackendLessonType}
         applyScheduleUpdate={applyScheduleUpdate}

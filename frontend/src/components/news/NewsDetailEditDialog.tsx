@@ -366,7 +366,6 @@ export function NewsDetailEditDialog({
         onClose={requestClose}
         keepTrapOnEscape
         maxWidth="lg"
-        fullWidth
         ariaLabelledBy={dialogTitleId}
         ariaDescribedBy={`${dialogTitleId}-desc`}
       >

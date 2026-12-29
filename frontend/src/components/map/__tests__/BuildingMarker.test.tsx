@@ -244,7 +244,6 @@ describe("BuildingMarker", () => {
       minWidth: "44px",
       minHeight: "44px",
       "--stagger-index": "3",
-      "--_pin-color": BUILDING.colorHex,
     })
     expect(markerMocks.useTranslation).toHaveBeenCalledWith("map")
 

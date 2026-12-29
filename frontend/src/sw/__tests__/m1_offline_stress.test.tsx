@@ -12,7 +12,6 @@ import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 // Mock logger
 vi.mock("../logger", () => ({
-  log: vi.fn(),
   warn: vi.fn(),
   error: vi.fn(),
 }))

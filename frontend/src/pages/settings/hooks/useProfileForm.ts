@@ -221,7 +221,6 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
       fullName,
       setFullName,
       email,
-      setEmail,
       telegram,
       setTelegram,
       about,

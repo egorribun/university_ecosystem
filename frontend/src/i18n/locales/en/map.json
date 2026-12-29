@@ -282,7 +282,6 @@
     "snow": "Snow",
     "fog": "Fog",
     "storm": "Storm",
-    "loading": "Loading weather...",
     "ariaLabel": "Current weather (°C): {{temp}} {{condition}}",
     "feelsLike": "Feels like",
     "wind": "Wind",

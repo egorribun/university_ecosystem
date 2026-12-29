@@ -10,7 +10,7 @@ import {
   purgeLegacyCaches,
   suspendSessionCaches,
 } from "./sw/api"
-import { error, log } from "./sw/logger"
+import { error } from "./sw/logger"
 import { initMediaCaching } from "./sw/media"
 import { initOfflineQueue, processOfflineQueues } from "./sw/offline"
 import { initPrecaching } from "./sw/precaching"
@@ -72,10 +72,6 @@ async function bootstrap() {
     // 4. Initial sync
     if (import.meta.env.MODE !== "test") {
       await processOfflineQueues()
-    }
-
-    if (import.meta.env.DEV) {
-      log("Bootstrap complete")
     }
   } catch (err) {
     error("SW bootstrap failed", err)

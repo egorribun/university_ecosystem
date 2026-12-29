@@ -30,7 +30,6 @@ describe("EventCategoryBadge", () => {
     expect(screen.getByText("events:categories.conference")).toBeInTheDocument()
     const badge = badgeElement()
     expect(badge).toHaveClass("px-2.5", "py-0.5", "text-xs")
-    expectInlineStyle(badge, { "--_badge-accent": "var(--cat-amber-text)" })
     expect(useTranslationMock).toHaveBeenCalledWith(["events"])
     expectInlineStyle(badge.querySelector("span[aria-hidden='true']"), {
       backgroundColor: "var(--cat-amber-text)",

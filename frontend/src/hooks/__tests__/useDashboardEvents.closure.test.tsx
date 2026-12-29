@@ -384,7 +384,7 @@ describe("useDashboardEvents edge contracts", () => {
     await waitFor(() => expect(screen.getByLabelText("events-ids")).toHaveTextContent("event-b"))
   })
 
-  it("respects SSR language getter and prefetch language override", async () => {
+  it("respects SSR language getter and prefetches dashboard events", async () => {
     mockGet.mockClear()
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const wrapper = ({ children }: PropsWithChildren) => (
@@ -410,10 +410,10 @@ describe("useDashboardEvents edge contracts", () => {
     }
 
     const prefetchClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    mockGet.mockResolvedValueOnce({ status: 200, data: { items: [event("en-prefetched")] } })
-    await prefetchDashboardEvents(prefetchClient, "en")
-    expect(prefetchClient.getQueryData(enDashboardEventsKey)).toEqual({
-      items: [dashboardEvent("en-prefetched", "2026-01-15T10:00:00.000Z")],
+    mockGet.mockResolvedValueOnce({ status: 200, data: { items: [event("ru-prefetched")] } })
+    await prefetchDashboardEvents(prefetchClient)
+    expect(prefetchClient.getQueryData(ruDashboardEventsKey)).toEqual({
+      items: [dashboardEvent("ru-prefetched", "2026-01-15T10:00:00.000Z")],
     })
   })
 })

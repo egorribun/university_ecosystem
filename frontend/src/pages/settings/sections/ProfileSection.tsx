@@ -232,7 +232,6 @@ export function ProfileSection({
         open={qrOpen}
         onClose={() => setQrOpen(false)}
         maxWidth="xs"
-        fullWidth
         ariaLabelledBy={qrTitleId}
         ariaDescribedBy={qrDescId}
       >

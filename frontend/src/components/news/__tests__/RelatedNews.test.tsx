@@ -73,8 +73,8 @@ describe("RelatedNews", () => {
     await renderWithRouter({ ui: () => <RelatedNews items={[mixedKeywordItem]} />, extraRoutes })
 
     const card = screen.getByRole("link", { name: /GUU ranks among/i })
-    expectInlineStyle(card.querySelector("span.rounded-full"), {
-      "--_badge-accent": "var(--cat-purple-text)",
+    expectInlineStyle(card.querySelector('span.rounded-full > span[aria-hidden="true"]'), {
+      backgroundColor: "var(--cat-purple-text)",
     })
   })
 

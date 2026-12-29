@@ -94,16 +94,6 @@ describe("date utilities", () => {
       })
       expect(presets.auditTime).not.toHaveProperty("timeZone")
     })
-
-    it("full preset includes year, month, day, hour, minute", () => {
-      expect(presets.full).toMatchObject({
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    })
   })
 
   describe("formatRelativeTime", () => {

@@ -20,7 +20,7 @@ import {
 } from "../offline"
 import { reportRecord } from "@/tests/helpers/offlineQueue"
 
-vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
+vi.mock("../logger", () => ({ warn: vi.fn(), error: vi.fn() }))
 
 describe(": legacy news records have no session owner", () => {
   beforeEach(async () => {

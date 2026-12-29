@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { initPushHandlers } from "../push"
 import { processPendingNavigations, readPendingNavigations, readPendingReports } from "../offline"
 
-vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn() }))
+vi.mock("../logger", () => ({ warn: vi.fn() }))
 
 const QUEUE_SESSION = "session-queue"
 

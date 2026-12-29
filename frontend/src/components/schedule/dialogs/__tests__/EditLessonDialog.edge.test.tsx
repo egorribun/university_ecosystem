@@ -71,7 +71,6 @@ function makeDialogProps(
   overrides: Partial<Parameters<typeof EditLessonDialog>[0]> = {}
 ): Parameters<typeof EditLessonDialog>[0] {
   return {
-    schedule: [FIRST_LESSON, SECOND_LESSON],
     lessonTypeOptions: [
       { value: "lecture", label: "Lecture" },
       { value: "practice", label: "Practice" },
@@ -332,7 +331,7 @@ describe("EditLessonDialog edge behaviors", () => {
       <I18nextProvider i18n={i18n}>
         <SchedulePageProvider>
           <OpenEditOnMount lesson={SECOND_LESSON}>
-            <EditLessonDialog {...makeDialogProps({ schedule, applyScheduleUpdate })} />
+            <EditLessonDialog {...makeDialogProps({ applyScheduleUpdate })} />
           </OpenEditOnMount>
         </SchedulePageProvider>
       </I18nextProvider>

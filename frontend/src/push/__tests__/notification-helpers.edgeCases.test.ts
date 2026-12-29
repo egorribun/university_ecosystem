@@ -118,7 +118,6 @@ describe("notification-helpers edge cases", () => {
     const result = buildNotificationDetails(payload)
 
     expect(result.data).toStrictEqual({ url: "/" })
-    expect(result.payloadType).toBeUndefined()
   })
 
   it("omits optional renotify, timestamp, vibrate, and action icon keys when not present", () => {
@@ -172,7 +171,6 @@ describe("notification-helpers edge cases", () => {
 
     expect(result.data.url).toBe("/messenger/42?tab=inbox")
     expect(result.options.data).toMatchObject({ url: "/messenger/42?tab=inbox", type: "chat" })
-    expect(result.payloadType).toBe("chat")
 
     const withFallbackUrl = buildNotificationDetails({
       url: "/fallback",

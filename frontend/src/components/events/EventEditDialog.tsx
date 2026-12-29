@@ -215,7 +215,6 @@ export function EventEditDialog({
         onClose={requestClose}
         keepTrapOnEscape
         maxWidth="lg"
-        fullWidth
         ariaLabelledBy={titleId}
         ariaDescribedBy={descriptionId}
       >

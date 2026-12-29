@@ -5,7 +5,6 @@ import {
   createNewsApiV1NewsPost,
   deleteNewsApiV1NewsIdDelete,
   getNewsApiV1NewsIdGet,
-  newsListApiV1NewsGet,
   updateNewsApiV1NewsIdPatch,
   uploadNewsImageApiV1NewsUploadImagePost,
 } from "@/api/generated"
@@ -21,11 +20,6 @@ export class NewsRequestError extends Error {
 }
 
 export type NewsItem = NewsOut
-
-type FetchNewsOptions = {
-  ifNoneMatch?: string | null
-  signal?: AbortSignal
-}
 
 type FetchNewsItemOptions = {
   signal?: AbortSignal
@@ -65,15 +59,6 @@ const newsListSchema = v.array(newsItemSchema)
 
 export const parseNewsList = (data: unknown) =>
   ensureValidResponse(newsListSchema, data, "GET /api/v1/news")
-
-/** Fetch paginated news feed, propagating non-2xx/304 responses as errors. */
-export const fetchNews = ({ ifNoneMatch, signal }: FetchNewsOptions = {}) =>
-  newsListApiV1NewsGet({
-    headers: ifNoneMatch ? { "if-none-match": ifNoneMatch } : undefined,
-    signal,
-    throwOnError: true,
-    validateStatus: (status: number) => status === 304 || (status >= 200 && status < 300),
-  })
 
 export const fetchNewsItem = async (
   id: string,

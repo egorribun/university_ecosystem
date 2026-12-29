@@ -221,7 +221,6 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
         onClose={requestClose}
         keepTrapOnEscape
         maxWidth="lg"
-        fullWidth
         ariaLabelledBy={titleId}
         ariaDescribedBy={descriptionId}
       >

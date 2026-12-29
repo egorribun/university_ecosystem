@@ -16,7 +16,7 @@ vi.mock("../api", () => ({
   purgeLegacyCaches: vi.fn().mockResolvedValue(undefined),
   setSessionHash: vi.fn(),
 }))
-vi.mock("../logger", () => ({ log: vi.fn(), error: vi.fn() }))
+vi.mock("../logger", () => ({ error: vi.fn() }))
 vi.mock("../media", () => ({ initMediaCaching: vi.fn(), handleMediaRequest: vi.fn() }))
 vi.mock("../precaching", () => ({ initPrecaching: vi.fn() }))
 vi.mock("../push", () => ({ initPushHandlers: vi.fn() }))

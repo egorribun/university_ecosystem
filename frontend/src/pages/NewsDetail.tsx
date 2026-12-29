@@ -431,7 +431,6 @@ function NewsDetailArticle({ id }: { id: string }) {
         open={shareDialogOpen}
         onClose={() => setShareDialogOpen(false)}
         maxWidth="md"
-        fullWidth
         ariaLabelledBy={shareTitleId}
         ariaDescribedBy={`${shareTitleId}-desc`}
       >

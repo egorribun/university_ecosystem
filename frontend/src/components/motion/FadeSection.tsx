@@ -7,7 +7,7 @@ type FadeSectionProps = HTMLAttributes<HTMLDivElement> & {
 }
 
 /**
- * Thin wrapper that encapsulates the repeated `data-fade + fadeDelayStyle` pattern.
+ * Thin wrapper that encapsulates the repeated `data-fade` + `--fade-delay` pattern.
  * Replaces 15+ raw `<div data-fade style={{ "--fade-delay": "XXms" }}>` usages.
  *
  * All native `<div>` attributes (role, id, aria-*) are forwarded transparently.

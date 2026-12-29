@@ -315,7 +315,6 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
       open={open}
       onClose={discardConfirmationOpen ? keepEditing : requestClose}
       maxWidth="lg"
-      fullWidth
       ariaLabelledBy="event-create-dialog-title"
       ariaDescribedBy={
         discardConfirmationOpen

@@ -149,7 +149,6 @@ describe("buildNotificationDetails", () => {
     expect(result.options.timestamp).toBe(123)
     expect(result.options.renotify).toBe(true)
     expect(result.options.data).toMatchObject({ foo: "bar", type: " system  " })
-    expect(result.payloadType).toBe("system")
     expect(result.data.url).toBe("/path")
   })
 
@@ -192,7 +191,6 @@ describe("buildNotificationDetails", () => {
       expect(result.options.timestamp).toBe(0)
       expect(result.options.actions).toEqual([{ action: "save", title: "Save" }])
       expect(result.data.url).toBe("/")
-      expect(result.payloadType).toBeUndefined()
     } finally {
       Object.defineProperty(navigator, "language", { configurable: true, value: originalLanguage })
     }

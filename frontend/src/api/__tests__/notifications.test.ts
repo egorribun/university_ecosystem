@@ -130,7 +130,7 @@ describe("simple notification passthroughs", () => {
     })
   })
 
-  it("checkSchedule forwards the lookahead default + override", async () => {
+  it("checkSchedule forwards the default lookahead", async () => {
     vi.mocked(gen.checkScheduleAndGenerateApiV1NotificationsCheckSchedulePost).mockResolvedValue(
       checkScheduleSuccess as never
     )
@@ -140,13 +140,6 @@ describe("simple notification passthroughs", () => {
       gen.checkScheduleAndGenerateApiV1NotificationsCheckSchedulePost
     ).toHaveBeenLastCalledWith({
       query: { lookahead_minutes: 15 },
-      backgroundRequest: true,
-    })
-    await expect(checkSchedule(30)).resolves.toBe(checkScheduleSuccess)
-    expect(
-      gen.checkScheduleAndGenerateApiV1NotificationsCheckSchedulePost
-    ).toHaveBeenLastCalledWith({
-      query: { lookahead_minutes: 30 },
       backgroundRequest: true,
     })
   })

@@ -1,4 +1,3 @@
-import type { CSSProperties } from "react"
 import { useTranslation } from "react-i18next"
 import type { EventCategory } from "@/features/events/categories"
 import { getCategoryMeta } from "@/features/events/categories"
@@ -22,11 +21,6 @@ export function EventCategoryBadge({ category, size = "sm" }: EventCategoryBadge
         size === "sm"
           ? "inline-flex items-center rounded-full border border-border-subtle bg-surface px-2.5 py-0.5 text-xs font-medium text-text-primary"
           : "inline-flex items-center rounded-full border border-border-subtle bg-surface px-3 py-1 text-sm font-medium text-text-primary"
-      }
-      style={
-        {
-          "--_badge-accent": `var(--cat-${color}-text)`,
-        } as CSSProperties
       }
     >
       <span
