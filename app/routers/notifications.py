@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.api.deps import (
@@ -885,7 +886,7 @@ async def send_test(
     message: dict[str, Any] = {"url": base_url}
     message["topic"] = normalized_topic
 
-    optional_fields = ("tag", "badge", "ttl", "urgency", "actions", "data")
+    optional_fields = ("type", "tag", "badge", "ttl", "urgency", "actions", "data")
     if payload:
         for field in optional_fields:
             value = getattr(payload, field, None)
@@ -896,6 +897,11 @@ async def send_test(
                     ]
                 else:
                     message[field] = value
+    data_payload = dict(message.get("data") or {})
+    data_payload["recipientUserId"] = str(target.id)
+    if payload and payload.type:
+        data_payload.setdefault("type", payload.type)
+    message["data"] = data_payload
 
     # A typed text goes out as typed; a default one in the reader's language,
     # or in the administrator's where that is not known.
@@ -964,6 +970,14 @@ async def _load_topic_preferences(
     ).scalar_one_or_none()
 
 
+def _is_erased_user(user: User) -> bool:
+    return (
+        not user.is_active
+        and user.profile is not None
+        and user.profile.status == "deleted"
+    )
+
+
 @router.get("/admin/topics/{user_id}", response_model=AdminUserTopicsResponse)
 @inject
 async def admin_get_user_topics(
@@ -974,9 +988,11 @@ async def admin_get_user_topics(
 ) -> AdminUserTopicsResponse:
     locale = resolve_locale(request=request, user=user)
     target = (
-        await db.execute(select(User).where(User.id == user_id))
+        await db.execute(
+            select(User).options(selectinload(User.profile)).where(User.id == user_id)
+        )
     ).scalar_one_or_none()
-    if not target:
+    if not target or _is_erased_user(target):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
@@ -986,7 +1002,9 @@ async def admin_get_user_topics(
         )
     record = await _load_topic_preferences(db, target.id)
     allowed = get_allowed_topics(settings)
-    topics = sort_topics(record.topics if record else [], allowed_topics=allowed)
+    topics = sort_topics(
+        record.topics if record is not None else allowed, allowed_topics=allowed
+    )
     return AdminUserTopicsResponse(
         user_id=target.id,
         email=target.email,
@@ -1007,9 +1025,14 @@ async def admin_update_user_topics(
 ) -> AdminUserTopicsResponse:
     locale = resolve_locale(request=request, user=user)
     target = (
-        await db.execute(select(User).where(User.id == user_id).with_for_update())
+        await db.execute(
+            select(User)
+            .options(selectinload(User.profile))
+            .where(User.id == user_id)
+            .with_for_update()
+        )
     ).scalar_one_or_none()
-    if not target:
+    if not target or _is_erased_user(target):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
