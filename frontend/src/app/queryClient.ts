@@ -24,6 +24,7 @@ import {
   waitForConfirmedUserId,
 } from "@/stores/authIdentity"
 import { shouldRetryQuery } from "@/api/hooks/queryRetry"
+import { etagCache } from "@/api/interceptors/etagCache"
 import { SEND_MESSAGE_MUTATION_KEY } from "@/hooks/sendMessageMutationKey"
 import type { UserState } from "@/types/Auth"
 
@@ -299,6 +300,7 @@ function wipeOfflineAccountData(incomingOwner: string | null, signingIn: boolean
     incomingOwner,
     signingIn ? LEGACY_BOOKMARKS_KEY : undefined
   )
+  etagCache.clear()
   if (typeof indexedDB === "undefined") return
   const keep = incomingOwner === null ? null : scopedKey(incomingOwner)
   const wipe = persistenceQueue.then(async () => {
