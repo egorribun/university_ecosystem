@@ -67,19 +67,21 @@ describe("image upload edge cases", () => {
     await expect(checkImageUpload(file)).resolves.toBe("news:form.validation.imageFormats")
   })
 
-  it("reports empty file before unsupported MIME type", async () => {
-    const file = new File([], "empty.gif", { type: "image/gif" })
+  it.each([
+    [
+      "empty file before unsupported MIME type",
+      new File([], "empty.gif", { type: "image/gif" }),
+      "common:errors.emptyFile",
+    ],
+    [
+      "unsupported MIME type before max size",
+      new File([oversizedBytes(PNG_BYTES)], "large.gif", { type: "image/gif" }),
+      "news:form.validation.imageFormats",
+    ],
+  ] as const)("reports %s", async (_name, file, expected) => {
     const sliceSpy = vi.spyOn(file, "slice")
 
-    await expect(checkImageUpload(file)).resolves.toBe("common:errors.emptyFile")
-    expect(sliceSpy).not.toHaveBeenCalled()
-  })
-
-  it("reports unsupported MIME type before max size", async () => {
-    const file = new File([oversizedBytes(PNG_BYTES)], "large.gif", { type: "image/gif" })
-    const sliceSpy = vi.spyOn(file, "slice")
-
-    await expect(checkImageUpload(file)).resolves.toBe("news:form.validation.imageFormats")
+    await expect(checkImageUpload(file)).resolves.toBe(expected)
     expect(sliceSpy).not.toHaveBeenCalled()
   })
 

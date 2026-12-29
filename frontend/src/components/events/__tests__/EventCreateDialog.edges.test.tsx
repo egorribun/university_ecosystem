@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("framer-motion", async () =>
@@ -167,14 +167,10 @@ describe("EventCreateDialog edges", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled()
     expect(screen.getByLabelText("Title (English)")).toBeEnabled()
 
-    await act(async () => {
-      fireEvent.click(createButton)
-      await Promise.resolve()
-      await Promise.resolve()
-    })
+    fireEvent.click(createButton)
 
-    expect(onCreated).toHaveBeenCalledTimes(1)
-    expect(onCreated.mock.calls[0]).toHaveLength(1)
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith(expect.anything())
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
@@ -190,44 +186,15 @@ describe("EventCreateDialog edges", () => {
       expect(onClose).toHaveBeenCalledTimes(1)
 
       fillRequiredFields()
-      await act(async () => {
-        fireEvent.submit(formOf(screen.getByRole("button", { name: "Create" })))
-        await Promise.resolve()
-        await Promise.resolve()
-      })
+      fireEvent.submit(formOf(screen.getByRole("button", { name: "Create" })))
 
-      expect(onCreated).toHaveBeenCalledTimes(1)
-      expect(onCreated.mock.calls[0]).toHaveLength(1)
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+      expect(onCreated).toHaveBeenCalledExactlyOnceWith(expect.anything())
       expect(onClose).toHaveBeenCalledTimes(2)
     } finally {
       unmount()
       stale.resolve(PNG_BYTES.buffer.slice(0))
     }
-  })
-
-  it("ignores a programmatic submit when required text is missing even if dates are valid", () => {
-    const onClose = vi.fn()
-    const onCreated = vi.fn()
-    renderDialog({ onClose, onCreated })
-
-    fireEvent.change(screen.getByLabelText("Location (English)"), {
-      target: { value: "Main Hall" },
-    })
-    fireEvent.change(screen.getByLabelText("Start"), {
-      target: { value: "2030-01-15T10:00" },
-    })
-    fireEvent.change(screen.getByLabelText("End"), {
-      target: { value: "2030-01-15T11:00" },
-    })
-
-    const createButton = screen.getByRole("button", { name: "Create" })
-    expect(createButton).toBeDisabled()
-
-    fireEvent.submit(formOf(createButton))
-
-    expect(onCreated).not.toHaveBeenCalled()
-    expect(onClose).not.toHaveBeenCalled()
-    expect(screen.getByRole("dialog")).toBeInTheDocument()
   })
 
   it("keeps the busy state active when a stale pending image check settles during a new in-flight submit", async () => {

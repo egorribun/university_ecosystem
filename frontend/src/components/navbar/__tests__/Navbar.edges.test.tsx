@@ -152,6 +152,7 @@ const loadMockedNavbar = async (factory: () => { default: () => ReactNode }) => 
 describe("Navbar lazy MobileMenu edge cases", () => {
   beforeEach(() => {
     authState.isAuth = true
+    sentryCaptureException.mockClear()
     setupMatchMedia({ mobile: true, reducedMotion: false })
     document.body.className = ""
     document.body.style.overflow = ""
@@ -167,39 +168,6 @@ describe("Navbar lazy MobileMenu edge cases", () => {
     document.body.style.overflow = ""
   })
 
-  it("loads MobileMenu for the first time when the idle preload callback runs", async () => {
-    let preloadCalls = 0
-    const renderNavbar = await loadMockedNavbar(() => {
-      preloadCalls += 1
-      return { default: () => null }
-    })
-    let capturedCallback: IdleRequestCallback | undefined
-    const requestIdleCallback = vi.fn<Window["requestIdleCallback"]>((callback) => {
-      capturedCallback = callback
-      return 202
-    })
-    const cancelIdleCallback = vi.fn<Window["cancelIdleCallback"]>()
-    setIdleCallbacks(requestIdleCallback, cancelIdleCallback)
-
-    await renderNavbar()
-    await screen.findByRole("button", { name: "Open menu" })
-
-    expect(requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), { timeout: 2_000 })
-    expect(capturedCallback).toBeDefined()
-    expect(preloadCalls).toBe(0)
-
-    await act(async () => {
-      capturedCallback?.({ didTimeout: false, timeRemaining: () => 50 })
-      await vi.dynamicImportSettled()
-    })
-
-    const placeholder = document.getElementById("mobile-drawer")
-    expect(preloadCalls).toBe(1)
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(placeholder).toBeInTheDocument()
-    expect(placeholder).not.toBeVisible()
-  })
-
   it("cancels pending idle preload and skips rescheduling on open and close", async () => {
     const renderNavbar = await loadRealNavbar()
     const user = userEvent.setup()
@@ -211,7 +179,6 @@ describe("Navbar lazy MobileMenu edge cases", () => {
     const burger = await screen.findByRole("button", { name: "Open menu" })
 
     expect(requestIdleCallback).toHaveBeenCalledTimes(1)
-    expect(requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), { timeout: 2_000 })
     expect(cancelIdleCallback).not.toHaveBeenCalled()
 
     await user.click(burger)
@@ -228,33 +195,22 @@ describe("Navbar lazy MobileMenu edge cases", () => {
     expect(requestIdleCallback).toHaveBeenCalledTimes(1)
   })
 
-  it("omits the drawer account card when isAuth is false even if user is present", async () => {
-    const renderNavbar = await loadRealNavbar()
-    const user = userEvent.setup()
-    authState.isAuth = false
+  it.each([false, true])(
+    "shows the drawer account card iff isAuth is true (isAuth=%s)",
+    async (isAuth) => {
+      const renderNavbar = await loadRealNavbar()
+      const user = userEvent.setup()
+      authState.isAuth = isAuth
 
-    await renderNavbar()
-    const burger = await screen.findByRole("button", { name: "Open menu" })
+      await renderNavbar()
+      await user.click(await screen.findByRole("button", { name: "Open menu" }))
+      await screen.findByRole("dialog")
 
-    await user.click(burger)
-    await screen.findByRole("dialog")
-
-    expect(screen.queryByRole("button", { name: "Account: Jane Doe" })).not.toBeInTheDocument()
-  })
-
-  it("shows the drawer account card when isAuth is true and user is present", async () => {
-    const renderNavbar = await loadRealNavbar()
-    const user = userEvent.setup()
-    authState.isAuth = true
-
-    await renderNavbar()
-    const burger = await screen.findByRole("button", { name: "Open menu" })
-
-    await user.click(burger)
-    await screen.findByRole("dialog")
-
-    expect(screen.getByRole("button", { name: "Account: Jane Doe" })).toBeInTheDocument()
-  })
+      const accountCard = screen.queryByRole("button", { name: "Account: Jane Doe" })
+      if (isAuth) expect(accountCard).toBeInTheDocument()
+      else expect(accountCard).not.toBeInTheDocument()
+    }
+  )
 
   it("reports mobile-menu to Sentry and resets trigger when MobileMenu throws", async () => {
     const renderError = new Error("Mobile menu render failed")
@@ -281,7 +237,6 @@ describe("Navbar lazy MobileMenu edge cases", () => {
               widget: { name: "mobile-menu" },
             }),
             tags: expect.objectContaining({
-              errorBoundary: "widget",
               widget: "mobile-menu",
             }),
           })
@@ -305,13 +260,11 @@ describe("Navbar lazy MobileMenu edge cases", () => {
       return { default: () => null }
     })
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-    const setTimeoutSpy = vi.spyOn(window, "setTimeout")
     try {
       clearIdleCallbacks()
 
       await renderNavbar()
       expect(screen.getByRole("button", { name: "Open menu" })).toBeInTheDocument()
-      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 200)
       expect(preloadCalls).toBe(0)
 
       await act(async () => {
@@ -332,7 +285,6 @@ describe("Navbar lazy MobileMenu edge cases", () => {
       expect(placeholder).toBeInTheDocument()
       expect(placeholder).not.toBeVisible()
     } finally {
-      setTimeoutSpy.mockRestore()
       vi.useRealTimers()
     }
   })

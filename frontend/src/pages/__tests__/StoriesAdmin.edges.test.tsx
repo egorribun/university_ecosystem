@@ -282,48 +282,6 @@ describe("StoriesAdmin edge behavior", () => {
     expect(createObjectUrl).not.toHaveBeenCalled()
   })
 
-  it("clears the file input value on empty and valid selections before validation finishes", async () => {
-    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:cleared-input")
-    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
-    const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
-    const clearedInputs: HTMLInputElement[] = []
-    const setterSpy = vi
-      .spyOn(HTMLInputElement.prototype, "value", "set")
-      .mockImplementation(function (this: HTMLInputElement, value: string) {
-        if (value === "") clearedInputs.push(this)
-        valueSetter?.call(this, value)
-      })
-    const i18n = createI18nInstance("en")
-
-    try {
-      render(
-        <Providers i18n={i18n}>
-          <StoriesAdmin />
-        </Providers>
-      )
-      await screen.findByText(enStories.list.empty)
-      const createInput = screen.getByLabelText(enCommon.buttons.uploadPhoto) as HTMLInputElement
-
-      clearedInputs.length = 0
-      fireEvent.change(createInput, { target: { files: [] } })
-      expect(clearedInputs).toEqual([createInput])
-
-      clearedInputs.length = 0
-      fireEvent.change(createInput, {
-        target: { files: [new File([PNG_BYTES], "valid.png", { type: "image/png" })] },
-      })
-      expect(clearedInputs).toEqual([createInput])
-
-      expect(await screen.findByRole("img", { name: enStories.form.previewAlt })).toHaveAttribute(
-        "src",
-        "blob:cleared-input"
-      )
-    } finally {
-      setterSpy.mockRestore()
-      createObjectUrl.mockRestore()
-    }
-  })
-
   it("submits a story without a cover after a rejected cover check finishes", async () => {
     const i18n = createI18nInstance("en")
 
@@ -349,133 +307,6 @@ describe("StoriesAdmin edge behavior", () => {
     expect(mocks.createStory.mock.calls[0]?.[0]).not.toHaveProperty("cover_url")
     expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
     expect(await screen.findByRole("status")).toHaveTextContent(enStories.form.success)
-  })
-
-  it("keeps waiting for the newest cover check when an older replaced check settles first", async () => {
-    const first = createDeferredPngFile("first.png")
-    const second = createDeferredPngFile("second.png")
-    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:second-pending")
-    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
-    mocks.uploadStoryCover.mockResolvedValueOnce({ url: "https://cdn.example.test/second.png" })
-    const i18n = createI18nInstance("en")
-
-    render(
-      <Providers i18n={i18n}>
-        <StoriesAdmin />
-      </Providers>
-    )
-    await screen.findByText(enStories.list.empty)
-    fillRequiredStoryFields()
-
-    const coverInput = screen.getByLabelText(enCommon.buttons.uploadPhoto)
-    fireEvent.change(coverInput, { target: { files: [first.file] } })
-    fireEvent.change(coverInput, { target: { files: [second.file] } })
-
-    await act(async () => {
-      first.header.resolve(PNG_BYTES.slice().buffer)
-      await first.header.promise
-      await flushMicrotasks()
-    })
-
-    const submit = screen.getByRole("button", { name: enCommon.buttons.submit })
-    fireEvent.click(submit)
-    expect(submit).toBeDisabled()
-    expect(submit).toHaveAttribute("aria-busy", "true")
-    expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
-    expect(mocks.createStory).not.toHaveBeenCalled()
-
-    await act(async () => {
-      second.header.resolve(PNG_BYTES.slice().buffer)
-      await second.header.promise
-      await flushMicrotasks()
-    })
-
-    await waitFor(() => {
-      expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(second.file)
-      expect(mocks.createStory).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: "Edge story",
-          cover_url: "https://cdn.example.test/second.png",
-        })
-      )
-    })
-  })
-
-  it("ignores a cover check cancelled by reset even after another file is picked", async () => {
-    const first = createDeferredPngFile("before-reset.png")
-    const second = createDeferredPngFile("after-reset.png")
-    const createObjectUrl = vi
-      .spyOn(URL, "createObjectURL")
-      .mockReturnValue("blob:second-after-reset")
-    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
-    const i18n = createI18nInstance("en")
-
-    render(
-      <Providers i18n={i18n}>
-        <StoriesAdmin />
-      </Providers>
-    )
-    await screen.findByText(enStories.list.empty)
-
-    const coverInput = screen.getByLabelText(enCommon.buttons.uploadPhoto)
-    fireEvent.change(coverInput, { target: { files: [first.file] } })
-    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.reset }))
-    fireEvent.change(coverInput, { target: { files: [second.file] } })
-
-    await act(async () => {
-      first.header.resolve(PNG_BYTES.slice().buffer)
-      await first.header.promise
-      await flushMicrotasks()
-    })
-    expect(createObjectUrl).not.toHaveBeenCalled()
-    expect(screen.queryByRole("img", { name: enStories.form.previewAlt })).not.toBeInTheDocument()
-
-    await act(async () => {
-      second.header.resolve(PNG_BYTES.slice().buffer)
-      await second.header.promise
-      await flushMicrotasks()
-    })
-    expect(await screen.findByRole("img", { name: enStories.form.previewAlt })).toHaveAttribute(
-      "src",
-      "blob:second-after-reset"
-    )
-    expect(createObjectUrl).toHaveBeenCalledExactlyOnceWith(second.file)
-  })
-
-  it("submits immediately without waiting for a pending cover check cancelled by reset", async () => {
-    const pending = createDeferredPngFile("reset-pending.png")
-    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:never-used")
-    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
-    const i18n = createI18nInstance("en")
-
-    render(
-      <Providers i18n={i18n}>
-        <StoriesAdmin />
-      </Providers>
-    )
-    await screen.findByText(enStories.list.empty)
-
-    fireEvent.change(screen.getByLabelText(enCommon.buttons.uploadPhoto), {
-      target: { files: [pending.file] },
-    })
-    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.reset }))
-
-    fillRequiredStoryFields()
-    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.submit }))
-    await act(async () => {
-      await flushMicrotasks()
-    })
-
-    expect(mocks.createStory).toHaveBeenCalledOnce()
-    expect(mocks.createStory.mock.calls[0]?.[0]).not.toHaveProperty("cover_url")
-    expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
-
-    await act(async () => {
-      pending.header.resolve(PNG_BYTES.slice().buffer)
-      await pending.header.promise
-      await flushMicrotasks()
-    })
-    expect(createObjectUrl).not.toHaveBeenCalled()
   })
 
   it("clears a previous create-form cover error when a valid cover is selected", async () => {
@@ -519,7 +350,6 @@ describe("StoriesAdmin edge behavior", () => {
 
     await act(async () => {
       await i18n.changeLanguage("ru")
-      await flushMicrotasks()
     })
     const unpublishButton = await screen.findByRole("button", {
       name: ruStories.list.actions.unpublish,

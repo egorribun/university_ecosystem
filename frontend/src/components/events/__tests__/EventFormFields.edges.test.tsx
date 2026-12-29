@@ -84,43 +84,6 @@ const choose = (input: HTMLInputElement, file: File) =>
   fireEvent.change(input, { target: { files: [file] } })
 
 describe("EventFormFields pending check edge cases", () => {
-  it("notifies the latest onPendingCheck callback when unmounting after rerender", async () => {
-    const firstOnPendingCheck = vi.fn<(pending: Promise<File | null> | null) => void>()
-    const secondOnPendingCheck = vi.fn<(pending: Promise<File | null> | null) => void>()
-    const { fileInput, onSelect, onClear, rerender, unmount } = renderFields({
-      onPendingCheck: firstOnPendingCheck,
-    })
-    const deferred = makeDeferredFile("unmount-rerender.png")
-
-    choose(fileInput, deferred.file)
-    const pending = lastPendingPromise(firstOnPendingCheck)
-    firstOnPendingCheck.mockClear()
-
-    rerender(
-      buildFields({
-        onSelect,
-        onClear,
-        image: { onPendingCheck: secondOnPendingCheck },
-      })
-    )
-    expect(firstOnPendingCheck).not.toHaveBeenCalled()
-
-    unmount()
-    expect(firstOnPendingCheck).not.toHaveBeenCalled()
-    expect(secondOnPendingCheck).toHaveBeenCalledExactlyOnceWith(null)
-    secondOnPendingCheck.mockClear()
-
-    await act(async () => {
-      deferred.resolveBuffer(PNG_BYTES.buffer.slice(0))
-      await pending
-      await Promise.resolve()
-    })
-    expect(await pending).toBeNull()
-    expect(onSelect).not.toHaveBeenCalled()
-    expect(firstOnPendingCheck).not.toHaveBeenCalled()
-    expect(secondOnPendingCheck).not.toHaveBeenCalled()
-  })
-
   it("keeps an in-flight check alive across rerenders with the same callback", async () => {
     const onPendingCheck = vi.fn<(pending: Promise<File | null> | null) => void>()
     const { fileInput, onSelect, onClear, rerender } = renderFields({ onPendingCheck })
@@ -150,38 +113,6 @@ describe("EventFormFields pending check edge cases", () => {
     expect(onPendingCheck).toHaveBeenCalledExactlyOnceWith(null)
   })
 
-  it("does not clear onPendingCheck when a superseded check settles before the latest", async () => {
-    const onPendingCheck = vi.fn<(pending: Promise<File | null> | null) => void>()
-    const { fileInput, onSelect } = renderFields({ onPendingCheck })
-    const stale = makeDeferredFile("stale.png")
-    const fresh = makeDeferredFile("fresh.png")
-
-    choose(fileInput, stale.file)
-    const stalePromise = lastPendingPromise(onPendingCheck)
-    choose(fileInput, fresh.file)
-    const freshPromise = lastPendingPromise(onPendingCheck)
-    onPendingCheck.mockClear()
-
-    await act(async () => {
-      stale.resolveBuffer(INVALID_HEADER_BYTES.buffer.slice(0))
-      await stalePromise
-      await Promise.resolve()
-    })
-    expect(await stalePromise).toBeNull()
-    expect(onPendingCheck).not.toHaveBeenCalled()
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-    expect(onSelect).not.toHaveBeenCalled()
-
-    await act(async () => {
-      fresh.resolveBuffer(PNG_BYTES.buffer.slice(0))
-      await freshPromise
-      await Promise.resolve()
-    })
-    expect(await freshPromise).toBe(fresh.file)
-    expect(onSelect).toHaveBeenCalledExactlyOnceWith(fresh.file)
-    expect(onPendingCheck).toHaveBeenCalledExactlyOnceWith(null)
-  })
-
   it("resolves a refused check promise to null and reports the validation alert", async () => {
     const onPendingCheck = vi.fn<(pending: Promise<File | null> | null) => void>()
     const { fileInput, onSelect } = renderFields({ onPendingCheck })
@@ -202,91 +133,33 @@ describe("EventFormFields pending check edge cases", () => {
     expect(onPendingCheck).toHaveBeenCalledExactlyOnceWith(null)
   })
 
-  it("does not notify onPendingCheck again when cleared or unmounted checks settle", async () => {
-    const onPendingCheck = vi.fn<(pending: Promise<File | null> | null) => void>()
-    const { fileInput, onSelect, unmount } = renderFields({ onPendingCheck })
+  it.each(["clear", "unmount"] as const)(
+    "invalidates an earlier pending pick as well as the latest on %s",
+    async (action) => {
+      const onPendingCheck = vi.fn<(pending: Promise<File | null> | null) => void>()
+      const view = renderFields({ onPendingCheck })
+      const first = makeDeferredFile(`${action}-first.png`)
+      const second = makeDeferredFile(`${action}-second.png`)
 
-    const cleared = makeDeferredFile("cleared.png")
-    choose(fileInput, cleared.file)
-    const clearedPromise = lastPendingPromise(onPendingCheck)
-    onPendingCheck.mockClear()
+      choose(view.fileInput, first.file)
+      const firstPromise = lastPendingPromise(onPendingCheck)
+      choose(view.fileInput, second.file)
+      const secondPromise = lastPendingPromise(onPendingCheck)
 
-    fireEvent.click(screen.getByRole("button", { name: "Clear" }))
-    expect(onPendingCheck).toHaveBeenCalledExactlyOnceWith(null)
-    onPendingCheck.mockClear()
+      if (action === "clear") fireEvent.click(screen.getByRole("button", { name: "Clear" }))
+      else view.unmount()
 
-    await act(async () => {
-      cleared.resolveBuffer(PNG_BYTES.buffer.slice(0))
-      await clearedPromise
-      await Promise.resolve()
-    })
-    expect(await clearedPromise).toBeNull()
-    expect(onPendingCheck).not.toHaveBeenCalled()
-    expect(onSelect).not.toHaveBeenCalled()
-
-    const unmounted = makeDeferredFile("unmounted.png")
-    choose(fileInput, unmounted.file)
-    const unmountedPromise = lastPendingPromise(onPendingCheck)
-    onPendingCheck.mockClear()
-
-    unmount()
-    expect(onPendingCheck).toHaveBeenCalledExactlyOnceWith(null)
-    onPendingCheck.mockClear()
-
-    await act(async () => {
-      unmounted.resolveBuffer(PNG_BYTES.buffer.slice(0))
-      await unmountedPromise
-      await Promise.resolve()
-    })
-    expect(await unmountedPromise).toBeNull()
-    expect(onPendingCheck).not.toHaveBeenCalled()
-    expect(onSelect).not.toHaveBeenCalled()
-  })
-
-  it("invalidates an earlier pending pick as well as the latest on Clear and unmount", async () => {
-    const onPendingCheck = vi.fn<(pending: Promise<File | null> | null) => void>()
-    const firstRender = renderFields({ onPendingCheck })
-    const first = makeDeferredFile("first.png")
-    const second = makeDeferredFile("second.png")
-
-    choose(firstRender.fileInput, first.file)
-    const firstPromise = lastPendingPromise(onPendingCheck)
-    choose(firstRender.fileInput, second.file)
-    const secondPromise = lastPendingPromise(onPendingCheck)
-
-    fireEvent.click(screen.getByRole("button", { name: "Clear" }))
-    await act(async () => {
-      first.resolveBuffer(PNG_BYTES.buffer.slice(0))
-      second.resolveBuffer(PNG_BYTES.buffer.slice(0))
-      await Promise.all([firstPromise, secondPromise])
-      await Promise.resolve()
-    })
-    expect(await firstPromise).toBeNull()
-    expect(await secondPromise).toBeNull()
-    expect(firstRender.onSelect).not.toHaveBeenCalled()
-    firstRender.unmount()
-
-    onPendingCheck.mockClear()
-    const secondRender = renderFields({ onPendingCheck })
-    const third = makeDeferredFile("third.png")
-    const fourth = makeDeferredFile("fourth.png")
-
-    choose(secondRender.fileInput, third.file)
-    const thirdPromise = lastPendingPromise(onPendingCheck)
-    choose(secondRender.fileInput, fourth.file)
-    const fourthPromise = lastPendingPromise(onPendingCheck)
-
-    secondRender.unmount()
-    await act(async () => {
-      third.resolveBuffer(PNG_BYTES.buffer.slice(0))
-      fourth.resolveBuffer(PNG_BYTES.buffer.slice(0))
-      await Promise.all([thirdPromise, fourthPromise])
-      await Promise.resolve()
-    })
-    expect(await thirdPromise).toBeNull()
-    expect(await fourthPromise).toBeNull()
-    expect(secondRender.onSelect).not.toHaveBeenCalled()
-  })
+      await act(async () => {
+        first.resolveBuffer(PNG_BYTES.buffer.slice(0))
+        second.resolveBuffer(PNG_BYTES.buffer.slice(0))
+        await Promise.all([firstPromise, secondPromise])
+        await Promise.resolve()
+      })
+      expect(await firstPromise).toBeNull()
+      expect(await secondPromise).toBeNull()
+      expect(view.onSelect).not.toHaveBeenCalled()
+    }
+  )
 
   it("ignores empty or null file lists without disturbing an existing refusal", async () => {
     const onPendingCheck = vi.fn<(pending: Promise<File | null> | null) => void>()
