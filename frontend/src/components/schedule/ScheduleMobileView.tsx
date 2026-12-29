@@ -271,8 +271,8 @@ export function ScheduleMobileView({
                   userId={user?.id}
                   conflictedIds={conflictedIds}
                   compact={compactMode}
-                  currentLessonId={currentLesson?.id}
-                  currentProgress={currentProgress}
+                  currentLessonId={hasToday ? currentLesson?.id : undefined}
+                  currentProgress={hasToday ? currentProgress : 0}
                   dayComplete={hasToday && activeDayIdx === todayIdx && todayComplete}
                   onAdd={() => {
                     setAddDay(activeDay)

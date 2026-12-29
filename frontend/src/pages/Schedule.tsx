@@ -424,11 +424,17 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   /* ── "All lessons filtered" detection ──── */
   const allFilteredOut = displaySchedule.length === 0 && schedule.length > 0
 
+  const shownCurrentLesson = hasToday ? currentLesson : null
+  const shownCurrentProgress = hasToday ? scheduleData.currentProgress : 0
+
   /* ── Scroll to current lesson on initial load ── */
-  useScrollToElement(!isLoading && currentLesson ? `lesson-card-${currentLesson.id}` : null, {
-    behavior: prefersReduced ? "instant" : "smooth",
-    block: "center",
-  })
+  useScrollToElement(
+    !isLoading && shownCurrentLesson ? `lesson-card-${shownCurrentLesson.id}` : null,
+    {
+      behavior: prefersReduced ? "instant" : "smooth",
+      block: "center",
+    }
+  )
 
   const sharedViewProps = {
     schedule: displaySchedule,
@@ -443,8 +449,8 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     isOnline,
     onDeleteLesson: requestDeleteLesson,
     getLessonTypeColor,
-    currentLesson,
-    currentProgress: scheduleData.currentProgress, //: was missing — glow urgency on desktop
+    currentLesson: shownCurrentLesson,
+    currentProgress: shownCurrentProgress, //: was missing — glow urgency on desktop
     todayComplete,
   }
 

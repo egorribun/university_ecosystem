@@ -101,6 +101,10 @@ const CALENDAR_LESSONS: Lesson[] = [
   makeLesson("cal-wed-both", "wednesday", "both", "13:00", "14:30", "Weekly Wednesday"),
 ]
 
+const RECURRING_MORNING_LESSONS: Lesson[] = [
+  makeLesson("both-now", "monday", "both", "09:00", "10:30", "Weekly Morning"),
+]
+
 type User = ReturnType<typeof userEvent.setup>
 
 interface RenderScheduleOptions {
@@ -193,12 +197,30 @@ function expectNoTodayOrCurrentMarks() {
   }
 }
 
-function expectNoHeaderTodayStatus() {
+function expectHeaderCurrentLesson(subject: string) {
   const header = screen.getByRole("banner")
+  expect(within(header).getByText("Now")).toBeInTheDocument()
+  expect(within(header).getByText(subject)).toBeInTheDocument()
+  expect(within(header).queryByText("No more lessons today")).not.toBeInTheDocument()
+}
+
+function expectHeaderNextLesson(subject: string, timeLeftShort: string) {
+  const header = screen.getByRole("banner")
+  expect(within(header).getByText("Next")).toBeInTheDocument()
+  expect(within(header).getByText(subject)).toBeInTheDocument()
+  expect(within(header).getByText(timeLeftShort)).toBeInTheDocument()
+  expect(within(header).getByRole("timer")).toBeInTheDocument()
+  expect(within(header).queryByText("Now")).not.toBeInTheDocument()
+  expect(within(header).queryByText("No more lessons today")).not.toBeInTheDocument()
+}
+
+function expectHeaderDayComplete() {
+  const header = screen.getByRole("banner")
+  expect(within(header).getByText("Great day! All lessons complete")).toBeInTheDocument()
   expect(within(header).queryByText("Now")).not.toBeInTheDocument()
   expect(within(header).queryByText("Next")).not.toBeInTheDocument()
   expect(within(header).queryByRole("timer")).not.toBeInTheDocument()
-  expect(within(header).getByText("No more lessons today")).toBeInTheDocument()
+  expect(within(header).queryByText("No more lessons today")).not.toBeInTheDocument()
 }
 
 function expectCalendarDots(grid: HTMLElement, activeDays: number[], inactiveDays: number[]) {
@@ -272,9 +294,7 @@ describe("Schedule — viewing another week", () => {
       await renderSchedule()
 
       expectTodayAndCurrentOnMonday("Odd Morning")
-      const header = screen.getByRole("banner")
-      expect(within(header).getByText("Now")).toBeInTheDocument()
-      expect(within(header).getByText("Odd Morning")).toBeInTheDocument()
+      expectHeaderCurrentLesson("Odd Morning")
       expectShownLessons(["Odd Morning", "Odd Later", "Weekly Wednesday"], ["Even Morning"])
 
       await clickSettingsButton(user, "Next week")
@@ -285,7 +305,7 @@ describe("Schedule — viewing another week", () => {
         ["Odd Morning", "Odd Later"]
       )
       expectNoTodayOrCurrentMarks()
-      expectNoHeaderTodayStatus()
+      expectHeaderCurrentLesson("Odd Morning")
 
       await inSettings(user, async (panel) => {
         await user.click(within(panel).getByRole("button", { name: "Export" }))
@@ -311,7 +331,7 @@ describe("Schedule — viewing another week", () => {
         ["Odd Morning", "Odd Later"]
       )
       expectNoTodayOrCurrentMarks()
-      expectNoHeaderTodayStatus()
+      expectHeaderCurrentLesson("Odd Morning")
     })
 
     it("keeps next week's morning lessons visible on ?w=1 with past lessons hidden", async () => {
@@ -322,7 +342,7 @@ describe("Schedule — viewing another week", () => {
       await waitFor(() => expect(useScheduleUIStore.getState().weekOffset).toBe(1))
       expectShownLessons(["Even Morning", "Even Tuesday", "Weekly Wednesday"], ["Odd Morning"])
       expectNoTodayOrCurrentMarks()
-      expectNoHeaderTodayStatus()
+      expectHeaderDayComplete()
     })
 
     it("keeps odd parity across ISO week 53 into week 1, then switches to even in week 2", async () => {
@@ -338,7 +358,12 @@ describe("Schedule — viewing another week", () => {
       expect(useScheduleUIStore.getState().weekOffset).toBe(1)
       expectShownLessons(["Odd Morning", "Odd Later", "Weekly Wednesday"], ["Even Morning"])
       expectNoTodayOrCurrentMarks()
-      expectNoHeaderTodayStatus()
+      expect(
+        within(timetable()).getByRole("button", {
+          name: (name) => name.includes("Odd Morning"),
+        })
+      ).not.toHaveAttribute("aria-current", "time")
+      expectHeaderCurrentLesson("Odd Morning")
 
       await clickSettingsButton(user, "Next week")
 
@@ -348,7 +373,7 @@ describe("Schedule — viewing another week", () => {
         ["Odd Morning", "Odd Later"]
       )
       expectNoTodayOrCurrentMarks()
-      expectNoHeaderTodayStatus()
+      expectHeaderCurrentLesson("Odd Morning")
     })
 
     it("keeps teacher add and delete controls on next week without today marks", async () => {
@@ -370,7 +395,37 @@ describe("Schedule — viewing another week", () => {
       ).toBeInTheDocument()
       expect(document.getElementById("delete-lesson-even-morning")).toBeInTheDocument()
       expectNoTodayOrCurrentMarks()
-      expectNoHeaderTodayStatus()
+      expectHeaderCurrentLesson("Odd Morning")
+    })
+
+    it.each([1, -1])(
+      "shows the next real-today lesson and countdown in the header on ?w=%i",
+      async (offset) => {
+        vi.setSystemTime(new Date("2026-06-15T10:45:00.000Z"))
+        await renderSchedule({ initialPath: `/schedule?w=${offset}` })
+
+        await waitFor(() => expect(useScheduleUIStore.getState().weekOffset).toBe(offset))
+        expectShownLessons(
+          ["Even Morning", "Even Tuesday", "Weekly Wednesday"],
+          ["Odd Morning", "Odd Later"]
+        )
+        expectNoTodayOrCurrentMarks()
+        expectHeaderNextLesson("Odd Later", "15min")
+      }
+    )
+
+    it("does not mark a recurring current lesson card on next week desktop table", async () => {
+      await renderSchedule({ initialPath: "/schedule?w=1", lessons: RECURRING_MORNING_LESSONS })
+
+      await waitFor(() => expect(useScheduleUIStore.getState().weekOffset).toBe(1))
+      expectShownLessons(["Weekly Morning"], [])
+      expectNoTodayOrCurrentMarks()
+      expect(
+        within(timetable()).getByRole("button", {
+          name: (name) => name.includes("Weekly Morning"),
+        })
+      ).not.toHaveAttribute("aria-current", "time")
+      expectHeaderCurrentLesson("Weekly Morning")
     })
   })
 
@@ -437,7 +492,21 @@ describe("Schedule — viewing another week", () => {
       expect(
         within(mondayPanel).queryByText("Great day! All lessons complete")
       ).not.toBeInTheDocument()
-      expectNoHeaderTodayStatus()
+      expectHeaderDayComplete()
+    })
+
+    it("does not mark a recurring current lesson card on next week mobile view", async () => {
+      mediaState.mobile = true
+      await renderSchedule({ initialPath: "/schedule?w=1", lessons: RECURRING_MORNING_LESSONS })
+
+      await waitFor(() => expect(useScheduleUIStore.getState().weekOffset).toBe(1))
+      const mondayPanel = document.getElementById("day-panel-monday")!
+      expect(within(mondayPanel).getByText("Weekly Morning")).toBeInTheDocument()
+      expect(mondayPanel).not.toHaveClass("sched-today-col")
+      const card = document.getElementById("lesson-card-both-now")
+      expect(card).toBeInTheDocument()
+      expect(card).not.toHaveAttribute("aria-current", "time")
+      expectHeaderCurrentLesson("Weekly Morning")
     })
   })
 

@@ -323,30 +323,188 @@ describe("useScheduleData — week offset parity, today gating, and calendar day
       expect(lessonIds(result.current.schedule)).toEqual(["odd-mon", "even-mon", "both-wed"])
       expect(result.current.todayIdx).toBe(-1)
       expect(result.current.hasToday).toBe(false)
+      expect(result.current.todayLessons).toEqual([])
+      expect(result.current.currentLesson).toBeNull()
+      expect(result.current.nextLesson).toBeNull()
+      expect(result.current.timeLeftText).toBe("")
+      expect(result.current.timeLeftShort).toBe("")
+      expect(result.current.currentProgress).toBe(0)
     }
   })
 
-  it("gates today, current, next, time-left, and progress values to weekOffset zero", () => {
+  it("keeps today state from the real week while clearing today column marks on other weeks", () => {
     vi.useFakeTimers({ toFake: ["Date"] })
-    // Monday 2026-06-15 at 09:30 UTC falls inside mon-now (09:00-10:30).
+    // Monday 2026-06-15 at 09:30 UTC is ISO week 25 (odd).
     vi.setSystemTime(new Date("2026-06-15T09:30:00.000Z"))
 
-    const owner = makeUser({ id: "student-today-gate", role: "student", group_id: "group-a" })
+    const owner = makeUser({ id: "student-today-real-week", role: "student", group_id: "group-a" })
     useAuthStore.setState({ user: owner, loading: false })
     const client = makeClient()
     seedSchedule(client, [{ id: "group-a", name: "Group A" }], {
       "group-a": [
         makeLesson({
-          id: "mon-now",
+          id: "odd-now",
           weekday: "monday",
-          parity: "both",
+          parity: "odd",
           start_time: "09:00",
           end_time: "10:30",
         }),
         makeLesson({
-          id: "mon-next",
+          id: "odd-next",
+          weekday: "monday",
+          parity: "odd",
+          start_time: "11:00",
+          end_time: "12:30",
+        }),
+        makeLesson({
+          id: "even-decoy",
+          weekday: "monday",
+          parity: "even",
+          start_time: "09:00",
+          end_time: "10:30",
+        }),
+        makeLesson({
+          id: "both-late",
           weekday: "monday",
           parity: "both",
+          start_time: "13:00",
+          end_time: "14:30",
+        }),
+      ],
+    })
+
+    const { result } = renderHook(() => useScheduleData(), {
+      wrapper: clientWrapper(client, "UTC"),
+    })
+    expect(result.current.selectedGroup).toBe("group-a")
+
+    const expectRealTodayState = () => {
+      expect(lessonIds(result.current.todayLessons)).toEqual(["odd-now", "odd-next", "both-late"])
+      expect(result.current.currentLesson?.id).toBe("odd-now")
+      expect(result.current.nextLesson?.id).toBe("odd-next")
+      expect(result.current.timeLeftText).not.toBe("")
+      expect(result.current.timeLeftShort).not.toBe("")
+      expect(result.current.currentProgress).toBeGreaterThan(0)
+    }
+
+    expect(result.current.todayIdx).toBe(0)
+    expect(result.current.hasToday).toBe(true)
+    expectRealTodayState()
+
+    for (const offset of [1, -1]) {
+      act(() => useScheduleUIStore.getState().setWeekOffset(offset))
+      expect(result.current.currentParity).toBe("even")
+      expect(lessonIds(result.current.schedule)).toEqual(["even-decoy", "both-late"])
+      expect(result.current.todayIdx).toBe(-1)
+      expect(result.current.hasToday).toBe(false)
+      expectRealTodayState()
+    }
+
+    act(() => useScheduleUIStore.getState().setWeekOffset(0))
+    expect(result.current.todayIdx).toBe(0)
+    expect(result.current.hasToday).toBe(true)
+    expectRealTodayState()
+  })
+
+  it("applies a manual global parity override to today state across week offsets", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    // Monday 2026-06-15 at 09:30 UTC is ISO week 25 (odd).
+    vi.setSystemTime(new Date("2026-06-15T09:30:00.000Z"))
+
+    const owner = makeUser({ id: "student-manual-today", role: "student", group_id: "group-a" })
+    useAuthStore.setState({ user: owner, loading: false })
+    const client = makeClient()
+    seedSchedule(client, [{ id: "group-a", name: "Group A" }], {
+      "group-a": [
+        makeLesson({
+          id: "odd-now",
+          weekday: "monday",
+          parity: "odd",
+          start_time: "09:00",
+          end_time: "10:30",
+        }),
+        makeLesson({
+          id: "odd-next",
+          weekday: "monday",
+          parity: "odd",
+          start_time: "11:00",
+          end_time: "12:30",
+        }),
+        makeLesson({
+          id: "even-now",
+          weekday: "monday",
+          parity: "even",
+          start_time: "09:00",
+          end_time: "10:30",
+        }),
+        makeLesson({
+          id: "even-next",
+          weekday: "monday",
+          parity: "even",
+          start_time: "11:00",
+          end_time: "12:30",
+        }),
+      ],
+    })
+
+    const { result } = renderHook(() => useScheduleData(), {
+      wrapper: clientWrapper(client, "UTC"),
+    })
+    expect(result.current.selectedGroup).toBe("group-a")
+    expect(lessonIds(result.current.todayLessons)).toEqual(["odd-now", "odd-next"])
+    expect(result.current.currentLesson?.id).toBe("odd-now")
+    expect(result.current.nextLesson?.id).toBe("odd-next")
+
+    act(() => result.current.setCurrentParity("even"))
+
+    for (const offset of [0, 1, -1]) {
+      act(() => useScheduleUIStore.getState().setWeekOffset(offset))
+      expect(result.current.currentParity).toBe("even")
+      expect(lessonIds(result.current.todayLessons)).toEqual(["even-now", "even-next"])
+      expect(result.current.currentLesson?.id).toBe("even-now")
+      expect(result.current.nextLesson?.id).toBe("even-next")
+    }
+  })
+
+  it("does not let showDateParity for next week override real-week today state", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    // Monday 2026-06-15 at 09:30 UTC is ISO week 25 (odd); 2026-06-22 is week 26 (even).
+    vi.setSystemTime(new Date("2026-06-15T09:30:00.000Z"))
+
+    const owner = makeUser({
+      id: "student-date-parity-today",
+      role: "student",
+      group_id: "group-a",
+    })
+    useAuthStore.setState({ user: owner, loading: false })
+    const client = makeClient()
+    seedSchedule(client, [{ id: "group-a", name: "Group A" }], {
+      "group-a": [
+        makeLesson({
+          id: "odd-now",
+          weekday: "monday",
+          parity: "odd",
+          start_time: "09:00",
+          end_time: "10:30",
+        }),
+        makeLesson({
+          id: "odd-next",
+          weekday: "monday",
+          parity: "odd",
+          start_time: "11:00",
+          end_time: "12:30",
+        }),
+        makeLesson({
+          id: "even-now",
+          weekday: "monday",
+          parity: "even",
+          start_time: "09:00",
+          end_time: "10:30",
+        }),
+        makeLesson({
+          id: "even-next",
+          weekday: "monday",
+          parity: "even",
           start_time: "11:00",
           end_time: "12:30",
         }),
@@ -358,33 +516,78 @@ describe("useScheduleData — week offset parity, today gating, and calendar day
     })
     expect(result.current.selectedGroup).toBe("group-a")
 
-    const expectCurrentWeekActive = () => {
-      expect(result.current.todayIdx).toBe(0)
-      expect(result.current.hasToday).toBe(true)
-      expect(lessonIds(result.current.todayLessons)).toEqual(["mon-now", "mon-next"])
-      expect(result.current.currentLesson?.id).toBe("mon-now")
-      expect(result.current.nextLesson?.id).toBe("mon-next")
-      expect(result.current.timeLeftText).not.toBe("")
-      expect(result.current.timeLeftShort).not.toBe("")
-      expect(result.current.currentProgress).toBeGreaterThan(0)
-    }
+    act(() => {
+      useScheduleUIStore.getState().setWeekOffset(1)
+      result.current.showDateParity(new Date(2026, 5, 22))
+    })
 
-    expectCurrentWeekActive()
-
-    for (const offset of [1, -1]) {
-      act(() => useScheduleUIStore.getState().setWeekOffset(offset))
-      expect(result.current.todayIdx).toBe(-1)
-      expect(result.current.hasToday).toBe(false)
-      expect(result.current.todayLessons).toEqual([])
-      expect(result.current.currentLesson).toBeNull()
-      expect(result.current.nextLesson).toBeNull()
-      expect(result.current.timeLeftText).toBe("")
-      expect(result.current.timeLeftShort).toBe("")
-      expect(result.current.currentProgress).toBe(0)
-    }
+    expect(result.current.currentParity).toBe("even")
+    expect(lessonIds(result.current.schedule)).toEqual(["even-now", "even-next"])
+    expect(result.current.hasToday).toBe(false)
+    expect(result.current.todayIdx).toBe(-1)
+    expect(lessonIds(result.current.todayLessons)).toEqual(["odd-now", "odd-next"])
+    expect(result.current.currentLesson?.id).toBe("odd-now")
+    expect(result.current.nextLesson?.id).toBe("odd-next")
 
     act(() => useScheduleUIStore.getState().setWeekOffset(0))
-    expectCurrentWeekActive()
+    expect(result.current.currentParity).toBe("odd")
+    expect(lessonIds(result.current.todayLessons)).toEqual(["odd-now", "odd-next"])
+    expect(result.current.currentLesson?.id).toBe("odd-now")
+    expect(result.current.nextLesson?.id).toBe("odd-next")
+  })
+
+  it("keeps real-week today state across ISO week 53, week 1, week 2, and week 52 offsets", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    // Monday 2026-12-28 at 09:30 UTC is ISO week 53 (odd); week 1 is odd, weeks 2 and 52 are even.
+    vi.setSystemTime(new Date("2026-12-28T09:30:00.000Z"))
+
+    const owner = makeUser({ id: "student-week53-today", role: "student", group_id: "group-a" })
+    useAuthStore.setState({ user: owner, loading: false })
+    const client = makeClient()
+    seedSchedule(client, [{ id: "group-a", name: "Group A" }], {
+      "group-a": [
+        makeLesson({
+          id: "odd-now",
+          weekday: "monday",
+          parity: "odd",
+          start_time: "09:00",
+          end_time: "10:30",
+        }),
+        makeLesson({
+          id: "odd-next",
+          weekday: "monday",
+          parity: "odd",
+          start_time: "11:00",
+          end_time: "12:30",
+        }),
+        makeLesson({
+          id: "even-decoy",
+          weekday: "monday",
+          parity: "even",
+          start_time: "09:00",
+          end_time: "10:30",
+        }),
+      ],
+    })
+
+    const { result } = renderHook(() => useScheduleData(), {
+      wrapper: clientWrapper(client, "UTC"),
+    })
+    expect(result.current.selectedGroup).toBe("group-a")
+    expect(result.current.hasToday).toBe(true)
+    expect(result.current.todayIdx).toBe(0)
+    expect(lessonIds(result.current.todayLessons)).toEqual(["odd-now", "odd-next"])
+    expect(result.current.currentLesson?.id).toBe("odd-now")
+    expect(result.current.nextLesson?.id).toBe("odd-next")
+
+    for (const offset of [1, 2, -1]) {
+      act(() => useScheduleUIStore.getState().setWeekOffset(offset))
+      expect(result.current.hasToday).toBe(false)
+      expect(result.current.todayIdx).toBe(-1)
+      expect(lessonIds(result.current.todayLessons)).toEqual(["odd-now", "odd-next"])
+      expect(result.current.currentLesson?.id).toBe("odd-now")
+      expect(result.current.nextLesson?.id).toBe("odd-next")
+    }
   })
 
   it("gates today state and follows shown-week parity for a teacher switching groups", () => {
@@ -446,8 +649,10 @@ describe("useScheduleData — week offset parity, today gating, and calendar day
     expect(lessonIds(result.current.schedule)).toEqual(["b-mon-even"])
     expect(result.current.hasToday).toBe(false)
     expect(result.current.todayIdx).toBe(-1)
+    expect(lessonIds(result.current.todayLessons)).toEqual(["b-mon-odd"])
     expect(result.current.currentLesson).toBeNull()
-    expect(result.current.nextLesson).toBeNull()
+    expect(result.current.nextLesson?.id).toBe("b-mon-odd")
+    expect(result.current.timeLeftShort).not.toBe("")
   })
 
   it("marks lessonDaysForMonth using each date's own ISO parity independent of week offset or manual parity", () => {

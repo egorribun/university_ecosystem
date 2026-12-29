@@ -143,7 +143,9 @@ export function useScheduleData() {
   const nowTick = useScheduleClock()
   const timeZone = useCampusTimezone()
   const weekOffset = useWeekOffset()
-  const shownWeekStart = offsetWeekStart(getCampusToday(nowTick, timeZone), weekOffset)
+  const campusToday = getCampusToday(nowTick, timeZone)
+  const realWeekStart = calendarWeekStart(campusToday)
+  const shownWeekStart = offsetWeekStart(campusToday, weekOffset)
   const automaticParity = timeZone ? weekStartParity(shownWeekStart) : null
   const [parityChoice, setParityChoice] = useState<ParityChoice | null>(null)
   const currentParity = parityInWeek(parityChoice, shownWeekStart) ?? automaticParity
@@ -312,20 +314,23 @@ export function useScheduleData() {
     [groupSchedule, currentParity]
   )
 
-  // ── Today + time calculations (no-day sentinel -1 outside this week or without campus zone) ─
-  const clock = weekOffset === 0 ? getCampusClockParts(nowTick, timeZone) : null
-  const todayIdx = clock === null ? -1 : clock.weekday - 1
-  const hasToday = todayIdx >= 0 && todayIdx < weekdayBackend.length
+  // ── Today's real campus state vs shown-week marks (offset 0 only) ──
+  const campusClock = getCampusClockParts(nowTick, timeZone)
+  const realTodayIdx = campusClock === null ? -1 : campusClock.weekday - 1
+  const hasRealToday = realTodayIdx >= 0 && realTodayIdx < weekdayBackend.length
+  const todayIdx = weekOffset === 0 ? realTodayIdx : -1
+  const hasToday = weekOffset === 0 && hasRealToday
 
   const todayLessons = useMemo(() => {
-    if (!hasToday) return []
-    const today = weekdayBackend.at(todayIdx)!
-    return filteredSchedule
-      .filter((l) => l.weekday === today)
+    if (!hasRealToday) return []
+    const today = weekdayBackend.at(realTodayIdx)!
+    const todayParity = parityInWeek(parityChoice, realWeekStart) ?? weekStartParity(realWeekStart)
+    return groupSchedule
+      .filter((l) => l.weekday === today && (l.parity === "both" || l.parity === todayParity))
       .sort((a, b) => getTimeStr(a).localeCompare(getTimeStr(b)))
-  }, [filteredSchedule, hasToday, todayIdx, weekdayBackend])
+  }, [groupSchedule, hasRealToday, parityChoice, realTodayIdx, realWeekStart, weekdayBackend])
 
-  const time = useScheduleTime(todayLessons, hasToday, nowTick)
+  const time = useScheduleTime(todayLessons, hasRealToday, nowTick)
 
   // ── Conflict detection ─────────────────────────────
   const conflictedIds = useMemo(() => {
