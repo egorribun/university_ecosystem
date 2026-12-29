@@ -962,38 +962,16 @@ describe("__root.tsx components", () => {
       expect(document.documentElement.className).toBe("lhci-mode")
     })
 
-    it("keeps the hidden Lighthouse marker geometry and noscript recovery contract", () => {
+    it("omits the unused Lighthouse marker and debug z-index while keeping noscript recovery", () => {
       const Shell = (Route.options as any).shellComponent
       renderDocumentShell(Shell, <div>Marker Child</div>)
 
-      const markerStyle = document.getElementById("lhci-marker")?.style
-      expect({
-        position: markerStyle?.position,
-        top: markerStyle?.top,
-        left: markerStyle?.left,
-        width: markerStyle?.width,
-        height: markerStyle?.height,
-        background: markerStyle?.background,
-        color: markerStyle?.color,
-        display: markerStyle?.display,
-        alignItems: markerStyle?.alignItems,
-        justifyContent: markerStyle?.justifyContent,
-        fontSize: markerStyle?.fontSize,
-        zIndex: markerStyle?.zIndex,
-      }).toEqual({
-        position: "fixed",
-        top: "0px",
-        left: "0px",
-        width: "100%",
-        height: "100%",
-        background: "white",
-        color: "black",
-        display: "none",
-        alignItems: "center",
-        justifyContent: "center",
-        fontSize: "1.5rem",
-        zIndex: "var(--z-debug)",
-      })
+      expect(document.getElementById("lhci-marker")).toBeNull()
+      const shellStyle = Array.from(document.querySelectorAll("style")).find(
+        (style) => style.textContent?.includes("--initial-bg") === true
+      )
+      expect(shellStyle).toBeInTheDocument()
+      expect(shellStyle?.textContent).not.toContain("--z-debug")
       const shellTree = Shell({ children: null }) as any
       const body = shellDocumentElement(shellTree).props.children.find(
         (child: any) => child?.type === "body"
