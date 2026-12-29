@@ -1034,10 +1034,8 @@ class ChatMessageDispatcher:
                     chat_id=dest_chat_id,
                     sender_id=user.id,
                     content=src.content,
-                    # Snapshot the ORIGINAL sender's name (the only forwarded-from datum
-                    # the FE renders), resolved via the profile-loaded batch above. The
-                    # audit-only *_id columns record provenance but are never serialized
-                    # / dereferenced cross-chat (privacy).
+                    # Snapshot the original sender's name (the only forwarded-from
+                    # datum stored or rendered), resolved via the batch above.
                     forwarded_from_name=sender_name
                     and sender_name[:_FORWARDED_FROM_NAME_LENGTH],
                 )
