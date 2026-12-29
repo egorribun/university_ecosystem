@@ -59,3 +59,12 @@ def test_observability_notifications_worker_matches_loki_compose_service() -> No
             .get("OTEL_SERVICE_NAME")
             == "notifications-worker"
         )
+
+
+def test_observability_backend_matches_loki_compose_service() -> None:
+    assert (
+        _compose("docker-compose.observability.yml")["services"]["backend"][
+            "environment"
+        ].get("OTEL_SERVICE_NAME")
+        == "backend"
+    )
