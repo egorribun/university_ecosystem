@@ -1,12 +1,14 @@
 import {
   createRootRouteWithContext,
   HeadContent,
+  Link,
   Outlet,
   Scripts,
   useHydrated,
   useRouterState,
   useRouteContext,
 } from "@tanstack/react-router"
+import { useTranslation } from "react-i18next"
 import type { RouterContext } from "@/router"
 import { MainLayout } from "@/components/layout/MainLayout"
 import { SeoReadinessProvider, usePageSeoReady } from "@/components/ui/SEO"
@@ -198,10 +200,10 @@ export const Route = createRootRouteWithContext<RouterContext>()({
                 property: "og:description",
                 content: getRootMetadataText("navigation:socialDescription"),
               },
+              { property: "og:url", content: "/" },
+              { property: "og:image", content: "/icon-512.png" },
             ]
           : []),
-        { property: "og:url", content: "/" },
-        ...(includeRootSeo ? [{ property: "og:image", content: "/icon-512.png" }] : []),
         { property: "og:locale", content: getRootLanguage() === "en" ? "en_US" : "ru_RU" },
         ...(includeRootSeo
           ? [
@@ -226,17 +228,37 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
         {
           rel: "manifest",
-          href: "/manifest.webmanifest",
+          href: getRootLanguage() === "en" ? "/manifest.en.webmanifest" : "/manifest.webmanifest",
           crossOrigin: "use-credentials",
         },
       ],
     }
   },
   shellComponent: RootShell,
+  notFoundComponent: RootNotFoundComponent,
   staleTime: 60 * 60 * 1000,
   loader: async () => ({ campusTimezone: await fetchCampusTimezone() }),
   component: RootComponent,
 })
+
+export function RootNotFoundComponent() {
+  const { t } = useTranslation("system")
+
+  return (
+    <section className="flex min-h-(--h-hero-sm) flex-col items-center justify-center gap-4 px-6 py-12 text-center">
+      <h1 className="text-2xl font-semibold tracking-tight text-text-primary">
+        {t("notFound.title")}
+      </h1>
+      <p className="max-w-md text-sm text-text-secondary">{t("notFound.description")}</p>
+      <Link
+        to="/"
+        className="inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-solid px-5 py-2.5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-ring-premium"
+      >
+        {t("notFound.home")}
+      </Link>
+    </section>
+  )
+}
 
 // Mirrors where <HeadContent /> takes its title from: route head() meta of the
 // leading matches, up to and including the first match that is not yet
