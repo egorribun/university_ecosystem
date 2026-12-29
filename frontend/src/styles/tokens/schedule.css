@@ -662,24 +662,11 @@
 
 /* ── Export dropdown ──────────────────────────────────── */
 .sched-export-dropdown {
-  position: absolute;
-  top: calc(100% + 0.25rem);
-  right: 0;
   min-width: 12rem;
+  max-width: calc(100vw - 1rem);
   padding: 0.25rem;
   border-radius: 0.75rem;
-  z-index: var(--z-dropdown, 1000);
-}
-
-/* On mobile, use fixed positioning to avoid parent overflow */
-@media (max-width: 640px) {
-  .sched-export-dropdown {
-    position: fixed;
-    top: auto;
-    right: 1rem;
-    left: auto;
-    max-width: calc(100vw - 2rem);
-  }
+  z-index: var(--z-floating, 1400);
 }
 
 /* ═══════════════════════════════════════════════════════
