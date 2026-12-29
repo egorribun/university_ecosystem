@@ -186,13 +186,12 @@ class NewsService:
         return updated_news
 
     async def delete_news(self, news_id: uuid.UUID) -> bool:
-        news = await self.repo.get(news_id)
-        if not news:
-            return False
-
-        if not await self.repo.delete(news_id):
-            return False
         async with self.uow:
+            news = await self.repo.get(news_id)
+            if not news:
+                return False
+            if not await self.repo.delete(news_id):
+                return False
             await self.uow.commit()
 
         # The legacy news_images key has no news-specific ownership proof.
