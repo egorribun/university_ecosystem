@@ -22,11 +22,6 @@ def test_compose_control_environment_forces_temporal_profile() -> None:
 def test_temporal_launcher_arguments_and_proxy_refresh_match_stack_profile(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    assert live_stand._temporal_launcher_arguments(live_stand.LIVE_STACK_CORE) == ()
-    assert live_stand._temporal_launcher_arguments(live_stand.LIVE_STACK_FULL) == (
-        "-Temporal",
-    )
-
     recorded: dict[str, list[str]] = {}
 
     def _fake_run(

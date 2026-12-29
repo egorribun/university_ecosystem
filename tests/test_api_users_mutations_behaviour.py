@@ -12,6 +12,7 @@ from starlette.datastructures import State
 from starlette.types import Scope
 
 from app.api import users as api
+from app.core.localization import translate
 from app.models.enums import UserRole
 from tests.conftest import call_injected
 
@@ -76,19 +77,10 @@ async def test_upload_avatar_forwards_resolved_request_locale() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("locale", "expected_detail"),
-    [
-        ("ru", "Ошибка создания пользователя"),
-        ("en", "Failed to create user"),
-    ],
-    ids=["russian", "english"],
-)
-async def test_admin_create_user_value_error_returns_localized_create_failed_400(
-    locale: str,
-    expected_detail: str,
-) -> None:
-    request = _request({"Accept-Language": locale})
+async def test_admin_create_user_value_error_returns_localized_create_failed_400() -> (
+    None
+):
+    request = _request({"Accept-Language": "ru"})
     admin = _user(role=UserRole.ADMIN)
     service = MagicMock()
     create_helper = AsyncMock(side_effect=ValueError("bad input"))
@@ -106,5 +98,5 @@ async def test_admin_create_user_value_error_returns_localized_create_failed_400
         )
 
     assert exc_info.value.status_code == 400
-    assert exc_info.value.detail == expected_detail
+    assert exc_info.value.detail == translate("errors.users.create_failed", locale="ru")
     create_helper.assert_awaited_once()

@@ -32,31 +32,30 @@ def test_hub_presence_report_enforces_exact_500_change_limit() -> None:
     assert errors[0]["ctx"]["max_length"] == 500
 
 
-def test_hub_presence_models_reject_extra_fields() -> None:
-    with pytest.raises(ValidationError) as change_exc:
-        HubPresenceChange.model_validate(
+@pytest.mark.parametrize(
+    ("model_cls", "payload"),
+    [
+        (
+            HubPresenceChange,
             {
-                "user_id": str(uuid.uuid4()),
-                "session_ids": ["session-1"],
+                "user_id": str(uuid.UUID(int=1)),
+                "session_ids": ["s"],
                 "connected": True,
-                "unexpected": "value",
-            }
-        )
+                "unexpected": "v",
+            },
+        ),
+        (HubPresenceReport, {"changes": [], "unexpected": "v"}),
+    ],
+    ids=["change", "report"],
+)
+def test_hub_presence_models_reject_extra_fields(
+    model_cls: type[HubPresenceChange | HubPresenceReport],
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        model_cls.model_validate(payload)
 
-    change_errors = change_exc.value.errors()
-    assert len(change_errors) == 1
-    assert change_errors[0]["type"] == "extra_forbidden"
-    assert change_errors[0]["loc"] == ("unexpected",)
-
-    with pytest.raises(ValidationError) as report_exc:
-        HubPresenceReport.model_validate(
-            {
-                "changes": [],
-                "unexpected": "value",
-            }
-        )
-
-    report_errors = report_exc.value.errors()
-    assert len(report_errors) == 1
-    assert report_errors[0]["type"] == "extra_forbidden"
-    assert report_errors[0]["loc"] == ("unexpected",)
+    errors = exc_info.value.errors()
+    assert len(errors) == 1
+    assert errors[0]["type"] == "extra_forbidden"
+    assert errors[0]["loc"] == ("unexpected",)

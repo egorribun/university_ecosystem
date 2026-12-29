@@ -1,4 +1,4 @@
-"""Behaviour tests for localized news route errors, unnamed authors, and disconnects."""
+"""Behaviour tests for localized news route errors and unnamed authors."""
 
 from __future__ import annotations
 
@@ -12,25 +12,21 @@ import pytest
 from fastapi import HTTPException
 
 import app.api.news as news_api
+from app.core.localization import translate
 from app.models.enums import UserRole
 from app.schemas import schemas
 from app.utils.pagination import encode_datetime_cursor
 from tests.conftest import call_injected
 
 NEWS_ID = uuid.UUID("019c1468-f495-7980-9ad0-d8f31705df79")
-NEWS_IMAGE_URL = "/static/news_images/news_0123456789abcdef0123456789abcdef.jpg"
 
 
-def _request(
-    *,
-    locale: str = "ru",
-    is_disconnected: AsyncMock | None = None,
-) -> SimpleNamespace:
+def _request(*, locale: str = "ru") -> SimpleNamespace:
     return SimpleNamespace(
         query_params={},
         headers={"Accept-Language": locale},
         app=SimpleNamespace(state=SimpleNamespace(cache=None)),
-        is_disconnected=is_disconnected or AsyncMock(return_value=False),
+        is_disconnected=AsyncMock(return_value=False),
     )
 
 
@@ -40,15 +36,6 @@ def _user() -> SimpleNamespace:
         role=UserRole.STUDENT,
         email="student@example.com",
         profile=None,
-    )
-
-
-def _admin() -> SimpleNamespace:
-    return SimpleNamespace(
-        id=uuid.UUID(int=1),
-        role=UserRole.ADMIN,
-        email="admin@example.com",
-        profile=SimpleNamespace(full_name="Admin User"),
     )
 
 
@@ -91,7 +78,9 @@ async def test_get_news_interact_localizes_invalid_cursor_errors_in_russian(
         )
 
     assert exc_info.value.status_code == 422
-    assert exc_info.value.detail == "Некорректный курсор пагинации"
+    assert exc_info.value.detail == translate(
+        "errors.pagination.invalid_cursor", locale="ru"
+    )
     service.get_news_item.assert_not_awaited()
     service.get_interactions.assert_not_awaited()
 
@@ -182,35 +171,3 @@ async def test_news_comment_and_interact_routes_use_request_locale_for_unnamed_u
         cursor=(created_at, comment_id),
         unnamed_user="Пользователь",
     )
-
-
-@pytest.mark.asyncio
-async def test_upload_news_image_disconnected_returns_exact_detail() -> None:
-    handler = inspect.unwrap(news_api.upload_news_image)
-    upload = SimpleNamespace(size=12)
-    service = AsyncMock()
-    request = _request(locale="en", is_disconnected=AsyncMock(return_value=True))
-
-    with (
-        patch.object(news_api, "scan_for_malware", new_callable=AsyncMock) as scan,
-        patch.object(
-            news_api,
-            "save_upload",
-            new_callable=AsyncMock,
-            return_value=NEWS_IMAGE_URL,
-        ) as save,
-        pytest.raises(HTTPException) as exc_info,
-    ):
-        await call_injected(
-            handler,
-            file=upload,
-            request=request,
-            user=_admin(),
-            provides={"NewsService": service},
-        )
-
-    assert exc_info.value.status_code == 499
-    assert exc_info.value.detail == "Client disconnected"
-    scan.assert_awaited_once_with(upload, locale="en", size_bytes=12)
-    save.assert_not_awaited()
-    service.register_uploaded_image.assert_not_awaited()

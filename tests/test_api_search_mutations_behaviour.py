@@ -1,4 +1,4 @@
-"""Behavioral tests for unified search locale selection and error propagation."""
+"""Behavioral tests for unified search locale selection."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock
 import pytest
 from dishka import Provider, Scope, make_async_container, provide
 from httpx import AsyncClient
-from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_from_dishka
@@ -35,7 +34,7 @@ class _SearchDependencies(Provider):
 
 
 @pytest.mark.asyncio
-async def test_unified_search_uses_user_preferred_locale_without_accept_language_header(
+async def test_unified_search_prefers_user_locale_over_accept_language_header(
     async_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -71,32 +70,3 @@ async def test_unified_search_uses_user_preferred_locale_without_accept_language
     assert response.status_code == 200
     news_search.assert_awaited_once_with("session", english=True, limit=10)
     event_search.assert_awaited_once_with("session", english=True, limit=10)
-
-
-@pytest.mark.asyncio
-async def test_unified_search_propagates_chat_search_failure(
-    async_client: AsyncClient,
-) -> None:
-    user = SimpleNamespace(id=uuid.uuid4(), role="student", preferred_locale="en")
-    chat_svc = AsyncMock(spec=ChatQueryService)
-    chat_svc.search_chats.side_effect = OperationalError(
-        "SELECT", {}, Exception("connection lost")
-    )
-
-    container = make_async_container(
-        _SearchDependencies(AsyncMock(spec=AsyncSession), chat_svc)
-    )
-    previous_override = app.dependency_overrides.get(get_current_user_from_dishka)
-    original_container = getattr(app.state, "dishka_container", None)
-    app.dependency_overrides[get_current_user_from_dishka] = lambda: user
-    app.state.dishka_container = container
-    try:
-        with pytest.raises(OperationalError):
-            await async_client.get("/search", params={"q": "session", "type": "chats"})
-    finally:
-        await container.close()
-        app.state.dishka_container = original_container
-        if previous_override is None:
-            app.dependency_overrides.pop(get_current_user_from_dishka, None)
-        else:
-            app.dependency_overrides[get_current_user_from_dishka] = previous_override

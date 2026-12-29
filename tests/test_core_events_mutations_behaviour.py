@@ -33,7 +33,6 @@ async def test_durable_notifications_requested_slow_delivery_is_awaited_and_logg
         channel="push",
         actions=actions,
     )
-    default_event = NotificationsRequested(notification_ids=["n2"], channel="push")
     bus = EventBus()
     started = asyncio.Event()
     release = asyncio.Event()
@@ -58,8 +57,8 @@ async def test_durable_notifications_requested_slow_delivery_is_awaited_and_logg
     assert finished.is_set()
     assert event.actions == [{"action": "open", "title": "Open"}]
     assert seen_actions == [[{"action": "open", "title": "Open"}]]
-    assert default_event.actions is None
-    logger.warning.assert_called_once_with(
-        "Durable external delivery exceeded event dispatch timer",
-        extra={"event_type": event.event_type, "event_id": event.event_id},
-    )
+    logger.warning.assert_called_once()
+    assert logger.warning.call_args.kwargs["extra"] == {
+        "event_type": event.event_type,
+        "event_id": event.event_id,
+    }

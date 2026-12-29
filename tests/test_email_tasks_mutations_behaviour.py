@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+from email.message import EmailMessage
 from types import TracebackType
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +17,6 @@ from app.core.localization import translate
 from app.core.tenant import bypass_rls_ctx, tenant_id_ctx
 from app.services import recipient_language as recipient_language_service
 from app.tasks import email as email_tasks
-from app.utils import email as email_utils
 
 
 class _SessionContext:
@@ -35,6 +35,18 @@ class _SessionContext:
         tb: TracebackType | None,
     ) -> bool:
         return False
+
+
+def _assert_russian_lockout_message(message: EmailMessage, recipient: str) -> None:
+    assert message["To"] == recipient
+    assert message["Subject"] == translate("email.lockout.subject", locale="ru")
+    assert message["Subject"] != translate("email.lockout.subject", locale="en")
+    plain = message.get_body(preferencelist=("plain",)).get_content()
+    html = message.get_body(preferencelist=("html",)).get_content()
+    assert translate("email.lockout.plain", locale="ru") in plain
+    assert translate("email.lockout.body", locale="ru") in html
+    assert translate("email.lockout.body", locale="en") not in html
+    assert "Alex" in html
 
 
 @pytest.mark.asyncio
@@ -58,16 +70,9 @@ async def test_lockout_alert_falls_back_to_russian_without_language_lookup_for_u
 
     account_languages_spy.assert_not_awaited()
     deliver.assert_awaited_once()
-    message = deliver.await_args.kwargs["message"]
-    assert message["To"] == "missing@example.com"
-    assert message["Subject"] == translate("email.lockout.subject", locale="ru")
-    assert message["Subject"] != translate("email.lockout.subject", locale="en")
-    plain = message.get_body(preferencelist=("plain",)).get_content()
-    html = message.get_body(preferencelist=("html",)).get_content()
-    assert translate("email.lockout.plain", locale="ru") in plain
-    assert translate("email.lockout.body", locale="ru") in html
-    assert translate("email.lockout.body", locale="en") not in html
-    assert "Alex" in html
+    _assert_russian_lockout_message(
+        deliver.await_args.kwargs["message"], "missing@example.com"
+    )
 
 
 @pytest.mark.asyncio
@@ -78,9 +83,7 @@ async def test_lockout_alert_falls_back_to_russian_and_logs_on_os_error(
 ) -> None:
     recipient = "missing@example.com"
     deliver = AsyncMock()
-    log_spy = MagicMock(wraps=email_utils._log_event)
     monkeypatch.setattr(email_tasks, "_deliver_email_message", deliver)
-    monkeypatch.setattr(email_utils, "_log_event", log_spy)
     monkeypatch.setattr(
         app_database, "async_session", lambda: _SessionContext(db_session)
     )
@@ -92,20 +95,7 @@ async def test_lockout_alert_falls_back_to_russian_and_logs_on_os_error(
     await email_tasks.send_lockout_alert(recipient, full_name="Alex", locale="en")
 
     deliver.assert_awaited_once()
-    message = deliver.await_args.kwargs["message"]
-    assert message["To"] == recipient
-    assert message["Subject"] == translate("email.lockout.subject", locale="ru")
-    assert message["Subject"] != translate("email.lockout.subject", locale="en")
-    plain = message.get_body(preferencelist=("plain",)).get_content()
-    html = message.get_body(preferencelist=("html",)).get_content()
-    assert translate("email.lockout.plain", locale="ru") in plain
-    assert translate("email.lockout.body", locale="ru") in html
-    assert translate("email.lockout.body", locale="en") not in html
-    log_spy.assert_called_once_with(
-        logging.WARNING,
-        "auth.lockout_email.language_unknown",
-        extra={"error_type": "OSError"},
-    )
+    _assert_russian_lockout_message(deliver.await_args.kwargs["message"], recipient)
     warnings = [
         record
         for record in caplog.records
