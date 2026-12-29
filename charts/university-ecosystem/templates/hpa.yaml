@@ -1,4 +1,4 @@
-{{- if and .Values.backend.autoscaling.enabled (not (and .Values.keda.enabled .Values.keda.backend.enabled)) -}}
+{{- if and .Values.backend.autoscaling.enabled (not (and .Values.keda.enabled (or .Values.keda.backend.enabled (and .Values.hibernation.enabled .Values.hibernation.workloads.backend.enabled)))) -}}
 {{- if not (or .Values.backend.autoscaling.targetCPUUtilizationPercentage .Values.backend.autoscaling.targetMemoryUtilizationPercentage) }}
 {{- fail "backend.autoscaling needs a CPU or a memory target" }}
 {{- end -}}

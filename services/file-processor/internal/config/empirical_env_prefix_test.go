@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -59,5 +60,42 @@ func TestEmpirical_FP_EnvPrefixEnforcement(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, cfg)
 		assert.Equal(t, "2222", cfg.GRPCPort, "FP_GRPC_PORT must take precedence over GRPC_PORT")
+	})
+
+	t.Run("Unset FP_ vars do not fall through to unprefixed env vars", func(t *testing.T) {
+		for _, k := range []string{
+			"FP_GRPC_PORT",
+			"FP_MINIO_BUCKET",
+			"FP_JWT_SECRET",
+			"FP_RSA_PUBLIC_KEY_PEM",
+			"FP_RSA_PUBLIC_KEY_FILE",
+			"FP_JWKS_URL",
+			"FP_ENVIRONMENT",
+			"FP_TEMPORAL_TLS_DISABLED",
+		} {
+			t.Setenv(k, "")
+			require.NoError(t, os.Unsetenv(k))
+		}
+		t.Setenv("GRPC_PORT", "7777")
+		t.Setenv("MINIO_BUCKET", "unprefixed-bucket")
+		t.Setenv("JWT_SECRET", "unprefixed-secret-value-for-testing-only")
+		t.Setenv("ENVIRONMENT", "production")
+		t.Setenv("TEMPORAL_TLS_DISABLED", "false")
+		t.Setenv("FP_MINIO_ACCESS_KEY", "minioadmin")
+		t.Setenv("FP_MINIO_SECRET_KEY", "minioadmin")
+
+		cfg, err := Load()
+		require.Error(t, err)
+		assert.Nil(t, cfg)
+
+		t.Setenv("FP_JWT_SECRET", "valid-fp-secret")
+
+		cfg, err = Load()
+		require.NoError(t, err)
+		require.NotNil(t, cfg)
+		assert.Equal(t, "50051", cfg.GRPCPort)
+		assert.Equal(t, "uploads", cfg.MinioBucket)
+		assert.Equal(t, "development", cfg.Environment)
+		assert.True(t, cfg.TemporalTLSDisabled)
 	})
 }

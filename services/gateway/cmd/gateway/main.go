@@ -746,7 +746,15 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 			"X-Profile-Cache-Envelope",
 			pb.ProcessingCapabilityHeader,
 		},
-		ExposeHeaders:    []string{"X-Request-ID", "X-RateLimit-Remaining"},
+		ExposeHeaders: []string{
+			"X-Request-ID",
+			"X-RateLimit-Remaining",
+			"Retry-After",
+			"RateLimit-Limit",
+			"RateLimit-Remaining",
+			"RateLimit-Reset",
+			"RateLimit-Policy",
+		},
 		AllowCredentials: true,
 		MaxAge:           1 * time.Hour,
 	}))

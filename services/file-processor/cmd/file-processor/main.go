@@ -475,6 +475,9 @@ func connectTemporal(ctx context.Context, cfg *config.Config, logger *slog.Logge
 			"addr", cfg.TemporalHost,
 			"err", err,
 		)
+		if attempt == maxAttempts {
+			break
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()

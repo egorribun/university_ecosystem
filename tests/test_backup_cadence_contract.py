@@ -126,6 +126,10 @@ def test_rendered_cronjob_runs_every_twelve_hours_and_never_overlaps(
     assert spec["startingDeadlineSeconds"] == 900
     assert spec["successfulJobsHistoryLimit"] == HISTORY_LIMIT
     assert spec["failedJobsHistoryLimit"] == HISTORY_LIMIT
+    assert spec["jobTemplate"]["spec"]["activeDeadlineSeconds"] == 3600
+    assert (
+        0 < spec["jobTemplate"]["spec"]["activeDeadlineSeconds"] < CADENCE_HOURS * 3600
+    )
     assert spec["jobTemplate"]["spec"]["ttlSecondsAfterFinished"] == SECONDS_PER_DAY
 
 

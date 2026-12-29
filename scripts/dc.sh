@@ -121,7 +121,7 @@ if [ "$guard_required" -eq 1 ]; then
     project=${COMPOSE_PROJECT_NAME:-}
     carriage_return=$(printf '\r')
     if [ -z "$project" ]; then
-      while IFS='=' read -r key value; do
+      while IFS='=' read -r key value || [ -n "$key" ]; do
         if [ "$key" = COMPOSE_PROJECT_NAME ]; then
           # Tolerate a CRLF env file written on Windows.
           project=${value%"$carriage_return"}
@@ -137,7 +137,12 @@ if [ "$guard_required" -eq 1 ]; then
       project=university_ecosystem
     fi
     previous=
+    argument_index=0
     for argument; do
+      argument_index=$((argument_index + 1))
+      if [ "$compose_command_index" -gt 0 ] && [ "$argument_index" -ge "$compose_command_index" ]; then
+        break
+      fi
       case "$previous" in
         -p|--project-name) project=$argument; previous=""; continue ;;
       esac

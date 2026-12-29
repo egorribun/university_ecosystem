@@ -57,6 +57,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
   - [event image retention under tenant RLS](runbooks/event-image-retention.md)
   - [Alpine APK mirror](runbooks/alpine-apk-mirror.md)
   - [kind deployment behind Envoy Gateway (v1.1, prepared)](runbooks/kind-envoy-deployment.md)
+  - [audit chain verification](runbooks/audit-chain.md)
 - [Observability configuration and reference examples](observability/README.md)
 - [Dependency cooldown emergency procedure](DEPENDENCY_COOLDOWN_EMERGENCY.md)
 - [Manual MFA verification checklist](manual-mfa-checklist.md)

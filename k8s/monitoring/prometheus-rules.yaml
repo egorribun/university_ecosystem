@@ -11,7 +11,7 @@ spec:
       rules:
         - alert: ContainerMemoryHigh
           # guard against division by zero for unlimited containers (limit=0)
-          expr: container_memory_usage_bytes{namespace="university-ecosystem"} / (container_spec_memory_limit_bytes{namespace="university-ecosystem"} > 0) > 0.85
+          expr: container_memory_working_set_bytes{namespace="university-ecosystem", container!="", container!="POD"} / (container_spec_memory_limit_bytes{namespace="university-ecosystem", container!="", container!="POD"} > 0) > 0.85
           for: 2m
           labels:
             severity: warning
@@ -39,12 +39,12 @@ spec:
             description: "SpiceDB p99 latency is elevated."
 
         - alert: WebSocketHubMemHigh
-          expr: process_resident_memory_bytes{namespace="university-ecosystem", pod=~".*-ws-hub-.*"} > 512000000
+          expr: process_resident_memory_bytes{namespace="university-ecosystem", pod=~".*-ws-hub-.*"} > 440401920
           for: 5m
           labels:
             severity: warning
           annotations:
-            summary: "ws-hub Memory > 512MB"
+            summary: "ws-hub Memory > 420Mi"
             description: "WebSocket hub is consuming excessive memory."
 
         # DB connection pool saturation.

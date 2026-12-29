@@ -63,6 +63,7 @@ from scripts.backup_db import (
     _close_body,
     _list_current_objects,
     _read_body,
+    _require_empty_restore_bucket,
     _upload_file_create_only,
     _validate_object_key,
     s3_client,
@@ -80,9 +81,9 @@ CLOCK_SKEW_SECONDS = 300
 # half of them when it held at least this many.
 COLLAPSE_MINIMUM_OBJECTS = 10
 _VERIFIED_RECORD = ".offhost-verified.json"
-MANIFEST_NAME = re.compile(r"^files-\d{8}T\d{6}Z\.json$")
+MANIFEST_NAME = re.compile(r"^files-\d{8}T\d{6}Z(?:-\d+)?\.json$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_NAME_STAMP = re.compile(r"-(\d{8}T\d{6}Z)\.(?:dump|json)$")
+_NAME_STAMP = re.compile(r"-(\d{8}T\d{6}Z)(?:\.dump|(?:-\d+)?\.json)$")
 _DATABASE_NAME = re.compile(r"^[A-Za-z0-9_]+$")
 _TIME_OF_DAY = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 # Optional object headers that a restore puts back: manifest field, S3 name.
@@ -786,7 +787,21 @@ async def snapshot_files(config: AgentConfig, *, accept_loss: bool = False) -> s
         objects=tuple(objects),
         sequence=sequence,
     )
+    taken_names: set[str] = set()
+    if last_name := _last_success_name(config.file_dir, FILES_PART):
+        taken_names.add(last_name)
+    if config.offhost is not None:
+        manifest_prefix = f"{config.offhost.prefix}/files/manifests/"
+        taken_names.update(
+            key.removeprefix(manifest_prefix)
+            for key in _read_verified(config, config.offhost)
+            if key.startswith(manifest_prefix)
+        )
     name = f"files-{stamp}.json"
+    suffix = 2
+    while (manifests / name).exists() or name in taken_names:
+        name = f"files-{stamp}-{suffix}.json"
+        suffix += 1
     write_atomically(manifests / name, manifest.to_json())
     write_atomically(
         config.file_dir / f".last-success-{FILES_PART}",
@@ -1244,8 +1259,7 @@ async def _restore_files(config: AgentConfig, source: Path, name: str | None) ->
             raise BackupArtifactError(f"the blob of {entry.key} is missing or damaged")
     settings = source_settings(config)
     async with s3_client(settings) as client:
-        if await _list_current_objects(client, settings.bucket):
-            raise BackupArtifactError("the uploads bucket is not empty")
+        await _require_empty_restore_bucket(client, settings.bucket, "")
         for entry in manifest.objects:
             headers = {
                 field: value

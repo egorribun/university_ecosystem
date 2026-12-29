@@ -54,6 +54,9 @@ class FakeStore:
 
     def __init__(self) -> None:
         self.objects: dict[str, tuple[bytes, dict[str, str]]] = {}
+        self.versions: list[dict[str, Any]] = []
+        self.delete_markers: list[dict[str, Any]] = []
+        self.multipart_uploads: list[dict[str, Any]] = []
         self.reads: list[str] = []
         self.writes: list[str] = []
         self.vanishing: set[str] = set()
@@ -87,6 +90,19 @@ class FakeStore:
         if truncated:
             result["NextContinuationToken"] = str(start + 2)
         return result
+
+    async def list_object_versions(self, **request: Any) -> dict[str, Any]:
+        return {
+            "Versions": list(self.versions),
+            "DeleteMarkers": list(self.delete_markers),
+            "IsTruncated": False,
+        }
+
+    async def list_multipart_uploads(self, **request: Any) -> dict[str, Any]:
+        return {
+            "Uploads": list(self.multipart_uploads),
+            "IsTruncated": False,
+        }
 
     async def get_object(self, **request: Any) -> dict[str, Any]:
         key = request["Key"]
@@ -407,7 +423,10 @@ def test_a_restore_uploads_every_object_with_its_headers_into_an_empty_bucket(
     asyncio.run(agent.snapshot_files(config))
     original = dict(stack.source.objects)
 
-    with pytest.raises(BackupArtifactError, match="not empty"):
+    with pytest.raises(
+        BackupArtifactError,
+        match="Restore object prefix emptiness could not be established",
+    ):
         asyncio.run(agent.restore_files(config, stack.files, None))
 
     stack.source.objects.clear()
@@ -427,6 +446,27 @@ def test_a_restore_refuses_a_damaged_blob_before_the_first_upload(
     agent.blob_path(stack.files, _sha(b"two")).write_bytes(b"tw0")
 
     with pytest.raises(BackupArtifactError, match="blob of b"):
+        asyncio.run(agent.restore_files(config, stack.files, None))
+
+    assert stack.source.objects == {}
+
+
+@pytest.mark.parametrize("residual", ["version", "delete-marker", "multipart"])
+def test_a_restore_refuses_non_current_versions_delete_markers_and_multipart_uploads(
+    stack: Stack, residual: str
+) -> None:
+    stack.source.put("a", b"upload")
+    config = stack.config()
+    asyncio.run(agent.snapshot_files(config))
+    stack.source.objects.clear()
+    if residual == "version":
+        stack.source.versions = [{"Key": "old"}]
+    elif residual == "delete-marker":
+        stack.source.delete_markers = [{"Key": "old"}]
+    else:
+        stack.source.multipart_uploads = [{"Key": "part"}]
+
+    with pytest.raises(BackupArtifactError):
         asyncio.run(agent.restore_files(config, stack.files, None))
 
     assert stack.source.objects == {}
@@ -1212,3 +1252,64 @@ def test_a_damaged_latest_snapshot_is_never_replaced_in_silence(
     asyncio.run(agent.restore_files(config, stack.files, stale))
     assert stack.source.objects["a"][0] == b"stale"
     assert f"restoring {stale}: chosen with --manifest" in capsys.readouterr().out
+
+
+def test_same_second_snapshots_preserve_both_manifests_and_upload_both_offhost(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = stack.config(offhost=True)
+    _stamped(monkeypatch, NOON)
+    stack.source.put("a", b"first")
+    asyncio.run(agent.snapshot_files(config))
+    asyncio.run(agent.copy_offhost(config))
+    (first_name,) = stack.manifests()
+
+    stack.source.put("a", b"second")
+    stack.source.put("b", b"added")
+    asyncio.run(agent.snapshot_files(config))
+    asyncio.run(agent.copy_offhost(config))
+
+    manifests = stack.manifests()
+    assert len(manifests) == 2
+    assert len(set(manifests)) == 2
+    assert first_name in manifests
+    (second_name,) = [name for name in manifests if name != first_name]
+    first = agent.read_manifest(stack.files / "manifests" / first_name)
+    second = agent.read_manifest(stack.files / "manifests" / second_name)
+    assert [(entry.key, entry.sha256) for entry in first.objects] == [
+        ("a", _sha(b"first"))
+    ]
+    assert [(entry.key, entry.sha256) for entry in second.objects] == [
+        ("a", _sha(b"second")),
+        ("b", _sha(b"added")),
+    ]
+    remote_keys = set(stack.remote.objects)
+    expected_manifests = {
+        f"university-backup/files/manifests/{name}" for name in manifests
+    }
+    expected_blobs = {
+        f"{BLOBS}/{_sha(data)}" for data in (b"first", b"second", b"added")
+    }
+    assert expected_manifests <= remote_keys
+    assert expected_blobs <= remote_keys
+
+
+def test_same_second_snapshot_avoids_verified_offhost_manifest_name_after_local_prune(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = stack.config(offhost=True, DB_BACKUP_KEEP="1", BACKUP_OFFHOST_KEEP="3")
+    _stamped(monkeypatch, NOON)
+    payloads = (b"round one", b"round two", b"round three")
+    for payload in payloads:
+        stack.source.put("a", payload)
+        asyncio.run(agent.snapshot_files(config))
+        asyncio.run(agent.copy_offhost(config))
+
+    remote_keys = set(stack.remote.objects)
+    remote_manifests = {
+        key
+        for key in remote_keys
+        if key.startswith("university-backup/files/manifests/")
+    }
+    assert len(remote_manifests) == 3
+    assert {f"{BLOBS}/{_sha(payload)}" for payload in payloads} <= remote_keys

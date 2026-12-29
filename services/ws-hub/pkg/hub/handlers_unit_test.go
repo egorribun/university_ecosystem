@@ -461,3 +461,90 @@ func TestHandleWebSocket_EdgeCases(t *testing.T) {
 		assert.Empty(t, h.Clients, "a failed upgrade must not register a client")
 	})
 }
+
+func TestHandleWebSocket_ClampsNonPositiveSendBufferSize(t *testing.T) {
+	for _, size := range []int{-1, 0} {
+		t.Run(fmt.Sprintf("size=%d", size), func(t *testing.T) {
+			h := hubWithTicketRedis(t, "user-clamp:"+validSessionJTI+":9999999999")
+			cfg := &config.Config{SendBufferSize: size}
+			oldValidate := validateUpgradeTicketIdentityFunc
+			t.Cleanup(func() { validateUpgradeTicketIdentityFunc = oldValidate })
+			validateUpgradeTicketIdentityFunc = func(*Hub, context.Context, string) (upgradeTicketIdentity, error) {
+				return upgradeTicketIdentity{
+					UserID:           "user-clamp",
+					SessionJTI:       validSessionJTI,
+					SessionExpiresAt: time.Unix(9999999999, 0),
+				}, nil
+			}
+
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				h.Run(ctx)
+			}()
+			defer func() {
+				cancel()
+				<-done
+			}()
+
+			require.Eventually(t, func() bool {
+				runCtx := hubLifecycleContext(h)
+				return runCtx != nil && runCtx.Err() == nil
+			}, 2*time.Second, 10*time.Millisecond)
+
+			panicCh := make(chan any, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer func() {
+					if recovered := recover(); recovered != nil {
+						panicCh <- recovered
+					}
+				}()
+				h.HandleWebSocket(w, r, cfg)
+			}))
+			defer srv.Close()
+
+			wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "?ticket=" + validTicket
+			conn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+			if resp != nil && resp.Body != nil {
+				t.Cleanup(func() {
+					assert.NoError(t, resp.Body.Close())
+				})
+			}
+			if conn != nil {
+				defer func() {
+					assert.NoError(t, conn.Close())
+				}()
+			}
+
+			select {
+			case recovered := <-panicCh:
+				require.Failf(t, "HandleWebSocket panicked", "%v", recovered)
+			default:
+			}
+			require.NoError(t, err)
+
+			var client *Client
+			require.Eventually(t, func() bool {
+				h.mu.RLock()
+				defer h.mu.RUnlock()
+				for _, candidate := range h.Clients {
+					if candidate.UserID == "user-clamp" {
+						client = candidate
+						return true
+					}
+				}
+				return false
+			}, 2*time.Second, 10*time.Millisecond)
+			require.NotNil(t, client)
+			require.Positive(t, cap(client.Send), "send channel must be buffered")
+
+			payload := []byte(`{"type":"buffer-check"}`)
+			require.True(t, safeSend(client.Send, payload), "non-blocking send must succeed on a buffered channel")
+			require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
+			var got Message
+			require.NoError(t, conn.ReadJSON(&got))
+			assert.Equal(t, "buffer-check", got.Type)
+		})
+	}
+}

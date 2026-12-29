@@ -44,9 +44,12 @@ def test_wrappers_share_the_launcher_legacy_storage_guard(script: str) -> None:
         assert retired not in source, retired
 
 
-def _write_env(tmp_path: Path, env_project: str | None) -> None:
+def _write_env(
+    tmp_path: Path, env_project: str | None, trailing_newline: bool = True
+) -> None:
+    newline = "\n" if trailing_newline else ""
     (tmp_path / ".env.docker").write_text(
-        f"COMPOSE_PROJECT_NAME='{env_project}'\n" if env_project else "",
+        f"COMPOSE_PROJECT_NAME='{env_project}'{newline}" if env_project else "",
         encoding="utf-8",
     )
 
@@ -104,11 +107,12 @@ def _run_powershell_wrapper(
     env_project: str | None = None,
     compose_fails: bool = False,
     attestation: str | None = None,
+    trailing_newline: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     pwsh = shutil.which("pwsh")
     if pwsh is None:
         pytest.fail("PowerShell is required for Compose wrapper contracts")
-    _write_env(tmp_path, env_project)
+    _write_env(tmp_path, env_project, trailing_newline=trailing_newline)
     command = (
         "function git { $env:TEST_COMPOSE_ROOT }; "
         "function docker { "
@@ -148,13 +152,14 @@ def _run_shell_wrapper(
     env_project: str | None = None,
     compose_fails: bool = False,
     attestation: str | None = None,
+    trailing_newline: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     shell = shutil.which("sh")
     if shell is None:
         pytest.fail("POSIX shell is required for Compose wrapper contracts")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    _write_env(tmp_path, env_project)
+    _write_env(tmp_path, env_project, trailing_newline=trailing_newline)
     git = bin_dir / "git"
     git.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_COMPOSE_ROOT"\n', encoding="utf-8")
     git.chmod(0o755)
@@ -276,6 +281,61 @@ def test_wrapper_reads_the_quoted_compose_project_name(tmp_path: Path, run) -> N
     )
     assert result.returncode != 0
     assert "COMPOSE_CALLED=" not in result.stdout
+
+
+@pytest.mark.parametrize("run", WRAPPERS)
+def test_wrapper_reads_compose_project_name_without_trailing_newline(
+    tmp_path: Path, run
+) -> None:
+    result = run(
+        tmp_path,
+        "up",
+        volumes=("review_project_minio-data",),
+        env_project="review_project",
+        trailing_newline=False,
+    )
+    assert result.returncode != 0
+    assert "COMPOSE_CALLED=" not in result.stdout
+    assert "s3-seaweedfs-cutover.md" in result.stderr
+
+
+@pytest.mark.parametrize("run", WRAPPERS)
+@pytest.mark.parametrize(
+    ("arguments", "volumes", "env_project"),
+    [
+        (
+            ("run", "-p", "8080:8080", "backend"),
+            (LEGACY,),
+            "university_ecosystem",
+        ),
+        (
+            ("-p", "review", "run", "-p", "8080:8080", "backend"),
+            ("review_minio-data",),
+            None,
+        ),
+        (
+            ("-p", "--project-name=other", "up"),
+            ("--project-name=other_minio-data",),
+            None,
+        ),
+    ],
+    ids=[
+        "subcommand-port-env-project",
+        "global-and-subcommand-port",
+        "flag-shaped-project-value",
+    ],
+)
+def test_wrapper_ignores_subcommand_port_flag_when_resolving_project(
+    tmp_path: Path,
+    run,
+    arguments: tuple[str, ...],
+    volumes: tuple[str, ...],
+    env_project: str | None,
+) -> None:
+    result = run(tmp_path, *arguments, volumes=volumes, env_project=env_project)
+    assert result.returncode != 0
+    assert "COMPOSE_CALLED=" not in result.stdout
+    assert "s3-seaweedfs-cutover.md" in result.stderr
 
 
 @pytest.mark.parametrize("run", WRAPPERS)

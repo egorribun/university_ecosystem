@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -267,6 +268,31 @@ def test_gateway_api_raw_path_is_documented_as_single_resource_bootstrap() -> No
     assert "--set crds.gatewayapi.channel=standard" in normalized
     assert "--set crds.enabled=false" in normalized
     assert "do not install a second gateway api bundle" in normalized
+
+
+def test_k8s_readme_environment_requirements_match_gateway_preflight_range() -> None:
+    preflight = (ROOT / "scripts/check_gateway_api_prerequisites.sh").read_text(
+        encoding="utf-8"
+    )
+    match = re.search(
+        r'case "\$\{server_version%%\+\*\}" in\s+(\d+\.\d+(?:\|\d+\.\d+)+)\)',
+        preflight,
+    )
+    assert match is not None
+    versions = match.group(1).split("|")
+    assert len(versions) >= 2
+
+    readme = (ROOT / "k8s/README.md").read_text(encoding="utf-8")
+    section_match = re.search(
+        r"(?ms)^## Environment Requirements\n(.*?)(?=^## |\Z)", readme
+    )
+    assert section_match is not None
+    section = section_match.group(1)
+
+    assert "1.25+" not in section
+    assert f"{versions[0]}–{versions[-1]}" in section
+    assert "KubeletFineGrainedAuthz" in section
+    assert f"v{versions[-1]}" in section
 
 
 @pytest.mark.skipif(not POSIX_BASH_AVAILABLE, reason="requires a POSIX shell and bash")
