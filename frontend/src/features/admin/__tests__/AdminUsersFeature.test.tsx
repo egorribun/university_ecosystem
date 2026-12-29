@@ -36,7 +36,7 @@ vi.mock("@/api/client", () => ({
 import api from "@/api/client"
 import type { AdminUser, Group } from "@/api/hooks/adminUsers"
 import { AuthContext } from "@/contexts/AuthContext"
-import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
+import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import type { User } from "@/types/User"
 import { AdminUsersFeature } from "../AdminUsersFeature"
@@ -827,5 +827,58 @@ describe("AdminUsersFeature behavioral contracts", () => {
 
     expect(screen.queryByRole("dialog", { name: "Confirm it's you" })).not.toBeInTheDocument()
     expect(requireMfa).not.toHaveBeenCalled()
+  })
+
+  it("closes the delete dialog and skips invalidation when another tab rotates the session generation", async () => {
+    const generationKey = "ecosystem.session.generation.v1"
+    const previousGeneration = window.localStorage.getItem(generationKey)
+    const firstGeneration = JSON.stringify({ nonce: "gen-a", hash: null })
+    const secondGeneration = JSON.stringify({ nonce: "gen-b", hash: null })
+    window.localStorage.setItem(generationKey, firstGeneration)
+    acceptBrowserSessionGeneration()
+    try {
+      const pendingDelete = deferred<AxiosResponse<unknown>>()
+      apiDeleteMock.mockReturnValueOnce(pendingDelete.promise)
+
+      const { user, queryClient } = renderFeature()
+      const table = await screen.findByRole("table")
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+
+      await user.click(
+        within(getDesktopRow(table, "Alice Student")).getByRole("button", { name: "Delete user" })
+      )
+      const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
+      await user.click(within(dialog).getByRole("button", { name: "Delete" }))
+      expect(apiDeleteMock).toHaveBeenCalledExactlyOnceWith("/users/u-student")
+
+      act(() => {
+        window.localStorage.setItem(generationKey, secondGeneration)
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: generationKey,
+            oldValue: firstGeneration,
+            newValue: secondGeneration,
+          })
+        )
+      })
+      await act(async () => {
+        pendingDelete.resolve(makeAxiosResponse({ success: true }))
+        await pendingDelete.promise
+      })
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+      expect(invalidateSpy).not.toHaveBeenCalled()
+    } finally {
+      cleanup()
+      if (previousGeneration === null) {
+        window.localStorage.removeItem(generationKey)
+      } else {
+        window.localStorage.setItem(generationKey, previousGeneration)
+      }
+      await act(async () => {
+        acceptBrowserSessionGeneration()
+        await Promise.resolve()
+      })
+    }
   })
 })

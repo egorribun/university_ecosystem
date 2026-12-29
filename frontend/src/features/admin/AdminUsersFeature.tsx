@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { isAxiosError } from "axios"
 import { Trash2, X } from "lucide-react"
 import { useTranslation } from "react-i18next"
@@ -31,7 +31,8 @@ import { StepUpDialog } from "@/components/mfa/StepUpDialog"
 import { useStepUpAction } from "@/hooks/useStepUpAction"
 import {
   captureSessionEpoch,
-  getSessionEpoch,
+  getServerSessionIdentitySnapshot,
+  getSessionIdentitySnapshot,
   subscribeSessionIdentity,
 } from "@/stores/sessionEpoch"
 import { TeacherLinksCard } from "./components/TeacherLinksCard"
@@ -91,7 +92,11 @@ export function AdminUsersFeature() {
   const { user: userContext } = useAuth()
   const { dialogId, openStepUpFor, closeStepUp, completeStepUp } = useStepUpAction()
   const actingUserId = userContext?.id
-  const [sessionEpoch, setSessionEpoch] = useState(getSessionEpoch)
+  const sessionIdentity = useSyncExternalStore(
+    subscribeSessionIdentity,
+    getSessionIdentitySnapshot,
+    getServerSessionIdentitySnapshot
+  )
   const { t } = useTranslation("admin")
   const [userToDelete, setUserToDelete] = useState<string | null>(null)
   const [deletingMutationScope, setDeletingMutationScope] = useState<MutationScope | null>(null)
@@ -101,14 +106,12 @@ export function AdminUsersFeature() {
   const isDeleting =
     userToDelete !== null && deletingMutationScope === deleteMutationScope(userToDelete)
 
-  useEffect(() => subscribeSessionIdentity(() => setSessionEpoch(getSessionEpoch())), [])
-
   useEffect(() => {
     latestMutationRequestIds.current.clear()
     setMutationErrors(new Map())
     setUserToDelete(null)
     setDeletingMutationScope(null)
-  }, [actingUserId, sessionEpoch])
+  }, [actingUserId, sessionIdentity])
 
   const clearMutationError = useCallback(() => setMutationErrors(new Map()), [])
   const clearMutationErrorFor = useCallback((scope: MutationScope) => {
