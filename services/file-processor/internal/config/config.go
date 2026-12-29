@@ -29,7 +29,6 @@ const (
 // Config holds processor configuration.
 type Config struct {
 	GRPCPort     string `mapstructure:"grpc_port"`
-	NatsURL      string `mapstructure:"nats_url"`
 	TemporalHost string `mapstructure:"temporal_host"`
 	// TemporalTLSDisabled is true only for the plaintext local development
 	// server. Managed/staging/production Temporal endpoints must use TLS.
@@ -47,7 +46,7 @@ type Config struct {
 	MinioSecretKey          string `mapstructure:"minio_secret_key"`
 	MinioSecure             bool   `mapstructure:"minio_secure"`
 	// ProcessingCapabilitySecret authenticates backend-issued, object-bound
-	// processing capabilities at every ingress (gRPC and NATS).
+	// processing capabilities at the gRPC ingress.
 	ProcessingCapabilitySecret string `mapstructure:"processing_capability_secret"`
 	MetricsPort                string `mapstructure:"metrics_port"`
 	JWTSecret                  string `mapstructure:"jwt_secret"`
@@ -135,7 +134,6 @@ func configureViper() {
 	// Default values
 	viper.SetDefault("grpc_port", "50051")
 	viper.SetDefault("metrics_port", "8080")
-	viper.SetDefault("nats_url", "nats://nats:4222")
 	viper.SetDefault("temporal_host", "temporal:7233")
 	viper.SetDefault("temporal_tls_disabled", true)
 	viper.SetDefault("max_concurrent_activities", 1)
@@ -169,7 +167,6 @@ func bindConfigEnvironment() error {
 		"grpc_port",
 		"metrics_port",
 		"environment",
-		"nats_url",
 		"temporal_host",
 		"temporal_api_key_file",
 		"temporal_tls_disabled",

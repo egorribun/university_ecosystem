@@ -582,7 +582,6 @@ precedence over the unprefixed name.
 | `FP_JWT_SECRET` | file-processor JWT verification secret (`_FILE` supported); startup requires this, an RSA public key or a JWKS URL. | Unset |
 | `FP_MINIO_ACCESS_KEY` | file-processor MinIO access key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
 | `FP_MINIO_SECRET_KEY` | file-processor MinIO secret key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
-| `FP_NATS_URL` | file-processor NATS URL (`_FILE` supported). | `nats://nats:4222` |
 | `FP_PROCESSING_CAPABILITY_SECRET` | file-processor secret that verifies processing capabilities (`_FILE` supported); validated in staging and production. | Unset |
 | `FP_REVOCATION_REDIS_URL` | file-processor revocation Redis URL (`_FILE` supported). | Unset |
 | `FP_GRPC_PORT` | file-processor gRPC listen port. | `50051` |

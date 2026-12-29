@@ -107,7 +107,7 @@ skips steps that are done. If it stops, `status` shows what is not Ready.
 | `verify` | under 2 seconds |
 | Memory of the kind node | 3.4 GiB steady, about 4.1 GiB at the highest sample; CPU 111% while Calico started, about 20% afterwards |
 | Disk | 1.32 GB kind node image plus about 2.2 GB of images in the node |
-| Restarts after `up` | file-processor and outbox-worker twice each: they start before NATS is Ready and recover on their own |
+| Restarts after `up` | outbox-worker twice: it starts before NATS is Ready and recovers on its own |
 
 The volume claims request about 30 GiB, which kind's provisioner does not enforce.
 

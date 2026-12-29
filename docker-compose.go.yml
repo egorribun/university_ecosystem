@@ -110,7 +110,6 @@ services:
       context: .
       dockerfile: services/file-processor/Dockerfile
     environment:
-      FP_NATS_URL: nats://${NATS_PASSWORD:?NATS_PASSWORD is required - set in .env file}@nats:4222
       FP_MINIO_ENDPOINT: minio:9000
       FP_MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required - set in .env file}
       FP_MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required - set in .env file}
@@ -143,8 +142,6 @@ services:
         bind:
           create_host_path: false
     depends_on:
-      nats:
-        condition: service_healthy
       minio:
         condition: service_healthy
       minio-init:

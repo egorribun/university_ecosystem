@@ -25,12 +25,6 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-type coverageReplayErrorGuard struct{}
-
-func (coverageReplayErrorGuard) Consume(context.Context, string, time.Time) (bool, error) {
-	return false, errors.New("synthetic replay registry failure")
-}
-
 func TestStrictJWTOptionsAndParserUseConfiguredClockAndKeySetBranch(t *testing.T) {
 	opts, err := strictJWTOptionsWithKeySet(&config.Config{}, nil, nil, nil)
 	require.NoError(t, err)
@@ -123,17 +117,6 @@ func TestRunMainRejectsReleaseJWTWithoutRSAKey(t *testing.T) {
 
 	err := runMain(context.Background())
 	require.ErrorContains(t, err, "RSA public key is required")
-}
-
-func TestHandleFileProcessDeliveryRecordsReplayAdmissionFailure(t *testing.T) {
-	job := natsCapabilityJob()
-	payload := natsCapabilityPayload(t, job, []byte(natsCapabilityKey), time.Now().UTC())
-	msg := &fakeProcessDeliveryMessage{payload: payload}
-	stub := &natsTemporalClientStub{calls: make(chan struct{}, 1)}
-	handleFileProcessDelivery(context.Background(), msg, stub, discardLogger(), []byte(natsCapabilityKey), coverageReplayErrorGuard{})
-	require.Equal(t, 1, msg.ackCount)
-	require.Zero(t, msg.termCount)
-	require.Zero(t, msg.nakCount)
 }
 
 func TestCloseRevocationRedisLogsCloseFailure(t *testing.T) {

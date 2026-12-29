@@ -1,9 +1,7 @@
-"""Contract tests for the ``files.process`` NATS and gateway job boundary.
+"""Contract tests for the file job boundary of gateway and file processor.
 
-No backend ``files.process`` publisher exists yet; ``NatsTaskBroker`` provisions
-the ``FILES_PROCESS`` stream and ``files.process`` subject, while the Go
-``file-processor`` and gateway enforce the canonical job fields (without
-``callback_url``) and reject unknown fields and unimplemented operations.
+The Go ``file-processor`` and the gateway enforce the canonical job fields
+(without ``callback_url``).
 """
 
 from __future__ import annotations
@@ -13,14 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from app.core.nats_broker import NatsTaskBroker
-
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_GO = (
     ROOT / "services" / "file-processor" / "internal" / "workflow" / "workflow.go"
-)
-PROCESSOR_MAIN_GO = (
-    ROOT / "services" / "file-processor" / "cmd" / "file-processor" / "main.go"
 )
 GATEWAY_HANDLERS_GO = (
     ROOT / "services" / "gateway" / "internal" / "handlers" / "handlers.go"
@@ -79,49 +72,11 @@ def _assert_gateway_sync_request_schema(handlers_source: str) -> None:
     assert "callback_url" not in fields
 
 
-def _extract_go_function_body(source: str, func_name: str) -> str:
-    match = re.search(
-        rf"(?ms)^func\s+{re.escape(func_name)}\([^)]*\)[^{{]*\{{(.*?)^\}}",
-        source,
-    )
-    assert match is not None, f"Go function {func_name} not found"
-    return match.group(1)
-
-
-def test_python_broker_and_go_consumer_agree_on_files_process_subject() -> None:
-    broker = NatsTaskBroker()
-    main_source = PROCESSOR_MAIN_GO.read_text(encoding="utf-8")
-    subject_match = re.search(
-        r'(?m)^\s*fileProcessSubject\s*=\s*"([^"]+)"', main_source
-    )
-    assert subject_match is not None
-    assert broker._files_process_stream_name == "FILES_PROCESS"
-    assert broker._files_process_subject == subject_match.group(1)
-
-
 def test_process_job_and_gateway_schemas_omit_callback_url() -> None:
     workflow_source = WORKFLOW_GO.read_text(encoding="utf-8")
     handlers_source = GATEWAY_HANDLERS_GO.read_text(encoding="utf-8")
     _assert_process_job_schema(workflow_source)
     _assert_gateway_sync_request_schema(handlers_source)
-
-
-def test_go_consumer_rejects_unknown_fields_and_clears_capability() -> None:
-    main_source = PROCESSOR_MAIN_GO.read_text(encoding="utf-8")
-    decode_body = _extract_go_function_body(main_source, "decodeProcessJob")
-    assert "var job workflow.ProcessJob" in decode_body
-    assert "decoder.DisallowUnknownFields()" in decode_body
-    assert "decoder.Decode(&trailing)" in decode_body
-
-    handler_body = _extract_go_function_body(main_source, "handleFileProcessDelivery")
-    assert (
-        "jobcontract.Validate(job.ID, job.Type, job.SourceKey, job.DestKey, job.Options)"
-        in handler_body
-    )
-    assert 'job.Capability = ""' in handler_body
-    assert handler_body.index('job.Capability = ""') < handler_body.index(
-        "executeFileProcessWorkflow("
-    )
 
 
 @pytest.mark.parametrize(

@@ -222,12 +222,6 @@ class NatsTaskBroker:
         self._tasks: dict[str, Callable[..., Any]] = {}
         self._stream_name = "TASK_QUEUE"
         self._subject_prefix = "tasks"
-        # File-processor consumes `files.process` as a separate stream.
-        # Backend (this broker) is the single source of truth for stream
-        # creation per architecture (production parity); file-processor
-        # only subscribes and waits via compose depends_on.
-        self._files_process_stream_name = "FILES_PROCESS"
-        self._files_process_subject = "files.process"
         self._chat_events_stream_name = "CHAT_EVENTS"
         self._chat_events_subject = "chat.*"
         self._notifications_events_stream_name = "NOTIFICATIONS_EVENTS"
@@ -312,13 +306,6 @@ class NatsTaskBroker:
                             duplicate_window=3600,
                         ),
                         StreamConfig(
-                            name=self._files_process_stream_name,
-                            subjects=[self._files_process_subject],
-                            storage=StorageType.FILE,
-                            retention=RetentionPolicy.LIMITS,
-                            max_age=_SEVEN_DAYS_SECONDS,
-                        ),
-                        StreamConfig(
                             name=self._chat_events_stream_name,
                             subjects=[self._chat_events_subject],
                             storage=StorageType.FILE,
@@ -367,7 +354,7 @@ class NatsTaskBroker:
                     # Publish the initialized context only after every stream is ready.
                     self._js = js
                     _logger.info(
-                        "Connected to NATS JetStream (6 file-backed streams provisioned)"
+                        "Connected to NATS JetStream (5 file-backed streams provisioned)"
                     )
             except asyncio.CancelledError:
                 await self._cleanup_after_connect_failure()

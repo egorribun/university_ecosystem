@@ -5,9 +5,6 @@
 {{- $applicationSecretName := include "university-ecosystem.applicationSecretName" . -}}
 {{- $connectionsSecretName := required "connections.existingSecret must be set" .Values.connections.existingSecret -}}
 {{- $fileProcessorConnectionKeys := list (required "connections.redisRevocationURLKey must be set" .Values.connections.redisRevocationURLKey) -}}
-{{- if not .Values.fileProcessor.config.natsURL -}}
-{{- $fileProcessorConnectionKeys = append $fileProcessorConnectionKeys (required "connections.natsURLKey must be set" .Values.connections.natsURLKey) -}}
-{{- end -}}
 {{- $fileProcessorSecrets := list
   (dict "id" "application" "secretName" $applicationSecretName "keys" (list "minio-access-key" "minio-secret-key" "internal-hmac-secret" "jwt-rsa-public-key" "temporal-api-key"))
   (dict "id" "connections" "secretName" $connectionsSecretName "keys" $fileProcessorConnectionKeys)
@@ -33,7 +30,6 @@ spec:
       labels:
         {{- include "university-ecosystem.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: file-processor
-        {{ printf "%s-nats-client" .Release.Name }}: "true"
         {{ printf "%s-revocation-redis-client" .Release.Name }}: "true"
       annotations:
         university-ecosystem.io/source-sha: {{ .Values.global.imageTag | quote }}
@@ -74,13 +70,6 @@ spec:
               containerPort: 8080
               protocol: TCP
           env:
-            {{ if .Values.fileProcessor.config.natsURL }}
-            - name: FP_NATS_URL
-              value: {{ default (printf "nats://%s-nats:4222" .Release.Name) .Values.fileProcessor.config.natsURL | quote }}
-            {{ else }}
-            - name: FP_NATS_URL_FILE
-              value: {{ printf "/run/secrets/%s/%s" $connectionsSecretName (required "connections.natsURLKey must be set" .Values.connections.natsURLKey) | quote }}
-            {{ end }}
             - name: FP_MINIO_ENDPOINT
               value: {{ .Values.fileProcessor.config.minioEndpoint | quote }}
             - name: FP_MINIO_ACCESS_KEY_FILE

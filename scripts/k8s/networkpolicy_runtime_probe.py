@@ -388,7 +388,8 @@ def standin_objects(
         "probe-a-backup-stand-in",
         cronjob_template_labels(app_a, f"probe-a-{BACKUP_CRONJOB}"),
     )
-    # Dependencies the file-processor egresses to. Labels are the chart's
+    # Temporal and NATS stand-ins: the file-processor egresses to Temporal only,
+    # and the NATS one proves that it has no way to NATS. Labels are the chart's
     # app.kubernetes.io/name selectors only, so no release default-deny applies.
     add_pod(
         "a-temporal",
@@ -615,7 +616,7 @@ def not_run_items() -> list[dict[str, str]]:
             "check": "file-processor process JWKS refresher and gRPC ProcessFile acceptance",
             "reason": (
                 "the file-processor cannot reach its serving state in kind: "
-                "cmd/file-processor/main.go requires Temporal and NATS at startup. "
+                "cmd/file-processor/main.go requires Temporal at startup. "
                 "The stand-in consumer verifies the same RS256 and JWKS contract, "
                 "without the refresher"
             ),

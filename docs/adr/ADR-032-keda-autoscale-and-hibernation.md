@@ -12,6 +12,10 @@ because nothing puts work on the `backend_tasks` list. NATS JetStream lag and th
 schedule are the only backend triggers; the chart refuses to render a backend scaler without one.
 The sections below say so.
 
+Status note (2026-12-29): the file processor no longer consumes the NATS subject `files.process`
+and takes its work over gRPC and Temporal. Its `nats-jetstream` scaler is gone; the hibernation
+schedule is its only scaler. The sections below say so.
+
 ## Context
 
 The `university-ecosystem` platform relies on both synchronous HTTP services (`frontend`, `gateway`, `backend`) and asynchronous background queue workers (`outbox-worker`, `file-processor`, `backend` task consumers).
@@ -28,9 +32,8 @@ We adopt **KEDA** (Kubernetes Event-driven Autoscaling, `keda.sh/v1alpha1`) and 
 Key technical choices:
 1. **Event-Driven Workload Scalers**:
    - `outbox-worker`: KEDA `postgresql` scaler monitoring unprocessed rows in `stored_events` (`targetQueryValue: 50`).
-   - `file-processor`: Native KEDA `nats-jetstream` scaler monitoring the
-     `FILES_PROCESS` stream and the canonical `file-processors-temporal`
-     durable consumer (`lagThreshold: 10`).
+   - `file-processor`: no queue scaler; it is called over gRPC and has a scaler only for
+     hibernation.
    - `backend` task workers: `nats-jetstream` scaler monitoring `TASK_QUEUE` stream lag (`lagThreshold: 25`).
 2. **Off-Peak Resource Hibernation**:
    - Introduce KEDA `cron` scalers for non-critical workloads (`frontend`, `backend`, `gateway`, `fileProcessor`, `outboxWorker`) in non-production environments (`hibernation.enabled: true`).
@@ -51,7 +54,7 @@ Key technical choices:
 - **Impact**: Automatically scaling non-production workload pod replicas to 0 during off-peak windows reduces requested CPU core-hours and memory allocations by **~60%**, yielding substantial cloud compute cost savings.
 
 ### Dynamic Scale-from-Zero for Queued Workloads
-For event-driven background workers (`outbox-worker`, `file-processor`, `backend`), even during off-peak hibernation, if an asynchronous message enters NATS JetStream (`file-processor`, `backend`) or an unprocessed row appears in PostgreSQL `stored_events` (`outbox-worker`, `processed_at IS NULL`), KEDA activates the queue trigger, scales the worker from 0 to 1+ replicas to drain the backlog, and returns to 0 when idle.
+For event-driven background workers (`outbox-worker`, `backend`), even during off-peak hibernation, if an asynchronous message enters NATS JetStream (`backend`) or an unprocessed row appears in PostgreSQL `stored_events` (`outbox-worker`, `processed_at IS NULL`), KEDA activates the queue trigger, scales the worker from 0 to 1+ replicas to drain the backlog, and returns to 0 when idle.
 
 ## Technical Architecture & Scaler Specifications
 
@@ -65,7 +68,7 @@ For event-driven background workers (`outbox-worker`, `file-processor`, `backend
 | Workload | Target Deployment | Trigger Type(s) | Metric Target / Stream | Default Threshold | Scale Range (Min/Max) |
 |---|---|---|---|---|---|
 | `outbox-worker` | `outbox-worker` | `postgresql`, `cron` | Unprocessed `stored_events` rows | `targetQueryValue: 50` | 1 - 10 (0 in hibernation) |
-| `file-processor` | `file-processor` | `nats-jetstream`, `cron` | `FILES_PROCESS` / `file-processors-temporal` durable lag | `lagThreshold: 10` | 1 - 10 (0 in hibernation) |
+| `file-processor` | `file-processor` | `cron` (hibernation) | Time schedule (off-peak) | `desiredReplicas: 0` | `minReplicasDay` - 10 (0 in hibernation) |
 | `backend` | `backend` | `nats-jetstream`, `cron` | `TASK_QUEUE` lag | `lagThreshold: 25` | 2 - 8 (0 in hibernation) |
 | `frontend` | `frontend` | `cron` (hibernation) | Time schedule (off-peak) | `desiredReplicas: 0` | 2 - 5 (0 in hibernation) |
 | `gateway` | `gateway` | `cron` (hibernation) | Time schedule (off-peak) | `desiredReplicas: 0` | 2 - 5 (0 in hibernation) |

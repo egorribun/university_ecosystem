@@ -1227,6 +1227,14 @@ PostgreSQL, и индексы `news` и `events` больше никто не ч
   другое. С `deploy.yml` тогда же удалите переменные environment
   `ELASTICSEARCH_URL` и `ELASTICSEARCH_EGRESS_CIDRS`.
 
+### Обновление с релиза, где была очередь `files.process`
+
+file-processor получает работу только по gRPC и через Temporal. В существующей установке
+остаётся пустой поток NATS `FILES_PROCESS` с консьюмером `file-processors-temporal`; они
+не мешают. `FP_NATS_URL` и `FP_NATS_URL_FILE` больше не читаются. Уберите
+`fileProcessor.config.natsURL` из своих values для Helm: схема чарта его отклоняет.
+`keda.fileProcessor.natsJetstream` и `keda.fileProcessor.minReplicas` игнорируются.
+
 ### Обновление: очистка старых текстов ошибок в базе
 
 Прежние релизы сохраняли исходный текст ошибки в `stored_events.last_error`,

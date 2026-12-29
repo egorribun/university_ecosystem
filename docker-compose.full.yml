@@ -977,7 +977,6 @@ services:
     labels:
       com.university-ecosystem.config-revision: "${DOCKER_CONFIG_REVISION:-unmanaged}"
     environment:
-      FP_NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
       FP_MINIO_ENDPOINT: minio:9000
       FP_MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required - set in .env file}
       FP_MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required - set in .env file}
@@ -1019,8 +1018,6 @@ services:
         bind:
           create_host_path: false
     depends_on:
-      nats:
-        condition: service_healthy
       minio:
         condition: service_healthy
       minio-init:
@@ -1034,16 +1031,8 @@ services:
         condition: service_completed_successfully
       tempo-healthprobe:
         condition: service_healthy
-      # backend MUST be healthy before file-processor starts (production parity):
-      #   - Backend's NatsTaskBroker.connect() (called via app/core/lifespan.py
-      #     Stage 5 _startup_background_workers) creates both TASK_QUEUE and
-      #     FILES_PROCESS streams.
-      #   - Backend's `/health/ready` (Dockerfile HEALTHCHECK at backend.Dockerfile
-      #     using Python stdlib urllib) only returns 200 after the lifespan
-      #     startup completes (FastAPI doesn't accept HTTP traffic until lifespan
-      #     finishes), so `service_healthy` means streams have been provisioned.
-      #   - file-processor's NATS QueueSubscribe then finds the stream and
-      #     subscribes successfully.
+      # backend MUST be healthy before file-processor starts: it serves the
+      # public keys (JWKS) the processor verifies tokens with.
       backend:
         condition: service_healthy
       revocation-redis:
@@ -1058,9 +1047,7 @@ services:
     #
     # file-processor's Temporal::Connect() succeeds in the startup retry loop
     # because the temporal entrypoint binds 0.0.0.0 (see the temporal service
-    # below). Startup also requires the NATS stream to exist; if it is
-    # missing, startup aborts before the gRPC server binds and the
-    # healthcheck below fails.
+    # below).
     healthcheck:
       test: ["CMD", "grpc_health_probe", "-addr=:50051"]
       interval: 10s

@@ -235,7 +235,8 @@ def test_file_processor_revocation_egress_is_release_scoped(
         == "file-processor"
     )
     pod_labels = deployment["spec"]["template"]["metadata"]["labels"]
-    assert pod_labels[f"{release_name}-nats-client"] == "true"
+    # The NATS server admits pods by this label; the file processor has no NATS connection.
+    assert f"{release_name}-nats-client" not in pod_labels
     assert pod_labels[f"{release_name}-revocation-redis-client"] == "true"
 
     policy = next(
@@ -261,7 +262,6 @@ def test_file_processor_revocation_egress_is_release_scoped(
     signatures = {_egress_signature(rule) for rule in policy["spec"]["egress"]}
     assert len(signatures) == len(policy["spec"]["egress"])
     assert signatures == {
-        (((("app.kubernetes.io/name", "nats"),),), (), (("TCP", 4222),)),
         (((("app.kubernetes.io/name", "temporal"),),), (), (("TCP", 7233),)),
         (((("app.kubernetes.io/name", "minio"),),), (), (("TCP", 9000),)),
         ((revocation_selector,), (), (("TCP", 6379),)),

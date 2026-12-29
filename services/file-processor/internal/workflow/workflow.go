@@ -220,7 +220,7 @@ var (
 
 // sanitizeMinIOKey validates and normalises a MinIO object key through the
 // shared object-key boundary. Keeping this adapter thin prevents the workflow
-// from interpreting backslashes differently from gRPC or NATS ingress.
+// from interpreting backslashes differently from the gRPC ingress.
 // path traversal in object keys can reach outside the intended
 // prefix when MinIO uses path-style access. Classify as InvalidInputError so
 // Temporal marks the workflow non-retryable (see NonRetryableErrorTypes policy).

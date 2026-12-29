@@ -14,7 +14,7 @@ const validProcessingCapabilitySecret = "6d4b4a4a-fd2f-4a74-a63a-746cc0f244f1/qX
 // Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
 func TestLoad_ReturnsDefaultValues(t *testing.T) {
 	fpEnvVars := []string{
-		"FP_GRPC_PORT", "FP_METRICS_PORT", "FP_NATS_URL",
+		"FP_GRPC_PORT", "FP_METRICS_PORT",
 		"FP_TEMPORAL_HOST", "FP_MINIO_BUCKET", "FP_MINIO_ENDPOINT",
 		"FP_MINIO_ACCESS_KEY", "FP_MINIO_SECRET_KEY", "FP_MINIO_SECURE",
 		"FP_TEMPORAL_TLS_DISABLED", "FP_ENVIRONMENT",
@@ -46,7 +46,6 @@ func TestLoad_ReturnsDefaultValues(t *testing.T) {
 
 	assert.Equal(t, "50051", cfg.GRPCPort)
 	assert.Equal(t, "8080", cfg.MetricsPort)
-	assert.Equal(t, "nats://nats:4222", cfg.NatsURL)
 	assert.Equal(t, "temporal:7233", cfg.TemporalHost)
 	assert.Equal(t, "uploads", cfg.MinioBucket)
 	assert.Equal(t, "minio:9000", cfg.MinioEndpoint)
@@ -67,7 +66,6 @@ func TestLoad_ReturnsDefaultValues(t *testing.T) {
 // Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
 func TestLoad_ReadsEnvironmentVariables(t *testing.T) {
 	t.Setenv("FP_GRPC_PORT", "9999")
-	t.Setenv("FP_NATS_URL", "nats://custom:4222")
 	t.Setenv("FP_JWT_SECRET", "dummy-secret-value-for-testing-purposes-only")
 	t.Setenv("FP_JWT_AUDIENCE", "api.example")
 	t.Setenv("FP_JWT_ISSUER", "https://issuer.example")
@@ -81,7 +79,6 @@ func TestLoad_ReadsEnvironmentVariables(t *testing.T) {
 	assert.NoError(t, err)
 
 	assert.Equal(t, "9999", cfg.GRPCPort)
-	assert.Equal(t, "nats://custom:4222", cfg.NatsURL)
 	assert.Equal(t, "api.example", cfg.JWTAudience)
 	assert.Equal(t, "https://issuer.example", cfg.JWTIssuer)
 	assert.Equal(t, "https://issuer.example/.well-known/jwks.json", cfg.JWKSURL)

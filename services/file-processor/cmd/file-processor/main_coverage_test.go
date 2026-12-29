@@ -1,11 +1,11 @@
 package main
 
 // Coverage tests (testing session 16) for cmd bootstrap helpers that don't need
-// a live Temporal/NATS/MinIO connection: initLogger,
+// a live Temporal/MinIO connection: initLogger,
 // initTracer (production-insecure guard + dev success path), stream-auth
 // behavior, and runMain's startup error propagation through narrow function
 // seams. The genuinely infrastructure-shaped success paths (connectTemporal
-// Dial loop, setupTemporalWorker, startNatsSubscriber, and live server serving)
+// Dial loop, setupTemporalWorker and live server serving)
 // remain covered by the integration suite rather than synthetic mocks.
 
 import (
@@ -289,32 +289,6 @@ func TestConnectTemporal_ExhaustsRetriesWithoutWaiting(t *testing.T) {
 	assert.Equal(t, 10, attempts)
 	assert.Equal(t, 9, waits)
 	assert.Equal(t, 90*time.Second, totalWait)
-}
-
-func TestStartNatsSubscriber_FailGracefully(t *testing.T) {
-	t.Run("connecting in background", func(t *testing.T) {
-		cfg := &config.Config{
-			NatsURL:     "nats://127.0.0.1:1",
-			Environment: "testing",
-		}
-		assert.NotPanics(t, func() {
-			stopNats, err := startNatsSubscriber(context.Background(), cfg, nil, discardLogger())
-			assert.Nil(t, stopNats)
-			assert.Error(t, err)
-		})
-	})
-
-	t.Run("invalid URL returns error", func(t *testing.T) {
-		cfg := &config.Config{
-			NatsURL:     "nats://127.0.0.1:1,,",
-			Environment: "testing",
-		}
-		assert.NotPanics(t, func() {
-			stopNats, err := startNatsSubscriber(context.Background(), cfg, nil, discardLogger())
-			assert.Nil(t, stopNats)
-			assert.Error(t, err)
-		})
-	})
 }
 
 func TestRunServers_CleanShutdown(t *testing.T) {
@@ -701,14 +675,12 @@ func TestStartTemporalWorker_ClosesClientOnWorkerStartFailure(t *testing.T) {
 func TestMain_SuccessLifecycle(t *testing.T) {
 	oldDial := dialTemporalFunc
 	oldNewWorker := newWorkerFunc
-	oldStartNatsSubscriber := startNatsSubscriberFunc
 	oldExporter := newOTLPTraceExporterFunc
 	oldGRPCServe := grpcServeFunc
 	oldMetricsServe := metricsListenAndServeFunc
 	t.Cleanup(func() {
 		dialTemporalFunc = oldDial
 		newWorkerFunc = oldNewWorker
-		startNatsSubscriberFunc = oldStartNatsSubscriber
 		newOTLPTraceExporterFunc = oldExporter
 		grpcServeFunc = oldGRPCServe
 		metricsListenAndServeFunc = oldMetricsServe
@@ -724,11 +696,6 @@ func TestMain_SuccessLifecycle(t *testing.T) {
 	}
 	newOTLPTraceExporterFunc = func(context.Context, ...otlptracegrpc.Option) (sdktrace.SpanExporter, error) {
 		return &recordingTraceExporter{}, nil
-	}
-
-	var natsDrained atomic.Bool
-	startNatsSubscriberFunc = func(context.Context, *config.Config, client.Client, *slog.Logger, ...any) (func(), error) {
-		return func() { natsDrained.Store(true) }, nil
 	}
 
 	grpcStarted := make(chan struct{})
@@ -747,7 +714,6 @@ func TestMain_SuccessLifecycle(t *testing.T) {
 	t.Setenv("FP_GRPC_PORT", "0")
 	t.Setenv("FP_METRICS_PORT", "0")
 	t.Setenv("FP_JWT_SECRET", strings.Repeat("a", 32))
-	t.Setenv("FP_NATS_URL", "nats://127.0.0.1:1")
 	t.Setenv("FP_OTLP_ENDPOINT", "127.0.0.1:4317")
 	t.Setenv("FP_OTLP_INSECURE", "true")
 
@@ -785,7 +751,6 @@ func TestMain_SuccessLifecycle(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("runMain did not exit cleanly within 5 seconds")
 	}
-	assert.True(t, natsDrained.Load(), "expected NATS subscriber drain on clean shutdown")
 }
 
 func TestParseRSAPublicKey_InvalidPEM(t *testing.T) {
@@ -878,17 +843,14 @@ func configureRunMainStubs(t *testing.T) {
 	t.Setenv("FP_GRPC_PORT", "0")
 	t.Setenv("FP_METRICS_PORT", "0")
 	t.Setenv("FP_JWT_SECRET", "run-main-test-secret")
-	t.Setenv("FP_NATS_URL", "nats://127.0.0.1:1")
 	t.Setenv("FP_OTLP_ENDPOINT", "127.0.0.1:4317")
 	t.Setenv("FP_OTLP_INSECURE", "true")
 
 	oldStartTemporalWorker := startTemporalWorkerFunc
-	oldStartNatsSubscriber := startNatsSubscriberFunc
 	oldSetupGRPCServer := setupGRPCServerFunc
 	oldRunServers := runServersFunc
 	t.Cleanup(func() {
 		startTemporalWorkerFunc = oldStartTemporalWorker
-		startNatsSubscriberFunc = oldStartNatsSubscriber
 		setupGRPCServerFunc = oldSetupGRPCServer
 		runServersFunc = oldRunServers
 	})
@@ -899,9 +861,6 @@ func configureRunMainStubs(t *testing.T) {
 			return nil, nil, err
 		}
 		return c, &mockWorker{}, nil
-	}
-	startNatsSubscriberFunc = func(context.Context, *config.Config, client.Client, *slog.Logger, ...any) (func(), error) {
-		return func() {}, nil
 	}
 }
 
