@@ -257,7 +257,7 @@ export function allowsStorage(response: Response): boolean {
   )
 }
 
-/** Applies to every private response, including events, attendance, attachments
+/** Applies to every private response, including events, attendance
  * and news interactions. Cookies (especially HttpOnly cookies) are not identity. */
 function sessionCachePlugin(
   scope: string,
@@ -298,6 +298,32 @@ function isPublicImageProxy(url: URL, request: Request): boolean {
   )
 }
 
+function isUncachedPrivateApiPath(pathname: string): boolean {
+  let decoded = pathname
+  for (let pass = 0; pass < 2; pass++) {
+    let next: string
+    try {
+      next = decodeURIComponent(decoded)
+    } catch {
+      return true
+    }
+    if (next === decoded) break
+    decoded = next
+  }
+  return (
+    decoded === "/api/v1/search" ||
+    decoded === "/api/v1/search/" ||
+    decoded === "/api/v1/users" ||
+    decoded.startsWith("/api/v1/users/") ||
+    decoded === "/api/v1/admin" ||
+    decoded.startsWith("/api/v1/admin/") ||
+    decoded === "/api/v1/push/admin" ||
+    decoded.startsWith("/api/v1/push/admin/") ||
+    /^\/api\/v1\/chats\/[^/]+\/attachments\//.test(decoded) ||
+    /^\/api\/v1\/events\/[^/]+\/files\//.test(decoded)
+  )
+}
+
 export function initApiCaching() {
   registerRoute(
     ({ url, request }) =>
@@ -324,11 +350,12 @@ export function initApiCaching() {
       const lineage = sessionLineage
       const scope = currentSessionScope
       // Fail closed until this worker receives a confirmed session identity.
-      // A search answer names the user's own chats and is never stored.
+      // Private searches, admin/user PII routes, and private file downloads are
+      // never cached and bypass the 6s strategy timeout.
       if (
         !confirmed ||
         !scope ||
-        new URL(request.url).pathname === "/api/v1/search" ||
+        isUncachedPrivateApiPath(new URL(request.url).pathname) ||
         request.cache === "no-store" ||
         /\bno-store\b/i.test(String(request.headers.get("Cache-Control")))
       ) {

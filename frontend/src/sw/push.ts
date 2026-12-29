@@ -78,7 +78,7 @@ async function checkNativeNotificationRecipient(
   }
 }
 
-function buildGenericNotification(url = "/") {
+function buildGenericNotification(url = "/", silent = false) {
   return {
     title: getDefaultNotificationTitle(),
     options: {
@@ -88,6 +88,7 @@ function buildGenericNotification(url = "/") {
       tag: NEUTRAL_NOTICE_TAG,
       // The same sentence does not alert a second time while it is still shown.
       renotify: false,
+      ...(silent ? { silent: true } : {}),
       data: { url },
     },
   }
@@ -173,7 +174,8 @@ export function initPushHandlers() {
         if (decision !== "deliver") {
           // Neutral on purpose: nothing from the message is shown.
           const fallback = buildGenericNotification(
-            decision === "signed-out" ? pageAfterSignIn(notificationData.url) : undefined
+            decision === "signed-out" ? pageAfterSignIn(notificationData.url) : undefined,
+            options.silent === true || notificationData.dnd_suppressed === true
           )
           await self.registration.showNotification(fallback.title, fallback.options)
           return

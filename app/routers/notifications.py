@@ -25,6 +25,7 @@ from app.api.openapi_responses import RATE_LIMITED, UNAUTHENTICATED
 from app.api.validation import raise_unauthorized
 from app.auth.mfa import current_sign_in_id
 from app.core.config import settings
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
@@ -857,8 +858,14 @@ async def send_test(
         ) from exc
 
     target_id = payload.user_id if payload and payload.user_id else user.id
-    target = await db.get(User, target_id)
-    if not target:
+    target = (
+        await db.execute(
+            select(User)
+            .where(User.id == target_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if not target or _is_erased_user(target):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
@@ -900,7 +907,7 @@ async def send_test(
     message: dict[str, Any] = {"url": base_url}
     message["topic"] = normalized_topic
 
-    optional_fields = ("tag", "badge", "ttl", "urgency", "actions", "data")
+    optional_fields = ("type", "tag", "badge", "ttl", "urgency", "actions", "data")
     if payload:
         for field in optional_fields:
             value = getattr(payload, field, None)
@@ -938,10 +945,11 @@ async def send_test(
             "body": typed_body
             or translate("notifications.push.test.body_default", locale=language),
         }
-        localized["data"] = {
-            **(localized.get("data") or {}),
-            "recipientUserId": str(target.id),
-        }
+        localized_data = dict(message.get("data") or {})
+        localized_data["recipientUserId"] = str(target.id)
+        if payload and payload.type:
+            localized_data["type"] = payload.type
+        localized["data"] = localized_data
         _mark_announcement(localized)
         results += await deliver_and_process_push_results(
             browsers,
@@ -989,6 +997,10 @@ async def _load_topic_preferences(
     ).scalar_one_or_none()
 
 
+def _is_erased_user(user: User) -> bool:
+    return not user.is_active and user.hashed_password == ANONYMIZED_USER_CREDENTIAL
+
+
 @router.get("/admin/topics/{user_id}", response_model=AdminUserTopicsResponse)
 @inject
 async def admin_get_user_topics(
@@ -999,9 +1011,13 @@ async def admin_get_user_topics(
 ) -> AdminUserTopicsResponse:
     locale = resolve_locale(request=request, user=user)
     target = (
-        await db.execute(select(User).where(User.id == user_id))
+        await db.execute(
+            select(User)
+            .where(User.id == user_id)
+            .execution_options(populate_existing=True)
+        )
     ).scalar_one_or_none()
-    if not target:
+    if not target or _is_erased_user(target):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
@@ -1011,7 +1027,9 @@ async def admin_get_user_topics(
         )
     record = await _load_topic_preferences(db, target.id)
     allowed = get_allowed_topics(settings)
-    topics = sort_topics(record.topics if record else [], allowed_topics=allowed)
+    topics = sort_topics(
+        record.topics if record is not None else allowed, allowed_topics=allowed
+    )
     return AdminUserTopicsResponse(
         user_id=target.id,
         email=target.email,
@@ -1032,9 +1050,14 @@ async def admin_update_user_topics(
 ) -> AdminUserTopicsResponse:
     locale = resolve_locale(request=request, user=user)
     target = (
-        await db.execute(select(User).where(User.id == user_id).with_for_update())
+        await db.execute(
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     ).scalar_one_or_none()
-    if not target:
+    if not target or _is_erased_user(target):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={

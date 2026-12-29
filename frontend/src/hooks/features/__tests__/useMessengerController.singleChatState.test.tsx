@@ -285,3 +285,427 @@ describe("useMessengerController single-chat loading state", () => {
     }
   )
 })
+
+describe("useMessengerController active group metadata", () => {
+  it("prefers fresh group metadata from chat detail while preserving list unread count", async () => {
+    const previousUser = mocks.user
+    mocks.user = { id: "me", full_name: "Me", role: "student" }
+    const me: ChatParticipant = {
+      id: "me",
+      full_name: "Me",
+      avatar_url: null,
+      email: "",
+      is_active: true,
+    }
+    const oldOwner: ChatParticipant = {
+      id: "old-owner",
+      full_name: "Old Owner",
+      avatar_url: null,
+      email: "",
+      is_active: true,
+    }
+    const bob: ChatParticipant = {
+      id: "bob",
+      full_name: "Bob",
+      avatar_url: null,
+      email: "",
+      is_active: true,
+    }
+    const staleGroup: Chat = {
+      id: "chat-1",
+      chat_type: "group",
+      name: "Old",
+      created_by: "old-owner",
+      participants: [me, oldOwner, bob],
+      unread_count: 2,
+      created_at: "2026-11-09T10:00:00Z",
+      updated_at: "2026-11-09T10:00:00Z",
+    }
+    const freshReceipts = [{ user_id: "bob", last_read_at: "2026-11-09T10:05:00Z" }]
+    const freshGroup: Chat = {
+      id: "chat-1",
+      chat_type: "group",
+      name: "New",
+      created_by: "me",
+      participants: [me, bob],
+      unread_count: 0,
+      read_receipts: freshReceipts,
+      created_at: "2026-11-09T10:00:00Z",
+      updated_at: "2026-11-09T10:05:00Z",
+    }
+    const client = createClient()
+    client.setQueryData(["chats"], {
+      items: [staleGroup],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [staleGroup],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getChat.mockResolvedValue(freshGroup)
+
+    try {
+      const { result, unmount } = renderController(client)
+
+      await waitFor(() => {
+        expect(mocks.chatApi.getChat).toHaveBeenCalled()
+        expect(result.current.activeChat?.read_receipts).toEqual(freshReceipts)
+      })
+
+      expect(result.current.activeChat?.name).toBe("New")
+      expect(result.current.activeChat?.created_by).toBe("me")
+      expect(result.current.activeChat?.participants).toHaveLength(2)
+      expect(
+        result.current.activeChat?.participants.some(
+          (participant) => participant.id === "old-owner"
+        )
+      ).toBe(false)
+      expect(result.current.activeChat?.unread_count).toBe(2)
+      unmount()
+    } finally {
+      mocks.user = previousUser
+    }
+  })
+
+  it.each<{ label: string; liveLastMessage: Message | undefined }>([
+    {
+      label: "newer message",
+      liveLastMessage: {
+        id: "msg-2",
+        chat_id: "chat-1",
+        sender_id: "bob",
+        content: "Latest message",
+        created_at: "2026-11-09T10:06:00Z",
+        read_status: false,
+        attachments: [],
+      },
+    },
+    {
+      label: "edited message",
+      liveLastMessage: {
+        id: "msg-1",
+        chat_id: "chat-1",
+        sender_id: "bob",
+        content: "Edited message",
+        created_at: "2026-11-09T10:01:00Z",
+        edited_at: "2026-11-09T10:07:00Z",
+        read_status: true,
+        attachments: [],
+      },
+    },
+    { label: "deleted message", liveLastMessage: undefined },
+  ])(
+    "preserves live list $label and presence over stale detail metadata",
+    async ({ liveLastMessage }) => {
+      const previousUser = mocks.user
+      mocks.user = { id: "me", full_name: "Me", role: "student" }
+      const me: ChatParticipant = {
+        id: "me",
+        full_name: "Me",
+        avatar_url: null,
+        email: "",
+        is_active: true,
+      }
+      const oldOwner: ChatParticipant = {
+        id: "old-owner",
+        full_name: "Old Owner",
+        avatar_url: null,
+        email: "",
+        is_active: true,
+      }
+      const bob: ChatParticipant = {
+        id: "bob",
+        full_name: "Bob",
+        avatar_url: null,
+        email: "",
+        is_active: true,
+      }
+      const staleMessage: Message = {
+        id: "msg-1",
+        chat_id: "chat-1",
+        sender_id: "bob",
+        content: "Original message",
+        created_at: "2026-11-09T10:01:00Z",
+        read_status: true,
+        attachments: [],
+      }
+      const livePresence = {
+        bob: { active: true, last_seen_at: "2026-11-09T10:06:00Z" },
+      }
+      const stalePresence = {
+        bob: { active: false, last_seen_at: "2026-11-09T10:01:00Z" },
+      }
+      const freshReceipts = [{ user_id: "bob", last_read_at: "2026-11-09T10:05:00Z" }]
+      const listGroup: Chat = {
+        id: "chat-1",
+        chat_type: "group",
+        name: "Old",
+        created_by: "old-owner",
+        participants: [me, oldOwner, bob],
+        unread_count: 2,
+        last_message: liveLastMessage,
+        presence: livePresence,
+        created_at: "2026-11-09T10:00:00Z",
+        updated_at: "2026-11-09T10:00:00Z",
+      }
+      const detailGroup: Chat = {
+        id: "chat-1",
+        chat_type: "group",
+        name: "New",
+        created_by: "me",
+        participants: [me, bob],
+        unread_count: 0,
+        last_message: staleMessage,
+        presence: stalePresence,
+        read_receipts: freshReceipts,
+        created_at: "2026-11-09T10:00:00Z",
+        updated_at: "2026-11-09T10:05:00Z",
+      }
+      const now = Date.now()
+      const client = createClient()
+      client.setQueryData(
+        ["chats"],
+        { items: [listGroup], has_more: false, next_cursor: null },
+        { updatedAt: now - 10_000 }
+      )
+      client.setQueryData(["chats", "chat-1"], detailGroup, {
+        updatedAt: now - 5_000,
+      })
+      mocks.chatApi.getChat.mockResolvedValue(detailGroup)
+      onlineManager.setOnline(false)
+
+      try {
+        const { result, unmount } = renderController(client)
+
+        await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
+        if (liveLastMessage === undefined) {
+          expect(result.current.activeChat?.last_message).toBeUndefined()
+        } else {
+          expect(result.current.activeChat?.last_message).toEqual(liveLastMessage)
+        }
+        expect(result.current.activeChat?.presence).toEqual(livePresence)
+        expect(result.current.activeChat?.name).toBe("New")
+        expect(result.current.activeChat?.created_by).toBe("me")
+        expect(result.current.activeChat?.participants).toEqual([me, bob])
+        expect(result.current.activeChat?.unread_count).toBe(2)
+        expect(result.current.activeChat?.read_receipts).toEqual(freshReceipts)
+        unmount()
+      } finally {
+        client.clear()
+        onlineManager.setOnline(true)
+        mocks.user = previousUser
+      }
+    }
+  )
+
+  it.each([
+    { label: "equal", listUpdatedAt: "2026-11-09T10:05:00Z" },
+    { label: "newer", listUpdatedAt: "2026-11-09T10:08:00Z" },
+  ])(
+    "keeps list group metadata when chats cache is newer with $label updated_at",
+    async ({ listUpdatedAt }) => {
+      const previousUser = mocks.user
+      mocks.user = { id: "me", full_name: "Me", role: "student" }
+      const me: ChatParticipant = {
+        id: "me",
+        full_name: "Me",
+        avatar_url: null,
+        email: "",
+        is_active: true,
+      }
+      const oldOwner: ChatParticipant = {
+        id: "old-owner",
+        full_name: "Old Owner",
+        avatar_url: null,
+        email: "",
+        is_active: true,
+      }
+      const bob: ChatParticipant = {
+        id: "bob",
+        full_name: "Bob",
+        avatar_url: null,
+        email: "",
+        is_active: true,
+      }
+      const olderDetail: Chat = {
+        id: "chat-1",
+        chat_type: "group",
+        name: "Older",
+        created_by: "old-owner",
+        participants: [me, oldOwner, bob],
+        unread_count: 0,
+        read_receipts: [{ user_id: "bob", last_read_at: "2026-11-09T10:04:00Z" }],
+        created_at: "2026-11-09T10:00:00Z",
+        updated_at: "2026-11-09T10:05:00Z",
+      }
+      const fresherList: Chat = {
+        id: "chat-1",
+        chat_type: "group",
+        name: "Fresh",
+        created_by: "me",
+        participants: [me, bob],
+        unread_count: 3,
+        read_receipts: [{ user_id: "bob", last_read_at: "2026-11-09T10:06:00Z" }],
+        created_at: "2026-11-09T10:00:00Z",
+        updated_at: listUpdatedAt,
+      }
+      const now = Date.now()
+      const client = createClient()
+      client.setQueryData(["chats", "chat-1"], olderDetail, {
+        updatedAt: now - 10_000,
+      })
+      client.setQueryData(
+        ["chats"],
+        { items: [fresherList], has_more: false, next_cursor: null },
+        { updatedAt: now - 5_000 }
+      )
+      mocks.chatApi.getChat.mockResolvedValue(olderDetail)
+      onlineManager.setOnline(false)
+
+      try {
+        const { result, unmount } = renderController(client)
+
+        await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
+        expect(result.current.activeChat?.name).toBe("Fresh")
+        expect(result.current.activeChat?.created_by).toBe("me")
+        expect(result.current.activeChat?.participants).toEqual([me, bob])
+        expect(result.current.activeChat?.unread_count).toBe(3)
+        expect(result.current.activeChat?.read_receipts).toEqual([
+          { user_id: "bob", last_read_at: "2026-11-09T10:06:00Z" },
+        ])
+        unmount()
+      } finally {
+        client.clear()
+        onlineManager.setOnline(true)
+        mocks.user = previousUser
+      }
+    }
+  )
+
+  it.each<{
+    label: string
+    detailUpdatedAt: string
+    listUpdatedAt: string
+    detailCacheOffsetMs?: number
+    listCacheOffsetMs?: number
+    detailCacheAt?: number
+    listCacheAt?: number
+  }>([
+    {
+      label: "detail updated_at is older even when detail cache is newer",
+      detailUpdatedAt: "2026-11-09T10:05:00Z",
+      listUpdatedAt: "2026-11-09T10:08:00Z",
+      detailCacheOffsetMs: -5_000,
+      listCacheOffsetMs: -10_000,
+    },
+    {
+      label: "updated_at and cache timestamps tie at the same millisecond",
+      detailUpdatedAt: "2026-11-09T10:05:00Z",
+      listUpdatedAt: "2026-11-09T10:05:00Z",
+      detailCacheOffsetMs: -5_000,
+      listCacheOffsetMs: -5_000,
+    },
+    {
+      label: "both cache timestamps are zero",
+      detailUpdatedAt: "2026-11-09T10:05:00Z",
+      listUpdatedAt: "2026-11-09T10:05:00Z",
+      detailCacheAt: 0,
+      listCacheAt: 0,
+    },
+    {
+      label: "list updated_at is empty while chats cache is newer",
+      detailUpdatedAt: "2026-11-09T10:05:00Z",
+      listUpdatedAt: "",
+      detailCacheOffsetMs: -10_000,
+      listCacheOffsetMs: -5_000,
+    },
+  ])(
+    "keeps list group metadata when $label",
+    async ({
+      detailUpdatedAt,
+      listUpdatedAt,
+      detailCacheOffsetMs = 0,
+      listCacheOffsetMs = 0,
+      detailCacheAt,
+      listCacheAt,
+    }) => {
+      const previousUser = mocks.user
+      mocks.user = { id: "me", full_name: "Me", role: "student" }
+      const me: ChatParticipant = {
+        id: "me",
+        full_name: "Me",
+        avatar_url: null,
+        email: "",
+        is_active: true,
+      }
+      const oldOwner: ChatParticipant = {
+        id: "old-owner",
+        full_name: "Old Owner",
+        avatar_url: null,
+        email: "",
+        is_active: true,
+      }
+      const bob: ChatParticipant = {
+        id: "bob",
+        full_name: "Bob",
+        avatar_url: null,
+        email: "",
+        is_active: true,
+      }
+      const staleDetail: Chat = {
+        id: "chat-1",
+        chat_type: "group",
+        name: "Older",
+        created_by: "old-owner",
+        participants: [me, oldOwner, bob],
+        unread_count: 0,
+        read_receipts: [{ user_id: "bob", last_read_at: "2026-11-09T10:04:00Z" }],
+        created_at: "2026-11-09T10:00:00Z",
+        updated_at: detailUpdatedAt,
+      }
+      const currentList: Chat = {
+        id: "chat-1",
+        chat_type: "group",
+        name: "Fresh",
+        created_by: "me",
+        participants: [me, bob],
+        unread_count: 3,
+        read_receipts: [{ user_id: "bob", last_read_at: "2026-11-09T10:06:00Z" }],
+        created_at: "2026-11-09T10:00:00Z",
+        updated_at: listUpdatedAt,
+      }
+      const now = Date.now()
+      const client = createClient()
+      client.setQueryData(["chats", "chat-1"], staleDetail, {
+        updatedAt: detailCacheAt ?? now + detailCacheOffsetMs,
+      })
+      client.setQueryData(
+        ["chats"],
+        { items: [currentList], has_more: false, next_cursor: null },
+        { updatedAt: listCacheAt ?? now + listCacheOffsetMs }
+      )
+      mocks.chatApi.getChat.mockResolvedValue(staleDetail)
+      onlineManager.setOnline(false)
+
+      try {
+        const { result, unmount } = renderController(client)
+
+        await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
+        expect(result.current.activeChat?.name).toBe("Fresh")
+        expect(result.current.activeChat?.created_by).toBe("me")
+        expect(result.current.activeChat?.participants).toEqual([me, bob])
+        expect(result.current.activeChat?.unread_count).toBe(3)
+        expect(result.current.activeChat?.read_receipts).toEqual([
+          { user_id: "bob", last_read_at: "2026-11-09T10:06:00Z" },
+        ])
+        unmount()
+      } finally {
+        client.clear()
+        onlineManager.setOnline(true)
+        mocks.user = previousUser
+      }
+    }
+  )
+})

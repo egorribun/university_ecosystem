@@ -338,7 +338,7 @@ async def test_add_participant_skips_invalidation_when_already_present():
     uow.chats.lock_membership_snapshot = AsyncMock(
         return_value=LockedChatMembership("group", user.id, (user.id,))
     )
-    uow.chats.get_user = AsyncMock(return_value=target)
+    uow.chats.get_active_user = AsyncMock(return_value=target)
     uow.chats.add_participant = AsyncMock(return_value=False)
     service = ChatMaintenanceService(uow, MagicMock())
 

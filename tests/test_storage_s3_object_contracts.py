@@ -113,7 +113,13 @@ async def _connection_settings(
 
 
 def _settings(**values: Any) -> SimpleNamespace:
-    return SimpleNamespace(**{"storage_s3_bucket": "media", **values})
+    return SimpleNamespace(
+        **{
+            "storage_s3_bucket": "media",
+            "storage_static_origin": "http://localhost:8000",
+            **values,
+        }
+    )
 
 
 @pytest.mark.asyncio
