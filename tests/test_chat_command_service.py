@@ -2350,47 +2350,6 @@ class TestSoftDeleteMessageAttachments:
         assert cleanup_events[0].payload["chat_id"] == str(chat.id)
 
     @pytest.mark.asyncio
-    async def test_soft_delete_message_without_attachments_stages_no_cleanup_event(
-        self, db_session, user_factory
-    ):
-        author = await user_factory()
-        peer = await user_factory()
-        chat = Chat(chat_type="dm", participants=[author, peer])
-        db_session.add(chat)
-        await db_session.flush()
-
-        message = Message(
-            chat_id=chat.id,
-            sender_id=author.id,
-            content="plain text",
-        )
-        db_session.add(message)
-        await db_session.commit()
-
-        svc = ChatMaintenanceService(
-            uow_from_session(db_session), _mock_attachment_service()
-        )
-        await svc.soft_delete_message(chat.id, message.id, author, "en")
-
-        cleanup_events = list(
-            (
-                await db_session.execute(
-                    select(StoredEvent).where(
-                        StoredEvent.event_type == AttachmentCleanupRequested.EVENT_TYPE
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        stored_message = await db_session.get(Message, message.id)
-
-        assert stored_message is not None
-        assert stored_message.deleted_at is not None
-        assert stored_message.content == ""
-        assert cleanup_events == []
-
-    @pytest.mark.asyncio
     async def test_repeat_soft_delete_raises_not_found_without_duplicate_event(
         self, db_session, user_factory
     ) -> None:

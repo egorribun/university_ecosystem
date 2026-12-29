@@ -1256,10 +1256,7 @@ class ChatMaintenanceService:
             attachment_urls = await self.repository.delete_message_attachments(
                 message_id, chat_id=chat_id
             )
-            if attachment_urls:
-                stage_attachment_cleanup_events(
-                    self.repository, chat_id, attachment_urls
-                )
+            stage_attachment_cleanup_events(self.repository, chat_id, attachment_urls)
 
             await self.uow.commit()
         except (
