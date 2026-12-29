@@ -299,10 +299,7 @@ describe("usePushPreferences notifications flow", () => {
       await handler({} as ChangeEvent<HTMLInputElement>, false)
     })
 
-    expect(updatePushTopicsMock).toHaveBeenCalledWith(subscription.endpoint, [
-      "news.published",
-      "schedule.changed",
-    ])
+    expect(updatePushTopicsMock).toHaveBeenCalledWith(["news.published", "schedule.changed"])
     expect(ensurePushSubscriptionMock).not.toHaveBeenCalled()
     expect(result.current.topicState["system.release"]).toBe(false)
   })
@@ -321,10 +318,7 @@ describe("usePushPreferences notifications flow", () => {
       await handler({} as ChangeEvent<HTMLInputElement>, false)
     })
 
-    expect(updatePushTopicsMock).toHaveBeenCalledWith(undefined, [
-      "schedule.changed",
-      "system.release",
-    ])
+    expect(updatePushTopicsMock).toHaveBeenCalledWith(["schedule.changed", "system.release"])
     expect(ensurePushSubscriptionMock).not.toHaveBeenCalled()
     expect(result.current.topicState["news.published"]).toBe(false)
   })
@@ -989,4 +983,71 @@ describe("NotificationsSection topic persistence without push", () => {
       }
     }
   )
+
+  it("sends topic updates without an endpoint when push is active", async () => {
+    await useRealTopicApi()
+
+    const previousPermission = MockNotification.permission
+    isPushSupportedMock.mockReturnValue(true)
+    MockNotification.permission = "granted"
+    hasPushConsentMock.mockReturnValue(true)
+    getExistingPushSubscriptionMock.mockResolvedValue(createMockSubscription())
+
+    let savedTopics = [...ALL_CANONICAL_TOPICS]
+    let hasPreferences = false
+    const patchBodies: Array<Record<string, unknown>> = []
+
+    server.use(
+      http.get("*/api/v1/push/topics", () =>
+        HttpResponse.json({
+          allowed: ALL_CANONICAL_TOPICS,
+          topics: savedTopics,
+          has_preferences: hasPreferences,
+          updated_at: null,
+        })
+      ),
+      http.patch("*/api/v1/push/subscribe/topics", async ({ request }) => {
+        const raw: unknown = await request.json()
+        if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+          const record = raw as Record<string, unknown>
+          patchBodies.push(record)
+          if (Array.isArray(record.topics)) {
+            savedTopics = record.topics.filter(
+              (topic): topic is string => typeof topic === "string"
+            )
+            hasPreferences = true
+          }
+        }
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+
+    const view = renderSectionWithClient(queryClient)
+    try {
+      const group = await openTopicsGroup()
+      const pushSwitch = screen.getByRole("switch", {
+        name: i18n.t("settings:notifications.toggles.notifications.aria"),
+      })
+      const newsSwitch = within(group).getByRole("switch", {
+        name: tNotifications("topics.newsPublished"),
+      })
+      await waitFor(() => {
+        expect(pushSwitch).toBeChecked()
+        expect(newsSwitch).toBeEnabled()
+        expect(newsSwitch).toBeChecked()
+      })
+
+      fireEvent.click(newsSwitch)
+
+      const expectedTopics = ALL_CANONICAL_TOPICS.filter((topic) => topic !== "news.published")
+      await waitFor(() => expect(patchBodies).toHaveLength(1))
+      expect(patchBodies[0]).toEqual({ topics: expectedTopics })
+      expect("endpoint" in patchBodies[0]!).toBe(false)
+      expect(newsSwitch).not.toBeChecked()
+    } finally {
+      MockNotification.permission = previousPermission
+      view.unmount()
+      await queryClient.cancelQueries()
+    }
+  })
 })

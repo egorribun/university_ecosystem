@@ -183,19 +183,15 @@ export async function saveSubscription(
 }
 
 /**
- * Explicit topic preference update (ADR-041). Without an endpoint, the server
- * updates the caller's canonical preference and mirrors it across all devices.
+ * Explicit topic preference update (ADR-041). Updates the account's canonical
+ * preference and mirrors it across all devices without sending an endpoint.
  * Unlike POST /push/subscribe, an empty list here is an explicit opt-out of
  * every topic.
  */
-export async function updatePushTopics(
-  endpoint: string | undefined,
-  topics: string[]
-): Promise<void> {
+export async function updatePushTopics(topics: string[]): Promise<void> {
   try {
-    const trimmed = endpoint?.trim()
     await updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch({
-      body: trimmed ? { endpoint: trimmed, topics } : { topics },
+      body: { topics },
       throwOnError: true,
     })
   } catch (error) {

@@ -419,7 +419,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         await queryClient.cancelQueries({ queryKey: ["notifications", "push-topics"] })
         if (!isSameOwner()) return
         // PATCH, not POST: an empty list must mean "opt out of everything".
-        await updatePushTopics(pushSubscription?.endpoint, topicsToSend)
+        await updatePushTopics(topicsToSend)
       })
       topicWriteTailRef.current = write.catch(() => undefined)
       try {
@@ -452,7 +452,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       confirmedUserId,
       invalidatePushQueries,
       pushBusy,
-      pushSubscription,
       queryClient,
       sessionEpoch,
       topicsReady,
