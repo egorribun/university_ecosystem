@@ -637,9 +637,19 @@ test.describe("live messenger group isolation", () => {
           )
           .toBe(true)
       }
+      const deletedRowTargets: { log: typeof teacherLog; rowIndex: string }[] = []
       for (const log of [teacherLog, secondMemberLog]) {
         await expect(log.getByText(editedContent, { exact: true })).toBeVisible()
         await expect(log.getByText(message, { exact: true })).toHaveCount(0)
+        const rowIndex = await log
+          .locator("[data-index]")
+          .filter({ hasText: editedContent })
+          .getAttribute("data-index")
+        expect(rowIndex).toMatch(/^\d+$/u)
+        if (rowIndex === null) {
+          throw new Error("Edited message row is missing data-index")
+        }
+        deletedRowTargets.push({ log, rowIndex })
       }
 
       const editedRow = ownerLog
@@ -677,10 +687,15 @@ test.describe("live messenger group isolation", () => {
         expect(editIndex).toBeGreaterThanOrEqual(0)
         expect(deleteIndex).toBeGreaterThan(editIndex)
       }
-      for (const log of [teacherLog, secondMemberLog]) {
+      for (const { log, rowIndex } of deletedRowTargets) {
         // The reused isolation group keeps earlier tombstones (the desktop and
-        // mobile projects share it); this message is the newest row.
-        await expect(log.getByText("Сообщение удалено", { exact: true }).last()).toBeVisible()
+        // mobile projects share it); assert the deleted message's own row.
+        await expect(
+          log
+            .locator(`[data-index="${rowIndex}"]`)
+            .locator('[data-bubble="deleted"]')
+            .getByText("Сообщение удалено", { exact: true })
+        ).toBeVisible()
         await expect(log.getByText(editedContent, { exact: true })).toHaveCount(0)
       }
 
