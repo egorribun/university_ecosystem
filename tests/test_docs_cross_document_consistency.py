@@ -10,6 +10,7 @@ surviving until a reviewer spots it.
 from __future__ import annotations
 
 import ast
+import json
 import re
 from pathlib import Path
 
@@ -187,3 +188,374 @@ def test_path_census_detects_a_stale_repository_path() -> None:
     stale = "Run `scripts/does_not_exist.py` before the release."
 
     assert _repository_path_tokens(stale) == {"scripts/does_not_exist.py"}
+
+
+class _ComposeLoader(yaml.SafeLoader):
+    """YAML loader that keeps Docker Compose !override and !reset tags readable."""
+
+
+def _passthrough_tag(
+    loader: yaml.SafeLoader, node: yaml.Node
+) -> dict | list | str | None:
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    return loader.construct_scalar(node)
+
+
+_ComposeLoader.add_constructor("!override", _passthrough_tag)
+_ComposeLoader.add_constructor("!reset", _passthrough_tag)
+
+
+def _collapse(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _load_compose(relative: str) -> dict:
+    loader = _ComposeLoader(_text(relative))
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
+
+
+def _markdown_section(relative: str, heading: str) -> str:
+    lines = _text(relative).splitlines()
+    start = next(index for index, line in enumerate(lines) if line.strip() == heading)
+    level = len(lines[start]) - len(lines[start].lstrip("#"))
+    body: list[str] = []
+    for line in lines[start + 1 :]:
+        if line.startswith("#"):
+            current = len(line) - len(line.lstrip("#"))
+            if current <= level:
+                break
+        body.append(line)
+    return _collapse("\n".join(body))
+
+
+def _function_body(relative: str, signature: str) -> str:
+    source = _text(relative)
+    start = source.index(signature)
+    tail = source[start:]
+    following = re.search(r"\n(?:async )?def ", tail[len(signature) :])
+    if following is None:
+        return tail
+    return tail[: len(signature) + following.start()]
+
+
+def test_deploy_guides_match_jwt_key_startup_and_jwks_consumers() -> None:
+    jwt_settings = _text("app/core/config/mixins/jwt_settings.py")
+    health = _text("app/api/health.py")
+    jwt_branch = health.split("if not jwt_signing_key_available():", maxsplit=1)[
+        1
+    ].split("try:", maxsplit=1)[0]
+    go_compose = _load_compose("docker-compose.go.yml")["services"]
+
+    assert "Failed to load JWT_PRIVATE_KEY_PATH" in jwt_settings
+    assert "HTTP_503_SERVICE_UNAVAILABLE" in jwt_branch
+    assert "JWT signing key unavailable" in jwt_branch
+    assert "JWKS_ENDPOINT" in go_compose["gateway"]["environment"]
+    assert "JWKS_URL" in go_compose["ws-hub"]["environment"]
+    assert any(
+        "jwt_rs256.pub.pem" in str(vol)
+        for vol in go_compose["file-processor"].get("volumes", [])
+    )
+    assert not any(
+        "jwt_rs256.pub.pem" in str(vol)
+        for vol in go_compose["gateway"].get("volumes", [])
+    )
+    assert not any(
+        "jwt_rs256.pub.pem" in str(vol)
+        for vol in go_compose["ws-hub"].get("volumes", [])
+    )
+
+    ru_text = _collapse(_text("docs/DEPLOY.md"))
+    en_text = _collapse(_text("docs/DEPLOY.en.md"))
+    assert "при старте не обнаруживается" not in ru_text
+    assert "каждый аутентифицированный запрос тогда возвращает 500" not in ru_text
+    assert "gateway, ws-hub и file-processor читают парный" not in ru_text
+    assert "пока ключ недоступен" in ru_text
+    assert "http://backend:8000/.well-known/jwks.json" in ru_text
+
+    assert "not detected at startup" not in en_text
+    assert "every authenticated request then returns 500" not in en_text
+    assert "gateway, ws-hub, and file-processor read the matching" not in en_text
+    assert "while the key is unavailable" in en_text
+    assert "http://backend:8000/.well-known/jwks.json" in en_text
+
+
+def test_deploy_guides_keep_notifications_worker_note_in_matching_section() -> None:
+    en_env = _markdown_section("docs/DEPLOY.en.md", "## Environment variables")
+    en_worker = _markdown_section("docs/DEPLOY.en.md", "## Notifications worker")
+    ru_worker = _markdown_section("docs/DEPLOY.md", "## Notifications worker")
+
+    assert "notificationsWorker" not in en_env
+    assert "notificationsWorker" in en_worker
+    assert "notifications-database-url" in en_worker
+    assert "notificationsWorker" in ru_worker
+    assert "notifications-database-url" in ru_worker
+
+
+def test_deploy_guides_match_web_vitals_vapid_staging_and_rate_limit_dbs() -> None:
+    web_vitals = _text("frontend/src/app/webVitals.ts")
+    logger = _text("frontend/src/app/logger.ts")
+    schema = json.loads(_text("charts/university-ecosystem/values.schema.json"))
+    validate = _text("charts/university-ecosystem/templates/validate-config.yaml")
+    base_compose = _load_compose("docker-compose.yml")["services"]
+    go_compose = _load_compose("docker-compose.go.yml")["services"]
+
+    assert 'env.DEV || env.MODE === "test"' in web_vitals
+    assert "logDebug" in web_vitals
+    assert "import.meta.env.DEV" in logger
+    assert schema["properties"]["webPush"]["properties"]["publicKey"]["pattern"] == (
+        "^$|^B[A-Za-z0-9_-]{86}=?$"
+    )
+    assert (
+        'if or (eq $environment "production") (eq $environment "staging")' in validate
+    )
+    assert str(
+        base_compose["backend"]["environment"]["RATE_LIMIT_STORAGE_URI"]
+    ).endswith("/1")
+    assert str(go_compose["gateway"]["environment"]["REDIS_URL"]).endswith("/3")
+
+    ru_text = _collapse(_text("docs/DEPLOY.md"))
+    en_text = _collapse(_text("docs/DEPLOY.en.md"))
+    assert "без эндпоинта метрики пишутся в консоль" not in ru_text
+    assert "в production-сборке ничего не выводится в консоль" in ru_text
+    assert "отклоняет всё, кроме целого публичного ключа" not in ru_text
+    assert (
+        "чарт принимает только пустое значение либо `B` и 86 символов base64url с необязательным `=` в конце"
+        in ru_text
+    )
+    assert (
+        "В staging и production обязательно задайте `applicationSecrets.existingSecret`"
+        in ru_text
+    )
+    assert "Staging/production-render отклоняет plaintext S3" in ru_text
+    assert "RATE_LIMIT_STORAGE_URI" in ru_text
+    assert "DB 1" in ru_text
+    assert "DB 3" in ru_text
+
+    assert "metrics go to the console when no endpoint is set" not in en_text
+    assert "nothing is logged to the console in production builds" in en_text
+    assert "refuses anything but a whole public key" not in en_text
+    assert (
+        "the chart accepts only empty, or `B` and 86 base64url characters with an optional trailing `=`"
+        in en_text
+    )
+    assert (
+        "In staging and production, set `applicationSecrets.existingSecret`" in en_text
+    )
+    assert "Staging and production rendering reject plaintext S3" in en_text
+    assert "RATE_LIMIT_STORAGE_URI" in en_text
+    assert "DB 1" in en_text
+    assert "DB 3" in en_text
+
+
+def test_deploy_guides_match_async_smtp_and_event_image_cleanup_metrics() -> None:
+    email_task = _text("app/tasks/email.py")
+    cleanup = _text("app/services/event_image_cleanup.py")
+    metrics_factory = _function_body(
+        "app/core/observability.py", "def get_periodic_task_metrics("
+    )
+
+    assert "aiosmtplib.SMTP" in email_task
+    assert "anyio.to_thread.run_sync" not in email_task
+    assert 'get_periodic_task_metrics("event_image_cleanup")' in cleanup
+    assert "_METRICS.errors_total.inc()" in cleanup
+    assert "_METRICS.runs_total" not in cleanup
+    assert "_METRICS.deleted_total" not in cleanup
+    assert "_METRICS.duration_seconds" not in cleanup
+    for suffix in (
+        "_runs_total",
+        "_errors_total",
+        "_deleted_total",
+        "_duration_seconds",
+    ):
+        assert suffix in metrics_factory
+
+    ru_text = _collapse(_text("docs/DEPLOY.md"))
+    en_text = _collapse(_text("docs/DEPLOY.en.md"))
+    assert "anyio.to_thread.run_sync" not in ru_text
+    assert "Очередные письма" not in ru_text
+    assert (
+        "Письма из очереди отправляются через асинхронный `aiosmtplib.SMTP`" in ru_text
+    )
+    assert "публикует только одну" not in ru_text
+    assert "регистрирует все четыре, но увеличивает только `errors_total`" in ru_text
+
+    assert "anyio.to_thread.run_sync" not in en_text
+    assert "Queued emails use async `aiosmtplib.SMTP`" in en_text
+    assert "exports only one of the `periodic_task_*` metrics" not in en_text
+    assert (
+        "registers all four `periodic_task_*` metrics, but increments only `errors_total`"
+        in en_text
+    )
+
+
+def test_deploy_guides_match_internal_tls_hops_keys_and_ssr_cache_headers() -> None:
+    prod_tls = _load_compose("docker-compose.prod-tls.yml")["services"]
+    tls_script = _text("scripts/generate_internal_tls.py")
+    server_prod = _text("frontend/scripts/server-prod.mjs")
+
+    assert (
+        prod_tls["notifications-worker"]["environment"]["OTEL_EXPORTER_OTLP_ENDPOINT"]
+        == "https://tempo:4317"
+    )
+    for service in ("backend", "outbox-worker", "backup-agent"):
+        assert (
+            prod_tls[service]["environment"]["STORAGE_S3_ENDPOINT_URL"]
+            == "https://minio:9000"
+        )
+    assert "https://minio:9000/status" in " ".join(prod_tls["minio-init"]["command"])
+    assert 'ip_addresses=("127.0.0.1",)' in tls_script
+    assert "gateway_grpc_client_key" in prod_tls["gateway"]["secrets"]
+    assert "gateway_grpc_client_key" not in prod_tls["file-processor"]["secrets"]
+    assert "file_processor_grpc_server_key" in prod_tls["file-processor"]["secrets"]
+    assert "file_processor_health_client_key" in prod_tls["file-processor"]["secrets"]
+    assert '"/fonts/"' in server_prod
+    assert '"no-store, private, max-age=0"' in server_prod
+    assert '"no-store, no-cache, must-revalidate, max-age=0"' in server_prod
+
+    for relative in ("docs/DEPLOY.md", "docs/DEPLOY.en.md"):
+        raw = _text(relative)
+        text = _collapse(raw)
+        tempo_row = next(line for line in raw.splitlines() if "Tempo (OTLP)" in line)
+        s3_row = next(line for line in raw.splitlines() if "`object-storage`" in line)
+        ssr_line = next(
+            line
+            for line in raw.splitlines()
+            if "frontend/scripts/server-prod.mjs" in line
+        )
+        assert "notifications-worker" in tempo_row, relative
+        for service in ("backend", "outbox-worker", "backup-agent", "minio-init"):
+            assert service in s3_row, f"{relative}: S3 row missing {service}"
+        assert "127.0.0.1" in s3_row, relative
+        assert (
+            "gateway-grpc-client.key`, `file-processor-grpc-server.key` and `file-processor-health-client.key` to the gateway and file-processor"
+            not in text
+        ), relative
+        assert (
+            "gateway-grpc-client.key`, `file-processor-grpc-server.key` и `file-processor-health-client.key` для gateway и file-processor"
+            not in text
+        ), relative
+        assert "/fonts/" in ssr_line, relative
+        assert "no-store, private, max-age=0" in ssr_line, relative
+        assert "no-store, no-cache, must-revalidate, max-age=0" in ssr_line, relative
+
+
+def test_backup_runbook_lists_all_storage_reference_columns() -> None:
+    backup_script = _text("scripts/backup_db.py")
+    active_block = backup_script.split(
+        "_APPLICATION_STORAGE_REFERENCE_COLUMNS =", maxsplit=1
+    )[1].split("_DROPPED_STORAGE_REFERENCE_COLUMNS =", maxsplit=1)[0]
+    dropped_block = backup_script.split(
+        "_DROPPED_STORAGE_REFERENCE_COLUMNS =", maxsplit=1
+    )[1].split("_UNPROCESSED_STORED_EVENT_SOURCE_URL_QUERY =", maxsplit=1)[0]
+    runbook = _collapse(_text("docs/runbooks/database-backup-restore.md"))
+
+    assert re.search(r'"news_media_assets",\s*"storage_url"', active_block)
+    assert re.search(r'"user_profiles",\s*"cover_url"', dropped_block)
+    assert "`news_media_assets.storage_url`" in runbook
+    assert "`user_profiles.cover_url`" in runbook
+
+
+def test_upload_quarantine_runbook_matches_pending_reservation_lease() -> None:
+    quarantine = _text("app/services/quarantine.py")
+    runbook = _collapse(_text("docs/runbooks/upload-quarantine.md"))
+
+    assert "_PENDING_RESERVATION_TTL = timedelta(minutes=15)" in quarantine
+    assert (
+        "Only acknowledged `stored` writes receive automatic TTL expiry." not in runbook
+    )
+    assert "Ambiguous `pending` writes never expire automatically." not in runbook
+    assert "15-minute" in runbook
+    assert "`deleting`" in runbook
+    assert "There is no automated pending-release command." in runbook
+
+
+def test_kind_envoy_runbook_matches_pathless_access_log_format() -> None:
+    gateway_class = _text("deploy/kind/edge/00-gateway-class.yaml")
+    kind_script = _text("deploy/kind/ue-kind.sh")
+    runbook = _collapse(_text("docs/runbooks/kind-envoy-deployment.md"))
+
+    assert '"%REQ(:METHOD)% %PROTOCOL%" "%ROUTE_NAME%"' in gateway_class
+    assert 'probe_line=\'"GET HTTP/1.1" "\'' in kind_script
+    assert "Envoy logs the WebSocket probe as `GET /ws`" not in runbook
+    assert '"GET HTTP/1.1"' in runbook
+
+
+def test_seaweedfs_cutover_runbook_matches_caddy_storage_status_codes() -> None:
+    for caddyfile in ("infrastructure/Caddyfile", "services/caddy/Caddyfile"):
+        assert "respond @non_public_storage 404" in _text(caddyfile)
+    runbook = _collapse(_text("docs/runbooks/s3-seaweedfs-cutover.md"))
+    sentence = next(
+        part for part in runbook.split(". ") if "Caddy's `/storage/*` route" in part
+    )
+
+    assert "Caddy's `/storage/*` route returns 403, so public media" not in runbook
+    assert "404" in sentence
+    assert "403" in sentence
+    assert "five public prefixes" in sentence
+
+
+def test_alpine_mirror_runbook_matches_trust_surface_directories() -> None:
+    mirror_test = _text("tests/test_alpine_apk_mirror_manifest.py")
+    runbook = _collapse(_text("docs/runbooks/alpine-apk-mirror.md"))
+
+    for root_name in (
+        "scripts",
+        ".github",
+        "containers",
+        "infrastructure",
+        "services",
+        "k8s",
+    ):
+        assert f'"{root_name}"' in mirror_test
+        assert f"`{root_name}/`" in runbook
+    assert "accepts untrusted packages to appear anywhere." not in runbook
+
+
+def test_k8s_readme_matches_kyverno_backup_images_and_gateway_preflight_crds() -> None:
+    values = yaml.safe_load(_text("charts/university-ecosystem/values.yaml"))
+    kyverno = _text("k8s/kyverno/cluster-policies.yaml")
+    preflight = _text("scripts/check_gateway_api_prerequisites.sh")
+    readme = _collapse(_text("k8s/README.md"))
+
+    assert f"container.image == '{values['backup']['postgresImage']}'" in kyverno
+    assert f"container.image == '{values['backup']['s3ClientImage']}'" in kyverno
+    assert (
+        "require_crd_version backendtrafficpolicies.gateway.envoyproxy.io v1alpha1"
+        in preflight
+    )
+    assert "`backup.postgresImage`" in readme
+    assert "`backup.s3ClientImage`" in readme
+    assert "`BackendTrafficPolicy`" in readme
+
+
+def test_observability_readme_matches_notifications_worker_and_audit_chain_metrics() -> (
+    None
+):
+    worker = _text("app/workers/notifications.py")
+    check_module = _text("app/services/audit_chain_check.py")
+    dashboard = _text("docs/observability/grafana-dashboard.json")
+    alerts = _text("infrastructure/observability/alerts/audit-chain.yaml")
+    readme = _collapse(_text("docs/observability/README.md"))
+
+    assert "AuditChainCheck(registry=metrics.registry)" in worker
+    assert 'FAULTY_METRIC = "ue_audit_chain_faulty_chains"' in check_module
+    assert "ue_audit_chain_faulty_chains" in dashboard
+    assert "ue_audit_chain_faulty_chains" in alerts
+    assert "exports its scheduler metrics only." not in readme
+    assert "scheduler and audit-chain metrics only." in readme
+    assert "`ue_audit_chain_faulty_chains`" in readme
+
+
+def test_external_secrets_readme_matches_smtp_password_host_and_user_guard() -> None:
+    helpers = _text("charts/university-ecosystem/templates/_helpers.tpl")
+    readme = _collapse(_text("k8s/external-secrets/README.md"))
+
+    assert "{{- if and .Values.smtp.host .Values.smtp.user -}}" in helpers
+    assert "`smtp-password` is read only when `smtp.user` is set" not in readme
+    assert "when both `smtp.host` and `smtp.user` are set" in readme
