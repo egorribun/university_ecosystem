@@ -372,7 +372,7 @@ func TestCheckRevocationCatchUp_StaleWatcherDoesNotCloseAdmissionOnSessionChange
 	lastReason := ""
 	delay := h.checkRevocationCatchUp(context.Background(), previous, &lastReason)
 
-	assert.Equal(t, h.revocationWatchdogInterval, delay)
+	assert.Equal(t, revocationCatchUpPollInterval, delay)
 	assert.Equal(t, int32(1), calls.Load())
 	assert.False(t, h.revocationCatchingUp.Load())
 	assert.Equal(t, "", lastReason)
@@ -403,7 +403,7 @@ func TestCheckRevocationCatchUp_StaleWatcherDoesNotCloseAdmissionWhenConnectionD
 	lastReason := ""
 	delay := h.checkRevocationCatchUp(context.Background(), previous, &lastReason)
 
-	assert.Equal(t, h.revocationWatchdogInterval, delay)
+	assert.Equal(t, revocationCatchUpPollInterval, delay)
 	assert.Zero(t, calls.Load())
 	assert.False(t, h.revocationCatchingUp.Load())
 	assert.Equal(t, "", lastReason)
