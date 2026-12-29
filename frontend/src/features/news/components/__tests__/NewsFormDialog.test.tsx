@@ -1,5 +1,5 @@
 import { expectImagePickerKeyboard } from "@/tests/helpers/imagePickerKeyboard"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -415,8 +415,10 @@ describe("NewsFormDialog", () => {
       arrayBuffer: () => pendingBuffer,
     } as Blob)
 
+    let createCalls = 0
     server.use(
       http.post("*/news", async ({ request }) => {
+        createCalls += 1
         const body = (await request.json()) as { title: string; content: string }
         return HttpResponse.json({
           id: "123e4567-e89b-12d3-a456-426614174000",
@@ -443,13 +445,20 @@ describe("NewsFormDialog", () => {
     fireEvent.change(imageInput, { target: { files: [image] } })
 
     const form = document.getElementById("news-form") as HTMLFormElement
-    fireEvent.submit(form)
-    fireEvent.submit(form)
+    const firstSubmit = createEvent.submit(form)
+    const secondSubmit = createEvent.submit(form)
+    fireEvent(form, firstSubmit)
+    fireEvent(form, secondSubmit)
+
+    expect(firstSubmit.defaultPrevented).toBe(true)
+    expect(secondSubmit.defaultPrevented).toBe(true)
+    expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
 
     resolveBuffer(PNG_BYTES.buffer.slice(0))
 
     await waitFor(() => expect(defaultProps.onClose).toHaveBeenCalledTimes(1))
     expect(apiMocks.uploadNewsImage).toHaveBeenCalledTimes(1)
+    expect(createCalls).toBe(1)
   })
 
   it("renders required and optional English validation messages", async () => {
