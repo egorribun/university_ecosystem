@@ -431,7 +431,27 @@ func TestScheduleFailRoomClientsHandlesEmptyAndShutdownStates(t *testing.T) {
 		assert.False(t, inClients)
 		assert.False(t, inRoom)
 		assert.Equal(t, baselineConnections, testutil.ToFloat64(ActiveConnections))
+		assert.Equal(t, websocket.CloseTryAgainLater, sess.closeCode())
 	})
+}
+
+func TestScheduleFailRoomClientsReservesTryAgainLaterOnLiveHub(t *testing.T) {
+	baselineConnections := testutil.ToFloat64(ActiveConnections)
+	t.Cleanup(func() { ActiveConnections.Set(baselineConnections) })
+
+	h := setupTestHub()
+	t.Cleanup(h.Stop)
+
+	const room = "room-live-fail"
+	sess := newBlockingWriteSession(false)
+	client := newStalledTestClient(t, h, "live-fail-client", audienceFixtureID(10), 1, sess)
+	h.handleRegister(t.Context(), client)
+	client.JoinRoom(room)
+
+	h.scheduleFailRoomClients(room)
+	h.clientEvictionWG.Wait()
+
+	assert.Equal(t, websocket.CloseTryAgainLater, sess.closeCode())
 }
 
 func TestScheduleFailRoomClientsDeduplicatesStalledClients(t *testing.T) {

@@ -1245,11 +1245,17 @@ func (h *Hub) scheduleFailRoomClients(room string) {
 			cancelClientWork(clients)
 			return
 		}
+		for _, client := range clients {
+			client.reserveControlFrameClose(websocket.CloseTryAgainLater, "room resynchronization required")
+		}
 		h.failRoomClientsList(clients)
 		return
 	}
 	h.clientEvictionWG.Add(1)
 	h.lifecycleMu.Unlock()
+	for _, client := range clients {
+		client.reserveControlFrameClose(websocket.CloseTryAgainLater, "room resynchronization required")
+	}
 	cancelClientWork(clients)
 	startTrackedGoroutine(func() {
 		h.failRoomClientsList(clients)
@@ -2126,6 +2132,9 @@ func (h *Hub) handleChatDelivery(appCtx context.Context, requireSequence bool) n
 }
 
 func (h *Hub) handleChatDeliveryCallback(appCtx context.Context, msg *nats.Msg, requireSequence bool) {
+	if h.stopped.Load() {
+		return
+	}
 	const natsCallbackTimeout = 30 * time.Second
 	select {
 	case <-appCtx.Done():
@@ -2453,6 +2462,9 @@ func (h *Hub) handleNotifications(appCtx context.Context) nats.MsgHandler {
 }
 
 func (h *Hub) handleNotificationsCallback(appCtx context.Context, msg *nats.Msg) {
+	if h.stopped.Load() {
+		return
+	}
 	const natsCallbackTimeout = 30 * time.Second
 	select {
 	case <-appCtx.Done():
