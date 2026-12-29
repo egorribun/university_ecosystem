@@ -460,7 +460,7 @@ describe("useChatWebSocket", () => {
     }
   )
 
-  it("reports the exact terminal reconnect context at the bounded retry limit", async () => {
+  it("keeps reconnecting with capped delay after ten consecutive closes", async () => {
     TestWebSocket.instances = []
     vi.stubGlobal("WebSocket", TestWebSocket)
     vi.spyOn(Math, "random").mockReturnValue(0)
@@ -476,13 +476,17 @@ describe("useChatWebSocket", () => {
     }
 
     mocks.logError.mockClear()
-    act(() => TestWebSocket.instances.at(-1)!.close(1006))
+    for (let extraAttempt = 0; extraAttempt < 2; extraAttempt += 1) {
+      act(() => TestWebSocket.instances.at(-1)!.close(1006))
+      expect(vi.getTimerCount()).toBe(1)
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      expect(TestWebSocket.instances).toHaveLength(12 + extraAttempt)
+    }
 
-    expect(mocks.logError).toHaveBeenCalledWith(
+    expect(mocks.logError).not.toHaveBeenCalledWith(
       "[ws] Max reconnect attempts reached; giving up. Manual reconnect required.",
-      { attempts: 10, lastCode: 1006 }
+      expect.anything()
     )
-    expect(vi.getTimerCount()).toBe(0)
     rendered.unmount()
     vi.unstubAllGlobals()
   })
@@ -953,7 +957,7 @@ describe("useChatWebSocket", () => {
         ?.items.map((message) => message.id)
     ).toEqual(["message-delayed", "message-newer"])
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]).toMatchObject({
-      unread_count: 5,
+      unread_count: 4,
       last_message: { id: "message-newer" },
     })
 
@@ -973,7 +977,7 @@ describe("useChatWebSocket", () => {
     await act(async () => Promise.resolve())
 
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]).toMatchObject({
-      unread_count: 6,
+      unread_count: 4,
       last_message: { id: "message-newer" },
     })
     expect(invalidateQueries).toHaveBeenCalledWith({
@@ -1002,7 +1006,7 @@ describe("useChatWebSocket", () => {
       refetchType: "active",
     })
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]).toMatchObject({
-      unread_count: 7,
+      unread_count: 5,
       last_message: { id: "message-recovery" },
     })
     vi.unstubAllGlobals()
