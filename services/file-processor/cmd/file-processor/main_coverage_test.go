@@ -22,6 +22,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -769,63 +771,91 @@ func TestStartTemporalWorker_ClosesClientOnWorkerStartFailure(t *testing.T) {
 func TestMain_SuccessLifecycle(t *testing.T) {
 	oldDial := dialTemporalFunc
 	oldNewWorker := newWorkerFunc
-	defer func() {
+	oldStartNatsSubscriber := startNatsSubscriberFunc
+	oldExporter := newOTLPTraceExporterFunc
+	oldGRPCServe := grpcServeFunc
+	oldMetricsServe := metricsListenAndServeFunc
+	t.Cleanup(func() {
 		dialTemporalFunc = oldDial
 		newWorkerFunc = oldNewWorker
-	}()
+		startNatsSubscriberFunc = oldStartNatsSubscriber
+		newOTLPTraceExporterFunc = oldExporter
+		grpcServeFunc = oldGRPCServe
+		metricsListenAndServeFunc = oldMetricsServe
+	})
 
-	dialTemporalFunc = func(opts client.Options) (client.Client, error) {
+	dialTemporalFunc = func(client.Options) (client.Client, error) {
 		return client.NewLazyClient(client.Options{
 			HostPort: "127.0.0.1:7233",
 		})
 	}
-
-	newWorkerFunc = func(c client.Client, taskQueue string, options worker.Options) worker.Worker {
+	newWorkerFunc = func(client.Client, string, worker.Options) worker.Worker {
 		return &mockWorker{}
 	}
-
-	vars := []string{"FP_GRPC_PORT", "FP_METRICS_PORT", "FP_JWT_SECRET", "FP_NATS_URL"}
-	oldEnv := make(map[string]string)
-	for _, v := range vars {
-		oldEnv[v] = os.Getenv(v)
+	newOTLPTraceExporterFunc = func(context.Context, ...otlptracegrpc.Option) (sdktrace.SpanExporter, error) {
+		return &recordingTraceExporter{}, nil
 	}
-	defer func() {
-		for k, v := range oldEnv {
-			if v == "" {
-				if err := os.Unsetenv(k); err != nil {
-					t.Log(err)
-				}
-			} else {
-				if err := os.Setenv(k, v); err != nil {
-					t.Log(err)
-				}
-			}
-		}
-	}()
 
-	require.NoError(t, os.Setenv("FP_GRPC_PORT", "0"))
-	require.NoError(t, os.Setenv("FP_METRICS_PORT", "0"))
-	require.NoError(t, os.Setenv("FP_JWT_SECRET", "my-secret-key-12345"))
-	require.NoError(t, os.Setenv("FP_NATS_URL", "nats://127.0.0.1:1"))
+	var natsDrained atomic.Bool
+	startNatsSubscriberFunc = func(context.Context, *config.Config, client.Client, *slog.Logger, ...any) (func(), error) {
+		return func() { natsDrained.Store(true) }, nil
+	}
+
+	grpcStarted := make(chan struct{})
+	metricsStarted := make(chan struct{})
+	var grpcOnce, metricsOnce sync.Once
+	grpcServeFunc = func(server *grpc.Server, listener net.Listener) error {
+		grpcOnce.Do(func() { close(grpcStarted) })
+		return oldGRPCServe(server, listener)
+	}
+	metricsListenAndServeFunc = func(server *http.Server) error {
+		metricsOnce.Do(func() { close(metricsStarted) })
+		return oldMetricsServe(server)
+	}
+
+	t.Setenv("FP_ENVIRONMENT", "testing")
+	t.Setenv("FP_GRPC_PORT", "0")
+	t.Setenv("FP_METRICS_PORT", "0")
+	t.Setenv("FP_JWT_SECRET", strings.Repeat("a", 32))
+	t.Setenv("FP_NATS_URL", "nats://127.0.0.1:1")
+	t.Setenv("FP_OTLP_ENDPOINT", "127.0.0.1:4317")
+	t.Setenv("FP_OTLP_INSECURE", "true")
 
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
+	defer cancel()
+
+	runErrCh := make(chan error, 1)
 	go func() {
-		defer close(done)
-		if runErr := runMain(ctx); runErr != nil {
-			t.Logf("runMain stopped with error: %v", runErr)
-		}
+		runErrCh <- runMain(ctx)
 	}()
 
-	time.Sleep(500 * time.Millisecond)
+	select {
+	case <-grpcStarted:
+	case err := <-runErrCh:
+		t.Fatalf("runMain exited before gRPC server started: %v", err)
+	case <-time.After(5 * time.Second):
+		cancel()
+		t.Fatal("gRPC server did not start within 5 seconds")
+	}
+
+	select {
+	case <-metricsStarted:
+	case err := <-runErrCh:
+		t.Fatalf("runMain exited before metrics server started: %v", err)
+	case <-time.After(5 * time.Second):
+		cancel()
+		t.Fatal("metrics server did not start within 5 seconds")
+	}
+
 	cancel()
 
 	select {
-	case <-done:
-		// success
+	case runErr := <-runErrCh:
+		require.NoError(t, runErr)
 	case <-time.After(5 * time.Second):
 		t.Fatal("runMain did not exit cleanly within 5 seconds")
 	}
+	assert.True(t, natsDrained.Load(), "expected NATS subscriber drain on clean shutdown")
 }
 
 func TestInitSentry_ValidDSNSucceeds(t *testing.T) {
