@@ -933,8 +933,14 @@ async def test_message_sent_nats_failure_keeps_outbox_row_retryable(monkeypatch)
         ws_manager, "_get_chat_participants", AsyncMock(return_value=[])
     )
 
-    async def publish_core(_subject, _payload, *, strict=False):
+    nats_failure_raised = False
+
+    async def publish_core(
+        _subject, _payload, headers=None, msg_id=None, *, strict=False
+    ):
+        nonlocal nats_failure_raised
         if strict:
+            nats_failure_raised = True
             raise ConnectionError("NATS unavailable")
 
     broker_publish = AsyncMock(side_effect=publish_core)
@@ -967,7 +973,11 @@ async def test_message_sent_nats_failure_keeps_outbox_row_retryable(monkeypatch)
     create.assert_not_awaited()
     handler_db.commit.assert_not_awaited()
     broker_publish.assert_awaited_once()
-    assert broker_publish.await_args.kwargs["strict"] is True
+    assert nats_failure_raised is True
+    assert broker_publish.await_args.kwargs == {
+        "msg_id": str(stored_event.id),
+        "strict": True,
+    }
 
 
 @pytest.mark.asyncio
