@@ -438,9 +438,6 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       requireCurrentSession(ownsSession)
       await api.post(`/news/${newsId}/like`)
     },
-    onSuccess: (_data, { ownsSession }) => {
-      ownWrites.set(newsId, ownsSession)
-    },
     onMutate: async ({ ownsSession }) => {
       const write = await beginWrite(ownsSession)
       const likeId = crypto.randomUUID()
@@ -453,6 +450,11 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         )
       }
       return { ...write, likeId }
+    },
+    onSuccess: (_data, { ownsSession }, context) => {
+      if (ownsSession()) {
+        ownWrites.set(String(context.queryKey[1]), ownsSession)
+      }
     },
     onError: (_err, _variables, context) => {
       if (context?.previous && context.ownsSession()) {
@@ -510,7 +512,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       if (ownsSession()) {
         const { optimisticId } = context
         const confirmedAt = readCount
-        ownWrites.set(newsId, ownsSession)
+        ownWrites.set(String(context.queryKey[1]), ownsSession)
         editCache(context.queryKey, (data) => {
           const counted = data.sent?.find((entry) => entry.comment.id === optimisticId)
           const countBefore = counted?.before!.count ?? Number.NaN
@@ -552,15 +554,17 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       const res = await api.patch(`/news/comments/${commentId}`, { content })
       return res.data
     },
-    onSuccess: (_data, { ownsSession }) => {
-      ownWrites.set(newsId, ownsSession)
-    },
     onMutate: async ({ commentId, content, ownsSession }) => {
       const write = await beginWrite(ownsSession)
       if (write.previous) {
         editCache(write.queryKey, (data) => mapComment(data, commentId, (c) => ({ ...c, content })))
       }
       return write
+    },
+    onSuccess: (_data, { ownsSession }, context) => {
+      if (ownsSession()) {
+        ownWrites.set(String(context.queryKey[1]), ownsSession)
+      }
     },
     onError: (_err, { commentId }, context) => {
       if (context?.previous && context.ownsSession()) {
@@ -585,15 +589,17 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         if (!isAxiosError(error) || error.response?.status !== 404) throw error
       }
     },
-    onSuccess: (_data, { ownsSession }) => {
-      ownWrites.set(newsId, ownsSession)
-    },
     onMutate: async ({ commentId, ownsSession }) => {
       const write = await beginWrite(ownsSession)
       if (write.previous) {
         editCache(write.queryKey, (data) => withoutComment(data, commentId))
       }
       return write
+    },
+    onSuccess: (_data, { ownsSession }, context) => {
+      if (ownsSession()) {
+        ownWrites.set(String(context.queryKey[1]), ownsSession)
+      }
     },
     onError: (_err, { commentId }, context) => {
       if (context?.previous && context.ownsSession()) {
