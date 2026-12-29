@@ -89,6 +89,7 @@ class UpdateScheduleHandler(CommandHandler[UpdateScheduleCommand, ScheduleDTO]):
             command.schedule_id,
             command.data,
             actor_id=command.actor_id,
+            actor_role=command.actor_role,
             tenant_id=command.actor_tenant_id,
         )
 

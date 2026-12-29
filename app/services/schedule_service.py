@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 from app.core.exceptions.domain import EntityNotFound
 from app.core.localization import translate
+from app.models.enums import UserRole
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas import schemas
 from app.schemas.dtos import ScheduleDTO
@@ -108,6 +109,7 @@ class ScheduleService:
         schedule_id: uuid.UUID | str,
         data: schemas.ScheduleUpdate,
         actor_id: uuid.UUID | None = None,
+        actor_role: UserRole | None = None,
         tenant_id: uuid.UUID | None = None,
     ) -> ScheduleDTO:
         # Acquire before loading the current row so this update uses state that
@@ -118,6 +120,17 @@ class ScheduleService:
             raise ValueError(translate("errors.schedule.not_found"))
 
         update_values = data.model_dump(exclude_unset=True)
+        if (
+            actor_role is not None
+            and actor_role != UserRole.ADMIN
+            and "teacher_id" in update_values
+        ):
+            requested_teacher_id = update_values["teacher_id"]
+            if (
+                requested_teacher_id not in (None, sched.teacher_id)
+                and requested_teacher_id != actor_id
+            ):
+                raise PermissionError("Only an administrator links another account")
         normalized_times: dict[str, datetime] = {}
         for time_field in ("start_time", "end_time"):
             raw_time = update_values.get(time_field)

@@ -132,7 +132,11 @@ async def test_update_owner_delegates_group_change_to_service():
     assert updated is result
     service.get_by_id.assert_awaited_once_with(command.schedule_id)
     service.update_schedule.assert_awaited_once_with(
-        command.schedule_id, command.data, actor_id=command.actor_id, tenant_id=None
+        command.schedule_id,
+        command.data,
+        actor_id=command.actor_id,
+        actor_role=UserRole.STUDENT,
+        tenant_id=None,
     )
 
 
@@ -157,7 +161,11 @@ async def test_update_admin_bypasses_ownership_check():
     assert updated.group_id == new_group
     service.get_by_id.assert_awaited_once_with(command.schedule_id)
     service.update_schedule.assert_awaited_once_with(
-        command.schedule_id, command.data, actor_id=command.actor_id, tenant_id=None
+        command.schedule_id,
+        command.data,
+        actor_id=command.actor_id,
+        actor_role=UserRole.ADMIN,
+        tenant_id=None,
     )
 
 
@@ -277,5 +285,9 @@ async def test_the_service_learns_who_acts_and_for_which_tenant():
         data, locale="en", creator_id=actor, tenant_id=tenant
     )
     service.update_schedule.assert_awaited_once_with(
-        schedule, data, actor_id=actor, tenant_id=tenant
+        schedule,
+        data,
+        actor_id=actor,
+        actor_role=UserRole.STUDENT,
+        tenant_id=tenant,
     )
