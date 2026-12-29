@@ -1991,6 +1991,14 @@ func (h *Hub) watchRevocationCatchUp(appCtx context.Context, sub *nats.Subscript
 	})
 }
 
+// isCurrentRevocationSub reports whether sub is the active cache.revoke
+// subscription, or whether no subscription is registered yet.
+func (h *Hub) isCurrentRevocationSub(sub *nats.Subscription) bool {
+	h.subsMu.Lock()
+	defer h.subsMu.Unlock()
+	return h.revocationSub == nil || h.revocationSub == sub
+}
+
 // awaitRevocationCatchUp ties the admission barrier to the cache.revoke consumer for
 // the life of the subscription. The barrier closes when the NATS connection
 // is down, when the consumer position cannot be read, or when the subscription is
@@ -2007,6 +2015,9 @@ func (h *Hub) awaitRevocationCatchUp(ctx context.Context, sub *nats.Subscription
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+		}
+		if !h.isCurrentRevocationSub(sub) {
+			return
 		}
 		if !sub.IsValid() {
 			h.closeRevocationAdmission(ctx, &lastReason, "the cache.revoke subscription is closed", nil)
@@ -2027,8 +2038,14 @@ func (h *Hub) checkRevocationCatchUp(ctx context.Context, sub *nats.Subscription
 	if h.revocationDrainedReconnects.Load() != reconnects {
 		h.revocationCatchingUp.Store(true)
 	}
+	if !h.isCurrentRevocationSub(sub) {
+		return h.revocationWatchdogInterval
+	}
 	info, err := revocationConsumerInfoFunc(sub)
 	if err != nil {
+		if !h.isCurrentRevocationSub(sub) {
+			return h.revocationWatchdogInterval
+		}
 		h.closeRevocationAdmission(ctx, lastReason, "the cache.revoke consumer position is unavailable", err)
 		return revocationCatchUpPollInterval
 	}
@@ -2038,9 +2055,16 @@ func (h *Hub) checkRevocationCatchUp(ctx context.Context, sub *nats.Subscription
 		return revocationCatchUpPollInterval
 	}
 	if info.NumPending == 0 && info.NumAckPending == 0 {
+		h.subsMu.Lock()
+		if h.revocationSub != nil && h.revocationSub != sub {
+			h.subsMu.Unlock()
+			return h.revocationWatchdogInterval
+		}
 		h.revocationDrainedReconnects.Store(reconnects)
+		opened := h.revocationCatchingUp.Swap(false)
+		h.subsMu.Unlock()
 		*lastReason = ""
-		if h.revocationCatchingUp.Swap(false) {
+		if opened {
 			h.Logger.InfoContext(ctx, "Room revocation replay caught up; WebSocket admission enabled")
 		}
 		return h.revocationWatchdogInterval
