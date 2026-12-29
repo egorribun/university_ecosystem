@@ -449,8 +449,6 @@ and are not part of this inventory.
 | `IMAGE_PROXY_ALLOWED_WIDTHS` | Image proxy allowed widths. Defined in `app/core/config/storage.py`. | `100,200,400,800,1200,1600` |
 | `IMAGE_PROXY_ENABLED` | Image proxy enabled. Defined in `app/core/config/storage.py`. | `true` |
 | `IMAGE_PROXY_MAX_CONCURRENCY` | Maximum simultaneous image encoders per backend worker process (1–8). Each event loop reserves a slot before fetching an image for encoding. Cache hits and untransformed originals bypass the queue. Defined in `app/core/config/storage.py`. | `1` |
-| `MINIO_BUCKET` | Minio bucket. Defined in `app/core/config/storage.py`. | `uploads` |
-| `MINIO_ENDPOINT` | Minio endpoint. Defined in `app/core/config/storage.py`. | `minio:9000` |
 | `RESPONSE_COMPRESSION_ENABLED` | Response compression enabled. Defined in `app/core/config/storage.py`. | `true` |
 | `ENABLE_RESPONSE_COMPRESSION` | Backward-compatible alias for `RESPONSE_COMPRESSION_ENABLED`. | `true` |
 | `STATIC_DIR` | Static dir. Defined in `app/core/config/storage.py`. | `app/static` |

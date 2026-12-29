@@ -12,8 +12,6 @@
 # tests/test_compose_runtime_credential_isolation.py enforces that.
 CAMPUS_TIMEZONE
 NATS_URL
-MINIO_ENDPOINT
-MINIO_BUCKET
 SPICEDB_PRESHARED_KEY
 SPICEDB_ENDPOINT
 SECRET_KEY
