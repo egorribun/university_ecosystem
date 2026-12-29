@@ -89,11 +89,10 @@ async def test_cache_metrics_records_failure_without_optional_health_gauge() -> 
     record_command.assert_called_once_with("ping", 0.0, success=False)
 
 
-def test_system_metrics_tolerates_independent_cpu_and_gpu_failures() -> None:
+def test_system_metrics_tolerates_cpu_failure() -> None:
     cpu_metric = MagicMock()
     with (
         patch.object(metrics, "_CPU_LOAD", cpu_metric),
-        patch.object(metrics, "_GPU_LOAD", None),
         patch.object(metrics.psutil, "cpu_percent", side_effect=OSError("cpu")),
         patch.object(metrics.logger, "debug") as debug,
     ):
@@ -102,83 +101,13 @@ def test_system_metrics_tolerates_independent_cpu_and_gpu_failures() -> None:
     cpu_metric.set.assert_not_called()
     debug.assert_called_once_with("Failed to collect CPU metrics", exc_info=True)
 
-    gpu_metric = MagicMock()
-    with (
-        patch.object(metrics, "_CPU_LOAD", None),
-        patch.object(metrics, "_GPU_LOAD", gpu_metric),
-        patch.object(metrics, "_load_gputil", side_effect=RuntimeError("gpu")),
-        patch.object(metrics.logger, "debug") as debug,
-    ):
-        assert (metrics._record_system_metrics()) is None
 
-    gpu_metric.labels.assert_not_called()
-    debug.assert_called_once_with("Failed to collect GPU metrics", exc_info=True)
-
-
-def test_notification_metrics_registry_tolerates_observability_import_failure() -> None:
-    original_import = builtins.__import__
-
-    def guarded_import(name: str, *args: object, **kwargs: object) -> object:
-        fromlist = kwargs.get("fromlist", args[2] if len(args) > 2 else ())
-        if name == "app.core" and "observability" in (fromlist or ()):
-            raise ImportError("observability unavailable")
-        return original_import(name, *args, **kwargs)
-
-    registry = MagicMock()
-    with (
-        patch.object(metrics, "REGISTRY", registry),
-        patch("app.core.observability.get_notification_queue_metrics") as get_metrics,
-        patch(
-            "app.core.observability.reinitialize_notification_queue_metrics"
-        ) as reinitialize,
-        patch.object(builtins, "__import__", guarded_import),
-    ):
-        assert (metrics._ensure_notification_queue_metrics_registry()) is None
-
-    get_metrics.assert_not_called()
-    reinitialize.assert_not_called()
-
-
-def test_notification_metrics_registry_tolerates_queue_import_failure() -> None:
-    registry = MagicMock()
-    current = SimpleNamespace(registry=object())
-    fresh = object()
-    original_import = builtins.__import__
-
-    def guarded_import(name: str, *args: object, **kwargs: object) -> object:
-        fromlist = kwargs.get("fromlist", args[2] if len(args) > 2 else ())
-        if name == "app.services" and "notification_queue" in (fromlist or ()):
-            raise ImportError("notification queue unavailable")
-        return original_import(name, *args, **kwargs)
-
-    with (
-        patch.object(metrics, "REGISTRY", registry),
-        patch.object(
-            observability,
-            "get_notification_queue_metrics",
-            return_value=current,
-        ),
-        patch.object(
-            observability,
-            "reinitialize_notification_queue_metrics",
-            return_value=fresh,
-        ) as reinitialize,
-        patch.object(builtins, "__import__", guarded_import),
-    ):
-        metrics._ensure_notification_queue_metrics_registry()
-
-    reinitialize.assert_called_once_with(registry=registry)
-
-
-def test_configure_metrics_tolerates_optional_observability_import_failure() -> None:
+def test_configure_metrics_tolerates_a_missing_otel_exporter() -> None:
     app = FastAPI()
     original_import = builtins.__import__
 
     def guarded_import(name: str, *args: object, **kwargs: object) -> object:
-        if name in {
-            "app.core.observability",
-            "opentelemetry.exporter.prometheus",
-        }:
+        if name == "opentelemetry.exporter.prometheus":
             raise ImportError(f"{name} unavailable")
         return original_import(name, *args, **kwargs)
 

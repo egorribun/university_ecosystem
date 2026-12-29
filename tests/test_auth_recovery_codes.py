@@ -254,7 +254,6 @@ async def test_codes_show_every_random_byte_in_four_hex_groups(
     assert [code.replace("-", "") for code in codes] == [t.upper() for t in drawn]
     rows = await _stored(db_session, unit_user_mfa)
     assert [row.is_used for row in rows] == [False] * 10
-    assert [row.used_at for row in rows] == [None] * 10
 
 
 async def test_regeneration_locks_the_owner_row_before_it_replaces_codes(
@@ -320,7 +319,7 @@ async def test_using_a_code_stamps_it_and_audits_how_many_are_left(
     )
 
     rows = await _stored(db_session, unit_user_mfa)
-    assert [row.used_at.replace(tzinfo=UTC) for row in rows if row.used_at] == [_NOW]
+    assert [row.is_used for row in rows].count(True) == 1
     audit.log.assert_called_once_with(
         SecurityEvent.MFA_RECOVERY_CODE_USED,
         user_id=unit_user_mfa.id,

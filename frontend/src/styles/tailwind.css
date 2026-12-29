@@ -49,17 +49,6 @@
   --color-error-bg: var(--error-bg);
   --color-error-text: var(--error-text);
 
-  /* Radius — sourced from theme.css :root */
-  /* Mapped to 16/3xl in sync-tokens if needed, or custom */
-  --radius-fluid-lg: var(--fluid-radius-lg);
-
-  /* Component Dimensions */
-  --news-card-h-mobile: var(--h-news-card-mobile);
-  --news-card-h-desktop: var(--h-news-card-desktop);
-  --news-hero-h: var(--h-news-hero);
-  --news-hero-h-md: var(--h-news-hero-md);
-  --h-hero-max: var(--h-hero-max);
-
   /* Spacing Scale - Standard Aliases */
   --spacing-1: var(--space-1);
 
@@ -205,8 +194,7 @@
      per /dashboard initial render (Phase 0 CLSCulprits insight). The 4px
      translate was decorative "lift" on fade-in but cost CLS 0.82 because
      Chrome couldn't composite the animation (each element counts as
-     layout-shift potential). Opacity-only now aligns with the
-     _modern-css.css fade-in sibling (also opacity-only). */
+     layout-shift potential). Opacity-only keeps the animation compositor-safe. */
   0% {
     opacity: 0;
   }
@@ -354,7 +342,6 @@
 @media (max-width: 1024px) {
   .vt-navbar .navbar-desktop-nav,
   .vt-navbar .navbar-brand-name,
-  .vt-navbar .navbar-user-name,
   .vt-navbar .navbar-desktop-overflow {
     display: none;
   }
@@ -692,24 +679,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
 }
 
 @layer utilities {
-  /* Dashboard cards — flat solid surface with a 1px border */
-  .dash-panel-schedule,
-  .dash-panel-news,
-  .dash-panel-events {
-    background: var(--dash-card-bg);
-    border: 1px solid var(--dash-border);
-    border-radius: 1.25rem;
-    transition: border-color 300ms var(--ease-premium);
-    position: relative;
-    overflow: hidden;
-  }
-
-  .dash-panel-schedule:hover,
-  .dash-panel-news:hover,
-  .dash-panel-events:hover {
-    border-color: var(--dash-border-hover);
-  }
-
   /* Kinetic & Organic Animations */
   @keyframes skeleton-shimmer {
     0% {

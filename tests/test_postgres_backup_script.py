@@ -1304,3 +1304,25 @@ def test_the_runbook_marks_only_a_restore_that_completed(
         line for line in sandbox.lines("compose.log") if "IS 'restore complete'" in line
     ]
     assert len(completed) == marked
+
+
+def test_the_runbook_compose_helper_can_include_the_temporal_services(
+    sandbox: Sandbox,
+) -> None:
+    """A host that runs Temporal has to stop and start it around a restore."""
+    runbook = ROOT / "docs" / "runbooks" / "database-backup-restore.md"
+    section = runbook.read_text(encoding="utf-8").split(
+        "## Compose database backup sidecar", 1
+    )[1]
+    helper = section.split("```bash\n", 1)[1].split("```", 1)[0]
+
+    result = sandbox.run_snippet(
+        "docker() { printf '%s\\n' \"$*\"; }\n"
+        + helper
+        + 'compose stop\nPROFILES="$PROFILES --profile temporal"\ncompose stop\n'
+    )
+
+    assert result.returncode == 0, result.stderr
+    plain, with_temporal = result.stdout.splitlines()
+    assert "--profile temporal" not in plain
+    assert "--profile prod --profile temporal" in with_temporal

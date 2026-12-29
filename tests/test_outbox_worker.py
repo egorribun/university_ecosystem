@@ -1,6 +1,9 @@
 import asyncio
 import contextlib
 import uuid
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import asyncpg
@@ -29,21 +32,21 @@ async def test_outbox_worker_process_batch(db_session, monkeypatch):
 
     bus = EventBus()
 
-    async def handle_user_created(_event):
+    async def acknowledge_audit_only_event(_event):
         return None
 
-    bus.subscribe("user.created", handle_user_created)
+    bus.subscribe("event.updated", acknowledge_audit_only_event)
     monkeypatch.setattr("app.workers.outbox.event_bus", bus)
     worker = OutboxWorker()
     event_id = uuid.uuid4()
     se = StoredEvent(
         id=event_id,
-        event_type="UserCreated",
+        event_type="EventUpdated",
         aggregate_type="User",
         aggregate_id="123",
         aggregate_id_uuid=uuid.uuid4(),
         sequence_number=1,
-        payload={"user_id": "123", "email": "test@example.com"},
+        payload={"event_id_entity": "123", "title": "test@example.com"},
         metadata_={"correlation_id": "test-corr"},
     )
     db_session.add(se)
@@ -245,19 +248,19 @@ async def test_chat_participant_removed_retry_progresses_during_sustained_first_
         event_id = uuid.uuid4()
         return StoredEvent(
             id=event_id,
-            event_type="UserCreated",
+            event_type="EventUpdated",
             aggregate_type="User",
             aggregate_id=str(event_id),
             aggregate_id_uuid=event_id,
             sequence_number=1,
-            payload={"user_id": str(event_id), "email": "test@example.com"},
+            payload={"event_id_entity": str(event_id), "title": "test@example.com"},
         )
 
     async def handle_participant_removed(event):
         retry_event_ids.append(event.event_id)
         raise RuntimeError("JetStream is temporarily unavailable")
 
-    async def handle_user_created(event):
+    async def acknowledge_audit_only_event(event):
         normal_event_ids.append(event.event_id)
         # Keep a fresh first-attempt event available after every ordinary
         # dispatch, modeling a sustained arrival stream.
@@ -266,7 +269,7 @@ async def test_chat_participant_removed_retry_progresses_during_sustained_first_
         raise RuntimeError("The ordinary event is also temporarily unavailable")
 
     bus.subscribe(ChatParticipantRemoved.EVENT_TYPE, handle_participant_removed)
-    bus.subscribe("user.created", handle_user_created)
+    bus.subscribe("event.updated", acknowledge_audit_only_event)
     monkeypatch.setattr("app.workers.outbox.event_bus", bus)
 
     revoke_event = StoredEvent(
@@ -397,7 +400,7 @@ async def test_outbox_worker_metadata_restoration(db_session, monkeypatch):
     event_id = uuid.uuid4()
     se = StoredEvent(
         id=event_id,
-        event_type="UserCreated",
+        event_type="EventUpdated",
         aggregate_type="User",
         aggregate_id="123",
         payload={"user_id": "123", "email": "test@example.com"},
@@ -438,7 +441,7 @@ async def test_outbox_retry_uses_stored_id_without_explicit_event_metadata(
     stored_id = uuid.uuid4()
     event = StoredEvent(
         id=stored_id,
-        event_type="UserCreated",
+        event_type="EventUpdated",
         aggregate_type="User",
         aggregate_id="123",
         payload={
@@ -616,7 +619,7 @@ async def test_outbox_worker_dispatch_exception(db_session, monkeypatch, caplog)
     event_id = uuid.uuid4()
     se = StoredEvent(
         id=event_id,
-        event_type="UserCreated",
+        event_type="EventUpdated",
         aggregate_type="User",
         aggregate_id="123",
         payload={"user_id": "123", "email": "test@example.com"},
@@ -657,7 +660,7 @@ async def test_outbox_worker_dispatch_exception(db_session, monkeypatch, caplog)
         assert str(account_id) not in diagnostic
         assert "Publish failed" not in diagnostic
         assert "'error_type': 'ValueError'" in diagnostic
-        assert "'event_type': 'UserCreated'" in diagnostic
+        assert "'event_type': 'EventUpdated'" in diagnostic
     assert "'error_count': 1" in retry
 
 
@@ -670,7 +673,7 @@ async def test_durable_outbox_handler_failure_retries_without_pii(
     db_session.add(
         StoredEvent(
             id=event_id,
-            event_type="user.created",
+            event_type="event.updated",
             aggregate_type="User",
             aggregate_id="123",
             payload={"user_id": "123", "email": "user@example.test"},
@@ -690,7 +693,7 @@ async def test_durable_outbox_handler_failure_retries_without_pii(
         if attempts == 1:
             raise RuntimeError("recipient user@example.test, code 123456")
 
-    bus.subscribe("user.created", handler)
+    bus.subscribe("event.updated", handler)
     monkeypatch.setattr("app.workers.outbox.event_bus", bus)
 
     assert await worker.process_batch() == 1
@@ -727,7 +730,7 @@ async def test_durable_outbox_deferral_preserves_retry_budget_and_pending_event(
     db_session.add(
         StoredEvent(
             id=event_id,
-            event_type="user.created",
+            event_type="event.updated",
             aggregate_type="User",
             aggregate_id="123",
             payload={"user_id": "123", "email": "user@example.test"},
@@ -744,7 +747,7 @@ async def test_durable_outbox_deferral_preserves_retry_budget_and_pending_event(
         if attempts == 1:
             raise DurableEventDeferred()
 
-    bus.subscribe("user.created", handler)
+    bus.subscribe("event.updated", handler)
     monkeypatch.setattr("app.workers.outbox.event_bus", bus)
 
     assert await worker.process_batch() == 0
@@ -1072,3 +1075,35 @@ async def test_listener_reconnects_only_for_connection_loss(
             "execute:first",
             "close:first",
         ]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_request_leaves_the_rest_of_the_batch_for_the_next_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = OutboxWorker()
+    claimed = [
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            event_type="shutdown.probe",
+            error_count=0,
+            created_at=datetime.now(UTC),
+        )
+        for _ in range(3)
+    ]
+    dispatched: list[uuid.UUID] = []
+
+    async def fetch() -> tuple[list[Any], int]:
+        return claimed, len(claimed)
+
+    async def dispatch(event: Any) -> int:
+        dispatched.append(event.id)
+        await worker.stop()
+        return 0
+
+    monkeypatch.setattr(worker, "_fetch_batch", fetch)
+    monkeypatch.setattr(worker, "_process_claimed_event", dispatch)
+
+    await worker.process_batch()
+
+    assert dispatched == [claimed[0].id]

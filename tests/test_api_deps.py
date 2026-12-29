@@ -6,7 +6,7 @@ from fastapi import HTTPException, Request, status
 
 from app.api.deps import (
     _enforce_fresh_mfa,
-    get_current_admin_user,
+    get_current_admin_user_from_dishka,
     get_current_user,
     get_current_user_optional,
     get_locale,
@@ -126,7 +126,7 @@ async def test_get_current_admin_user_forbidden(mock_request):
     mock_checker.check_admin = AsyncMock(return_value=False)
     with patch("app.api.deps.localization.resolve_locale", return_value="en"):
         with patch("app.api.deps.auth.raise_forbidden") as mock_raise:
-            await get_current_admin_user(mock_request, user, mock_checker)
+            await get_current_admin_user_from_dishka(mock_request, user, mock_checker)
             mock_raise.assert_called_once()
 
 
@@ -322,7 +322,8 @@ async def test_get_locale_header_fallback(mock_request):
 @pytest.mark.asyncio
 async def test_require_fresh_mfa_confirmed(mock_request, db_session):
     user = MagicMock(spec=User)
-    with patch("app.auth.mfa.user_has_confirmed_interactive_factor", return_value=True):
+    user.email_mfa_enabled_at = None
+    with patch("app.auth.mfa.has_totp_enabled", new=AsyncMock(return_value=True)):
         with patch("app.models.user_loaders.ensure_mfa_relationships_loaded"):
             with patch("app.api.deps.auth._enforce_fresh_mfa") as mock_enforce:
                 from app.api.deps import require_fresh_mfa
@@ -436,13 +437,13 @@ async def test_get_current_admin_user_success(mock_request):
     user = MagicMock(spec=User)
     user.id = "test-admin-id"
     user.role = "admin"
-    from app.api.deps import get_current_admin_user
-
     # Mock PermissionChecker that returns True for admin check
     # (SpiceDB unavailable fallback)
     mock_checker = MagicMock()
     mock_checker.check_admin = AsyncMock(return_value=True)
-    returned_user = await get_current_admin_user(mock_request, user, mock_checker)
+    returned_user = await get_current_admin_user_from_dishka(
+        mock_request, user, mock_checker
+    )
     assert returned_user == user
 
 
@@ -672,7 +673,7 @@ async def test_get_current_admin_user_spicedb_unavailable(mock_request):
     )
 
     with pytest.raises(HTTPException) as exc:
-        await get_current_admin_user(mock_request, user, mock_checker)
+        await get_current_admin_user_from_dishka(mock_request, user, mock_checker)
     assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
 
 

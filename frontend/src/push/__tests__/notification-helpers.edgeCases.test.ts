@@ -25,11 +25,11 @@ afterEach(() => {
 describe("notification-helpers edge cases", () => {
   it("returns English fallback title and body for non-Russian navigator languages", () => {
     Object.defineProperty(navigator, "language", { configurable: true, value: "en-US" })
-    expect(getDefaultNotificationTitle()).toBe("University Ecosystem")
+    expect(getDefaultNotificationTitle()).toBe("New notification")
     expect(getDefaultNotificationBody()).toBe("You have a new notification.")
 
     Object.defineProperty(navigator, "language", { configurable: true, value: "fr-FR" })
-    expect(getDefaultNotificationTitle()).toBe("University Ecosystem")
+    expect(getDefaultNotificationTitle()).toBe("New notification")
     expect(getDefaultNotificationBody()).toBe("You have a new notification.")
   })
 

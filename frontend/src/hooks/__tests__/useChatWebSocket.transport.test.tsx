@@ -221,31 +221,39 @@ describe("ticket exchange", () => {
     expectTicketSocket("ticket-1")
   })
 
-  it("retries transient ticket failures with backoff until the attempt limit", async () => {
+  it("keeps retrying transient ticket failures at the longest delay", async () => {
     const networkError = new Error("network down")
     mocks.apiPost.mockRejectedValueOnce(networkError)
     mocks.apiPost.mockRejectedValue({ response: { status: 503 } })
-    // Every backoff is half its ceiling, so a retry past the limit would still be a
-    // timer away instead of an immediate one.
     vi.spyOn(Math, "random").mockReturnValue(0.5)
 
     setup()
-    // At half their ceilings (1 s doubling up to 30 s) the ten waits add up to 90.5 s;
-    // the loop runs well past them and watches that no request beyond the eleventh is
-    // ever made.
-    for (let second = 0; second < 120; second += 1) {
-      await act(() => vi.advanceTimersByTimeAsync(1_000))
-      expect(mocks.apiPost.mock.calls.length).toBeLessThanOrEqual(11)
+    await flush()
+    expect(mocks.apiPost).toHaveBeenCalledTimes(1)
+
+    const delays = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000, 15_000, 15_000]
+    for (const [index, delay] of delays.entries()) {
+      await act(() => vi.advanceTimersByTimeAsync(delay - 1))
+      expect(mocks.apiPost).toHaveBeenCalledTimes(index + 1)
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(mocks.apiPost).toHaveBeenCalledTimes(index + 2)
     }
 
-    expect(mocks.apiPost).toHaveBeenCalledTimes(11)
+    for (let extraCall = 12; extraCall <= 13; extraCall += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(14_999))
+      expect(mocks.apiPost).toHaveBeenCalledTimes(extraCall - 1)
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(mocks.apiPost).toHaveBeenCalledTimes(extraCall)
+    }
+
     expect(mocks.logError).toHaveBeenCalledWith(
       "[WebSocket] Ticket fetch failed; will retry.",
       networkError
     )
-    expect(mocks.logError).toHaveBeenLastCalledWith("[WebSocket] Ticket retry limit reached.", {
-      attempts: 10,
-    })
+    expect(mocks.logError).not.toHaveBeenCalledWith(
+      "[WebSocket] Ticket retry limit reached.",
+      expect.anything()
+    )
     expect(sockets()).toHaveLength(0)
   })
 
@@ -314,21 +322,21 @@ describe("ticket exchange", () => {
 })
 
 describe("connection lifecycle", () => {
-  it("bounds retries when every short-lived reconnect opens before failing", async () => {
+  it("keeps retrying when every short-lived reconnect opens before failing", async () => {
     setup()
     await flush()
 
-    for (let attempt = 0; attempt < 11; attempt += 1) {
+    for (let attempt = 0; attempt < 12; attempt += 1) {
       const socket = sockets()[attempt]!
       act(() => socket.onopen?.())
       act(() => socket.close(1006))
       await flush()
     }
 
-    expect(sockets()).toHaveLength(11)
-    expect(mocks.logError).toHaveBeenLastCalledWith(
+    expect(sockets()).toHaveLength(13)
+    expect(mocks.logError).not.toHaveBeenCalledWith(
       "[ws] Max reconnect attempts reached; giving up. Manual reconnect required.",
-      { attempts: 10, lastCode: 1006 }
+      expect.anything()
     )
   })
 
@@ -1541,7 +1549,8 @@ describe("frame side effects", () => {
     }
   )
 
-  it("uses the existing ten-attempt reconnect cap if replay remains unavailable", async () => {
+  it("keeps reconnecting at the longest delay if replay remains unavailable", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
     const session = await connected({ currentUserId: "me" })
     let socket = session.socket
     socket.receive({ type: "replay_checkpoint", chat_id: CHAT, stream_seq: 3, resume_token: "t3" })
@@ -1562,13 +1571,23 @@ describe("frame side effects", () => {
       }
     }
 
-    expect(sockets()).toHaveLength(11)
+    for (let extraAttempt = 0; extraAttempt < 2; extraAttempt += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(14_999))
+      expect(sockets()).toHaveLength(11 + extraAttempt)
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      await flush()
+      expect(sockets()).toHaveLength(12 + extraAttempt)
+      socket = lastSocket()
+      act(() => socket.onopen?.())
+      expect(sentJoins(socket)).toStrictEqual([{ type: "join", room: CHAT, resume_token: "t3" }])
+      act(() => socket.receive({ type: "error", code: "replay_unavailable", room: CHAT }))
+    }
+
     expect(session.result.current.isConnected).toBe(false)
-    expect(mocks.logError).toHaveBeenCalledWith(
+    expect(mocks.logError).not.toHaveBeenCalledWith(
       "[ws] Max reconnect attempts reached; giving up. Manual reconnect required.",
-      { attempts: 10, lastCode: 4002 }
+      expect.anything()
     )
-    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("retries a rate-limited resume once on the same socket with the unchanged signed cursor", async () => {
@@ -2415,7 +2434,8 @@ describe("application heartbeat", () => {
     expect(mocks.apiPost).toHaveBeenCalledTimes(2)
   })
 
-  it("does not reset the reconnect cap after repeated unacknowledged heartbeats", async () => {
+  it("keeps reconnecting at the longest delay after repeated unacknowledged heartbeats", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
     const session = await connected()
     let socket = session.socket
 
@@ -2433,19 +2453,36 @@ describe("application heartbeat", () => {
       await flush()
 
       if (failedSocket < 10) {
-        await act(() => vi.advanceTimersByTimeAsync(1_000))
+        await act(() => vi.advanceTimersByTimeAsync(15_000))
         await flush()
         expect(sockets()).toHaveLength(failedSocket + 2)
         socket = lastSocket()
       }
     }
 
+    await act(() => vi.advanceTimersByTimeAsync(14_999))
     expect(sockets()).toHaveLength(11)
-    expect(mocks.logError).toHaveBeenLastCalledWith(
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    await flush()
+    expect(sockets()).toHaveLength(12)
+
+    const extraSocket = lastSocket()
+    extraSocket.autoAcknowledgeHeartbeats = false
+    extraSocket.emitCloseEventOnClose = false
+    act(() => extraSocket.onopen?.())
+    await act(() => vi.advanceTimersByTimeAsync(40_000))
+    expect(extraSocket.close).toHaveBeenCalledExactlyOnceWith(4000, "heartbeat_timeout")
+    await flush()
+    await act(() => vi.advanceTimersByTimeAsync(14_999))
+    expect(sockets()).toHaveLength(12)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    await flush()
+    expect(sockets()).toHaveLength(13)
+
+    expect(mocks.logError).not.toHaveBeenCalledWith(
       "[ws] Max reconnect attempts reached; giving up. Manual reconnect required.",
-      { attempts: 10, lastCode: 4000 }
+      expect.anything()
     )
-    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("resets the reconnect budget after a stable matching heartbeat acknowledgement", async () => {

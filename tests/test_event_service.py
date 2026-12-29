@@ -459,10 +459,6 @@ async def test_get_event_detail_with_attendance(event_service, mock_repo):
             "app.services.event_service.attendance_tokens.issue_token",
             return_value="mock_token",
         ),
-        patch(
-            "app.services.event_service.attendance_tokens.ensure_secret_material",
-            return_value=False,
-        ),
     ):
         res = await event_service.get_event_detail(event_id, user_id)
         assert res.id == event_id
@@ -499,13 +495,10 @@ async def test_delete_event_swallows_file_cleanup_errors(
     mock_repo.get_event_file_urls.return_value = private_file_urls
 
     # Storage deletion failing is non-fatal — the commit already succeeded.
-    with (
-        patch("app.services.search_indexer.remove_document", new=AsyncMock()),
-        patch(
-            "app.utils.files.delete_static_file",
-            new=AsyncMock(side_effect=OSError("storage down")),
-        ) as delete_static_file,
-    ):
+    with patch(
+        "app.utils.files.delete_static_file",
+        new=AsyncMock(side_effect=OSError("storage down")),
+    ) as delete_static_file:
         assert await event_service.delete_event(event_id) is True
 
     mock_uow.commit.assert_awaited_once()
@@ -583,7 +576,7 @@ async def test_register_attendance_updates_existing_unregistered(
 
 
 # --------------------------------------------------------------------------- #
-# get_event_detail — ensure_secret_material refresh path                       #
+# get_event_detail — secret_material_updates refresh path                       #
 # --------------------------------------------------------------------------- #
 
 

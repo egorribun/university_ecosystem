@@ -201,7 +201,7 @@ describe("buildNotificationDetails", () => {
   it("uses English defaults when navigator is unavailable", () => {
     vi.stubGlobal("navigator", undefined)
 
-    expect(getDefaultNotificationTitle()).toBe("University Ecosystem")
+    expect(getDefaultNotificationTitle()).toBe("New notification")
     expect(getDefaultNotificationBody()).toBe("You have a new notification.")
   })
 

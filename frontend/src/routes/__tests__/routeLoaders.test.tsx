@@ -176,8 +176,8 @@ describe("Route Loaders & validateSearch validation", () => {
       // The router transfers only dashboard queries, so a server answer is thrown away.
       vi.stubEnv("SSR", true)
       try {
-        const loader = ScheduleRoute.options.loader
-        await (loader as any)({ context: { queryClient: mockQueryClient } })
+        const loader = ScheduleRoute.options.loader as (args: unknown) => Promise<void>
+        await loader({ context: { queryClient: mockQueryClient } })
 
         expect(mockQueryClient.ensureQueryData).not.toHaveBeenCalled()
       } finally {

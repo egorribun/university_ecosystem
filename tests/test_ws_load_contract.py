@@ -222,9 +222,11 @@ def test_stack_limits_match_the_sources_they_cite() -> None:
     assert (
         f'getEnvInt("WS_SEND_BUFFER_SIZE", {LIMITS["send_buffer_size"]})' in config_go
     )
-    assert (
-        f'getEnvInt("WS_TICKET_TTL_SECONDS", {LIMITS["ticket_ttl_seconds"]})'
-        in config_go
+    app_settings = (ROOT / "app" / "core" / "config" / "app_gen.py").read_text(
+        encoding="utf-8"
+    )
+    assert f"ws_ticket_ttl_seconds: int = {LIMITS['ticket_ttl_seconds']}\n" in (
+        app_settings
     )
     constants = (ROOT / "app" / "core" / "chat_constants.py").read_text(
         encoding="utf-8"
@@ -241,7 +243,6 @@ def test_stack_limits_match_the_sources_they_cite() -> None:
     behaviour = DATA["client_behaviour"]
     assert f"RECONNECT_BASE_DELAY_MS = {behaviour['reconnect_base_delay_ms']}" in hook
     assert f"RECONNECT_MAX_DELAY_MS = {behaviour['reconnect_max_delay_ms']}" in hook
-    assert f"MAX_RECONNECT_ATTEMPTS = {behaviour['reconnect_max_attempts']}" in hook
     interval = LIMITS["heartbeat_interval_seconds"] * 1000
     assert f"CLIENT_HEARTBEAT_INTERVAL_MS = {interval:_}" in hook
 

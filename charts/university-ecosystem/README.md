@@ -18,8 +18,9 @@ Security policies apply. Before rendering or installing the application:
    set `global.imageTag` to the exact Git SHA used to build those images.
 3. Reconcile the existing Secrets below and validate names and key presence
    without printing values.
-4. Make PostgreSQL, S3 object storage, Temporal, OTLP, Elasticsearch, SpiceDB, and flagd
-   reachable over their production TLS contracts and permit the exact egress in
+4. Make PostgreSQL 17 or newer (a database migration refuses an older server),
+   S3 object storage, OTLP, SpiceDB, and flagd (and Temporal when
+   `fileProcessor.enabled=true`) reachable over their production TLS contracts and permit the exact egress in
    NetworkPolicy.
 5. Replace the required ingress hosts, verify DNS, and wait for the referenced
    TLS certificate to become Ready.
@@ -32,12 +33,12 @@ in development; staging and production fail rendering unless it is empty or
 equal to the ingress origin.
 
 `backend.config.campusTimezone` renders `CAMPUS_TIMEZONE` for the backend and
-the outbox worker. It is empty by default, which keeps the application default
+both workers (the reminder worker reads lesson times in it). It is empty by default, which keeps the application default
 `UTC`; `.github/scripts/deploy-helm.sh` sets `Europe/Moscow` for production
 releases only.
 
-`backend.config.mvpTenantId` renders `MVP_TENANT_ID` for the backend and the
-outbox worker, with the Compose semantics of ADR-053. It is empty by default,
+`backend.config.mvpTenantId` renders `MVP_TENANT_ID` for the backend and both
+workers, with the Compose semantics of ADR-053. It is empty by default,
 which means unset: no default tenant is selected and tenant row-level security
 stays fail-closed. A non-empty value must be a canonical hyphenated UUID, and the
 schema rejects anything else, including whitespace-only text. The chart does not
@@ -48,6 +49,14 @@ does this from its `MVP_TENANT_ID` environment variable, which the deploy workfl
 fills from the GitHub Environment variable of the same name. For a production
 release the script stops before any Helm call when it is missing or not a canonical
 UUID, and elsewhere it prints a warning and leaves the chart value empty.
+
+`fileProcessor.enabled` is `false` by default. The file processor needs a
+Temporal server, so enable it only where one is reachable (`--set
+fileProcessor.enabled=true`; `.github/scripts/deploy-helm.sh` does this for
+staging and production and takes `TEMPORAL_HOST`). While it is off, the chart
+renders no file processor workload, the gateway reports ready without it, and
+`POST /api/v1/files/process/sync` (server-side image resize, used by no page of
+the site) answers `503 {"error":"file_processing_disabled"}`.
 
 `backend.probeHostHeader` sets the `Host` header of the backend's three kubelet HTTP
 probes. It is empty by default, which keeps the kubelet's own Host (the pod IP) and
@@ -84,7 +93,7 @@ reported as such.
 When backups are enabled, `backup.postgresImage` and
 `backup.s3ClientImage` must also use `repository@sha256:<digest>` and are
 pulled with `Always`. Staging and production deliberately reject arbitrary
-`backend.env`, `outboxWorker.env`, subchart `extraEnvVars`, sidecars,
+`backend.env`, `outboxWorker.env`, `notificationsWorker.env`, subchart `extraEnvVars`, sidecars,
 initContainers, `extraDeploy`, and unreviewed helper containers. Add a typed,
 reviewed chart field backed by an existing Secret instead of using those
 escape hatches. Kubernetes Secret resource names must be DNS-1123 compliant;
@@ -162,8 +171,8 @@ body-limit scope and data-plane memory budget above, it needs a non-spoofable
 per-client rate and burst policy and a safe per-client connection policy, each
 covered by rendered contracts. No manual override exists. Route values continue
 to assign API/auth traffic to the Go Gateway, public JWKS to the backend,
-`/ws/ticket` to the Go Gateway, and `/ws/chat` to ws-hub. The backend GraphQL
-HTTP route is excluded from the MVP.
+`/ws/ticket` to the Go Gateway, and `/ws/chat` to ws-hub. The backend has no
+GraphQL route.
 
 This review uses the pinned [Envoy Gateway v1.9 request-buffering](https://gateway.envoyproxy.io/v1.9/tasks/traffic/request-buffering/),
 [local-rate-limit](https://gateway.envoyproxy.io/v1.9/tasks/traffic/local-rate-limit/),
@@ -172,10 +181,39 @@ This review uses the pinned [Envoy Gateway v1.9 request-buffering](https://gatew
 [ClientTrafficPolicy API](https://gateway.envoyproxy.io/v1.9/api/extension_types/),
 and [v1.9.5 release notes](https://gateway.envoyproxy.io/news/releases/notes/v1.9.5/).
 
-CWV release metadata is configured only through the typed top-level `cwv`
-tree. Its release SHA and frontend digest must exactly match the immutable
-release inputs; `backend.env.CWV_*` overrides are not part of the deployment
-contract.
+## Mail and Web Push
+
+The API will not start in staging or production without a mail server, and both
+the API and the outbox worker send mail. Declare it in values:
+
+```yaml
+smtp:
+  host: smtp.example.org
+  port: 587            # the NetworkPolicy opens exactly this port
+  security: starttls   # or ssl; "none" is refused outside development
+  user: university-mailer
+  from: "University <no-reply@university.example.org>"
+  egressCIDRs: ["192.0.2.25/32"]
+```
+
+A relay inside the cluster is named by `smtp.namespaceSelector` and
+`smtp.podSelector` instead of `smtp.egressCIDRs`. Staging and production refuse
+to render without `smtp.host` and `smtp.from`, and any environment refuses a host
+whose peer is not declared. The password of `smtp.user` is the `smtp-password` key
+of `applicationSecrets.existingSecret`; the chart does not take it as a value, so a
+chart-owned Secret cannot authenticate. Leave `smtp.user` empty for a relay that
+needs no login.
+
+Web Push is off while `webPush.publicKey` is empty. To turn it on, set
+`webPush.publicKey` and `webPush.subject` (`mailto:…` or `https://…`; required in
+staging and production) and put the private key in the `vapid-private-key` key of
+the application Secret. The API signs test and broadcast pushes and the outbox
+worker delivers them, so both mount the key.
+
+`.github/scripts/deploy-helm.sh` fills these values from `SMTP_HOST`,
+`SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `MAIL_FROM`, `SMTP_EGRESS_CIDRS`,
+`VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`; a staging or production release stops
+without `SMTP_HOST` and `MAIL_FROM`.
 
 ## Existing Secret contract
 
@@ -183,17 +221,19 @@ contract.
 
 - `jwt-secret`, `jwt-rsa-private-key`, `jwt-rsa-public-key`; <!-- pragma: allowlist secret -->
 - `internal-hmac-secret`, `ws-hub-internal-secret`, `csrf-hmac-secret`; <!-- pragma: allowlist secret -->
-- `spicedb-preshared-key`, `elasticsearch-password`;
+- `spicedb-preshared-key`;
 - `audit-log-secret`, `idempotency-hmac-secret`; <!-- pragma: allowlist secret -->
 - `mfa-email-otp-hmac-keys`, `mfa-email-otp-active-hmac-key-id`;
 - `mfa-email-delivery-keks`, `mfa-email-delivery-active-kek-id`;
 - `mfa-trusted-device-hmac-keys`, `mfa-trusted-device-active-hmac-key-id`;
-- `cwv-manual-tester-user-ids`, `minio-access-key`, `minio-secret-key`, and
-  `temporal-api-key`.
+- `minio-access-key`, `minio-secret-key`, and `temporal-api-key`;
+- `smtp-password` when `smtp.user` is set, and `vapid-private-key` when
+  `webPush.publicKey` is set (see [Mail and Web Push](#mail-and-web-push)).
 
 `university-connections` must contain `database-url`, `migration-database-url`,
-`redis-backend-url`, `redis-gateway-url`, `rate-limit-storage-uri`, `redis-revocation-url`,
-`nats-url`, and `nats-auth-token`. `redis-credentials` must contain `redis-password`.
+`notifications-database-url`, `redis-backend-url`, `redis-gateway-url`,
+`rate-limit-storage-uri`, `redis-revocation-url`, `nats-url`, and `nats-auth-token`.
+`redis-credentials` must contain `redis-password`.
 
 `database-url` is the runtime `ue_app` login (`NOSUPERUSER NOBYPASSRLS`, DML grants
 only, no `ue_rls_bypass` membership) used by the backend and outbox worker, so the
@@ -202,6 +242,28 @@ is the schema-owner `ue_migrator` login. Only the migration Job and the
 partition-maintenance CronJob project it, and the chart fails rendering when the two
 keys are equal. The chart does not create these roles; provision them with the same
 grants as `infrastructure/postgres-roles/`.
+
+`notifications-database-url` is the `ue_worker` login, a `ue_rls_bypass` member,
+because the schedule-reminder scan spans tenants: the `ue_app` login would match no
+row and fail silently. Only the reminder worker projects it, and the chart fails
+rendering when its key repeats the runtime, migration or rate-limit key.
+
+## Scheduled reminders
+
+`notificationsWorker` (on by default) runs `python -m app.workers.notifications`
+from `backend.image`, as Compose does. It writes reminder notifications and their
+outbox events; the outbox worker delivers them. A push is queued only where both
+Web Push keys are configured, so with `webPush.publicKey` this pod gets them too,
+although it sends nothing. The chart always runs exactly one
+pod and replaces it with the `Recreate` strategy; there is no replica setting.
+The pod becomes Ready only after a successful scan, so a wrong database login
+fails the rollout, and it is restarted when the scan loop stops for 15 minutes.
+It reaches only PostgreSQL, the OpenTelemetry collector and DNS, and Prometheus
+scrapes its port 9101. The settings it cannot start without (application secrets,
+rate-limit URI, NATS token) are mounted although the scan does not use them.
+
+Before upgrading an existing release, add `notifications-database-url` to the
+connection Secret, or set `notificationsWorker.enabled=false`.
 
 After the partition-maintenance CronJob has created and pruned the partitions, it
 takes away the privileges that `ue_app` and `ue_worker` must not hold on the audit,
@@ -230,7 +292,7 @@ cannot provide an appropriate dedicated identity/keyspace, provision a separate
 Redis endpoint and put its URL in this key. Missing Secret keys fail closed at
 Pod startup.
 
-The backend, outbox worker, migration Job, gateway, ws-hub, and file-processor
+The backend, both workers, the migration Job, gateway, ws-hub, and file-processor
 consume their existing Kubernetes Secret values through projected files. Each
 workload projects only the exact keys it consumes under
 `/run/secrets/<secret-name>/<key>`; the volume mount is read-only and its file
@@ -244,6 +306,14 @@ secret rotation uses the deployment workflow's controlled restart and rollout.
 When the KEDA PostgreSQL scaler is enabled, its `TriggerAuthentication` reads
 the key configured by `connections.kedaPostgresqlURLKey` from
 `connections.existingSecret` with the scaler parameter `connection`.
+
+With `keda.enabled=true`, the NATS scalers read the monitoring port of the
+in-chart NATS, which takes no credential. The chart admits the KEDA operator on
+NATS 8222 only. `keda.operator.namespaceSelector` and `keda.operator.podSelector`
+name it (by default the namespace `keda` and the pod label `app=keda-operator`);
+change them when KEDA is installed elsewhere. The backend scaler needs at least
+one trigger: with `keda.backend.natsJetstream.enabled=false` and no hibernation
+of the backend the chart refuses to render.
 
 The backend upload path is explicitly S3-compatible in staging and production:
 `backend.config.storageBackend` must be `s3` or `minio`, the bucket must be
@@ -261,13 +331,18 @@ MinIO to another S3 provider, follow
 and retain the old data until inventory, private-access, URL, and
 backup-restore gates pass.
 
+The API and the outbox worker read and delete the same objects, so the chart
+gives both the same `STORAGE_*` settings and S3 key files. Their NetworkPolicies
+follow `backend.config.storageS3EndpointURL`: an in-cluster service (a single-label
+host, or one under the release namespace) must name its port in the URL and is
+reached only on the pods labelled `app.kubernetes.io/name=minio`; an external
+endpoint must use TCP 443, which the public HTTPS rule already covers.
+
 When `fileProcessor.config.minioEndpoint` names an endpoint outside the release
 namespace, the chart requires owner-verified TCP/443 CIDRs in
 `networkPolicy.fileProcessorHTTPSEgress.egressCIDRs` and refuses to render
-without them. The in-cluster MinIO service must use port 9000. The
-same rule applies to `networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs` when
-`backend.config.elasticsearchURL` is external. CIDR prefixes must be /8 to /32
-for IPv4 and /16 to /128 for IPv6.
+without them. The in-cluster MinIO service must use port 9000. CIDR prefixes
+must be /8 to /32 for IPv4 and /16 to /128 for IPv6.
 
 JWT consumers share one explicit contract. The backend signs RS256 tokens with
 the audience from `gateway.config.jwtAudience` and the canonical issuer from
@@ -278,6 +353,13 @@ stable for an environment (the release script derives it from the HTTPS API
 host) and treat it as non-secret configuration. Revoked token JTIs and
 capability replay nonces use the dedicated persistent revocation Redis
 store, not the evictable application cache.
+
+That store runs one replica with a PodDisruptionBudget of `minAvailable: 1`, so
+`kubectl drain` stops at its node on purpose: while the store is away, signed-in
+requests are refused. To drain that node, delete the budget
+(`kubectl -n <namespace> delete pdb -l app.kubernetes.io/name=revocation-redis`),
+drain, and wait until the store is ready again. The revocation-store step of the
+next release creates the budget again.
 
 In development, the gateway's `JWKS_ENDPOINT` uses the in-cluster backend HTTP
 service so the local chart remains self-contained. In staging and production,
@@ -343,6 +425,20 @@ Render `deploymentContract.enabled=true` separately to obtain the machine-
 readable Secret names and required key sets; deployment validation checks that
 contract against the existing Secrets. Keep it false in the installed release.
 
+## Migration Secret and ServiceAccount annotations
+
+When the chart owns the application Secret (`applicationSecrets.existingSecret`
+empty, development only), the migration Job runs before Helm has created that
+Secret. The chart therefore renders a second Secret with only the keys the Job
+reads, as a `pre-install,pre-upgrade` hook that is removed once the hooks have
+succeeded.
+
+`<component>.serviceAccount.annotations` (a map of strings; for `backend`,
+`gateway`, `frontend`, `wsHub`, `fileProcessor`, `outboxWorker`, `backup` and
+`partitionMaintenance`) is copied to that component's ServiceAccount, for example
+`eks.amazonaws.com/role-arn` for an IAM role. No other ServiceAccount field can be
+set from values.
+
 ## Safe render and release sequence
 
 Start from a clean, verified exact-SHA checkout and a database snapshot. The
@@ -367,6 +463,16 @@ Run schema validation, kubeconform, Kyverno policy tests, and a server-side dry
 run against the rendered output. The release is admissible only when all images
 are digest pinned, all containers use `Always`, all resources have CPU/memory
 limits, no inline Secret is rendered, and policy reports contain no failures.
+
+Upgrading from 1.0.x: the migration Job and the partition-maintenance CronJob now
+reach TCP 5432 only on pods labelled `app.kubernetes.io/name=postgresql`, as the
+backend does; before, they reached any address. With a database outside the
+cluster, let your own NetworkPolicy that admits it also select the pods labelled
+`app.kubernetes.io/component=migration` and
+`app.kubernetes.io/component=partition-maintenance` before you upgrade, or the
+pre-upgrade migration Job cannot connect and the upgrade fails. The new reminder
+worker needs the same for `app.kubernetes.io/component=notifications-worker`, or
+it never becomes ready.
 
 After the migration preflight and backup gate:
 
@@ -397,6 +503,71 @@ written after it is lost. Do not use uninstall or PVC deletion as a rollback
 mechanism. A release that still runs 1.0 needs
 [its own procedure](../../docs/DEPLOY.en.md#upgrading-a-running-helm-release-from-10),
 both to upgrade and to go back.
+
+## In-chart Temporal server
+
+`temporal.server.enabled` is off by default; with it off, Temporal stays external
+and `fileProcessor.config.temporalHost` names it. When on, the chart runs the
+Temporal server of the Compose stack, with the same images, digests,
+`config.yaml`, entrypoint and namespace script (`files/temporal/` holds byte
+copies; a contract test keeps them equal):
+
+- a `pre-install,pre-upgrade` hook Job that creates and updates both schemas;
+- one server pod with all Temporal services (JWT authorizer, frontend TLS), and
+  its `namespace-init` sidecar; the pod is Ready once namespace `default` is
+  verified. It stays at one replica without a PodDisruptionBudget, because the
+  services advertise loopback membership, so an upgrade or drain interrupts it;
+- the Service `temporal:7233`, reachable only by the file processor, and metrics
+  on 8000 for Prometheus. Temporal UI is not deployed.
+
+Before enabling it:
+
+1. Create the role `ue_temporal` and the databases `temporal` and
+   `temporal_visibility` on an external PostgreSQL
+   (`infrastructure/postgres-roles/`), and set `temporal.server.database.host`.
+   The server and the schema Job use TLS and check the certificate against that
+   host name (`database.tls`). For a private CA put it in the Secret of step 2
+   and name its key in `database.tls.caKey`; empty means the system roots.
+   `staging` and `production` refuse to render without TLS and the check. Only a
+   development installation may switch them off. There is no separate server
+   name setting: Temporal v1.30.7 ignores one for PostgreSQL.
+2. Name a Secret in `temporal.server.existingSecret` with `db-password`,
+   `tls.crt` and `tls.key` (certificate for the DNS name `temporal`), `ca.crt`
+   (its CA, which the file processor trusts) and `jwks-ca.crt` (CA of the JWKS
+   endpoint). `db-password` may not contain spaces, quotes or `[ ] | & \`.
+3. Set `temporal.server.jwks.url` to an https URL that serves the backend's
+   `/.well-known/jwks.json`, and `jwks.egressCIDRs` to its addresses. The chart
+   has no TLS listener for it.
+4. For the first install, provide `profile.toml` in the Secret
+   `temporal.server.namespaceInit.adminProfileSecret` (required even later, when the Secret
+   itself may be absent): a `[profile.default]`
+   table with `address = '127.0.0.1:7233'`, `namespace = 'default'` and an
+   `api_key` with `default:admin` that lives five minutes. Later starts verify
+   the namespace with the worker token `temporal-api-key` alone.
+5. Set `fileProcessor.enabled=true` (the server has no other client, and the
+   render fails without it), `fileProcessor.config.temporalHost=temporal:7233`
+   and `temporalTLSDisabled=false`. Callers present no client certificate: the JWT
+   authorizer identifies them, as in `docker-compose.prod-tls.yml`.
+
+Things to know before and after the first start:
+
+- `numHistoryShards` (default 512) is fixed by the first start. Another value
+  needs a new, empty Temporal database. Temporal's
+  [small deployment guide](https://docs.temporal.io/self-hosted-guide/small-deployment)
+  sets 512 for a small production service; 4, which Compose uses, is meant for
+  development. With 512 shards, the server used about 297 MiB after 600 workflow starts
+  (request 384 MiB, limit 1 GiB); no load test with workers has run.
+- The file processor's token and the admin token are signed with the backend's
+  RS256 key, the key that also signs user sessions. Whoever holds that key is a
+  Temporal administrator, as in Compose.
+- The Service name `temporal` is fixed (certificate and configuration name it),
+  so one namespace holds one release with this server and no other Service of
+  that name.
+- Minting, expiry, rotation and restarts:
+  [Temporal network access](../../docs/runbooks/temporal-network-access.md#tokens-and-restarts-in-the-helm-chart).
+
+`k8s/external-secrets/temporal/` holds the two `ExternalSecret` manifests. No
+live cluster has run this server.
 
 ## Frontend SSR over SPIFFE mTLS
 

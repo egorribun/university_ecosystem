@@ -117,7 +117,6 @@ REVIEWED_UNIGNORED_MTS_TARGETS = frozenset(
 MTS_RULE_LANGUAGE_ALIASES = frozenset({"javascript", "js", "typescript", "ts"})
 REVIEWED_UNIGNORED_DOCKERFILE_TARGETS = frozenset(
     {
-        "Dockerfile.protogen",
         "containers/quality/Dockerfile.performance-rust",
         "infrastructure/observability/alloy/Dockerfile.docker-log-proxy",
     }
@@ -1156,7 +1155,7 @@ def _dockerfile_scan_targets(
     overlay_target_hashes: dict[str, str],
     ignore_matcher: Callable[[str], bool] | None,
 ) -> tuple[str, ...]:
-    """Select only the four reviewed Dockerfile targets missed by suffix detection."""
+    """Select only the three reviewed Dockerfile targets missed by suffix detection."""
 
     candidates = set(overlay_target_hashes).intersection(
         REVIEWED_UNIGNORED_DOCKERFILE_TARGETS
@@ -3530,9 +3529,9 @@ def _chart_template_sources(source_root: Path) -> set[str]:
                 + relative.as_posix()
             )
         found.add(relative.as_posix())
-    if len(found) != 40:
+    if len(found) != 42:
         raise SemgrepGateError(
-            f"staged Helm template inventory must contain exactly 40 YAML files; found {len(found)}"
+            f"staged Helm template inventory must contain exactly 42 YAML files; found {len(found)}"
         )
     return found
 
@@ -3576,9 +3575,9 @@ def _validate_overlay_provenance(
             "Helm provenance does not match the verified pinned binary"
         )
     template_sources = provenance.get("template_sources")
-    if not isinstance(template_sources, list) or len(template_sources) != 40:
+    if not isinstance(template_sources, list) or len(template_sources) != 42:
         raise SemgrepGateError(
-            "Helm provenance must contain exactly 40 template sources"
+            "Helm provenance must contain exactly 42 template sources"
         )
     discovered = _chart_template_sources(source_root)
     declared_templates: dict[str, dict[str, Any]] = {}

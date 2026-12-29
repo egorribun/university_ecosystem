@@ -15,7 +15,7 @@ from app.core.lifespan import (
     _start_quarantine_retention_worker,
     _startup_background_workers,
     _startup_database_and_di,
-    _startup_websocket_and_flags,
+    _startup_feature_flags,
     _validate_di_container,
     _verify_database_readiness,
     lifespan,
@@ -38,24 +38,13 @@ async def test_startup_database_and_di_initializes_the_database_and_broker() -> 
 
 
 @pytest.mark.asyncio
-async def test_startup_websocket_and_flags() -> None:
-    app = FastAPI()
-    with (
-        patch("app.api.ws.connection_manager.ConnectionManager") as mock_cm_class,
-        patch(
-            "app.api.ws.presence.start_presence_pubsub", new_callable=AsyncMock
-        ) as mock_pubsub,
-        patch(
-            "app.core.feature_flags.initialize_feature_flags", new_callable=AsyncMock
-        ) as mock_flags,
-    ):
-        mock_cm = MagicMock()
-        mock_cm_class.return_value = mock_cm
+async def test_startup_feature_flags() -> None:
+    with patch(
+        "app.core.feature_flags.initialize_feature_flags", new_callable=AsyncMock
+    ) as mock_flags:
+        await _startup_feature_flags()
 
-        await _startup_websocket_and_flags(app)
-        assert app.state.connection_manager is mock_cm
-        mock_pubsub.assert_awaited_once()
-        mock_flags.assert_awaited_once()
+    mock_flags.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
@@ -81,7 +70,6 @@ async def test_verify_database_readiness_testing() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_wait_db.side_effect = TimeoutError("DB timeout")
 
         with pytest.raises(TimeoutError):
@@ -103,7 +91,6 @@ async def test_verify_database_readiness_alembic_head_check() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
 
         # Setup Alembic mocks
         mock_scripts = MagicMock()
@@ -142,7 +129,6 @@ async def test_verify_database_readiness_alembic_head_check() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
 
         mock_scripts = MagicMock()
         mock_scripts.get_current_head.return_value = "head_rev"
@@ -171,7 +157,6 @@ async def test_verify_database_readiness_alembic_head_check() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
 
         mock_conn = AsyncMock()
         mock_dialect = MagicMock()
@@ -225,7 +210,6 @@ async def test_verify_database_readiness_reads_revision_inside_run_sync() -> Non
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_script_dir.return_value.get_current_head.return_value = "head_rev"
         mock_engine.connect.return_value.__aenter__.return_value = mock_conn
 
@@ -400,7 +384,6 @@ async def test_handle_schema_and_extensions_auto_schema_fail() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         with pytest.raises(SQLAlchemyError):
             await _handle_schema_and_extensions()
 
@@ -433,7 +416,6 @@ async def test_validate_di_container() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         with pytest.raises(RuntimeError, match="DI container smoke-test FAILED"):
             await _validate_di_container(app)
 
@@ -537,7 +519,6 @@ async def test_periodic_scheduler_loop_jitter_stop() -> None:
             2,
             {
                 "cleanup_notifications_task",
-                "cleanup_dead_letter_jobs_task",
                 "cleanup_privacy_artifacts_task",
                 "cleanup_event_images_task",
             },
@@ -555,12 +536,10 @@ async def test_periodic_scheduler_loop_hours(
         "cleanup_password_reset_tokens_task",
         "cleanup_email_change_tokens_task",
         "cleanup_mfa_challenges_task",
-        "refresh_business_gauges_task",
     }
     optional = {
         "cleanup_sessions_task",
         "cleanup_notifications_task",
-        "cleanup_dead_letter_jobs_task",
         "cleanup_privacy_artifacts_task",
         "cleanup_event_images_task",
     }
@@ -630,9 +609,8 @@ async def test_startup_background_workers_production() -> None:
         mock_settings.partition_management_enabled = True
         mock_settings.partition_management_interval_seconds = 3600
         # ``settings`` is a MagicMock, so every unset boolean reads truthy.
-        # State the outbox choice explicitly: polling on, CDC off.
+        # State the outbox choice explicitly: polling on.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_sched.return_value = AsyncMock()
 
         await _startup_background_workers(app)
@@ -665,7 +643,6 @@ async def test_startup_background_workers_production() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = True
         mock_sched.return_value = AsyncMock()
 
@@ -697,7 +674,6 @@ async def test_startup_background_workers_production() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = True
 
         await _startup_background_workers(app3)
@@ -718,8 +694,8 @@ async def test_lifespan_context_manager() -> None:
             "app.core.lifespan._startup_database_and_di", new_callable=AsyncMock
         ) as mock_db_di,
         patch(
-            "app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock
-        ) as mock_ws_flags,
+            "app.core.lifespan._startup_feature_flags", new_callable=AsyncMock
+        ) as mock_flags_startup,
         patch(
             "app.core.lifespan._validate_di_container", new_callable=AsyncMock
         ) as mock_di_val,
@@ -751,12 +727,11 @@ async def test_lifespan_context_manager() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
 
         async with lifespan(app):
             # Lifespan context entered
             mock_db_di.assert_awaited_once_with(app)
-            mock_ws_flags.assert_awaited_once_with(app)
+            mock_flags_startup.assert_awaited_once_with()
             mock_di_val.assert_awaited_once_with(app)
             mock_db_ready.assert_awaited_once()
             mock_schema.assert_awaited_once()
@@ -772,7 +747,7 @@ async def test_lifespan_context_manager() -> None:
     # Lifespan hot-reload registered check bypass, warm_cache fails, prewarm fails
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock),
+        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -796,7 +771,6 @@ async def test_lifespan_context_manager() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
 
         # Force registration flag to be True
         import app.core.lifespan as lifespan_module
@@ -823,9 +797,6 @@ async def test_shutdown_subsystems() -> None:
     task1 = asyncio.create_task(dummy_coro())
     task2 = asyncio.create_task(dummy_coro())
     app.state.background_tasks = {task1, task2}
-    # An embedded CDC worker must be asked to stop, closing its replication slot.
-    cdc_worker = AsyncMock()
-    app.state.cdc_outbox_worker = cdc_worker
 
     # Mock partition stopper
     mock_stopper = AsyncMock()
@@ -835,9 +806,6 @@ async def test_shutdown_subsystems() -> None:
         with (
             patch("app.api.health.set_shutdown_flag") as mock_probe,
             patch("app.core.lifespan._SCHEDULER_STOP") as mock_stop_event,
-            patch(
-                "app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock
-            ) as mock_presence,
             patch("app.core.lifespan.webpush.cleanup") as mock_webpush,
             patch(
                 "app.core.lifespan.shutdown_cache", new_callable=AsyncMock
@@ -852,7 +820,6 @@ async def test_shutdown_subsystems() -> None:
                 "app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock
             ) as mock_spicedb,
             patch("app.core.lifespan.shutdown_observability") as mock_otel,
-            patch("app.services.geolocation.shutdown_geolocation_service") as mock_geo,
             patch(
                 "app.auth.security.close_hibp_client", new_callable=AsyncMock
             ) as mock_hibp,
@@ -861,14 +828,12 @@ async def test_shutdown_subsystems() -> None:
 
             mock_probe.assert_called_once()
             mock_stop_event.set.assert_called_once()
-            cdc_worker.stop.assert_awaited_once_with()
 
             assert task1.cancelled()
             assert task2.cancelled()
 
             mock_container.close.assert_awaited_once()
             assert app.state._dishka_container_closed is True
-            mock_presence.assert_awaited_once()
             mock_webpush.assert_called_once()
             mock_cache.assert_awaited_once()
             mock_stopper.assert_awaited_once()
@@ -876,7 +841,6 @@ async def test_shutdown_subsystems() -> None:
             mock_ratelimit.assert_awaited_once()
             mock_spicedb.assert_awaited_once()
             mock_otel.assert_called_once()
-            mock_geo.assert_called_once()
             mock_hibp.assert_awaited_once()
     finally:
         # Clean up tasks
@@ -891,14 +855,12 @@ async def test_shutdown_subsystems() -> None:
     with (
         patch("app.api.health.set_shutdown_flag"),
         patch("app.core.lifespan._SCHEDULER_STOP"),
-        patch("app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
         patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
         patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
     ):
         await _shutdown_subsystems(app_empty)
@@ -931,7 +893,6 @@ async def test_lifespan_edge_cases_coverage() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         with pytest.raises(TimeoutError):
             await _verify_database_readiness()
 
@@ -945,7 +906,6 @@ async def test_lifespan_edge_cases_coverage() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_conn = AsyncMock()
         mock_engine.connect.return_value.__aenter__.return_value = mock_conn
         mock_conn.dialect.name = "postgresql"
@@ -969,7 +929,6 @@ async def test_lifespan_edge_cases_coverage() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_conn = AsyncMock()
         mock_engine.connect.return_value.__aenter__.return_value = mock_conn
         mock_conn.dialect.name = "postgresql"
@@ -993,7 +952,6 @@ async def test_lifespan_edge_cases_coverage() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_engine.begin.side_effect = RuntimeError("DB fail")
         with pytest.raises(RuntimeError, match="DB fail"):
             await _handle_schema_and_extensions()
@@ -1004,7 +962,6 @@ async def test_lifespan_edge_cases_coverage() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_app = MagicMock()
         mock_container = AsyncMock()
         mock_app.state.dishka_container = mock_container
@@ -1031,7 +988,6 @@ async def test_lifespan_edge_cases_coverage() -> None:
         mock_settings.environment = "testing"
         mock_settings.partition_management_enabled = True
         mock_app = MockApp()
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
 
         await _startup_background_workers(mock_app)
         assert not hasattr(mock_app.state, "partition_stopper")
@@ -1039,7 +995,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
     # 9. lifespan catch error in _prewarm_jwt_public_key_cache
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock),
+        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -1063,7 +1019,6 @@ async def test_lifespan_edge_cases_coverage() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         async with lifespan(app):
             pass
         mock_logger.warning.assert_called_with(
@@ -1097,10 +1052,8 @@ async def test_periodic_scheduler_loop_execution() -> None:
         patch("app.tasks.cleanups.cleanup_password_reset_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_email_change_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", AsyncMock()),
-        patch("app.tasks.cleanups.refresh_business_gauges_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_sessions_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
-        patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
         patch("app.core.metrics.record_background_task_error") as mock_record,
@@ -1198,7 +1151,6 @@ async def test_startup_background_workers_partition_disabled() -> None:
         ) as start_partition_scheduler,
     ):
         mock_settings.environment = "testing"
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = False
         mock_app = FastAPI()
         mock_app.state.dishka_container = AsyncMock()
@@ -1236,7 +1188,6 @@ async def test_startup_background_workers_can_disable_embedded_outbox() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.embedded_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = False
 
@@ -1264,7 +1215,6 @@ async def test_startup_background_workers_production_env() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = True
         mock_app = MagicMock()
         mock_app.state = MagicMock()
@@ -1344,10 +1294,8 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_password_reset_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_email_change_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", AsyncMock()),
-        patch("app.tasks.cleanups.refresh_business_gauges_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_sessions_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
-        patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
     ):
@@ -1365,10 +1313,8 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_password_reset_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_email_change_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", AsyncMock()),
-        patch("app.tasks.cleanups.refresh_business_gauges_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_sessions_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
-        patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
     ):
@@ -1381,7 +1327,7 @@ async def test_periodic_scheduler_loop_all_hours(
 async def test_lifespan_warm_cache_production() -> None:
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock),
+        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -1403,7 +1349,6 @@ async def test_lifespan_warm_cache_production() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         app = FastAPI()
         async with lifespan(app):
             pass
@@ -1414,7 +1359,7 @@ async def test_lifespan_warm_cache_production() -> None:
 async def test_lifespan_warm_cache_testing() -> None:
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock),
+        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -1430,7 +1375,6 @@ async def test_lifespan_warm_cache_testing() -> None:
         patch("app.core.lifespan.settings") as mock_settings,
     ):
         mock_settings.environment = "testing"
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         app = FastAPI()
         async with lifespan(app):
             pass
@@ -1468,7 +1412,6 @@ async def test_startup_skips_partition_scheduler_without_ddl_authority() -> None
     ):
         mock_settings.environment = "production"
         mock_settings.embedded_outbox_worker_enabled = False
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = True
         mock_settings.app_process_role = "worker"
 
@@ -1494,7 +1437,6 @@ async def test_startup_background_workers_partition_enabled_testing_env() -> Non
         ) as mock_scheduler,
     ):
         mock_settings.environment = "testing"
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = True
 
         class MockState:
@@ -1506,26 +1448,6 @@ async def test_startup_background_workers_partition_enabled_testing_env() -> Non
         await _startup_background_workers(mock_app)
         assert not hasattr(mock_app.state, "partition_stopper")
         mock_scheduler.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_lifespan_rejects_unsupported_cdc_before_startup_resources() -> None:
-    app = FastAPI()
-    with (
-        patch("app.core.lifespan.settings") as settings,
-        patch("app.core.lifespan._SCHEDULER_STOP") as scheduler_stop,
-        patch("app.core.lifespan._reset_closed_dishka_container") as reset,
-        patch("app.core.lifespan._startup_database_and_di", new=AsyncMock()) as startup,
-    ):
-        settings.embedded_cdc_outbox_worker_enabled = True
-
-        with pytest.raises(RuntimeError, match="CDC outbox transport is unsupported"):
-            async with lifespan(app):
-                pytest.fail("unsupported CDC must not enter the lifespan")
-
-        scheduler_stop.clear.assert_not_called()
-        reset.assert_not_called()
-        startup.assert_not_awaited()
 
 
 def _jwt_lifespan_settings(environment: str, key_path: str) -> object:
@@ -1542,7 +1464,6 @@ def _jwt_lifespan_settings(environment: str, key_path: str) -> object:
             "jwt_private_key_path": key_path,
             "secret_key": secrets.token_urlsafe(48),
             "environment": environment,
-            "embedded_cdc_outbox_worker_enabled": False,
             "smtp_host": "relay.invalid",
             "smtp_port": 587,
         },
@@ -1618,7 +1539,7 @@ async def test_lifespan_starts_in_development_when_jwt_key_file_is_missing(
         patch("app.core.lifespan.validate_api_smtp_configuration"),
         patch("app.core.lifespan._reset_closed_dishka_container"),
         patch("app.core.lifespan._startup_database_and_di", new=startup),
-        patch("app.core.lifespan._startup_websocket_and_flags", new=AsyncMock()),
+        patch("app.core.lifespan._startup_feature_flags", new=AsyncMock()),
         patch("app.core.lifespan._validate_di_container", new=AsyncMock()),
         patch("app.core.lifespan._verify_database_readiness", new=AsyncMock()),
         patch("app.core.lifespan._handle_schema_and_extensions", new=AsyncMock()),
@@ -1640,163 +1561,6 @@ async def test_lifespan_starts_in_development_when_jwt_key_file_is_missing(
     # pre-warm has no private key to derive, so lifespan itself stays silent.
     assert config.jwt_signing_key_registry == {"primary": config.secret_key}
     logger.warning.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_cdc_outbox_worker_replaces_the_polling_worker_when_enabled() -> None:
-    """CDC and polling deliver the same events, so only one may run.
-
-    ``embedded_outbox_worker_enabled`` defaults to ``True``, so enabling CDC
-    without suppressing polling would publish every DomainEvent to the same
-    JetStream stream twice.
-    """
-
-    app = FastAPI()
-    app.state.dishka_container = AsyncMock()
-    mock_nats = AsyncMock()
-    mock_nats.is_connected = False
-    mock_cdc = MagicMock()
-    started = asyncio.Event()
-
-    async def _run_forever() -> None:
-        started.set()
-        await asyncio.sleep(3600)
-
-    mock_cdc.run_forever = _run_forever
-    mock_cdc.stop = AsyncMock()
-
-    async def container_get(svc_type: type) -> object:
-        from app.core.nats_broker import NatsTaskBroker
-
-        if svc_type is NatsTaskBroker:
-            return mock_nats
-        if svc_type is OutboxWorker:
-            raise AssertionError("polling OutboxWorker must not be resolved")
-        return MagicMock()
-
-    app.state.dishka_container.get.side_effect = container_get
-
-    with (
-        # Simulate a future supported driver; the real guard is covered in
-        # test_cdc_safety.py and must reject this selection today.
-        patch("app.core.lifespan.require_supported_cdc_transport"),
-        patch("app.core.lifespan.settings") as mock_settings,
-        patch(
-            "app.core.lifespan.CdcOutboxWorker", return_value=mock_cdc
-        ) as mock_cdc_cls,
-        patch("app.core.lifespan._logger") as mock_logger,
-    ):
-        mock_settings.environment = "production"
-        mock_settings.partition_management_enabled = False
-        mock_settings.embedded_cdc_outbox_worker_enabled = True
-        mock_settings.embedded_outbox_worker_enabled = True
-
-        await _startup_background_workers(app)
-        await asyncio.wait_for(started.wait(), timeout=5)
-
-        mock_logger.info.assert_called_once_with(
-            "Embedded CdcOutboxWorker enabled; polling OutboxWorker suppressed"
-        )
-
-        task_names = {task.get_name() for task in app.state.background_tasks}
-        assert "cdc_outbox_worker" in task_names
-        assert "outbox_worker" not in task_names
-        assert app.state.cdc_outbox_worker is mock_cdc
-        # The worker shares the application's broker rather than the module
-        # global, so shutdown tears down one NATS connection, not two.
-        assert mock_cdc_cls.call_args.kwargs["nats_broker"] is mock_nats
-
-        for task in list(app.state.background_tasks):
-            task.cancel()
-        await asyncio.gather(*app.state.background_tasks, return_exceptions=True)
-
-
-@pytest.mark.asyncio
-async def test_shutdown_stops_the_cdc_worker_before_cancelling_tasks() -> None:
-    """A bare cancel would strand the logical-replication slot.
-
-    ``CdcOutboxWorker.stop()`` closes the replication connection and the
-    fallback worker it may have started, so it must run before the task that
-    owns them is cancelled.
-    """
-
-    app = FastAPI()
-    app.state.dishka_container = AsyncMock()
-    order: list[str] = []
-
-    async def _never() -> None:
-        try:
-            await asyncio.sleep(3600)
-        except asyncio.CancelledError:
-            order.append("cancelled")
-            raise
-
-    task = asyncio.create_task(_never())
-    # Let the task actually enter its body, or cancelling it would never reach
-    # the handler and the ordering assertion would pass vacuously.
-    await asyncio.sleep(0)
-    app.state.background_tasks = {task}
-
-    mock_cdc = MagicMock()
-
-    async def _stop() -> None:
-        order.append("stopped")
-
-    mock_cdc.stop = _stop
-    app.state.cdc_outbox_worker = mock_cdc
-
-    try:
-        with (
-            patch("app.api.health.set_shutdown_flag"),
-            patch("app.core.lifespan._SCHEDULER_STOP"),
-            patch("app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock),
-            patch("app.core.lifespan.webpush.cleanup"),
-            patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
-            patch(
-                "app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock
-            ),
-            patch(
-                "app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock
-            ),
-            patch(
-                "app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock
-            ),
-            patch("app.core.lifespan.shutdown_observability"),
-            patch("app.services.geolocation.shutdown_geolocation_service"),
-            patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
-        ):
-            await _shutdown_subsystems(app)
-
-        assert order == ["stopped", "cancelled"]
-    finally:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-
-
-@pytest.mark.asyncio
-async def test_shutdown_is_unaffected_when_no_cdc_worker_was_started() -> None:
-    """The default deployment never sets ``app.state.cdc_outbox_worker``."""
-
-    app = FastAPI()
-    app.state.dishka_container = AsyncMock()
-    app.state.background_tasks = set()
-
-    with (
-        patch("app.api.health.set_shutdown_flag"),
-        patch("app.core.lifespan._SCHEDULER_STOP"),
-        patch("app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock),
-        patch("app.core.lifespan.webpush.cleanup"),
-        patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
-        patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
-        patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
-        patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
-        patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
-        patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
-    ):
-        await _shutdown_subsystems(app)
-
-    assert not hasattr(app.state, "cdc_outbox_worker")
 
 
 @pytest.mark.asyncio
@@ -1828,7 +1592,6 @@ async def test_startup_runs_spicedb_watch_only_in_api_processes(
         mock_settings.app_process_role = role
         mock_settings.partition_management_enabled = False
         mock_settings.embedded_outbox_worker_enabled = False
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
 
         await _startup_background_workers(app)
 
@@ -1862,7 +1625,6 @@ async def test_startup_attaches_dead_letter_queue_to_event_bus() -> None:
             mock_settings.app_process_role = "worker"
             mock_settings.partition_management_enabled = False
             mock_settings.embedded_outbox_worker_enabled = False
-            mock_settings.embedded_cdc_outbox_worker_enabled = False
 
             await _startup_background_workers(app)
 
@@ -1958,7 +1720,6 @@ async def test_di_connect_timeout_yields_broker_and_lifespan_worker_reconnects()
                 startup_settings.app_process_role = "worker"
                 startup_settings.partition_management_enabled = False
                 startup_settings.embedded_outbox_worker_enabled = False
-                startup_settings.embedded_cdc_outbox_worker_enabled = False
                 await asyncio.wait_for(_startup_background_workers(app), timeout=1)
 
             worker_tasks = [
@@ -2178,9 +1939,6 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
     container = MagicMock()
     container.close = AsyncMock(side_effect=lambda: record("container"))
     app.state.dishka_container = container
-    cdc_worker = MagicMock()
-    cdc_worker.stop = AsyncMock(side_effect=lambda: record("cdc"))
-    app.state.cdc_outbox_worker = cdc_worker
     app.state.partition_stopper = AsyncMock(side_effect=lambda: record("partition"))
     scheduler_stop = MagicMock()
     scheduler_stop.set.side_effect = lambda: record("scheduler")
@@ -2191,16 +1949,11 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
             ("app.api.health.set_shutdown_flag", "readiness"),
             ("app.core.lifespan.webpush.cleanup", "webpush"),
             ("app.core.lifespan.shutdown_observability", "observability"),
-            (
-                "app.services.geolocation.shutdown_geolocation_service",
-                "geolocation",
-            ),
         ):
             monkeypatch.setattr(
                 target, MagicMock(side_effect=lambda name=name: record(name))
             )
         for target, name in (
-            ("app.api.ws.presence.stop_presence_pubsub", "presence"),
             ("app.core.lifespan.shutdown_cache", "cache"),
             ("app.core.feature_flags.shutdown_feature_flags", "flags"),
             ("app.core.ratelimit.stop_memory_cleanup_task", "ratelimit"),
@@ -2240,10 +1993,8 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
         assert order == [
             "readiness",
             "scheduler",
-            "cdc",
             "background-cancelled",
             "container",
-            "presence",
             "webpush",
             "cache",
             "partition",
@@ -2251,7 +2002,6 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
             "ratelimit",
             "spicedb",
             "observability",
-            "geolocation",
             "hibp",
         ]
     finally:
@@ -2311,7 +2061,6 @@ async def test_periodic_scheduler_loop_applies_task_timeout_and_survives_a_timeo
         "cleanup_password_reset_tokens_task",
         "cleanup_email_change_tokens_task",
         "cleanup_mfa_challenges_task",
-        "refresh_business_gauges_task",
     )
     siblings = {name: MagicMock(kick=AsyncMock()) for name in base_names}
     monkeypatch.setattr(cleanups, "cleanup_stories_task", stalled)
@@ -2348,7 +2097,7 @@ async def test_periodic_scheduler_loop_applies_task_timeout_and_survives_a_timeo
         mock_datetime.now.return_value = fixed_now
         await _periodic_scheduler_loop()
 
-    assert recorded_delays == [300, 300, 300, 300, 300]
+    assert recorded_delays == [300, 300, 300, 300]
     assert stalled.calls == 1
     assert recorded_errors == ["_StalledCleanup"]
     for task in siblings.values():
@@ -2366,12 +2115,10 @@ async def test_periodic_scheduler_loop_deduplicates_within_same_hour_and_runs_sc
         "cleanup_password_reset_tokens_task",
         "cleanup_email_change_tokens_task",
         "cleanup_mfa_challenges_task",
-        "refresh_business_gauges_task",
     )
     six_hour = ("cleanup_sessions_task",)
     hour_two = (
         "cleanup_notifications_task",
-        "cleanup_dead_letter_jobs_task",
         "cleanup_privacy_artifacts_task",
         "cleanup_event_images_task",
     )
@@ -2623,14 +2370,12 @@ async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_dispo
         patch("app.core.lifespan.settings") as mock_settings,
         patch("app.api.health.set_shutdown_flag"),
         patch("app.core.lifespan._SCHEDULER_STOP"),
-        patch("app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
         patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
         patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
         patch("app.core.nats_broker.broker.close", new_callable=AsyncMock),
         patch("app.core.nats_broker.set_app"),
@@ -2648,3 +2393,36 @@ async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_dispo
     assert app.state.background_tasks == set()
     assert task.cancelled()
     mock_dispose_db.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_broker_task_is_reported_under_its_own_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A broker task is a wrapper function, so its type names no task."""
+    from app.core import lifespan
+    from app.tasks import cleanups
+
+    stop = asyncio.Event()
+    monkeypatch.setattr(lifespan, "_SCHEDULER_STOP", stop)
+    monkeypatch.setattr(lifespan.random, "uniform", lambda low, high: 0.0)
+
+    async def broker_is_away() -> None:
+        stop.set()
+        raise OSError("broker is away")
+
+    for name in dir(cleanups):
+        if name.endswith("_task"):
+            monkeypatch.setattr(getattr(cleanups, name), "kick", AsyncMock())
+    monkeypatch.setattr(cleanups.cleanup_stories_task, "kick", broker_is_away)
+
+    with (
+        patch.object(lifespan, "_logger") as logger,
+        patch("app.core.metrics.record_background_task_error") as counted,
+    ):
+        await lifespan._periodic_scheduler_loop()
+
+    logger.exception.assert_called_once_with(
+        "Cleanup failed for %s", "cleanup_stories_task"
+    )
+    counted.assert_called_once_with("cleanup_stories_task")

@@ -25,7 +25,8 @@ const defaultAuthCacheStartupResetTimeout = 5 * time.Second
 // ws-hub keeps an authorization cache (L1 in process, L2 in shared Redis). Events
 // that would have invalidated it while this replica was not subscribed are not
 // replayed: the owner decision is NO replay. Instead, the replica treats its cache
-// as unknown at startup and after every NATS (re)connect:
+// as unknown at startup, after every NATS (re)connect, and after the server drops
+// the live cache-invalidation consumer while the connection stays up:
 //
 //  1. the live cache-invalidation consumer is (re)created with DeliverNew, so only
 //     messages published after it exists are delivered;
@@ -146,7 +147,9 @@ func (h *Hub) authCacheStartupResetTimeoutOrDefault() time.Duration {
 // interest for longer than its inactivity threshold, and the live subscription does
 // not notice. After every reconnect the loop therefore recreates every consumer the
 // hub owns, and between reconnects it probes them on consumerProbeInterval. A lost
-// consumer keeps admission and readiness closed until its replacement is live.
+// consumer keeps admission and readiness closed until its replacement is live. A
+// lost cache-invalidation consumer also keeps them closed until the authorization
+// cache is reset, because nothing published during its absence is delivered again.
 func (h *Hub) runAuthCacheAdmission(ctx context.Context, resetDone bool) {
 	pending := uint32(0)
 	needReset := !resetDone
@@ -185,6 +188,7 @@ func (h *Hub) runAuthCacheAdmission(ctx context.Context, resetDone bool) {
 		if pending == 0 && time.Since(lastProbe) >= probeInterval {
 			lastProbe = time.Now()
 			pending = h.probeAndMarkLostConsumers(ctx)
+			h.closeForLostInvalidations(pending, &needReset)
 		}
 		if pending != 0 {
 			remaining, err := h.resubscribeConsumers(ctx, pending)
@@ -202,7 +206,7 @@ func (h *Hub) runAuthCacheAdmission(ctx context.Context, resetDone bool) {
 				continue
 			}
 			needReset = false
-			h.Logger.InfoContext(ctx, "Authorization cache reset after NATS reconnect; WebSocket admission enabled")
+			h.Logger.InfoContext(ctx, "Authorization cache reset after lost NATS events; WebSocket admission enabled")
 		}
 		timer.Reset(pollInterval)
 	}
@@ -279,4 +283,15 @@ func resolveNATSConsumerSettings(settings config.NATSConsumerSettings) (config.N
 		return config.NATSConsumerSettings{}, err
 	}
 	return settings, nil
+}
+
+// closeForLostInvalidations closes admission and orders a cache reset when the
+// invalidation consumer is among the lost ones. It closes before the replacement
+// clears the stale mark, so admission never reads open between the two.
+func (h *Hub) closeForLostInvalidations(lost uint32, needReset *bool) {
+	if lost&uint32(consumerInvalidation) == 0 {
+		return
+	}
+	h.authCacheAdmissionClosed.Store(true)
+	*needReset = true
 }

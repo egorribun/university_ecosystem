@@ -364,6 +364,7 @@ def test_stop_runs_configured_checks_on_nonempty_isolated_fixture(
         cwd: Path,
         timeout: int,
         env: dict[str, str] | None = None,
+        slot: Any = None,
     ) -> tuple[int, str, str]:
         calls.append((command, cwd, env))
         return 0, "", ""

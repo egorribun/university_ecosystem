@@ -132,14 +132,10 @@ Pop-Location
 Push-Location services/pkg/spiffe
 go test -count=1 -race -covermode=atomic -coverprofile=coverage.out ./...
 Pop-Location
-
-Push-Location services/pkg/spicedb
-go test -count=1 -race -covermode=atomic -coverprofile=coverage.out ./...
-Pop-Location
 ```
 
 The quality manifest reports the three deployable services independently and
-merges logging, SPIFFE, and SpiceDB evidence into the `go-shared` component
+merges logging and SPIFFE evidence into the `go-shared` component
 with `scripts/quality/merge_go_coverprofiles.py`. Generated protobuf bindings
 are build-checked but excluded from authored-source coverage.
 
@@ -181,6 +177,23 @@ hooks need their own registration and protocol adapter; see the
 [official hook documentation](https://developers.openai.com/codex/hooks/).
 Native Antigravity subagent profiles and project runbook skills live in
 `.agents/plugins/university-ecosystem/` (`agents/*.md` and `skills/*/SKILL.md`).
+
+One type check runs at a time for one user, across all clones and worktrees, and
+starts only while at most 72 % of the memory is used. The hooks above, the
+`.husky/pre-push` type check, the mypy commit hook and the type checks of
+`scripts/fast_preflight.py` share that slot; all but the hooks above go through
+`.agents/hooks/run_in_type_check_slot.py`, which waits up to ten minutes and then
+stops with an error, so a check is never left out in silence.
+A compiler does not outlive its slot: a killed hook takes it along on Windows,
+and on Linux and macOS the slot stays taken until the compiler ends.
+
+After an edit, a check that cannot start is recorded as not passed, and the agent
+is told so. The stop gate waits at most 25 seconds for it. A check that did not
+run is reported as `NOT CHECKED` once, and the next stop may finish: it is not a
+defect to repair, and it is never recorded as passed. A recorded failure is run
+again at the stop and cleared only by a run that passes. While type errors of an
+earlier run are open, no stop finishes before a check passes. Checks on GitHub
+run without the slot.
 
 ## Browser tests
 

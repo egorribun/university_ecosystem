@@ -12,7 +12,7 @@ import pytest
 import sqlalchemy as sa
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from fastapi import BackgroundTasks, HTTPException, Request
+from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import settings
@@ -141,8 +141,8 @@ async def test_owned_registration_login_token_and_rls_isolation(
                     profile = UserProfileService(
                         uow=uow, audit=audit, notifications=MagicMock()
                     )
-                    history = MagicMock()
-                    history.extract_client_info.return_value = (
+                    session_manager = MagicMock()
+                    session_manager.extract_client_info.return_value = (
                         "127.0.0.1",
                         "owned-test",
                     )
@@ -152,7 +152,7 @@ async def test_owned_registration_login_token_and_rls_isolation(
                         profile_service=profile,
                         lockout_service=LockoutService(db),
                         audit=audit,
-                        session_manager=history,
+                        session_manager=session_manager,
                     )
                     request = Request(
                         {
@@ -169,7 +169,6 @@ async def test_owned_registration_login_token_and_rls_isolation(
                         password=password,
                         request=request,
                         locale="en",
-                        bg_tasks=BackgroundTasks(),
                     )
                     assert user.id == registered.id
                     failures = []
@@ -184,7 +183,6 @@ async def test_owned_registration_login_token_and_rls_isolation(
                                 password=attempted,
                                 request=request,
                                 locale="en",
-                                bg_tasks=BackgroundTasks(),
                             )
                         failures.append(
                             (rejected.value.status_code, rejected.value.detail)

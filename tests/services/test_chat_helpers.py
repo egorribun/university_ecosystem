@@ -8,8 +8,6 @@ the deterministic helpers + the notification fan-out:
 * ``ChatAttachmentService.cleanup_files`` — best-effort batch delete via
   ``asyncio.gather(..., return_exceptions=True)`` (one failure does not
   block the rest);
-* ``ChatAttachmentService.collect_urls`` — collects every non-empty
-  attachment URL across the chat's messages;
 * ``ChatNotificationService.notify_new_message`` — broadcasts via the
   WS manager (excluding the sender), creates push notifications for
   the *other* participants, truncates body preview at 100 chars,
@@ -239,49 +237,6 @@ async def test_durable_cleanup_preserves_cancellation() -> None:
     backend.exists.assert_not_awaited()
 
 
-# ── 2. ChatAttachmentService.collect_urls ────────────────────────────────────
-
-
-def _attachment(url: str | None) -> SimpleNamespace:
-    return SimpleNamespace(url=url)
-
-
-def _message(*urls: str | None) -> SimpleNamespace:
-    return SimpleNamespace(attachments=[_attachment(u) for u in urls])
-
-
-def _chat(*messages: SimpleNamespace) -> SimpleNamespace:
-    return SimpleNamespace(messages=list(messages))
-
-
-@pytest.mark.asyncio
-async def test_collect_urls_empty_chat_returns_empty() -> None:
-    svc = ChatAttachmentService()
-    chat = _chat()
-    assert await svc.collect_urls(chat) == []
-
-
-@pytest.mark.asyncio
-async def test_collect_urls_aggregates_across_messages() -> None:
-    """URLs from every message + attachment combine in iteration order."""
-    svc = ChatAttachmentService()
-    chat = _chat(
-        _message("/a.png", "/b.png"),
-        _message("/c.mp4"),
-        _message(),  # message with no attachments
-        _message("/d.pdf"),
-    )
-    assert await svc.collect_urls(chat) == ["/a.png", "/b.png", "/c.mp4", "/d.pdf"]
-
-
-@pytest.mark.asyncio
-async def test_collect_urls_skips_empty_url() -> None:
-    """Attachments without a URL are silently skipped (cleanup-pre-emption)."""
-    svc = ChatAttachmentService()
-    chat = _chat(_message("/a.png", None, ""))
-    assert await svc.collect_urls(chat) == ["/a.png"]
-
-
 # ── 3. ChatNotificationService.notify_new_message ────────────────────────────
 
 
@@ -345,11 +300,11 @@ async def test_notify_new_message_broadcasts_via_ws_excluding_sender() -> None:
     payload = call_args.args[1]
     assert payload["type"] == "new_message"
     assert payload["chat_id"] == str(chat_id)
-    # Sender is excluded from the WS broadcast.
+    # The frame goes to the whole chat: ws-hub delivers it.
     assert call_args.kwargs == {
-        "exclude_user_id": sender.id,
         "propagate_nats_failure": False,
         "db_session": session,
+        "event_id": None,
     }
     get_presence.assert_awaited_once_with([message.sender_id], db=session)
 
@@ -397,9 +352,9 @@ async def test_strict_message_broadcast_failure_prevents_notification_writes() -
             "chat_id": str(message.chat_id),
             "message": frame,
         },
-        exclude_user_id=sender.id,
         propagate_nats_failure=True,
         db_session=session,
+        event_id=None,
     )
     create_notifications.assert_not_awaited()
     session.execute.assert_not_awaited()

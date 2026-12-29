@@ -74,14 +74,14 @@ A set binds one stage of one Dockerfile to one Alpine branch:
 | --- | --- | --- | --- | --- |
 | `caddy-builder` | `services/caddy/Dockerfile` stage 1 | v3.24 | `golang:1.27.5-alpine3.24` | 2 |
 | `caddy-runtime` | `services/caddy/Dockerfile` stage 2 | v3.23 | `caddy:2.11.7-alpine` | 13 |
-| `frontend-runtime` | `frontend.Dockerfile` stage 6 | v3.24 | `node:24.21.0-alpine` | 7 |
+| `frontend-runtime` | `frontend.Dockerfile` stage 6 | v3.24 | `node:24.24.0-alpine3.24` | 7 |
 
 Every base image is pinned by digest in the manifest, and a test requires it to be
 identical to the stage's `FROM` line. The exact `zlib=1.3.2-r1` pins of both
 runtime images are listed under `external_pins`, with their sha256 digests, as
 pins the images obtain by their own checksum-pinned route; a test binds those
 digests to the Dockerfiles and to the older runtime contract tests. The go
-service builders (`gateway`, `ws-hub`, `file-processor`) and `Dockerfile.protogen`
+service builders (`gateway`, `ws-hub`, `file-processor`)
 run `apk add git ca-certificates` without exact versions, so they have nothing to
 mirror. The `staged` flag of a package marks a revision that is published ahead of its
 use (see below).
@@ -212,7 +212,7 @@ decides the replacement, which is then mirrored the same way.
 
 - The zlib route stays as it is (see `external_pins`). Moving it to the mirror is a
   follow-up that needs a rewrite of its shell-level contract tests.
-- Unpinned `apk add` calls in the go service builders and `Dockerfile.protogen`.
+- Unpinned `apk add` calls in the go service builders.
 - Debian-based images (`backend.Dockerfile`), which do not use `apk`.
 
 ## Evidence

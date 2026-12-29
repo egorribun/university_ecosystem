@@ -46,6 +46,8 @@ vi.mock("@/api/news", () => ({
 import type { ButtonProps } from "@/components/ui/Button"
 import { NewsDetailEditDialog } from "@/components/news/NewsDetailEditDialog"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const initialData = {
   title: "Запуск новой кампусной экосистемы",
   content: "Единая платформа: расписание, новости, события и мессенджер.",
@@ -287,12 +289,12 @@ describe("NewsDetailEditDialog branches", () => {
     const user = userEvent.setup()
     renderDialog()
     const fileInput = getFileInput()
-    const file = new File(["x"], "photo.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "photo.png", { type: "image/png" })
 
     await user.upload(fileInput, file)
 
     // createObjectURL drives the preview; the upload label flips to "changePhoto" (line 187 truthy)
-    expect(globalThis.URL.createObjectURL).toHaveBeenCalledWith(file)
+    await waitFor(() => expect(globalThis.URL.createObjectURL).toHaveBeenCalledWith(file))
     expect(screen.getByText("common:buttons.changePhoto")).toBeInTheDocument()
 
     // Reset button only renders once previewUrl is set (cold-branch 207 truthy + lines 208-215)
@@ -305,13 +307,14 @@ describe("NewsDetailEditDialog branches", () => {
     expect(fileInput.value).toBe("")
   })
 
-  it("clears the selected image input when the edited news item changes", async () => {
+  it("clears the selected image when the edited news item changes", async () => {
     const user = userEvent.setup()
     const { client, rerender } = renderDialog()
     const fileInput = getFileInput()
 
-    await user.upload(fileInput, new File(["x"], "photo.png", { type: "image/png" }))
-    expect(fileInput.value).not.toBe("")
+    await user.upload(fileInput, new File([PNG_BYTES], "photo.png", { type: "image/png" }))
+    expect(await screen.findByText("common:buttons.changePhoto")).toBeInTheDocument()
+    expect(fileInput.value).toBe("")
 
     rerender(
       <QueryClientProvider client={client}>
@@ -321,19 +324,25 @@ describe("NewsDetailEditDialog branches", () => {
 
     expect(getFileInput()).toBe(fileInput)
     expect(getFileInput().value).toBe("")
+    expect(screen.getByText("common:buttons.uploadPhoto")).toBeInTheDocument()
   })
 
   it("revokes an existing preview when a SECOND image is chosen (line 97 truthy branch)", async () => {
     const user = userEvent.setup()
+    ;(globalThis.URL.createObjectURL as ReturnType<typeof vi.fn>)
+      .mockReturnValueOnce("blob:mock-preview-1")
+      .mockReturnValueOnce("blob:mock-preview-2")
     renderDialog()
     const fileInput = getFileInput()
 
-    await user.upload(fileInput, new File(["a"], "first.png", { type: "image/png" }))
+    await user.upload(fileInput, new File([PNG_BYTES], "first.png", { type: "image/png" }))
+    expect(await screen.findByText("common:buttons.changePhoto")).toBeInTheDocument()
     ;(globalThis.URL.revokeObjectURL as ReturnType<typeof vi.fn>).mockClear()
 
-    await user.upload(fileInput, new File(["b"], "second.png", { type: "image/png" }))
-    // previewUrl was already set → handleImageChange revokes the old one before creating a new
-    expect(globalThis.URL.revokeObjectURL).toHaveBeenCalledWith("blob:mock-preview")
+    await user.upload(fileInput, new File([PNG_BYTES], "second.png", { type: "image/png" }))
+    await waitFor(() =>
+      expect(globalThis.URL.revokeObjectURL).toHaveBeenCalledWith("blob:mock-preview-1")
+    )
   })
 
   it("saves WITHOUT a new image — skips uploadNewsImage (handleSave 105-119, line 108 false)", async () => {
@@ -384,7 +393,7 @@ describe("NewsDetailEditDialog branches", () => {
     const onSuccess = vi.fn()
     renderDialog({ ...baseProps, onSuccess })
     const fileInput = getFileInput()
-    const file = new File(["img"], "new.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "new.png", { type: "image/png" })
 
     await user.upload(fileInput, file)
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
@@ -458,7 +467,8 @@ describe("NewsDetailEditDialog branches", () => {
   it("revokes the preview URL on unmount when one exists (cleanup cold-branch line 75)", async () => {
     const user = userEvent.setup()
     const { unmount } = renderDialog()
-    await user.upload(getFileInput(), new File(["u"], "u.png", { type: "image/png" }))
+    await user.upload(getFileInput(), new File([PNG_BYTES], "u.png", { type: "image/png" }))
+    expect(await screen.findByText("common:buttons.changePhoto")).toBeInTheDocument()
     ;(globalThis.URL.revokeObjectURL as ReturnType<typeof vi.fn>).mockClear()
 
     unmount()

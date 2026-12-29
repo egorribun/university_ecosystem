@@ -270,12 +270,6 @@ class AuthRepository(
 
     # Login and MFA Methods
 
-    async def record_login_history(self, **kwargs: Any) -> models.LoginHistory:
-        """Create a new login history record."""
-        record = models.LoginHistory(**kwargs)
-        self.db.add(record)
-        return record
-
     async def get_user_mfa_capabilities(
         self, user_id: uuid.UUID | str
     ) -> dict[str, bool]:

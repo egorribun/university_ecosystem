@@ -391,8 +391,6 @@ def test_deploy_helm_uses_dense_egress_cidr_indices() -> None:
     script = _read(".github/scripts/deploy-helm.sh")
     assert "minio_out_idx=0" in script
     assert "egressCIDRs[$minio_out_idx]=$cidr" in script
-    assert "es_out_idx=0" in script
-    assert "egressCIDRs[$es_out_idx]=$cidr" in script
 
 
 def test_dc_ps1_reaches_exit_2_without_write_error_termination(
@@ -439,7 +437,6 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
         "services/file-processor",
         "services/gateway",
         "services/pkg/logging",
-        "services/pkg/spicedb",
         "services/pkg/spiffe",
         "services/caddy",
     ):
@@ -453,7 +450,6 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
         "file-processor",
         "gateway",
         "pkg/logging",
-        "pkg/spicedb",
         "pkg/spiffe",
         "caddy",
     } <= set(lint_services)

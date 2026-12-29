@@ -14,7 +14,7 @@ import authzed.api.v1 as authzed_v1
 import pytest
 
 from app.auth import rbac
-from app.core import metrics, spicedb_watch
+from app.core import spicedb_watch
 from app.core.spicedb_watch import get_watch_task_age, start_permission_watch
 from app.deps import cache as cache_deps
 from app.services import ws_hub_client
@@ -71,8 +71,6 @@ class _StreamHarness:
     steps: list[str] = field(default_factory=list)
     redis_calls: list[tuple[str, ...]] = field(default_factory=list)
     ws_calls: list[tuple[str, str, str]] = field(default_factory=list)
-    watch_metric_calls: list[str] = field(default_factory=list)
-    revoked_metric_calls: list[str] = field(default_factory=list)
 
 
 def _install_stream(
@@ -120,14 +118,6 @@ def _install_stream(
             if ws_error is not None:
                 raise ws_error
 
-    def record_watch(*, event_type: str) -> None:
-        harness.steps.append("watch_metric")
-        harness.watch_metric_calls.append(event_type)
-
-    def record_revoked(*, reason: str) -> None:
-        harness.steps.append("revoked_metric")
-        harness.revoked_metric_calls.append(reason)
-
     monkeypatch.delenv("SPICEDB_INSECURE", raising=False)
     monkeypatch.setattr(
         spicedb_watch,
@@ -147,8 +137,6 @@ def _install_stream(
     )
     monkeypatch.setattr(cache_deps, "get_cache", _FakeRedisCache)
     monkeypatch.setattr(ws_hub_client, "_get_client", _FakeWsClient)
-    monkeypatch.setattr(metrics, "record_spicedb_watch_event", record_watch)
-    monkeypatch.setattr(metrics, "record_ws_hub_session_revoked", record_revoked)
     return harness
 
 
@@ -195,11 +183,9 @@ async def test_user_delete_evicts_matching_entries_in_order_and_logs_details(
     ]
     assert observed_during_redis == expected_remaining
     assert list(cache.keys()) == expected_remaining
-    assert harness.steps == ["redis", "ws", "watch_metric", "revoked_metric"]
+    assert harness.steps == ["redis", "ws"]
     assert harness.redis_calls == [("auth:perms:user-1*", "auth:perms:user-1")]
     assert harness.ws_calls == [("user-1", "disconnect", "access_revoked")]
-    assert harness.watch_metric_calls == ["update"]
-    assert harness.revoked_metric_calls == ["access_revoked"]
     assert harness.requests == [authzed_v1.WatchRequest(optional_object_types=[])]
     harness.create_channel.assert_called_once_with(
         "spicedb.example:50051", harness.auth_value, use_ssl=True
@@ -253,8 +239,6 @@ async def test_concurrent_entry_removal_during_eviction_does_not_abort_stream(
     assert list(cache.keys()) == [("user-2", "document", "doc-1", "view", "t1", "c1")]
     assert harness.redis_calls == [("auth:perms:user-1*", "auth:perms:user-1")]
     assert harness.ws_calls == [("user-1", "disconnect", "access_revoked")]
-    assert harness.watch_metric_calls == ["update"]
-    assert harness.revoked_metric_calls == ["access_revoked"]
     harness.channel.close.assert_awaited_once_with()
     harness.pause_mock.assert_not_awaited()
     assert events == [
@@ -301,8 +285,6 @@ async def test_user_grant_evicts_and_invalidates_redis_without_disconnect(
     assert list(cache.keys()) == [("user-1", "document", "doc-2", "view", "t1", "c1")]
     assert harness.redis_calls == [("auth:perms:user-1*", "auth:perms:user-1")]
     assert harness.ws_calls == []
-    assert harness.watch_metric_calls == ["update"]
-    assert harness.revoked_metric_calls == []
     assert events == [
         {
             "event": "SpiceDB Watch stream connected to %s",
@@ -348,8 +330,6 @@ async def test_non_user_delete_evicts_all_matching_users_without_disconnect(
     assert list(cache.keys()) == [("user-1", "document", "doc-2", "view", "t1", "c1")]
     assert harness.redis_calls == [("auth:perms:*:doc-1",)]
     assert harness.ws_calls == []
-    assert harness.watch_metric_calls == ["update"]
-    assert harness.revoked_metric_calls == []
     assert events == [
         {
             "event": "SpiceDB Watch stream connected to %s",
@@ -394,8 +374,6 @@ async def test_unrecognised_and_unmatched_updates_emit_expected_events(
     assert list(cache.keys()) == [("user-1", "document", "doc-1", "view", "t1", "c1")]
     assert harness.redis_calls == [("auth:perms:user-9*", "auth:perms:user-9")]
     assert harness.ws_calls == [("user-9", "disconnect", "access_revoked")]
-    assert harness.watch_metric_calls == ["update"]
-    assert harness.revoked_metric_calls == ["access_revoked"]
     assert events == [
         {
             "event": "SpiceDB Watch stream connected to %s",
@@ -443,11 +421,9 @@ async def test_downstream_failures_are_logged_without_blocking_later_steps(
         await start_permission_watch()
 
     assert list(cache.keys()) == [("user-2", "course", "crs-7", "view", "t1", "c1")]
-    assert harness.steps == ["redis", "ws", "watch_metric", "revoked_metric"]
+    assert harness.steps == ["redis", "ws"]
     assert harness.redis_calls == [("auth:perms:user-1*", "auth:perms:user-1")]
     assert harness.ws_calls == [("user-1", "disconnect", "access_revoked")]
-    assert harness.watch_metric_calls == ["update"]
-    assert harness.revoked_metric_calls == ["access_revoked"]
     harness.pause_mock.assert_not_awaited()
     assert events == [
         {

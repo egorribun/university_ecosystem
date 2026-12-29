@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from redis.exceptions import RedisError
 
 
 def _lockout_service(monkeypatch, thresholds: str = "2:10,5:20"):
@@ -130,236 +129,6 @@ def test_lockout_message_returns_base_for_expired_lock(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_graphql_validator_rejects_redis_revocation_before_db(monkeypatch):
-    from app.services.auth.graphql_token_validator import GraphQLTokenValidator
-
-    redis = AsyncMock()
-    redis.exists.return_value = True
-    monkeypatch.setattr(
-        "app.services.auth.graphql_token_validator.get_revocation_redis_client",
-        AsyncMock(return_value=redis),
-    )
-    validator = GraphQLTokenValidator(MagicMock(), AsyncMock())
-    validator._load_db_session = AsyncMock()
-
-    assert await validator.validate(str(uuid4()), "revoked-jti") is None
-    validator._load_db_session.assert_not_awaited()
-
-    redis.exists.return_value = False
-    assert await validator._redis_jti_check("live-jti") is True
-
-
-@pytest.mark.asyncio
-async def test_graphql_validator_allows_active_user_without_legacy_fingerprint():
-    from app.services.auth.graphql_token_validator import GraphQLTokenValidator
-
-    user_id = uuid4()
-    active_session = SimpleNamespace(
-        jti="live-jti",
-        user_id=user_id,
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
-        fingerprint_hash=None,
-        mfa_epoch=0,
-    )
-    user = SimpleNamespace(id=user_id, is_active=True, mfa_epoch=0)
-    session_result = MagicMock()
-    session_result.scalar_one_or_none.return_value = active_session
-    user_result = MagicMock()
-    user_result.scalar_one_or_none.return_value = user
-    session = AsyncMock()
-    session.execute.side_effect = [session_result, user_result]
-    redis = AsyncMock()
-    redis.exists.return_value = False
-
-    with patch(
-        "app.services.auth.graphql_token_validator.get_revocation_redis_client",
-        AsyncMock(return_value=redis),
-    ):
-        result = await GraphQLTokenValidator(MagicMock(), session).validate(
-            str(user_id), "live-jti"
-        )
-
-    assert result is user
-    assert session.execute.await_count == 2
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("failure_stage", ["client_initialization", "exists"])
-@pytest.mark.parametrize("error_type", [RedisError, RuntimeError, OSError])
-async def test_graphql_validator_fails_closed_when_revocation_store_is_unavailable(
-    monkeypatch, caplog, failure_stage, error_type
-):
-    from app.services.auth.graphql_token_validator import GraphQLTokenValidator
-
-    provider_marker = "provider-diagnostic-marker"
-    jti = "stale-db-active-session"
-    redis = AsyncMock()
-    failure = error_type(provider_marker)
-    if failure_stage == "client_initialization":
-        redis_client = AsyncMock(side_effect=failure)
-    else:
-        redis.exists.side_effect = failure
-        redis_client = AsyncMock(return_value=redis)
-    monkeypatch.setattr(
-        "app.services.auth.graphql_token_validator.get_revocation_redis_client",
-        redis_client,
-    )
-
-    validator = GraphQLTokenValidator(MagicMock(), AsyncMock())
-    active_session = SimpleNamespace(
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
-        revoked_at=None,
-        mfa_epoch=0,
-        fingerprint_hash=None,
-    )
-    active_user = SimpleNamespace(is_active=True, mfa_epoch=0)
-    db_load = AsyncMock(return_value=active_session)
-    user_load = AsyncMock(return_value=active_user)
-    monkeypatch.setattr(validator, "_load_db_session", db_load)
-    monkeypatch.setattr(validator, "_load_user", user_load)
-    monkeypatch.setattr(validator, "_check_fingerprint", AsyncMock(return_value=True))
-    caplog.set_level("DEBUG", logger="app.services.auth.graphql_token_validator")
-
-    with pytest.raises(
-        RuntimeError, match=r"^Durable session revocation check unavailable$"
-    ):
-        await validator.validate(str(uuid4()), jti)
-
-    db_load.assert_not_awaited()
-    user_load.assert_not_awaited()
-    if failure_stage == "client_initialization":
-        redis_client.assert_awaited_once_with()
-    else:
-        redis_client.assert_awaited_once_with()
-        redis.exists.assert_awaited_once_with(f"revoked:jti:{jti}")
-    assert provider_marker not in caplog.text
-    assert jti not in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_graphql_validator_database_failure_denies_request():
-    from app.services.auth.graphql_token_validator import GraphQLTokenValidator
-
-    session = AsyncMock()
-    session.execute.side_effect = OSError("database unavailable")
-    validator = GraphQLTokenValidator(MagicMock(), session)
-
-    assert await validator._load_db_session("jti") is None
-
-
-@pytest.mark.asyncio
-async def test_graphql_validator_rejects_expired_and_inactive_users():
-    from app.services.auth.graphql_token_validator import GraphQLTokenValidator
-
-    validator = GraphQLTokenValidator(MagicMock(), AsyncMock())
-    validator._redis_jti_check = AsyncMock(return_value=True)
-    validator._check_fingerprint = AsyncMock(return_value=True)
-    expired = SimpleNamespace(
-        expires_at=datetime.now(UTC) - timedelta(seconds=1), fingerprint_hash=None
-    )
-    validator._load_db_session = AsyncMock(return_value=expired)
-    validator._load_user = AsyncMock()
-
-    assert await validator.validate(str(uuid4()), "expired") is None
-    validator._load_user.assert_not_awaited()
-
-    active = SimpleNamespace(
-        expires_at=datetime.now(UTC) + timedelta(minutes=5), fingerprint_hash=None
-    )
-    inactive = SimpleNamespace(is_active=False)
-    validator._load_db_session = AsyncMock(return_value=active)
-    validator._load_user = AsyncMock(return_value=inactive)
-
-    assert await validator.validate(str(uuid4()), "inactive") is None
-    validator._check_fingerprint.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_graphql_validator_load_user_handles_invalid_and_non_string_subjects():
-    from app.services.auth.graphql_token_validator import GraphQLTokenValidator
-
-    session = AsyncMock()
-    result = MagicMock()
-    user = SimpleNamespace(is_active=True)
-    result.scalar_one_or_none.return_value = user
-    session.execute.return_value = result
-    validator = GraphQLTokenValidator(MagicMock(), session)
-
-    assert await validator._load_user("not-a-uuid") is None
-    session.execute.assert_not_awaited()
-    assert await validator._load_user(None) is user
-
-
-@pytest.mark.asyncio
-async def test_graphql_validator_fingerprint_success_and_failure_are_fail_closed():
-    from app.services.auth.graphql_token_validator import GraphQLTokenValidator
-
-    request = MagicMock()
-    validator = GraphQLTokenValidator(request, AsyncMock())
-    user = SimpleNamespace(id=uuid4(), is_active=True, mfa_epoch=0)
-    active_session = SimpleNamespace(
-        fingerprint_hash="stored",
-        jti="jti",
-        user_id=user.id,
-        mfa_epoch=0,
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
-    )
-
-    with (
-        patch("app.services.auth.fingerprint_service.AuthFingerprintService") as fp_cls,
-        patch("app.services.auth.redis_session.RedisSessionService") as redis_cls,
-    ):
-        fp_cls.return_value.validate_fingerprint = AsyncMock()
-        assert await validator._check_fingerprint(user, active_session) is True
-        fp_cls.return_value.validate_fingerprint.assert_awaited_once_with(
-            user, active_session, validator._session, redis_cls.return_value
-        )
-
-        fp_cls.return_value.validate_fingerprint = AsyncMock(
-            side_effect=RuntimeError("fingerprint mismatch")
-        )
-        assert await validator._check_fingerprint(user, active_session) is False
-
-    validator._redis_jti_check = AsyncMock(return_value=True)
-    validator._load_db_session = AsyncMock(return_value=active_session)
-    validator._load_user = AsyncMock(return_value=user)
-    validator._check_fingerprint = AsyncMock(return_value=False)
-
-    assert await validator.validate(str(user.id), active_session.jti) is None
-
-
-@pytest.mark.asyncio
-async def test_graphql_validator_rejects_missing_db_session():
-    from app.services.auth.graphql_token_validator import GraphQLTokenValidator
-
-    validator = GraphQLTokenValidator(MagicMock(), AsyncMock())
-    validator._redis_jti_check = AsyncMock(return_value=True)
-    validator._load_db_session = AsyncMock(return_value=None)
-
-    assert await validator.validate(str(uuid4()), "missing-jti") is None
-
-
-@pytest.mark.asyncio
-async def test_graphql_validator_loads_active_session_and_normalizes_naive_expiry():
-    from app.services.auth.graphql_token_validator import GraphQLTokenValidator
-
-    session = AsyncMock()
-    result = MagicMock()
-    active_session = SimpleNamespace(
-        expires_at=datetime.now(UTC) + timedelta(minutes=5)
-    )
-    result.scalar_one_or_none.return_value = active_session
-    session.execute.return_value = result
-    validator = GraphQLTokenValidator(MagicMock(), session)
-
-    assert await validator._load_db_session("active-jti") is active_session
-    naive_future = SimpleNamespace(
-        expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(minutes=5)
-    )
-    assert validator._check_expiry(naive_future) is True
-
-
-@pytest.mark.asyncio
 async def test_login_session_manager_uses_model_copy_for_mfa_user():
     from app.services.auth.login_session_manager import LoginSessionManager
 
@@ -376,7 +145,7 @@ async def test_login_session_manager_uses_model_copy_for_mfa_user():
         model_copy=MagicMock(return_value=copied_user),
     )
     session = SimpleNamespace(jti=uuid4(), mfa_verified_at=datetime.now(UTC))
-    manager = LoginSessionManager(AsyncMock(), AsyncMock(), MagicMock(), MagicMock())
+    manager = LoginSessionManager(AsyncMock(), AsyncMock(), MagicMock())
     manager.session_service.create_access_token.return_value = ("token", session)
     manager.extract_client_info = MagicMock(return_value=(None, None))
     manager.build_token_response = AsyncMock(return_value=MagicMock())
@@ -417,9 +186,7 @@ async def test_build_token_response_covers_no_pending_email_and_no_signing_key()
 
     user = SimpleNamespace(id=uuid4())
     session = SimpleNamespace(signing_key="")
-    manager = module.LoginSessionManager(
-        MagicMock(), MagicMock(), MagicMock(), MagicMock()
-    )
+    manager = module.LoginSessionManager(MagicMock(), MagicMock(), MagicMock())
     db = MagicMock(scalar=AsyncMock(return_value=4))
     user_out = MagicMock()
 
@@ -439,9 +206,7 @@ async def test_build_token_response_covers_no_pending_email_and_no_signing_key()
             module.schemas, "TokenWithProfile", return_value=MagicMock()
         ) as token_model,
     ):
-        result = await manager.build_token_response(
-            user, "token", session, db, include_token=True
-        )
+        result = await manager.build_token_response(user, session, db)
 
     assert result is token_model.return_value
     assert token_model.call_args.kwargs["session"] is None

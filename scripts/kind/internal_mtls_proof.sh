@@ -188,8 +188,8 @@ backend:
     internalHMACSecret: "$(random_hex)"
     wsHubInternalSecret: "$(random_hex)"
     csrfHMACSecret: "$(random_hex)"
-    # Every secret here is random and lives only as long as this proof.
-    elasticsearchPassword: "$(random_hex)"
+    # Every secret below comes from random_hex: it is new in each run and lives
+    # only as long as this proof.
     spicedbPresharedKey: "$(random_hex)"
     auditLogSecret: "$(random_hex)"
     tokenHMACSecret: "$(random_hex)"
@@ -255,6 +255,8 @@ redis:
   metrics:
     passwordFileInitImage: {repository: "${LOCAL_REGISTRY_ADDRESS}/university-backend",
       digest: "${BACKEND_IMAGE_DIGEST:-}", pullPolicy: Always}
+notificationsWorker:
+  enabled: false
 ${backend_fields}
 EOF
 }

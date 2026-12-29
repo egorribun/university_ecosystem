@@ -768,7 +768,7 @@ describe("ticket fetch failures and bounded exponential retry", () => {
     expect(sockets()).toHaveLength(1)
   })
 
-  it("backs off exponentially on transient ticket failures and stops cleanly at the retry limit", async () => {
+  it("backs off exponentially on transient ticket failures and keeps retrying at the longest delay", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0.5)
     mocks.apiPost.mockRejectedValue({ response: { status: 503 } })
 
@@ -784,12 +784,17 @@ describe("ticket fetch failures and bounded exponential retry", () => {
       expect(mocks.apiPost).toHaveBeenCalledTimes(index + 2)
     }
 
-    expect(mocks.logError).toHaveBeenLastCalledWith("[WebSocket] Ticket retry limit reached.", {
-      attempts: 10,
-    })
+    for (let extraCall = 12; extraCall <= 13; extraCall += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(14_999))
+      expect(mocks.apiPost).toHaveBeenCalledTimes(extraCall - 1)
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(mocks.apiPost).toHaveBeenCalledTimes(extraCall)
+    }
 
-    await act(() => vi.advanceTimersByTimeAsync(60_000))
-    expect(mocks.apiPost).toHaveBeenCalledTimes(11)
+    expect(mocks.logError).not.toHaveBeenCalledWith(
+      "[WebSocket] Ticket retry limit reached.",
+      expect.anything()
+    )
     expect(sockets()).toHaveLength(0)
   })
 })

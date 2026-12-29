@@ -9,7 +9,6 @@ import { URL } from "node:url"
 const helperUrl = new URL("./live-ui-diagnostic.ts", import.meta.url)
 const helperExports = [
   "reportLiveActivityGeometry",
-  "reportLiveAdminQueueState",
   "reportLiveAxeColorContrast",
   "reportLiveAxePaintState",
   "reportLiveA11yPhaseState",
@@ -270,14 +269,12 @@ function reportInChild(calls) {
 
 test("UI diagnostics emit only fixed live project/period labels and bounded measurements", () => {
   const output = reportInChild(`
-    reportLiveAdminQueueState("desktop", 200, true, 1005, true, false, true, true, 1001);
     reportLiveActivityGeometry("mobile", "30-day", true, true, -1000000, 25, -12, 1000001);
   `)
 
   assert.equal(
     output,
-    "UE_LIVE_ADMIN_QUEUE_V1 project=desktop status=200 items_array=true items_count=999 total_valid=true table_visible=false progressbar_visible=true alert_visible=true row_count=999\n" +
-      "UE_LIVE_ACTIVITY_GEOMETRY_V1 project=mobile period=30-day indicator_present=true radio_present=true dx_milli=-999999 dy_milli=25 dw_milli=-12 dh_milli=999999\n"
+    "UE_LIVE_ACTIVITY_GEOMETRY_V1 project=mobile period=30-day indicator_present=true radio_present=true dx_milli=-999999 dy_milli=25 dw_milli=-12 dh_milli=999999\n"
   )
 })
 
@@ -337,10 +334,6 @@ test("UI diagnostics reject untrusted labels, noninteger values, and private obj
   assert.equal(
     reportInChild(`
       const privateValue = { toString() { throw new Error("private-value") } };
-      reportLiveAdminQueueState("desktop\\nprivate", 200, true, 1, true, true, false, false, 1);
-      reportLiveAdminQueueState("desktop", "200\\nprivate", true, 1, true, true, false, false, 1);
-      reportLiveAdminQueueState("desktop", 200, true, privateValue, true, true, false, false, 1);
-      reportLiveAdminQueueState("desktop", 200, true, 1, true, true, false, false, -1);
       reportLiveActivityGeometry("desktop", "30-day\\nprivate", true, true, 0, 0, 0, 0);
       reportLiveActivityGeometry("desktop", "30-day", true, true, NaN, 0, 0, 0);
       reportLiveActivityGeometry("desktop", "30-day", true, true, 0.5, 0, 0, 0);
@@ -352,22 +345,19 @@ test("UI diagnostics reject untrusted labels, noninteger values, and private obj
 
 test("UI diagnostic records are deduplicated and capped per worker process", () => {
   const output = reportInChild(`
-    for (let status = 100; status < 200; status += 1) {
-      reportLiveAdminQueueState("desktop", status, true, status, true, true, false, false, status);
+    reportLiveActivityGeometry("mobile", "90-day", true, true, 1, 2, 3, 4);
+    reportLiveActivityGeometry("mobile", "90-day", true, true, 1, 2, 3, 4);
+    for (let offset = 100; offset < 200; offset += 1) {
+      reportLiveActivityGeometry("desktop", "30-day", true, true, offset, 0, 0, 0);
     }
-    reportLiveActivityGeometry("mobile", "90-day", true, true, 1, 2, 3, 4);
-    reportLiveActivityGeometry("mobile", "90-day", true, true, 1, 2, 3, 4);
   `)
   const lines = output.trimEnd().split("\n")
+  const geometry = (project, period, dx, dy, dw, dh) =>
+    `UE_LIVE_ACTIVITY_GEOMETRY_V1 project=${project} period=${period} indicator_present=true radio_present=true dx_milli=${dx} dy_milli=${dy} dw_milli=${dw} dh_milli=${dh}`
   assert.equal(lines.length, 16)
-  assert.equal(
-    lines[0],
-    "UE_LIVE_ADMIN_QUEUE_V1 project=desktop status=100 items_array=true items_count=100 total_valid=true table_visible=true progressbar_visible=false alert_visible=false row_count=100"
-  )
-  assert.equal(
-    lines.at(-1),
-    "UE_LIVE_ADMIN_QUEUE_V1 project=desktop status=115 items_array=true items_count=115 total_valid=true table_visible=true progressbar_visible=false alert_visible=false row_count=115"
-  )
+  assert.equal(lines[0], geometry("mobile", "90-day", 1, 2, 3, 4))
+  assert.equal(lines[1], geometry("desktop", "30-day", 100, 0, 0, 0))
+  assert.equal(lines.at(-1), geometry("desktop", "30-day", 114, 0, 0, 0))
 })
 
 test("UI phase diagnostics emit one bounded before and after page state per route", () => {

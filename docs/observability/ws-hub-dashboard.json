@@ -1,5 +1,6 @@
 {
   "title": "WebSocket Hub Observability",
+  "uid": "ue-ws-hub",
   "schemaVersion": 39,
   "version": 1,
   "panels": [
@@ -12,7 +13,13 @@
           "legendFormat": "ws-hub"
         }
       ],
-      "datasource": "Prometheus"
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      }
     },
     {
       "type": "stat",
@@ -23,10 +30,16 @@
           "legendFormat": "connections"
         }
       ],
-      "datasource": "Prometheus"
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Active Goroutines",
       "targets": [
         {
@@ -38,10 +51,16 @@
           "legendFormat": "runtime"
         }
       ],
-      "datasource": "Prometheus"
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Broadcast Queue Depth",
       "targets": [
         {
@@ -49,7 +68,13 @@
           "legendFormat": "queue depth"
         }
       ],
-      "datasource": "Prometheus"
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      }
     },
     {
       "type": "stat",
@@ -60,10 +85,16 @@
           "legendFormat": "drops"
         }
       ],
-      "datasource": "Prometheus"
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Messages Delivered Rate",
       "targets": [
         {
@@ -71,10 +102,16 @@
           "legendFormat": "messages/s"
         }
       ],
-      "datasource": "Prometheus"
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Auth Failures by Reason",
       "targets": [
         {
@@ -82,11 +119,17 @@
           "legendFormat": "{{reason}}"
         }
       ],
-      "datasource": "Prometheus"
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      }
     },
     {
-      "type": "graph",
-      "title": "Incoming & Unknown Drops",
+      "type": "timeseries",
+      "title": "Incoming, Unknown & Rate-Limited Drops",
       "targets": [
         {
           "expr": "rate(ws_hub_incoming_drops_total[5m])",
@@ -95,12 +138,22 @@
         {
           "expr": "rate(ws_hub_unknown_msg_type_total[5m])",
           "legendFormat": "unknown type"
+        },
+        {
+          "expr": "rate(ws_hub_replay_join_rate_limited_total[5m])",
+          "legendFormat": "replay joins rate limited"
         }
       ],
-      "datasource": "Prometheus"
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "JetStream Activity",
       "targets": [
         {
@@ -114,12 +167,22 @@
         {
           "expr": "rate(ws_hub_jetstream_replayed_total[5m])",
           "legendFormat": "replayed"
+        },
+        {
+          "expr": "rate(ws_hub_jetstream_dedup_hits_total[5m])",
+          "legendFormat": "duplicates dropped"
         }
       ],
-      "datasource": "Prometheus"
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Resident Memory",
       "targets": [
         {
@@ -127,7 +190,35 @@
           "legendFormat": "RSS bytes"
         }
       ],
-      "datasource": "Prometheus"
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Revocations & Cache Invalidations",
+      "description": "Sessions closed after access was revoked, and authorization caches cleared by the backend.",
+      "targets": [
+        {
+          "expr": "increase(ws_hub_sessions_revoked_total[5m])",
+          "legendFormat": "sessions revoked"
+        },
+        {
+          "expr": "increase(ws_hub_cache_invalidations_total[5m])",
+          "legendFormat": "cache invalidations"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      }
     }
   ]
 }

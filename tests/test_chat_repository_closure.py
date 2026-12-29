@@ -622,7 +622,7 @@ async def test_delete_messages_scopes_delete_to_requested_chat() -> None:
     )
 
 
-async def test_participants_receipts_type_message_and_presence() -> None:
+async def test_participants_receipts_type_and_message() -> None:
     repo, db = _repo()
     db.execute.return_value = _result(scalar=True)
     assert await repo.check_participant(CHAT_ID, USER_ID) is True
@@ -633,9 +633,6 @@ async def test_participants_receipts_type_message_and_presence() -> None:
     assert await repo.get_participants(CHAT_ID) == [USER_ID, OTHER_ID]
     db.execute.return_value = _result(rows=[(USER_ID, NOW)])
     assert await repo.get_read_receipts(CHAT_ID) == [(USER_ID, NOW)]
-
-    db.execute.return_value = _result(scalar_one_or_none="group")
-    assert await repo.get_chat_type(CHAT_ID) == "group"
 
     db.execute.return_value = _result(scalar_one_or_none=None)
     assert await repo.get_message_by_id(CHAT_ID) is None
@@ -658,9 +655,6 @@ async def test_participants_receipts_type_message_and_presence() -> None:
     )
     assert message.sender is None
     db.execute.side_effect = None
-
-    db.execute.return_value = _result(rows=[(USER_ID,), (OTHER_ID,), (USER_ID,)])
-    assert await repo.get_presence_audience(USER_ID) == {OTHER_ID}
 
 
 async def test_set_rls_user_skips_non_postgresql_and_add_reaction_uses_sqlite() -> None:

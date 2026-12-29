@@ -21,7 +21,7 @@ import type { ReactNode } from "react"
  *  - getTypingUsersForChat returns empty array when no typing state.
  *
  * Deferred to (would require MockWebSocket + fake timers):
- *  - Reconnect backoff with MAX_RECONNECT_ATTEMPTS cap.
+ *  - Reconnect backoff with capped delay.
  *  - TYPING_INDICATOR_TIMEOUT_MS firing after timeout.
  *  - parseWsMessage invalid-frame logError path.
  *  - ws.onmessage handling for typing/read/new_message/presence frames.
@@ -460,7 +460,7 @@ describe("useChatWebSocket", () => {
     }
   )
 
-  it("reports the exact terminal reconnect context at the bounded retry limit", async () => {
+  it("keeps reconnecting with capped delay after ten consecutive closes", async () => {
     TestWebSocket.instances = []
     vi.stubGlobal("WebSocket", TestWebSocket)
     vi.spyOn(Math, "random").mockReturnValue(0)
@@ -476,13 +476,17 @@ describe("useChatWebSocket", () => {
     }
 
     mocks.logError.mockClear()
-    act(() => TestWebSocket.instances.at(-1)!.close(1006))
+    for (let extraAttempt = 0; extraAttempt < 2; extraAttempt += 1) {
+      act(() => TestWebSocket.instances.at(-1)!.close(1006))
+      expect(vi.getTimerCount()).toBe(1)
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      expect(TestWebSocket.instances).toHaveLength(12 + extraAttempt)
+    }
 
-    expect(mocks.logError).toHaveBeenCalledWith(
+    expect(mocks.logError).not.toHaveBeenCalledWith(
       "[ws] Max reconnect attempts reached; giving up. Manual reconnect required.",
-      { attempts: 10, lastCode: 1006 }
+      expect.anything()
     )
-    expect(vi.getTimerCount()).toBe(0)
     rendered.unmount()
     vi.unstubAllGlobals()
   })
@@ -953,7 +957,7 @@ describe("useChatWebSocket", () => {
         ?.items.map((message) => message.id)
     ).toEqual(["message-delayed", "message-newer"])
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]).toMatchObject({
-      unread_count: 5,
+      unread_count: 4,
       last_message: { id: "message-newer" },
     })
 
@@ -973,7 +977,7 @@ describe("useChatWebSocket", () => {
     await act(async () => Promise.resolve())
 
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]).toMatchObject({
-      unread_count: 6,
+      unread_count: 4,
       last_message: { id: "message-newer" },
     })
     expect(invalidateQueries).toHaveBeenCalledWith({
@@ -1002,7 +1006,7 @@ describe("useChatWebSocket", () => {
       refetchType: "active",
     })
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]).toMatchObject({
-      unread_count: 7,
+      unread_count: 5,
       last_message: { id: "message-recovery" },
     })
     vi.unstubAllGlobals()
@@ -1345,6 +1349,34 @@ describe("useChatWebSocket", () => {
       room: chatId,
     })
     act(() => socket.onmessage?.({ data: "anonymous-invalid-token" } as MessageEvent))
+
+    session.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it("treats a revoked room as a notice: refreshes the lists and tells the view", async () => {
+    TestWebSocket.instances = []
+    vi.stubGlobal("WebSocket", TestWebSocket)
+    const chatId = "8ef3bb0c-a893-4f74-bdb4-01544a532628"
+    mocks.parseWsMessage.mockReturnValue({
+      type: "error",
+      code: "room_access_revoked",
+      room: chatId,
+    })
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries")
+    const onRoomAccessRevoked = vi.fn()
+    const session = renderHook(
+      () => useChatWebSocket({ currentUserId: "revoked-user", onRoomAccessRevoked }),
+      { wrapper }
+    )
+    await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
+
+    act(() => TestWebSocket.instances[0]?.onmessage?.({ data: "revoked" } as MessageEvent))
+
+    expect(onRoomAccessRevoked).toHaveBeenCalledExactlyOnceWith(chatId)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["notifications"] })
+    expect(mocks.logError).not.toHaveBeenCalled()
 
     session.unmount()
     vi.unstubAllGlobals()

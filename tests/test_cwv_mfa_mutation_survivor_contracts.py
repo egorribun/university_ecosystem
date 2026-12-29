@@ -1,4 +1,4 @@
-"""Focused contracts for CWV and MFA survivors from the previous mutmut run.
+"""Focused contracts for MFA and observability survivors from the previous mutmut run.
 
 The tests in this module pin externally meaningful behaviour at boundaries where
 the broad domain suites previously allowed a mutation to survive.  They avoid
@@ -14,10 +14,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
-from pydantic import SecretStr
 from sqlalchemy.dialects import postgresql
 
-from app.api import cwv as cwv_api
 from app.api.auth import mfa as mfa_api
 from app.auth.constants import MFA_METHOD_EMAIL_OTP, MFA_METHOD_TOTP
 from app.auth.mfa import email_otp as email_otp_module
@@ -25,100 +23,9 @@ from app.auth.mfa import lifecycle as lifecycle_module
 from app.auth.mfa.email_otp import MfaSecurityUnavailable
 from app.auth.mfa.totp import _ct_verify_totp
 from app.core import observability
-from app.services import cwv
-from app.services.cwv import CwvConfigurationError, CwvEnvelopeError, CwvRumBinding
 
 NOW = datetime(2026, 8, 25, 12, 0, tzinfo=UTC)
-SHA = "a" * 40
-DIGEST = "sha256:" + "b" * 64
-SECRET = "cwv-signing-secret-with-at-least-32-bytes"  # pragma: allowlist secret
 MFA_IP = "203.0.113.8"
-
-
-def _binding(**overrides: object) -> CwvRumBinding:
-    values: dict[str, object] = {
-        "enabled": True,
-        "signing_secret": SECRET,
-        "release_sha": SHA,
-        "frontend_image_digest": DIGEST,
-        "deployment_run_id": 123,
-        "deployment_run_attempt": 2,
-        "deployment_url": "https://staging.example.edu",
-        "allowed_origins": ("https://staging.example.edu",),
-        "envelope_ttl_seconds": 300,
-    }
-    values.update(overrides)
-    return CwvRumBinding(**values)
-
-
-def _issued_envelope() -> str:
-    token, _ = cwv.issue_envelope(
-        _binding(),
-        origin="https://staging.example.edu",
-        pathname="/dashboard",
-        device_class="desktop",
-        collector_principal_id="collector-one",
-        gateway_session_id="gateway-session-one",
-        now=NOW,
-        nonce_factory=lambda: "nonce_abcdefghijklmnop",
-    )
-    return token
-
-
-def test_cwv_api_binding_propagates_enabled_setting(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The API adapter must not turn enabled CWV collection into ``None``."""
-
-    values = {
-        "cwv_rum_enabled": True,
-        "cwv_rum_signing_secret": SecretStr(SECRET),
-        "cwv_release_sha": SHA,
-        "cwv_frontend_image_digest": DIGEST,
-        "cwv_deployment_run_id": 123,
-        "cwv_deployment_run_attempt": 2,
-        "cwv_deployment_url": "https://staging.example.edu",
-        "cwv_allowed_origins": "https://staging.example.edu",
-        # Use a non-default TTL so an omitted constructor argument cannot
-        # silently look equivalent to the configured binding.
-        "cwv_envelope_ttl_seconds": 301,
-    }
-    for name, value in values.items():
-        monkeypatch.setattr(cwv_api.settings, name, value)
-
-    binding = cwv_api._binding()
-
-    assert binding.enabled is True
-    assert binding.signing_secret == SECRET
-    assert binding.release_sha == SHA
-    assert binding.frontend_image_digest == DIGEST
-    assert binding.deployment_run_id == 123
-    assert binding.deployment_run_attempt == 2
-    assert binding.deployment_url == "https://staging.example.edu"
-    assert binding.allowed_origins == ("https://staging.example.edu",)
-    assert binding.envelope_ttl_seconds == 301
-
-
-def test_cwv_binding_release_sha_error_message_is_stable() -> None:
-    with pytest.raises(CwvConfigurationError) as exc_info:
-        cwv._validate_binding(_binding(release_sha="not-a-commit"))
-
-    assert str(exc_info.value) == "CWV release SHA is invalid"
-
-
-def test_cwv_expiry_error_message_is_stable() -> None:
-    with pytest.raises(CwvEnvelopeError) as exc_info:
-        cwv.verify_envelope(
-            _binding(), _issued_envelope(), now=NOW + timedelta(seconds=301)
-        )
-
-    assert str(exc_info.value) == "CWV envelope expired or is not yet valid"
-
-
-def test_cwv_route_fragment_on_root_remains_in_core_group() -> None:
-    """A fragment on the root path must be stripped before classification."""
-
-    assert cwv.derive_route_group("/#fragment") == "core"
 
 
 @pytest.mark.asyncio

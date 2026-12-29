@@ -31,20 +31,12 @@ def test_only_valid_argon2id_hashes_are_accepted_by_both_verifiers() -> None:
 
     with patch.object(security, "argon2_hasher", hashers[Type.ID]):
         assert security.verify_password_sync(password, hashes[Type.ID]) is True
-        assert security.verify_and_update_password_sync(password, hashes[Type.ID]) == (
-            True,
-            None,
-        )
 
         for unsupported_type in (Type.I, Type.D):
             variant_hash = hashes[unsupported_type]
             # Prove each fixture is valid before asserting policy rejection.
             assert hashers[unsupported_type].verify(variant_hash, password) is True
             assert security.verify_password_sync(password, variant_hash) is False
-            assert security.verify_and_update_password_sync(password, variant_hash) == (
-                False,
-                None,
-            )
 
 
 def test_malformed_argon2id_and_legacy_bcrypt_shapes_fail_closed() -> None:
@@ -57,9 +49,3 @@ def test_malformed_argon2id_and_legacy_bcrypt_shapes_fail_closed() -> None:
     with patch.object(security, "argon2_hasher", _low_cost_hasher(Type.ID)):
         for hashed_password in unsupported_hashes:
             assert security.verify_password_sync(password, hashed_password) is False
-            assert security.verify_and_update_password_sync(
-                password, hashed_password
-            ) == (
-                False,
-                None,
-            )

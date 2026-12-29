@@ -289,7 +289,7 @@ def test_account_recovery_and_csrf_values_never_reach_log_renderers(
         "NewPassword",
         "NEW_PASSWORD",
         "smtp_password",
-        "elasticsearch_password",
+        "database_password",
         "token_hmac_secret",
         "token-hmac-secret",
         "tokenHmacSecret",
@@ -300,7 +300,6 @@ def test_account_recovery_and_csrf_values_never_reach_log_renderers(
         "jwt_signing_active_secret",
         "ws_hub_internal_secret",
         "idempotency_hmac_secret",
-        "cwv_rum_signing_secret",
     ],
 )
 def test_terminal_credential_families_are_redacted_at_every_depth(
@@ -548,10 +547,7 @@ _SENSITIVE_FILE_CONFIGURATION_FIELDS = frozenset(
         "audit_log_secret",
         "cache_redis_url",
         "csrf_hmac_secret",
-        "cwv_manual_tester_user_ids",
-        "cwv_rum_signing_secret",
         "database_url",
-        "elasticsearch_password",
         "idempotency_hmac_secret",
         "internal_auth_token",
         "internal_hmac_secret",
@@ -603,7 +599,7 @@ def test_file_configuration_fields_have_an_explicit_redaction_disposition() -> N
     assert isinstance(declaration.args[0], ast.Set)
     inventory = ast.literal_eval(declaration.args[0])
 
-    assert len(_SENSITIVE_FILE_CONFIGURATION_FIELDS) == 25
+    assert len(_SENSITIVE_FILE_CONFIGURATION_FIELDS) == 22
     assert len(_NON_SECRET_FILE_CONFIGURATION_IDENTIFIERS) == 4
     assert _SENSITIVE_FILE_CONFIGURATION_FIELDS.isdisjoint(
         _NON_SECRET_FILE_CONFIGURATION_IDENTIFIERS
@@ -646,14 +642,12 @@ def test_file_configuration_redaction_matches_the_reviewed_partition() -> None:
         "rateLimitStorageURI",
         "nats_url",
         "NATS_URL",
-        "cwv_manual_tester_user_ids",
-        "cwvManualTesterUserIds",
     ],
 )
-def test_known_connection_and_private_cohort_fields_are_redacted_at_every_depth(
+def test_known_connection_fields_are_redacted_at_every_depth(
     field_name: str,
 ) -> None:
-    """Exact connection aliases and the private tester cohort are opaque."""
+    """Exact connection aliases are opaque."""
     sensitive_value = "synthetic-value"
     event = {
         field_name: sensitive_value,
@@ -671,25 +665,19 @@ def test_known_connection_and_private_cohort_fields_are_redacted_at_every_depth(
     [
         ("url", "public-resource"),
         ("public_url", "public-resource"),
-        ("cwv_deployment_url", "public-origin"),
         ("storage_s3_endpoint_url", "public-resource"),
         ("user_ids", ["public-user"]),
         ("database_url_configured", True),
         ("database_read_replica_url_configured", True),
-        ("cwv_manual_tester_user_ids_count", 25),
-        ("cwvManualTesterUserIdsConfigured", True),
         ("nats_url_configured", True),
     ],
     ids=[
         "url",
         "public_url",
-        "cwv_deployment_url",
         "storage_s3_endpoint_url",
         "user_ids",
         "database_url_configured",
         "database_read_replica_url_configured",
-        "cwv_manual_tester_user_ids_count",
-        "cwvManualTesterUserIdsConfigured",
         "nats_url_configured",
     ],
 )
@@ -715,10 +703,9 @@ def test_connection_alias_redaction_preserves_public_urls_users_and_metadata(
     [
         "databaseReadReplicaUrl",
         "nats_url",
-        "cwvManualTesterUserIds",
     ],
 )
-def test_context_bound_connections_and_private_cohort_never_reach_renderers(
+def test_context_bound_connections_never_reach_renderers(
     monkeypatch: pytest.MonkeyPatch,
     json_output: bool,
     field_name: str,

@@ -486,3 +486,32 @@ func TestRecoveryLoopDefaultsTheProbeInterval(t *testing.T) {
 
 	require.Eventually(t, func() bool { return !h.AdmissionClosed() }, 5*time.Second, 5*time.Millisecond)
 }
+
+// endsWhileWaiting is alive when it is asked and done when it is waited for,
+// which is a cancellation that arrives during the delay.
+type endsWhileWaiting struct{ context.Context }
+
+func (endsWhileWaiting) Done() <-chan struct{} {
+	done := make(chan struct{})
+	close(done)
+	return done
+}
+
+func TestRecoveryDisconnectDelayStopsWhenCancelledWhileWaiting(t *testing.T) {
+	assert.False(t, recoveryDisconnectDelayFunc(endsWhileWaiting{context.Background()}, time.Hour))
+}
+
+func TestOnlyALostInvalidationConsumerClosesAdmissionAndAsksForAReset(t *testing.T) {
+	h := setupTestHub()
+	h.authCacheAdmissionClosed.Store(false)
+	needReset := false
+
+	h.closeForLostInvalidations(0, &needReset)
+	h.closeForLostInvalidations(uint32(consumerRevocation|consumerChat), &needReset)
+	assert.False(t, h.authCacheAdmissionClosed.Load())
+	assert.False(t, needReset)
+
+	h.closeForLostInvalidations(uint32(consumerInvalidation|consumerRevocation), &needReset)
+	assert.True(t, h.authCacheAdmissionClosed.Load())
+	assert.True(t, needReset)
+}

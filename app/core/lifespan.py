@@ -20,7 +20,6 @@ from app.services.partition_manager import (
     ensure_partitions_exist,
     start_partition_management_scheduler,
 )
-from app.workers.cdc_outbox import CdcOutboxWorker, require_supported_cdc_transport
 from app.workers.outbox import OutboxWorker
 
 _logger = get_logger(__name__)
@@ -58,17 +57,11 @@ async def _startup_database_and_di(app: FastAPI) -> None:
     nats_broker.set_app(app)
 
 
-async def _startup_websocket_and_flags(app: FastAPI) -> None:
-    """Stage 2: WebSocket management and feature flag recovery."""
-    from app.api.ws.connection_manager import ConnectionManager
-    from app.api.ws.presence import start_presence_pubsub
+async def _startup_feature_flags() -> None:
+    """Stage 2: feature flag recovery."""
     from app.core.feature_flags import initialize_feature_flags
 
-    _cm = ConnectionManager()
-    app.state.connection_manager = _cm
-
     await initialize_feature_flags()
-    await start_presence_pubsub()
 
 
 async def _verify_database_readiness() -> None:
@@ -225,9 +218,6 @@ def _start_quarantine_retention_worker(
 
 async def _startup_background_workers(app: FastAPI) -> None:
     """Stage 5: Pub/Sub workers, Outbox, and NATS task processors."""
-    if settings.embedded_cdc_outbox_worker_enabled:
-        require_supported_cdc_transport()
-
     from app.core.nats_broker import NatsTaskBroker
 
     if not hasattr(app.state, "background_tasks"):
@@ -250,23 +240,7 @@ async def _startup_background_workers(app: FastAPI) -> None:
 
     # Boot components from DI container
     if not _is_testing_environment():
-        # CDC and polling are two implementations of the same outbox
-        # delivery, so exactly one may run. CDC wins when enabled because it is
-        # the explicit opt-in; the polling default would otherwise silently
-        # double-publish every DomainEvent.
-        if settings.embedded_cdc_outbox_worker_enabled:
-            cdc_broker = await app.state.dishka_container.get(NatsTaskBroker)
-            cdc_outbox_worker = CdcOutboxWorker(nats_broker=cdc_broker)
-            app.state.cdc_outbox_worker = cdc_outbox_worker
-            app.state.background_tasks.add(
-                asyncio.create_task(
-                    cdc_outbox_worker.run_forever(), name="cdc_outbox_worker"
-                )
-            )
-            _logger.info(
-                "Embedded CdcOutboxWorker enabled; polling OutboxWorker suppressed"
-            )
-        elif settings.embedded_outbox_worker_enabled:
+        if settings.embedded_outbox_worker_enabled:
             outbox_worker = await app.state.dishka_container.get(OutboxWorker)
             outbox_task = asyncio.create_task(
                 outbox_worker.run_forever(), name="outbox_worker"
@@ -340,7 +314,6 @@ async def _periodic_scheduler_loop() -> None:
       blocking for up to 3600 s.
     """
     from app.tasks.cleanups import (
-        cleanup_dead_letter_jobs_task,
         cleanup_email_change_tokens_task,
         cleanup_event_images_task,
         cleanup_mfa_challenges_task,
@@ -349,7 +322,6 @@ async def _periodic_scheduler_loop() -> None:
         cleanup_privacy_artifacts_task,
         cleanup_sessions_task,
         cleanup_stories_task,
-        refresh_business_gauges_task,
     )
 
     async def _kick(task: Any) -> None:
@@ -357,7 +329,8 @@ async def _periodic_scheduler_loop() -> None:
             async with asyncio.timeout(300):
                 await task.kick()
         except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — cleanup task failure must not crash scheduler
-            task_name = type(task).__name__
+            # A broker task is a wrapper function: its type is just "function".
+            task_name = getattr(task, "__name__", type(task).__name__)
             _logger.exception("Cleanup failed for %s", task_name)
             # Increment Prometheus counter for Grafana alerting.
             from app.core.metrics import record_background_task_error
@@ -395,7 +368,6 @@ async def _periodic_scheduler_loop() -> None:
                 cleanup_password_reset_tokens_task,
                 cleanup_email_change_tokens_task,
                 cleanup_mfa_challenges_task,
-                refresh_business_gauges_task,
             ]
 
             if now_utc.hour % 6 == 0:
@@ -404,7 +376,6 @@ async def _periodic_scheduler_loop() -> None:
                 tasks.extend(
                     [
                         cleanup_notifications_task,
-                        cleanup_dead_letter_jobs_task,
                         cleanup_privacy_artifacts_task,
                         cleanup_event_images_task,
                     ]
@@ -494,11 +465,6 @@ def _reset_closed_dishka_container(app: FastAPI) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Granular startup and shutdown orchestration (decomposition)."""
-    # Reject unsupported transport selection before opening resources or
-    # displacing polling. This applies in testing as well as production.
-    if settings.embedded_cdc_outbox_worker_enabled:
-        require_supported_cdc_transport()
-
     # API startup owns this requirement; shared Settings also serve migrations.
     # A worker role label must not bypass validation of an actual API process.
     validate_api_smtp_configuration(
@@ -534,7 +500,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     try:
         # 1. Bootstrapping
         await _startup_database_and_di(app)
-        await _startup_websocket_and_flags(app)
+        await _startup_feature_flags()
 
         # 2. Validation
         await _validate_di_container(app)
@@ -582,7 +548,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 async def _shutdown_subsystems(app: FastAPI) -> None:
     """Graceful termination of all fanned-out components and pools."""
     from app.api.health import set_shutdown_flag
-    from app.api.ws.presence import stop_presence_pubsub
     from app.auth.security import close_hibp_client
     from app.core import nats_broker
     from app.core.database import dispose_database
@@ -590,7 +555,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     from app.core.ratelimit import stop_memory_cleanup_task
     from app.core.ratelimit.strategies.base import close_shared_clients
     from app.core.spicedb import close_global_spicedb_channel
-    from app.services.geolocation import shutdown_geolocation_service
 
     # Signal K8s readiness probe to return
     # 503 so the LB drains in-flight connections before we start tearing down.
@@ -600,13 +564,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     # Signal the periodic scheduler to stop before cancelling tasks,
     # so it exits its current sleep immediately via asyncio.Event.
     _SCHEDULER_STOP.set()
-
-    # Ask the CDC worker to stop before cancelling, so it closes its
-    # logical-replication connection and fallback worker itself. A bare cancel
-    # would leave the replication slot held open by a detached connection.
-    cdc_outbox_worker = getattr(app.state, "cdc_outbox_worker", None)
-    if cdc_outbox_worker is not None:
-        await cdc_outbox_worker.stop()
 
     # Cancel background noise first
     background_tasks_set = getattr(app.state, "background_tasks", None)
@@ -631,7 +588,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
         cleanup.callback(nats_broker.set_app, None)
         cleanup.push_async_callback(nats_broker.broker.close)
         cleanup.push_async_callback(close_hibp_client)
-        cleanup.callback(shutdown_geolocation_service)
         cleanup.callback(shutdown_observability)
         cleanup.push_async_callback(close_global_spicedb_channel)
         cleanup.push_async_callback(stop_memory_cleanup_task)
@@ -643,7 +599,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
 
         cleanup.push_async_callback(shutdown_cache)
         cleanup.callback(webpush.cleanup)
-        cleanup.push_async_callback(stop_presence_pubsub)
 
         # Preserve restart detection even if a provider finalizer raises.
         app.state._state.update(_DISHKA_CONTAINER_CLOSED_STATE)

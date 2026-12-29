@@ -10,14 +10,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.core.config import settings
 from app.deps import cache as cache_module
 from app.deps.cache import (
     CacheEntry,
     MemoryCache,
-    NatsKVCache,
     RedisCache,
-    RedisClusterCache,
     TieredCache,
     cached,
     etag_matches,
@@ -121,176 +118,6 @@ async def test_redis_cache_pattern_scan_without_matches():
 
 
 @pytest.mark.asyncio
-async def test_cluster_backend_success_and_import_fallback(monkeypatch):
-    async def _empty_scan_iter(*, match: str, count: int):
-        if False:
-            yield ""
-
-    cluster_client = SimpleNamespace(
-        get=AsyncMock(
-            return_value=cache_module.json_codec.dumps(
-                {"etag": "e", "payload": {"ok": True}}
-            )
-        ),
-        set=AsyncMock(),
-        delete=AsyncMock(),
-        scan_iter=MagicMock(side_effect=_empty_scan_iter),
-        aclose=AsyncMock(),
-    )
-    cache = RedisClusterCache("redis://cluster", default_ttl=10)
-    with patch(
-        "redis.asyncio.cluster.RedisCluster.from_url", return_value=cluster_client
-    ):
-        await cache._client_lock.acquire()
-        first_task = asyncio.create_task(cache._get_client())
-        await asyncio.sleep(0)
-        second_task = asyncio.create_task(cache._get_client())
-        await asyncio.sleep(0)
-        cache._client_lock.release()
-        first, second = await asyncio.gather(first_task, second_task)
-        assert first is cluster_client
-        assert second is cluster_client
-    assert (await cache.get("key")).payload == {"ok": True}
-    await cache.set("key", {"value": 1}, ttl=0)
-    await cache.invalidate("key", "pattern:*")
-    await cache.close()
-    assert cache._client is None
-
-    async def _match_scan_iter(*, match: str, count: int):
-        yield "pattern:1"
-
-    pattern_client = SimpleNamespace(
-        scan_iter=MagicMock(side_effect=_match_scan_iter),
-        delete=AsyncMock(),
-    )
-    pattern_cache = RedisClusterCache("redis://cluster", default_ttl=10)
-    pattern_cache._client = pattern_client
-    await pattern_cache.invalidate("pattern:*")
-    pattern_client.scan_iter.assert_called_once_with(match="pattern:*", count=100)
-    pattern_client.delete.assert_awaited_once_with("pattern:1")
-
-    sync_close_client = SimpleNamespace(close=AsyncMock())
-    sync_close_cache = RedisClusterCache("redis://cluster", default_ttl=10)
-    sync_close_cache._client = sync_close_client
-    await sync_close_cache.close()
-    sync_close_client.close.assert_awaited_once()
-
-    no_close_cache = RedisClusterCache("redis://cluster", default_ttl=10)
-    no_close_cache._client = SimpleNamespace()
-    await no_close_cache.close()
-
-    fallback = SimpleNamespace()
-    fallback_cache = RedisClusterCache("redis://single", default_ttl=10)
-    with (
-        patch.dict("sys.modules", {"redis.asyncio.cluster": None}),
-        patch.object(cache_module.Redis, "from_url", return_value=fallback),
-    ):
-        assert await fallback_cache._get_client() is fallback
-
-
-@pytest.mark.asyncio
-async def test_nats_kv_cache_roundtrip_pattern_and_error_paths():
-    values: dict[str, bytes] = {}
-
-    class FakeKV:
-        async def get(self, key):
-            value = values.get(key)
-            return SimpleNamespace(value=value) if value is not None else None
-
-        async def put(self, key, value):
-            values[key] = value
-
-        async def keys(self):
-            return list(values)
-
-        async def delete(self, key):
-            values.pop(key, None)
-
-    kv = FakeKV()
-    broker = SimpleNamespace(
-        is_connected=False,
-        js=SimpleNamespace(key_value=AsyncMock(return_value=kv)),
-        connect=AsyncMock(),
-    )
-    cache = NatsKVCache("bucket", default_ttl=15)
-    with patch("app.core.nats_broker.broker", broker):
-        entry = await cache.set("user:1", {"name": "Ada"})
-        loaded = await cache.get("user:1")
-        assert loaded.payload == {"name": "Ada"}
-        assert entry.ttl_seconds == 15
-        assert await cache.get("missing") is None
-        await cache.invalidate("user:*")
-        assert values == {}
-        await cache.close()
-
-    broker.js.key_value.side_effect = RuntimeError("jetstream unavailable")
-    failing_cache = NatsKVCache("bucket", default_ttl=0)
-    with patch("app.core.nats_broker.broker", broker):
-        assert await failing_cache.get("key") is None
-
-
-@pytest.mark.asyncio
-async def test_nats_kv_dcl_connected_and_jetstream_not_ready():
-    kv = SimpleNamespace()
-
-    async def key_value(*, bucket):
-        assert bucket == "bucket"
-        await asyncio.sleep(0)
-        return kv
-
-    broker = SimpleNamespace(
-        is_connected=True,
-        js=SimpleNamespace(key_value=key_value),
-        connect=AsyncMock(),
-    )
-    cache = NatsKVCache("bucket", default_ttl=15)
-    with patch("app.core.nats_broker.broker", broker):
-        first, second = await asyncio.gather(cache._get_kv(), cache._get_kv())
-    assert first is kv
-    assert second is kv
-    broker.connect.assert_not_awaited()
-
-    none_broker = SimpleNamespace(
-        is_connected=True,
-        js=None,
-        connect=AsyncMock(),
-    )
-    with patch("app.core.nats_broker.broker", none_broker):
-        with pytest.raises(RuntimeError, match="JetStream"):
-            await NatsKVCache("bucket", default_ttl=15)._get_kv()
-
-
-@pytest.mark.asyncio
-async def test_nats_kv_cache_write_and_invalidation_fail_closed():
-    kv = SimpleNamespace(
-        put=AsyncMock(side_effect=ConnectionError("offline")),
-        delete=AsyncMock(side_effect=OSError("offline")),
-        keys=AsyncMock(return_value=["user:1"]),
-    )
-    cache = NatsKVCache("bucket", default_ttl=0)
-    cache._kv = kv
-
-    entry = await cache.set("key", {"value": 1})
-    assert entry.payload == {"value": 1}
-    await cache.invalidate("key", "user:*")
-
-    pattern_kv = SimpleNamespace(
-        keys=AsyncMock(return_value=["other:1", "user:1", "user:2"]),
-        delete=AsyncMock(),
-    )
-    pattern_cache = NatsKVCache("bucket", default_ttl=15)
-    pattern_cache._kv = pattern_kv
-    await pattern_cache.invalidate("")
-    await pattern_cache.invalidate("user:*")
-    assert [call.args[0] for call in pattern_kv.delete.await_args_list] == [
-        "user:1",
-        "user:2",
-    ]
-    assert pattern_cache._resolve_ttl(None) == 15
-    assert pattern_cache._resolve_ttl(0) == 0
-
-
-@pytest.mark.asyncio
 async def test_cached_decorator_bound_method_and_tiered_l1_ttl():
     cache = MemoryCache(default_ttl=60)
     set_cache_backend(cache)
@@ -325,13 +152,8 @@ async def test_cached_decorator_bound_method_and_tiered_l1_ttl():
     set_cache_backend(None)
 
 
-def test_cache_backend_factories_and_etag_edges(monkeypatch):
-    monkeypatch.setattr(settings, "cache_enabled", True)
-    monkeypatch.setattr(settings, "cache_backend_normalized", "nats")
-    monkeypatch.setattr(settings, "cache_nats_bucket", "test-bucket")
-    backend = cache_module.create_cache_backend()
-    assert isinstance(backend, NatsKVCache)
-
+def test_shared_backend_is_built_once_and_etag_edges():
+    backend = MemoryCache()
     set_cache_backend(None)
     with patch.object(
         cache_module, "create_cache_backend", return_value=backend

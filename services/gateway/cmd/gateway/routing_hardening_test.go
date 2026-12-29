@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -235,4 +237,37 @@ func TestRunServer_ManagedMetricsServerErrorsAreLoggedAndJoined(t *testing.T) {
 		t.Fatal("runServer did not exit")
 	}
 	require.True(t, shutdownCalled)
+}
+
+// The proxy passes a bodyless 404 on as it is. If gin adds its own page to it,
+// that is a write past "Content-Length: 0", and net/http closes the connection
+// without saying so: the next request on it fails.
+func TestRouterPassesABodylessNotFoundOnAndKeepsTheConnection(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(backend.Close)
+	router, cancel := newRouteBranchRouterWithUpstreams(t, backend.URL, backend.URL)
+	t.Cleanup(cancel)
+	gateway := httptest.NewServer(router)
+	t.Cleanup(gateway.Close)
+
+	// One raw connection: a client would retry a dropped one and hide it.
+	connection, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(t.Context(), "tcp", gateway.Listener.Addr().String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = connection.Close() })
+	require.NoError(t, connection.SetDeadline(time.Now().Add(20*time.Second)))
+	answers := bufio.NewReader(connection)
+
+	for _, attempt := range []string{"first request", "next request on the same connection"} {
+		_, err = io.WriteString(connection, "GET /gone HTTP/1.1\r\nHost: localhost\r\n\r\n")
+		require.NoError(t, err, attempt)
+		response, err := http.ReadResponse(answers, &http.Request{Method: http.MethodGet})
+		require.NoError(t, err, attempt)
+		body, err := io.ReadAll(response.Body)
+		require.NoError(t, err, attempt)
+		require.NoError(t, response.Body.Close())
+		assert.Equal(t, http.StatusNotFound, response.StatusCode, attempt)
+		assert.Empty(t, string(body), attempt)
+	}
 }

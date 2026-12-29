@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 from types import SimpleNamespace
@@ -10,7 +9,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import fakeredis.aioredis
 import pytest
-from nats.js.errors import KeyNotFoundError
 from redis.exceptions import RedisError
 
 from app.deps import cache as module
@@ -18,10 +16,8 @@ from app.deps.cache import (
     BaseCache,
     CacheEntry,
     MemoryCache,
-    NatsKVCache,
     NullCache,
     RedisCache,
-    RedisClusterCache,
     StrictCacheInvalidationError,
     TieredCache,
 )
@@ -92,10 +88,7 @@ _CLIENTS: dict[str, object] = {}
 @pytest.fixture(autouse=True)
 def redis_servers(monkeypatch):
     """Opening a client by URL answers with the fake registered for that URL."""
-    from redis.asyncio.cluster import RedisCluster
-
-    for factory in (module.Redis, RedisCluster):
-        monkeypatch.setattr(factory, "from_url", lambda url, **kwargs: _CLIENTS[url])
+    monkeypatch.setattr(module.Redis, "from_url", lambda url, **kwargs: _CLIENTS[url])
     _CLIENTS.clear()
     yield
     _CLIENTS.clear()
@@ -111,17 +104,6 @@ def _redis(client, ttl: int = 60) -> RedisCache:
     return RedisCache(url=_server(client), default_ttl=ttl)
 
 
-def _cluster(client, ttl: int = 60) -> RedisClusterCache:
-    return RedisClusterCache(url=_server(client), default_ttl=ttl)
-
-
-BACKENDS = pytest.mark.parametrize(
-    ("build", "label"),
-    [(_redis, "Redis cache"), (_cluster, "Redis cluster")],
-    ids=["single", "cluster"],
-)
-
-
 def _envelope(**fields) -> str:
     values = {
         "etag": "tag-1",
@@ -133,15 +115,12 @@ def _envelope(**fields) -> str:
     return json.dumps({k: v for k, v in values.items() if v is not None})
 
 
-@BACKENDS
 @pytest.mark.asyncio
-async def test_a_stored_entry_is_read_back_with_its_metadata(
-    build, label, clock, commands
-):
+async def test_a_stored_entry_is_read_back_with_its_metadata(clock, commands):
     client = _fake_redis()
     await client.set("news:1", _envelope())
 
-    entry = await build(client).get("news:1")
+    entry = await _redis(client).get("news:1")
 
     assert entry == CacheEntry(
         etag="tag-1",
@@ -152,21 +131,19 @@ async def test_a_stored_entry_is_read_back_with_its_metadata(
     assert commands == [("hit", "redis"), ("get", True, True)]
 
 
-@BACKENDS
 @pytest.mark.asyncio
-async def test_an_absent_key_is_a_miss_and_not_a_failed_command(build, label, commands):
-    assert await build(_fake_redis()).get("news:absent") is None
+async def test_an_absent_key_is_a_miss_and_not_a_failed_command(commands):
+    assert await _redis(_fake_redis()).get("news:absent") is None
 
     assert commands == [("miss", "redis"), ("get", True, True)]
 
 
-@BACKENDS
 @pytest.mark.asyncio
-async def test_an_entry_without_times_counts_as_written_now(build, label, clock):
+async def test_an_entry_without_times_counts_as_written_now(clock):
     client = _fake_redis()
     await client.set("news:1", _envelope(stored_at=None, ttl_seconds=None))
 
-    entry = await build(client).get("news:1")
+    entry = await _redis(client).get("news:1")
 
     assert (entry.stored_at, entry.ttl_seconds) == (NOW, 0.0)
 
@@ -201,36 +178,15 @@ async def test_a_damaged_entry_is_deleted_and_reported_by_digest(commands):
     ]
 
 
-@pytest.mark.asyncio
-async def test_a_damaged_cluster_entry_is_a_miss_reported_by_digest(commands):
-    client = AsyncMock()
-    client.get.return_value = "{not json"
-
-    with captured_log_events(module) as events:
-        assert await _cluster(client).get("user:\udcff") is None
-
-    assert events == [
-        {
-            "event": "Invalid cache payload in cluster",
-            "log_level": "debug",
-            "cache_key_fingerprint": PLAIN_DIGEST,
-        }
-    ]
-    assert commands == [("get", False, True)]
-
-
 @pytest.mark.parametrize("error", [RedisError("down"), OSError("down")])
-@BACKENDS
 @pytest.mark.asyncio
-async def test_an_unreachable_server_reads_as_a_miss_with_a_warning(
-    build, label, error, commands
-):
+async def test_an_unreachable_server_reads_as_a_miss_with_a_warning(error, commands):
     with captured_log_events(module) as events:
-        assert await build(_broken_client(error)).get("user:\udcff") is None
+        assert await _redis(_broken_client(error)).get("user:\udcff") is None
 
     assert events == [
         {
-            "event": f"{label} get failed",
+            "event": "Redis cache get failed",
             "log_level": "warning",
             "cache_key_fingerprint": PLAIN_DIGEST,
             "error_type": type(error).__name__,
@@ -251,13 +207,12 @@ async def test_an_unreachable_server_reads_as_a_miss_with_a_warning(
         (-5, None, None),
     ],
 )
-@BACKENDS
 @pytest.mark.asyncio
 async def test_a_written_entry_expires_after_the_requested_time(
-    build, label, default_ttl, ttl, kept_for, clock, commands
+    default_ttl, ttl, kept_for, clock, commands
 ):
     client = _fake_redis()
-    cache = build(client, default_ttl)
+    cache = _redis(client, default_ttl)
 
     entry = await cache.set("news:1", {"b": 2, "a": 1}, ttl=ttl)
 
@@ -274,10 +229,9 @@ async def test_a_written_entry_expires_after_the_requested_time(
     assert commands == [("set", True, True)]
 
 
-@BACKENDS
 @pytest.mark.asyncio
-async def test_the_etag_depends_only_on_the_content(build, label):
-    cache = build(_fake_redis())
+async def test_the_etag_depends_only_on_the_content():
+    cache = _redis(_fake_redis())
 
     first = await cache.set("news:1", {"a": 1, "b": 2})
     reordered = await cache.set("news:2", {"b": 2, "a": 1})
@@ -288,11 +242,10 @@ async def test_the_etag_depends_only_on_the_content(build, label):
     assert len(first.etag) == 64
 
 
-@BACKENDS
 @pytest.mark.asyncio
-async def test_a_failed_write_still_returns_the_value_and_warns(build, label, commands):
+async def test_a_failed_write_still_returns_the_value_and_warns(commands):
     with captured_log_events(module) as events:
-        entry = await build(_broken_client(OSError("down"))).set(
+        entry = await _redis(_broken_client(OSError("down"))).set(
             "user:\udcff", {"a": 1}
         )
 
@@ -301,7 +254,7 @@ async def test_a_failed_write_still_returns_the_value_and_warns(build, label, co
     assert entry.ttl_seconds == 60.0
     assert events == [
         {
-            "event": f"{label} set failed",
+            "event": "Redis cache set failed",
             "log_level": "warning",
             "cache_key_fingerprint": PLAIN_DIGEST,
             "error_type": "OSError",
@@ -310,30 +263,26 @@ async def test_a_failed_write_still_returns_the_value_and_warns(build, label, co
     assert commands == [("set", False, True)]
 
 
-@BACKENDS
 @pytest.mark.asyncio
-async def test_invalidation_removes_named_keys_and_pattern_matches_only(
-    build, label, commands
-):
+async def test_invalidation_removes_named_keys_and_pattern_matches_only(commands):
     client = _fake_redis()
     wanted = [f"news:list:{number}" for number in range(250)]
     for key in [*wanted, "news:1", "news:2", "events:1"]:
         await client.set(key, "x")
 
-    await build(client).invalidate("", "news:1", "news:list:*")
+    await _redis(client).invalidate("", "news:1", "news:list:*")
 
     assert sorted(await client.keys("*")) == ["events:1", "news:2"]
     assert commands == [("invalidate", True, True)]
 
 
-@BACKENDS
 @pytest.mark.asyncio
-async def test_invalidating_nothing_does_not_reach_the_server(build, label, commands):
+async def test_invalidating_nothing_does_not_reach_the_server(commands):
     client = _broken_client(OSError("down"))
 
     with captured_log_events(module) as events:
-        await build(client).invalidate()
-        await build(client).invalidate("")
+        await _redis(client).invalidate()
+        await _redis(client).invalidate("")
 
     assert events == []
     assert commands == []
@@ -341,40 +290,16 @@ async def test_invalidating_nothing_does_not_reach_the_server(build, label, comm
 
 
 @pytest.mark.asyncio
-async def test_cluster_invalidation_deletes_one_key_per_command():
-    """Keys of one call may live in different hash slots."""
-    client = AsyncMock()
-
-    async def matches(match, count):
-        for key in ("news:list:1", "news:list:2"):
-            yield key
-
-    client.scan_iter = matches
-
-    await _cluster(client).invalidate("news:1", "news:2", "news:list:*")
-
-    assert [call.args for call in client.delete.await_args_list] == [
-        ("news:1",),
-        ("news:2",),
-        ("news:list:1",),
-        ("news:list:2",),
-    ]
-
-
-@BACKENDS
-@pytest.mark.asyncio
-async def test_a_failed_invalidation_is_reported_with_at_most_five_digests(
-    build, label, commands
-):
+async def test_a_failed_invalidation_is_reported_with_at_most_five_digests(commands):
     keys = ["user:\udcff"] + [f"news:{number}" for number in range(7)]
 
     with captured_log_events(module) as events:
-        await build(_broken_client(RedisError("down"))).invalidate(*keys)
+        await _redis(_broken_client(RedisError("down"))).invalidate(*keys)
 
     (event,) = events
     digests = event.pop("cache_key_fingerprints")
     assert event == {
-        "event": f"{label} invalidate failed",
+        "event": "Redis cache invalidate failed",
         "log_level": "warning",
         "cache_key_count": 8,
         "error_type": "RedisError",
@@ -385,33 +310,26 @@ async def test_a_failed_invalidation_is_reported_with_at_most_five_digests(
     assert commands == [("invalidate", False, True)]
 
 
-@BACKENDS
 @pytest.mark.asyncio
-async def test_strict_invalidation_confirms_a_shared_delete(build, label):
+async def test_strict_invalidation_confirms_a_shared_delete():
     client = _fake_redis()
     await client.set("news:1", "x")
     await client.set("news:2", "x")
-    cache = build(client)
+    cache = _redis(client)
 
     assert await cache.invalidate_strict("news:1", "news:1") == "shared"
     assert await client.keys("*") == ["news:2"]
     assert await cache.invalidate_strict() == "shared"
 
 
-@pytest.mark.parametrize(
-    ("build", "message"),
-    [
-        (_redis, "Redis invalidation failed"),
-        (_cluster, "Redis cluster invalidation failed"),
-    ],
-    ids=["single", "cluster"],
-)
 @pytest.mark.asyncio
-async def test_strict_invalidation_fails_loudly_when_the_server_does(build, message):
+async def test_strict_invalidation_fails_loudly_when_the_server_does():
     failure = RedisError("down")
 
-    with pytest.raises(StrictCacheInvalidationError, match=f"^{message}$") as raised:
-        await build(_broken_client(failure)).invalidate_strict("news:1")
+    with pytest.raises(
+        StrictCacheInvalidationError, match=r"^Redis invalidation failed$"
+    ) as raised:
+        await _redis(_broken_client(failure)).invalidate_strict("news:1")
 
     assert raised.value.__cause__ is failure
 
@@ -469,33 +387,16 @@ async def test_the_disabled_cache_hands_the_value_back_without_keeping_it(clock)
     assert await cache.get("news:1") is None
 
 
-@pytest.mark.parametrize(
-    ("factory", "options"),
-    [
-        (RedisCache, {"encoding": "utf-8", "retry_on_timeout": True}),
-        (RedisClusterCache, {}),
-    ],
-    ids=["single", "cluster"],
-)
 @pytest.mark.asyncio
-async def test_one_client_with_bounded_timeouts_is_opened_on_first_use(
-    factory, options, monkeypatch
-):
+async def test_one_client_with_bounded_timeouts_is_opened_on_first_use(monkeypatch):
     opened = []
 
     def from_url(url, **kwargs):
         opened.append((url, kwargs))
         return MagicMock()
 
-    if factory is RedisCache:
-        monkeypatch.setattr(module.Redis, "from_url", from_url)
-        monkeypatch.setattr(module, "settings", SimpleNamespace(redis_pool_size=7))
-        options = {**options, "max_connections": 7}
-    else:
-        from redis.asyncio.cluster import RedisCluster
-
-        monkeypatch.setattr(RedisCluster, "from_url", from_url)
-    cache = factory(url="redis://cache.test:6379/0", default_ttl=60)
+    monkeypatch.setattr(module.Redis, "from_url", from_url)
+    cache = RedisCache(url="redis://cache.test:6379/0", default_ttl=60)
 
     first = await cache.get_client()
 
@@ -508,7 +409,9 @@ async def test_one_client_with_bounded_timeouts_is_opened_on_first_use(
                 "health_check_interval": 30,
                 "socket_timeout": 5.0,
                 "socket_connect_timeout": 5.0,
-                **options,
+                "encoding": "utf-8",
+                "retry_on_timeout": True,
+                "max_connections": 20,
             },
         )
     ]
@@ -525,39 +428,6 @@ async def test_the_pool_size_defaults_to_twenty_connections(monkeypatch):
     await RedisCache(url="redis://cache.test", default_ttl=60)._get_client()
 
     assert opened[0]["max_connections"] == 20
-
-
-@pytest.mark.asyncio
-async def test_without_cluster_support_a_single_server_client_is_opened(monkeypatch):
-    opened = []
-    monkeypatch.setitem(__import__("sys").modules, "redis.asyncio.cluster", None)
-    monkeypatch.setattr(
-        module.Redis,
-        "from_url",
-        lambda url, **kwargs: opened.append((url, kwargs)) or "single",
-    )
-    cache = RedisClusterCache(url="redis://cache.test", default_ttl=60)
-
-    with captured_log_events(module) as events:
-        assert await cache.get_client() == "single"
-
-    assert opened == [
-        (
-            "redis://cache.test",
-            {
-                "decode_responses": True,
-                "health_check_interval": 30,
-                "socket_timeout": 5.0,
-                "socket_connect_timeout": 5.0,
-            },
-        )
-    ]
-    assert events == [
-        {
-            "event": "redis cluster not available, fallback to single",
-            "log_level": "warning",
-        }
-    ]
 
 
 class _ClosedByAclose:
@@ -586,13 +456,10 @@ class _ClosedByAwaitedClose:
     ("client_type", "how"),
     [(_ClosedByAclose, "aclose"), (_ClosedByAwaitedClose, "close")],
 )
-@BACKENDS
 @pytest.mark.asyncio
-async def test_closing_releases_the_client_once(
-    build, label, client_type, how, commands
-):
+async def test_closing_releases_the_client_once(client_type, how, commands):
     client = client_type()
-    cache = build(client)
+    cache = _redis(client)
     await cache.get_client()
 
     await cache.close()
@@ -618,27 +485,23 @@ async def test_closing_accepts_a_client_with_a_plain_close():
 
 
 @pytest.mark.parametrize(
-    ("build", "message"),
-    [
-        (_redis, "Failed to close Redis client"),
-        (_cluster, "Failed to close Redis cluster client"),
-    ],
-    ids=["single", "cluster"],
-)
-@pytest.mark.parametrize(
     "error", [RedisError("x"), OSError("x"), AttributeError("x")], ids=type
 )
 @pytest.mark.asyncio
-async def test_a_failing_close_is_reported_and_swallowed(
-    build, message, error, commands
-):
-    cache = build(_ClosedByAclose(error))
+async def test_a_failing_close_is_reported_and_swallowed(error, commands):
+    cache = _redis(_ClosedByAclose(error))
     await cache.get_client()
 
     with captured_log_events(module) as events:
         await cache.close()
 
-    assert events == [{"event": message, "log_level": "debug", "exc_info": True}]
+    assert events == [
+        {
+            "event": "Failed to close Redis client",
+            "log_level": "debug",
+            "exc_info": True,
+        }
+    ]
     assert commands == [("close", False, True)]
 
 
@@ -947,210 +810,22 @@ async def test_a_memory_cache_needs_no_shared_level_unless_told_to():
     assert await MemoryCache().invalidate_strict("news:1") == "process_only"
 
 
-# -- NATS key-value store -------------------------------------------------------
-
-
-def _broker(bucket, *, connected: bool = True) -> SimpleNamespace:
-    return SimpleNamespace(
-        is_connected=connected,
-        connect=AsyncMock(),
-        js=SimpleNamespace(key_value=AsyncMock(return_value=bucket)),
-    )
-
-
-@pytest.fixture
-def nats_cache(monkeypatch):
-    def build(kv) -> NatsKVCache:
-        monkeypatch.setattr("app.core.nats_broker.broker", _broker(kv))
-        return NatsKVCache(bucket="ue_cache", default_ttl=60)
-
-    return build
-
-
-@pytest.mark.parametrize(
-    ("age", "ttl_seconds", "served"),
-    [(29, 30.0, True), (30, 30.0, False), (10**6, 0.0, True), (0.5, 1.0, True)],
-)
-@pytest.mark.asyncio
-async def test_a_nats_entry_is_served_until_its_deadline(
-    age, ttl_seconds, served, clock, nats_cache
-):
-    kv = AsyncMock()
-    kv.get.return_value = SimpleNamespace(
-        value=_envelope(stored_at=NOW - age, ttl_seconds=ttl_seconds).encode()
-    )
-
-    entry = await nats_cache(kv).get("news:1")
-
-    kv.get.assert_awaited_once_with("news=3a1")
-    assert (entry is not None) is served
-    if served:
-        assert entry == CacheEntry(
-            etag="tag-1",
-            payload={"name": "value"},
-            stored_at=NOW - age,
-            ttl_seconds=ttl_seconds,
-        )
-
-
-@pytest.mark.asyncio
-async def test_a_nats_entry_without_metadata_counts_as_new_and_unbounded(
-    clock, nats_cache
-):
-    kv = AsyncMock()
-    kv.get.return_value = SimpleNamespace(value=b'{"payload": 1}')
-
-    entry = await nats_cache(kv).get("news:1")
-
-    assert entry == CacheEntry(etag="", payload=1, stored_at=NOW, ttl_seconds=0.0)
-
-
-@pytest.mark.asyncio
-async def test_a_failed_nats_read_is_a_miss_reported_by_digest(nats_cache):
-    kv = AsyncMock()
-    kv.get.side_effect = OSError("down")
-
-    with captured_log_events(module) as events:
-        assert await nats_cache(kv).get("news:1") is None
-
-    assert events == [
-        {
-            "event": "NATS KV get failed",
-            "log_level": "debug",
-            "cache_key_fingerprint": _short_digest(b"news:1"),
-            "error_type": "OSError",
-        }
-    ]
-
-
-@pytest.mark.asyncio
-async def test_a_nats_write_stores_what_the_reader_gets_back(clock, nats_cache):
-    kv = AsyncMock()
-    cache = nats_cache(kv)
-
-    written = await cache.set("news:1", {"name": "value"}, ttl=30)
-    kv.get.return_value = SimpleNamespace(value=kv.put.await_args.args[1])
-
-    assert await cache.get("news:1") == written
-    assert (written.stored_at, written.ttl_seconds) == (NOW, 30.0)
-    assert kv.put.await_args.args[0] == "news=3a1"
-
-
-@pytest.mark.asyncio
-async def test_a_failed_nats_write_still_answers_and_is_reported_by_digest(
-    clock, nats_cache
-):
-    kv = AsyncMock()
-    kv.put.side_effect = OSError("down")
-
-    with captured_log_events(module) as events:
-        written = await nats_cache(kv).set("news:1", [1])
-
-    assert written.payload == [1]
-    assert events == [
-        {
-            "event": "NATS KV set failed",
-            "log_level": "warning",
-            "cache_key_fingerprint": _short_digest(b"news:1"),
-            "error_type": "OSError",
-        }
-    ]
-
-
-@pytest.mark.asyncio
-async def test_a_strict_nats_invalidation_deletes_every_key_or_says_why(nats_cache):
-    kv = AsyncMock()
-    kv.delete.side_effect = [KeyNotFoundError(), None]
-
-    assert await nats_cache(kv).invalidate_strict("news:1", "news:2") == "shared"
-    assert [call.args for call in kv.delete.await_args_list] == [
-        ("news=3a1",),
-        ("news=3a2",),
-    ]
-
-    failure = OSError("down")
-    kv.delete.side_effect = failure
-    with pytest.raises(
-        StrictCacheInvalidationError, match=r"^NATS KV invalidation failed$"
-    ) as refused:
-        await nats_cache(kv).invalidate_strict("news:1")
-    assert refused.value.__cause__ is failure
-
-
-@pytest.mark.asyncio
-async def test_the_nats_bucket_is_opened_once_after_connecting():
-    bucket = AsyncMock()
-    broker = _broker(bucket, connected=False)
-
-    async def take_a_turn() -> None:
-        # One turn of the loop: the second caller arrives while this one connects.
-        await asyncio.sleep(0)
-
-    broker.connect.side_effect = take_a_turn
-    cache = NatsKVCache(bucket="ue_cache", default_ttl=60)
-
-    with patch("app.core.nats_broker.broker", broker):
-        scopes = await asyncio.gather(
-            cache.invalidate_strict("news:1"), cache.invalidate_strict("news:2")
-        )
-
-    assert scopes == ["shared", "shared"]
-    assert bucket.delete.await_count == 2
-    broker.connect.assert_awaited_once_with()
-    broker.js.key_value.assert_awaited_once_with(bucket="ue_cache")
-
-
-@pytest.mark.asyncio
-async def test_a_broker_without_jetstream_is_an_unavailable_cache():
-    broker = SimpleNamespace(is_connected=True, connect=AsyncMock(), js=None)
-
-    with (
-        patch("app.core.nats_broker.broker", broker),
-        pytest.raises(
-            StrictCacheInvalidationError,
-            match=r"^NATS KV invalidation failed$",
-        ) as refused,
-    ):
-        await NatsKVCache(bucket="ue_cache", default_ttl=60).invalidate_strict("a:1")
-
-    assert isinstance(refused.value.__cause__, module.CacheBackendUnavailable)
-    assert str(refused.value.__cause__) == "NATS JetStream not initialized"
-    broker.connect.assert_not_awaited()
-
-
 # -- retention bounds ----------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("bucket_ttl", "bounded"),
-    [(1, True), (60, True), (61, False), (0, False), (None, False), (True, False)],
-)
 @pytest.mark.asyncio
-async def test_a_nats_bucket_must_expire_entries_within_the_bound(
-    bucket_ttl, bounded, nats_cache
-):
-    kv = AsyncMock()
-    kv.status.return_value = SimpleNamespace(ttl=bucket_ttl)
-
-    assert await module.supports_bounded_retention(nats_cache(kv), 60) is bounded
-
-
-@pytest.mark.asyncio
-async def test_retention_of_tiers_needs_both_of_them(nats_cache):
-    kv = AsyncMock()
-    kv.status.side_effect = OSError("down")
+async def test_retention_of_tiers_needs_both_of_them():
     memory = MemoryCache(default_ttl=60, max_size=8)
 
     assert await module.supports_bounded_retention(memory, 60) is True
     assert await module.supports_bounded_retention(TieredCache(memory, memory), 60)
-    assert not await module.supports_bounded_retention(nats_cache(kv), 60)
-    assert not await module.supports_bounded_retention(
-        TieredCache(memory, nats_cache(kv)), 60
-    )
-    assert not await module.supports_bounded_retention(
-        TieredCache(nats_cache(kv), memory), 60
-    )
     assert not await module.supports_bounded_retention(BaseCache(), 60)
+    assert not await module.supports_bounded_retention(
+        TieredCache(memory, BaseCache()), 60
+    )
+    assert not await module.supports_bounded_retention(
+        TieredCache(BaseCache(), memory), 60
+    )
 
 
 @pytest.mark.parametrize(
@@ -1186,7 +861,6 @@ def _settings(**values) -> SimpleNamespace:
         "cache_redis_url": "redis://cache.test",
         "cache_default_ttl_seconds": 45,
         "cache_l1_ttl_seconds": 7,
-        "cache_nats_bucket": "bucket-a",
     }
     base.update(values)
     return SimpleNamespace(**{k: v for k, v in base.items() if v is not Ellipsis})
@@ -1205,12 +879,6 @@ async def _describe(cache) -> tuple:
         except StrictCacheInvalidationError:
             return ("memory", ttl, True)
         return ("memory", ttl, False)
-    if isinstance(cache, NatsKVCache):
-        bucket = AsyncMock()
-        broker = _broker(bucket)
-        with patch("app.core.nats_broker.broker", broker):
-            ttl = (await cache.set("probe", 1)).ttl_seconds
-        return ("nats", broker.js.key_value.await_args.kwargs["bucket"], ttl)
     client = _CLIENTS["redis://cache.test"] = AsyncMock()
     assert await cache.get_client() is client
     return ("redis", "redis://cache.test", (await cache.set("probe", 1)).ttl_seconds)
@@ -1241,11 +909,6 @@ _REDIS = ("redis", "redis://cache.test", 45)
         ),
         ({"cache_backend": "tiered", "cache_redis_url": ""}, ("memory", 7, True)),
         ({"cache_backend": "tiered", "cache_redis_url": None}, ("memory", 7, True)),
-        ({"cache_backend": "nats"}, ("nats", "bucket-a", 45)),
-        (
-            {"cache_backend": "nats", "cache_nats_bucket": ...},
-            ("nats", "ue_cache", 45),
-        ),
         (
             {"cache_default_ttl_seconds": ...},
             ("redis", "redis://cache.test", 0),

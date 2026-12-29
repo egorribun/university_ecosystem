@@ -1,7 +1,6 @@
 import contextlib
 import uuid
 from datetime import datetime
-from typing import Any, cast
 
 from app.core.logging import get_logger
 from app.repositories.unit_of_work import UnitOfWork
@@ -125,24 +124,7 @@ class NewsService:
             await self.uow.commit()
         return bool(liked)
 
-    async def get_news(
-        self, news_id: uuid.UUID, user_id: uuid.UUID | None = None
-    ) -> NewsDTO | None:
-        likes_count, is_liked = await self.repo.get_with_interactions(news_id, user_id)
-        news: Any = await self.repo.get(news_id)
-        if news is None:
-            return None
-        if isinstance(news, NewsDTO):
-            return news.model_copy(
-                update={"likes_count": likes_count, "is_liked": is_liked}
-            )
-        news.likes_count = likes_count
-        news.is_liked = is_liked
-        return cast("NewsDTO", news)
-
-    async def get_news_item(
-        self, news_id: uuid.UUID, user_id: uuid.UUID | None = None
-    ) -> NewsDTO | None:
+    async def get_news_item(self, news_id: uuid.UUID) -> NewsDTO | None:
         return await self.repo.get(news_id)
 
     async def update_news(
@@ -203,10 +185,6 @@ class NewsService:
         await self.repo.delete(news_id)
         async with self.uow:
             await self.uow.commit()
-
-        from app.services import search_indexer
-
-        await search_indexer.remove_document(search_indexer.NEWS_INDEX, news_id)
 
         # The legacy news_images key has no news-specific ownership proof.
         # Retain the object until uploads carry a verifiable owner key.

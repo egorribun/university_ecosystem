@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import fakeredis.aioredis
@@ -37,9 +36,7 @@ async def test_postcommit_completion_failure_keeps_database_result(
     cache = fakeredis.aioredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(cache_module, "get_cache_client", AsyncMock(return_value=cache))
     monkeypatch.setattr(
-        command_service,
-        "ws_manager",
-        SimpleNamespace(is_online=lambda _user_id: False),
+        command_service.presence_service, "is_online", AsyncMock(return_value=False)
     )
 
     user = await user_factory()
@@ -137,9 +134,7 @@ async def test_message_without_idempotency_key_skips_cache_completion(
 ):
     monkeypatch.setattr(cache_module, "get_cache_client", AsyncMock())
     monkeypatch.setattr(
-        command_service,
-        "ws_manager",
-        SimpleNamespace(is_online=lambda _user_id: False),
+        command_service.presence_service, "is_online", AsyncMock(return_value=False)
     )
     monkeypatch.setattr(command_service, "_change_idempotency_slot", AsyncMock())
 

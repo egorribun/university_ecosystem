@@ -50,7 +50,6 @@ class _SessionCache:
     def __init__(self) -> None:
         self.entries: dict[str, dict] = {}
         self.created: list[dict] = []
-        self.seen: list[str] = []
         self.invalidated: list[str] = []
         self.revoked: list[tuple[str, datetime | None]] = []
 
@@ -59,9 +58,6 @@ class _SessionCache:
 
     async def create_session(self, **data) -> None:
         self.created.append(data)
-
-    async def update_last_seen(self, jti: str) -> None:
-        self.seen.append(jti)
 
     async def invalidate_session_cache(self, jti: str) -> None:
         self.invalidated.append(jti)
@@ -385,16 +381,15 @@ async def test_cached_session_of_another_user_is_rejected(world):
     error = await _refusal(world.resolve())
 
     assert error.detail == REJECTED
-    assert world.cache.seen == []
+    assert world.cache.created == []
 
 
-async def test_cache_hit_refreshes_the_entry_and_does_not_rewrite_it(world):
+async def test_cache_hit_does_not_rewrite_the_entry(world):
     user, session = await world.signed_in()
     world.cache.entries[session.jti] = {"user_id": str(user.id)}
 
     await world.resolve()
 
-    assert world.cache.seen == [session.jti]
     assert world.cache.created == []
 
 
@@ -411,7 +406,6 @@ async def test_cache_miss_stores_the_validated_session(world):
 
     await world.resolve()
 
-    assert world.cache.seen == []
     [entry] = world.cache.created
     assert entry["jti"] == session.jti
     assert entry["user_id"] == user.id

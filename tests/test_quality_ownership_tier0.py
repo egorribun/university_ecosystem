@@ -44,7 +44,6 @@ SECURITY_MODULES_OUTSIDE_DIRECTORY_RULES = (
     "app/core/config/security.py",
     "app/core/config/mixins/jwt_settings.py",
     "app/core/spicedb.py",
-    "app/api/ws/authenticator.py",
     "app/api/sessions.py",
     "app/services/mfa_challenge_cleanup.py",
     "app/services/session_service.py",

@@ -82,20 +82,19 @@ headings (`font-semibold`). Markup uses no heavier weight utility.
 ## Override Pattern (intentional, NOT drift)
 
 Some tokens are **deliberately redefined** in scoped contexts to give a
-themed page bigger typography or a scoped value. The
-canonical example:
+themed page or responsive container a scoped value. The canonical example:
 
 ```css
-/* primitives.css → semantic baseline */
-:root {
-  --fs-card-title: 1rem;
-  --fs-hero: 2rem;
+/* schedule.css → desktop week-grid baseline */
+.schedule-theme {
+  --sched-grid-col-min: 169px;
 }
 
-/* dashboard.css → bigger typography on .dashboard-theme */
-.dashboard-theme {
-  --fs-card-title: 1.125rem; /* INTENTIONAL */
-  --fs-hero: 3rem; /* INTENTIONAL */
+/* schedule.css → fluid column width inside a narrower container */
+@container sched-grid (max-width: 900px) {
+  .sched-scroll-wrapper {
+    --sched-grid-col-min: clamp(130px, 18cqi, 180px); /* INTENTIONAL */
+  }
 }
 ```
 
@@ -116,16 +115,14 @@ The canonical box-shadow focus-ring primitive is:
 ```css
 /* primitives.css */
 --focus-ring-default: 0 0 0 2px var(--color-brand);
---focus-ring-thick: 0 0 0 3px var(--color-brand);
 --focus-ring-isolated: var(--raw-shadow-focus); /* WCAG-AA double-ring */
 ```
 
-Use `--focus-ring-default` for most cases. Use `--focus-ring-thick` when
-the visual demands more emphasis (large buttons, hero CTAs). Use
-`--focus-ring-isolated` for elements rendered on **colored backgrounds**
-where the solid brand color alone would have insufficient contrast — the
-double-ring (2px bg-page + 4px primary-main) provides a WCAG-AA compliant
-focus indicator regardless of the underlying background.
+Use `--focus-ring-default` for most cases. Use `--focus-ring-isolated` for
+elements rendered on **colored backgrounds** where the solid brand color alone
+would have insufficient contrast — the double-ring (2px bg-page + 4px
+primary-main) provides a WCAG-AA compliant focus indicator regardless of the
+underlying background.
 
 These tokens are **CSS-only primitives**. Use them via `box-shadow`,
 including the `inset` variant:

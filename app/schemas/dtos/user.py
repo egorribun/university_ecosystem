@@ -83,13 +83,3 @@ class UserEducationDTO(DTOModel):
     track: str | None
     program: str | None
     record_book_number: str | None
-
-
-class UserListingDTO(DTOModel):
-    id: uuid.UUID
-    email: str
-    role: UserRole
-    full_name: str | None = None
-    avatar_url: str | None = None
-    is_active: bool
-    created_at: datetime

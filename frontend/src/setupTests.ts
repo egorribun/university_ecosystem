@@ -9,7 +9,6 @@ import { server } from "./tests/mocks/server"
 import { cleanup, configure } from "@testing-library/react"
 import {
   handlers as defaultHandlers,
-  resetAdminDeadLetterJobs,
   resetTestEvents,
   resetTestMfa,
   resetTestSessions,
@@ -21,6 +20,7 @@ import { etagCache, responseCache } from "./api/interceptors/etagCache"
 import { acceptBrowserSessionGeneration } from "./stores/sessionEpoch"
 import { validateRequestBody, validateResponseBody } from "./tests/contractValidator"
 import { installStrictConsole, resetStrictConsoleDiagnostics } from "./tests/strictConsole"
+import { installPointerCaptureStubs } from "./test/pointerCaptureStubs"
 
 expect.extend(toHaveNoViolations)
 
@@ -343,7 +343,6 @@ afterEach(async () => {
     resetTestStories()
     resetTestNews()
     resetTestMfa()
-    resetAdminDeadLetterJobs()
     etagCache.clear()
     responseCache.clear()
     await i18n.changeLanguage("en")
@@ -540,23 +539,11 @@ if (typeof window !== "undefined") {
   }
 }
 
-// PointerEvent capture polyfill — jsdom doesn't implement Element.hasPointerCapture /
-// setPointerCapture / releasePointerCapture. StoryList drag-to-scroll, StoryViewer swipe,
-// and various Radix UI triggers call them (polish).
-if (typeof Element !== "undefined") {
-  if (!Element.prototype.hasPointerCapture) {
-    Element.prototype.hasPointerCapture = () => false
-  }
-  if (!Element.prototype.setPointerCapture) {
-    Element.prototype.setPointerCapture = () => {}
-  }
-  if (!Element.prototype.releasePointerCapture) {
-    Element.prototype.releasePointerCapture = () => {}
-  }
-  // jsdom lacks scrollIntoView too
-  if (!Element.prototype.scrollIntoView) {
-    Element.prototype.scrollIntoView = () => {}
-  }
+installPointerCaptureStubs()
+
+// jsdom lacks scrollIntoView too
+if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {}
 }
 
 installScrollToBaseline()

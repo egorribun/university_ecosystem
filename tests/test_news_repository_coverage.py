@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.repositories.news_repository import NewsRepository, get_news_repository
+from app.repositories.news_repository import NewsRepository
 
 
 @pytest.fixture
@@ -25,69 +25,6 @@ def news_repo(mock_db):
 
 
 @pytest.mark.asyncio
-async def test_get_published(news_repo, mock_db):
-    from app.core.cache import news_cache
-
-    await news_cache.invalidate_prefix("news:published")
-
-    now = datetime.now(UTC)
-    id1, id2 = uuid.uuid4(), uuid.uuid4()
-
-    mock_news1 = MagicMock()
-    mock_news1.id = id1
-    mock_news1.title = "title1"
-    mock_news1.content = "content1"
-    mock_news1.created_at = now
-    mock_news1.author_id = None
-    mock_news1.title_en = None
-    mock_news1.content_en = None
-    mock_news1.image_url = None
-
-    mock_news2 = MagicMock()
-    mock_news2.id = id2
-    mock_news2.title = "title2"
-    mock_news2.content = "content2"
-    mock_news2.created_at = now
-    mock_news2.author_id = None
-    mock_news2.title_en = None
-    mock_news2.content_en = None
-    mock_news2.image_url = None
-
-    mock_result = MagicMock()
-    mock_result.scalars().all.return_value = [mock_news1, mock_news2]
-    mock_db.execute.return_value = mock_result
-
-    result = await news_repo.get_published(skip=0, limit=10)
-
-    assert len(result) == 2
-    assert result[0].id == id1
-    assert result[1].id == id2
-    mock_db.execute.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_search(news_repo, mock_db):
-    id1 = uuid.uuid4()
-    mock_news = MagicMock()
-    mock_news.id = id1
-    mock_news.title = "found"
-    mock_news.content = "content"
-    mock_news.created_at = datetime.now(UTC)
-    mock_news.author_id = None
-    mock_news.title_en = None
-    mock_news.content_en = None
-    mock_news.image_url = None
-
-    mock_result = MagicMock()
-    mock_result.scalars().all.return_value = [mock_news]
-    mock_db.execute.return_value = mock_result
-
-    result = await news_repo.search("test")
-
-    assert len(result) == 1
-    assert result[0].title == "found"
-
-
 @pytest.mark.asyncio
 async def test_list_news_basic(news_repo, mock_db):
     id1 = uuid.uuid4()
@@ -160,26 +97,6 @@ async def test_list_news_cursor(news_repo, mock_db):
 
 
 @pytest.mark.asyncio
-async def test_get_with_interactions(news_repo, mock_db):
-    # Mock return values for the two queries
-    # Since interactions query happens in one go or multiple?
-    # Actually get_with_interactions runs two execute calls
-
-    mock_result1 = MagicMock()
-    mock_result1.scalar.return_value = 10
-
-    mock_result2 = MagicMock()
-    mock_result2.scalar.return_value = True
-
-    mock_db.execute.side_effect = [mock_result1, mock_result2]
-
-    likes, is_liked = await news_repo.get_with_interactions(1, current_user_id=123)
-
-    assert likes == 10
-    assert is_liked is True
-
-
-@pytest.mark.asyncio
 async def test_toggle_like_add(news_repo, mock_db):
     # INSERT ON CONFLICT DO NOTHING inserts new row -> rowcount=1 -> returns True
     mock_result = MagicMock()
@@ -204,10 +121,3 @@ async def test_toggle_like_remove(news_repo, mock_db):
 
     assert result is False
     assert mock_db.execute.call_count == 2
-
-
-def test_get_news_repository_factory():
-    db = MagicMock()
-    repo = get_news_repository(db)
-    assert isinstance(repo, NewsRepository)
-    assert repo.db == db

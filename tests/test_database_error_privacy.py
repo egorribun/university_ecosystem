@@ -35,6 +35,7 @@ from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.trace import SpanContext, SpanKind, Status, StatusCode
 from sentry_sdk._types import AnnotatedValue
 from sentry_sdk.scope import global_event_processors
+from sentry_sdk.utils import event_hint_with_exc_info
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,7 +50,6 @@ from app.core.nats_broker import NatsTaskBroker
 from app.core.otel_logging import RedactingLoggingHandler
 from app.core.otel_span_privacy import ScrubbingSpanExporter
 from app.models.domain_events import StoredEvent
-from app.services import notification_queue
 from app.workers import outbox
 from app.workers.dead_letter_queue import DeadLetterQueue
 from app.workers.outbox import OutboxWorker
@@ -344,6 +344,35 @@ def test_log_exception_of_a_database_error_holds_fields_only() -> None:
     assert _VALUE not in attributes["exception.stacktrace"]
 
 
+def test_sentry_event_is_cleaned_when_the_hint_names_no_error() -> None:
+    # What capture_exception() builds outside an ``except`` block. A processor
+    # that raises is skipped by Sentry, and the event would leave uncleaned.
+    hint = event_hint_with_exc_info()
+    assert hint == {"exc_info": None}
+
+    hidden = privacy.hide_database_values_in_event({"message": _DETAIL}, hint)
+
+    assert hidden == {"message": "DETAIL:  [REDACTED]"}
+
+
+def test_sentry_event_that_cannot_be_cleaned_is_dropped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class _Unreadable(dict):
+        def items(self) -> NoReturn:
+            raise RuntimeError(_DETAIL)
+
+    with caplog.at_level(logging.WARNING, logger=privacy.__name__):
+        hidden = privacy.hide_database_values_in_event(_Unreadable(), {})
+
+    # None drops the event; raising would make Sentry send it as it came in.
+    assert hidden is None
+    assert [record.getMessage() for record in caplog.records] == [
+        "sentry event dropped: it could not be cleaned (RuntimeError)"
+    ]
+    assert _VALUE not in caplog.text
+
+
 def test_sentry_event_cuts_the_whole_message_of_a_driver_exception() -> None:
     message = f'неверный синтаксис для типа integer: "{_VALUE}"'
     event = {
@@ -515,9 +544,9 @@ def test_server_record_leaves_other_root_handlers_as_they_are(
 
 def test_in_memory_event_queue_stores_the_description() -> None:
     queue = EventDeadLetterQueue()
-    event = SimpleNamespace(event_type="user.created")
+    event = SimpleNamespace(event_type="news.created")
     asyncio.run(queue.add(event, _violation()))
-    (stored,) = asyncio.run(queue.get_all())
+    (stored,) = list(queue._queue)
     assert stored.error.startswith("UniqueViolationError: SQLSTATE 23505")
 
 
@@ -878,15 +907,6 @@ async def test_the_outbox_failure_line_names_the_database_error(
         )
 
     assert log.call_args.kwargs["extra"].get("database_error") == extra
-
-
-async def test_queue_and_broker_lines_show_the_described_error() -> None:
-    with patch.object(notification_queue.logger, "error") as log:
-        await notification_queue.report_enqueue_failure(
-            notification_type="event", record_id=1, error=_violation(), source="test"
-        )
-
-    assert log.call_args.args[-1] == _FIELDS
 
 
 class _Unreadable(Exception):

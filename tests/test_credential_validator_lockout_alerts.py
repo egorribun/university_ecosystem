@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import nats.errors
 import pytest
-from fastapi import BackgroundTasks, HTTPException, Request, status
+from fastapi import HTTPException, Request, status
 
 from app.services.auth.credential_validator import CredentialValidator
 
@@ -67,9 +67,7 @@ async def test_known_user_lockout_still_sends_alert() -> None:
         validator, "_trigger_lockout_alert", new_callable=AsyncMock
     ) as send_alert:
         with pytest.raises(HTTPException) as caught:
-            await validator._handle_invalid_password(
-                user, email, request, "en", BackgroundTasks()
-            )
+            await validator._handle_invalid_password(user, email, request, "en")
 
     assert caught.value.status_code == status.HTTP_423_LOCKED
     validator.lockout_service.register_failed_attempt.assert_awaited_once_with(
@@ -94,9 +92,7 @@ async def test_unverified_user_lockout_does_not_email_unverified_address() -> No
         validator, "_trigger_lockout_alert", new_callable=AsyncMock
     ) as send_alert:
         with pytest.raises(HTTPException) as caught:
-            await validator._handle_invalid_password(
-                user, email, request, "en", BackgroundTasks()
-            )
+            await validator._handle_invalid_password(user, email, request, "en")
 
     assert caught.value.status_code == status.HTTP_423_LOCKED
     validator.lockout_service.register_failed_attempt.assert_awaited_once_with(
@@ -115,13 +111,11 @@ def _verified_user() -> MagicMock:
     return user
 
 
-async def _fail(
-    validator: CredentialValidator, *, known: bool, background: BackgroundTasks
-) -> None:
+async def _fail(validator: CredentialValidator, *, known: bool) -> None:
     request = MagicMock(spec=Request)
     if known:
         await validator._handle_invalid_password(
-            _verified_user(), "known@example.test", request, "en", background
+            _verified_user(), "known@example.test", request, "en"
         )
     else:
         await validator._handle_invalid_user("unregistered@example.test", request, "en")
@@ -135,7 +129,7 @@ async def test_a_lock_within_the_cooldown_sends_no_second_email() -> None:
         validator, "_trigger_lockout_alert", new_callable=AsyncMock
     ) as send_alert:
         with pytest.raises(HTTPException) as caught:
-            await _fail(validator, known=True, background=BackgroundTasks())
+            await _fail(validator, known=True)
 
     assert caught.value.status_code == status.HTTP_423_LOCKED
     send_alert.assert_not_awaited()
@@ -150,7 +144,7 @@ async def _answer_during(
         "app.tasks.email.send_lockout_alert.kick", new=AsyncMock(side_effect=failure)
     ) as publish:
         with pytest.raises(HTTPException) as caught:
-            await _fail(validator, known=known, background=BackgroundTasks())
+            await _fail(validator, known=known)
     error = caught.value
     return validator, publish, (error.status_code, error.detail, error.headers)
 
@@ -196,7 +190,7 @@ async def test_an_unexpected_queueing_error_surfaces_and_releases_the_claim() ->
         new=AsyncMock(side_effect=TypeError("not serialisable")),
     ):
         with pytest.raises(TypeError):
-            await _fail(validator, known=True, background=BackgroundTasks())
+            await _fail(validator, known=True)
 
     validator.lockout_service.release_owner_alert.assert_awaited_once_with(
         "known@example.test"
@@ -210,20 +204,18 @@ async def test_a_guess_decided_under_a_lock_leaves_only_the_locked_trace(
 ) -> None:
     """A wrong password must look like a correct one that found the same lock."""
     validator = _validator(triggered=False)
-    background = MagicMock(spec=BackgroundTasks)
 
     with patch(
         "app.services.auth.credential_validator.metrics.record_login_failure"
     ) as counted:
         with pytest.raises(HTTPException) as caught:
-            await _fail(validator, known=known, background=background)
+            await _fail(validator, known=known)
 
     assert caught.value.status_code == status.HTTP_423_LOCKED
     counted.assert_called_once_with(reason="locked")
     [audited] = validator.audit.log.call_args_list
     assert audited.args[0] == "auth.login.failure"
     assert audited.kwargs["reason"] == "locked"
-    background.add_task.assert_not_called()
     validator.lockout_service.claim_owner_alert.assert_not_awaited()
 
 
@@ -238,7 +230,7 @@ async def test_the_guess_that_starts_a_lock_is_counted_and_audited(
         "app.services.auth.credential_validator.metrics.record_login_failure"
     ) as counted:
         with pytest.raises(HTTPException) as caught:
-            await _fail(validator, known=known, background=BackgroundTasks())
+            await _fail(validator, known=known)
 
     assert caught.value.status_code == status.HTTP_423_LOCKED
     counted.assert_called_once_with(reason="invalid_credentials")

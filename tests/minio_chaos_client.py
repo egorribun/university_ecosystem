@@ -241,7 +241,6 @@ def get_minio_client() -> MinIOClient:
                 endpoint=getattr(settings, "minio_endpoint", "minio:9000"),
                 access_key=access_key,
                 secret_key=secret_key,
-                secure=getattr(settings, "minio_secure", False),
                 default_bucket=getattr(settings, "minio_bucket", "uploads"),
             )
         return _minio_client

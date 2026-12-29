@@ -25,11 +25,13 @@ import api, { getBackgroundRetryDelay } from "@/api/client"
 import { isAxiosError } from "axios"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import {
+  captureSessionEpoch,
   getServerSessionIdentitySnapshot,
   getSessionIdentitySnapshot,
   isCurrentBrowserSession,
   subscribeSessionIdentity,
 } from "@/stores/sessionEpoch"
+import { deniesChatAccess } from "@/api/hooks/messenger"
 import {
   applyOwnReactionFrame,
   classifyMessengerServerEdit,
@@ -59,18 +61,8 @@ function isPendingSendEcho(queryClient: QueryClient, chatId: unknown, content: u
 }
 const RECONNECT_BASE_DELAY_MS = 1000 // 1 second
 const RECONNECT_MAX_DELAY_MS = 30000 // 30 seconds
-// Cap reconnection attempts to prevent runaway retry loops
-// when backend is unreachable for extended periods. Before the cap, each
-// failed attempt logged ~2 console errors (WS handshake fail + onerror
-// handler). Empirically observed verification under VITE_LHCI=true
-// with no backend: 15+ attempts logged 30+ errors in 30 seconds.
-// With max=10 attempts + exponential backoff (1s, 2s, 4s, 8s, 16s, then
-// 30s cap × 5), total retry window is ~3 minutes before stopping. After
-// the cap, the WS stays disconnected; user can manually retry via UI
-// (will add a "Reconnect" banner). In real production with
-// backend running, first attempt typically succeeds, so this cap rarely
-// fires.
-const MAX_RECONNECT_ATTEMPTS = 10
+// Reconnection retries back off exponentially up to RECONNECT_MAX_DELAY_MS and
+// continue at that capped delay until the socket stays usable or auth fails.
 // A short-lived open socket is not proof of recovery. Restore the retry budget
 // only after one connection has remained usable for this stability window.
 const RECONNECT_STABLE_RESET_MS = 30_000
@@ -204,20 +196,26 @@ export function calculateReconnectDelay(attempt: number): number {
  * function so the transformation remains directly testable independently of
  * the WebSocket ticket and transport machinery.
  *
- * The frame's `user_id` is the READER (the other participant). Every message NOT
- * sent by the reader — i.e. the current user's own sent messages, in a 1-on-1 DM
- * — flips to read + the chat-level read_at. Idempotent: re-applying is a no-op.
+ * The frame's `user_id` is the reader (the other participant). Only messages
+ * not sent by the reader with `created_at <= read_at` flip to read with the
+ * chat-level `read_at`. Cache is unchanged when `read_at` is missing or
+ * unparseable, and messages with unparseable `created_at` are skipped.
  */
 export function applyReadFrame(
   old: MessagesListResponse | undefined,
   frame: { user_id: string; read_at: string | null }
 ): MessagesListResponse | undefined {
-  if (!old) return old
+  if (!old || !frame.read_at) return old
+  const readAtEpoch = messageEpochMicroseconds(frame.read_at)
+  if (readAtEpoch === null) return old
   return {
     ...old,
-    items: old.items.map((m) =>
-      m.sender_id !== frame.user_id ? { ...m, read_status: true, read_at: frame.read_at } : m
-    ),
+    items: old.items.map((m) => {
+      if (m.sender_id === frame.user_id) return m
+      const createdAtEpoch = messageEpochMicroseconds(m.created_at)
+      if (createdAtEpoch === null || createdAtEpoch > readAtEpoch) return m
+      return { ...m, read_status: true, read_at: frame.read_at }
+    }),
   }
 }
 
@@ -263,9 +261,9 @@ export function applyMessageEditedFrame(
 }
 
 /**
- * Pure cache update for a `message_deleted` frame. Soft-deletes the
- * matching message: stamps deleted_at + clears content/attachments (the tombstone the
- * UI renders as "Message deleted"). Idempotent.
+ * Pure cache update for a `message_deleted` frame. Soft-deletes the matching
+ * message (stamps `deleted_at` and clears content and attachments) and clears
+ * `reply_to` quotes pointing at the deleted message. Idempotent.
  */
 export function applyMessageDeletedFrame(
   old: MessagesListResponse | undefined,
@@ -274,11 +272,22 @@ export function applyMessageDeletedFrame(
   if (!old) return old
   return {
     ...old,
-    items: old.items.map((m) =>
-      m.id === frame.message_id
-        ? { ...m, deleted_at: m.deleted_at ?? frame.deleted_at, content: "", attachments: [] }
-        : m
-    ),
+    items: old.items.map((m) => {
+      if (m.id === frame.message_id) {
+        return { ...m, deleted_at: m.deleted_at ?? frame.deleted_at, content: "", attachments: [] }
+      }
+      if (m.reply_to?.id === frame.message_id) {
+        return {
+          ...m,
+          reply_to: {
+            ...m.reply_to,
+            content: "",
+            deleted_at: m.reply_to.deleted_at ?? frame.deleted_at,
+          },
+        }
+      }
+      return m
+    }),
   }
 }
 
@@ -331,6 +340,10 @@ export interface UseChatWebSocketOptions {
   // Chat-level read receipt: (chatId, readerId, readAt).
   onRead?: (chatId: string, userId: string, readAt: string | null) => void
   onPresenceUpdate?: (userId: string, active: boolean, lastSeen: string | null) => void
+  // Called when /ws/ticket responds 401 so the caller can end the expired session.
+  onAuthError?: () => void
+  /** The hub removed this account from the room of this chat. */
+  onRoomAccessRevoked?: (chatId: string) => void
 }
 
 interface TypingUser {
@@ -406,6 +419,8 @@ export function useChatWebSocket({
   // Absent callbacks default to a no-op so every event can invoke its handler.
   onRead = noop,
   onPresenceUpdate = noop,
+  onAuthError = noop,
+  onRoomAccessRevoked = noop,
 }: UseChatWebSocketOptions) {
   const wsStore = useContext(WebSocketStoreContext)
   if (!wsStore) {
@@ -457,6 +472,8 @@ export function useChatWebSocket({
 
   const onReadRef = useRef(onRead)
   const onPresenceUpdateRef = useRef(onPresenceUpdate)
+  const onAuthErrorRef = useRef(onAuthError)
+  const onRoomAccessRevokedRef = useRef(onRoomAccessRevoked)
   // Unset (falsy) until the mount effect runs.
   const mountedRef = useRef<boolean | undefined>(undefined)
   // Assigned by the first effect before the connection effect can schedule a
@@ -484,6 +501,8 @@ export function useChatWebSocket({
   const accountEpochRef = useRef(0)
   const lastConnectedAccountEpochRef = useRef<number | null>(null)
   const activeRoomRef = useRef<string | null>(null)
+  const revocationCheckSeqRef = useRef(0)
+  const pendingRevocationChecksRef = useRef(new Map<string, number>())
   const lastResumeJoinRef = useRef<{
     socket: WebSocket
     room: string
@@ -584,6 +603,7 @@ export function useChatWebSocket({
       clearReplayCheckpoints(seenMessageSessionRef.current)
       seenMessageIdsRef.current.clear()
       replayRestRecoveryRef.clear()
+      pendingRevocationChecksRef.current.clear()
       seenMessageSessionRef.current = currentUserId
       activeRoomRef.current = null
       lastConnectedAccountEpochRef.current = null
@@ -594,6 +614,8 @@ export function useChatWebSocket({
     }
     onReadRef.current = onRead
     onPresenceUpdateRef.current = onPresenceUpdate
+    onAuthErrorRef.current = onAuthError
+    onRoomAccessRevokedRef.current = onRoomAccessRevoked
     currentUserIdRef.current = currentUserId
     transportEnabledRef.current = enabled
   })
@@ -675,6 +697,82 @@ export function useChatWebSocket({
       }
   )
 
+  const openSocketForCurrentAccount = useConstant(() => () => {
+    const ws = wsRef.current
+    return mountedRef.current &&
+      transportEnabledRef.current &&
+      socketAccountEpochRef.current === accountEpochRef.current &&
+      ws?.readyState === WebSocket.OPEN
+      ? ws
+      : null
+  })
+
+  const verifyRoomRevocation = useConstant(
+    () => (ws: WebSocket, revokedRoom: string, userId: string | undefined) => {
+      const accountEpoch = accountEpochRef.current
+      const ownsBrowserSession = captureSessionEpoch()
+      const token = ++revocationCheckSeqRef.current
+      pendingRevocationChecksRef.current.set(revokedRoom, token)
+      void chatApi
+        .getCurrentChat(revokedRoom)
+        .then(
+          () => "member" as const,
+          (error: unknown) => {
+            if (isAxiosError(error) && error.response?.status === 401) {
+              return "unauthorized" as const
+            }
+            return deniesChatAccess(error) ? ("denied" as const) : ("member" as const)
+          }
+        )
+        .then((outcome) => {
+          if (
+            !mountedRef.current ||
+            accountEpochRef.current !== accountEpoch ||
+            !ownsBrowserSession() ||
+            pendingRevocationChecksRef.current.get(revokedRoom) !== token
+          ) {
+            return
+          }
+          pendingRevocationChecksRef.current.delete(revokedRoom)
+          if (outcome === "unauthorized") {
+            onAuthErrorRef.current()
+            return
+          }
+          if (outcome === "denied") {
+            removeReplayCheckpoint(userId, revokedRoom)
+            if (activeRoomRef.current === revokedRoom) {
+              activeRoomRef.current = null
+              const liveWs = openSocketForCurrentAccount()
+              if (liveWs && liveWs !== ws) {
+                try {
+                  liveWs.send(JSON.stringify({ type: "leave", room: revokedRoom }))
+                } catch {
+                  /* WS closed — ws-hub strips room membership on disconnect anyway */
+                }
+              }
+            }
+            if (admissionAttemptRef.current?.room === revokedRoom) {
+              admissionAttemptRef.current = null
+              setAdmission(null)
+            }
+            void queryClient.invalidateQueries({
+              queryKey: ["messages", revokedRoom],
+              refetchType: "active",
+            })
+            return
+          }
+          if (openSocketForCurrentAccount() !== ws || activeRoomRef.current !== revokedRoom) {
+            return
+          }
+          try {
+            sendRoomJoin(ws, revokedRoom)
+          } catch {
+            /* WS closed between the ownership check and send — onopen re-joins */
+          }
+        })
+    }
+  )
+
   // A message published after a join frame was sent but before the server commits
   // the join is never delivered to that socket, and a history request that began
   // earlier may not contain it either. Once the join is confirmed, ask for the
@@ -738,15 +836,6 @@ export function useChatWebSocket({
     // Normal completion and authentication failures remain terminal. Heartbeat
     // timeouts and unavailable replay use retryable client-owned close codes.
     if (closeCode === 1000 || closeCode === 4001 || closeCode === 4003) return
-    // A tab that was turned away keeps trying at the capped delay, so that it
-    // connects by itself once other tabs are closed.
-    if (reconnectAttemptRef.current >= MAX_RECONNECT_ATTEMPTS && !wsStore.getTooManyTabs()) {
-      logError("[ws] Max reconnect attempts reached; giving up. Manual reconnect required.", {
-        attempts: reconnectAttemptRef.current,
-        lastCode: closeCode,
-      })
-      return
-    }
     const delay = calculateReconnectDelay(reconnectAttemptRef.current)
     reconnectAttemptRef.current += 1
     reconnectTimeoutRef.current = setTimeout(() => {
@@ -852,15 +941,12 @@ export function useChatWebSocket({
         if (status === 401 || status === 403) {
           // Session expired or revoked — do not attempt to connect.
           logError("[WebSocket] Session invalid (status %s); aborting connection.", status)
+          if (status === 401) {
+            onAuthErrorRef.current()
+          }
         } else {
           // Transient server/network error — schedule backoff reconnect.
           if (navigator.onLine === false) return
-          if (reconnectAttemptRef.current >= MAX_RECONNECT_ATTEMPTS) {
-            logError("[WebSocket] Ticket retry limit reached.", {
-              attempts: reconnectAttemptRef.current,
-            })
-            return
-          }
           logError("[WebSocket] Ticket fetch failed; will retry.", e)
           const delay = calculateReconnectDelay(reconnectAttemptRef.current)
           reconnectAttemptRef.current += 1
@@ -1208,19 +1294,18 @@ export function useChatWebSocket({
                   const incomingMessage = validated.message as Message
                   return {
                     ...old,
-                    items: old.items.map((chat) =>
-                      chat.id === validated.chat_id
-                        ? {
-                            ...chat,
-                            last_message:
-                              !chat.last_message ||
-                              (compareMessageOrder(incomingMessage, chat.last_message) ?? -1) > 0
-                                ? incomingMessage
-                                : chat.last_message,
-                            unread_count: selfAuthored ? chat.unread_count : chat.unread_count + 1,
-                          }
-                        : chat
-                    ),
+                    items: old.items.map((chat) => {
+                      if (chat.id !== validated.chat_id) return chat
+                      const isNewer =
+                        !chat.last_message ||
+                        (compareMessageOrder(incomingMessage, chat.last_message) ?? -1) > 0
+                      return {
+                        ...chat,
+                        last_message: isNewer ? incomingMessage : chat.last_message,
+                        unread_count:
+                          !selfAuthored && isNewer ? chat.unread_count + 1 : chat.unread_count,
+                      }
+                    }),
                   }
                 })
                 queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
@@ -1269,13 +1354,11 @@ export function useChatWebSocket({
                 // churn). The SENDER (user_id !== me) DOES process it → their
                 // sent bubbles flip to "Seen · HH:MM" live.
                 if (validated.user_id === currentUserId) break
-                // Chat-level read receipt. Flip every message NOT
-                // sent by the reader (validated.user_id) to read + stamp the
-                // chat-level read_at. applyReadFrame is the pure, unit-tested core.
-                // A group keeps one receipt per member instead: one member reading
-                // must not mark the others' unread messages, or the viewer's own,
-                // as read.
-                if (cachedChatType(queryClient, validated.chat_id) !== "group") {
+                // A group keeps one receipt per member instead of one chat-level read_at:
+                // one member reading must not mark the others' unread messages, or the
+                // viewer's own, as read. Only patch messages when the chat is known to be
+                // a direct chat; unknown chats rely on onRead and query invalidation.
+                if (cachedChatType(queryClient, validated.chat_id) === "dm") {
                   queryClient.setQueryData<MessagesListResponse>(
                     ["messages", validated.chat_id],
                     (old) => applyReadFrame(old, validated)
@@ -1470,6 +1553,17 @@ export function useChatWebSocket({
                   admissionAttemptRef.current = null
                   setAdmission(null)
                 }
+                if (validated.code === "room_access_revoked" && validated.room !== undefined) {
+                  // A notice, not a fault: the member left or was removed, the chat is
+                  // gone, or the hub could not re-check access. Refresh the list and the
+                  // bell, tell the view, and ask the server before dropping the room or
+                  // its checkpoint.
+                  void queryClient.invalidateQueries({ queryKey: ["chats"] })
+                  void queryClient.invalidateQueries({ queryKey: ["notifications"] })
+                  verifyRoomRevocation(ws, validated.room, currentUserId)
+                  onRoomAccessRevokedRef.current(validated.room)
+                  break
+                }
                 if (validated.code === "replay_join_rate_limited" && validated.room !== undefined) {
                   scheduleReplayJoinRetry(validated.room)
                 } else if (
@@ -1560,6 +1654,7 @@ export function useChatWebSocket({
     queryClient,
     resyncAdmittedRoom,
     sendRoomJoin,
+    verifyRoomRevocation,
     wsStore,
   ])
 
@@ -1652,17 +1747,8 @@ export function useChatWebSocket({
   // /api/internal/chat/check-participant before adding the client. activeRoomRef
   // is set FIRST (before the OPEN check) so a chat selected before the socket
   // is open is still joined on the next ws.onopen.
-  const openSocketForCurrentAccount = useConstant(() => () => {
-    const ws = wsRef.current
-    return mountedRef.current &&
-      transportEnabledRef.current &&
-      socketAccountEpochRef.current === accountEpochRef.current &&
-      ws?.readyState === WebSocket.OPEN
-      ? ws
-      : null
-  })
-
   const sendJoin = useConstant(() => (roomId: string) => {
+    pendingRevocationChecksRef.current.delete(roomId)
     if (activeRoomRef.current !== roomId) replayRejectionRef.current = null
     activeRoomRef.current = roomId
     const ws = openSocketForCurrentAccount()

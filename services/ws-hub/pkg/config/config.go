@@ -29,14 +29,9 @@ type Config struct {
 	// client options rather than embedding them in NatsURL. Token auth is
 	// mutually exclusive with user/password auth, and NatsURL must remain
 	// credential-free whenever either explicit authentication mode is used.
-	NatsUser      string
-	NatsPassword  string
-	NatsAuthToken string
-	// JWTSecrets holds one or more HMAC signing secrets in priority order.
-	// Multiple secrets allow zero-downtime key rotation: new tokens are signed
-	// with the first secret; old tokens signed with any remaining secret are
-	// still accepted until they expire.
-	JWTSecrets     []string
+	NatsUser       string
+	NatsPassword   string
+	NatsAuthToken  string
 	AllowedOrigins []string
 	SentryDSN      string
 	Environment    string
@@ -44,16 +39,14 @@ type Config struct {
 	// Used by the hub to authorize room-join requests via InternalAPIAuthClient.
 	BackendURL string
 	// JWKSURL points to the Python backend's /.well-known/jwks.json endpoint.
-	// If provided, the hub prefers RS256 token verification via JWKS.
+	// The hub caches the key set and reports it in readiness; a WebSocket upgrade
+	// is authenticated by a one-time ticket, not by a token.
 	JWKSURL string
-	// TrustedProxies is a list of IP addresses or CIDR ranges that are allowed
-	// to provide the real client IP via X-Forwarded-For.
-	TrustedProxies []string
 	// TrustedProxiesSet is the O(1)-lookup equivalent for exact IP matches.
 	// built once at load time so RealIP() does a
 	// map lookup per request instead of an O(N) linear scan of the slice.
 	TrustedProxiesSet map[string]struct{}
-	// TrustedCIDRs holds parsed CIDR blocks from TrustedProxies entries that
+	// TrustedCIDRs holds parsed CIDR blocks from TRUSTED_PROXIES entries that
 	// contain a "/" (i.e. are CIDR notation).
 	// enables proper multi-hop XFF chain traversal
 	// for CDN → Cloudflare → ingress → pod deployments.
@@ -91,9 +84,6 @@ type Config struct {
 	// Configurable per-client message rate limit (previously hardcoded 10/s, burst 20).
 	ClientMsgRateLimit float64
 	ClientMsgRateBurst int
-	// Configurable WS upgrade ticket TTL (default 15s).
-	// Must match the Python backend's WS_TICKET_TTL_SECONDS.
-	TicketTTLSeconds int
 	// Redis connection parameters for L2 caching.
 	RedisURL      string
 	RedisPassword string
@@ -108,9 +98,8 @@ type Config struct {
 	SpiffeMyID           string
 	BackendSpiffeID      string
 	// JetStream configuration options (delivery and deduplication)
-	NatsStreamChat          string
-	NatsStreamNotifications string
-	EnableJetStream         bool
+	NatsStreamChat  string
+	EnableJetStream bool
 	// RevocationReplayWindowSeconds bounds how far back a late-starting replica
 	// replays room membership revocations from CACHE_INVALIDATIONS. It must cover
 	// the longest access-token lifetime the backend issues
@@ -266,10 +255,6 @@ func LoadConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	jwtSecrets, err := loadJWTSecrets()
-	if err != nil {
-		return nil, err
-	}
 	internalSecret, _, err := readSecretEnv("WS_HUB_INTERNAL_SECRET")
 	if err != nil {
 		return nil, err
@@ -306,41 +291,37 @@ func LoadConfig() (*Config, error) {
 		NatsUser:      natsUser,     // empty means no auth override
 		NatsPassword:  natsPassword, // empty means no auth override
 		NatsAuthToken: natsAuthToken,
-		JWTSecrets:    jwtSecrets,
 		SentryDSN:     getEnv("SENTRY_DSN", ""),
 		Environment:   getEnv("VITE_ENVIRONMENT", "development"),
 		// Include the port-80 Caddy edge origin used by local compose.  Explicit
 		// origins configured through ALLOWED_ORIGINS still replace this safe local
 		// default entirely.
-		AllowedOrigins:          getEnvSlice("ALLOWED_ORIGINS", []string{"http://localhost", "http://localhost:80", "http://localhost:3000", "http://localhost:5173"}),
-		TrustedProxies:          trustedProxies,
-		TrustedProxiesSet:       trustedProxiesSet,
-		TrustedCIDRs:            trustedCIDRs,
-		BackendURL:              getEnv("BACKEND_INTERNAL_URL", "http://backend:8000"),
-		JWKSURL:                 getEnv("JWKS_URL", "http://backend:8000/.well-known/jwks.json"),
-		SendBufferSize:          getEnvInt("WS_SEND_BUFFER_SIZE", 256),
-		BroadcastBufferSize:     getEnvInt("WS_BROADCAST_BUFFER_SIZE", 4096),
-		BroadcastWorkers:        min(getEnvInt("WS_BROADCAST_WORKERS", runtime.GOMAXPROCS(0)*2), 12),
-		InternalSecret:          internalSecret, // no default — empty secret allows HMAC forgery
-		InternalAuthToken:       internalAuthToken,
-		MaxClients:              getEnvInt("WS_HUB_MAX_CLIENTS", 10000),
-		MaxConnectionsPerUser:   getEnvInt("WS_HUB_MAX_CONNECTIONS_PER_USER", DefaultMaxConnectionsPerUser),
-		WSUpgradeRatePerMinute:  getEnvInt("WS_UPGRADE_RATE_PER_MINUTE", DefaultWSUpgradeRatePerMinute),
-		ClientMsgRateLimit:      getEnvFloat("WS_CLIENT_MSG_RATE_LIMIT", 10),
-		ClientMsgRateBurst:      getEnvInt("WS_CLIENT_MSG_BURST", 20),
-		TicketTTLSeconds:        getEnvInt("WS_TICKET_TTL_SECONDS", 15),
-		RedisURL:                redisURL,
-		RedisPassword:           redisPassword,
-		RedisDB:                 getEnvInt("REDIS_DB", 0),
-		RevocationRedisURL:      revocationRedisURL,
-		SpiffeEnabled:           os.Getenv("SPIFFE_ENABLED") == "true",
-		SpiffeEndpointSocket:    getEnv("SPIFFE_ENDPOINT_SOCKET", "unix:///run/spire/sockets/agent.sock"),
-		SpiffeTrustDomain:       getEnv("SPIFFE_TRUST_DOMAIN", "university.ecosystem"),
-		SpiffeMyID:              getEnv("SPIFFE_MY_ID", "spiffe://university.ecosystem/ns/default/sa/ws-hub"),
-		BackendSpiffeID:         getEnv("BACKEND_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/app"),
-		NatsStreamChat:          getEnv("NATS_STREAM_CHAT", "CHAT_EVENTS"),
-		NatsStreamNotifications: getEnv("NATS_STREAM_NOTIFICATIONS", "NOTIFICATIONS_EVENTS"),
-		EnableJetStream:         getEnvBool("ENABLE_JETSTREAM", true),
+		AllowedOrigins:         getEnvSlice("ALLOWED_ORIGINS", []string{"http://localhost", "http://localhost:80", "http://localhost:3000", "http://localhost:5173"}),
+		TrustedProxiesSet:      trustedProxiesSet,
+		TrustedCIDRs:           trustedCIDRs,
+		BackendURL:             getEnv("BACKEND_INTERNAL_URL", "http://backend:8000"),
+		JWKSURL:                getEnv("JWKS_URL", "http://backend:8000/.well-known/jwks.json"),
+		SendBufferSize:         getEnvInt("WS_SEND_BUFFER_SIZE", 256),
+		BroadcastBufferSize:    getEnvInt("WS_BROADCAST_BUFFER_SIZE", 4096),
+		BroadcastWorkers:       min(getEnvInt("WS_BROADCAST_WORKERS", runtime.GOMAXPROCS(0)*2), 12),
+		InternalSecret:         internalSecret, // no default — empty secret allows HMAC forgery
+		InternalAuthToken:      internalAuthToken,
+		MaxClients:             getEnvInt("WS_HUB_MAX_CLIENTS", 10000),
+		MaxConnectionsPerUser:  getEnvInt("WS_HUB_MAX_CONNECTIONS_PER_USER", DefaultMaxConnectionsPerUser),
+		WSUpgradeRatePerMinute: getEnvInt("WS_UPGRADE_RATE_PER_MINUTE", DefaultWSUpgradeRatePerMinute),
+		ClientMsgRateLimit:     getEnvFloat("WS_CLIENT_MSG_RATE_LIMIT", 10),
+		ClientMsgRateBurst:     getEnvInt("WS_CLIENT_MSG_BURST", 20),
+		RedisURL:               redisURL,
+		RedisPassword:          redisPassword,
+		RedisDB:                getEnvInt("REDIS_DB", 0),
+		RevocationRedisURL:     revocationRedisURL,
+		SpiffeEnabled:          os.Getenv("SPIFFE_ENABLED") == "true",
+		SpiffeEndpointSocket:   getEnv("SPIFFE_ENDPOINT_SOCKET", "unix:///run/spire/sockets/agent.sock"),
+		SpiffeTrustDomain:      getEnv("SPIFFE_TRUST_DOMAIN", "university.ecosystem"),
+		SpiffeMyID:             getEnv("SPIFFE_MY_ID", "spiffe://university.ecosystem/ns/default/sa/ws-hub"),
+		BackendSpiffeID:        getEnv("BACKEND_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/app"),
+		NatsStreamChat:         getEnv("NATS_STREAM_CHAT", "CHAT_EVENTS"),
+		EnableJetStream:        getEnvBool("ENABLE_JETSTREAM", true),
 
 		// Must cover the backend's access_token_expire_minutes (default 60).
 		RevocationReplayWindowSeconds: getEnvInt("WS_REVOCATION_REPLAY_WINDOW_SECONDS", 3600),
@@ -358,23 +339,6 @@ func getEnvBool(key string, defaultValue bool) bool {
 		return defaultValue
 	}
 	return val
-}
-
-// loadJWTSecrets reads JWT signing secrets from env vars.
-// Prefers JWT_SECRETS (comma-separated list for rotation support);
-// falls back to the legacy JWT_SECRET single-value env var.
-func loadJWTSecrets() ([]string, error) {
-	if multi, configured, err := readSecretEnv("JWT_SECRETS"); err != nil {
-		return nil, err
-	} else if configured && multi != "" {
-		return splitEnvSlice(multi), nil
-	}
-	if single, _, err := readSecretEnv("JWT_SECRET"); err != nil {
-		return nil, err
-	} else if single != "" {
-		return []string{single}, nil
-	}
-	return nil, nil
 }
 
 func getEnvSlice(key string, defaultValue []string) []string {

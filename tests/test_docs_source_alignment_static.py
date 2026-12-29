@@ -93,21 +93,8 @@ def has_local_access_point_bindings(document: str, compose: str) -> bool:
         ("ws://localhost:8083/ws", "127.0.0.1:8083:8081"),
         ("localhost:3000", "127.0.0.1:3000:3000"),
         ("localhost:9090", "127.0.0.1:9090:9090"),
-        ("localhost:4040", "127.0.0.1:4040:4040"),
     )
     return all(url in document and binding in compose for url, binding in mappings)
-
-
-def has_current_pyroscope_version(document: str, compose: str) -> bool:
-    image = re.search(r"grafana/pyroscope:([^@\s]+)@sha256:", compose)
-    return (
-        image is not None
-        and image.group(1) == "2.3.1"
-        and "Pyroscope 2.3.1" in document
-        and "grafana/pyroscope:2.3.1" in document
-        and "Pyroscope 1.19" not in document
-        and "grafana/pyroscope:1.19.1" not in document
-    )
 
 
 FRONT_DOOR_DOC_CLAIM = (
@@ -123,9 +110,6 @@ def has_scoped_password_claim(document: str, auth_source: str) -> bool:
     verify_body = auth_source.split("def verify_password_sync(", maxsplit=1)[1].split(
         "\n\nasync def verify_password(", maxsplit=1
     )[0]
-    verify_and_update_body = auth_source.split(
-        "def verify_and_update_password_sync(", maxsplit=1
-    )[1].split("\n\nasync def verify_and_update_password(", maxsplit=1)[0]
     return (
         "current password verifier accepts Argon2id hashes only" in document
         and "does not assert that every deployed account record has been inventoried or migrated"
@@ -133,9 +117,7 @@ def has_scoped_password_claim(document: str, auth_source: str) -> bool:
         and "type=Type.ID" in auth_source
         and "only argon2id hashes are accepted" in auth_source
         and 'hashed_password.startswith("$argon2id$")' in verify_body
-        and 'hashed_password.startswith("$argon2id$")' in verify_and_update_body
         and 'hashed_password.startswith("$argon2")' not in verify_body
-        and 'hashed_password.startswith("$argon2")' not in verify_and_update_body
         and "bcrypt.checkpw" not in auth_source
         and "bcrypt.hashpw" not in auth_source
     )
@@ -362,17 +344,11 @@ class DocsSourceAlignmentTests(unittest.TestCase):
         self.assertTrue(has_local_access_point_bindings(readme_ru, compose))
         self.assertIn("./infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro", compose)
         self.assertIn("reverse_proxy frontend:3000", caddy)
-        self.assertTrue(has_current_pyroscope_version(readme, compose))
-        self.assertTrue(has_current_pyroscope_version(readme_ru, compose))
 
         wrong_port_mutant = readme.replace("localhost:8080", "localhost:8082")
         self.assertFalse(has_local_access_point_bindings(wrong_port_mutant, compose))
         local_exception_mutant = deploy_en.replace("must use HTTPS", "may use HTTP")
         self.assertFalse(has_local_https_scope(local_exception_mutant, caddy, compose))
-        old_pyroscope_mutant = readme.replace(
-            "grafana/pyroscope:2.3.1", "grafana/pyroscope:1.19.1"
-        )
-        self.assertFalse(has_current_pyroscope_version(old_pyroscope_mutant, compose))
 
     def test_documented_image_tags_match_current_digest_pinned_dockerfiles(
         self,
@@ -380,6 +356,11 @@ class DocsSourceAlignmentTests(unittest.TestCase):
         agents = read(ROOT / "AGENTS.md")
         deploy_en = read(ROOT / "docs/DEPLOY.en.md")
         deploy_ru = read(ROOT / "docs/DEPLOY.md")
+        adr_059 = read(ROOT / "docs/adr/ADR-059-alpine-apk-mirror.md")
+        skill_path = (
+            ".agents/plugins/university-ecosystem/skills/k8s-helm-safe-deploy/SKILL.md"
+        )
+        k8s_skill = read(ROOT / skill_path)
         backend_dockerfile = read(ROOT / "backend.Dockerfile")
         frontend_dockerfile = read(ROOT / "frontend.Dockerfile")
         go_dockerfiles = (
@@ -398,15 +379,26 @@ class DocsSourceAlignmentTests(unittest.TestCase):
             exact_tags[:3],
             (
                 "3.14.8-slim-bookworm",
-                "24.21.0-alpine",
+                "24.24.0-alpine3.24",
                 "1.27.5-alpine3.24",
             ),
         )
         for tag in exact_tags:
             with self.subTest(tag=tag):
                 self.assertIn(tag, agents)
-        self.assertIn("node:24.21.0-alpine", deploy_en)
-        self.assertIn("node:24.21.0-alpine", deploy_ru)
+        self.assertIn("node:24.24.0-alpine3.24", deploy_en)
+        self.assertIn("node:24.24.0-alpine3.24", deploy_ru)
+        self.assertIn("node:24.24.0-alpine3.24", adr_059)
+        self.assertIn("node:24.24.0-alpine3.24", k8s_skill)
+        for doc_name, document in (
+            ("AGENTS.md", agents),
+            ("docs/DEPLOY.en.md", deploy_en),
+            ("docs/DEPLOY.md", deploy_ru),
+            ("docs/adr/ADR-059-alpine-apk-mirror.md", adr_059),
+            (skill_path, k8s_skill),
+        ):
+            with self.subTest(document=doc_name):
+                self.assertNotIn("node:24.21.0-alpine", document)
         self.assertNotIn("digest-pinned `node:24-alpine`", deploy_en)
         self.assertNotIn("закреплённом по digest `node:24-alpine`", deploy_ru)
         self.assertTrue(

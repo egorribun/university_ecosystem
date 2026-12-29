@@ -4,7 +4,6 @@ Covers:
 - app/services/ws_hub_client.py
 - app/services/push_service.py
 - app/services/event_handlers.py
-- app/services/fraud_detection_service.py
 - app/services/user/logic.py
 """
 
@@ -238,62 +237,6 @@ async def test_log_all_events(caplog: pytest.LogCaptureFixture) -> None:
 
 
 @pytest.mark.asyncio
-async def test_handle_user_created(caplog: pytest.LogCaptureFixture) -> None:
-    from app.services.event_handlers import handle_user_created
-
-    mock_event = MagicMock()
-    mock_event.user_id = 42
-    mock_event.email = "test@example.com"
-
-    with caplog.at_level(logging.INFO, logger="app.services.event_handlers"):
-        await handle_user_created(mock_event)
-
-    assert "New user registered: user_id=42" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_handle_user_logged_in_with_ip(caplog: pytest.LogCaptureFixture) -> None:
-    from app.services.event_handlers import handle_user_logged_in
-
-    mock_event = MagicMock()
-    mock_event.user_id = 1
-    mock_event.ip_address = "127.0.0.1"
-
-    with caplog.at_level(logging.DEBUG, logger="app.services.event_handlers"):
-        await handle_user_logged_in(mock_event)
-
-    assert "User login: user_id=1, ip=127.0.0.1" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_handle_user_logged_in_no_ip(caplog: pytest.LogCaptureFixture) -> None:
-    from app.services.event_handlers import handle_user_logged_in
-
-    mock_event = MagicMock()
-    mock_event.user_id = 1
-    mock_event.ip_address = None
-
-    with caplog.at_level(logging.DEBUG, logger="app.services.event_handlers"):
-        await handle_user_logged_in(mock_event)
-
-    assert "User login: user_id=1, ip=unknown" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_handle_mfa_enabled(caplog: pytest.LogCaptureFixture) -> None:
-    from app.services.event_handlers import handle_mfa_enabled
-
-    mock_event = MagicMock()
-    mock_event.user_id = 5
-    mock_event.method = "totp"
-
-    with caplog.at_level(logging.INFO, logger="app.services.event_handlers"):
-        await handle_mfa_enabled(mock_event)
-
-    assert "MFA enabled: user_id=5, method=totp" in caplog.text
-
-
-@pytest.mark.asyncio
 async def test_handle_event_created(caplog: pytest.LogCaptureFixture) -> None:
     from app.services.event_handlers import handle_event_created
 
@@ -306,38 +249,6 @@ async def test_handle_event_created(caplog: pytest.LogCaptureFixture) -> None:
         await handle_event_created(mock_event)
 
     assert "Event created: event_id=100, organizer=1, title=Lecture 1" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_handle_event_registration(caplog: pytest.LogCaptureFixture) -> None:
-    from app.services.event_handlers import handle_event_registration
-
-    mock_event = MagicMock()
-    mock_event.event_id_entity = 100
-    mock_event.user_id = 42
-
-    with caplog.at_level(logging.DEBUG, logger="app.services.event_handlers"):
-        await handle_event_registration(mock_event)
-
-    assert "Event registration: event_id=100, user_id=42" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_handle_notification_sent(caplog: pytest.LogCaptureFixture) -> None:
-    from app.services.event_handlers import handle_notification_sent
-
-    mock_event = MagicMock()
-    mock_event.notification_id = str(uuid.uuid4())
-    mock_event.user_id = 3
-    mock_event.notification_type = "news"
-
-    with caplog.at_level(logging.DEBUG, logger="app.services.event_handlers"):
-        await handle_notification_sent(mock_event)
-
-    assert (
-        f"Notification sent: notification_id={mock_event.notification_id}, "
-        "user_id=3, type=news"
-    ) in caplog.text
 
 
 @pytest.mark.asyncio
@@ -369,6 +280,7 @@ async def test_handle_notifications_requested_with_ids() -> None:
     mock_event.notification_ids = [uuid.uuid4(), uuid.uuid4()]
     mock_event.channel = "push"
     mock_event.payload_data = None
+    mock_event.actions = [{"action": "open", "title": "Open"}]
     db = MagicMock()
     db.commit = AsyncMock()
     session_context = MagicMock()
@@ -389,6 +301,7 @@ async def test_handle_notifications_requested_with_ids() -> None:
         notification_ids=mock_event.notification_ids,
         channel="push",
         payload_data=None,
+        actions=mock_event.actions,
     )
     db.commit.assert_awaited_once()
 
@@ -463,166 +376,6 @@ async def test_configure_event_handlers() -> None:
 
     mock_bus.subscribe_all.assert_called_once()
     assert mock_bus.subscribe.call_count >= 5
-
-
-# ---------------------------------------------------------------------------
-# app/services/fraud_detection_service.py
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_fraud_detection_record_event_success() -> None:
-    from app.services.fraud_detection_service import FraudDetectionService
-
-    mock_redis = AsyncMock()
-    mock_redis.xadd = AsyncMock(return_value="1-0")
-
-    svc = FraudDetectionService(redis_client=mock_redis)
-    await svc.record_event({"action": "login", "user_id": "123", "severity": "low"})
-
-    mock_redis.xadd.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_fraud_detection_record_event_high_severity() -> None:
-    from app.services.fraud_detection_service import FraudDetectionService
-
-    mock_pipeline = AsyncMock()
-    mock_pipeline.zadd = MagicMock()
-    mock_pipeline.expire = MagicMock()
-    mock_pipeline.execute = AsyncMock()
-
-    mock_redis = AsyncMock()
-    mock_redis.xadd = AsyncMock(return_value="1-0")
-    mock_redis.pipeline = MagicMock(return_value=mock_pipeline)
-
-    svc = FraudDetectionService(redis_client=mock_redis)
-    uid = str(uuid.uuid4())
-    await svc.record_event(
-        {"action": "brute_force", "user_id": uid, "severity": "high"}
-    )
-
-    mock_redis.pipeline.assert_called_once()
-    mock_pipeline.execute.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_fraud_detection_record_event_redis_error(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    from app.services.fraud_detection_service import FraudDetectionService
-
-    mock_redis = AsyncMock()
-    mock_redis.xadd = AsyncMock(side_effect=ConnectionError("Redis down"))
-    event_data = {"action": "x", "user_id": "123", "severity": "high"}
-
-    svc = FraudDetectionService(redis_client=mock_redis)
-    with caplog.at_level(logging.ERROR, logger="app.services.fraud_detection_service"):
-        await svc.record_event(event_data)
-
-    mock_redis.xadd.assert_awaited_once_with(
-        "security:suspicious_events", event_data, maxlen=50000, approximate=True
-    )
-    mock_redis.pipeline.assert_not_called()
-    assert "FraudDetectionService: failed to record event to Redis" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_fraud_detection_get_recent_events_no_filter() -> None:
-    from app.services.fraud_detection_service import FraudDetectionService
-
-    raw_data = [
-        (b"1234-0", {b"user_id": b"abc", b"action": b"login", b"severity": b"low"})
-    ]
-    mock_redis = AsyncMock()
-    mock_redis.xrevrange = AsyncMock(return_value=raw_data)
-
-    svc = FraudDetectionService(redis_client=mock_redis)
-    events = await svc.get_recent_events(count=10)
-
-    assert len(events) == 1
-    assert events[0]["user_id"] == "abc"
-
-
-@pytest.mark.asyncio
-async def test_fraud_detection_get_recent_events_with_user_filter() -> None:
-    from app.services.fraud_detection_service import FraudDetectionService
-
-    target_uid = str(uuid.uuid4())
-    raw_data = [
-        (b"1-0", {b"user_id": target_uid.encode(), b"action": b"a"}),
-        (b"2-0", {b"user_id": b"other_user", b"action": b"b"}),
-    ]
-    mock_redis = AsyncMock()
-    mock_redis.xrevrange = AsyncMock(return_value=raw_data)
-
-    svc = FraudDetectionService(redis_client=mock_redis)
-    events = await svc.get_recent_events(user_id=target_uid, count=10)
-
-    assert all(e["user_id"] == target_uid for e in events)
-
-
-@pytest.mark.asyncio
-async def test_fraud_detection_get_recent_events_with_time_filter() -> None:
-    from app.services.fraud_detection_service import FraudDetectionService
-
-    mock_redis = AsyncMock()
-    mock_redis.xrevrange = AsyncMock(return_value=[])
-
-    svc = FraudDetectionService(redis_client=mock_redis)
-    events = await svc.get_recent_events(within_seconds=300)
-
-    assert events == []
-    # Check xrevrange was called with a min_id (not "-")
-    call_args = mock_redis.xrevrange.call_args
-    assert call_args[1]["min"] != "-"
-
-
-@pytest.mark.asyncio
-async def test_fraud_detection_get_recent_events_redis_error() -> None:
-    from app.services.fraud_detection_service import FraudDetectionService
-
-    mock_redis = AsyncMock()
-    mock_redis.xrevrange = AsyncMock(side_effect=ConnectionError("oops"))
-
-    svc = FraudDetectionService(redis_client=mock_redis)
-    events = await svc.get_recent_events()
-
-    assert events == []
-
-
-@pytest.mark.asyncio
-async def test_fraud_detection_count_recent_high_severity_success() -> None:
-    from app.services.fraud_detection_service import FraudDetectionService
-
-    mock_redis = AsyncMock()
-    mock_redis.zcount = AsyncMock(return_value=3)
-
-    svc = FraudDetectionService(redis_client=mock_redis)
-    uid = str(uuid.uuid4())
-    count = await svc.count_recent_high_severity(user_id=uid, within_seconds=300)
-
-    assert count == 3
-
-
-@pytest.mark.asyncio
-async def test_fraud_detection_count_recent_high_severity_fallback_on_error() -> None:
-    from app.services.fraud_detection_service import FraudDetectionService
-
-    raw_data = [
-        (b"1-0", {b"severity": b"high", b"user_id": b"usr"}),
-        (b"2-0", {b"severity": b"low", b"user_id": b"usr"}),
-        (b"3-0", {b"severity": b"high", b"user_id": b"usr"}),
-    ]
-    mock_redis = AsyncMock()
-    mock_redis.zcount = AsyncMock(side_effect=ConnectionError("zcount down"))
-    mock_redis.xrevrange = AsyncMock(return_value=raw_data)
-
-    svc = FraudDetectionService(redis_client=mock_redis)
-    count = await svc.count_recent_high_severity(user_id="usr", within_seconds=300)
-
-    # Fallback counts high-severity from stream
-    assert count == 2
 
 
 # ---------------------------------------------------------------------------

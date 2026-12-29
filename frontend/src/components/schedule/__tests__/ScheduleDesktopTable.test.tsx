@@ -121,7 +121,7 @@ function baseProps(overrides: Partial<Props> = {}): Props {
     currentProgress: 0,
     isOnline: true,
     onDeleteLesson: vi.fn(),
-    getLessonTypeColor: () => "var(--lt-lecture-badge)",
+    getLessonTypeColor: () => "var(--badge-lec)",
     getLessonTypeLabel: (val) => val ?? "Lecture",
     ...overrides,
   }
@@ -252,12 +252,23 @@ describe("ScheduleDesktopTable", () => {
   })
 
   it("does not mark any cell as today when there is no today column", async () => {
-    await renderTable(baseProps({ hasToday: false, todayIdx: 0 }))
+    await renderTable(
+      baseProps({
+        hasToday: false,
+        todayIdx: 0,
+        currentLesson: LESSON_MON_1,
+        currentProgress: 42,
+      })
+    )
 
     const grid = screen.getByRole("grid", { name: "Schedule" })
     expect(grid.querySelector("#sched-cell-0-0")).not.toHaveClass("sched-today-col")
     expect(grid.querySelector("#sched-cell-0-1")).not.toHaveClass("sched-today-col")
     expect(grid.querySelector(".sched-today-col")).toBeNull()
+    expect(screen.getByRole("button", { name: /Linear Algebra/ })).not.toHaveAttribute(
+      "aria-current",
+      "time"
+    )
   })
 
   it("snaps day columns to the edge of the sticky row-number column, not under it", async () => {

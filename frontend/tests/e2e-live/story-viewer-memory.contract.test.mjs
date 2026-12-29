@@ -24,6 +24,7 @@ const deferredOverlaysUrl = new URL(
 )
 const installPromptUrl = new URL("../../src/components/pwa/InstallPrompt.tsx", import.meta.url)
 const pwaEventsUrl = new URL("../../src/app/pwaEvents.ts", import.meta.url)
+const dashboardPageUrl = new URL("../../src/pages/Dashboard.tsx", import.meta.url)
 
 test("live Stories acceptance proves heap plateau and hidden-tab pause after viewer cycles", async () => {
   const [
@@ -593,7 +594,7 @@ function storyRegionHelpers(spec, extraContext = {}) {
 test("story memory regions count fixed connected DOM surfaces without exposing page content", async () => {
   const spec = await readFile(specUrl, "utf8")
   const dom = new JSDOM(
-    '<!doctype html><html><head></head><body><main><section class="dash-panel-schedule"><p>PRIVATE</p></section><section class="dash-panel-news">PRIVATE</section><section class="dash-panel-events"><span>PRIVATE</span></section></main><nav><a>PRIVATE</a></nav><div role="dialog"><button>PRIVATE</button></div><div role="status"><span>PRIVATE</span></div></body></html>'
+    '<!doctype html><html><head></head><body><main><section class="vt-dash-schedule"><p>PRIVATE</p></section><section class="vt-dash-news">PRIVATE</section><section class="vt-dash-events"><span>PRIVATE</span></section></main><nav><a>PRIVATE</a></nav><div role="dialog"><button>PRIVATE</button></div><div role="status"><span>PRIVATE</span></div></body></html>'
   )
   try {
     const { captureStoryMemoryRegions } = storyRegionHelpers(spec, {
@@ -674,6 +675,33 @@ test("story memory region capture fails closed on errors and its bounded deadlin
     }),
     null
   )
+})
+
+test("story memory region class selectors exist in Dashboard and avoid removed dash-panel classes", async () => {
+  const [spec, dashboardSource] = await Promise.all([
+    readFile(specUrl, "utf8"),
+    readFile(dashboardPageUrl, "utf8"),
+  ])
+  const start = spec.indexOf("async function captureStoryMemoryRegions(")
+  assert.ok(start >= 0, "captureStoryMemoryRegions function is present")
+  const regionFunction = spec.slice(start)
+  const classNames = Array.from(
+    regionFunction.matchAll(/countMatches\("\.([a-zA-Z0-9_-]+)"\)/g),
+    (match) => match[1]
+  )
+
+  assert.ok(classNames.length > 0, "at least one class selector is checked")
+  for (const className of classNames) {
+    assert.doesNotMatch(
+      className,
+      /dash-panel-/u,
+      `removed dash-panel selector in captureStoryMemoryRegions: .${className}`
+    )
+    assert.ok(
+      dashboardSource.includes(className),
+      `Dashboard.tsx does not contain selector class: .${className}`
+    )
+  }
 })
 
 function storySnapshotHelpers(spec, afterPollMiss) {

@@ -28,7 +28,6 @@ from app.auth.security import (
     decode_token,
     get_password_hash_sync,
     validate_password_hibp,
-    verify_and_update_password_sync,
     verify_password_sync,
 )
 from app.core.config import settings
@@ -181,33 +180,6 @@ def test_verify_password_sync_branches() -> None:
     assert verify_password_sync("wrong-password", hashed) is False
     assert verify_password_sync("password", "$argon2id$invalid-hash-structure") is False
     assert verify_password_sync("password", "legacy-hash-structure") is False
-
-
-def test_verify_and_update_password_sync_branches() -> None:
-    from argon2 import PasswordHasher
-
-    hasher = PasswordHasher()
-    hashed = hasher.hash("password")
-    verified, new_hash = verify_and_update_password_sync("wrong-password", hashed)
-    assert verified is False
-    assert new_hash is None
-
-    verified, new_hash = verify_and_update_password_sync(
-        "password", "$argon2id$invalid"
-    )
-    assert verified is False
-    assert new_hash is None
-
-    verified, new_hash = verify_and_update_password_sync("password", "legacy-hash")
-    assert verified is False
-    assert new_hash is None
-
-    legacy_hasher = PasswordHasher(memory_cost=8192, time_cost=1, parallelism=1)
-    legacy_hash = legacy_hasher.hash("password")
-    verified, new_hash = verify_and_update_password_sync("password", legacy_hash)
-    assert verified is True
-    assert new_hash is not None
-    assert new_hash.startswith("$argon2id$")
 
 
 def test_get_cached_public_key_pem_and_eviction() -> None:
@@ -540,13 +512,8 @@ class _UnreadableHashHasher:
             "argon2 verify raised unexpected error for $argon2id$ hash — "
             "returning False (no bcrypt fallback): %s",
         ),
-        (
-            verify_and_update_password_sync,
-            (False, None),
-            "argon2 verify-and-update failed closed: %s",
-        ),
     ],
-    ids=["verify", "verify-and-update"],
+    ids=["verify"],
 )
 def test_an_unreadable_argon2_hash_is_refused_and_logged_by_error_type(
     monkeypatch: pytest.MonkeyPatch,
@@ -568,10 +535,9 @@ def test_an_unreadable_argon2_hash_is_refused_and_logged_by_error_type(
     "operation",
     [
         lambda: sec.verify_password("secret", "$argon2id$stored"),
-        lambda: sec.verify_and_update_password("secret", "$argon2id$stored"),
         lambda: sec.get_password_hash("secret", validate_policy=False),
     ],
-    ids=["verify", "verify-and-update", "hash"],
+    ids=["verify", "hash"],
 )
 async def test_password_work_runs_on_the_dedicated_auth_threads(
     monkeypatch: pytest.MonkeyPatch, operation: Any

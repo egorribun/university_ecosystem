@@ -70,8 +70,10 @@ function fakeServer(count: number, legacy = false) {
     const params = config?.params as { cursor?: string; offset?: number }
     return respond(server.read(params.cursor === "start" ? {} : params))
   })
-  vi.spyOn(api, "post").mockImplementation(async (_url, body) =>
-    respond(server.add((body as { content: string }).content))
+  vi.spyOn(api, "post").mockImplementation(async (url, body) =>
+    url.endsWith("/like")
+      ? respond({ ok: true })
+      : respond(server.add((body as { content: string }).content))
   )
   vi.spyOn(api, "delete").mockResolvedValue(respond({ ok: true }))
   vi.spyOn(api, "patch").mockResolvedValue(respond({ ok: true }))
@@ -296,7 +298,7 @@ describe("useNewsInteraction — the reader's comment beyond the loaded pages", 
 
   // The service worker answers a plain read from its cache when the network is
   // slow or gone, and that copy may be older than the reader's own change.
-  it.each(["post", "delete"] as const)(
+  it.each(["post", "delete", "like", "edit"] as const)(
     "reads past the offline copy after the %s",
     async (change) => {
       const server = fakeServer(1)
@@ -307,7 +309,13 @@ describe("useNewsInteraction — the reader's comment beyond the loaded pages", 
       const before = server.get.mock.calls.length
 
       if (change === "post") await view.post("mine")
-      else await act(() => view.result.current.deleteCommentAsync(view.id("Comment 1")))
+      else if (change === "delete") {
+        await act(() => view.result.current.deleteCommentAsync(view.id("Comment 1")))
+      } else if (change === "like") {
+        await act(() => view.result.current.toggleLikeAsync())
+      } else {
+        await act(() => view.result.current.updateCommentAsync(view.id("Comment 1"), "edited"))
+      }
       await view.settle()
 
       expect(server.get.mock.calls.length).toBeGreaterThan(before)
@@ -315,6 +323,35 @@ describe("useNewsInteraction — the reader's comment beyond the loaded pages", 
 
       act(() => invalidateSessionEpoch())
       await view.reload()
+      expect(server.get.mock.calls.at(-1)![1]).not.toMatchObject(noStore)
+    }
+  )
+
+  it.each(["like", "edit"] as const)(
+    "keeps using normal reads after a failed %s",
+    async (change) => {
+      const server = fakeServer(1)
+      const view = await open()
+      await view.reload()
+      const noStore = { headers: { "Cache-Control": "no-store" } }
+      const before = server.get.mock.calls.length
+
+      if (change === "like") {
+        vi.mocked(api.post).mockRejectedValueOnce(new Error("Rejected"))
+        await act(async () => {
+          await expect(view.result.current.toggleLikeAsync()).rejects.toThrow("Rejected")
+        })
+      } else {
+        vi.mocked(api.patch).mockRejectedValueOnce(new Error("Rejected"))
+        await act(async () => {
+          await expect(
+            view.result.current.updateCommentAsync(view.id("Comment 1"), "edited")
+          ).rejects.toThrow("Rejected")
+        })
+      }
+      await view.settle()
+
+      expect(server.get.mock.calls.length).toBeGreaterThan(before)
       expect(server.get.mock.calls.at(-1)![1]).not.toMatchObject(noStore)
     }
   )

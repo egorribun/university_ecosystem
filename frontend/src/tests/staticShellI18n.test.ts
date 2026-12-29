@@ -11,7 +11,6 @@ import {
   applyNotFoundTranslations,
   applyOfflineTranslations,
   getManifestPath,
-  getManifestStrings,
   getStrings,
 } from "../../public/static-shell-i18n.js"
 import type { ManifestShortcutStrings } from "../../public/static-shell-i18n.js"
@@ -105,7 +104,7 @@ describe("static shell i18n integration", () => {
     const manifestPath = path.join(publicDir, "manifest.en.webmanifest")
     const content = await fs.readFile(manifestPath, "utf-8")
     const manifest = JSON.parse(content)
-    const manifestStrings = getManifestStrings("en")
+    const manifestStrings = getStrings("en").manifest
 
     expect(manifest.lang).toBe("en")
     expect(manifest.name).toBe(manifestStrings?.name)

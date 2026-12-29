@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, type FormEvent } from "react"
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/Button"
@@ -69,12 +69,36 @@ export function EventEditDialog({
   const titleId = useId()
   const descriptionId = useId()
   const uploadAbortRef = useRef<AbortController | null>(null)
+  const pendingImageCheckRef = useRef<Promise<File | null> | null>(null)
+  const submittingRef = useRef(false)
+  const openSessionRef = useRef(0)
+  const [pendingSaveFile, setPendingSaveFile] = useState<File | null>(null)
   const language = i18n.language.startsWith("en") ? "en" : "ru"
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
     uploadAbortRef.current = null
   }, [])
+
+  const handlePendingImageCheck = useCallback((pending: Promise<File | null> | null) => {
+    pendingImageCheckRef.current = pending
+  }, [])
+
+  useEffect(() => {
+    if (!open) {
+      openSessionRef.current += 1
+      setPendingSaveFile(null)
+      pendingImageCheckRef.current = null
+      submittingRef.current = false
+    }
+  }, [open])
+
+  useEffect(
+    () => () => {
+      openSessionRef.current += 1
+    },
+    []
+  )
 
   const localizedKey = (field: LocalizedField): keyof EventEditDraft =>
     language === "en" ? `${field}_en` : field
@@ -150,15 +174,37 @@ export function EventEditDialog({
   }
 
   // Each save gets its own signal, so "Cancel upload" stops the running one.
-  const startUpload = () => {
+  const startUpload = useCallback(() => {
     const controller = new AbortController()
     uploadAbortRef.current = controller
     return controller.signal
-  }
+  }, [])
+
+  useEffect(() => {
+    if (open && pendingSaveFile !== null && newImage === pendingSaveFile) {
+      setPendingSaveFile(null)
+      submittingRef.current = false
+      onSave(startUpload())
+    }
+  }, [open, pendingSaveFile, newImage, onSave, startUpload])
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (canSave) onSave(startUpload())
+    if (!canSave || submittingRef.current) return
+    const pendingCheck = pendingImageCheckRef.current
+    if (pendingCheck === null) {
+      onSave(startUpload())
+      return
+    }
+    submittingRef.current = true
+    const session = openSessionRef.current
+    void pendingCheck.then((checkedFile) => {
+      if (openSessionRef.current !== session || checkedFile === null) {
+        if (openSessionRef.current === session) submittingRef.current = false
+        return
+      }
+      setPendingSaveFile(checkedFile)
+    })
   }
 
   return (
@@ -198,6 +244,7 @@ export function EventEditDialog({
                 failed: false,
                 disabled: busy,
                 onSelect: setNewImage,
+                onPendingCheck: handlePendingImageCheck,
               }}
               notice={
                 conflict !== undefined && conflict.state.status !== "none" ? (

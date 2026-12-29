@@ -133,26 +133,18 @@ def test_every_event_type_is_subscribed_to_its_handlers(
         ("Domain event handlers configured", "info")
     ]
     handlers = event_handlers
-    index_event = [handlers.index_event_for_search]
-    index_news = [handlers.index_news_for_search]
     audit_only = [handlers.acknowledge_audit_only_event]
     assert bus._all_handlers == [handlers.log_all_events]
     assert dict(bus._handlers) == {
-        "user.created": [handlers.handle_user_created],
-        "auth.login": [handlers.handle_user_logged_in],
-        "auth.mfa_enabled": [handlers.handle_mfa_enabled],
         "auth.mfa_email.requested": [handlers.handle_mfa_email_delivery_requested],
         "event.created": [
             handlers.handle_event_created,
             handlers.handle_event_created_notification,
-            *index_event,
         ],
-        "event.updated": index_event,
-        "news.created": [handlers.handle_news_created_notification, *index_news],
-        "news.updated": index_news,
+        "event.updated": audit_only,
+        "news.created": [handlers.handle_news_created_notification],
+        "news.updated": audit_only,
         "news.comment_created": [handlers.handle_news_comment_created_notification],
-        "event.registration": [handlers.handle_event_registration],
-        "notification.sent": [handlers.handle_notification_sent],
         "chat.message_sent": [handlers.handle_message_sent],
         "chat.message_edited": [handlers.handle_message_edited],
         "chat.message_deleted": [handlers.handle_message_deleted],
@@ -454,9 +446,8 @@ async def test_handle_message_edited_validates_ids_boundary_and_row_state(
     monkeypatch.setattr(
         event_handlers, "async_session", lambda: _session_factory(_build_db())
     )
-    await event_handlers.handle_message_edited(
-        MessageEdited(message_id=message_id, chat_id=chat_id)
-    )
+    edited = MessageEdited(message_id=message_id, chat_id=chat_id)
+    await event_handlers.handle_message_edited(edited)
 
     broadcast.assert_awaited_once_with(
         chat_id,
@@ -468,6 +459,7 @@ async def test_handle_message_edited_validates_ids_boundary_and_row_state(
             "edited_at": edited_at.isoformat(),
         },
         propagate_nats_failure=True,
+        event_id=edited.event_id,
     )
 
 
@@ -553,9 +545,8 @@ async def test_handle_message_deleted_validates_ids_boundary_and_row_state(
     monkeypatch.setattr(
         event_handlers, "async_session", lambda: _session_factory(_build_db())
     )
-    await event_handlers.handle_message_deleted(
-        MessageDeleted(message_id=message_id, chat_id=chat_id)
-    )
+    deleted = MessageDeleted(message_id=message_id, chat_id=chat_id)
+    await event_handlers.handle_message_deleted(deleted)
 
     broadcast.assert_awaited_once_with(
         chat_id,
@@ -566,6 +557,7 @@ async def test_handle_message_deleted_validates_ids_boundary_and_row_state(
             "deleted_at": deleted_at.isoformat(),
         },
         propagate_nats_failure=True,
+        event_id=deleted.event_id,
     )
 
 

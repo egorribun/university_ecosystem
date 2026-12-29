@@ -104,8 +104,14 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
   const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
   const submitGenerationRef = useRef(0)
+  const pendingImageCheckRef = useRef<Promise<File | null> | null>(null)
+  const submittingRef = useRef(false)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const createButtonRef = useRef<HTMLButtonElement>(null)
+
+  const handlePendingImageCheck = useCallback((pending: Promise<File | null> | null) => {
+    pendingImageCheckRef.current = pending
+  }, [])
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
@@ -166,6 +172,8 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   useEffect(
     () =>
       createUploadGenerationCleanup(submitGenerationRef, () => {
+        pendingImageCheckRef.current = null
+        submittingRef.current = false
         cancelUpload()
         setIsUploadingImage(false)
         setIsCreating(false)
@@ -176,6 +184,8 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
 
   const handleClose = () => {
     invalidateUploadGeneration(submitGenerationRef)
+    pendingImageCheckRef.current = null
+    submittingRef.current = false
     cancelUpload()
     setDraft(INITIAL_DRAFT)
     setSelectedImage(null)
@@ -225,10 +235,11 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!validation.valid || isCreating) return
+    if (!validation.valid || isCreating || submittingRef.current) return
     // Resolve the instants again at submit time: the campus timezone is server data.
     const { startsAt, endsAt } = validateEventForm(formInput, { timeZone: campusTimezone })
     if (!startsAt || !endsAt) return
+    submittingRef.current = true
     const submitGeneration = ++submitGenerationRef.current
     setIsCreating(true)
     setCreationFailed(false)
@@ -245,11 +256,22 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     }
     let controller: AbortController | null = null
     try {
-      if (selectedImage) {
+      let imageFile = selectedImage
+      const pendingImageCheck = pendingImageCheckRef.current
+      if (pendingImageCheck) {
+        const checkedFile = await pendingImageCheck
+        if (submitGeneration !== submitGenerationRef.current) return
+        if (!checkedFile) {
+          setIsCreating(false)
+          return
+        }
+        imageFile = checkedFile
+      }
+      if (imageFile) {
         controller = new AbortController()
         uploadAbortRef.current = controller
         await onCreated(payload, {
-          imageFile: selectedImage,
+          imageFile,
           createdEventId,
           signal: controller.signal,
           onUploadPhaseChange: (uploading) => {
@@ -280,6 +302,9 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     } finally {
       if (controller && uploadAbortRef.current === controller) {
         uploadAbortRef.current = null
+      }
+      if (submitGeneration === submitGenerationRef.current) {
+        submittingRef.current = false
       }
     }
   }
@@ -343,6 +368,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
                 failed: imageUploadFailed,
                 disabled: isCreating,
                 onSelect: handleImageSelect,
+                onPendingCheck: handlePendingImageCheck,
                 onClear: selectedImage ? handleClearImage : undefined,
               }}
               notice={

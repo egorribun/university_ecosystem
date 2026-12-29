@@ -111,10 +111,6 @@ class _NoAttachments:
         del attachment, chat_id, locale
         raise AssertionError("unexpected_attachment_forward")
 
-    async def collect_urls(self, chat: Any) -> list[str]:
-        del chat
-        return []
-
 
 @pytest.mark.asyncio
 async def test_send_message_reloads_with_authorized_postgres_rls_context() -> None:
@@ -155,9 +151,8 @@ async def test_send_message_reloads_with_authorized_postgres_rls_context() -> No
         patch.object(repository, "check_participant", new=check_participant),
         patch.object(repository, "create_message", new=create_message),
         patch.object(repository, "update_timestamp_by_id", new=update_timestamp),
-        patch("app.services.chat.command_service.ws_manager") as ws_manager,
+        patch("app.services.chat.command_service.ws_manager"),
     ):
-        ws_manager.is_online.return_value = False
         response = await dispatcher.send_message(
             chat_id,
             user,

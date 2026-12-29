@@ -37,7 +37,6 @@ class UserAnalyticsService:
     """
 
     def __init__(self, db: AsyncDatabaseSession):
-        self.db = db
         self.stats_repo = UserStatsRepository(db)
 
     @staticmethod

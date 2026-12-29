@@ -12,7 +12,6 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.deps.cache as cache_module
-import app.services.chat.command_service as command_service
 from app.core import database
 from app.models import Message, User
 from app.repositories.chat_repository import ChatRepository
@@ -46,7 +45,6 @@ async def test_outage_overlapping_writers_commit_one_message_and_clean_loser(
         raise RedisConnectionError("simulated Redis outage")
 
     monkeypatch.setattr(cache_module, "get_cache_client", unavailable)
-    monkeypatch.setattr(command_service.ws_manager, "is_online", lambda _: False)
 
     async def writer(label: str):
         nonlocal arrived

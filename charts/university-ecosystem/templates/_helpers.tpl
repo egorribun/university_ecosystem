@@ -176,8 +176,15 @@ and supernets covering them; narrower configured subnets remain eligible peers.
   {{- $allButLastZero := and (eq (index $groups 0) "0") (eq (index $groups 1) "0") (eq (index $groups 2) "0") (eq (index $groups 3) "0") (eq (index $groups 4) "0") (eq (index $groups 5) "0") (eq (index $groups 6) "0") -}}
   {{- $lastGroup := index $groups 7 -}}
   {{- $isOnlyUnspecifiedOrLoopback := and (ge $prefix 127) $allButLastZero (or (eq $lastGroup "0") (eq $lastGroup "1")) (not $isMapped) -}}
+  {{- $addressBits := "" -}}
+  {{- range $group := $groups -}}
+    {{- range $digit := splitList "" (replace " " "0" (printf "%04s" $group)) -}}
+      {{- $addressBits = printf "%s%s" $addressBits (get $hexNibbleBits $digit) -}}
+    {{- end -}}
+  {{- end -}}
   {{- $result := dict
     "family" "ipv6"
+    "hostBits" (not (regexMatch "^0*$" (substr (int $prefix) 128 $addressBits)))
     "universal" (eq $prefix 0)
     "loopback" (or $isMappedLoopback $isOnlyUnspecifiedOrLoopback)
     "broadPrivate" false
@@ -216,6 +223,7 @@ and supernets covering them; narrower configured subnets remain eligible peers.
   {{- end -}}
   {{- $result := dict
     "family" "ipv4"
+    "hostBits" (not (regexMatch "^0*$" (substr (int $prefix) 32 $addressBits)))
     "universal" $universal
     "loopback" $loopback
     "broadPrivate" $broadPrivate
@@ -487,4 +495,132 @@ external
 {{- define "university-ecosystem.endpointPort" -}}
 {{- $authority := include "university-ecosystem.endpointAuthority" . -}}
 {{- trimPrefix ":" (regexFind ":[0-9]+$" $authority) -}}
+{{- end -}}
+
+{{/* Temporal keeps app.kubernetes.io/name=temporal: the file processor's egress rule selects it. */}}
+{{- define "university-ecosystem.temporalSelectorLabels" -}}
+app.kubernetes.io/name: temporal
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: temporal
+{{- end }}
+
+{{- define "university-ecosystem.temporalLabels" -}}
+helm.sh/chart: {{ include "university-ecosystem.chart" . }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{ include "university-ecosystem.temporalSelectorLabels" . }}
+{{- end }}
+
+{{/*
+The file processor trusts the frontend certificate of the in-chart Temporal
+server, as in docker-compose.prod-tls.yml. Both helpers are empty when it is off.
+*/}}
+{{- define "university-ecosystem.temporalTrustMounts" -}}
+{{- $mounts := list -}}
+{{- if .Values.temporal.server.enabled -}}
+{{- $mounts = list (dict "id" "temporal" "keys" (list "ca.crt") "secretName" .Values.temporal.server.existingSecret) -}}
+{{- end -}}
+{{- toJson $mounts -}}
+{{- end -}}
+
+{{- define "university-ecosystem.temporalTrustEnv" -}}
+{{- if .Values.temporal.server.enabled -}}
+- name: SSL_CERT_FILE
+  value: {{ printf "/run/secrets/%s/ca.crt" .Values.temporal.server.existingSecret | quote }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Mail and Web Push of the two Python workloads that send them. The chart takes
+neither the SMTP password nor the VAPID private key as a value: both are keys of
+the existing application Secret. A password is mounted only for smtp.user and the
+private key only with a public key, so a release that uses neither needs neither.
+*/}}
+{{- define "university-ecosystem.deliverySecretKeys" -}}
+{{- $keys := list -}}
+{{- if and .Values.smtp.host .Values.smtp.user -}}
+  {{- $keys = append $keys "smtp-password" -}}
+{{- end -}}
+{{- if .Values.webPush.publicKey -}}
+  {{- $keys = append $keys "vapid-private-key" -}}
+{{- end -}}
+{{- toJson $keys -}}
+{{- end -}}
+
+{{/* The names deliveryEnv renders; the env maps of the workloads must not repeat them. */}}
+{{- define "university-ecosystem.deliveryEnvNames" -}}
+{{- $names := list -}}
+{{- if .Values.smtp.host -}}
+  {{- $names = list "SMTP_HOST" "SMTP_PORT" "SMTP_SECURITY" "SMTP_USER" "SMTP_PASSWORD" "SMTP_PASSWORD_FILE" "MAIL_FROM" -}}
+{{- end -}}
+{{- if .Values.webPush.publicKey -}}
+  {{- $names = concat $names (list "VAPID_PUBLIC_KEY" "VAPID_PRIVATE_KEY" "VAPID_PRIVATE_KEY_FILE" "VAPID_SUBJECT") -}}
+{{- end -}}
+{{- toJson $names -}}
+{{- end -}}
+
+{{/* Input dict: root and applicationSecret (the mounted Secret name). */}}
+{{- define "university-ecosystem.deliveryEnv" -}}
+{{- $smtp := .root.Values.smtp -}}
+{{- $push := .root.Values.webPush -}}
+{{- $entries := list -}}
+{{- if $smtp.host -}}
+  {{- $entries = concat $entries (list (dict "name" "SMTP_HOST" "value" $smtp.host) (dict "name" "SMTP_PORT" "value" (toString (int $smtp.port))) (dict "name" "SMTP_SECURITY" "value" $smtp.security)) -}}
+  {{- if $smtp.from -}}
+    {{- $entries = append $entries (dict "name" "MAIL_FROM" "value" $smtp.from) -}}
+  {{- end -}}
+  {{- if $smtp.user -}}
+    {{- $entries = concat $entries (list (dict "name" "SMTP_USER" "value" $smtp.user) (dict "name" "SMTP_PASSWORD_FILE" "value" (printf "/run/secrets/%s/smtp-password" .applicationSecret))) -}}
+  {{- end -}}
+{{- end -}}
+{{- if $push.publicKey -}}
+  {{- $entries = concat $entries (list (dict "name" "VAPID_PUBLIC_KEY" "value" $push.publicKey) (dict "name" "VAPID_PRIVATE_KEY_FILE" "value" (printf "/run/secrets/%s/vapid-private-key" .applicationSecret))) -}}
+  {{- if $push.subject -}}
+    {{- $entries = append $entries (dict "name" "VAPID_SUBJECT" "value" $push.subject) -}}
+  {{- end -}}
+{{- end -}}
+{{- if $entries -}}
+  {{- toYaml $entries -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Egress to smtp.host: smtp.port only, to the one peer that values declare. */}}
+{{- define "university-ecosystem.mailEgressRules" -}}
+{{- if .Values.smtp.host -}}
+- to:
+{{- range $cidr := .Values.smtp.egressCIDRs }}
+    - ipBlock:
+        cidr: {{ $cidr | quote }}
+{{- end }}
+{{- if not .Values.smtp.egressCIDRs }}
+    - namespaceSelector:
+        matchLabels:
+          {{- toYaml .Values.smtp.namespaceSelector | nindent 10 }}
+      podSelector:
+        matchLabels:
+          {{- toYaml .Values.smtp.podSelector | nindent 10 }}
+{{- end }}
+  ports:
+    - protocol: TCP
+      port: {{ .Values.smtp.port | int }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Egress of the API and the outbox worker to the in-cluster MinIO that
+backend.config.storageS3EndpointURL names, on its URL port. An external store is
+reached through the public HTTPS rule.
+*/}}
+{{- define "university-ecosystem.objectStoreEgressRules" -}}
+{{- if has .Values.backend.config.storageBackend (list "s3" "minio") -}}
+{{- $endpoint := .Values.backend.config.storageS3EndpointURL -}}
+{{- if eq (include "university-ecosystem.endpointClass" (dict "endpoint" $endpoint "namespace" .Release.Namespace)) "in-cluster" -}}
+- to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: minio
+  ports:
+    - protocol: TCP
+      port: {{ include "university-ecosystem.endpointPort" $endpoint | int }}
+{{- end -}}
+{{- end -}}
 {{- end -}}

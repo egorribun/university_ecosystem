@@ -93,7 +93,6 @@ async def test_monster_coverage_run():
     )
 
     mock_user_service = AsyncMock()
-    mock_user_service.get_user_by_email.return_value = user
 
     mock_session_service = AsyncMock()
     mock_session_service.create_access_token.return_value = (
@@ -109,7 +108,6 @@ async def test_monster_coverage_run():
 
     mock_profile_service = AsyncMock()
     mock_profile_service.get_auth_user_by_email.return_value = user
-    mock_profile_service.get_user_by_id.return_value = user
 
     mock_auth_repo = AsyncMock()
     mock_auth_repo.db = mock_db
@@ -123,7 +121,6 @@ async def test_monster_coverage_run():
     session_manager = LoginSessionManager(
         session_service=mock_session_service,
         redis_session_service=AsyncMock(),
-        geolocation_service=AsyncMock(),
         audit=mock_audit,
     )
     auth_uow = MagicMock()
@@ -151,11 +148,6 @@ async def test_monster_coverage_run():
             "app.services.auth.credential_validator.verify_password",
             new_callable=AsyncMock,
             return_value=True,
-        ),
-        patch(
-            "app.services.auth.mfa_coordinator.mfa.user_has_active_factor",
-            new_callable=AsyncMock,
-            return_value=False,
         ),
         patch(
             "app.services.auth.login_session_manager.extract_fingerprint",

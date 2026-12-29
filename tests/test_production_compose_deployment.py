@@ -42,7 +42,6 @@ _PLAINTEXT_SECRET_ENVIRONMENT = (
     "SPICEDB_PRESHARED_KEY",
     "TOKEN_HMAC_SECRET",
     "AUDIT_LOG_SECRET",
-    "ELASTICSEARCH_PASSWORD",
     "VAPID_PRIVATE_KEY",
     "STORAGE_S3_ACCESS_KEY_ID",
     "STORAGE_S3_SECRET_ACCESS_KEY",
@@ -71,7 +70,8 @@ def _model(
         tmp_path,
         "prod-deployment-contract",
         *files,
-        profiles=("prod",),
+        # The temporal profile keeps the on-request services under contract.
+        profiles=("prod", "temporal"),
         environment_overrides=overrides,
     )
     return model, overrides
@@ -486,7 +486,6 @@ def _synthetic_secret_files(directory: Path) -> dict[str, Path]:
         "ws_hub_internal_secret": _b64url(32, 7),
         "spicedb_preshared_key": _b64url(32, 8),
         "nats_auth_token": _b64url(32, 9),
-        "elasticsearch_password": _b64url(32, 10),
         "smtp_password": _b64url(24, 11),
         "database_url": _database_url("ue_app", "pw1", "pgbouncer:5432"),
         "notifications_database_url": _database_url(

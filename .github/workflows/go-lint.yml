@@ -32,7 +32,6 @@ jobs:
           - file-processor
           - gateway
           - pkg/logging
-          - pkg/spicedb
           - pkg/spiffe
           - caddy
 

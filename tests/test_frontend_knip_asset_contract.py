@@ -148,7 +148,6 @@ def test_dependency_ignores_are_limited_to_known_required_dependencies() -> None
         "tests/e2e/content-pages-layout-a11y.spec.ts",
         "tests/e2e/map-layout.spec.ts",
         "tests/e2e/schedule-view.spec.ts",
-        "tests/e2e/visual-regression.spec.ts",
     }
 
     assert knip["ignoreDependencies"] == expected_ignored_dependencies

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { calendarDateParity, isoWeekNumber, nowParity } from "../scheduleUtils"
+import {
+  calendarDateParity,
+  isoWeekNumber,
+  nowParity,
+  offsetWeekStart,
+  weekStartParity,
+} from "../scheduleUtils"
 
 /**
  * The dashboard's week parity must match the backend, which uses the ISO
@@ -76,4 +82,20 @@ describe("campus ISO week parity", () => {
       expect(calendarDateParity(year, month, day)).toBe(parity)
     }
   )
+
+  it.each([
+    [new Date(2026, 5, 15), -1, "even"], // ISO week 24
+    [new Date(2026, 5, 15), 0, "odd"], // ISO week 25
+    [new Date(2026, 5, 15), 1, "even"], // ISO week 26
+    [new Date(2026, 5, 15), 2, "odd"], // ISO week 27
+    [new Date(2025, 11, 22), 0, "even"], // ISO week 52 of 2025
+    [new Date(2025, 11, 22), 1, "odd"], // ISO week 1 of 2026
+    [new Date(2025, 11, 22), 2, "even"], // ISO week 2 of 2026
+    [new Date(2026, 11, 28), -1, "even"], // ISO week 52 of 2026
+    [new Date(2026, 11, 28), 0, "odd"], // ISO week 53 of 2026
+    [new Date(2026, 11, 28), 1, "odd"], // ISO week 1 of 2027
+    [new Date(2026, 11, 28), 2, "even"], // ISO week 2 of 2027
+  ])("gives the parity of %s shifted by %i week(s): %s", (today, offset, parity) => {
+    expect(weekStartParity(offsetWeekStart(today, offset))).toBe(parity)
+  })
 })

@@ -329,7 +329,3 @@ class JwtSettingsMixin:
     @cached_property
     def SECRET_KEY(self) -> str:
         return self.jwt_signing_active_secret
-
-    @cached_property
-    def ALGORITHM(self) -> str:
-        return self.algorithm

@@ -530,7 +530,7 @@ async def upload_event_file(
         user_id=user.id,
         locale=locale,
     )
-    await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    # save_attachment scans the bytes and quarantines an infected file.
     url = await save_attachment(file, "event_files", f"event_{event_id}", locale=locale)
     ef = models.EventFile(event_id=event_id, file_url=url)
     db.add(ef)
@@ -617,32 +617,6 @@ async def _require_event_file_view(
         ) from None
     if not allowed:
         raise_forbidden(locale)
-
-
-@router.get("/{event_id}/files", response_model=list[schemas.EventFileOut])
-@inject
-async def get_event_files(
-    event_id: uuid.UUID | int,
-    *,
-    request: Request,
-    # Event visibility is revocation-sensitive; authorize against the primary
-    # database so a lagging replica cannot keep a removed viewer authorized.
-    db: FromDishka[AsyncDatabaseSession],
-    user: models.User = Depends(get_current_user_from_dishka),
-    checker: PermissionChecker = Depends(get_permission_checker),
-) -> list[models.EventFile]:
-    _validate_id_type(event_id, request)
-    locale = resolve_locale(request=request, user=user)
-
-    # Authorize against the parent event before touching its attachments.  The
-    # file rows contain private storage URLs and must never become an oracle for
-    # callers who lack event visibility.  Keep the existence check separate so
-    # missing ids retain the standard event 404 contract and cannot trigger an
-    # unnecessary SpiceDB lookup.
-    event = await _get_visible_event(db, event_id, locale)
-    repo = EventRepository(db)
-    await _require_event_file_view(repo, checker, event.id, user.id, locale)
-    return await repo.get_event_files(event_id)
 
 
 @router.get(

@@ -1,6 +1,6 @@
 # ExternalSecrets for Staging Helm Releases
 
-This directory declares `external-secrets.io/v1` `ExternalSecret` manifests covering the application `Secret` objects and keys read by the default rendered staging templates of `charts/university-ecosystem` (`values-staging.yaml`) and `charts/revocation-store` (`values-staging.yaml`).
+This directory declares `external-secrets.io/v1` `ExternalSecret` manifests covering the application `Secret` objects and keys read by the default rendered staging templates of `charts/university-ecosystem` (`values-staging.yaml`) and `charts/revocation-store` (`values-staging.yaml`), plus the two Secrets of the in-chart Temporal server. That server is off by default, so its two manifests are not part of `kustomization.yaml`: where `temporal.server.enabled=true`, apply `temporal/` as well (`kubectl apply -k k8s/external-secrets/temporal`).
 
 - **API version**: `external-secrets.io/v1` (replaces `v1beta1`, which External Secrets Operator 3.0 removed).
 - **Secret store**: `ClusterSecretStore/vault-store` with `refreshInterval: 1m`.
@@ -19,8 +19,6 @@ This directory declares `external-secrets.io/v1` `ExternalSecret` manifests cove
 
 - audit-log-secret
 - csrf-hmac-secret
-- cwv-manual-tester-user-ids
-- elasticsearch-password
 - idempotency-hmac-secret
 - internal-hmac-secret
 - jwt-rsa-private-key
@@ -35,10 +33,15 @@ This directory declares `external-secrets.io/v1` `ExternalSecret` manifests cove
 - mfa-trusted-device-hmac-keys
 - minio-access-key
 - minio-secret-key
+- smtp-password
 - spicedb-preshared-key
 - temporal-api-key
 - token-hmac-secret
+- vapid-private-key
 - ws-hub-internal-secret
+
+`smtp-password` is read only when `smtp.user` is set, and `vapid-private-key` only
+when `webPush.publicKey` is set; the check renders staging with both.
 
 ### `university-connections` from `university/connections`
 
@@ -46,6 +49,7 @@ This directory declares `external-secrets.io/v1` `ExternalSecret` manifests cove
 - migration-database-url
 - nats-auth-token
 - nats-url
+- notifications-database-url
 - rate-limit-storage-uri
 - redis-backend-url
 - redis-gateway-url
@@ -75,6 +79,20 @@ This directory declares `external-secrets.io/v1` `ExternalSecret` manifests cove
 - tls.crt
 - tls.key
 
+### `university-temporal-server` from `university/temporal/server`
+
+- ca.crt
+- db-password
+- jwks-ca.crt
+- tls.crt
+- tls.key
+
+### `university-temporal-admin` from `university/temporal/admin`
+
+- profile.toml
+
+The admin token inside `profile.toml` expires after five minutes, so write it to the path just before the first install. An expired value left in the path does no harm: a restart verifies the namespace with the worker token. The pod mounts this Secret as optional. Minting and recovery: `docs/runbooks/temporal-network-access.md`.
+
 ## Extra properties in a path
 
 Every property of a path is copied into the Kubernetes Secret, also one that no chart reads. Anyone who may read that Secret sees it, and a volume that mounts the whole Secret without `items` shows it as a file. Keep each path to the names listed above (plus the optional ones below when their feature is on).
@@ -85,6 +103,8 @@ The following keys are not read by the default staging templates. Add them to `u
 
 - `keda-postgresql-url` — required only when the KEDA PostgreSQL trigger is enabled.
 - `backup-database-url` — required only when database backups are enabled.
+
+When `temporal.server.database.tls.caKey` is set for a private PostgreSQL CA, add that key name to `university/temporal/server`.
 
 ## Operational Notes
 

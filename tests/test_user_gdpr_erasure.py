@@ -151,12 +151,6 @@ async def test_delete_sensitive_data_erases_all_thirteen_pii_tables(
                     ).hexdigest(),
                     expires_at=now + timedelta(hours=1),
                 ),
-                models.LoginHistory(
-                    user_id=user.id,
-                    ip_address="203.0.113.10",
-                    user_agent="pytest-agent",
-                    status="success",
-                ),
                 models.FailedLoginAttempt(
                     user_id=user.id,
                     email=user.email,
@@ -214,7 +208,6 @@ async def test_delete_sensitive_data_erases_all_thirteen_pii_tables(
         models.MfaTotpEnrollment,
         models.Notification,
         models.EmailChangeToken,
-        models.LoginHistory,
         models.TrustedDevice,
         models.PushSubscription,
         models.UserPushTopic,

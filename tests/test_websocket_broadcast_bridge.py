@@ -1,15 +1,13 @@
-"""Unit tests for the broadcast-to-chat → ws-hub NATS mirror.
+"""Unit tests for broadcast_to_chat, the only road of a chat frame to ws-hub.
 
-ConnectionManager.broadcast_to_chat() must, after its in-process fan-out,
-ALSO publish the frame to NATS `chat.{chat_id}` (wrapped as the ws-hub
-`{type, room, payload}` envelope) so browser clients — connected to ws-hub,
-NOT the in-process manager — receive it live.
+ConnectionManager.broadcast_to_chat() publishes the frame to NATS
+`chat.{chat_id}`, wrapped as the ws-hub `{type, room, audience, payload}`
+envelope; the browsers are connected to ws-hub.
 
 Contracts:
-  1. The mirror fires with the correct subject + envelope shape, independent
-     of in-process participants (the browser is on ws-hub, not in-process).
-  2. A raising publish_core (NATS infra failure) is swallowed — the in-process
-     return value is unaffected (best-effort; browser self-heals via refetch).
+  1. The publish has the subject and envelope shape ws-hub expects.
+  2. A raising publish_core (NATS infra failure) is swallowed (best-effort;
+     the browser self-heals via refetch).
 """
 
 from __future__ import annotations
@@ -30,8 +28,8 @@ _HUB_CANONICAL_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 @pytest.mark.asyncio
-async def test_broadcast_to_chat_mirrors_frame_to_nats() -> None:
-    """The frame is mirrored to chat.{id} as a {type, room, payload} envelope."""
+async def test_broadcast_to_chat_publishes_the_frame() -> None:
+    """The frame goes to chat.{id} as a {type, room, payload} envelope."""
     cm = ConnectionManager()
     chat_id = uuid.uuid4()
     frame = {
@@ -44,9 +42,8 @@ async def test_broadcast_to_chat_mirrors_frame_to_nats() -> None:
         patch.object(cm, "_get_chat_participants", new=AsyncMock(return_value=[])),
         patch("app.core.nats_broker.broker.publish_core", new=AsyncMock()) as mock_pub,
     ):
-        sent = await cm.broadcast_to_chat(chat_id, frame)
+        await cm.broadcast_to_chat(chat_id, frame)
 
-    assert sent == 0  # no in-process connections — mirror still fires
     mock_pub.assert_awaited_once()
     call = mock_pub.call_args
     assert call.args[0] == f"chat.{chat_id}"
@@ -70,14 +67,13 @@ async def test_broadcast_to_chat_publishes_the_roster_as_hub_audience() -> None:
             "_get_chat_participants",
             new=AsyncMock(return_value=[sender, receiver, receiver]),
         ),
-        patch.object(cm, "send_to_user", new=AsyncMock(return_value=0)),
         patch("app.core.nats_broker.broker.publish_core", new=AsyncMock()) as mock_pub,
     ):
-        await cm.broadcast_to_chat(chat_id, {"type": "read"}, exclude_user_id=sender)
+        await cm.broadcast_to_chat(chat_id, {"type": "read"})
 
     wire = json_codec.loads(json_codec.dumps(mock_pub.call_args.args[1], default=str))
     audience = wire["audience"]
-    # The excluded sender stays listed so their other sessions receive the frame.
+    # The sender stays listed so their other sessions receive the frame.
     assert audience == sorted({str(sender), str(receiver)})
     # decodeChatAudience rejects duplicates and anything but lower-case UUIDs.
     assert all(_HUB_CANONICAL_UUID.fullmatch(member) for member in audience)
@@ -92,8 +88,8 @@ def test_group_size_bound_fits_the_hub_audience_limit() -> None:
 
 
 @pytest.mark.asyncio
-async def test_broadcast_to_chat_mirror_failure_does_not_break_return() -> None:
-    """A raising publish_core must not propagate — the return value is intact."""
+async def test_broadcast_to_chat_swallows_a_publish_failure() -> None:
+    """A raising publish_core must not reach a best-effort caller."""
     cm = ConnectionManager()
     chat_id = uuid.uuid4()
     frame = {
@@ -108,10 +104,9 @@ async def test_broadcast_to_chat_mirror_failure_does_not_break_return() -> None:
         patch(
             "app.core.nats_broker.broker.publish_core",
             new=AsyncMock(side_effect=ConnectionError("nats down")),
-        ),
+        ) as mock_pub,
     ):
-        # Must NOT raise — the in-process delivery + refetch fallback depend
-        # on the mirror being best-effort.
-        sent = await cm.broadcast_to_chat(chat_id, frame)
+        # Must NOT raise: the refetch fallback depends on best-effort publishing.
+        await cm.broadcast_to_chat(chat_id, frame)
 
-    assert sent == 0
+    mock_pub.assert_awaited_once()

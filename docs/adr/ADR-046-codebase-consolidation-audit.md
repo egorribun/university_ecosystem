@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted. [ADR-066](ADR-066-search-in-postgresql.md) replaces the Search row and
+the Elasticsearch notes below: news and events are searched in PostgreSQL.
 
 ## Date
 
@@ -57,9 +58,13 @@ helper `tests/minio_chaos_client.py`.
   close for this release by endpoint removal. The Python schema,
   resolver, and dependency files remain pending a separate source inventory;
   this decision does not affect the Go file-processor GraphQL runtime.
+  Later note (2026-12-25): the backend GraphQL source, its schema export, its
+  drift check and its Python dependency have been removed.
 - **Python `/ws/chat` fallback** stays for topologies without ws-hub; its wire
   format differs from ws-hub for control errors (`message` vs `code`/`detail`),
   which the frontend schema tolerates. A shared frame schema is follow-up work.
+  Superseded on 2026-12-28 (ADR-067): the endpoint is removed and every
+  topology, development included, needs ws-hub.
 - **Feature-flag scaffold** (flagd, admin page, OpenFeature) stays empty until
   the first flag is registered together with its evaluation call site
   (`tests/test_feature_flag_architecture_contract.py`).

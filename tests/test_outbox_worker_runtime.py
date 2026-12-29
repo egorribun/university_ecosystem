@@ -681,14 +681,14 @@ async def test_process_batch_releases_db_session_before_external_dispatch(
 
     se1 = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=str(uuid.uuid4()),
         payload={"user_id": "u1", "email": "a@example.com"},
     )
     se2 = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=str(uuid.uuid4()),
         payload={"user_id": "u2", "email": "b@example.com"},
@@ -729,14 +729,14 @@ async def test_process_batch_commits_each_event_independently(db_session, monkey
 
     se1 = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=str(uuid.uuid4()),
         payload={"user_id": "u1", "email": "a@example.com"},
     )
     se2 = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=str(uuid.uuid4()),
         payload={"user_id": "u2", "email": "b@example.com"},
@@ -825,7 +825,7 @@ async def test_process_batch_excludes_in_flight_events_from_concurrent_worker(
     agg_b = str(uuid.uuid4())
     head = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=agg_a,
         sequence_number=1,
@@ -834,7 +834,7 @@ async def test_process_batch_excludes_in_flight_events_from_concurrent_worker(
     )
     successor = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=agg_a,
         sequence_number=2,
@@ -843,7 +843,7 @@ async def test_process_batch_excludes_in_flight_events_from_concurrent_worker(
     )
     unrelated = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=agg_b,
         sequence_number=1,
@@ -909,7 +909,7 @@ async def test_workers_sharing_a_fetched_row_cannot_both_claim_it(
 
     event = StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=str(uuid.uuid4()),
         payload={"user_id": "u1", "email": "a@example.com"},
@@ -1041,9 +1041,9 @@ async def test_a_notification_wakes_both_loops_and_stop_ends_both() -> None:
 @pytest.mark.parametrize(
     ("kwargs", "has_push_loop", "expected"),
     [
-        ({}, True, ["user.created"]),
+        ({}, True, ["news.created"]),
         ({"push_only": True}, False, ["notification.delivery_requested"]),
-        ({}, False, ["notification.delivery_requested", "user.created"]),
+        ({}, False, ["news.created", "notification.delivery_requested"]),
     ],
     ids=["beside-a-push-loop", "the-push-loop", "one-batch-by-hand"],
 )
@@ -1060,7 +1060,7 @@ async def test_each_loop_takes_its_own_events(
             aggregate_id=str(uuid.uuid4()),
             payload={},
         )
-        for event_type in ("notification.delivery_requested", "user.created")
+        for event_type in ("notification.delivery_requested", "news.created")
     )
     await db_session.commit()
     worker = OutboxWorker(batch_size=10, **kwargs)

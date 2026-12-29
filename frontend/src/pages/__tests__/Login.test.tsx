@@ -132,8 +132,6 @@ describe("Login page", () => {
       screen.getByRole("heading", { level: 1, name: tAuth("login.title") })
     ).toBeInTheDocument()
     expect(screen.getByText(tAuth("login.subtitle"))).toBeInTheDocument()
-    expect(screen.queryByText(tAuth("login.heroBadge"))).not.toBeInTheDocument()
-    expect(screen.queryByText(tAuth("login.heroHeading"))).not.toBeInTheDocument()
     expect(document.querySelector("canvas")).not.toBeInTheDocument()
   })
 

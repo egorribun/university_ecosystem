@@ -29,6 +29,7 @@ from app.core.migration_settings import (
 )
 import app.models as models
 from app.core.db.retained_table_metadata import build_migration_metadata
+from app.core.db.server_version import require_supported_server
 
 
 @functools.cache
@@ -219,6 +220,8 @@ def _configure_context(connection: SyncConnection) -> None:
 
 def run_migrations_online() -> None:
     def run_sync_migrations(connection: SyncConnection) -> None:
+        # Before the first revision: a later one would refuse after data is gone.
+        require_supported_server(connection.dialect)
         _configure_context(connection)
         with context.begin_transaction():
             context.run_migrations()

@@ -14,26 +14,12 @@ from app.core.exceptions.domain import (
     EntityAlreadyExists,
     EntityNotFound,
     PermissionDenied,
-    PolicyViolation,
 )
 from app.core.localization import resolve_locale, translate
 from app.core.observability import get_trace_id
 
 if TYPE_CHECKING:
     from starlette.types import Send
-
-
-def _loc_to_pointer(loc: tuple[int | str, ...]) -> str:
-    """Convert a Pydantic v2 error location tuple to an RFC 6901 JSON Pointer.
-
-    Example: ("body", "user", "email") → "/body/user/email"
-    Tilde and slash characters in segment names are escaped per RFC 6901:
-      '~' → '~0', '/' → '~1'
-    """
-    if not loc:
-        return ""
-    segments = [str(part).replace("~", "~0").replace("/", "~1") for part in loc]
-    return "/" + "/".join(segments)
 
 
 async def asgi_json_problem(
@@ -112,11 +98,6 @@ async def domain_exception_handler(request: Request, exc: Exception) -> JSONResp
         title_key = "titles.forbidden"
         detail = translate("errors.forbidden", locale=locale)
         error_type = "https://api.university.edu/probs/forbidden"
-    elif isinstance(exc, PolicyViolation):
-        status_code = status.HTTP_403_FORBIDDEN
-        title_key = "titles.forbidden"
-        detail = translate(exc.message, locale=locale)
-        error_type = "https://api.university.edu/probs/policy-violation"
     elif isinstance(exc, BusinessRuleViolation):
         status_code = status.HTTP_400_BAD_REQUEST
         title_key = "titles.bad_request"

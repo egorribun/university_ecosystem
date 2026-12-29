@@ -399,6 +399,205 @@ describe("useMessengerController — message formatting and hydration merging", 
     expect(result.current.messagesError).toBe(false)
     expect(result.current.messages).toEqual([])
   })
+
+  it("redacts a cached reply quote when a message refetch reports the quoted target deleted", async () => {
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [makeChat("chat-1")],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getMessages
+      .mockResolvedValueOnce({
+        items: [
+          makeMessage("m-reply", {
+            reply_to: {
+              id: "target-1",
+              sender_id: "peer-1",
+              sender_name: "Peer One",
+              content: "quoted secret",
+              deleted_at: null,
+            },
+          }),
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+      .mockResolvedValueOnce({
+        items: [
+          makeMessage("m-reply", {
+            reply_to: {
+              id: "target-1",
+              sender_id: "peer-1",
+              sender_name: "Peer One",
+              content: "",
+              deleted_at: "2026-01-01T12:00:00Z",
+            },
+          }),
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+
+    const { HookWrapper } = createHarness()
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => expect(result.current.messages[0]?.replyTo?.text).toBe("quoted secret"))
+    await act(async () => {
+      await result.current.refetchMessages()
+    })
+
+    await waitFor(() =>
+      expect(result.current.messages[0]?.replyTo).toMatchObject({
+        text: "",
+        deletedAt: "2026-01-01T12:00:00Z",
+      })
+    )
+  })
+
+  it("keeps a deleted reply quote redacted across a stale refetch while preserving other reply states", async () => {
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [makeChat("chat-1")],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getMessages
+      .mockResolvedValueOnce({
+        items: [
+          makeMessage("m-1", {
+            created_at: "2026-01-01T10:00:00Z",
+            reply_to: {
+              id: "target-1",
+              sender_id: "peer-1",
+              sender_name: "Peer One",
+              content: "cached quote text",
+              deleted_at: "2026-01-01T12:00:00Z",
+            },
+          }),
+          makeMessage("m-2", {
+            created_at: "2026-01-01T10:01:00Z",
+            reply_to: {
+              id: "target-2",
+              sender_id: "peer-1",
+              sender_name: "Peer One",
+              content: "intact quote",
+              deleted_at: null,
+            },
+          }),
+          makeMessage("m-3", {
+            created_at: "2026-01-01T10:02:00Z",
+            reply_to: null,
+          }),
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+      .mockResolvedValueOnce({
+        items: [
+          makeMessage("m-1", {
+            created_at: "2026-01-01T10:00:00Z",
+            reply_to: {
+              id: "target-1",
+              sender_id: "peer-1",
+              sender_name: "Peer One",
+              content: "stale server quote",
+              deleted_at: null,
+            },
+          }),
+          makeMessage("m-2", {
+            created_at: "2026-01-01T10:01:00Z",
+            reply_to: {
+              id: "target-2",
+              sender_id: "peer-1",
+              sender_name: "Peer One",
+              content: "intact quote",
+              deleted_at: null,
+            },
+          }),
+          makeMessage("m-3", {
+            created_at: "2026-01-01T10:02:00Z",
+            reply_to: null,
+          }),
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+
+    const { HookWrapper } = createHarness()
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => expect(result.current.messages).toHaveLength(3))
+    expect(result.current.messages[0]?.replyTo?.deletedAt).toBe("2026-01-01T12:00:00Z")
+    await act(async () => {
+      await result.current.refetchMessages()
+    })
+
+    await waitFor(() => {
+      expect(result.current.messages[0]?.replyTo).toMatchObject({
+        text: "",
+        deletedAt: "2026-01-01T12:00:00Z",
+      })
+      expect(result.current.messages[1]?.replyTo).toMatchObject({
+        text: "intact quote",
+        deletedAt: null,
+      })
+      expect(result.current.messages[2]?.replyTo).toBeNull()
+    })
+  })
+
+  it("redacts a cached reply quote when an overlapping older page reports the quoted target deleted", async () => {
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [makeChat("chat-1")],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getMessages
+      .mockResolvedValueOnce({
+        items: [
+          makeMessage("m-overlap", {
+            reply_to: {
+              id: "target-old",
+              sender_id: "peer-1",
+              sender_name: "Peer One",
+              content: "old secret",
+              deleted_at: null,
+            },
+          }),
+        ],
+        has_more: true,
+        next_cursor: "older-cursor",
+      })
+      .mockResolvedValueOnce({
+        items: [
+          makeMessage("m-overlap", {
+            reply_to: {
+              id: "target-old",
+              sender_id: "peer-1",
+              sender_name: "Peer One",
+              content: "",
+              deleted_at: "2026-01-01T12:00:00Z",
+            },
+          }),
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+
+    const { HookWrapper } = createHarness()
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => expect(result.current.messages[0]?.replyTo?.text).toBe("old secret"))
+    await act(async () => {
+      await result.current.handleLoadOlderMessages()
+    })
+
+    expect(result.current.messages[0]?.replyTo).toMatchObject({
+      text: "",
+      deletedAt: "2026-01-01T12:00:00Z",
+    })
+  })
 })
 
 describe("useMessengerController — live messages during the first history load", () => {

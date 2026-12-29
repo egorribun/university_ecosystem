@@ -46,7 +46,7 @@ def test_time_and_datetime_inputs_have_identical_native_instants(
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-async def test_time_offset_cannot_hide_single_or_batch_conflicts() -> None:
+async def test_time_offset_cannot_hide_conflicts() -> None:
     optimizer = ScheduleOptimizerService()
     existing = ScheduleItemInternal(
         id=1,
@@ -66,33 +66,10 @@ async def test_time_offset_cannot_hide_single_or_batch_conflicts() -> None:
     )
 
     conflicts = await optimizer.detect_conflicts(target, [existing])
-    pairs = await optimizer.batch_detect_conflicts([target, existing])
 
     assert [item.id for item in conflicts] == [1]
     assert conflicts[0].room == "101"
     assert conflicts[0].teacher == "Synthetic Teacher"
-    assert len(pairs) == 1
-    assert {item.id for item in pairs[0]} == {1, 2}
-
-
-@pytest.mark.asyncio
-@pytest.mark.integration
-async def test_optimal_slot_respects_offset_aware_time_occupancy() -> None:
-    existing = ScheduleItemInternal(
-        weekday="Monday",
-        start_time=time(11, tzinfo=timezone(timedelta(hours=3))),
-        end_time=time(12, tzinfo=timezone(timedelta(hours=3))),
-        parity="both",
-    )
-
-    suggested = await ScheduleOptimizerService().find_optimal_slot(
-        60, [existing], preferred_weekdays=["Monday"]
-    )
-
-    assert suggested is not None
-    assert suggested.weekday == "Monday"
-    assert suggested.start_time.hour == 9
-    assert suggested.end_time.hour == 10
 
 
 @pytest.mark.parametrize("field", ["start_time", "end_time"])
@@ -203,10 +180,7 @@ def test_dated_datetime_with_floating_timezone_is_utc(field: str, hour: int) -> 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["single", "batch", "slot"])
-async def test_midnight_time_rejection_propagates_through_optimizer_operations(
-    operation: str,
-) -> None:
+async def test_midnight_time_rejection_propagates_through_conflict_detection() -> None:
     item = ScheduleItemInternal(
         weekday="Monday",
         start_time=time(1, tzinfo=timezone(timedelta(hours=3))),
@@ -216,12 +190,7 @@ async def test_midnight_time_rejection_propagates_through_optimizer_operations(
     optimizer = ScheduleOptimizerService()
 
     with pytest.raises(ValueError, match="crosses a UTC day"):
-        if operation == "single":
-            await optimizer.detect_conflicts(item, [])
-        elif operation == "batch":
-            await optimizer.batch_detect_conflicts([item])
-        else:
-            await optimizer.find_optimal_slot(60, [item], ["Monday"])
+        await optimizer.detect_conflicts(item, [])
 
 
 def test_time_conversion_uses_explicit_offset_not_an_invented_date() -> None:

@@ -16,7 +16,7 @@
       "group_members_max": "app/core/config/storage.py chat_group_max_members, enforced in app/services/chat/creation_service.py (3..100 members including the creator)",
       "send_buffer_size": "services/ws-hub/pkg/config/config.go SendBufferSize",
       "message_bytes_max": "app/core/chat_constants.py CHAT_MAX_MESSAGE_LENGTH",
-      "ticket_ttl_seconds": "services/ws-hub/pkg/config/config.go TicketTTLSeconds",
+      "ticket_ttl_seconds": "app/core/config/app_gen.py ws_ticket_ttl_seconds",
       "heartbeat_interval_seconds": "frontend/src/hooks/useChatWebSocket.ts CLIENT_HEARTBEAT_INTERVAL_MS"
     }
   },
@@ -24,7 +24,7 @@
     "reconnect_base_delay_ms": 1000,
     "reconnect_max_delay_ms": 30000,
     "reconnect_max_attempts": 10,
-    "ref": "frontend/src/hooks/useChatWebSocket.ts calculateReconnectDelay (full-jitter exponential backoff); the script resets the attempt counter when a socket is admitted, the frontend after RECONNECT_STABLE_RESET_MS of stable connection, which does not matter for one hub restart"
+    "ref": "frontend/src/hooks/useChatWebSocket.ts calculateReconnectDelay (full-jitter exponential backoff); the script resets the attempt counter when a socket is admitted, the frontend after RECONNECT_STABLE_RESET_MS of stable connection, which does not matter for one hub restart. The reconnect_max_attempts cap belongs to the load tool, not to the browser, because a virtual client that needs more attempts counts as a failure of the run."
   },
   "timeline": {
     "admit_grace_s": 10,

@@ -1,7 +1,7 @@
 FRONTEND_DIR := $(CURDIR)/frontend
 ENV_FILE ?= $(CURDIR)/.env
 
-.PHONY: install backend-install frontend-install lint lint-backend lint-frontend backend-test frontend-test test backend-typecheck frontend-typecheck frontend-build frontend-dev backend-serve generate-api alembic-check compose-lint docker-build docker-up docker-down coverage test-quick clean go-test go-coverage go-test-gates helm-lint docker-lint sbom-local db-validate pre-commit-all test-trace-driven fast-preflight
+.PHONY: install backend-install frontend-install lint lint-backend lint-frontend backend-test frontend-test test backend-typecheck frontend-typecheck frontend-build frontend-dev backend-serve generate-api alembic-check compose-lint docker-build docker-up docker-down docker-logs coverage test-quick clean go-test go-coverage go-test-gates helm-lint docker-lint sbom-local security-check mutation-test k8s-lint audit-metrics db-validate verify-all test-trace-driven fast-preflight dev help
 
 install: backend-install frontend-install
 
@@ -57,7 +57,6 @@ go-test:
 	cd services/ws-hub && go test -race ./...
 	cd services/pkg/logging && go test -race ./...
 	cd services/pkg/spiffe && go test -race ./...
-	cd services/pkg/spicedb && go test -race ./...
 
 go-coverage:
 	pwsh -NoProfile -ExecutionPolicy Bypass -File $(CURDIR)/scripts/go-coverage-report.ps1
@@ -66,7 +65,7 @@ go-coverage:
 # Runs each module's test suite with -coverprofile=coverage.out so the output
 # interoperates directly with scripts/go-coverage-report.ps1 (`make go-coverage`).
 go-test-gates:
-	@for dir in services/gateway services/ws-hub services/file-processor services/pkg/logging services/pkg/spiffe services/pkg/spicedb; do \
+	@for dir in services/gateway services/ws-hub services/file-processor services/pkg/logging services/pkg/spiffe; do \
 		echo "=== $$dir coverage gate ==="; \
 		(cd "$$dir" && go test -race ./... -coverprofile=coverage.out -covermode=atomic) || exit 1; \
 		go tool cover -func="$$dir/coverage.out" | tail -1; \
@@ -162,7 +161,7 @@ fast-preflight:
 # that mirror what CI runs, so issues can be caught locally before push.
 
 helm-lint:  ## Lint Helm charts (requires helm)
-	helm dependency build charts/university-ecosystem
+# The chart dependencies are committed with the chart, so nothing is built first.
 	helm lint charts/university-ecosystem --strict --set-string global.environment=development
 	helm lint charts/revocation-store --strict
 	helm lint charts/redis-compat --strict
@@ -192,8 +191,8 @@ db-validate:  ## Validate the MVP baseline (upgrade head, then schema drift chec
 		uv run alembic check
 	@echo "Migration validation complete. The MVP baseline is irreversible; no downgrade step."
 
-pre-commit-all:  ## Run pre-commit on all files (slow but thorough)
-	pre-commit run --all-files
+frontend-typecheck:
+	npm run typecheck --prefix $(FRONTEND_DIR)
 
 # Development mode - run backend and frontend
 dev:

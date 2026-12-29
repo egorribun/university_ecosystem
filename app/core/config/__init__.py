@@ -112,8 +112,8 @@ class Settings(
 ):
     """Consolidated application settings.
 
-    Note: health_storage_probe_enabled, health_storage_probe_min_interval_seconds,
-    and monitoring_heavy_probe_enabled are inherited from parent
+    Note: health_storage_probe_enabled and health_storage_probe_min_interval_seconds
+    are inherited from parent
     mixin classes (AppGeneralSettings / SecuritySettings / StorageSettings).
     Do not re-declare them here — shadowing breaks MRO field resolution.
     """
@@ -134,42 +134,6 @@ class Settings(
                     environment or "production",
                 )
         return bool(value)
-
-    @model_validator(mode="after")
-    def _reject_insecure_production_config(self) -> Settings:
-        """Fail fast on insecure defaults that are only acceptable locally.
-
-        Operators frequently copy.env.example →.env
-        without updating MINIO_SECURE and ELASTICSEARCH_URL, resulting in plaintext
-        object storage and search traffic in production (OWASP A02).
-
-        Escape hatch: SQLite in the database URL is an infallible sign of a test
-        or development environment (real production always uses PostgreSQL), so we
-        skip infrastructure TLS checks in that case.
-        """
-        env = str(getattr(self, "environment", "production") or "production").lower()
-        if env in _DEVELOPMENT_ENVIRONMENTS:
-            return self
-
-        # SQLite database URL → test run — never used in real production.
-        db_url = str(getattr(self, "database_url", "") or "")
-        if "sqlite" in db_url.lower():
-            return self
-
-        # Guard MinIO TLS
-        if not getattr(self, "minio_secure", False):
-            raise ValueError(
-                "MINIO_SECURE must be true in production/staging — "
-                "plaintext object storage exposes file uploads to network interception."
-            )
-        # Guard Elasticsearch TLS
-        es_url = str(getattr(self, "elasticsearch_url", "") or "")
-        if es_url.startswith("http://"):
-            raise ValueError(
-                "ELASTICSEARCH_URL must use https:// in production/staging — "
-                "plaintext Elasticsearch exposes search queries and indexed data."
-            )
-        return self
 
     @model_validator(mode="after")
     def _validate_security_invariants(self) -> Settings:
@@ -213,6 +177,16 @@ class Settings(
                 "REVOCATION_REDIS_ACCESS_ENABLED=false is restricted to non-auth "
                 "worker roles; API, migration, and authentication-capable processes "
                 "must retain the revocation capability"
+            )
+
+        # Delivery treats Web Push as off unless both halves of the VAPID pair
+        # are set, so report a lone half at start-up, in every environment.
+        has_vapid_public = bool(getattr(self, "vapid_public_key", ""))
+        if has_vapid_public != bool(getattr(self, "vapid_private_key", "")):
+            _logger.warning(
+                "Web Push is off: only %s is set. Set both VAPID_PUBLIC_KEY and "
+                "VAPID_PRIVATE_KEY, or neither.",
+                "VAPID_PUBLIC_KEY" if has_vapid_public else "VAPID_PRIVATE_KEY",
             )
 
         if env in _DEVELOPMENT_ENVIRONMENTS:
@@ -308,80 +282,6 @@ class Settings(
                     "(for example a ':' or a space), or add the missing ',' between "
                     "two entries"
                 )
-        return self
-
-    @model_validator(mode="after")
-    def _validate_cwv_rum_settings(self) -> Settings:
-        """A partially configured trust chain must never collect certifiable data."""
-        if not self.cwv_rum_enabled:
-            return self
-        import re
-        import uuid
-        from urllib.parse import urlsplit
-
-        if str(self.environment).lower() != "staging":
-            raise ValueError("CWV_RUM_ENABLED is restricted to the staging environment")
-        if len(self.cwv_rum_signing_secret.get_secret_value().encode()) < 32:
-            raise ValueError("CWV_RUM_SIGNING_SECRET must contain at least 32 bytes")
-        if re.fullmatch(r"[0-9a-f]{40}", self.cwv_release_sha) is None:
-            raise ValueError("CWV_RELEASE_SHA must be an exact commit SHA")
-        if re.fullmatch(r"sha256:[0-9a-f]{64}", self.cwv_frontend_image_digest) is None:
-            raise ValueError("CWV_FRONTEND_IMAGE_DIGEST must be an immutable digest")
-        if self.cwv_deployment_run_id < 1 or self.cwv_deployment_run_attempt < 1:
-            raise ValueError("CWV deployment workflow run binding is required")
-        if not 60 <= self.cwv_envelope_ttl_seconds <= 600:
-            raise ValueError("CWV_ENVELOPE_TTL_SECONDS must be between 60 and 600")
-        if not 3 <= self.cwv_retention_days <= 30:
-            raise ValueError("CWV_RETENTION_DAYS must be between 3 and 30")
-        deployment_url = urlsplit(self.cwv_deployment_url)
-        if (
-            deployment_url.scheme != "https"
-            or not deployment_url.netloc
-            or deployment_url.username is not None
-            or deployment_url.password is not None
-            or deployment_url.path not in {"", "/"}
-            or deployment_url.query
-            or deployment_url.fragment
-        ):
-            raise ValueError("CWV_DEPLOYMENT_URL must be an exact HTTPS origin")
-        origins = [
-            item.strip() for item in self.cwv_allowed_origins.split(",") if item.strip()
-        ]
-        if not origins:
-            raise ValueError("CWV_ALLOWED_ORIGINS must contain an HTTPS staging origin")
-        for item in origins:
-            parsed = urlsplit(item)
-            if (
-                parsed.scheme != "https"
-                or not parsed.netloc
-                or parsed.username is not None
-                or parsed.password is not None
-                or parsed.path not in {"", "/"}
-                or parsed.query
-                or parsed.fragment
-            ):
-                raise ValueError("CWV_ALLOWED_ORIGINS must contain exact HTTPS origins")
-        deployment_origin = f"https://{deployment_url.netloc.lower()}"
-        allowed_origins = {
-            f"https://{urlsplit(item).netloc.lower()}" for item in origins
-        }
-        if deployment_origin not in allowed_origins:
-            raise ValueError("CWV deployment origin must be explicitly allowed")
-        testers = [
-            item.strip()
-            for item in self.cwv_manual_tester_user_ids.get_secret_value().split(",")
-            if item.strip()
-        ]
-        try:
-            canonical_testers = {str(uuid.UUID(item)) for item in testers}
-        except ValueError as exc:
-            raise ValueError("CWV manual tester cohort must contain UUIDs") from exc
-        if any(item != str(uuid.UUID(item)) for item in testers):
-            raise ValueError("CWV manual tester cohort UUIDs must be canonical")
-        if len(canonical_testers) < 25 or len(canonical_testers) > 50:
-            raise ValueError("CWV manual tester cohort must contain 25 to 50 users")
-        if len(canonical_testers) != len(testers):
-            raise ValueError("CWV manual tester cohort must contain unique UUIDs")
         return self
 
     # Peer guard. Keep it after the pre-existing Settings validators:
@@ -485,13 +385,6 @@ class Settings(
     def storage(self) -> StorageSettings:
         """Namespace: ``settings.storage.storage_backend``."""
         return typing.cast(StorageSettings, _NamespaceView(self, StorageSettings))
-
-    @cached_property
-    def notifications(self) -> NotificationSettings:
-        """Namespace: ``settings.notifications.smtp_host``."""
-        return typing.cast(
-            NotificationSettings, _NamespaceView(self, NotificationSettings)
-        )
 
     @cached_property
     def integrations(self) -> IntegrationSettings:

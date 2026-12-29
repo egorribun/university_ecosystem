@@ -2,11 +2,9 @@
 
 Coverage targets:
 - _sanitize_path_input: path traversal detection
-- _validate_path_within_base: base directory validation
 - _guess_mime: mime type guessing
 """
 
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -15,7 +13,6 @@ import app.services.image_proxy as image_proxy
 from app.services.image_proxy import (
     _guess_mime,
     _sanitize_path_input,
-    _validate_path_within_base,
 )
 from app.utils.images import DEFAULT_MAX_IMAGE_PIXELS
 
@@ -89,39 +86,6 @@ def test_sanitize_path_input_encoded_traversal():
     # This test ensures only literal .. is blocked
     result = _sanitize_path_input("/static/folder_name/image.jpg")
     assert result == "/static/folder_name/image.jpg"
-
-
-# ============================================================
-# _validate_path_within_base tests
-# ============================================================
-
-
-def test_validate_path_within_base_valid(tmp_path):
-    """Test valid path within base."""
-    # Create a test file
-    test_file = tmp_path / "images" / "test.jpg"
-    test_file.parent.mkdir(parents=True)
-    test_file.touch()
-
-    result = _validate_path_within_base(tmp_path, Path("images/test.jpg"))
-    assert str(result).startswith(str(tmp_path))
-
-
-def test_validate_path_within_base_traversal():
-    """Test path traversal is blocked."""
-    base = Path("/var/www/static")
-
-    # Even though we sanitize earlier, this is the secondary defense
-    with pytest.raises(ValueError, match="Path traversal attempt"):
-        _validate_path_within_base(base, Path("../../etc/passwd"))
-
-
-def test_validate_path_within_base_absolute_escape():
-    """Test absolute path that escapes base is blocked."""
-    base = Path("/var/www/static")
-
-    with pytest.raises(ValueError, match="Path traversal attempt"):
-        _validate_path_within_base(base, Path("/etc/passwd"))
 
 
 # ============================================================

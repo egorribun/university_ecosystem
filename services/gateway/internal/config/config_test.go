@@ -531,45 +531,11 @@ func TestLoad_JWKSRefreshIntervalFallback(t *testing.T) {
 	assert.Equal(t, 300, cfg.JWKSRefreshInterval)
 }
 
-func TestGetEnvBool(t *testing.T) {
-	const key = "TEST_BOOL_XYZ"
-
-	tests := []struct {
-		name     string
-		setEnv   bool
-		envValue string
-		def      bool
-		want     bool
-	}{
-		{name: "unset returns default true", setEnv: false, def: true, want: true},
-		{name: "unset returns default false", setEnv: false, def: false, want: false},
-		{name: "valid true string is parsed", setEnv: true, envValue: "true", def: false, want: true},
-		{name: "valid false string is parsed", setEnv: true, envValue: "false", def: true, want: false},
-		{name: "invalid boolean returns default", setEnv: true, envValue: "not_a_bool", def: true, want: true},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if tc.setEnv {
-				t.Setenv(key, tc.envValue)
-			} else {
-				assert.NoError(t, os.Unsetenv(key))
-			}
-
-			got := getEnvBool(key, tc.def)
-			assert.Equal(t, tc.want, got)
-		})
-	}
-}
-
-func TestLoad_H3Defaults(t *testing.T) {
+func TestLoad_WsHubURLDefault(t *testing.T) {
 	t.Setenv("JWT_SECRET", "test-secret-at-least-32-chars-long")
 
 	cfg, err := Load()
 	assert.NoError(t, err)
-	assert.True(t, cfg.H3Enabled)
-	assert.Equal(t, "8443", cfg.H3Port)
-	assert.Equal(t, 2592000, cfg.H3AltSvcMaxAge)
 	assert.Equal(t, "http://ws-hub:8081", cfg.WsHubURL)
 }
 
@@ -767,4 +733,62 @@ func TestValidateConfigRequiresFileProcessingCapabilitySecretInRelease(t *testin
 	base.FileProcessingCapabilitySecret = " " + fileProcessingValue + " "
 	assert.NoError(t, validateConfig(&base))
 	assert.Equal(t, fileProcessingValue, base.FileProcessingCapabilitySecret)
+}
+
+func TestLoad_FileProcessingIsEnabledUnlessSwitchedOff(t *testing.T) {
+	for value, disabled := range map[string]bool{"": false, "true": false, "false": true, " false ": true} {
+		t.Run("value="+value, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", "required-secret")
+			t.Setenv("VITE_ENVIRONMENT", "development")
+			t.Setenv("FILE_PROCESSING_ENABLED", value)
+
+			cfg, err := Load()
+
+			require.NoError(t, err)
+			assert.Equal(t, disabled, cfg.FileProcessingDisabled)
+		})
+	}
+}
+
+func TestLoad_RejectsAFileProcessingSwitchThatIsNotABoolean(t *testing.T) {
+	for _, value := range []string{"no", "off", "flase"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", "required-secret")
+			t.Setenv("VITE_ENVIRONMENT", "development")
+			t.Setenv("FILE_PROCESSING_ENABLED", value)
+
+			cfg, err := Load()
+
+			assert.Nil(t, cfg)
+			assert.ErrorContains(t, err, "FILE_PROCESSING_ENABLED")
+		})
+	}
+}
+
+// A release deployment without the file processor opens no gRPC connection, so
+// it needs no gRPC client certificate.
+func TestLoad_ReleaseWithoutFileProcessingNeedsNoGRPCClientFiles(t *testing.T) {
+	for _, environment := range []string{"staging", "production"} {
+		t.Run(environment, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", randomStrongTestValue(t))
+			t.Setenv("JWT_ISSUER", "https://issuer.example")
+			t.Setenv("INTERNAL_HMAC_SECRET", randomStrongTestValue(t))
+			t.Setenv("FILE_PROCESSING_CAPABILITY_SECRET", randomStrongTestValue(t))
+			t.Setenv("VITE_ENVIRONMENT", environment)
+			t.Setenv("GRPC_USE_TLS", "true")
+			t.Setenv("SPIFFE_ENABLED", "false")
+			for _, name := range []string{
+				"GRPC_CA_FILE", "GRPC_CLIENT_CERT_FILE", "GRPC_CLIENT_KEY_FILE",
+				"GRPC_SERVER_NAME", "GRPC_CLIENT_IDENTITY_URI",
+			} {
+				t.Setenv(name, "")
+			}
+			t.Setenv("FILE_PROCESSING_ENABLED", "false")
+
+			cfg, err := Load()
+
+			require.NoError(t, err)
+			assert.True(t, cfg.FileProcessingDisabled)
+		})
+	}
 }

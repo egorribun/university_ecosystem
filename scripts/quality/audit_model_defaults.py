@@ -30,7 +30,6 @@ DEFAULT_OUTPUT_PATH = (
 )
 SCHEMA_VERSION = 1
 SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
-CLASSIFICATIONS = frozenset({"both", "python_only", "server_only", "computed"})
 SOURCE_CLASSIFICATIONS = frozenset({"both", "python_only", "server_only"})
 EXCEPTION_KINDS = frozenset(
     {

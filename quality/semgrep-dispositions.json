@@ -18,7 +18,7 @@
         },
         {
           "path": "frontend/src/env.d.ts",
-          "sha256": "955351c6e9d6839a28777618213be5ded4ba993cadbabdcda43ac3bd647d2d00"
+          "sha256": "6d8befb874d577bb4d4db619f10947136fb4d332842c7e72b68ca2a0b3800c96"
         }
       ],
       "context": {
@@ -50,7 +50,7 @@
         },
         {
           "path": ".github/actions/node-actions-coverage/action.yml",
-          "sha256": "6d7d120a57a344af367c7cc64310350317431c664593394dbc76451a41206cfa"
+          "sha256": "9ef44265b58182ef8d3f48c9a561b779ae4af87624ed9640adceca8a0d4b193c"
         },
         {
           "path": ".github/workflows/dependency-review.yml",
@@ -162,7 +162,7 @@
         },
         {
           "path": "scripts/owned_nats_broker_control.py",
-          "sha256": "54d7139f8f8e3fbf4fd8be447448ec2a1b5097cbe317f40fee9946c397bc97d3"
+          "sha256": "543d7f84cc4cad616538f77009fca5c5ffc7df82169cdf9c1dceba692ed0a1a3"
         },
         {
           "path": "scripts/owned_nats_docker.py",
@@ -170,7 +170,7 @@
         },
         {
           "path": "scripts/owned_nats_sql_adapter.py",
-          "sha256": "30016aaddfc5c475d3b9ac7c054edf26ea8a40539c3474865b89e81a46345514"
+          "sha256": "4e7263247337f6198db78490eaf5c5383967c42633b42e986d1cda3bff3313a3"
         },
         {
           "path": "scripts/owned_nats_transport_port.py",
@@ -186,7 +186,7 @@
         },
         {
           "path": "scripts/live_stand.py",
-          "sha256": "9562696e6641c1d1afe8cf1fa92edd85abe40eeb239b42e66817aa502377b733"
+          "sha256": "df3fd8d52ae65a911d3b5abb0e85a447f3648f5b448551b78fd77e5f289c7974"
         },
         {
           "path": "tests/test_owned_nats_process.py",
@@ -206,7 +206,7 @@
         },
         {
           "path": "tests/test_owned_nats_broker_control.py",
-          "sha256": "87f209b5856821e8163de6c5531e4bbc333b5d7067ef8033d0ae31ad39276c17"
+          "sha256": "7084af19b6fe0c724a09a367149e741a0478cbefaad6d495d599b93d3b9c3a50"
         }
       ],
       "expires": "2027-03-15",
@@ -222,7 +222,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "08f538a3523f760cf3ebaf885fd034fcd7fc6302b2b6adced402ce742c416849"
+          "sha256": "b139f7965e8e4ebde365528bdbaf3bc67b9b2821921bc9d16fefd94efb541736"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -250,7 +250,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "08f538a3523f760cf3ebaf885fd034fcd7fc6302b2b6adced402ce742c416849"
+          "sha256": "b139f7965e8e4ebde365528bdbaf3bc67b9b2821921bc9d16fefd94efb541736"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -278,7 +278,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "08f538a3523f760cf3ebaf885fd034fcd7fc6302b2b6adced402ce742c416849"
+          "sha256": "b139f7965e8e4ebde365528bdbaf3bc67b9b2821921bc9d16fefd94efb541736"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -306,7 +306,7 @@
       "companions": [
         {
           "path": "app/core/observability.py",
-          "sha256": "a3a4315cb83af116d7295f286e121179aadcb35d60602af3a637d0d2441f5cae"
+          "sha256": "bea0c416a98a7a408b456afbd290ff8e0f41845c01bc5779eba42b71a2168d05"
         },
         {
           "path": "app/core/otel_logging.py",
@@ -322,7 +322,7 @@
         },
         {
           "path": "tests/test_logging_pii_redaction_contract.py",
-          "sha256": "9e5355dd77cd2a80fd2e54aa02d196baeb4c263911f21442013bec7f52d57b61"
+          "sha256": "c2c45417d34d488c2930831999e70a243b51c29f7cf12c8e59a40cc906a7563c"
         },
         {
           "path": "tests/test_otel_logging_bridge.py",
@@ -334,7 +334,7 @@
       "owner": "egorribun",
       "path": "app/core/logging.py",
       "reason": "Candidate false positive for catastrophic regex backtracking only. The email matcher bounds its first label and separates repeated letter-only labels with literal dots; phone quantifiers are fixed-width, UUID matching is fixed-width, and local scanning is monotonic. Current OTel logging reuses the central redactors with a fixed number of additional passes. Inputs are not length-capped, so this does not claim bounded cost for arbitrarily large log strings.",
-      "span_sha256": "1a465ac79e98b2d67ad51d5aa04d5fc473a2043bb443a324a2fb450b8381ff7b"
+      "span_sha256": "df8405ad5015b39848a1cb2ebc18de89521967469d535a8d076174ec69110ede"
     },
     {
       "approved": "2026-12-15",
@@ -350,7 +350,7 @@
         },
         {
           "path": "app/schemas/chat.py",
-          "sha256": "9bccf28026eb9e808e1f59cd618b941164f373e770a5e92f213b412814112ef6"
+          "sha256": "105d373cea53903a6ed647d5d71a733616c692e312b725c12dfaf02a1762447f"
         },
         {
           "path": "tests/test_chat_reaction_emoji_validation.py",
@@ -378,7 +378,7 @@
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "4c657bb4575fc8f4d74ce12af97ca28b268352184aa54a596ea4d706f4acfdfe"
+          "sha256": "cf0a42d0e79e7c36ed6200d17e09a65e0e6593ab259e413744b5aad3835ac875"
         }
       ],
       "expires": "2027-03-15",
@@ -402,11 +402,11 @@
         },
         {
           "path": "app/core/config/mixins/mfa_settings.py",
-          "sha256": "8eab050af0eb6c7011df2aad55318bdcc2afce448781c962685846964581ef51"
+          "sha256": "83c257c4fbd17842bb39f53bb0f93cbbe27db79bb0bc9427796ce74a5cc99d56"
         },
         {
           "path": "app/schemas/users.py",
-          "sha256": "10f097156729d5dbd01be10c50eb16c957b1be35009bb448865ca7d703cfcfd1"
+          "sha256": "ddcdb98489e83db81adb1c28b78e6c98a8c961c089965d2e8f166eeef7db91f1"
         },
         {
           "path": "app/schemas/identity.py",
@@ -414,11 +414,11 @@
         },
         {
           "path": "tests/test_security_tier0.py",
-          "sha256": "9ec2644b14e528752f02353452797a17caa725773f214db3b58fa482d5832d4a"
+          "sha256": "055567b141f5366152608afd335191f4afe052e4d44fb3031e9344e658a298f8"
         },
         {
           "path": "tests/test_auth_concurrency_extra.py",
-          "sha256": "41d049431f74f900c9fc7dd330f47b44da1c636938dc94b00b833e8c8be6ae5f"
+          "sha256": "914ea5e70deaeb54deb8c5035160aa19d0cf1f4ef49d25b539d5ddfa146d616a"
         }
       ],
       "expires": "2027-03-15",

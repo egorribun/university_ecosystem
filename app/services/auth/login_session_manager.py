@@ -8,7 +8,6 @@ from fastapi import BackgroundTasks, Request, Response
 import app.core.config
 from app.auth.fingerprint import SessionFingerprint, extract_fingerprint
 from app.core import metrics
-from app.core.database import async_session
 from app.core.logging import get_logger
 from app.models import User
 from app.models.user_loaders import (
@@ -18,8 +17,6 @@ from app.models.user_loaders import (
 from app.schemas import schemas
 
 if TYPE_CHECKING:
-    from uuid import UUID
-
     from app.models import ActiveSession
     from app.schemas.dtos import ActiveSessionDTO, UserAuthDTO, UserDTO
     from app.services.audit_service import AuditService
@@ -33,12 +30,10 @@ class LoginSessionManager:
         self,
         session_service: SessionService,
         redis_session_service: Any,
-        geolocation_service: Any,
         audit: AuditService,
     ):
         self.session_service = session_service
         self.redis_session = redis_session_service
-        self.geolocation = geolocation_service
         self.audit = audit
 
     async def finalize_login(
@@ -93,7 +88,6 @@ class LoginSessionManager:
         token, session = await self.session_service.create_access_token(
             sub=user.id,
             metadata=metadata,
-            bg_tasks=bg_tasks,
             extra_claims={
                 "is_active": bool(user.is_active),
                 "role": user.role.value,
@@ -104,14 +98,6 @@ class LoginSessionManager:
         self._set_access_token_cookie(response, token)
 
         from app.core.csrf import signal_csrf_rotation
-
-        bg_tasks.add_task(
-            self.record_login_history_bg,
-            user.id,
-            client_ip,
-            user_agent,
-            "success",
-        )
 
         fp = SessionFingerprint(
             user_agent=user_agent or "",
@@ -133,19 +119,15 @@ class LoginSessionManager:
         )
         metrics.record_login_success(method=method)
 
-        result = await self.build_token_response(
-            user, token, session, db_session, include_token=False
-        )
+        result = await self.build_token_response(user, session, db_session)
         signal_csrf_rotation(request, session_id=str(session.jti))
         return result
 
     async def build_token_response(
         self,
         user: User | UserAuthDTO | UserDTO,
-        token: str,
         session: ActiveSession | ActiveSessionDTO | None,
         db_session: Any,
-        include_token: bool = True,
     ) -> schemas.TokenWithProfile:
         user = cast(
             Any,
@@ -185,7 +167,6 @@ class LoginSessionManager:
         )
 
         return schemas.TokenWithProfile(
-            access_token=token if include_token else None,
             user=UserOut.model_validate(public_user_input).model_copy(
                 update={"recovery_codes_left": recovery_codes_left}
             ),
@@ -197,7 +178,6 @@ class LoginSessionManager:
         *,
         user: User,
         session: ActiveSession,
-        request: Request,
         db_session: Any,
         method: str,
     ) -> schemas.TokenWithProfile:
@@ -211,13 +191,7 @@ class LoginSessionManager:
             method=method,
         )
         session.mfa_epoch = int(user.mfa_epoch)
-        return await self.build_token_response(
-            user,
-            "",
-            session,
-            db_session,
-            include_token=False,
-        )
+        return await self.build_token_response(user, session, db_session)
 
     async def publish_completed_step_up(
         self,
@@ -273,36 +247,3 @@ class LoginSessionManager:
             expires=expires,
             path="/",
         )
-
-    async def record_login_history_bg(
-        self,
-        user_id: UUID | None,
-        client_ip: str | None,
-        user_agent: str | None,
-        status_value: str,
-        is_suspicious: bool = False,
-    ) -> None:
-        if user_id is None:
-            return
-        async with async_session() as db:
-            import asyncio
-
-            from app.repositories.auth_repository import AuthRepository
-
-            location = await asyncio.to_thread(
-                self.geolocation.resolve, client_ip or ""
-            )
-
-            repo = AuthRepository(db)
-            await repo.record_login_history(
-                user_id=user_id,
-                ip_address=client_ip or "unknown",
-                user_agent=user_agent[:512] if user_agent else None,
-                country=location.country,
-                city=location.city,
-                latitude=location.latitude,
-                longitude=location.longitude,
-                status=status_value,
-                is_suspicious=is_suspicious,
-            )
-            await db.commit()

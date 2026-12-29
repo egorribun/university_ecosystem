@@ -35,8 +35,8 @@ import { detectConflicts } from "@/utils/scheduleConflicts"
 import {
   calendarDateParity,
   calendarWeekStart,
-  nowParity,
   offsetWeekStart,
+  weekStartParity,
 } from "@/utils/scheduleUtils"
 import { useScheduleConfig } from "./useScheduleConfig"
 import { useScheduleTime } from "./useScheduleTime"
@@ -142,9 +142,11 @@ export function useScheduleData() {
   }
   const nowTick = useScheduleClock()
   const timeZone = useCampusTimezone()
-  const automaticParity = timeZone ? nowParity(nowTick, timeZone) : null
   const weekOffset = useWeekOffset()
-  const shownWeekStart = offsetWeekStart(getCampusToday(nowTick, timeZone), weekOffset)
+  const campusToday = getCampusToday(nowTick, timeZone)
+  const realWeekStart = calendarWeekStart(campusToday)
+  const shownWeekStart = offsetWeekStart(campusToday, weekOffset)
+  const automaticParity = timeZone ? weekStartParity(shownWeekStart) : null
   const [parityChoice, setParityChoice] = useState<ParityChoice | null>(null)
   const currentParity = parityInWeek(parityChoice, shownWeekStart) ?? automaticParity
   // Even choosing the current value is an explicit choice, not automatic mode.
@@ -312,20 +314,23 @@ export function useScheduleData() {
     [groupSchedule, currentParity]
   )
 
-  // ── Today + time calculations (no-day sentinel -1 when campus zone is unavailable) ─
-  const clock = getCampusClockParts(nowTick, timeZone)
-  const todayIdx = clock === null ? -1 : clock.weekday - 1
-  const hasToday = todayIdx >= 0 && todayIdx < weekdayBackend.length
+  // ── Today's real campus state vs shown-week marks (offset 0 only) ──
+  const campusClock = getCampusClockParts(nowTick, timeZone)
+  const realTodayIdx = campusClock === null ? -1 : campusClock.weekday - 1
+  const hasRealToday = realTodayIdx >= 0 && realTodayIdx < weekdayBackend.length
+  const todayIdx = weekOffset === 0 ? realTodayIdx : -1
+  const hasToday = weekOffset === 0 && hasRealToday
 
   const todayLessons = useMemo(() => {
-    if (!hasToday) return []
-    const today = weekdayBackend.at(todayIdx)!
-    return filteredSchedule
-      .filter((l) => l.weekday === today)
+    if (!hasRealToday) return []
+    const today = weekdayBackend.at(realTodayIdx)!
+    const todayParity = parityInWeek(parityChoice, realWeekStart) ?? weekStartParity(realWeekStart)
+    return groupSchedule
+      .filter((l) => l.weekday === today && (l.parity === "both" || l.parity === todayParity))
       .sort((a, b) => getTimeStr(a).localeCompare(getTimeStr(b)))
-  }, [filteredSchedule, hasToday, todayIdx, weekdayBackend])
+  }, [groupSchedule, hasRealToday, parityChoice, realTodayIdx, realWeekStart, weekdayBackend])
 
-  const time = useScheduleTime(todayLessons, hasToday, nowTick)
+  const time = useScheduleTime(todayLessons, hasRealToday, nowTick)
 
   // ── Conflict detection ─────────────────────────────
   const conflictedIds = useMemo(() => {
@@ -352,28 +357,62 @@ export function useScheduleData() {
       const jsDayOfWeekday = new Map(
         weekdayBackend.map((weekday, i): [string, number] => [weekday, (i + 1) % 7])
       )
-      const lessonJsDays = new Set(
-        filteredSchedule.map((lesson) => jsDayOfWeekday.get(lesson.weekday))
-      )
-      // Every day of this month that falls on the weekday of some lesson.
+      if (!timeZone) {
+        const lessonJsDays = new Set(
+          filteredSchedule.map((lesson) => jsDayOfWeekday.get(lesson.weekday))
+        )
+        return new Set(
+          monthDayNumbers(year, monthIdx).filter((day) =>
+            lessonJsDays.has(new Date(year, monthIdx, day).getDay())
+          )
+        )
+      }
+      const lessonJsDaysFor = (parity: Parity) =>
+        new Set(
+          groupSchedule
+            .filter((lesson) => lesson.parity === "both" || lesson.parity === parity)
+            .map((lesson) => jsDayOfWeekday.get(lesson.weekday))
+        )
+      const daysByParity = {
+        odd: lessonJsDaysFor("odd"),
+        even: lessonJsDaysFor("even"),
+      }
       return new Set(
         monthDayNumbers(year, monthIdx).filter((day) =>
-          lessonJsDays.has(new Date(year, monthIdx, day).getDay())
+          daysByParity[calendarDateParity(year, monthIdx, day)].has(
+            new Date(year, monthIdx, day).getDay()
+          )
         )
       )
     },
-    [filteredSchedule, weekdayBackend]
+    [filteredSchedule, groupSchedule, timeZone, weekdayBackend]
   )
 
   // ── Optimistic updates ─────────────────────────────
+  const captureScheduleReceipt = useCallback(():
+    Pick<ScheduleUpdateReceipt, "isCurrent" | "invalidate"> | undefined => {
+    if (!scheduleKey) return undefined
+    const scope = scheduleQueryScope
+    const revision = scope?.revision()
+    if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return undefined
+    if (scope && revision !== undefined && !scope.isCurrent(revision)) return undefined
+    return {
+      isCurrent: () => Boolean(scope && revision !== undefined && scope.isCurrent(revision)),
+      invalidate: async () => {
+        if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: scheduleKey, exact: true }),
+          queryClient.invalidateQueries({ queryKey: OWN_LESSONS_QUERY_KEY }),
+        ])
+      },
+    }
+  }, [scheduleKey, queryClient, scheduleQueryScope, isHydrated, anonymous, confirmedOwner])
+
   const applyScheduleUpdate = useCallback(
     (updater: (prev: Lesson[]) => Lesson[]): ScheduleUpdateReceipt | undefined => {
-      if (!scheduleKey) return undefined
-      const scope = scheduleQueryScope
-      const revision = scope?.revision()
-      if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return undefined
-      if (scope && revision !== undefined && !scope.isCurrent(revision)) return undefined
-      const schedule = queryClient.setQueryData<Lesson[]>(scheduleKey, (prev) => {
+      const receipt = captureScheduleReceipt()
+      if (!receipt) return undefined
+      const schedule = queryClient.setQueryData<Lesson[]>(scheduleKey!, (prev) => {
         const base = Array.isArray(prev) ? [...prev] : []
         return normalizeLessons(updater(base))
       })
@@ -381,19 +420,10 @@ export function useScheduleData() {
 
       return {
         schedule,
-        isCurrent: () => Boolean(scope && revision !== undefined && scope.isCurrent(revision)),
-        invalidate: () => queryClient.invalidateQueries({ queryKey: scheduleKey, exact: true }),
+        ...receipt,
       }
     },
-    [
-      scheduleKey,
-      queryClient,
-      normalizeLessons,
-      scheduleQueryScope,
-      isHydrated,
-      anonymous,
-      confirmedOwner,
-    ]
+    [captureScheduleReceipt, scheduleKey, queryClient, normalizeLessons]
   )
 
   const refresh = useCallback(() => {
@@ -451,6 +481,7 @@ export function useScheduleData() {
     error: groupsQuery.error ?? scheduleQuery.error ?? null,
     refresh,
     applyScheduleUpdate,
+    captureScheduleReceipt,
 
     // Config (from useScheduleConfig)
     weekdayConfigs: config.weekdayConfigs,

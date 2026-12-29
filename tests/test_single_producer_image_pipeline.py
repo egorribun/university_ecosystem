@@ -92,17 +92,8 @@ def test_exact_six_images_have_one_canonical_main_only_producer() -> None:
     )
     build_args = str(build_step["with"]["build-args"])
     assert "VITE_APP_RELEASE={0}" in build_args
-    for release_frontend_arg in (
-        "VITE_ENABLE_WEB_VITALS=false",
-        "VITE_CWV_TRUSTED_RUM=false",
-        "VITE_WEB_VITALS_ENDPOINT=/api/v1/cwv",
-    ):
-        assert release_frontend_arg in build_args
-    for field_collection_arg in (
-        "VITE_ENABLE_WEB_VITALS=true",
-        "VITE_CWV_TRUSTED_RUM=true",
-    ):
-        assert field_collection_arg not in build_args
+    assert "VITE_ENABLE_WEB_VITALS=false" in build_args
+    assert "VITE_ENABLE_WEB_VITALS=true" not in build_args
 
     aggregate = producer["jobs"]["aggregate-image-provenance"]
     assert aggregate["needs"] == ["certify", "build"]

@@ -67,18 +67,3 @@ def test_bounded_extraction_replaces_two_step_sequence_len_checks() -> None:
     detect_start = prod_source.index("fn detect_conflicts_py(")
     detect_body = prod_source[detect_start : prod_source.index("\n}\n", detect_start)]
     assert "existing.len() > MAX_CONFLICT_ITEMS" not in detect_body
-
-
-def test_batch_detect_conflicts_uses_parity_aware_sweep_without_atomic_rmw_storm() -> (
-    None
-):
-    """batch_detect_conflicts handles odd/even in fast path without atomic pair counters."""
-    source = _read_lib_source()
-    prod_source = source[: source.index("#[cfg(test)]")]
-
-    assert "record_conflict_pair" not in source
-    assert "AtomicUsize" not in prod_source
-    assert "AtomicBool" not in prod_source
-    assert "fn parse_standard_parity(" in prod_source
-    assert "fn try_build_fast_buckets(" in prod_source
-    assert "fn sweep_day_bucket_into(" in prod_source

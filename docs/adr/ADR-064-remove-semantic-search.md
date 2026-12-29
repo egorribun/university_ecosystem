@@ -3,7 +3,8 @@
 ## Status
 
 Accepted (owner decision, 2026-12-26). It amends ADR-046: the retained
-`vector_chunks` table is no longer kept.
+`vector_chunks` table is no longer kept. [ADR-066](ADR-066-search-in-postgresql.md)
+replaces the Elasticsearch search it left in place.
 
 ## Date
 

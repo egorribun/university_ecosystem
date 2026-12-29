@@ -1,4 +1,11 @@
 {
+  "login_history": {
+    "create_table": "CREATE TABLE login_history (\n\tip_address VARCHAR(45) NOT NULL, \n\tuser_agent VARCHAR(512), \n\tcountry VARCHAR(2), \n\tcity VARCHAR(128), \n\tlatitude NUMERIC(9, 6), \n\tlongitude NUMERIC(9, 6), \n\tstatus VARCHAR(20) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tis_suspicious BOOLEAN DEFAULT 'false' NOT NULL, \n\tid UUID NOT NULL, \n\tuser_id UUID NOT NULL, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE\n)",
+    "indexes": [
+      "CREATE INDEX ix_login_history_created_at ON login_history (created_at)",
+      "CREATE INDEX ix_login_history_user_id ON login_history (user_id)"
+    ]
+  },
   "user_stats": {
     "create_table": "CREATE TABLE user_stats (\n\tuser_id UUID NOT NULL, \n\tattendance_percent FLOAT DEFAULT '0.0' NOT NULL, \n\tattendance_present INTEGER DEFAULT '0' NOT NULL, \n\tattendance_total INTEGER DEFAULT '0' NOT NULL, \n\tattendance_trend FLOAT DEFAULT '0.0' NOT NULL, \n\tgrades_average FLOAT DEFAULT '0.0' NOT NULL, \n\tgrades_trend FLOAT DEFAULT '0.0' NOT NULL, \n\tparticipation_events INTEGER DEFAULT '0' NOT NULL, \n\tparticipation_hours FLOAT DEFAULT '0.0' NOT NULL, \n\tparticipation_groups INTEGER DEFAULT '0' NOT NULL, \n\tparticipation_trend INTEGER DEFAULT '0' NOT NULL, \n\tlast_computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tPRIMARY KEY (user_id), \n\tFOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE\n)",
     "indexes": []
@@ -15,6 +22,17 @@
       "CREATE INDEX ix_vector_chunks_tenant_course ON vector_chunks (tenant_id, course_id)",
       "CREATE INDEX ix_vector_chunks_tenant_doc ON vector_chunks (tenant_id, document_id)",
       "CREATE INDEX ix_vector_chunks_tenant_id ON vector_chunks (tenant_id)"
+    ]
+  },
+  "notification_queue_jobs": {
+    "create_table": "CREATE TABLE notification_queue_jobs (\n\tkind VARCHAR(50) NOT NULL, \n\trecord_id UUID NOT NULL, \n\tlocale VARCHAR(16), \n\tenqueued_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tclaimed_at TIMESTAMP WITH TIME ZONE, \n\tattempts INTEGER DEFAULT 0 NOT NULL, \n\tlast_error TEXT, \n\tnext_retry_at TIMESTAMP WITH TIME ZONE, \n\tdead_lettered BOOLEAN DEFAULT false NOT NULL, \n\tid UUID NOT NULL, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_notification_queue_jobs_kind CHECK (kind IN ('event', 'news')), \n\tCONSTRAINT uq_notification_queue_jobs_kind_record UNIQUE (kind, record_id)\n)",
+    "indexes": [
+      "CREATE INDEX ix_notification_queue_jobs_claimed_at ON notification_queue_jobs (claimed_at)",
+      "CREATE INDEX ix_notification_queue_jobs_dead_lettered ON notification_queue_jobs (dead_lettered)",
+      "CREATE INDEX ix_notification_queue_jobs_kind ON notification_queue_jobs (kind)",
+      "CREATE INDEX ix_notification_queue_jobs_kind_record ON notification_queue_jobs (kind, record_id)",
+      "CREATE INDEX ix_notification_queue_jobs_next_retry_at ON notification_queue_jobs (next_retry_at)",
+      "CREATE INDEX ix_notification_queue_jobs_pending_claim ON notification_queue_jobs (next_retry_at, enqueued_at, id)"
     ]
   }
 }

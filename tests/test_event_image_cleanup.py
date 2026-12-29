@@ -413,9 +413,9 @@ SEARCHED = frozenset(
     active_sessions.accept_language active_sessions.jti
     active_sessions.signing_key active_sessions.user_agent
     attachments.file_type attachments.filename attachments.url
+    audit_chain_heads.aggregate_id audit_chain_heads.aggregate_type
+    audit_chain_heads.last_hash audit_chain_heads.signature
     chats.demo_seed_key chats.name
-    cwv_observations.envelope_nonce cwv_observations.navigation_id
-    cwv_observations.session_id
     data_access_logs.resource_id data_access_logs.signature
     data_access_logs.user_agent
     dead_letter_jobs.error_message dead_letter_jobs.job_type
@@ -426,7 +426,7 @@ SEARCHED = frozenset(
     events.about events.about_en events.description events.description_en
     events.event_type events.event_type_en events.image_url events.location
     events.location_en events.speaker events.title events.title_en
-    failed_login_attempts.email failed_login_attempts.user_agent
+    failed_login_attempts.email
     failed_outbox_events.aggregate_id failed_outbox_events.aggregate_type
     failed_outbox_events.error_message failed_outbox_events.event_type
     failed_outbox_events.payload failed_outbox_events.resolution_note
@@ -434,7 +434,6 @@ SEARCHED = frozenset(
     groups.demo_seed_key groups.faculty groups.name
     invite_codes.code invite_codes.role
     known_login_devices.token_hash
-    login_history.city login_history.user_agent
     messages.content messages.forwarded_from_name
     mfa_challenges.payload mfa_challenges.session_identifier
     mfa_email_deliveries.message_id
@@ -444,7 +443,6 @@ SEARCHED = frozenset(
     news_media_assets.storage_url
     notification_deliveries.channel notification_deliveries.detail
     notification_deliveries.status
-    notification_queue_jobs.last_error
     notifications.body notifications.body_en notifications.dedupe_key
     notifications.title notifications.title_en notifications.type
     notifications.url
@@ -619,6 +617,17 @@ async def test_a_refused_run_reports_only_the_uploads_nothing_mentions(
     assert backend.deleted == []
 
 
+# Text columns that PostgreSQL keeps although no model maps them any more: the
+# search covers them until a revision drops them.
+RETAINED_SEARCHED = frozenset(
+    {
+        "failed_login_attempts.user_agent",
+        "login_history.city",
+        "login_history.user_agent",
+    }
+)
+
+
 def _names(found: tuple) -> set[str]:
     return {
         f"{table.name}.{column.name}" for table, columns in found for column in columns
@@ -654,8 +663,15 @@ def test_a_new_column_is_searched_before_anyone_names_it() -> None:
 def test_postgresql_tables_without_a_model_are_searched_too(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The retired queue table and the removed login history have no model;
+    # PostgreSQL still keeps and searches them.
+    postgresql_names = (
+        SEARCHED | RETAINED_SEARCHED | {"notification_queue_jobs.last_error"}
+    )
     assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED
-    assert _names(event_image_cleanup._reference_tables("postgresql")) == SEARCHED
+    assert (
+        _names(event_image_cleanup._reference_tables("postgresql")) == postgresql_names
+    )
 
     def _with_retained_table(
         metadata: sa.MetaData, *, dialect_name: str
@@ -679,7 +695,8 @@ def test_postgresql_tables_without_a_model_are_searched_too(
     event_image_cleanup._reference_tables.cache_clear()
     try:
         retained = (
-            _names(event_image_cleanup._reference_tables("postgresql")) - SEARCHED
+            _names(event_image_cleanup._reference_tables("postgresql"))
+            - postgresql_names
         )
         assert retained == {"retired_notes.body", "retired_notes.meta"}
         assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED

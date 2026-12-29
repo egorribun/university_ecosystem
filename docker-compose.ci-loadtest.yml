@@ -58,8 +58,8 @@ services:
       # ~1x/s. Separate from rate_limit_default/sensitive; raise it too.
       RATE_LIMIT_WEBSOCKET: 100000/minute
       # Concurrent-session headroom for the WS load test. Each /login/json mints
-      # a session and the backend caps them per user (session_service.py:170 ->
-      # max_sessions_per_user, default 5 in non-test envs). ROUND-8 observed
+      # a session and the backend caps them per user (max_sessions_per_user,
+      # default 5). ROUND-8 observed
       # 10 VUs x 5 = 50 logins then 403 "too_many_sessions" because the test
       # re-logged-in every iteration (it cached JSON body .access_token, which
       # the login no longer returns it; auth is the HttpOnly access_token_v2 cookie). The test
@@ -82,7 +82,7 @@ services:
     # HEALTHY -> the chaos suite's setup `docker compose up -d` (a service_healthy
     # dependency) stops failing exit 1 ("backend-1 is unhealthy") and the 5 chaos
     # tests can run. Endpoint history:
-    #   - base /healthz (docker-compose.yml:111) = FULL check (ES/SpiceDB/Tempo) ->
+    #   - base /healthz (docker-compose.yml:111) = FULL check (SpiceDB and more) ->
     #     503s under load -> UNHEALTHY (round-12/13).
     #   - round-13 tried /health/ready, but it calls
     #     wait_db(max_attempts=1) (app/api/health.py:372) -- a SINGLE no-retry DB
@@ -101,16 +101,13 @@ services:
       retries: 5
 
   ws-hub:
-    # go.yml attaches ws-hub to internal + public ONLY -- NOT cache_net, where
-    # valkey lives (docker-compose.yml:341). So ws-hub cannot resolve `valkey`
-    # ("lookup valkey ... server misbehaving" = a cross-network SERVFAIL, not
-    # transient DNS) -> Redis connect fails -> the OTT ticket GETDEL hard-rejects
-    # -> the WS 101 upgrade fails. Restate internal+public (so nats + backend
-    # stay reachable) + add cache_net. Works whether v2.x merges the networks
-    # sequence by union or replace -- both yield internal+public+cache_net.
+    # Restate all four ws-hub networks from docker-compose.go.yml so both union
+    # and replace merging keep revocation-valkey (revocation_net) and valkey
+    # (cache_net) reachable alongside nats and backend.
     networks:
       - internal
       - public
+      - revocation_net
       - cache_net
     environment:
       # ws-hub HARD-EXITS at startup if WS_HUB_INTERNAL_SECRET is empty

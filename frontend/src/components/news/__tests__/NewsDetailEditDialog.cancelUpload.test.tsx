@@ -55,6 +55,7 @@ import { testUser } from "@/tests/mocks/handlers"
 
 type SupportedLocale = "en" | "ru"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const LOCALES: readonly { language: SupportedLocale; cancelUploadLabel: string }[] = [
   { language: "en", cancelUploadLabel: "Cancel upload" },
   { language: "ru", cancelUploadLabel: "Отменить загрузку" },
@@ -246,8 +247,8 @@ async function editDraftAndStartUpload(
   const base = await waitForForm(i18n, language)
   await user.type(titleInput(i18n), " updated")
   await user.type(contentInput(i18n), " updated")
-  await user.upload(getFileInput(), new File(["image"], "cover.png", { type: "image/png" }))
-  expect(screen.getByRole("img", { name: i18n.t("news:alt.editPreview") })).toHaveAttribute(
+  await user.upload(getFileInput(), new File([PNG_BYTES], "cover.png", { type: "image/png" }))
+  expect(await screen.findByRole("img", { name: i18n.t("news:alt.editPreview") })).toHaveAttribute(
     "src",
     "blob:staged-cover"
   )
@@ -369,6 +370,46 @@ describe("NewsDetailEditDialog upload cancel", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: i18n.t("common:buttons.save") })).toBeEnabled()
     )
+    expect(mocks.updateNews).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it("drops the upload of a form closed from outside and reopens it ready to save", async () => {
+    const user = userEvent.setup()
+    const capture = createSignalCapture()
+    mocks.uploadNewsImage.mockImplementationOnce((_file: File, signal?: AbortSignal) =>
+      createAbortablePendingUpload(capture.record(signal))
+    )
+    const i18n = createI18nInstance("ru")
+    const queryClient = createTestQueryClient()
+    activeQueryClient = queryClient
+    const onError = vi.fn()
+    const dialog = (open: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <NewsDetailEditDialog
+            open={open}
+            onClose={vi.fn()}
+            newsId="news-1"
+            language="ru"
+            initialData={initialData}
+            onSuccess={vi.fn()}
+            onError={onError}
+          />
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+    const { rerender } = render(dialog(true))
+    await editDraftAndStartUpload(user, i18n, "ru")
+
+    rerender(dialog(false))
+    await waitFor(() => expect(capture.signal?.aborted).toBe(true))
+    rerender(dialog(true))
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: i18n.t("common:buttons.save") })).toBeEnabled()
+    )
+    expect(screen.queryByRole("button", { name: "Отменить загрузку" })).not.toBeInTheDocument()
     expect(mocks.updateNews).not.toHaveBeenCalled()
     expect(onError).not.toHaveBeenCalled()
   })

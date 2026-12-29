@@ -79,11 +79,7 @@ class AuthFingerprintService:
                 )
 
                 # Check environment to avoid accidental lockout in local dev/tests unless forced
-                env = (
-                    os.getenv("ENVIRONMENT")
-                    or getattr(settings, "environment", None)
-                    or getattr(settings, "ENVIRONMENT", None)
-                )
+                env = os.getenv("ENVIRONMENT") or getattr(settings, "environment", None)
                 # FIX-44-03: Skip revocation in development — Docker proxy layers
                 # can cause subtle header differences (Accept-Language normalization).
                 # Production retains full fingerprint enforcement.

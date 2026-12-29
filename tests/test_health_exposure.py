@@ -34,7 +34,6 @@ def drift_probes(monkeypatch: pytest.MonkeyPatch):
         "settings",
         SimpleNamespace(
             environment="production",
-            notifications_queue_in_memory_only=False,
             health_storage_probe_enabled=False,
             health_storage_probe_min_interval_seconds=0.0,
             event_file_scanner_enabled=False,
@@ -174,7 +173,6 @@ async def test_worker_passes_composed_host_to_monitor(
         environment="testing",
         database_url="sqlite+aiosqlite:///:memory:",
         secret_key=secrets.token_urlsafe(48),
-        elasticsearch_password="",
         _env_file=None,
     )
     monkeypatch.setattr(worker, "settings", settings)

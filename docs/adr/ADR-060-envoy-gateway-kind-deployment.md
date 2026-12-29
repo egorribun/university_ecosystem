@@ -4,7 +4,12 @@
 
 Proposed (draft, 2026-12-16). Nothing in it is adopted, and nothing authorizes a
 Kubernetes deployment: [ADR-054](ADR-054-mvp-docker-compose-deployment-target.md)
-still makes Docker Compose the target of v1.0.0 and v1.0.x.
+still makes Docker Compose the target of v1.0.0 and v1.0.x. The Elasticsearch
+rows below are history since [ADR-066](ADR-066-search-in-postgresql.md).
+
+The production Temporal server has a chart form since 2026-12-25
+(`temporal.server.enabled`, off by default; chart README). The kind profile keeps
+the development server, and no cluster has run the chart's server.
 
 ## Date
 
@@ -54,7 +59,7 @@ database, an object store, a SpiceDB, a Temporal, a certificate or a route.
 | Gateway API and Envoy | `templates/gateway-api.yaml` renders Gateway, HTTPRoutes and policies when enabled | The block above. Staging and production profiles are unusable for kind, so the application runs `global.environment=development`, with development guards. The dormant template also renders local rate-limit rules with `sourceCIDR.type: Distinct`, which Envoy Gateway v1.9 does not support per client (chart README). |
 | backend | Deployment, Service, PDB, ServiceAccount, Role | Default image `university-backend:1.0.0` with `pullPolicy: Always` is not a published name. No `SPICEDB_INSECURE`, so the client insists on TLS (`app/core/spicedb.py`). `STORAGE_BACKEND=static` on a read-only root. `MVP_TENANT_ID` is rendered only from `backend.config.mvpTenantId`, which is empty by default; `ue-kind.sh` sets it for the backend and the outbox worker. Egress reaches only public TCP/443, and the pod CIDR sits inside the excepted private ranges, so in-cluster S3 is denied. `ALLOWED_HOSTS` is not rendered, and in development an unset value allows only localhost, so the kubelet probe (Host: pod IP) and the gateway (Host: Service name) get 400; the overlay lists the three hosts that call the backend in `backend.env.ALLOWED_HOSTS` and sets the new chart value `backend.probeHostHeader` so the probes send an allowed Host. |
 | outbox-worker | Deployment | Same S3 egress and `SPICEDB_INSECURE` gaps. |
-| notifications-worker | Not in the chart (ADR-054 addendum, 2026-11-13) | Compose runs it; Helm has no workload for it. |
+| notifications-worker | Deployment, one pod (since 2026-12-27, ADR-054 addendum) | `ue-kind.sh` puts its `ue_worker` login into the connection Secret. |
 | frontend | Deployment, Service | Nothing blocking. Needs an edge: no NetworkPolicy admits an edge controller unless `ingress.enabled` or `gatewayApi.enabled`. |
 | gateway (Go) | Deployment, Service | `/health/ready` follows the file processor's gRPC health, so the file processor and Temporal are on the critical path. OTLP points at `otel-collector:4317`, which nothing runs. |
 | ws-hub | Deployment, Service | Default allowed origins are `http://localhost:3000` and `:5173`; trusted proxies are loopback only. |
@@ -66,7 +71,7 @@ database, an object store, a SpiceDB, a Temporal, a certificate or a route.
 | Revocation store | Separate chart `charts/revocation-store`, a separate release | Must be installed before the application release; `helm install` of the application chart alone fails the migration hook. |
 | Object storage | None | SeaweedFS as in ADR-042. |
 | SpiceDB | None | Needs a Deployment, a migration step and `SPICEDB_INSECURE` on its clients. |
-| Temporal | None | See "Temporal" below. |
+| Temporal | None at that base; `temporal.server` since 2026-12-25 | See "Temporal" below. |
 | ClamAV, Elasticsearch | None | Both are off when unset in development; staging requires them. |
 | flagd | `k8s/flagd/` (outside the chart) | Applied through `deploy/kind/flagd/`, which drops the ServiceMonitor: its CRD (Prometheus Operator) is not installed here. |
 | Observability | `PrometheusRule` only | No collector, Prometheus, Tempo or Loki. |
@@ -115,6 +120,9 @@ The edge-to-pod hop needs NetworkPolicies the chart does not render
 backend on their exact ports, and backend and outbox-worker to the object store. They
 are additive and select the chart's own labels. Two tests fail when the chart learns
 these paths, so the supplementary files are deleted then.
+Since 2026-12-26 the chart opens the object store itself (the API and the outbox
+worker reach the in-cluster endpoint of `backend.config.storageS3EndpointURL` on its
+port), so that supplementary policy is deleted and only the Envoy rules remain.
 
 ### 3. Upload limits
 
@@ -229,7 +237,18 @@ Temporal is the open piece. Compose runs the server on PostgreSQL with a JWT
 authorizer whose keys it fetches over TLS from Caddy's `caddy:8443` listener, and
 creates the namespace with an admin token that expires in five minutes
 (`scripts/temporal/namespace-init.sh`, which must share the server's network
-namespace). None of that has a Kubernetes form yet. This slice runs the
+namespace). The chart now has that form (`temporal.server.enabled`): a schema hook Job, the
+server with its authorizer and frontend TLS, and the namespace step as a sidecar.
+The connection to PostgreSQL uses TLS with host verification, which `staging` and
+`production` cannot switch off; Compose stays plaintext inside its private network.
+The chart defaults to 512 history shards, fixed by the first start, as Temporal's
+[small deployment guide](https://docs.temporal.io/self-hosted-guide/small-deployment)
+asks of a production service (Compose keeps 4). In a local container run on
+2026-12-25 the server used about 250 MiB idle and 297 MiB after 600 workflow starts
+with 512 shards (97 and 130 MiB with 4), so the chart requests 384 MiB under a
+1 GiB limit. No load test with workers has run.
+It needs an external PostgreSQL and an https JWKS URL, which the kind cluster does
+not offer. So this slice still runs the
 `temporal server start-dev` command of the pinned admin-tools image: in-memory state,
 plaintext gRPC, no authorizer. The chart's values already call this default "Local
 Temporal dev server is plaintext". It lets the file processor start and the gateway
@@ -331,9 +350,10 @@ Gateway API bundle (v1.6.1) stays paired with Envoy Gateway 1.9.x.
 6. Is imgproxy still used? If not, remove it from the Caddyfile and the Compose files.
    Answered on 2026-12-22: it was unused, and the service, its Caddy routes and its
    settings have been removed.
-7. A chart workload for notifications-worker, an `ALLOWED_HOSTS` value, a tenant
+7. A chart workload for notifications-worker (added 2026-12-27), an `ALLOWED_HOSTS` value, a tenant
    bootstrap step in the Helm migration Job and in-cluster S3 egress in the chart's
    NetworkPolicies would remove most supplementary files. Which of these are v1.1?
+   In-cluster S3 egress is in the chart since 2026-12-26.
    The first real run added two chart-level findings. Pods got service-link
    variables, so a Service named `flagd` made the migration Job fail on
    `FLAGD_PORT`; the chart's pods now set `enableServiceLinks: false` and the overlay

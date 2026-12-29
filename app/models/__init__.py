@@ -15,9 +15,6 @@ from app.models.auth import (
     KnownLoginDevice as KnownLoginDevice,
 )
 from app.models.auth import (
-    LoginHistory as LoginHistory,
-)
-from app.models.auth import (
     MfaChallenge as MfaChallenge,
 )
 from app.models.auth import (
@@ -51,13 +48,13 @@ from app.models.chat import (
     MessageReaction as MessageReaction,
 )
 from app.models.chat_send_receipt import ChatSendReceipt as ChatSendReceipt
-from app.models.cwv import CwvObservation as CwvObservation
 from app.models.dead_letter import (
     DeadLetterJob as DeadLetterJob,
 )
 from app.models.dead_letter import (
     JobStatus as JobStatus,
 )
+from app.models.domain_events import AuditChainHead as AuditChainHead
 from app.models.domain_events import StoredEvent as StoredEvent
 from app.models.enums import UserRole as UserRole
 from app.models.events import (
@@ -92,9 +89,6 @@ from app.models.notifications import (
 )
 from app.models.notifications import (
     NotificationDeliveryOnce as NotificationDeliveryOnce,
-)
-from app.models.notifications import (
-    NotificationQueueJob as NotificationQueueJob,
 )
 from app.models.notifications import (
     PushSubscription as PushSubscription,

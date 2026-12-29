@@ -178,7 +178,6 @@ def ws_deployment(
     ):
         raise ValueError("rendered staging or metrics settings changed")
     for name in (
-        "JWT_SECRET_FILE",
         "WS_HUB_INTERNAL_SECRET_FILE",
         "INTERNAL_AUTH_TOKEN_FILE",
         "NATS_URL_FILE",
@@ -982,7 +981,6 @@ def actual_ws_phase(
             raise ValueError("unexpected JWKS fixture target")
         token, cache_password, shared = (secrets.token_hex(32) for _ in range(3))
         values = {
-            "JWT_SECRET_FILE": secrets.token_hex(32),
             "WS_HUB_INTERNAL_SECRET_FILE": shared,
             "INTERNAL_AUTH_TOKEN_FILE": shared,
             "NATS_URL_FILE": "nats://netpol-ws-nats:4222",

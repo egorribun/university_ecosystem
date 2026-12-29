@@ -11,6 +11,8 @@ import type { User } from "@/types/User"
 import i18n from "../../i18n/config"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const tSettings = (key: string, options?: Record<string, unknown>) =>
   options ? i18n.t(`settings:${key}`, options) : i18n.t(`settings:${key}`)
 
@@ -167,7 +169,7 @@ describe("Settings media actions", () => {
     const avatar = await screen.findByAltText(baseUser.full_name ?? "")
     const initialSrc = avatar.getAttribute("src")
 
-    const file = new File(["avatar"], "avatar.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "avatar.png", { type: "image/png" })
 
     await chooseMedia(user, fileInputs[0]!, "avatar", file)
 
@@ -201,7 +203,7 @@ describe("Settings media actions", () => {
     await user.click(screen.getByRole("tab", { name: tSettings("tabs.account") }))
     await waitFor(() => expect(document.querySelector("input[type='file']")).toBeTruthy())
     const fileInputs = document.querySelectorAll<HTMLInputElement>("input[type='file']")
-    const file = new File(["avatar"], "avatar.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "avatar.png", { type: "image/png" })
 
     await chooseMedia(user, fileInputs[0]!, "avatar", file)
 

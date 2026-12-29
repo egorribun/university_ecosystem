@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 // Playwright serializes this function into the page; keep it self-contained.
-export function setCsrfClickExpiry(enabled: boolean): void {
+function setCsrfClickExpiry(enabled: boolean): void {
   const key = Symbol.for("university.live-profile-csrf.expiry")
   const previous: unknown = Reflect.get(document, key)
   if (previous instanceof AbortController) previous.abort()

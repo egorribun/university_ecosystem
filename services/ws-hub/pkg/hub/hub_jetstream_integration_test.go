@@ -137,6 +137,20 @@ func startJetStreamNATSContainer(t *testing.T) (*nats.Conn, nats.JetStreamContex
 	return nc, js
 }
 
+// subscribedSubjects names what a hub listens to: the filter subject of a
+// JetStream consumer, the subject of a core subscription.
+func subscribedSubjects(h *Hub) []string {
+	subjects := make([]string, 0, len(h.subs))
+	for _, sub := range h.subs {
+		subject := sub.Subject
+		if info, err := sub.ConsumerInfo(); err == nil {
+			subject = info.Config.FilterSubject
+		}
+		subjects = append(subjects, subject)
+	}
+	return subjects
+}
+
 func TestIntegration_SubscribeToNATSJetStreamConsumers(t *testing.T) {
 	nc, js := startJetStreamNATSContainer(t)
 	namespace := integrationNamespace(t)
@@ -149,15 +163,14 @@ func TestIntegration_SubscribeToNATSJetStreamConsumers(t *testing.T) {
 	addOwnedMemoryStream(t, js, cacheInvalidationStream, "cache.invalidate", "cache.revoke")
 
 	cfg := &config.Config{
-		MaxClients:              10,
-		BroadcastBufferSize:     10,
-		BroadcastWorkers:        1,
-		ClientMsgRateLimit:      10,
-		ClientMsgRateBurst:      10,
-		EnableJetStream:         true,
-		NatsStreamChat:          chatStream,
-		NatsStreamNotifications: notificationStream,
-		InternalSecret:          "integration-replay-signing-secret",
+		MaxClients:          10,
+		BroadcastBufferSize: 10,
+		BroadcastWorkers:    1,
+		ClientMsgRateLimit:  10,
+		ClientMsgRateBurst:  10,
+		EnableJetStream:     true,
+		NatsStreamChat:      chatStream,
+		InternalSecret:      "integration-replay-signing-secret",
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	ctx, cancel := context.WithCancel(context.Background())
@@ -167,10 +180,14 @@ func TestIntegration_SubscribeToNATSJetStreamConsumers(t *testing.T) {
 		trackTestHub(mustNewTestHub(t, nc, logger, cacheAuthClients[0], cfg, nil)),
 		trackTestHub(mustNewTestHub(t, nc, logger, cacheAuthClients[1], cfg, nil)),
 	}
+	subjects := []string{
+		"chat.*", "notifications.*", "cache.invalidate", "cache.revoke",
+		"ws_hub.control", "keys.rotated", "ws_hub.presence",
+	}
 	for _, h := range hubs {
 		t.Cleanup(h.Stop)
 		require.NoError(t, h.SubscribeToNATS(ctx))
-		require.Len(t, h.subs, 6, "chat, notifications, pure cache, room revocation, control, and JWKS subscriptions")
+		require.ElementsMatch(t, subjects, subscribedSubjects(h))
 		require.True(t, h.chatReplayAvailable.Load())
 	}
 	coreModeCfg := *cfg
@@ -179,7 +196,7 @@ func TestIntegration_SubscribeToNATSJetStreamConsumers(t *testing.T) {
 	coreModeHub := trackTestHub(mustNewTestHub(t, nc, logger, coreModeAuth, &coreModeCfg, nil))
 	t.Cleanup(coreModeHub.Stop)
 	require.NoError(t, coreModeHub.SubscribeToNATS(ctx))
-	require.Len(t, coreModeHub.subs, 6)
+	require.ElementsMatch(t, subjects, subscribedSubjects(coreModeHub))
 	require.False(t, coreModeHub.chatReplayAvailable.Load())
 
 	payload := []byte(fmt.Sprintf(

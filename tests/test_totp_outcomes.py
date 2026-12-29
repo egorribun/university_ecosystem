@@ -157,9 +157,6 @@ async def test_a_right_code_consumes_the_challenge_and_marks_the_code_used(
 
     assert accepted.id == enrollment.id
     assert accepted.last_used_timecode == _NOW // 30
-    assert len(accepted.last_used_code_hash) == 64
-    assert code not in accepted.last_used_code_hash
-    assert accepted.last_used_at is not None
     assert challenge.state == ChallengeState.CONSUMED
     assert (await _row(db_session, user)).consumed_at is not None
     assert locked[User] == [[user.id]]
@@ -167,26 +164,6 @@ async def test_a_right_code_consumes_the_challenge_and_marks_the_code_used(
     span = _span(spans, "mfa.totp.verify")
     assert dict(span.attributes) == _outcome(user, "success")
     assert span.status.status_code is StatusCode.OK
-
-
-@pytest.mark.asyncio
-async def test_the_mark_of_a_used_code_differs_between_accounts(
-    db_session, user_factory
-) -> None:
-    marks = []
-    secret = pyotp.random_base32()
-    for _ in range(2):
-        user = await user_factory()
-        enrollment = await _enrollment(db_session, user)
-        enrollment.secret = secret
-        await db_session.flush()
-        token = await _challenge(db_session, user)
-        accepted, _challenge_row = await _verify(
-            db_session, user, pyotp.TOTP(secret).at(_NOW), token
-        )
-        marks.append(accepted.last_used_code_hash)
-
-    assert marks[0] != marks[1]
 
 
 @pytest.mark.asyncio

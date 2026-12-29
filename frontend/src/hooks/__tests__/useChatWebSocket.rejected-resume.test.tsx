@@ -217,7 +217,7 @@ describe("rejected resume recovery", () => {
     }
   })
 
-  it("bounds repeated late rejections and preserves explicit manual recovery", async () => {
+  it("keeps repeated late rejections at the longest delay and preserves manual recovery", async () => {
     const session = await connect()
     try {
       writeReplayCheckpoint(USER, ROOM, 12, "saved-cursor", ROOM)
@@ -255,18 +255,25 @@ describe("rejected resume recovery", () => {
         }
       }
 
-      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      await act(() => vi.advanceTimersByTimeAsync(14_999))
       expect(AuditSocket.instances).toHaveLength(11)
-      expect(mocks.logError).toHaveBeenCalledWith(
+      expect(session.result.current.isConnected).toBe(false)
+      expect(mocks.logError).not.toHaveBeenCalledWith(
         "[ws] Max reconnect attempts reached; giving up. Manual reconnect required.",
-        { attempts: 10, lastCode: 4002 }
+        expect.anything()
       )
-      expect(vi.getTimerCount()).toBe(0)
+
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(AuditSocket.instances).toHaveLength(12)
+      act(() => AuditSocket.instances.at(-1)!.onopen?.())
+      expect(sentJoins(AuditSocket.instances.at(-1)!)).toStrictEqual([
+        joinWith(ROOM, "saved-cursor"),
+      ])
 
       session.rerender({ enabled: false })
       session.rerender({ enabled: true })
       await act(() => vi.advanceTimersByTimeAsync(0))
-      expect(AuditSocket.instances).toHaveLength(12)
+      expect(AuditSocket.instances).toHaveLength(13)
       const recoveredSocket = AuditSocket.instances.at(-1)!
       act(() => recoveredSocket.onopen?.())
       expect(sentJoins(recoveredSocket)).toStrictEqual([joinWith(ROOM, "saved-cursor")])
@@ -292,7 +299,7 @@ describe("rejected resume recovery", () => {
   })
 })
 
-it("bounds replay retries despite healthy heartbeats on each transport", async () => {
+it("keeps replay retries at the longest delay despite healthy heartbeats", async () => {
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
   const session = await connect()
   try {
@@ -333,10 +340,15 @@ it("bounds replay retries despite healthy heartbeats on each transport", async (
       }
     }
 
-    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    await act(() => vi.advanceTimersByTimeAsync(14_999))
     expect(AuditSocket.instances).toHaveLength(11)
     expect(session.result.current.isConnected).toBe(false)
-    expect(vi.getTimerCount()).toBe(0)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(AuditSocket.instances).toHaveLength(12)
+    expect(mocks.logError).not.toHaveBeenCalledWith(
+      "[ws] Max reconnect attempts reached; giving up. Manual reconnect required.",
+      expect.anything()
+    )
   } finally {
     session.unmount()
   }
@@ -741,7 +753,7 @@ it("does not replenish the same resume retry when a caller joins the same room a
   expect(vi.getTimerCount()).toBe(0)
 })
 
-it("keeps observed rejection debt bounded across automatic online events", async () => {
+it("keeps observed rejection debt at the longest delay across online events", async () => {
   const session = await connect()
   try {
     writeReplayCheckpoint(USER, ROOM, 12, "offline-cursor", ROOM)
@@ -777,15 +789,16 @@ it("keeps observed rejection debt bounded across automatic online events", async
       window.dispatchEvent(new Event("online"))
       window.dispatchEvent(new Event("online"))
     })
-    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    await act(() => vi.advanceTimersByTimeAsync(14_999))
     expect(AuditSocket.instances).toHaveLength(11)
     expect(session.result.current.isConnected).toBe(false)
-    expect(vi.getTimerCount()).toBe(0)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(AuditSocket.instances).toHaveLength(12)
 
     session.rerender({ enabled: false })
     session.rerender({ enabled: true })
     await act(() => vi.advanceTimersByTimeAsync(0))
-    expect(AuditSocket.instances).toHaveLength(12)
+    expect(AuditSocket.instances).toHaveLength(13)
     const manualSocket = AuditSocket.instances.at(-1)!
     act(() => manualSocket.onopen?.())
     expect(sentJoins(manualSocket)).toStrictEqual([joinWith(ROOM, "offline-cursor")])

@@ -60,7 +60,6 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "redis.metrics.passwordFileInitImage.digest": digest,
         "nats.image.digest": digest,
         "nats.container.image.digest": digest,
-        "backend.config.elasticsearchURL": "https://elasticsearch.staging.internal",
         "backend.config.flagdHost": "flagd.staging.internal",
         "backend.config.storageS3EndpointURL": ("https://minio.staging.internal:443"),
         "backend.config.mfaTotpActiveEncryptionKeyId": MFA_TOTP_ACTIVE_KEY_ID,
@@ -74,18 +73,19 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "ingress.tls[0].hosts[1]": "api.university.staging.example.org",
         "wsHub.config.allowedOrigins[0]": "https://university.staging.example.org",
         "wsHub.config.otelEndpoint": "otel-collector.staging.internal:4317",
-        "cwv.releaseSHA": "9d08136558b95d1182f889574f67b1b1d21abc9f",  # pragma: allowlist secret
-        "cwv.frontendImageDigest": digest,
-        "cwv.deploymentURL": "https://university.staging.example.org",
-        "cwv.allowedOrigins[0]": "https://university.staging.example.org",
+        "smtp.host": "smtp.staging.example.org",
+        "smtp.user": "university-mailer",
+        "smtp.from": "no-reply@university.staging.example.org",
+        "webPush.publicKey": "BStagingContractPublicPoint".ljust(87, "A"),
+        "webPush.subject": "mailto:admin@university.staging.example.org",
     }
     overrides["redis.metrics.passwordFileInitImage.tag"] = overrides["global.imageTag"]
     if gateway_jwks_cidr is not None:
         # Reserved TEST-NET fixture only; never use as a deployment CIDR.
         overrides["networkPolicy.gatewayJWKS.egressCIDRs[0]"] = gateway_jwks_cidr
-    # The staging fixture renders external MinIO and Elasticsearch endpoints, which
-    # require owner-declared TCP 443 CIDRs. Reserved TEST-NET-1 fixture
-    # only; never use as a deployment CIDR.
+    # The staging fixture renders an external MinIO endpoint, which requires
+    # owner-declared TCP 443 CIDRs. Reserved TEST-NET-1 fixture only; never use
+    # as a deployment CIDR.
     args: list[str] = []
     for key, value in overrides.items():
         args.extend(("--set-string", f"{key}={value}"))
@@ -102,11 +102,9 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
     # overrides, which would make these fixture CIDRs impossible to replace.
     for key in (
         "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs",
-        "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs",
+        "smtp.egressCIDRs",
     ):
         args.extend(("--set-json", f"{key}={json.dumps(['192.0.2.0/24'])}"))
-    args.extend(("--set", "cwv.deploymentRunID=123"))
-    args.extend(("--set", "cwv.deploymentRunAttempt=1"))
     return args
 
 
@@ -648,7 +646,6 @@ def test_canonical_staging_values_are_secure_and_fail_closed() -> None:
     assert values["backend"]["autoscaling"]["enabled"] is True
     assert values["ingress"]["enabled"] is True
     assert values["ingress"]["tls"]
-    assert values["backend"]["config"]["minioSecure"] is True
     assert values["backend"]["config"]["storageBackend"] == "s3"
     assert values["backend"]["config"]["storageS3Bucket"] == "uploads"
     assert values["backend"]["config"]["storageS3EndpointURL"] == (
@@ -1470,7 +1467,6 @@ INLINE_SECRET_OVERRIDES = (
     "backend.config.internalHMACSecret=inline",
     "backend.config.wsHubInternalSecret=inline",
     "backend.config.csrfHMACSecret=inline",
-    "backend.config.elasticsearchPassword=inline",
     "backend.config.spicedbPresharedKey=inline",
     "backend.config.auditLogSecret=inline",
     "backend.config.tokenHMACSecret=inline",
@@ -2049,9 +2045,7 @@ def test_internal_chat_auth_token_is_shared_by_backend_and_ws_hub() -> None:
         container = next(
             item for item in pod_spec["containers"] if item["name"] == component
         )
-        expected_keys = (
-            {"jwt-secret", "ws-hub-internal-secret"} if component == "ws-hub" else None
-        )
+        expected_keys = {"ws-hub-internal-secret"} if component == "ws-hub" else None
         for variable in ("INTERNAL_AUTH_TOKEN_FILE", "WS_HUB_INTERNAL_SECRET_FILE"):
             _assert_projected_secret_file(
                 container,
@@ -2135,9 +2129,8 @@ def test_ws_hub_env_uses_only_explicit_values_and_secret_files() -> None:
 
     application_secret = "university-application"  # pragma: allowlist secret
     connection_secret = "university-connections"  # pragma: allowlist secret
-    application_keys = {"jwt-secret", "ws-hub-internal-secret"}
+    application_keys = {"ws-hub-internal-secret"}
     for variable, key in {
-        "JWT_SECRET_FILE": "jwt-secret",
         "WS_HUB_INTERNAL_SECRET_FILE": "ws-hub-internal-secret",
         "INTERNAL_AUTH_TOKEN_FILE": "ws-hub-internal-secret",
     }.items():
@@ -2183,16 +2176,17 @@ def test_ws_hub_env_uses_only_explicit_values_and_secret_files() -> None:
         "WS_HUB_MAX_CLIENTS",
         "WS_CLIENT_MSG_RATE_LIMIT",
         "WS_CLIENT_MSG_BURST",
-        "WS_TICKET_TTL_SECONDS",
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "OTEL_EXPORTER_OTLP_INSECURE",
         "ENABLE_JETSTREAM",
         "NATS_STREAM_CHAT",
-        "NATS_STREAM_NOTIFICATIONS",
         "WS_REVOCATION_REPLAY_WINDOW_SECONDS",
     ):
         assert required in env
         assert "value" in env[required]
+    # ws-hub verifies no token and issues no ticket: it gets neither the JWT
+    # signing secret nor a ticket lifetime.
+    assert not {"JWT_SECRET_FILE", "JWT_SECRET", "WS_TICKET_TTL_SECONDS"} & set(env)
     # ws-hub owns only the ephemeral and stream-wide consumers, so no
     # durable consumer name is rendered for it.
     assert "NATS_DURABLE_CHAT" not in env
@@ -3004,28 +2998,6 @@ def test_release_rejects_wrong_typed_certificate_issuer(
     assert "ingress/issuer/kind" in normalized_error
 
 
-def test_backend_cwv_environment_is_typed_and_not_in_backend_env_values() -> None:
-    values = _values(CHART / "values.yaml")
-    assert "cwv" in values
-    assert not any(key.startswith("CWV_") for key in values["backend"]["env"])
-    resources = _render_staging(release_name="university-ecosystem")
-    backend = _component_resource(resources, "Deployment", "backend")
-    env = {
-        item["name"]: item
-        for item in backend["spec"]["template"]["spec"]["containers"][0]["env"]
-    }
-    for name in (
-        "CWV_RUM_ENABLED",
-        "CWV_RELEASE_SHA",
-        "CWV_FRONTEND_IMAGE_DIGEST",
-        "CWV_DEPLOYMENT_RUN_ID",
-        "CWV_DEPLOYMENT_RUN_ATTEMPT",
-        "CWV_DEPLOYMENT_URL",
-        "CWV_ALLOWED_ORIGINS",
-    ):
-        assert name in env
-
-
 @pytest.mark.parametrize("profile", [CHART / "values.yaml", STAGING_VALUES])
 def test_frontend_ingress_routes_browser_requests_to_their_owners(
     profile: Path,
@@ -3555,88 +3527,6 @@ def test_frontend_service_port_matches_node_listener(port: int) -> None:
     )
 
 
-IN_CLUSTER_ELASTICSEARCH_ARGS = (
-    "--set-string",
-    "backend.config.elasticsearchURL=https://elasticsearch:9200",
-    "--set-string",
-    "networkPolicy.elasticsearch.namespaceSelector.kubernetes\\.io/metadata\\.name=university-ecosystem",
-    "--set-string",
-    "networkPolicy.elasticsearch.podSelector.app\\.kubernetes\\.io/name=elasticsearch",
-)
-
-
-def _outbox_worker_policy(resources: list[dict[str, Any]]) -> dict[str, Any]:
-    return next(
-        resource
-        for resource in resources
-        if resource.get("kind") == "NetworkPolicy"
-        and resource["metadata"]["name"] == "staging-contract-outbox-worker-policy"
-    )
-
-
-def test_in_cluster_elasticsearch_admits_only_declared_pods_on_its_port() -> None:
-    """An in-cluster Elasticsearch gets a pod-selected rule on its URL port."""
-    policy = _outbox_worker_policy(_render_staging(*IN_CLUSTER_ELASTICSEARCH_ARGS))
-    peers = [
-        rule
-        for rule in policy["spec"]["egress"]
-        if rule.get("ports") == [{"protocol": "TCP", "port": 9200}]
-    ]
-    assert peers == [
-        {
-            "to": [
-                {
-                    "namespaceSelector": {
-                        "matchLabels": {
-                            "kubernetes.io/metadata.name": "university-ecosystem"
-                        }
-                    },
-                    "podSelector": {
-                        "matchLabels": {"app.kubernetes.io/name": "elasticsearch"}
-                    },
-                }
-            ],
-            "ports": [{"protocol": "TCP", "port": 9200}],
-        }
-    ]
-
-
-def test_external_elasticsearch_keeps_cidr_rules_and_no_pod_peer() -> None:
-    """The external default is unchanged and adds no in-cluster peer."""
-    policy = _outbox_worker_policy(_render_staging())
-    assert not [
-        rule
-        for rule in policy["spec"]["egress"]
-        if rule.get("ports") == [{"protocol": "TCP", "port": 9200}]
-    ]
-    peers = [peer for rule in policy["spec"]["egress"] for peer in rule.get("to", [])]
-    assert {"ipBlock": {"cidr": "192.0.2.0/24"}} in peers
-    release_namespace = {
-        "matchLabels": {"kubernetes.io/metadata.name": "university-ecosystem"}
-    }
-    assert not [
-        peer for peer in peers if peer.get("namespaceSelector") == release_namespace
-    ]
-
-
-def test_in_cluster_elasticsearch_without_declared_peer_fails_render() -> None:
-    """An in-cluster URL with no declared peer must fail closed."""
-    with pytest.raises(subprocess.CalledProcessError):
-        _render_staging(
-            "--set-string", "backend.config.elasticsearchURL=https://elasticsearch:9200"
-        )
-
-
-def test_in_cluster_elasticsearch_requires_an_explicit_port() -> None:
-    """A NetworkPolicy peer needs one port; the chart must not guess it."""
-    with pytest.raises(subprocess.CalledProcessError):
-        _render_staging(
-            "--set-string",
-            "backend.config.elasticsearchURL=https://elasticsearch",
-            *IN_CLUSTER_ELASTICSEARCH_ARGS[2:],
-        )
-
-
 @pytest.mark.parametrize(
     "names", [None, [], ["registry-primary", "registry-secondary"]]
 )
@@ -3839,10 +3729,9 @@ def test_validate_config_handles_absent_global_security_without_nil_pointer() ->
     assert any(resource.get("kind") == "Deployment" for resource in resources)
 
 
-def test_backend_network_policy_allows_flagd_and_in_cluster_elasticsearch() -> None:
-    """INFRA-011: backend-policy permits flagd gRPC and conditional in-cluster Elasticsearch."""
+def test_backend_network_policy_allows_flagd() -> None:
+    """INFRA-011: backend-policy permits flagd gRPC."""
     resources = _render_staging(
-        *IN_CLUSTER_ELASTICSEARCH_ARGS,
         "--set",
         "backend.config.flagdPort=8014",
         release_name="backend-egress-contract",
@@ -3857,13 +3746,6 @@ def test_backend_network_policy_allows_flagd_and_in_cluster_elasticsearch() -> N
     assert any(
         peer.get("podSelector", {}).get("matchLabels") == {"app": "flagd"}
         and {"protocol": "TCP", "port": 8014} in rule.get("ports", [])
-        for rule in egress
-        for peer in rule.get("to", [])
-    )
-    assert any(
-        peer.get("podSelector", {}).get("matchLabels")
-        == {"app.kubernetes.io/name": "elasticsearch"}
-        and {"protocol": "TCP", "port": 9200} in rule.get("ports", [])
         for rule in egress
         for peer in rule.get("to", [])
     )

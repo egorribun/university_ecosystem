@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -16,7 +16,6 @@ import app.core.database as database
 import app.services.nats_messaging as nats_messaging
 import app.workers.outbox as outbox
 from app.core.nats_broker import NatsTaskBroker
-from app.services import notification_queue as queue
 from app.services.schedule_optimizer import (
     ScheduleItemInternal,
     ScheduleOptimizerService,
@@ -38,185 +37,6 @@ def _schedule_item(
         room=room,
         teacher=teacher,
     )
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_normalizes_naive_timestamp_before_cutoff() -> None:
-    db = AsyncMock()
-    db.execute.return_value = MagicMock(rowcount=0)
-
-    await queue.cleanup_dead_lettered_jobs(
-        7,
-        db=db,
-        now=datetime(2026, 8, 17),
-    )
-
-    statement = db.execute.await_args.args[0]
-    assert statement.get_execution_options()["synchronize_session"] is False
-    cutoff = next(
-        value
-        for name, value in statement.compile().params.items()
-        if name.startswith("enqueued_at")
-    )
-    assert cutoff == datetime(2026, 8, 10, tzinfo=UTC)
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_attaches_utc_to_naive_clock() -> None:
-    seen_timezones: list[object] = []
-
-    class TrackingNaiveDateTime(datetime):
-        def replace(self, **kwargs: object) -> datetime:  # type: ignore[override]
-            seen_timezones.append(kwargs.get("tzinfo"))
-            return datetime(2026, 8, 17, tzinfo=UTC)
-
-    db = AsyncMock()
-    db.execute.return_value = MagicMock(rowcount=0)
-
-    await queue.cleanup_dead_lettered_jobs(
-        7,
-        db=db,
-        now=TrackingNaiveDateTime(2026, 8, 17),
-    )
-
-    assert seen_timezones == [UTC]
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_uses_utc_clock_when_now_is_omitted() -> None:
-    db = AsyncMock()
-    db.execute.return_value = MagicMock(rowcount=0)
-    datetime_type = MagicMock(wraps=datetime)
-    datetime_type.now = MagicMock(
-        side_effect=lambda tz=None: datetime(2026, 8, 17, tzinfo=tz)
-    )
-
-    with patch.object(queue, "datetime", datetime_type):
-        deleted = await queue.cleanup_dead_lettered_jobs(db=db)
-
-    datetime_type.now.assert_called_once_with(UTC)
-    assert deleted == 0
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_normalizes_aware_non_utc_timestamp_before_cutoff() -> (
-    None
-):
-    seen_timezones: list[object] = []
-
-    class TrackingDateTime(datetime):
-        def astimezone(self, tz=None):  # type: ignore[override]
-            seen_timezones.append(tz)
-            return datetime(2026, 8, 17, 0, tzinfo=UTC)
-
-    db = AsyncMock()
-    db.execute.return_value = object()
-
-    deleted = await queue.cleanup_dead_lettered_jobs(
-        7,
-        db=db,
-        now=TrackingDateTime(2026, 8, 17, 3, tzinfo=timezone(timedelta(hours=3))),
-    )
-
-    statement = db.execute.await_args.args[0]
-    cutoff = next(
-        value
-        for name, value in statement.compile().params.items()
-        if name.startswith("enqueued_at")
-    )
-    assert cutoff == datetime(2026, 8, 10, tzinfo=UTC)
-    assert seen_timezones == [UTC]
-    assert deleted == 0
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_reapplies_explicit_utc_to_cutoff() -> None:
-    seen_timezones: list[object] = []
-
-    class TrackingDateTime(datetime):
-        def astimezone(self, tz=None):  # type: ignore[override]
-            seen_timezones.append(tz)
-            return self
-
-    db = AsyncMock()
-    db.execute.return_value = MagicMock(rowcount=0)
-
-    await queue.cleanup_dead_lettered_jobs(
-        7,
-        db=db,
-        now=TrackingDateTime(2026, 8, 17, 3, tzinfo=timezone(timedelta(hours=3))),
-    )
-
-    assert seen_timezones == [UTC, UTC]
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_converts_non_utc_offset_before_cutoff() -> None:
-    db = AsyncMock()
-    db.execute.return_value = SimpleNamespace(rowcount=0)
-
-    await queue.cleanup_dead_lettered_jobs(
-        7,
-        db=db,
-        now=datetime(2026, 8, 17, 3, tzinfo=timezone(timedelta(hours=3))),
-    )
-
-    statement = db.execute.await_args.args[0]
-    cutoff = next(
-        value
-        for name, value in statement.compile().params.items()
-        if name.startswith("enqueued_at")
-    )
-    assert cutoff == datetime(2026, 8, 10, tzinfo=UTC)
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_forwards_retention_to_owned_session() -> None:
-    db = AsyncMock()
-    db.execute.return_value = MagicMock(rowcount=0)
-    session_context = MagicMock()
-    session_context.__aenter__ = AsyncMock(return_value=db)
-    session_context.__aexit__ = AsyncMock(return_value=False)
-
-    with patch.object(queue, "async_session", return_value=session_context):
-        await queue.cleanup_dead_lettered_jobs(
-            7,
-            now=datetime(2026, 8, 17, tzinfo=UTC),
-        )
-
-    statement = db.execute.await_args.args[0]
-    cutoff = next(
-        value
-        for name, value in statement.compile().params.items()
-        if name.startswith("enqueued_at")
-    )
-    assert cutoff == datetime(2026, 8, 10, tzinfo=UTC)
-    session_context.__aenter__.assert_awaited_once()
-    session_context.__aexit__.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_treats_none_rowcount_as_zero() -> None:
-    db = AsyncMock()
-    db.execute.return_value = SimpleNamespace(rowcount=None)
-
-    deleted = await queue.cleanup_dead_lettered_jobs(
-        7,
-        db=db,
-        now=datetime(2026, 8, 17, tzinfo=UTC),
-    )
-
-    assert deleted == 0
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_rejects_negative_retention_with_exact_message() -> (
-    None
-):
-    with pytest.raises(ValueError) as exc_info:
-        await queue.cleanup_dead_lettered_jobs(-1, db=AsyncMock())
-
-    assert str(exc_info.value) == "retention_days must be non-negative"
 
 
 @pytest.mark.asyncio
@@ -383,43 +203,86 @@ async def test_outbox_main_passes_runtime_heartbeat_path_to_worker(
     worker.stop.assert_awaited_once()
 
 
-def test_uuid_rust_conversion_uses_stable_four_byte_prefix() -> None:
-    service = ScheduleOptimizerService()
-    item_id = uuid.UUID("12345678-1234-5678-90ab-cdef12345678")
-    item = ScheduleItemInternal(
-        id=item_id,
-        weekday="Monday",
-        start_time=datetime(2026, 1, 1, 9, 0, tzinfo=UTC),
-        end_time=datetime(2026, 1, 1, 10, 0, tzinfo=UTC),
-        parity="both",
-    )
-
-    rust_item = service._to_rust_item(item)
-
-    expected_id = int.from_bytes(item_id.bytes[:4], "big") & 0x7FFFFFFF
-    assert rust_item.id == expected_id, (
-        "UUID conversion produced no Rust id. _to_rust_item captures "
-        "app.services.schedule_optimizer._UNSET as a keyword default at "
-        "definition time but re-reads it from module globals at call time, so "
-        "an importlib.reload elsewhere that rebinds the module namespace "
-        "without restoring it strands the sentinel and silently selects the "
-        "override branch. See test_logic_misc_coverage."
-    )
-
-
-@pytest.mark.parametrize(
-    ("item_id", "expected_id"),
-    [
-        (uuid.UUID("01020304-1234-5678-90ab-cdef12345678"), 0x01020304),
-        (uuid.UUID("92345678-1234-5678-90ab-cdef12345678"), 0x12345678),
-    ],
-)
-def test_uuid_rust_conversion_preserves_endianness_and_sign_mask(
-    item_id: uuid.UUID,
-    expected_id: int,
+@pytest.mark.asyncio
+async def test_outbox_main_lets_the_dispatch_in_hand_finish_before_it_stops(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Exercise the byte order and high-bit mask, not just a happy-path prefix."""
-    assert ScheduleOptimizerService._uuid_to_rust_id(item_id) == expected_id
+    monkeypatch.setattr("app.core.database.init_database", lambda: None)
+    monkeypatch.setattr("app.core.database.wait_db", AsyncMock())
+    monkeypatch.setattr("app.core.events.register_event_listeners", AsyncMock())
+    monkeypatch.setattr(
+        "app.services.event_handlers.configure_event_handlers", lambda: None
+    )
+
+    async def stop_on_signal(stop_event: asyncio.Event) -> None:
+        stop_event.set()
+
+    monkeypatch.setattr(outbox, "_wait_for_signals", stop_on_signal)
+    monkeypatch.setenv("OUTBOX_WORKER_RUNTIME_DIR", str(tmp_path / "runtime"))
+    stopping = asyncio.Event()
+    committed: list[bool] = []
+
+    async def run_forever() -> None:
+        await stopping.wait()
+        await asyncio.sleep(0)
+        committed.append(True)
+
+    async def stop() -> None:
+        stopping.set()
+
+    worker = SimpleNamespace(run_forever=run_forever, stop=stop)
+
+    with (
+        patch.object(outbox, "OutboxWorker", return_value=worker),
+        patch("app.core.nats_broker.broker.connect", new_callable=AsyncMock),
+        patch("app.core.nats_broker.broker.close", new_callable=AsyncMock),
+    ):
+        await outbox.main()
+
+    assert committed == [True]
+
+
+@pytest.mark.asyncio
+async def test_outbox_main_cancels_a_dispatch_that_outlasts_the_drain_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("app.core.database.init_database", lambda: None)
+    monkeypatch.setattr("app.core.database.wait_db", AsyncMock())
+    monkeypatch.setattr("app.core.events.register_event_listeners", AsyncMock())
+    monkeypatch.setattr(
+        "app.services.event_handlers.configure_event_handlers", lambda: None
+    )
+
+    async def stop_on_signal(stop_event: asyncio.Event) -> None:
+        stop_event.set()
+
+    monkeypatch.setattr(outbox, "_wait_for_signals", stop_on_signal)
+    monkeypatch.setattr(outbox, "_SHUTDOWN_DRAIN_SECONDS", 0)
+    monkeypatch.setenv("OUTBOX_WORKER_RUNTIME_DIR", str(tmp_path / "runtime"))
+    ended: list[str] = []
+
+    async def run_forever() -> None:
+        # A dispatch that outlasts the limit. It gives up after a number of
+        # loop turns, so that a missing limit or cancel fails and cannot hang.
+        try:
+            for _ in range(1000):
+                await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            ended.append("cancelled")
+            raise
+        ended.append("finished")
+
+    worker = SimpleNamespace(run_forever=run_forever, stop=AsyncMock())
+
+    with (
+        patch.object(outbox, "OutboxWorker", return_value=worker),
+        patch("app.core.nats_broker.broker.connect", new_callable=AsyncMock),
+        patch("app.core.nats_broker.broker.close", new_callable=AsyncMock),
+    ):
+        await outbox.main()
+
+    assert ended == ["cancelled"]
+    worker.stop.assert_awaited_once()
 
 
 def test_uuid_rust_conversion_honors_valid_override_and_rejects_invalid_one() -> None:
@@ -539,43 +402,6 @@ def test_integer_id_mapping_continues_before_non_integer_items() -> None:
 
 
 @pytest.mark.asyncio
-async def test_batch_conflicts_passes_b_item_to_native_reconstruction() -> None:
-    service = ScheduleOptimizerService()
-    first = _schedule_item(101, room="101A", teacher="Dr. Smith")
-    second = _schedule_item(202, room="202B", teacher="Prof. Jones")
-
-    def return_first_pair(rust_items):
-        return [(rust_items[0], rust_items[1])]
-
-    reconstructed: list[tuple[object, str | None, str | None]] = []
-
-    def strict_from_rust_item(
-        native_item: object,
-        original_room: str | None,
-        original_teacher: str | None,
-    ) -> ScheduleItemInternal:
-        reconstructed.append((native_item, original_room, original_teacher))
-        return ScheduleItemInternal(
-            id=getattr(native_item, "id", None),
-            weekday="Monday",
-            start_time=datetime(2026, 1, 1, 9, 0, tzinfo=UTC),
-            end_time=datetime(2026, 1, 1, 10, 0, tzinfo=UTC),
-            parity="both",
-        )
-
-    with (
-        patch("rust_ext.batch_detect_conflicts", side_effect=return_first_pair),
-        patch.object(service, "_from_rust_item", side_effect=strict_from_rust_item),
-    ):
-        conflicts = await service.batch_detect_conflicts([first, second])
-
-    assert len(conflicts) == 1
-    assert [entry[0].id for entry in reconstructed] == [101, 202]
-    assert reconstructed[0][1:] == ("101A", "Dr. Smith")
-    assert reconstructed[1][1:] == ("202B", "Prof. Jones")
-
-
-@pytest.mark.asyncio
 async def test_detect_conflicts_stub_restores_both_domain_metadata() -> None:
     """Exercise conflict reconstruction without forking into the native FFI."""
     service = ScheduleOptimizerService()
@@ -596,26 +422,3 @@ async def test_detect_conflicts_stub_restores_both_domain_metadata() -> None:
     assert conflicts[0].id == existing.id
     assert conflicts[0].room == existing.room
     assert conflicts[0].teacher == existing.teacher
-
-
-@pytest.mark.asyncio
-async def test_batch_conflict_stub_restores_both_domain_metadata() -> None:
-    service = ScheduleOptimizerService()
-    first = _schedule_item(101, room="101A", teacher="Dr. Smith")
-    second = _schedule_item(202, room="202B", teacher="Prof. Jones")
-
-    def return_first_pair(rust_items):
-        return [(rust_items[0], rust_items[1])]
-
-    with patch(
-        "rust_ext.batch_detect_conflicts",
-        side_effect=return_first_pair,
-    ):
-        conflicts = await service.batch_detect_conflicts([first, second])
-
-    assert len(conflicts) == 1
-    returned = {item.id: item for pair in conflicts for item in pair}
-    assert returned[101].room == "101A"
-    assert returned[101].teacher == "Dr. Smith"
-    assert returned[202].room == "202B"
-    assert returned[202].teacher == "Prof. Jones"

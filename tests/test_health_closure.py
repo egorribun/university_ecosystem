@@ -9,43 +9,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from app.core import health, spicedb
-from app.core.health import (
-    HealthStatus,
-    check_database_connectivity,
-    check_database_health,
-    check_spicedb_health,
-)
-
-
-@pytest.mark.asyncio
-async def test_database_health_handles_engine_without_pool():
-    db = SimpleNamespace(execute=AsyncMock())
-
-    with patch(
-        "app.core.database.get_read_engine",
-        return_value=SimpleNamespace(pool=None),
-    ):
-        result = await check_database_health(db)
-
-    assert result.status is HealthStatus.HEALTHY
-    assert result.pool_size is None
-    assert result.pool_checked_out is None
-
-
-@pytest.mark.asyncio
-async def test_database_connectivity_returns_false_on_wait_timeout():
-    db = SimpleNamespace(execute=AsyncMock())
-
-    async def timeout_and_close(coro, *, timeout):
-        coro.close()
-        raise TimeoutError
-
-    with patch(
-        "app.core.health.asyncio.wait_for",
-        new_callable=AsyncMock,
-        side_effect=timeout_and_close,
-    ):
-        assert await check_database_connectivity(db, timeout_ms=25) is False
+from app.core.health import check_spicedb_health
 
 
 @pytest.mark.asyncio

@@ -1,39 +1,20 @@
 """Cache invalidations must work beyond Redis, including independent L1 caches."""
 
 import asyncio
-import re
-from types import SimpleNamespace
 
 import pytest
 
 from app.core.cache_versioning import CacheVersionManager
-from app.deps.cache import MemoryCache, NatsKVCache, TieredCache
+from app.deps.cache import MemoryCache, TieredCache
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["memory", "tiered", "nats"])
+@pytest.mark.parametrize("kind", ["memory", "tiered"])
 async def test_every_supported_backend_rotates_generation(kind):
     if kind == "memory":
         cache = MemoryCache()
-    elif kind == "tiered":
-        cache = TieredCache(MemoryCache(), MemoryCache())
     else:
-
-        class KV:
-            def __init__(self):
-                self.values = {}
-
-            async def get(self, key):
-                assert re.fullmatch(r"[a-zA-Z0-9/_=.\-]+", key)
-                value = self.values.get(key)
-                return SimpleNamespace(value=value) if value is not None else None
-
-            async def put(self, key, value):
-                assert re.fullmatch(r"[a-zA-Z0-9/_=.\-]+", key)
-                self.values[key] = value
-
-        cache = NatsKVCache("test", 60)
-        cache._kv = KV()
+        cache = TieredCache(MemoryCache(), MemoryCache())
     manager = CacheVersionManager("event-membership")
     before = await manager.get_version(cache)
     await manager.increment(cache)

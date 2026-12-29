@@ -76,7 +76,7 @@ services:
       GATEWAY_PORT: "8080"
       VITE_ENVIRONMENT: production
       GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:?Set GATEWAY_TRUSTED_PROXIES to the Caddy address on the public network for production}
-      GATEWAY_H3_ENABLED: "false"
+      FILE_PROCESSING_ENABLED: "${FILE_PROCESSING_ENABLED:-false}"
       GRPC_USE_TLS: "true"
       GRPC_CA_FILE: /run/secrets/internal_tls_ca
       GRPC_CLIENT_CERT_FILE: /run/secrets/gateway_grpc_client_cert
@@ -116,7 +116,6 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required - set in .env file}
       REDIS_DB: "0"
       REVOCATION_REDIS_URL: redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - set in .env file}@revocation-valkey:6379/0
-      JWT_SECRET: ${SECRET_KEY:?SECRET_KEY must be explicitly set in .env}
       WS_HUB_INTERNAL_SECRET_FILE: /run/secrets/ws_hub_internal_secret
       INTERNAL_AUTH_TOKEN_FILE: /run/secrets/internal_auth_token
       JWKS_URL: http://backend:8000/.well-known/jwks.json

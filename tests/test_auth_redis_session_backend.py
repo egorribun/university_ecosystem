@@ -59,7 +59,7 @@ class _EvalFailRedis:
 
 
 # --------------------------------------------------------------------------- #
-# register_session / is_session_valid
+# register_session
 # --------------------------------------------------------------------------- #
 @pytest.mark.asyncio
 async def test_register_session_sets_key_with_positive_ttl():
@@ -87,16 +87,6 @@ async def test_register_session_skips_when_already_expired():
 
     await backend.register_session("user-1", jti, expires)
     assert await fake.get(f"session:{jti}") is None
-
-
-@pytest.mark.asyncio
-async def test_is_session_valid_reflects_key_presence():
-    fake = FakeRedis(decode_responses=True)
-    backend = rs.RedisSessionBackend(fake)
-
-    assert await backend.is_session_valid("absent") is False
-    await fake.set("session:present", "1")
-    assert await backend.is_session_valid("present") is True
 
 
 # --------------------------------------------------------------------------- #
@@ -204,12 +194,12 @@ async def test_get_session_backend_non_redis_backend_returns_null(monkeypatch):
     monkeypatch.setattr(rs.settings, "session_storage_backend", "memory")
 
     backend = await rs.get_session_backend()
-    # Cache-free backend still checks the durable revocation store.
-    assert await backend.is_session_valid("a") is True  # first call warns
-    assert await backend.is_session_valid("b") is True  # second skips the warn branch
+    assert isinstance(backend, rs.NullSessionBackend)
     await backend.register_session("u", "j", datetime.now(UTC))  # no-op
+    # Cache-free backend still writes to the durable revocation store.
     await backend.revoke_session("j")
-    assert await backend.is_session_valid("j") is False
+    revocations = await rs.get_revocation_redis_client()
+    assert await revocations.exists("revoked:jti:j") == 1
 
 
 @pytest.mark.asyncio
@@ -236,7 +226,7 @@ async def test_get_session_backend_redis_unavailable_in_testing_falls_through(
     monkeypatch.setattr(rs.settings, "environment", "testing")
 
     backend = await rs.get_session_backend()  # dev/test env → no raise
-    assert await backend.is_session_valid("any") is True
+    assert isinstance(backend, rs.NullSessionBackend)
 
 
 @pytest.mark.asyncio
@@ -246,15 +236,16 @@ async def test_session_backend_abstract_methods() -> None:
         async def register_session(self, user_id, jti, expires_at, metadata=None):
             await super().register_session(user_id, jti, expires_at, metadata)
 
-        async def is_session_valid(self, jti):
-            return await super().is_session_valid(jti)
-
         async def revoke_session(self, jti, expires_at=None):
             await super().revoke_session(jti, expires_at=expires_at)
 
+    # A backend has to provide these two operations and nothing else.
+    assert rs.SessionBackend.__abstractmethods__ == {
+        "register_session",
+        "revoke_session",
+    }
     dummy = DummyBackend()
     await dummy.register_session("user-1", "jti", datetime.now(UTC))
-    assert await dummy.is_session_valid("jti") is None
     await dummy.revoke_session("jti")
 
 
@@ -299,23 +290,6 @@ async def test_service_cache_invalidation_discards_only_the_requested_session() 
         assert retained["user_id"] == str(user_id)
     finally:
         set_rate_limit_client_factory(None)
-
-
-@pytest.mark.asyncio
-async def test_disabled_session_cache_is_reported_once_per_process(monkeypatch):
-    log = MagicMock()
-    monkeypatch.setattr(rs, "logger", log)
-    monkeypatch.setattr(rs.NullSessionBackend, "_warned", False)
-    monkeypatch.setattr(rs.settings, "session_storage_backend", "memory")
-
-    for jti in ("first", "second"):
-        backend = await rs.get_session_backend()
-        assert await backend.is_session_valid(jti) is True
-
-    log.warning.assert_called_once_with(
-        "Session caching disabled; validating durable Redis revocations. "
-        "Database session validation remains required."
-    )
 
 
 @pytest.mark.asyncio

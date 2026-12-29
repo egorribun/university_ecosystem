@@ -102,6 +102,8 @@ spec:
               value: {{ printf "%s://%s:%v" (ternary "https" "http" .Values.internalHttpMTLS.enabled) (include "university-ecosystem.componentName" (dict "root" . "component" "backend")) .Values.backend.service.port | quote }}
             - name: FILE_PROCESSOR_ADDR
               value: "{{ include "university-ecosystem.componentName" (dict "root" . "component" "file-processor") }}:50051"
+            - name: FILE_PROCESSING_ENABLED
+              value: {{ .Values.fileProcessor.enabled | quote }}
             - name: REDIS_URL_FILE
               value: {{ printf "/run/secrets/%s/%s" $connectionsSecretName (required "connections.redisGatewayURLKey must be set" .Values.connections.redisGatewayURLKey) | quote }}
             - name: REVOCATION_REDIS_URL_FILE
@@ -138,8 +140,6 @@ spec:
             {{- end }}
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: {{ .Values.gateway.config.otelEndpoint | quote }}
-            - name: GATEWAY_H3_ENABLED
-              value: {{ .Values.gateway.config.h3Enabled | quote }}
             - name: JWKS_ENDPOINT
               value: {{ $jwksEndpoint | quote }}
             - name: JWKS_REFRESH_INTERVAL

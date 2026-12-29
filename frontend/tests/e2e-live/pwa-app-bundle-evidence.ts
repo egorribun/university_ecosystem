@@ -1,4 +1,4 @@
-export function publishPwaBuildMarker(marker: string): void {
+function publishPwaBuildMarker(marker: string): void {
   Reflect.set(window, "__UE_PWA_TEST_BUILD_MARKER__", marker)
 }
 

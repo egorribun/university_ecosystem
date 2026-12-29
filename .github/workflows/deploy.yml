@@ -42,6 +42,11 @@ on:
         required: true
         default: false
         type: boolean
+      check-secrets-only:
+        description: "Only check that the Secrets hold every key of this release; deploy nothing"
+        required: false
+        default: false
+        type: boolean
       # Pre-deployment tests are mandatory; there is no input to skip them.
       # If the test suite is too slow, parallelise via matrix strategy.
       # Fast deploy ≠ safe deploy — a broken migration that reaches production
@@ -342,8 +347,141 @@ jobs:
             --quality-run-id "$QUALITY_RUN_ID" \
             --github-output "$GITHUB_OUTPUT"
 
+  check-secrets:
+    # A missing Secret key must be known before anything of the running release is
+    # deleted: the upgrade from 1.0 stops the application while the deploy job
+    # waits for its approval (docs/DEPLOY.en.md). This job only reads.
+    name: Check the Secrets of ${{ inputs.environment }}
+    if: ${{ inputs.check-secrets-only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: [prepare, resolve-images]
+    permissions:
+      contents: read
+      id-token: write  # Required: request JWT via OIDC for cloud provider authentication
+    environment:
+      name: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Reverify trusted release source before OIDC
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ inputs.release-sha }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$GITHUB_SHA" = "$RELEASE_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$RELEASE_SHA"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          git fetch origin refs/heads/main:refs/remotes/origin/main --depth=1
+          test "$(git rev-parse origin/main)" = "$RELEASE_SHA"
+
+      - name: Install checksum-pinned deployment tools
+        shell: bash
+        env:
+          KUBECTL_VERSION: ${{ vars.KUBECTL_VERSION }}
+          KUBECTL_SHA256: ${{ vars.KUBECTL_SHA256 }}
+          HELM_VERSION: v4.2.4
+          HELM_ARCHIVE_SHA256: c306b46f719b0a4da32d0f78ee21bf90ce8d602f15b22ab753f0674d1670a7f3 # public Helm release checksum
+        run: |
+          set -euo pipefail
+          [[ "$KUBECTL_VERSION" =~ ^v1\.[0-9]+\.[0-9]+$ ]]
+          [[ "$KUBECTL_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$HELM_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$HELM_ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+
+          tools_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$tools_dir"' EXIT
+          kubectl_bin="$tools_dir/kubectl"
+          helm_archive="$tools_dir/helm.tar.gz"
+
+          curl --fail --silent --show-error --location \
+            --proto '=https' --tlsv1.2 \
+            --output "$kubectl_bin" \
+            "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          curl --fail --silent --show-error --location \
+            --proto '=https' --tlsv1.2 \
+            --output "$helm_archive" \
+            "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+
+          printf '%s  %s\n' "$KUBECTL_SHA256" "$kubectl_bin" | sha256sum --check --strict -
+          printf '%s  %s\n' "$HELM_ARCHIVE_SHA256" "$helm_archive" | sha256sum --check --strict -
+
+          tar --extract --gzip --file "$helm_archive" --directory "$tools_dir" linux-amd64/helm
+          sudo install --mode 0755 "$kubectl_bin" /usr/local/bin/kubectl
+          sudo install --mode 0755 "$tools_dir/linux-amd64/helm" /usr/local/bin/helm
+
+          test "$(kubectl version --client --output=json | jq --raw-output '.clientVersion.gitVersion')" = "$KUBECTL_VERSION"
+          test "$(helm version --template '{{.Version}}')" = "$HELM_VERSION"
+
+      - name: Configure AWS credentials (OIDC)
+        # Uses an environment-scoped role and GitHub's short-lived OIDC token.
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.OIDC_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Check every Secret key of the release
+        shell: bash
+        env:
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+          K8S_NAMESPACE: ${{ vars.K8S_NAMESPACE }}
+          HELM_RELEASE_NAME: ${{ vars.HELM_RELEASE_NAME }}
+          HELM_VALUES_FILE: ${{ vars.HELM_VALUES_FILE }}
+          CONNECTIONS_SECRET_NAME: ${{ vars.CONNECTIONS_SECRET_NAME }}
+          APPLICATION_SECRETS_NAME: ${{ vars.APPLICATION_SECRETS_NAME }}
+          BACKEND_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.backend-digest }}
+          FRONTEND_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.frontend-digest }}
+          WS_HUB_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.ws-hub-digest }}
+          GATEWAY_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.gateway-digest }}
+          FILE_PROCESSOR_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.file-processor-digest }}
+          DEPLOY_VERSION: ${{ needs.prepare.outputs.version }}
+          DEPLOYMENT_URL: ${{ vars.DEPLOYMENT_URL }}
+          FRONTEND_HOST: ${{ vars.FRONTEND_HOST }}
+          API_HOST: ${{ vars.API_HOST }}
+          TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
+          CERT_MANAGER_ISSUER_NAME: ${{ vars.CERT_MANAGER_ISSUER_NAME }}
+          FLAGD_HOST: ${{ vars.FLAGD_HOST }}
+          OTLP_ENDPOINT: ${{ vars.OTLP_ENDPOINT }}
+          MINIO_ENDPOINT: ${{ vars.MINIO_ENDPOINT }}
+          MINIO_EGRESS_CIDRS: ${{ vars.MINIO_EGRESS_CIDRS }}
+          TEMPORAL_HOST: ${{ vars.TEMPORAL_HOST }}
+          REDIS_IMAGE_DIGEST: ${{ vars.REDIS_IMAGE_DIGEST }}
+          REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REDIS_METRICS_IMAGE_DIGEST }}
+          REVOCATION_REDIS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_IMAGE_DIGEST }}
+          REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
+          NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
+          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+        run: |
+          set -euo pipefail
+          aws eks update-kubeconfig \
+            --name "$EKS_CLUSTER_NAME" \
+            --region "$AWS_REGION" \
+            --alias "$EKS_CLUSTER_NAME"
+          contract="$(bash .github/scripts/deploy-helm.sh render-secret-contract)"
+          python3 -I .github/scripts/check_secret_keys.py "$K8S_NAMESPACE" <<< "$contract"
+
   deploy:
     name: Deploy to ${{ inputs.environment }}
+    if: ${{ !inputs.check-secrets-only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     needs:
@@ -493,7 +631,6 @@ jobs:
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
           CERT_MANAGER_ISSUER_NAME: ${{ vars.CERT_MANAGER_ISSUER_NAME }}
-          ELASTICSEARCH_URL: ${{ vars.ELASTICSEARCH_URL }}
           FLAGD_HOST: ${{ vars.FLAGD_HOST }}
           OTLP_ENDPOINT: ${{ vars.OTLP_ENDPOINT }}
           MINIO_ENDPOINT: ${{ vars.MINIO_ENDPOINT }}
@@ -517,6 +654,8 @@ jobs:
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
           DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
           MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
         run: |
           set -euo pipefail
 
@@ -526,14 +665,14 @@ jobs:
             HELM_RELEASE_NAME HELM_VALUES_FILE CONNECTIONS_SECRET_NAME
             APPLICATION_SECRETS_NAME APPLICATION_EXTERNAL_SECRET_NAME
             DEPLOYMENT_URL FRONTEND_HOST API_HOST
-            TLS_SECRET_NAME CERT_MANAGER_ISSUER_NAME ELASTICSEARCH_URL FLAGD_HOST
+            TLS_SECRET_NAME CERT_MANAGER_ISSUER_NAME FLAGD_HOST
             OTLP_ENDPOINT MINIO_ENDPOINT TEMPORAL_HOST GATEWAY_HEALTH_URL
             WS_HUB_HEALTH_URL BACKEND_HEALTH_URL FRONTEND_HEALTH_URL
             DEPLOY_VERSION BACKEND_IMAGE_DIGEST FRONTEND_IMAGE_DIGEST
             WS_HUB_IMAGE_DIGEST GATEWAY_IMAGE_DIGEST CADDY_IMAGE_DIGEST
             FILE_PROCESSOR_IMAGE_DIGEST IMAGE_MANIFEST_SHA256 REDIS_IMAGE_DIGEST
             REDIS_METRICS_IMAGE_DIGEST REVOCATION_REDIS_IMAGE_DIGEST
-            REVOCATION_REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST
+            REVOCATION_REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST SMTP_HOST MAIL_FROM
           )
           for name in "${required[@]}"; do
             if [[ -z "${!name:-}" ]]; then
@@ -611,10 +750,6 @@ jobs:
           done
           if [[ "$DEPLOYMENT_URL" != "https://$FRONTEND_HOST" ]]; then
             echo "::error::DEPLOYMENT_URL must exactly match the HTTPS frontend host."
-            exit 1
-          fi
-          if [[ ! "$ELASTICSEARCH_URL" =~ ^https://[^[:space:]]+$ ]]; then
-            echo "::error::ELASTICSEARCH_URL must be a non-empty HTTPS URL."
             exit 1
           fi
           for name in OTLP_ENDPOINT MINIO_ENDPOINT TEMPORAL_HOST; do
@@ -729,7 +864,7 @@ jobs:
 
       - name: Configure AWS credentials (OIDC)
         # Uses an environment-scoped role and GitHub's short-lived OIDC token.
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.OIDC_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -841,12 +976,10 @@ jobs:
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
           CERT_MANAGER_ISSUER_NAME: ${{ vars.CERT_MANAGER_ISSUER_NAME }}
-          ELASTICSEARCH_URL: ${{ vars.ELASTICSEARCH_URL }}
           FLAGD_HOST: ${{ vars.FLAGD_HOST }}
           OTLP_ENDPOINT: ${{ vars.OTLP_ENDPOINT }}
           MINIO_ENDPOINT: ${{ vars.MINIO_ENDPOINT }}
           MINIO_EGRESS_CIDRS: ${{ vars.MINIO_EGRESS_CIDRS }}
-          ELASTICSEARCH_EGRESS_CIDRS: ${{ vars.ELASTICSEARCH_EGRESS_CIDRS }}
           TEMPORAL_HOST: ${{ vars.TEMPORAL_HOST }}
           REDIS_IMAGE_DIGEST: ${{ vars.REDIS_IMAGE_DIGEST }}
           REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REDIS_METRICS_IMAGE_DIGEST }}
@@ -854,6 +987,14 @@ jobs:
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
           MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
         run: |
           set -euo pipefail
           rendered="$(mktemp "$RUNNER_TEMP/rendered-release.XXXXXX.yaml")"
@@ -900,12 +1041,10 @@ jobs:
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
           CERT_MANAGER_ISSUER_NAME: ${{ vars.CERT_MANAGER_ISSUER_NAME }}
-          ELASTICSEARCH_URL: ${{ vars.ELASTICSEARCH_URL }}
           FLAGD_HOST: ${{ vars.FLAGD_HOST }}
           OTLP_ENDPOINT: ${{ vars.OTLP_ENDPOINT }}
           MINIO_ENDPOINT: ${{ vars.MINIO_ENDPOINT }}
           MINIO_EGRESS_CIDRS: ${{ vars.MINIO_EGRESS_CIDRS }}
-          ELASTICSEARCH_EGRESS_CIDRS: ${{ vars.ELASTICSEARCH_EGRESS_CIDRS }}
           TEMPORAL_HOST: ${{ vars.TEMPORAL_HOST }}
           REDIS_IMAGE_DIGEST: ${{ vars.REDIS_IMAGE_DIGEST }}
           REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REDIS_METRICS_IMAGE_DIGEST }}
@@ -913,6 +1052,14 @@ jobs:
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
           MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
           MFA_SMOKE_STATE_DIR: ${{ runner.temp }}/mfa-overlap-smoke
         run: |
           set -euo pipefail
@@ -1342,12 +1489,10 @@ jobs:
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
           CERT_MANAGER_ISSUER_NAME: ${{ vars.CERT_MANAGER_ISSUER_NAME }}
-          ELASTICSEARCH_URL: ${{ vars.ELASTICSEARCH_URL }}
           FLAGD_HOST: ${{ vars.FLAGD_HOST }}
           OTLP_ENDPOINT: ${{ vars.OTLP_ENDPOINT }}
           MINIO_ENDPOINT: ${{ vars.MINIO_ENDPOINT }}
           MINIO_EGRESS_CIDRS: ${{ vars.MINIO_EGRESS_CIDRS }}
-          ELASTICSEARCH_EGRESS_CIDRS: ${{ vars.ELASTICSEARCH_EGRESS_CIDRS }}
           TEMPORAL_HOST: ${{ vars.TEMPORAL_HOST }}
           REDIS_IMAGE_DIGEST: ${{ vars.REDIS_IMAGE_DIGEST }}
           REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REDIS_METRICS_IMAGE_DIGEST }}
@@ -1355,6 +1500,14 @@ jobs:
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
           MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
         run: |
           set -euo pipefail
 
@@ -1552,12 +1705,10 @@ jobs:
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
           CERT_MANAGER_ISSUER_NAME: ${{ vars.CERT_MANAGER_ISSUER_NAME }}
-          ELASTICSEARCH_URL: ${{ vars.ELASTICSEARCH_URL }}
           FLAGD_HOST: ${{ vars.FLAGD_HOST }}
           OTLP_ENDPOINT: ${{ vars.OTLP_ENDPOINT }}
           MINIO_ENDPOINT: ${{ vars.MINIO_ENDPOINT }}
           MINIO_EGRESS_CIDRS: ${{ vars.MINIO_EGRESS_CIDRS }}
-          ELASTICSEARCH_EGRESS_CIDRS: ${{ vars.ELASTICSEARCH_EGRESS_CIDRS }}
           TEMPORAL_HOST: ${{ vars.TEMPORAL_HOST }}
           REDIS_IMAGE_DIGEST: ${{ vars.REDIS_IMAGE_DIGEST }}
           REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REDIS_METRICS_IMAGE_DIGEST }}
@@ -1565,6 +1716,14 @@ jobs:
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
           MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
         run: |
           set -euo pipefail
           bash .github/scripts/deploy-helm.sh lint
@@ -1616,6 +1775,13 @@ jobs:
           verify_image gateway gateway "$image_prefix/gateway@$GATEWAY_IMAGE_DIGEST"
           verify_image file-processor file-processor "$image_prefix/file-processor@$FILE_PROCESSOR_IMAGE_DIGEST"
           verify_image outbox-worker outbox-worker "$image_prefix/backend@$BACKEND_IMAGE_DIGEST"
+          # The reminder scheduler can be switched off; check its image when it exists.
+          reminder="$(kubectl get deployments \
+            --selector "app.kubernetes.io/instance=$HELM_RELEASE_NAME,app.kubernetes.io/component=notifications-worker" \
+            --namespace "$K8S_NAMESPACE" --output name)"
+          if [[ -n "$reminder" ]]; then
+            verify_image notifications-worker notifications-worker "$image_prefix/backend@$BACKEND_IMAGE_DIGEST"
+          fi
 
       - name: Post-deployment smoke test
         run: python scripts/smoke_test.py

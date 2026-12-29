@@ -10,7 +10,6 @@
     --layout-max-page: 1100px;
     --layout-max-content: 820px;
     --layout-max-wide: 1400px;
-    --layout-max-ultrawide: 1920px;
     --layout-max-modal: 460px;
     --layout-max-dialog: 440px;
     --dialog-max-w: var(--layout-max-dialog);
@@ -27,14 +26,10 @@
     --min-h-hero-sm: 300px;
     --min-h-hero-md: 360px;
     --min-h-hero-lg: 440px;
-    --h-screen-offset: calc(100vh - var(--navbar-height));
 
-    --size-avatar-xl: 120px;
     --size-story-sm: 4.8rem;
     --size-story-md: 5.7rem;
     --size-story-lg: 6.9rem;
-    --w-card-sm: 200px;
-    --w-card-md: 220px;
 
     /* Dimension Tokens */
     --min-w-btn: 120px;
@@ -61,15 +56,9 @@
     /* Bottom Nav — */
     --bottom-nav-h: 64px;
     --bottom-nav-pill-radius: 1.25rem;
-    --h-news-card-mobile: 400px;
-    --h-news-card-desktop: 480px;
-    --h-news-hero: 380px;
-    --h-news-hero-md: 480px;
-    --h-hero-max: 80vh;
 
     --h-skeleton-row: 148px;
     --w-label-sm: 110px;
-    --w-label-md: 150px;
     --w-label-xl: 640px;
 
     /* Specialized Fluid Scale */
@@ -86,8 +75,6 @@
     --fs-fluid-h1: clamp(1.6rem, 4vw, 2.4rem);
     --fs-fluid-h2: clamp(1.1rem, 2vw, 1.5rem);
     --fs-fluid-h3: clamp(1.07rem, 3vw, 1.18rem);
-    --fs-hero: clamp(1.5rem, 2.4vw, 2.6rem);
-    --fs-card-title: clamp(1.1rem, 2vw, 1.5rem);
 
     /* Lesson-type badge fills. They carry white --sched-on-accent text in
        both themes, so each shade keeps at least 4.5:1 against white:

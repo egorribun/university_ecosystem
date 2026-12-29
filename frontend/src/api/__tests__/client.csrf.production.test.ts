@@ -787,6 +787,7 @@ describe("api/client — production CSRF bootstrap", () => {
       method: "GET",
       credentials: "include",
       headers: { "X-Requested-With": "XMLHttpRequest" },
+      signal: expect.any(AbortSignal),
     })
 
     await ensureCsrfCookie()

@@ -23,8 +23,6 @@ const mocks = vi.hoisted(() => ({
   scrollToTop: vi.fn(),
   markScrollFromBottom: vi.fn(),
   isSamePath: vi.fn(),
-  focusOptions: undefined as
-    { active: boolean; onDeactivate?: () => void; escapeDeactivates?: boolean } | undefined,
   mediaQueries: [] as string[],
   getNavigationConfig: vi.fn(() => [{ to: "/dashboard" }]),
   parseCacheVersion: vi.fn(() => "cache-v"),
@@ -69,16 +67,6 @@ vi.mock("@/hooks/useMediaQuery", () => ({
     return false
   },
 }))
-vi.mock("@/hooks/useFocusTrap", () => ({
-  default: (options: {
-    active: boolean
-    onDeactivate?: () => void
-    escapeDeactivates?: boolean
-  }) => {
-    mocks.focusOptions = options
-    return { current: null }
-  },
-}))
 vi.mock("@/hooks/useScrollRestoration", () => ({
   default: (pathname: string) => ({
     scrollToTop: mocks.scrollToTop,
@@ -114,7 +102,6 @@ describe("useNavbarLogic", () => {
     mocks.isSamePath.mockReset().mockReturnValue(false)
     mocks.getNavigationConfig.mockClear()
     mocks.parseCacheVersion.mockClear()
-    mocks.focusOptions = undefined
     mocks.mediaQueries = []
     mocks.namespaces.length = 0
     mocks.samePathFor = null
@@ -128,7 +115,7 @@ describe("useNavbarLogic", () => {
     // Avatar presentation moved into AccountMenu; the hook no longer derives it.
     expect(result.current).not.toHaveProperty("profileAlt")
     expect(result.current).not.toHaveProperty("avatarSource")
-    expect(mocks.focusOptions?.escapeDeactivates).toBe(false)
+    expect(result.current).not.toHaveProperty("drawerTrapRef")
     expect(result.current.isAuth).toBe(false)
     expect(result.current.viewport).toBe("phone")
     expect(result.current.isMobile).toBe(true)
@@ -245,17 +232,12 @@ describe("useNavbarLogic", () => {
     expect(mocks.navigate).toHaveBeenLastCalledWith({ to: "/same", search: { tab: "general" } })
   })
 
-  it("closes the mobile menu on deactivation, desktop transition, and route change", async () => {
+  it("closes the mobile menu on desktop transition and route change", async () => {
     const { result, rerender } = renderHook(() => useNavbarLogic())
     await waitFor(() => expect(result.current.isMobile).toBe(true))
 
     act(() => result.current.setMobileMenu(true))
     expect(result.current.mobileMenu).toBe(true)
-    expect(mocks.focusOptions?.active).toBe(true)
-    act(() => mocks.focusOptions?.onDeactivate?.())
-    expect(result.current.mobileMenu).toBe(false)
-
-    act(() => result.current.setMobileMenu(true))
     mocks.viewport = "desktop"
     rerender()
     await waitFor(() => expect(result.current.mobileMenu).toBe(false))

@@ -2,21 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
-from uuid import uuid4
-
 import jwt
 import pytest
 
-from app.api.ws import auth as ws_auth
 from app.auth.security import decode_token
 from app.core.cache_versioning import CacheVersionManager
 from app.core.config import settings
 from app.core.csrf import _build_signed_token, _verify_signed_token
-from app.core.tenant import set_current_tenant, tenant_id_ctx
-from app.repositories.news_repository import build_news_cache_key
 
 
 @pytest.mark.security
@@ -54,7 +46,7 @@ async def test_forged_admin_role_claim_cannot_elevate_student(
         headers={"kid": settings.jwt_signing_active_kid},
     )
     response = await root_client.get(
-        "/admin/audit",
+        "/api/v1/admin/audit",
         headers={"Authorization": f"Bearer {forged_token}"},
     )
 
@@ -77,24 +69,6 @@ def test_cache_version_key_separates_tenants() -> None:
 
 
 @pytest.mark.security
-def test_news_repository_cache_key_separates_tenants() -> None:
-    """The repository-level news cache must not cross RLS tenant boundaries."""
-    tenant_a = set_current_tenant("tenant-a")
-    try:
-        tenant_a_key = build_news_cache_key(None, skip=0, limit=20)
-    finally:
-        tenant_id_ctx.reset(tenant_a)
-
-    tenant_b = set_current_tenant("tenant-b")
-    try:
-        tenant_b_key = build_news_cache_key(None, skip=0, limit=20)
-    finally:
-        tenant_id_ctx.reset(tenant_b)
-
-    assert tenant_a_key != tenant_b_key
-
-
-@pytest.mark.security
 def test_csrf_token_is_bound_to_the_issuing_session() -> None:
     """A valid token for one session cannot be replayed by another session."""
 
@@ -107,31 +81,3 @@ def test_csrf_token_is_bound_to_the_issuing_session() -> None:
     tampered_first_char = "0" if received_mac[0] != "0" else "1"
     tampered_token = f"{nonce}.{tampered_first_char}{received_mac[1:]}"
     assert _verify_signed_token(tampered_token, "session-a", secret) is False
-
-
-@pytest.mark.security
-@pytest.mark.asyncio
-async def test_ws_ticket_replay_is_rejected_after_atomic_consumption(
-    monkeypatch,
-) -> None:
-    """The second validation attempt must fail after the first GETDEL."""
-
-    ticket = "a" * 64
-    user_id = str(uuid4())
-    expires_at = int((datetime.now(UTC) + timedelta(minutes=1)).timestamp())
-    redis = SimpleNamespace(
-        getdel=AsyncMock(side_effect=[f"{user_id}:session-jti:{expires_at}", None])
-    )
-    get_revocation_client = AsyncMock(return_value=redis)
-    resolve_user = AsyncMock(return_value=(object(), "session-jti"))
-    monkeypatch.setattr(ws_auth, "get_revocation_redis_client", get_revocation_client)
-    monkeypatch.setattr(ws_auth, "_resolve_user_from_ids", resolve_user)
-
-    first = await ws_auth.get_user_from_ticket(ticket)
-    second = await ws_auth.get_user_from_ticket(ticket)
-
-    assert first[0] is not None
-    assert first[1] == "session-jti"
-    assert second == (None, None)
-    assert redis.getdel.await_count == 2
-    resolve_user.assert_awaited_once_with(user_id, "session-jti")

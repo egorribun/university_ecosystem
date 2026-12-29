@@ -108,11 +108,13 @@ export const EventsFeature = () => {
 
   // One navigation, so no filter comes back from a second, stale one.
   const resetFilters = useCallback(() => {
+    const isMyTab = tab === "my"
     void navigate({
       to: ".",
       search: (prev: Record<string, unknown>) => {
         const next = { ...prev }
-        for (const key of ["q", "loc", "cat", "dr"]) delete next[key]
+        const keys = isMyTab ? ["cat", "dr"] : ["q", "loc", "cat", "dr"]
+        for (const key of keys) delete next[key]
         // "Upcoming" narrows the list too; the other orders only sort it.
         if (next.sort === "upcoming") delete next.sort
         return next
@@ -121,7 +123,7 @@ export const EventsFeature = () => {
       resetScroll: false,
       viewTransition: false,
     })
-  }, [navigate])
+  }, [navigate, tab])
 
   const debouncedSearch = useDebounced(searchQuery, "search")
   const debouncedLocation = useDebounced(locationFilter, "search")
@@ -393,8 +395,7 @@ export const EventsFeature = () => {
             filterUnavailable={filterUnavailable}
             onResetFilters={resetFilters}
             hasActiveFilters={Boolean(
-              searchQuery ||
-              locationFilter ||
+              (tab !== "my" && (searchQuery || locationFilter)) ||
               activeCategory !== "all" ||
               dateRange ||
               sortMode === "upcoming"

@@ -7,6 +7,7 @@ import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { AxiosError } from "axios"
 import type { ChatsListResponse, MessagesListResponse } from "@/api/chat"
 import { requestReadOfSeenEntries, useReadingChatId, useUncountedChatId } from "@/hooks/chatReading"
+import { announceRoomRevocation } from "@/hooks/roomRevocation"
 
 /**
  * Session-14 Lane-C branch top-up for useMessengerController.
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   chatApi: {
     getChats: vi.fn(),
     getChat: vi.fn(),
+    getCurrentChat: vi.fn(),
     getMessages: vi.fn(),
     sendMessage: vi.fn(),
     markRead: vi.fn(),
@@ -209,6 +211,9 @@ beforeEach(async () => {
 
   mocks.chatApi.getChats.mockResolvedValue({ items: [], has_more: false, next_cursor: null })
   mocks.chatApi.getChat.mockResolvedValue(null)
+  mocks.chatApi.getCurrentChat.mockResolvedValue({
+    participants: [{ id: "current-user-id" }, { id: "peer-a" }],
+  })
   mocks.chatApi.getMessages.mockResolvedValue({ items: [], has_more: false, next_cursor: null })
   mocks.chatApi.sendMessage.mockResolvedValue({
     id: "server-msg-id",
@@ -543,11 +548,9 @@ describe("useMessengerController — branch top-up", () => {
       act(() => result.current.setShowGroupInfo(true))
       act(() => result.current.handleRemoveMember("current-user-id"))
 
-      expect(result.current.confirmDialog).toEqual(
-        expect.objectContaining({
-          title: "messenger:leaveGroup",
-          message: "messenger:confirmLeaveGroup",
-        })
+      expect(result.current.confirmDialog?.title).toBe("messenger:leaveGroup")
+      await waitFor(() =>
+        expect(result.current.confirmDialog?.message).toBe("messenger:confirmLeaveGroup")
       )
 
       await act(async () => {
@@ -562,6 +565,137 @@ describe("useMessengerController — branch top-up", () => {
         expect(mocks.navigate).toHaveBeenCalledWith({ to: "/messenger", ignoreBlocker: true })
       })
       await waitFor(() => expect(result.current.showGroupInfo).toBe(false))
+    })
+
+    const me = { id: "current-user-id" }
+    const peer = { id: "peer", full_name: "Peer", is_active: true }
+    const erased = { id: "gone", full_name: "Deleted User", is_active: false }
+    const paused = { id: "paused", full_name: "Paula Paused", is_active: false }
+    const namesake = { id: "namesake", full_name: "Deleted User", is_active: true }
+
+    // The cached roster says the opposite of the server each time.
+    it.each([
+      ["the others have left", [me, peer], [me], "messenger:confirmLeaveGroupLast"],
+      ["only erased accounts stay", [me, peer], [me, erased], "messenger:confirmLeaveGroupLast"],
+      ["somebody has joined", [me], [me, peer], "messenger:confirmLeaveGroup"],
+      ["a deactivated account stays", [me], [me, paused], "messenger:confirmLeaveGroup"],
+      ["a member uses the erased name", [me], [me, namesake], "messenger:confirmLeaveGroup"],
+    ])("tells a leaving member what the server says: %s", async (_case, cached, fresh, message) => {
+      seedChat("group-1", { chat_type: "group", participants: cached })
+      mocks.chatApi.getCurrentChat.mockResolvedValue({ participants: fresh })
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+      await waitFor(() => expect(result.current.activeChat).not.toBeNull())
+
+      act(() => result.current.handleRemoveMember("current-user-id"))
+
+      await waitFor(() => expect(result.current.confirmDialog?.message).toBe(message))
+      expect(mocks.chatApi.getCurrentChat).toHaveBeenCalledExactlyOnceWith("group-1")
+    })
+
+    it.each([
+      ["is still on its way", () => new Promise(() => {})],
+      ["did not come", () => Promise.reject(new AxiosError("Network Error"))],
+    ])("promises neither outcome while the answer %s", async (_case, answered) => {
+      // The cache says alone: it must not decide the wording on its own.
+      seedChat("group-1", { chat_type: "group", participants: [me] })
+      mocks.chatApi.getCurrentChat.mockImplementation(answered)
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+      await waitFor(() => expect(result.current.activeChat).not.toBeNull())
+
+      await act(async () => {
+        result.current.handleRemoveMember("current-user-id")
+      })
+
+      expect(result.current.confirmDialog?.message).toBe("messenger:confirmLeaveGroupUnchecked")
+      await act(async () => {
+        result.current.confirmDialog?.onConfirm()
+      })
+      await waitFor(() =>
+        expect(mocks.chatApi.removeParticipant).toHaveBeenCalledWith("group-1", "current-user-id")
+      )
+    })
+
+    it("lets a late answer change only the dialog that asked for it", async () => {
+      seedGroup()
+      const answers: (() => void)[] = []
+      mocks.chatApi.getCurrentChat.mockImplementation(
+        () => new Promise((resolve) => answers.push(() => resolve({ participants: [me] })))
+      )
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+      await waitFor(() => expect(result.current.selectedChatId).toBe("group-1"))
+
+      act(() => result.current.handleRemoveMember("current-user-id"))
+      act(() => result.current.setConfirmDialog(null))
+      await act(async () => answers[0]?.())
+      expect(result.current.confirmDialog).toBeNull()
+
+      act(() => result.current.handleRemoveMember("current-user-id"))
+      act(() => result.current.handleRemoveMember("peer-a"))
+      await act(async () => answers[1]?.())
+      expect(result.current.confirmDialog?.message).toBe("messenger:confirmRemoveMember")
+      expect(mocks.chatApi.getCurrentChat).toHaveBeenCalledTimes(2)
+    })
+
+    const answer = (status: number) =>
+      Object.assign(new AxiosError("Request failed"), { response: { status, data: {} } })
+
+    it("closes the open chat when the hub revokes it and the chat no longer exists", async () => {
+      seedGroup()
+      const { queryClient, HookWrapper } = createQueryHarness()
+      const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+      await waitFor(() => expect(result.current.selectedChatId).toBe("group-1"))
+      const remove = vi.spyOn(queryClient, "removeQueries")
+      mocks.chatApi.getChat.mockRejectedValue(answer(404))
+
+      act(() => announceRoomRevocation("group-1"))
+
+      await waitFor(() => expect(remove).toHaveBeenCalledWith({ queryKey: ["chats", "group-1"] }))
+      expect(remove).toHaveBeenCalledWith({ queryKey: ["messages", "group-1"] })
+      expect(mocks.navigate).toHaveBeenCalledWith({ to: "/messenger", ignoreBlocker: true })
+    })
+
+    it.each([
+      ["the member was only removed", () => Promise.reject(answer(403))],
+      ["the hub could not check, and access stands", () => Promise.resolve({ id: "group-1" })],
+      ["the server cannot be asked", () => Promise.reject(new Error("offline"))],
+    ])("keeps the view when %s", async (_case, respond) => {
+      seedGroup()
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+      await waitFor(() => expect(result.current.selectedChatId).toBe("group-1"))
+      mocks.chatApi.getChat.mockImplementation(respond)
+
+      await act(async () => announceRoomRevocation("group-1"))
+
+      expect(mocks.navigate).not.toHaveBeenCalled()
+    })
+
+    it("ignores a revoked room that is not the open chat", async () => {
+      seedGroup()
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+      await waitFor(() => expect(result.current.selectedChatId).toBe("group-1"))
+      await act(async () => announceRoomRevocation("another-chat"))
+
+      // The open chat may still be loading; the other one is never asked about.
+      expect(mocks.chatApi.getChat.mock.calls.map(([id]) => id)).not.toContain("another-chat")
+    })
+
+    it("does not act on an answer that arrives after the reader moved on", async () => {
+      seedGroup()
+      let fail: (error: unknown) => void = () => {}
+      const { result, unmount } = renderHook(() => useMessengerController(), { wrapper })
+      await waitFor(() => expect(result.current.selectedChatId).toBe("group-1"))
+      mocks.chatApi.getChat.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            fail = reject
+          })
+      )
+      act(() => announceRoomRevocation("group-1"))
+      unmount()
+
+      await act(async () => fail(answer(404)))
+
+      expect(mocks.navigate).not.toHaveBeenCalled()
     })
 
     it("handleRemoveMember is a no-op when no chat is selected", () => {
@@ -4240,5 +4374,46 @@ describe("useMessengerController — the server's reason for a refused action", 
     })
 
     expect(delivered).toBe(outcome)
+  })
+
+  it("keeps the plain sentence for a request that got no answer", async () => {
+    mocks.chatApi.addReaction.mockRejectedValueOnce(new AxiosError("Network Error"))
+    const { result } = await renderInChat()
+
+    act(() => result.current.handleToggleReaction("message-1", "👍"))
+
+    await waitFor(() => expect(result.current.actionError).toBe("messenger:error.actionFailed"))
+  })
+
+  it.each([
+    ["clearing the chat", "clearChat"],
+    ["deleting the chat", "deleteChat"],
+    ["deleting a message", "deleteMessage"],
+    ["a reaction", "addReaction"],
+  ] as const)("says nothing when %s fails after the session has changed", async (_name, method) => {
+    let fail: (error: Error) => void = () => undefined
+    mocks.chatApi[method].mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject
+        })
+    )
+    const { result } = await renderInChat()
+    const start = {
+      clearChat: () => result.current.handleClearChat(),
+      deleteChat: () => result.current.handleDeleteChat(),
+      deleteMessage: () => result.current.handleDeleteMessage("message-1"),
+      addReaction: () => result.current.handleToggleReaction("message-1", "👍"),
+    }
+
+    act(() => start[method]())
+    act(() => result.current.confirmDialog?.onConfirm())
+    await waitFor(() => expect(mocks.chatApi[method]).toHaveBeenCalled())
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: null }))
+    })
+    await act(async () => fail(refused(403, { detail: reason })))
+
+    expect(result.current.actionError).toBeNull()
   })
 })

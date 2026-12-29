@@ -119,13 +119,6 @@ def test_slot_mapping_agrees_with_the_javascript_golden_table() -> None:
             continue
         index = case["vu"] - 1
         assert (index // members, index % members) == (case["room"], case["member"])
-        assert profiles.cohort_of_member(topology, case["member"]) == case["cohort"]
-
-
-def test_cohorts_follow_sender_healthy_slow_revoked() -> None:
-    topology = {"healthy_receivers_per_room": 2, "slow_per_room": 1}
-    cohorts = [profiles.cohort_of_member(topology, member) for member in range(5)]
-    assert cohorts == ["sender", "healthy", "healthy", "slow", "revoked"]
 
 
 def test_exclude_common_drops_only_the_named_rule() -> None:

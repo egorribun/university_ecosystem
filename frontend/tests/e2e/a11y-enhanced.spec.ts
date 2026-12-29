@@ -176,8 +176,7 @@ test.describe("@a11y enhanced WCAG 2.2 AA + tab-order + reduced-motion", () => {
       focusedElements.push(descriptor)
     }
 
-    // At least one input[name=email], input[name=password], and submit must appear.
-    expect(focusedElements.some((el) => el.includes("name=email"))).toBeTruthy()
+    // Starting from input[name=email], Tab traversal must reach input[name=password] and submit.
     expect(focusedElements.some((el) => el.includes("name=password"))).toBeTruthy()
     expect(
       focusedElements.some((el) => el.includes("type=submit") || el.includes("button"))

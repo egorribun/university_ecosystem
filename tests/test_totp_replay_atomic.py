@@ -58,7 +58,6 @@ async def test_distinct_challenges_cannot_replay_one_totp_timecode(
     # Reproduce the old failure mode: the enrollment is present in the ORM
     # identity map with stale replay fields after another transaction's commit.
     set_committed_value(enrollment, "last_used_timecode", None)
-    set_committed_value(enrollment, "last_used_code_hash", None)
 
     with pytest.raises(HTTPException) as replay:
         await totp_module.verify_totp_for_user(

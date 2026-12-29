@@ -152,7 +152,6 @@ async def test_enforce_limit_noop_when_limit_nonpositive(
     """limit <= 0 short-circuits without querying active sessions."""
     user = await user_factory()
     svc = _make_session_service(db_session)
-    monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setattr(session_service_module.settings, "max_sessions_per_user", 0)
     count_active_sessions = AsyncMock()
     monkeypatch.setattr(svc.repo, "get_active_count_for_user", count_active_sessions)
@@ -165,9 +164,10 @@ async def test_enforce_limit_noop_when_limit_nonpositive(
 
 @pytest.mark.asyncio
 async def test_enforce_limit_raises_403_when_at_capacity(
-    db_session, user_factory, caplog
+    db_session, user_factory, caplog, monkeypatch
 ):
-    """ENVIRONMENT=testing caps at 2 sessions; the third login is rejected."""
+    """With a cap of two sessions the third login is rejected."""
+    monkeypatch.setattr(session_service_module.settings, "max_sessions_per_user", 2)
     user = await user_factory()
     await _add_session(db_session, user.id)
     await _add_session(db_session, user.id)
@@ -680,7 +680,6 @@ async def test_enforce_limit_uses_configured_cap_and_ignores_expired_or_revoked(
     db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(session_service_module, "register_session_bg", AsyncMock())
-    monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setattr(session_service_module.settings, "max_sessions_per_user", 1)
     user = await user_factory(is_active=True)
     now = datetime.now(UTC)

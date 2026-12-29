@@ -5,14 +5,12 @@ from __future__ import annotations
 import sys
 import time
 import uuid
-from io import StringIO
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import Response
-from rich.console import Console
 from starlette.requests import Request
 from starlette.types import Message, Receive, Scope, Send
 
@@ -168,64 +166,6 @@ async def test_check_schedule_notifications_covers_empty_and_partial_dedupe_bran
     db_partial.commit.assert_awaited_once()
 
 
-@pytest.mark.asyncio
-async def test_presence_pubsub_shutdown_handles_close_variants() -> None:
-    """Cover app/api/ws/presence.py branches 176->exit and 178->exit."""
-    from app.api.ws.presence import PresencePubSub
-
-    pubsub = PresencePubSub()
-
-    # Client with neither aclose nor close (176->exit).
-    pubsub._redis = cast(Any, object())
-    pubsub._owns_redis = True
-    await pubsub.shutdown()
-    assert pubsub._redis is None
-    assert pubsub._owns_redis is False
-
-    # Client with synchronous close() returning None (178->exit).
-    sync_close = MagicMock(return_value=None)
-    pubsub._redis = cast(Any, SimpleNamespace(close=sync_close))
-    pubsub._owns_redis = True
-    await pubsub.shutdown()
-    sync_close.assert_called_once_with()
-    assert pubsub._redis is None
-
-
-@pytest.mark.asyncio
-async def test_cli_infra_handles_redis_failure_and_storage_without_exists() -> None:
-    """Cover app/cli/infra.py:60-61 and 84->88."""
-    from app.cli.infra import check_infra
-    from app.deps.cache import RedisCache
-
-    output = StringIO()
-    redis_cache = MagicMock(spec=RedisCache)
-    redis_cache.get_client = AsyncMock(side_effect=RuntimeError("redis offline"))
-    nats = SimpleNamespace(connect=AsyncMock(), close=AsyncMock())
-
-    conn_ctx = MagicMock()
-    conn_ctx.__aenter__ = AsyncMock(return_value=SimpleNamespace(execute=AsyncMock()))
-    conn_ctx.__aexit__ = AsyncMock(return_value=None)
-    fake_engine = SimpleNamespace(connect=MagicMock(return_value=conn_ctx))
-
-    with (
-        patch("app.cli.infra.engine", fake_engine),
-        patch("app.cli.infra.get_cache", return_value=redis_cache),
-        patch("app.cli.infra.get_nats_service", return_value=nats),
-        patch("app.cli.infra.settings", SimpleNamespace(storage_backend="s3")),
-        patch("app.services.storage.get_storage_backend", return_value=object()),
-        patch(
-            "app.cli.infra.console",
-            Console(file=output, no_color=True, width=120),
-        ),
-    ):
-        await check_infra()
-
-    rendered = output.getvalue()
-    assert "redis offline" in rendered
-    assert "S3 Storage" in rendered
-    assert "Backend: s3" in rendered
-
-
 def test_init_database_skips_dispose_when_replaced_engine_lacks_sync_engine(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -322,57 +262,6 @@ async def test_ratelimit_middleware_logs_fallback_rejection_when_circuit_open(
     # limit=2 -> fallback_limit=max(2 // 2, 1)=1: 1st passes, 2nd triggers 429 + line 113.
     assert await _send_request() == 200
     assert await _send_request() == 429
-
-
-@pytest.mark.asyncio
-async def test_graphql_events_skips_count_when_total_count_not_selected() -> None:
-    """Cover app/graphql/queries.py:275->282."""
-    from app.graphql.queries import Query
-
-    session = AsyncMock()
-    rows_result = MagicMock()
-    rows_result.scalars.return_value.all.return_value = []
-    session.execute = AsyncMock(return_value=rows_result)
-
-    selection = SimpleNamespace(
-        selections=[SimpleNamespace(name="items", selections=[])]
-    )
-    info = SimpleNamespace(
-        context=SimpleNamespace(session=session),
-        selected_fields=[selection],
-    )
-
-    connection = await Query().events(
-        cast(Any, info),
-        limit=10,
-        active_only=True,
-    )
-
-    assert connection.items == []
-    assert connection.page_info.total_count == 0
-    assert session.execute.await_count == 1
-
-
-@pytest.mark.asyncio
-async def test_redis_session_update_last_seen_skips_hset_when_key_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Cover app/services/auth/redis_session.py:158->exit (Tier 0)."""
-    from app.services.auth import redis_session as rs_module
-
-    fake_client = SimpleNamespace(
-        exists=AsyncMock(return_value=0),
-        hset=AsyncMock(),
-    )
-    monkeypatch.setattr(
-        rs_module, "_get_shared_client", AsyncMock(return_value=fake_client)
-    )
-
-    svc = rs_module.RedisSessionService(redis_url="redis://localhost:6379/0")
-    await svc.update_last_seen("missing-jti")
-
-    fake_client.exists.assert_awaited_once_with("session:v2:missing-jti")
-    fake_client.hset.assert_not_awaited()
 
 
 @pytest.mark.asyncio

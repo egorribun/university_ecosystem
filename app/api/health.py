@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import JSONResponse
@@ -21,9 +21,6 @@ from app.services.file_scanner import (
 )
 from app.utils.files import _get_storage_backend
 from app.utils.migrations import migrations_are_current
-
-if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncConnection
 
 router = APIRouter(tags=["health"])
 
@@ -154,11 +151,6 @@ async def _write_delete_storage_probe(backend: Any) -> str:
     except Exception:  # RZ-22-01-JUSTIFIED: fail-closed health probe with best-effort cleanup on verification failure
         return "error"
     return "ok" if existed_after_write and not still_exists else "error"
-
-
-async def _check_queue(conn: AsyncConnection) -> None:
-    if not getattr(settings, "notifications_queue_in_memory_only", False):
-        await conn.execute(text("SELECT 1 FROM notification_queue_jobs"))
 
 
 async def _probe_storage() -> tuple[str, float]:
@@ -292,22 +284,6 @@ async def healthz(
                     ):  # RZ-22-01-JUSTIFIED: health probe — migration check failure
                         db_status = "error"
                         statuses["db_migrations"] = "error"
-
-                # 3. Queue status
-                queue_status = "ok"
-                queue_start = time.perf_counter()
-                try:
-                    await _check_queue(conn)
-                except (
-                    Exception
-                ):  # RZ-25-01  # RZ-22-01-JUSTIFIED: health probe catch-all
-                    queue_status = "error"
-                queue_elapsed = time.perf_counter() - queue_start
-                statuses["notification_queue"] = queue_status
-                latencies["notification_queue_latency_ms"] = max(
-                    queue_elapsed * 1000, 0.0
-                )
-                record_health_probe("notification_queue", queue_status, queue_elapsed)
 
     except TimeoutError:
         db_status = "error"

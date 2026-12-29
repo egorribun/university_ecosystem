@@ -70,11 +70,11 @@ async def test_contended_invite_waits_then_rejects_without_second_account(
     original_create = UserRepository.create_with_invite
     original_lookup = UserRepository.get_invite_code
 
-    async def observe_lookup(repo, code, *, with_for_update=True):
+    async def observe_lookup(repo, code):
         if first_locked.is_set() and not waiter_pid.done():
             result = await repo.db.execute(text("SELECT pg_backend_pid()"))
             waiter_pid.set_result(result.scalar_one())
-        return await original_lookup(repo, code, with_for_update=with_for_update)
+        return await original_lookup(repo, code)
 
     async def hold_first(repo, user_data, invite_code):
         if user_data["email"] == "pg-invite-first@example.com":

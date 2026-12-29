@@ -838,7 +838,7 @@ class TestMcpConfiguration(unittest.TestCase):
             )
 
     def test_global_infra_mcp_plugin_bundle(self) -> None:
-        """Verify toggleable ue-infra-mcp local plugin defines all 7 infrastructure servers."""
+        """Verify toggleable ue-infra-mcp local plugin defines its infrastructure servers."""
         if not RUN_GLOBAL_CHECKS:
             self.skipTest(
                 "global developer config checks require HARNESS_GLOBAL_CONFIG=1"
@@ -858,7 +858,6 @@ class TestMcpConfiguration(unittest.TestCase):
             "ue-infra-docker",
             "ue-infra-gopls",
             "ue-infra-kubernetes",
-            "ue-infra-elasticsearch",
             "ue-infra-minio",
         ):
             self.assertIn(

@@ -1,0 +1,674 @@
+{
+  "title": "University Ecosystem Observability",
+  "uid": "ue-platform",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "HTTP Latency by Router",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(router_request_duration_seconds_bucket[5m])) by (le, router))",
+          "legendFormat": "{{router}} p95"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "HTTP 5xx per Router",
+      "targets": [
+        {
+          "expr": "sum(increase(router_request_errors_total[5m])) by (router)",
+          "legendFormat": "{{router}}"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Redis Health",
+      "targets": [
+        {
+          "expr": "redis_health",
+          "legendFormat": "redis"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      }
+    },
+    {
+      "type": "stat",
+      "title": "DB Health",
+      "targets": [
+        {
+          "expr": "db_health",
+          "legendFormat": "db"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Redis Command Latency",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(redis_command_duration_seconds_bucket[5m])) by (le, command))",
+          "legendFormat": "{{command}} p95"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "DB Operation Latency",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(db_operation_duration_seconds_bucket[5m])) by (le, operation))",
+          "legendFormat": "{{operation}} p95"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Cache Entries",
+      "targets": [
+        {
+          "expr": "cache_entries",
+          "legendFormat": "entries"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Cache Memory",
+      "targets": [
+        {
+          "expr": "cache_memory_bytes",
+          "legendFormat": "bytes"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU Load",
+      "targets": [
+        {
+          "expr": "cpu_load_percent",
+          "legendFormat": "CPU"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP Requests by Status",
+      "description": "Error statuses rising, or traffic stopping.",
+      "targets": [
+        {
+          "expr": "sum by (status) (rate(http_requests_total[5m]))",
+          "legendFormat": "{{status}}"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Dependency Probe Failures (5m)",
+      "description": "A dependency health probe of the backend returns an error.",
+      "targets": [
+        {
+          "expr": "sum by (component) (increase(healthcheck_status_total{status=\"error\"}[5m]))",
+          "legendFormat": "{{component}}"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Dependency Probe Latency",
+      "description": "A dependency answers its health probe slowly.",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, component) (rate(healthcheck_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{component}} p95"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 48
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Redis and Database Errors",
+      "description": "Backend Redis commands or database operations fail.",
+      "targets": [
+        {
+          "expr": "sum by (command) (rate(redis_command_errors_total[5m]))",
+          "legendFormat": "redis {{command}}"
+        },
+        {
+          "expr": "sum by (operation) (rate(db_operation_errors_total[5m]))",
+          "legendFormat": "db {{operation}}"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 48
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "DB Connection Pool",
+      "description": "Checked-out connections reaching the pool size, or overflow, mean the pool is running out.",
+      "targets": [
+        {
+          "expr": "db_pool_checkedout",
+          "legendFormat": "checked out"
+        },
+        {
+          "expr": "db_pool_size",
+          "legendFormat": "pool size"
+        },
+        {
+          "expr": "db_pool_overflow",
+          "legendFormat": "overflow"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 56
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Cache Hits and Misses",
+      "description": "Hits falling to zero while misses continue: the cache has stopped working.",
+      "targets": [
+        {
+          "expr": "sum by (backend) (rate(cache_hits_total[5m]))",
+          "legendFormat": "{{backend}} hits"
+        },
+        {
+          "expr": "sum by (backend) (rate(cache_misses_total[5m]))",
+          "legendFormat": "{{backend}} misses"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 56
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Circuit Breakers",
+      "description": "State 0 is closed, 1 open, 2 half-open. An open breaker rejects calls to its service.",
+      "targets": [
+        {
+          "expr": "circuit_breaker_state",
+          "legendFormat": "{{service}} state"
+        },
+        {
+          "expr": "sum by (service) (increase(circuit_breaker_trips_total[5m]))",
+          "legendFormat": "{{service}} trips"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 64
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Rate Limiter Degradation",
+      "description": "The rate limiter lost Redis: state 1 is open, and requests take the fallback limiter.",
+      "targets": [
+        {
+          "expr": "rate_limit_circuit_state",
+          "legendFormat": "circuit state"
+        },
+        {
+          "expr": "sum by (from_state, to_state) (increase(rate_limit_circuit_transitions_total[5m]))",
+          "legendFormat": "{{from_state}} to {{to_state}}"
+        },
+        {
+          "expr": "sum by (reason) (rate(rate_limit_fallback_total[5m]))",
+          "legendFormat": "fallback {{reason}}"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 64
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "SpiceDB Permission Checks",
+      "description": "Stale cache hits are served only while SpiceDB does not answer.",
+      "targets": [
+        {
+          "expr": "rate(spicedb_permission_calls_total[5m])",
+          "legendFormat": "live checks/s"
+        },
+        {
+          "expr": "rate(spicedb_permission_cache_stale_total[5m])",
+          "legendFormat": "stale cache hits/s"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 72
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Sign-ins",
+      "description": "Failures rising (guessing, lockouts) or successes stopping.",
+      "targets": [
+        {
+          "expr": "sum by (method) (rate(auth_login_success_total[5m]))",
+          "legendFormat": "success {{method}}"
+        },
+        {
+          "expr": "sum by (reason) (rate(auth_login_failure_total[5m]))",
+          "legendFormat": "failure {{reason}}"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 72
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Notification Delivery",
+      "description": "Deliveries failing. Counts deliveries made by the backend process only.",
+      "targets": [
+        {
+          "expr": "sum by (type) (rate(notifications_delivered_total[5m]))",
+          "legendFormat": "delivered {{type}}"
+        },
+        {
+          "expr": "sum by (type, reason) (rate(notifications_failed_total[5m]))",
+          "legendFormat": "failed {{type}} {{reason}}"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 80
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Backend Publish Failures",
+      "description": "Live updates or ws-hub cache invalidations that the backend could not publish.",
+      "targets": [
+        {
+          "expr": "rate(nats_publish_core_skipped_total[5m])",
+          "legendFormat": "skipped, broker disconnected"
+        },
+        {
+          "expr": "rate(ws_hub_invalidation_failures_total[5m])",
+          "legendFormat": "ws-hub invalidation failed"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 80
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Background Task Errors (1h)",
+      "description": "A periodic backend task could not be started.",
+      "targets": [
+        {
+          "expr": "sum by (task_name) (increase(background_task_errors_total[1h]))",
+          "legendFormat": "{{task_name}}"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 88
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Privacy Cleanup (1d)",
+      "description": "Data retention: the nightly cleanup must run without errors.",
+      "targets": [
+        {
+          "expr": "increase(periodic_task_privacy_cleanup_runs_total[1d])",
+          "legendFormat": "runs"
+        },
+        {
+          "expr": "increase(periodic_task_privacy_cleanup_errors_total[1d])",
+          "legendFormat": "errors"
+        },
+        {
+          "expr": "increase(periodic_task_privacy_cleanup_deleted_total[1d])",
+          "legendFormat": "deleted records"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(periodic_task_privacy_cleanup_duration_seconds_bucket[1d])))",
+          "legendFormat": "p95 seconds"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 88
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Gateway Session Verification Errors",
+      "description": "The gateway cannot reach the revocation store; required authentication then answers 503.",
+      "targets": [
+        {
+          "expr": "rate(gateway_redis_errors_total[5m])",
+          "legendFormat": "redis errors/s"
+        },
+        {
+          "expr": "increase(gateway_revocation_listener_disconnects_total[5m])",
+          "legendFormat": "revocation listener disconnects"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 96
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Gateway JWKS",
+      "description": "Signing keys are not being refreshed: tokens signed with a new key will be rejected.",
+      "targets": [
+        {
+          "expr": "increase(gateway_jwks_refreshes_total[1h])",
+          "legendFormat": "refreshes"
+        },
+        {
+          "expr": "increase(gateway_jwks_refresh_errors_total[1h])",
+          "legendFormat": "refresh errors"
+        },
+        {
+          "expr": "increase(gateway_jwks_key_rotations_total[1h])",
+          "legendFormat": "key rotations"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 96
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Notifications Scheduler Runs (5m)",
+      "description": "Schedule reminders: failing iterations, or none at all.",
+      "targets": [
+        {
+          "expr": "increase(notifications_scheduler_runs_total[5m])",
+          "legendFormat": "successful runs"
+        },
+        {
+          "expr": "increase(notifications_scheduler_failures_total[5m])",
+          "legendFormat": "failed runs"
+        },
+        {
+          "expr": "increase(notifications_scheduler_notifications_created_total[5m])",
+          "legendFormat": "notifications created"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 104
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Notifications Scheduler Age (seconds)",
+      "description": "A growing age means the scheduler is stuck (heartbeat) or keeps failing (last success).",
+      "targets": [
+        {
+          "expr": "time() - notifications_scheduler_last_success_timestamp_seconds",
+          "legendFormat": "since last success"
+        },
+        {
+          "expr": "time() - notifications_scheduler_heartbeat_timestamp_seconds",
+          "legendFormat": "since heartbeat"
+        }
+      ],
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 104
+      }
+    },
+    {
+      "type": "row",
+      "title": "Audit chain",
+      "targets": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 112
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Audit chain: last complete check",
+      "targets": [
+        {
+          "expr": "max by (result) (ue_audit_chain_check_timestamp_seconds) * 1000",
+          "legendFormat": "{{result}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso"
+        }
+      },
+      "options": {
+        "textMode": "value_and_name"
+      },
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 113
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Audit chain: time since the last complete check",
+      "targets": [
+        {
+          "expr": "time() - max(max_over_time(ue_audit_chain_check_timestamp_seconds[7d]))",
+          "legendFormat": "age"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 129600
+              }
+            ]
+          }
+        }
+      },
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 113
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Audit chain: faulty chains",
+      "targets": [
+        {
+          "expr": "max by (part) (ue_audit_chain_faulty_chains)",
+          "legendFormat": "{{part}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        }
+      },
+      "options": {
+        "textMode": "value_and_name"
+      },
+      "datasource": "Prometheus",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 113
+      }
+    }
+  ]
+}

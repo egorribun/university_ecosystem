@@ -962,7 +962,6 @@ test("isolates the recurrent unmeasured API/core timeout graph in dedicated firs
     ["src/api/hooks/activity.ts", 200],
     ["src/api/hooks/adminAudit.ts", 50],
     ["src/api/hooks/adminFeatureFlags.ts", 50],
-    ["src/api/hooks/adminNotifications.ts", 50],
     ["src/api/hooks/adminUsers.ts", 100],
     ["src/api/hooks/sessions.ts", 50],
     ["src/api/hooks/weather.ts", 100],

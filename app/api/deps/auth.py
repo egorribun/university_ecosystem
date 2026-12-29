@@ -157,7 +157,6 @@ async def _resolve_current_user(
         # Redis supplies only a hint; its user must match the authenticated identity.
         if cached_session["user_id"] != str(user_id):
             raise_unauthorized(locale, "errors.auth.credentials_invalid")
-        await redis_service.update_last_seen(jti)
 
     # Authenticate both cache hits and misses against the same authoritative row.
     session_repo = ActiveSessionRepository(db)
@@ -354,16 +353,6 @@ async def ensure_admin(
         raise_forbidden(resolve_locale(request=request))
 
 
-async def get_current_admin_user(
-    request: Request,
-    user: Annotated[User, Depends(get_current_user)],
-    checker: Annotated[PermissionChecker, Depends(get_permission_checker)],
-) -> User:
-    """Dependency that ensures the current user is an admin via SpiceDB."""
-    await ensure_admin(checker, user, request)
-    return user
-
-
 async def get_current_admin_user_from_dishka(
     request: Request,
     user: Annotated[User, Depends(get_current_user_from_dishka)],
@@ -371,12 +360,9 @@ async def get_current_admin_user_from_dishka(
 ) -> User:
     """Admin guard for a route whose session is owned by Dishka.
 
-    ``get_current_admin_user`` resolves its user through the legacy FastAPI
-    adapter, which opens a second session.  On a migrated route that means the
-    authenticated ``User`` belongs to a different identity map than everything
-    the endpoint touches, and SQLAlchemy rejects the second attachment.  This
-    variant keeps authentication and the route on one session owner; the
-    authorization check itself is unchanged.
+    The user is resolved by the Dishka adapter, so authentication and the route
+    share one session owner: a second session would hand the endpoint a ``User``
+    from another identity map, which SQLAlchemy refuses to attach.
     """
 
     await ensure_admin(checker, user, request)

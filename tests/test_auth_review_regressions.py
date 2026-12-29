@@ -65,7 +65,6 @@ async def test_cache_free_security_revocation_always_writes_tombstones(
     if operation == "backend":
         backend = await redis_session.get_session_backend()
         await backend.revoke_session(session.jti, session.expires_at)
-        assert not await backend.is_session_valid(session.jti)
     elif operation == "cleanup":
         await revoke_sessions_matching(
             db=db_session, whereclause=ActiveSession.id == session.id
@@ -191,9 +190,7 @@ async def test_login_paused_after_old_password_validation_cannot_mint_after_chan
             return 0
 
     redis_service = RedisSessionService()
-    manager = LoginSessionManager(
-        SessionService(uow), redis_service, MagicMock(), MagicMock()
-    )
+    manager = LoginSessionManager(SessionService(uow), redis_service, MagicMock())
     validator = CredentialValidator(
         uow,
         repo,
@@ -296,7 +293,7 @@ async def test_late_password_rehash_cannot_restore_prechange_password(
     import asyncio
 
     from argon2 import PasswordHasher
-    from fastapi import BackgroundTasks, HTTPException
+    from fastapi import HTTPException
 
     from app.auth.security import get_password_hash, verify_password
     from app.core.protocols import AsyncDatabaseSession
@@ -374,9 +371,7 @@ async def test_late_password_rehash_cannot_restore_prechange_password(
         hash_then_pause,
     ):
         pending = asyncio.create_task(
-            validator.validate_credentials(
-                test_user.email, old_password, request, "en", BackgroundTasks()
-            )
+            validator.validate_credentials(test_user.email, old_password, request, "en")
         )
         await asyncio.wait_for(credentials_verified.wait(), timeout=5)
         try:
@@ -498,24 +493,6 @@ async def test_optional_metadata_invalidation_does_not_require_cache(
 
 
 @pytest.mark.asyncio
-async def test_cache_free_validity_check_fails_closed_when_revocation_store_is_down(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.auth import redis_session
-    from app.core.config import settings
-
-    monkeypatch.setattr(settings, "session_storage_backend", "memory")
-    backend = await redis_session.get_session_backend()
-    with patch.object(
-        redis_session,
-        "get_revocation_redis_client",
-        AsyncMock(side_effect=OSError("revocation unavailable")),
-    ):
-        with pytest.raises(OSError, match="revocation unavailable"):
-            await backend.is_session_valid("session")
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("cache_state", ["miss", "hit"])
 @pytest.mark.parametrize("failure_stage", ["client_initialization", "exists"])
 async def test_current_user_fails_closed_when_durable_revocation_is_unavailable(
@@ -589,7 +566,6 @@ async def test_current_user_fails_closed_when_durable_revocation_is_unavailable(
         else None
     )
     redis_service.get_session = AsyncMock(return_value=cache_value)
-    redis_service.update_last_seen = AsyncMock()
     redis_service.create_session = AsyncMock()
 
     request = Request(

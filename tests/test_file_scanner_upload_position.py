@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import io
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import clamd
 import pytest
 from fastapi import HTTPException, UploadFile
 
 from app.services import file_scanner
-from app.services.chat import attachment_service as chat_attachments
 from app.services.chat.attachment_service import ChatAttachmentService
 from app.utils import files
 
@@ -118,7 +119,7 @@ async def test_clean_clamd_scan_rewinds_upload_for_the_storage_stage(
 async def test_unrecognized_clamd_status_fails_closed_before_upload(
     monkeypatch,
 ) -> None:
-    payload = b"synthetic document for scanner contract"
+    payload = b"%PDF-1.7\nsynthetic document for scanner contract"
     upload = UploadFile(
         filename="report.pdf",
         file=io.BytesIO(payload),
@@ -135,19 +136,27 @@ async def test_unrecognized_clamd_status_fails_closed_before_upload(
     monkeypatch.setattr(settings, "event_file_scanner_max_duration_sec", 30.0)
     monkeypatch.setattr(settings, "environment", "testing")
 
-    reader = AsyncMock()
-    reader.read.return_value = b"stream: NOT OK\0"
-    writer = MagicMock()
-    writer.drain = AsyncMock()
-    writer.close = MagicMock()
-    writer.wait_closed = AsyncMock()
+    class DaemonSocket:
+        def send(self, data: bytes) -> int:
+            return len(data)
 
-    async def open_connection(*_args: object, **_kwargs: object):
-        return reader, writer
+        def makefile(self, _mode: str) -> io.BytesIO:
+            return io.BytesIO(b"stream: NOT OK\n")
 
-    monkeypatch.setattr(file_scanner.asyncio, "open_connection", open_connection)
-    persist_upload = AsyncMock(return_value={"url": "unused"})
-    monkeypatch.setattr(chat_attachments, "save_attachment", persist_upload)
+        def close(self) -> None:
+            return None
+
+    def connect(client: object) -> None:
+        client.clamd_socket = DaemonSocket()
+
+    # The real client and its real reply parser; only the socket is replaced.
+    monkeypatch.setattr(clamd.ClamdNetworkSocket, "_init_socket", connect)
+    persist_upload = AsyncMock()
+    monkeypatch.setattr(
+        files,
+        "_get_storage_backend",
+        lambda: SimpleNamespace(save_file=persist_upload),
+    )
     await file_scanner._clamav_circuit_breaker.reset()
     try:
         with pytest.raises(HTTPException) as exc_info:

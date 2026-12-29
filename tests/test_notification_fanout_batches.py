@@ -189,7 +189,34 @@ async def test_broadcast_above_the_bind_parameter_cap_is_inserted_in_chunks(
 
 
 @pytest.mark.asyncio
-async def test_broadcast_is_split_into_bounded_atomic_outbox_events(db_session):
+@pytest.mark.parametrize("outbox_only", [True, False])
+async def test_no_push_request_is_queued_without_web_push_keys(
+    db_session, monkeypatch, outbox_only
+):
+    """The request could only fail; the in-app notification is kept."""
+    _reset_vapid_cache()
+    monkeypatch.setattr(settings, "vapid_public_key", "")
+    monkeypatch.setattr(settings, "vapid_private_key", "")
+    recipients, _ = await _seed_recipients(db_session, 3, with_subscriptions=False)
+
+    created = await notifications_delivery.create_notifications_for_users(
+        db_session,
+        title="Release",
+        user_ids=recipients,
+        push_via_outbox_only=outbox_only,
+    )
+    await db_session.commit()
+    _reset_vapid_cache()
+
+    assert created == 3
+    assert await _count(db_session, Notification) == 3
+    assert await _count(db_session, StoredEvent) == 0
+
+
+@pytest.mark.asyncio
+async def test_broadcast_is_split_into_bounded_atomic_outbox_events(
+    db_session, push_configured
+):
     recipients, _ = await _seed_recipients(db_session, 130, with_subscriptions=False)
 
     await notifications_delivery.create_notifications_for_users(
@@ -223,7 +250,7 @@ async def test_broadcast_is_split_into_bounded_atomic_outbox_events(db_session):
 
 
 @pytest.mark.asyncio
-async def test_small_broadcast_keeps_a_single_event(db_session):
+async def test_small_broadcast_keeps_a_single_event(db_session, push_configured):
     recipients, _ = await _seed_recipients(db_session, 3, with_subscriptions=False)
 
     await notifications_delivery.create_notifications_for_users(

@@ -379,7 +379,8 @@ func setupHubWithRevocation(ctx context.Context, cfg *config.Config, logger *slo
 		}
 	}
 	authClient.StartEviction(ctx)
-	// pass rdb so the Hub can validate one-time WS upgrade tickets
+	// revocationRDB holds the one-time upgrade tickets and the revoked sessions;
+	// rdb is the cache Redis.
 	//nolint:contextcheck
 	h, err := newRuntimeHubFunc(nc, logger, authClient, cfg, rdb, revocationRDB)
 	if err != nil {

@@ -30,10 +30,6 @@ services:
       # endpoint reachable from frontend, gateway, ws-hub via service-DNS.
       # `gateway` added so Go gateway's reverse-proxy requests are accepted
       # (httputil.ReverseProxy forwards the incoming Host header unchanged).
-      # NOTE: middleware reads ALLOWED_HOSTS (not TRUSTED_HOSTS) — see
-      # app/core/middleware/setup.py:154 + cors_settings.py:25 + 154 (the
-      # `trusted_hosts_list` property is a separate read-only computation,
-      # `allowed_hosts_list` is what TrustedHostMiddleware consumes).
       ALLOWED_HOSTS: "localhost,127.0.0.1,backend,caddy,gateway,0.0.0.0,testserver"
       # dev-only — bump max sessions per user from 5 to 50 so
       # repeated smoke runs during diagnostic don't hit the per-user cap.
@@ -48,13 +44,9 @@ services:
       RATE_LIMIT_STORAGE_URI: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - run start-docker.ps1}@redis:6379/1"
       MINIO_ENDPOINT: minio:9000
       MINIO_BUCKET: uploads
-      MINIO_SECURE: "false"
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       AUTO_CREATE_SCHEMA: "false"
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
-      ELASTICSEARCH_URL: "http://elasticsearch:9200"
-      ELASTICSEARCH_USER: "elastic"
-      ELASTICSEARCH_PASSWORD: "${ELASTIC_PASSWORD:?ELASTIC_PASSWORD is required - set in .env file}"
       SPICEDB_ENDPOINT: "spicedb:50051"
       SPICEDB_INSECURE: "true"
       FLAGD_HOST: "flagd"
@@ -104,15 +96,15 @@ services:
       - public
       - revocation_net
       - frontend_net
-    # Override the Dockerfile HEALTHCHECK (/healthz, a full check requiring
-    # ES/SpiceDB/Tempo all reachable) with /health/ready (lean readiness probe:
-    # DB connectivity and not shutting down). Reasons:
+    # Override the Dockerfile HEALTHCHECK (/healthz, a full check of the
+    # database, Redis, SpiceDB, storage, the file scanner and the notification
+    # queue) with /health/ready (lean readiness probe: DB connectivity and not
+    # shutting down). Reasons:
     #   1. file-processor depends_on backend: service_healthy must resolve
-    #      reliably. `/healthz` returns 503 in dev compose when any of
-    #      ES/SpiceDB/Tempo is slow to start, which would prevent
-    #      file-processor from starting even though the backend lifespan
-    #      startup (including NATS broker connect and stream creation) is
-    #      complete.
+    #      reliably. `/healthz` returns 503 in dev compose when any of those
+    #      is slow to start, which would prevent file-processor from starting
+    #      even though the backend lifespan startup (including NATS broker
+    #      connect and stream creation) is complete.
     #   2. `/health/ready` matches the K8s readinessProbe pattern (production
     #      uses K8s readiness probes from the manifest, not Docker HEALTHCHECK).
     # Python stdlib urllib (same as Dockerfile pattern) - no curl/wget needed.
@@ -336,6 +328,10 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
       ENABLE_OTEL_LOGS: "false"
       ENABLE_OTEL_METRICS: "false"
+    # With local storage the worker deletes uploads; without the backend's
+    # volume every delete finds nothing and counts as done.
+    volumes:
+      - static-data:/app/app/static
     depends_on:
       postgres:
         condition: service_healthy
@@ -855,10 +851,6 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       GATEWAY_PORT: "8080"
-      # The gateway's HTTP/3 listener (UDP 8443) is neither published nor routed here;
-      # advertising it only makes browsers cache an unreachable alternative. Caddy
-      # advertises HTTP/3 on :443 itself.
-      GATEWAY_H3_ENABLED: "false"
       # Comma-delimited exact proxy IPs/CIDRs. Empty fails closed and uses the
       # immediate peer; never set this to a broad RFC1918 or cluster range.
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES:-}"
@@ -884,6 +876,9 @@ services:
       OTEL_SERVICE_NAME: "gateway"
       # explicit opt-out for local dev — production K8s must NOT set this
       GRPC_USE_TLS: "false"
+      # The file processor needs Temporal; without the temporal profile the gateway
+      # is ready without it and refuses /api/v1/files/process/sync.
+      FILE_PROCESSING_ENABLED: "${FILE_PROCESSING_ENABLED:-false}"
     depends_on:
       backend:
         condition: service_healthy
@@ -916,7 +911,6 @@ services:
       # network only, so no other network reaches it; never publish this port.
       WS_HUB_METRICS_ADDR: "ws-hub-metrics:9108"
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
-      JWT_SECRET: ${SECRET_KEY:?SECRET_KEY is required - run start-docker.ps1}
       # required — ws-hub fails to start if empty
       WS_HUB_INTERNAL_SECRET: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - run start-docker.ps1}
       INTERNAL_AUTH_TOKEN: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - run start-docker.ps1}
@@ -968,6 +962,8 @@ services:
     restart: unless-stopped
 
   file-processor:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     build:
       context: .
       dockerfile: services/file-processor/Dockerfile
@@ -1071,31 +1067,6 @@ services:
           memory: 512M
     restart: unless-stopped
 
-  elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.23@sha256:4d0724bb8d78d7a2330693623e26ca4d621079d062ecc8a30b3e1fc180ec14c1
-    environment:
-      - discovery.type=single-node
-      - xpack.security.enabled=true
-      - xpack.security.transport.ssl.enabled=false  # single-node, internal network only
-      - "ELASTIC_PASSWORD=${ELASTIC_PASSWORD:?ELASTIC_PASSWORD is required - set in .env file}"
-      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
-    # Port not published: ES is internal-only. Access via SSH tunnel if needed.
-    volumes:
-      - elasticsearch-data:/usr/share/elasticsearch/data
-    networks:
-      - internal
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsSL -u elastic:${ELASTIC_PASSWORD:?ELASTIC_PASSWORD is required - run start-docker.ps1} http://localhost:9200/_cluster/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-    deploy:
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: 2G
-    restart: unless-stopped
-
   spicedb-migrate:
     image: authzed/spicedb:v1.56.2@sha256:aa96009a0477f8a759149823407d47ad16d1a74390bae3102b3b0b7143502764
     command:
@@ -1196,6 +1167,8 @@ services:
   # `depends_on: temporal-admin-tools: service_completed_successfully` waits
   # for clean exit before starting.
   temporal-admin-tools:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
     environment:
       SQL_PLUGIN: postgres12
@@ -1248,6 +1221,8 @@ services:
   #   4. Temporal JWKS cache refresh timing
   #   5. Audience claim validation (aud="temporal")
   temporal:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/server:1.30.7@sha256:dc8dc6fffa29de3bad7f5c39cb406db3104053fbb0c2494e7c76016211bc99b0
     labels:
       com.university-ecosystem.config-revision: "${DOCKER_CONFIG_REVISION:-unmanaged}"
@@ -1330,6 +1305,8 @@ services:
   # that Temporal mounts read-only. Temporal never mounts caddy-data, which also
   # stores the CA private key. The copy runs once Caddy has issued its root.
   temporal-jwks-ca:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
     network_mode: none
     # Caddy stores the public root under owner-only PKI directories. This
@@ -1374,6 +1351,8 @@ services:
   # initializer only after inspecting its exact read-only mounts and image.
   # Direct Compose startup without those private files fails closed.
   temporal-namespace-init:
+    # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
+    profiles: ["temporal"]
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
     user: "1000:1000"
     read_only: true
@@ -1435,6 +1414,9 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - ./infrastructure/observability/grafana/provisioning/datasources/datasources.yaml:/etc/grafana/provisioning/datasources/university-ecosystem.yaml:ro
+      - ./infrastructure/observability/grafana/provisioning/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/university-ecosystem.yaml:ro
+      - ./docs/observability/grafana-dashboard.json:/etc/grafana/dashboards/platform.json:ro
+      - ./docs/observability/ws-hub-dashboard.json:/etc/grafana/dashboards/ws-hub.json:ro
       - grafana-data:/var/lib/grafana
     networks:
       - internal
@@ -1448,8 +1430,6 @@ services:
         condition: service_healthy
       prometheus:
         condition: service_healthy
-      pyroscope:
-        condition: service_started
     # grafana base image (alpine) has wget. /api/health endpoint
     # returns JSON with database/version status; HTTP 200 = healthy.
     healthcheck:
@@ -1679,25 +1659,6 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  pyroscope:
-    image: grafana/pyroscope:2.3.1@sha256:86a9ee7448487409ead8ada78789de7b78b739711b92b5d7224a1a54abf3eeb2
-    command: ["-architecture.storage=v1", "-write-path=ingester", "-pyroscopedb.data-path=/data"]
-    ports:
-      - "127.0.0.1:4040:4040"
-    volumes:
-      - pyroscope-data:/data
-      - pyroscope-compactor-data:/data-compactor
-      - pyroscope-metastore-data:/data-metastore
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 512M
-    networks:
-      - internal
-      - public
-    restart: unless-stopped
-
   caddy:
     labels:
       com.university-ecosystem.config-revision: "${DOCKER_CONFIG_REVISION:-unmanaged}"
@@ -1753,13 +1714,9 @@ volumes:
   caddy-data:
   # Public root certificate of Caddy's internal CA, read-only for Temporal.
   temporal-jwks-ca:
-  elasticsearch-data:
   tempo-data:
   loki-data:
   alloy-data:
-  pyroscope-data:
-  pyroscope-compactor-data:
-  pyroscope-metastore-data:
   grafana-data:
   prometheus-data:
   revocation-redis-data:

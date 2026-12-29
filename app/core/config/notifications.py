@@ -88,8 +88,6 @@ class NotificationSettings(BaseAppSettings):
     notifications_worker_metrics_port: int = 9101
     notifications_retention_days: int = 90
     notifications_retention_batch_size: int = 500
-    notification_queue_dead_letter_retention_days: int = 30
-    notifications_queue_in_memory_only: bool = False
     notifications_allowed_push_topics: list[str] | str = Field(
         default_factory=lambda: list(CANONICAL_NOTIFICATION_TOPICS)
     )
@@ -99,15 +97,6 @@ class NotificationSettings(BaseAppSettings):
     outbox_batch_size: int = 20
     outbox_max_retries: int = 5
     embedded_outbox_worker_enabled: bool = True
-    # The CDC worker consumes PostgreSQL logical replication instead of
-    # polling stored_events. It is an alternative to the polling worker above,
-    # never an addition -- both publish the same DomainEvents to the same
-    # JetStream stream, so running them together would double-deliver. It stays
-    # off by default. Enabling it currently fails startup before resources are
-    # opened: asyncpg does not support this prototype's replication API and the
-    # replay/integration gates in ADR-037 remain deferred. Logical WAL alone is
-    # not sufficient to enable it safely.
-    embedded_cdc_outbox_worker_enabled: bool = False
 
     # Docker Secrets / K8s Secrets support.
     @field_validator("vapid_private_key", mode="before")

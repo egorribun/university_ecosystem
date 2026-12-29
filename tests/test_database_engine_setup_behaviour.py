@@ -127,15 +127,6 @@ class _DisposeTracker:
         self._real.dispose()
 
 
-def _unwrap_sqlite_conn(dbapi_connection: object) -> object:
-    conn = dbapi_connection
-    if hasattr(conn, "dbapi_connection"):
-        conn = conn.dbapi_connection
-    if hasattr(conn, "_conn"):
-        conn = conn._conn
-    return conn
-
-
 @pytest.fixture
 async def isolated_database_state() -> AsyncIterator[None]:
     saved_engine = database_module._engine
@@ -371,83 +362,6 @@ def test_log_slow_query_truncation_boundary_and_fields() -> None:
             "threshold_ms": 250.0,
         },
     }
-
-
-def test_after_cursor_execute_threshold_boundary_and_default(
-    isolated_database_state: None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    stand_in = SimpleNamespace(logger=None)
-    clock = [10.0]
-    monkeypatch.setattr(
-        database_module, "time", SimpleNamespace(perf_counter=lambda: clock[0])
-    )
-
-    with (
-        captured_log_events(stand_in) as events,
-        patch.object(database_module, "slow_query_logger", stand_in.logger),
-        patch.object(
-            database_module,
-            "settings",
-            SimpleNamespace(slow_query_threshold_ms=250.0),
-        ),
-    ):
-        database_module._after_cursor_execute(None, None, "SELECT 0", None, None, False)
-
-        database_module._before_cursor_execute(
-            None, None, "SELECT 1", None, None, False
-        )
-        assert database_module._query_start_time.get() == 10.0
-        clock[0] = 10.249
-        database_module._after_cursor_execute(None, None, "SELECT 1", None, None, False)
-        assert database_module._query_start_time.get() is None
-
-        clock[0] = 20.0
-        database_module._before_cursor_execute(None, None, "SELECT 2", None, None, True)
-        clock[0] = 20.25
-        database_module._after_cursor_execute(None, None, "SELECT 2", None, None, True)
-        assert database_module._query_start_time.get() is None
-
-    with (
-        captured_log_events(stand_in) as default_events,
-        patch.object(database_module, "slow_query_logger", stand_in.logger),
-        patch.object(database_module, "settings", SimpleNamespace()),
-    ):
-        clock[0] = 30.0
-        database_module._before_cursor_execute(
-            None, None, "SELECT 3", None, None, False
-        )
-        clock[0] = 30.5
-        database_module._after_cursor_execute(None, None, "SELECT 3", None, None, False)
-
-    assert events == [
-        {
-            "event": "Slow query detected: %.2fms",
-            "log_level": "warning",
-            "positional_args": (250.0,),
-            "extra": {
-                "elapsed_ms": 250.0,
-                "statement": "SELECT 2",
-                "statement_length": 8,
-                "executemany": True,
-                "threshold_ms": 250.0,
-            },
-        }
-    ]
-    assert default_events == [
-        {
-            "event": "Slow query detected: %.2fms",
-            "log_level": "warning",
-            "positional_args": (500.0,),
-            "extra": {
-                "elapsed_ms": 500.0,
-                "statement": "SELECT 3",
-                "statement_length": 8,
-                "executemany": False,
-                "threshold_ms": 500.0,
-            },
-        }
-    ]
 
 
 @pytest.mark.asyncio
@@ -825,7 +739,6 @@ async def test_init_database_default_idempotence_and_replacement(
         assert old_replica is not None
         assert str(old_primary.url) == first_url
         assert str(old_replica.url) == replica_url
-        assert database_module.get_read_engine() is old_replica
 
         async with old_replica.begin() as conn:
             await conn.run_sync(_ItemBase.metadata.create_all)
@@ -856,7 +769,6 @@ async def test_init_database_default_idempotence_and_replacement(
         assert new_primary is not old_primary
         assert str(new_primary.url) == second_url
         assert database_module._read_replica_engine is None
-        assert database_module.get_read_engine() is new_primary
         async with database_module.read_session_factory() as session:
             assert session.bind is new_primary
 
@@ -955,39 +867,6 @@ def test_init_database_double_checked_lock_avoids_second_engine(
     assert database_module._engine is sentinel
 
 
-def test_get_read_engine_initializes_and_fails_when_missing(
-    isolated_database_state: None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    database_module._engine = None
-    database_module._read_replica_engine = None
-    monkeypatch.setattr(database_module, "init_database", lambda: None)
-
-    with pytest.raises(RuntimeError) as caught:
-        database_module.get_read_engine()
-    assert str(caught.value) == "Database engine could not be initialized."
-
-
-@pytest.mark.asyncio
-async def test_get_read_engine_uses_replica_without_initializing_primary(
-    isolated_database_state: None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    replica_engine = _make_memory_engine()
-
-    def fail_if_called() -> None:
-        raise AssertionError("init_database must not run")
-
-    try:
-        database_module._engine = None
-        database_module._read_replica_engine = replica_engine
-        monkeypatch.setattr(database_module, "init_database", fail_if_called)
-
-        assert database_module.get_read_engine() is replica_engine
-    finally:
-        await replica_engine.dispose()
-
-
 @pytest.mark.asyncio
 async def test_get_db_and_get_read_db_validate_tenant_against_session(
     tmp_path: Path,
@@ -1033,49 +912,6 @@ async def test_get_db_and_get_read_db_validate_tenant_against_session(
         await read_gen.aclose()
     finally:
         await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_check_replication_lag_values_and_error_logging(
-    isolated_database_state: None,
-) -> None:
-    database_module._read_replica_engine = None
-    assert await database_module.check_replication_lag() is None
-
-    lag_value: list[int | None] = [250]
-    udf_engine = _make_memory_engine()
-
-    @event.listens_for(udf_engine.sync_engine, "connect")
-    def _register_wal_helpers(dbapi_connection: object, _record: object) -> None:
-        raw = _unwrap_sqlite_conn(dbapi_connection)
-        create_fn = raw.create_function
-        create_fn("pg_last_wal_receive_lsn", 0, lambda: 1500)
-        create_fn("pg_last_wal_replay_lsn", 0, lambda: 1250)
-        create_fn("pg_wal_lsn_diff", 2, lambda _a, _b: lag_value[0])
-
-    try:
-        database_module._read_replica_engine = udf_engine
-        assert await database_module.check_replication_lag() == 250.0
-        lag_value[0] = None
-        assert await database_module.check_replication_lag() == 0.0
-    finally:
-        await udf_engine.dispose()
-
-    plain_engine = _make_memory_engine()
-    try:
-        database_module._read_replica_engine = plain_engine
-        with captured_log_events(database_module) as events:
-            assert await database_module.check_replication_lag() is None
-    finally:
-        await plain_engine.dispose()
-
-    assert events == [
-        {
-            "event": "Failed to check replication lag",
-            "log_level": "warning",
-            "exc_info": True,
-        }
-    ]
 
 
 @pytest.mark.asyncio

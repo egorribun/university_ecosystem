@@ -76,7 +76,6 @@ def test_timeout_poll_and_retention_settings_are_documented() -> None:
     assert {
         "SMTP_MFA_TOTAL_TIMEOUT_SECONDS",
         "NOTIFICATIONS_SCHEDULER_POLL_SECONDS",
-        "NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS",
     } <= documented
 
 
@@ -85,7 +84,6 @@ def test_timeout_poll_and_retention_defaults_match_settings() -> None:
     for name in (
         "SMTP_MFA_TOTAL_TIMEOUT_SECONDS",
         "NOTIFICATIONS_SCHEDULER_POLL_SECONDS",
-        "NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS",
     ):
         assert rows[name] == f"`{Settings.model_fields[name.lower()].default}`"
 

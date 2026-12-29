@@ -24,7 +24,7 @@ of v1.0.x ([ADR-054](../adr/ADR-054-mvp-docker-compose-deployment-target.md)).
   live edge check awaits a real cluster run).
 
 The limits of this profile are listed in ADR-060: development-mode guards, a
-Temporal stand-in, no pgbouncer, clamd or Elasticsearch, no observability stack,
+Temporal stand-in, no pgbouncer or clamd, no observability stack,
 and `X-Forwarded-For` trust limited to the address pools of the two proxies (ADR-060,
 section 5; not yet run in a cluster).
 
@@ -161,8 +161,6 @@ Fixed in the profile:
   `enableServiceLinks: false`, so the Service keeps the name `flagd` and the overlay
   only drops the ServiceMonitor.
 - `temporal server start-dev` needs `USER` set when it runs as UID 10001.
-- The application refuses an empty `ELASTICSEARCH_PASSWORD_FILE`, so the generated
-  file has content.
 - In development, `ALLOWED_HOSTS` defaults to localhost: the kubelet probe (Host: pod
   IP) got 400 and the backend never became Ready. The overlay lists exactly the hosts
   that call the backend (`ue.localhost`, its Service name and `localhost`) and the

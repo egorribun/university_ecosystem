@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { useEffect, type ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PresenceStatus } from "@/api/chat"
+import { onRoomRevocation } from "@/hooks/roomRevocation"
 import type { UseChatWebSocketOptions } from "@/hooks/useChatWebSocket"
 import type { MessengerContextType } from "../MessengerContextCore"
 
@@ -304,6 +305,25 @@ describe("MessengerContext edge contracts", () => {
       const list = queryClient.getQueryData<RawChatsList>(["chats"])
       expect(getChatAt(list, 0)?.read_receipts).toEqual([])
 
+      queryClient.clear()
+    })
+
+    it("passes a room that the hub revoked on to whoever shows it", () => {
+      mocks.getChats.mockReturnValue(deferred<RawChatsList>().promise)
+      const queryClient = createNoShareClient()
+      const revoked = vi.fn()
+      const unsubscribe = onRoomRevocation(revoked)
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MessengerProvider>{null}</MessengerProvider>
+        </QueryClientProvider>
+      )
+
+      getLatestWsOptions().onRoomAccessRevoked?.("chat-1")
+      unsubscribe()
+      getLatestWsOptions().onRoomAccessRevoked?.("chat-2")
+
+      expect(revoked.mock.calls).toEqual([["chat-1"]])
       queryClient.clear()
     })
 
@@ -659,10 +679,9 @@ describe("MessengerContext edge contracts", () => {
             {
               id: "c-cap",
               participants: [{ id: "cap-0" }],
-              unread_count: 0,
+              unread_count: 1,
               presence: {
                 "cap-0": { active: false, last_seen_at: "http-stale" },
-                "http-marker": { active: true, last_seen_at: "http-applied" },
               },
             },
           ],
@@ -671,12 +690,8 @@ describe("MessengerContext edge contracts", () => {
         })
       })
 
-      await waitFor(() =>
-        expect(result.current.presenceMap["http-marker"]).toEqual({
-          active: true,
-          last_seen_at: "http-applied",
-        })
-      )
+      await waitFor(() => expect(result.current.unreadCount).toBe(1))
+      expect(Object.keys(result.current.presenceMap)).toHaveLength(500)
       expect(result.current.presenceMap["cap-0"]).toEqual({
         active: true,
         last_seen_at: "ws-live",

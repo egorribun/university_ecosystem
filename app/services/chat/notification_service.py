@@ -2,9 +2,9 @@
 
 Two delivery channels are initiated for every new message:
 
-1. WebSocket broadcast via ``ws_manager.broadcast_to_chat`` — every
-   connected participant *except the sender* receives a serialised
-   message payload in real time.
+1. WebSocket broadcast via ``ws_manager.broadcast_to_chat`` — ws-hub
+   delivers the serialised message to every connected participant in real
+   time.
 2. Durable notification via ``create_notifications_for_users`` — every
    non-sender participant gets an in-app entry, with Web Push queued in the
    transactional outbox for delivery after commit. UUIDs in
@@ -76,6 +76,7 @@ class ChatNotificationService:
         chat_name: str | None = None,
         *,
         propagate_nats_failure: bool = False,
+        event_id: str | None = None,
     ) -> None:
         """Notify participants about a new message.
 
@@ -114,9 +115,9 @@ class ChatNotificationService:
                 "chat_id": str(message.chat_id),
                 "message": serialize_message(message, presence, replied=replied),
             },
-            exclude_user_id=sender.id,
             propagate_nats_failure=propagate_nats_failure,
             db_session=self.session,
+            event_id=event_id,
         )
 
         # Push Notification

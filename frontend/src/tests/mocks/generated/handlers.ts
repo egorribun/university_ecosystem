@@ -196,72 +196,6 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
-  http.post(
-    `${baseURL}/api/v1/notifications/admin/dead-letter/purge`,
-    async ({ request }) => {
-      const shouldEchoRequestBody = false;
-      let requestJson = null;
-      if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-        try {
-          requestJson = await request.clone().json();
-        } catch (e) {
-          requestJson = null;
-        }
-      }
-
-      const resultArray = [
-        [await getPurgeNotificationDeadLetters200Response(), { status: 200 }],
-        [undefined, { status: 401 }],
-        [undefined, { status: 403 }],
-        [undefined, { status: 409 }],
-        [await getPurgeNotificationDeadLetters422Response(), { status: 422 }],
-      ] as [any, { status: number }][];
-
-      const [body, init] =
-        resultArray[
-          next(`post /api/v1/notifications/admin/dead-letter/purge`) %
-            resultArray.length
-        ];
-      const responseJson =
-        requestJson && body && typeof body === "object" && !Array.isArray(body)
-          ? { ...body, ...requestJson }
-          : body;
-      return respondWithGeneratedStatus(responseJson, init);
-    },
-  ),
-  http.post(
-    `${baseURL}/api/v1/notifications/admin/dead-letter/retry`,
-    async ({ request }) => {
-      const shouldEchoRequestBody = false;
-      let requestJson = null;
-      if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-        try {
-          requestJson = await request.clone().json();
-        } catch (e) {
-          requestJson = null;
-        }
-      }
-
-      const resultArray = [
-        [await getRetryNotificationDeadLetters200Response(), { status: 200 }],
-        [undefined, { status: 401 }],
-        [undefined, { status: 403 }],
-        [undefined, { status: 409 }],
-        [await getRetryNotificationDeadLetters422Response(), { status: 422 }],
-      ] as [any, { status: number }][];
-
-      const [body, init] =
-        resultArray[
-          next(`post /api/v1/notifications/admin/dead-letter/retry`) %
-            resultArray.length
-        ];
-      const responseJson =
-        requestJson && body && typeof body === "object" && !Array.isArray(body)
-          ? { ...body, ...requestJson }
-          : body;
-      return respondWithGeneratedStatus(responseJson, init);
-    },
-  ),
   http.post(`${baseURL}/api/v1/users/me/email/confirm`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -433,38 +367,6 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
-  http.get(
-    `${baseURL}/api/v1/notifications/admin/dead-letter`,
-    async ({ request }) => {
-      const shouldEchoRequestBody = false;
-      let requestJson = null;
-      if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-        try {
-          requestJson = await request.clone().json();
-        } catch (e) {
-          requestJson = null;
-        }
-      }
-
-      const resultArray = [
-        [await getListNotificationDeadLetters200Response(), { status: 200 }],
-        [undefined, { status: 401 }],
-        [undefined, { status: 403 }],
-        [await getListNotificationDeadLetters422Response(), { status: 422 }],
-      ] as [any, { status: number }][];
-
-      const [body, init] =
-        resultArray[
-          next(`get /api/v1/notifications/admin/dead-letter`) %
-            resultArray.length
-        ];
-      const responseJson =
-        requestJson && body && typeof body === "object" && !Array.isArray(body)
-          ? { ...body, ...requestJson }
-          : body;
-      return respondWithGeneratedStatus(responseJson, init);
-    },
-  ),
   http.patch(`${baseURL}/api/v1/push/subscribe/topics`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -709,36 +611,6 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
-  http.post(`${baseURL}/api/v1/users/me/delete`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getDeleteCurrentUserAccountApiV1UsersMeDeletePost200Response(),
-        { status: 200 },
-      ],
-      [
-        await getDeleteCurrentUserAccountApiV1UsersMeDeletePost422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`post /api/v1/users/me/delete`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
   http.post(`${baseURL}/api/v1/users/me/email`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -757,36 +629,6 @@ export const handlers = [
 
     const [body, init] =
       resultArray[next(`post /api/v1/users/me/email`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.post(`${baseURL}/api/v1/users/me/export`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getExportCurrentUserDataApiV1UsersMeExportPost200Response(),
-        { status: 200 },
-      ],
-      [undefined, { status: 401 }],
-      [undefined, { status: 403 }],
-      [undefined, { status: 428 }],
-      [undefined, { status: 429 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`post /api/v1/users/me/export`) % resultArray.length];
     const responseJson =
       requestJson && body && typeof body === "object" && !Array.isArray(body)
         ? { ...body, ...requestJson }
@@ -1377,66 +1219,6 @@ export const handlers = [
 
     const [body, init] =
       resultArray[next(`post /api/v1/chats/groups`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.post(`${baseURL}/api/v1/cwv/envelope`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getCreateCwvEnvelopeApiV1CwvEnvelopePost200Response(),
-        { status: 200 },
-      ],
-      [
-        await getCreateCwvEnvelopeApiV1CwvEnvelopePost422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`post /api/v1/cwv/envelope`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.post(`${baseURL}/api/v1/cwv/observations`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getIngestCwvObservationApiV1CwvObservationsPost202Response(),
-        { status: 202 },
-      ],
-      [
-        await getIngestCwvObservationApiV1CwvObservationsPost422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`post /api/v1/cwv/observations`) % resultArray.length];
     const responseJson =
       requestJson && body && typeof body === "object" && !Array.isArray(body)
         ? { ...body, ...requestJson }
@@ -2245,58 +2027,6 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
-  http.get(`${baseURL}/admin/audit`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [await getListAuditLogsAdminAuditGet200Response(), { status: 200 }],
-      [await getListAuditLogsAdminAuditGet422Response(), { status: 422 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /admin/audit`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.get(`${baseURL}/admin/feature-flags`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getListFeatureFlagsAdminFeatureFlagsGet200Response(),
-        { status: 200 },
-      ],
-      [undefined, { status: 401 }],
-      [undefined, { status: 403 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /admin/feature-flags`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
   http.get(`${baseURL}/health/live`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -2719,38 +2449,6 @@ export const handlers = [
     const [body, init] =
       resultArray[
         next(`get /api/v1/chats/:chatId/messages`) % resultArray.length
-      ];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.get(`${baseURL}/api/v1/events/:eventId/files`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getGetEventFilesApiV1EventsEventIdFilesGet200Response(),
-        { status: 200 },
-      ],
-      [
-        await getGetEventFilesApiV1EventsEventIdFilesGet422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[
-        next(`get /api/v1/events/:eventId/files`) % resultArray.length
       ];
     const responseJson =
       requestJson && body && typeof body === "object" && !Array.isArray(body)
@@ -4001,117 +3699,6 @@ export const handlers = [
 
 export function getGetRootGet200Response() {
   return null;
-}
-
-export function getListAuditLogsAdminAuditGet200Response() {
-  return {
-    items: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        action: faker.lorem.words(),
-        actor_name: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        actor_user_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
-        authenticated_fields: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) => faker.lorem.words());
-        })(),
-        context: faker.helpers.arrayElement([{}, null]),
-        created_at: faker.date.anytime().toISOString(),
-        id: faker.string.uuid(),
-        ip_address: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        is_valid: faker.datatype.boolean(),
-        resource_id: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        resource_type: faker.lorem.words(),
-        signature_scheme: faker.helpers.arrayElement([
-          "canonical_v2",
-          "legacy_json_array_v1",
-          "legacy_pipe_v1",
-          "invalid",
-          "unsigned",
-        ]),
-        subject_name: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        subject_user_id: faker.helpers.arrayElement([
-          faker.string.uuid(),
-          null,
-        ]),
-        unauthenticated_fields: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) => faker.lorem.words());
-        })(),
-        user_agent: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      }));
-    })(),
-    total: faker.number.int(),
-  };
-}
-
-export function getListAuditLogsAdminAuditGet422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getListFeatureFlagsAdminFeatureFlagsGet200Response() {
-  return (() => {
-    const arrayMin = 1;
-    const arrayMax = MAX_ARRAY_LENGTH;
-    const safeMin = Math.min(arrayMin, arrayMax);
-    return [
-      ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-    ].map((_) => ({
-      config_path: faker.lorem.words(),
-      default: faker.datatype.boolean(),
-      description: faker.lorem.words(),
-      enabled: faker.datatype.boolean(),
-      evaluation_reason: faker.lorem.words(),
-      management: faker.lorem.words(),
-      name: faker.person.fullName(),
-      provider: faker.lorem.words(),
-    }));
-  })();
 }
 
 export function getListAuditLogsApiV1AdminAuditGet200Response() {
@@ -7239,86 +6826,6 @@ export function getForwardMessagesApiV1ChatsDestChatIdForwardPost422Response() {
   };
 }
 
-export function getCreateCwvEnvelopeApiV1CwvEnvelopePost200Response() {
-  return {
-    envelope: faker.string.alpha({ length: { min: 32, max: 4096 } }),
-    expires_at: faker.date.anytime().toISOString(),
-  };
-}
-
-export function getCreateCwvEnvelopeApiV1CwvEnvelopePost422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getIngestCwvObservationApiV1CwvObservationsPost202Response() {
-  return {
-    accepted: faker.datatype.boolean(),
-    metric_id: faker.string.uuid(),
-  };
-}
-
-export function getIngestCwvObservationApiV1CwvObservationsPost422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
 export function getAllEventsApiV1EventsGet200Response() {
   return {
     cursor: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -8045,59 +7552,6 @@ export function getUpdateEventApiV1EventsEventIdPatch200Response() {
 }
 
 export function getUpdateEventApiV1EventsEventIdPatch422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getGetEventFilesApiV1EventsEventIdFilesGet200Response() {
-  return (() => {
-    const arrayMin = 1;
-    const arrayMax = MAX_ARRAY_LENGTH;
-    const safeMin = Math.min(arrayMin, arrayMax);
-    return [
-      ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-    ].map((_) => ({
-      created_at: faker.helpers.arrayElement([
-        faker.date.anytime().toISOString(),
-        null,
-      ]),
-      description: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      event_id: faker.string.uuid(),
-      file_url: faker.internet.url(),
-      id: faker.string.uuid(),
-    }));
-  })();
-}
-
-export function getGetEventFilesApiV1EventsEventIdFilesGet422Response() {
   return {
     detail: (() => {
       const arrayMin = 1;
@@ -8966,165 +8420,6 @@ export function getListNotificationsApiV1NotificationsGet200Response() {
 }
 
 export function getListNotificationsApiV1NotificationsGet422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getListNotificationDeadLetters200Response() {
-  return {
-    items: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        attempts: faker.number.int(),
-        claimed_at: faker.helpers.arrayElement([
-          faker.date.anytime().toISOString(),
-          null,
-        ]),
-        enqueued_at: faker.date.anytime().toISOString(),
-        id: faker.string.uuid(),
-        kind: faker.lorem.words(),
-        last_error: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        locale: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        next_retry_at: faker.helpers.arrayElement([
-          faker.date.anytime().toISOString(),
-          null,
-        ]),
-        record_id: faker.string.uuid(),
-      }));
-    })(),
-    total: faker.number.int(),
-  };
-}
-
-export function getListNotificationDeadLetters422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getPurgeNotificationDeadLetters200Response() {
-  return {
-    affected_count: faker.number.int({ min: 0 }),
-    job_ids: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => faker.string.uuid());
-    })(),
-    success: true,
-  };
-}
-
-export function getPurgeNotificationDeadLetters422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getRetryNotificationDeadLetters200Response() {
-  return {
-    affected_count: faker.number.int({ min: 0 }),
-    job_ids: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => faker.string.uuid());
-    })(),
-    success: true,
-  };
-}
-
-export function getRetryNotificationDeadLetters422Response() {
   return {
     detail: (() => {
       const arrayMin = 1;
@@ -11840,46 +11135,6 @@ export function getUploadAvatarApiV1UsersMeAvatarPost422Response() {
   };
 }
 
-export function getDeleteCurrentUserAccountApiV1UsersMeDeletePost200Response() {
-  return {
-    anonymized_email: faker.internet.email(),
-    deleted: faker.datatype.boolean(),
-  };
-}
-
-export function getDeleteCurrentUserAccountApiV1UsersMeDeletePost422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
 export function getChangeEmailApiV1UsersMeEmailPost200Response() {
   return {
     about: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -12286,45 +11541,6 @@ export function getVerifyEmailChangeApiV1UsersMeEmailConfirmPost422Response() {
         msg: faker.lorem.words(),
         type: faker.lorem.words(),
       }));
-    })(),
-  };
-}
-
-export function getExportCurrentUserDataApiV1UsersMeExportPost200Response() {
-  return {
-    access_logs: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({}));
-    })(),
-    mfa_challenge_count: faker.number.int(),
-    mfa_enrollments: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({}));
-    })(),
-    notifications: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({}));
-    })(),
-    profile: {},
-    sessions: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({}));
     })(),
   };
 }

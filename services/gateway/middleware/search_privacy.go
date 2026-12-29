@@ -55,7 +55,7 @@ func SentryRoute() gin.HandlerFunc {
 }
 
 // clientWentAway reports whether a panic only says that the connection broke off.
-// The reverse proxy raises http.ErrAbortHandler for that, over HTTP/3 too.
+// The reverse proxy raises http.ErrAbortHandler for that.
 func clientWentAway(recovered any) bool {
 	if recovered == http.ErrAbortHandler {
 		return true

@@ -18,6 +18,9 @@ vi.mock("workbox-cacheable-response", () => ({
 
 vi.mock("workbox-expiration", () => ({
   ExpirationPlugin: class {},
+  CacheExpiration: class {
+    delete = async () => undefined
+  },
 }))
 
 vi.mock("workbox-strategies", () => ({
@@ -58,6 +61,7 @@ function createMemoryCaches() {
         store.set(request.url, response.clone())
       },
       delete: async (request: Request) => store.delete(request.url),
+      keys: async () => [...store.keys()].map((url) => new Request(url)),
     }
   })
 
@@ -286,5 +290,181 @@ describe("service-worker media caching edge cases", () => {
     const normalImage = new Request("https://app.test/assets/logo.png")
     Object.defineProperty(normalImage, "destination", { value: "image" })
     expect(imageMatcher!({ url: new URL(normalImage.url), request: normalImage })).toBe(true)
+  })
+
+  it("serves a public media response when cache.put throws QuotaExceededError", async () => {
+    const originalOpen = cachesMock.open.getMockImplementation()!
+    cachesMock.open.mockImplementation(async (name: string) => {
+      const cache = await originalOpen(name)
+      if (name === "media-public:v2") {
+        return {
+          ...cache,
+          put: vi.fn(async () => {
+            throw new DOMException("Quota exceeded", "QuotaExceededError")
+          }),
+        }
+      }
+      return cache
+    })
+    fetchMock.mockResolvedValueOnce(
+      new Response("public-still-served", {
+        status: 200,
+        headers: { "Cache-Control": "public, max-age=60" },
+      })
+    )
+
+    const response = await media.handleMediaRequest(
+      "https://app.test/media/public-quota.png",
+      makeFetchEvent("client-a")
+    )
+
+    expect(response.status).toBe(200)
+    await expect(response.text()).resolves.toBe("public-still-served")
+  })
+
+  it("serves a private media response when cache.put throws QuotaExceededError and session remains active", async () => {
+    api.setSessionHash("hash-a", "hash-a:scope-1")
+
+    const postMessage = vi.fn(
+      (_msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
+        ports[0]?.postMessage({ sessionHash: "hash-a", sessionScope: "hash-a:scope-1" })
+      }
+    )
+    vi.stubGlobal("self", {
+      caches: cachesMock,
+      location: new URL("https://app.test/"),
+      clients: {
+        get: vi.fn(async () => ({ type: "window", postMessage })),
+      },
+    })
+    const originalOpen = cachesMock.open.getMockImplementation()!
+    cachesMock.open.mockImplementation(async (name: string) => {
+      const cache = await originalOpen(name)
+      if (name === "media-private:hash-a:scope-1") {
+        return {
+          ...cache,
+          put: vi.fn(async () => {
+            throw new DOMException("Quota exceeded", "QuotaExceededError")
+          }),
+        }
+      }
+      return cache
+    })
+    fetchMock.mockResolvedValueOnce(
+      new Response("private-still-served", {
+        status: 200,
+        headers: { "Cache-Control": "private" },
+      })
+    )
+
+    const response = await media.handleMediaRequest(
+      "https://app.test/media/private-quota.png",
+      makeFetchEvent("client-a")
+    )
+
+    expect(response.status).toBe(200)
+    await expect(response.text()).resolves.toBe("private-still-served")
+  })
+
+  it("returns an error response and deletes the stale private cache when QuotaExceededError occurs after session rotation", async () => {
+    api.setSessionHash("hash-a", "hash-a:scope-1")
+
+    const postMessage = vi.fn(
+      (_msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
+        ports[0]?.postMessage({ sessionHash: "hash-a", sessionScope: "hash-a:scope-1" })
+      }
+    )
+    vi.stubGlobal("self", {
+      caches: cachesMock,
+      location: new URL("https://app.test/"),
+      clients: {
+        get: vi.fn(async () => ({ type: "window", postMessage })),
+      },
+    })
+    const originalOpen = cachesMock.open.getMockImplementation()!
+    cachesMock.open.mockImplementation(async (name: string) => {
+      const cache = await originalOpen(name)
+      if (name === "media-private:hash-a:scope-1") {
+        return {
+          ...cache,
+          put: vi.fn(async () => {
+            api.setSessionHash("hash-b", "hash-b:scope-2")
+            throw new DOMException("Quota exceeded", "QuotaExceededError")
+          }),
+        }
+      }
+      return cache
+    })
+    fetchMock.mockResolvedValueOnce(
+      new Response("rotated-private", {
+        status: 200,
+        headers: { "Cache-Control": "private" },
+      })
+    )
+
+    const response = await media.handleMediaRequest(
+      "https://app.test/media/private-quota-rotated.png",
+      makeFetchEvent("client-a")
+    )
+
+    expect(response.type).toBe("error")
+    expect(cachesMock.delete).toHaveBeenCalledWith("media-private:hash-a:scope-1")
+  })
+
+  it("caps the public media cache at 200 entries by evicting the oldest entry", async () => {
+    for (let i = 0; i <= 200; i += 1) {
+      fetchMock.mockResolvedValueOnce(
+        new Response(`public-${i}`, {
+          status: 200,
+          headers: { "Cache-Control": "public, max-age=60" },
+        })
+      )
+      const response = await media.handleMediaRequest(
+        `https://app.test/media/public-${i}.png`,
+        makeFetchEvent("client-a")
+      )
+      expect(response.status).toBe(200)
+    }
+
+    const publicStore = cachesMock.stores.get("media-public:v2")
+    expect(publicStore?.size).toBe(200)
+    expect(publicStore?.get("https://app.test/media/public-0.png")).toBeUndefined()
+    expect(publicStore?.get("https://app.test/media/public-200.png")).toBeDefined()
+  })
+
+  it("caps the private media cache at 100 entries by evicting the oldest entry", async () => {
+    api.setSessionHash("hash-a", "hash-a:scope-1")
+
+    const postMessage = vi.fn(
+      (_msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
+        ports[0]?.postMessage({ sessionHash: "hash-a", sessionScope: "hash-a:scope-1" })
+      }
+    )
+    vi.stubGlobal("self", {
+      caches: cachesMock,
+      location: new URL("https://app.test/"),
+      clients: {
+        get: vi.fn(async () => ({ type: "window", postMessage })),
+      },
+    })
+
+    for (let i = 0; i <= 100; i += 1) {
+      fetchMock.mockResolvedValueOnce(
+        new Response(`private-${i}`, {
+          status: 200,
+          headers: { "Cache-Control": "private" },
+        })
+      )
+      const response = await media.handleMediaRequest(
+        `https://app.test/media/private-${i}.png`,
+        makeFetchEvent("client-a")
+      )
+      expect(response.status).toBe(200)
+    }
+
+    const privateStore = cachesMock.stores.get("media-private:hash-a:scope-1")
+    expect(privateStore?.size).toBe(100)
+    expect(privateStore?.get("https://app.test/media/private-0.png")).toBeUndefined()
+    expect(privateStore?.get("https://app.test/media/private-100.png")).toBeDefined()
   })
 })

@@ -75,17 +75,6 @@ class AppGeneralSettings(BaseAppSettings):
     metrics_basic_auth_username: str = ""
     metrics_basic_auth_password: str = ""
     metrics_allowlist: str | list[str] = ""
-    monitoring_heavy_probe_enabled: bool = False
-    presence_ping_min_interval_seconds: int = 5
-    presence_pubsub_enabled: bool = False
-    presence_pubsub_channel: str = "presence_updates"
-
-    # WebSocket connection settings.  Previously
-    # accessed via getattr(settings, ..., default) in connection_manager.py,
-    # which hid them from IDE autocomplete, type-checking, and .env docs.
-    ws_max_connections_per_user: int = 5
-    ws_message_rate: float = 5.0
-    ws_message_burst: float = 10.0
     # Moved from os.environ.get in api/ws/ticket.py to a proper
     # settings field so it is validated at startup, visible in .env docs, and
     # mockable in tests via Settings overrides.
@@ -168,16 +157,8 @@ class AppGeneralSettings(BaseAppSettings):
         return str(self.environment).lower() in _DEVELOPMENT_ENVIRONMENTS
 
     @property
-    def is_development_environment(self) -> bool:
-        return str(self.environment).lower() in _DEVELOPMENT_ENVIRONMENTS
-
-    @property
     def is_testing_environment(self) -> bool:
         return str(self.environment).lower() in {"test", "testing"}
-
-    @property
-    def is_production_like(self) -> bool:
-        return str(self.environment).lower() in {"production", "staging"}
 
     @property
     def metrics_allowlist_entries(self) -> list[str]:

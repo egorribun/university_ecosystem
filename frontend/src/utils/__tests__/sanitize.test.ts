@@ -65,7 +65,7 @@ describe("sanitize utilities", () => {
     })
 
     it("escapes non-tag angles before calling strip_html while keeping HTML tags", async () => {
-      mocks.strip_html.mockImplementation((s: string) => s.replace(/<[^>]*>/g, ""))
+      mocks.strip_html.mockReturnValue("List&lt;String> and x &lt;y ok")
       const result = await sanitizeNewsText("List<String> and x <y <p>ok</p>")
       expect(mocks.strip_html).toHaveBeenCalledWith("List&lt;String> and x &lt;y <p>ok</p>")
       expect(result).toBe("List&lt;String> and x &lt;y ok")

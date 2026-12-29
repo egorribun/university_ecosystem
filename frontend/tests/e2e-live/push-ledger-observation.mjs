@@ -17,7 +17,7 @@ const utcSecond = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/u
 const statuses = new Set(["sent", "gone", "error", "skipped_topic", "skipped_no_subscription"])
 const outboxStatuses = new Set(["pending", "processed", "failed"])
 
-export function pushLedgerQuery(notificationId, endpointSha256) {
+function pushLedgerQuery(notificationId, endpointSha256) {
   return `
 WITH notification AS (
   SELECT created_at FROM notifications WHERE id = '${notificationId}'
@@ -66,7 +66,7 @@ const failureClass = (detail) => {
   return typeof detail === "string" && detail.startsWith("exception:") ? "exception" : "transport"
 }
 
-export function describePushLedger(record) {
+function describePushLedger(record) {
   const { delivery, outbox } = record
   const row = !record.notification
     ? "no-notification"
@@ -93,7 +93,7 @@ export function describePushLedger(record) {
 // Runs inside the service worker. It only counts and passes every call through:
 // push events, the status of the worker's recipient check and the outcome of
 // showNotification. Nothing of a message, request or response is kept.
-export function installPushWorkerProbe() {
+function installPushWorkerProbe() {
   const worker = globalThis
   worker.__uePushProbe = { push: 0, check: "none", show: 0, rejected: 0 }
   if (worker.__uePushProbeInstalled) return
@@ -130,7 +130,7 @@ export function installPushWorkerProbe() {
 
 const readPushWorkerProbe = () => globalThis.__uePushProbe ?? null
 
-export function describePushWorker(state) {
+function describePushWorker(state) {
   if (!state) return "sw=gone"
   const check = state.check === "network" ? "network" : bounded(state.check, 100, 599)
   return `sw=watched sw-push=${bounded(state.push, 0, 99)} sw-check=${check} sw-show=${bounded(

@@ -739,25 +739,6 @@ def diagnose_observations(
     return _decode_frame(wire, expected_source_sha, expected_run_id)
 
 
-def decode_observations(
-    result: PrivateProcessResult,
-    *,
-    expected_source_sha: str,
-    expected_run_id: str,
-    now_ms: int,
-    deadline_ms: int,
-) -> ProbeObservations | None:
-    """Decode one source-bound, private, closed frame without echoing bad input."""
-    decoded = diagnose_observations(
-        result,
-        expected_source_sha=expected_source_sha,
-        expected_run_id=expected_run_id,
-        now_ms=now_ms,
-        deadline_ms=deadline_ms,
-    )
-    return decoded if isinstance(decoded, ProbeObservations) else None
-
-
 def _case_passes(case: CaseObservation, index: int) -> bool:
     expected = _EXPECTED_STATUSES[index]
     return (

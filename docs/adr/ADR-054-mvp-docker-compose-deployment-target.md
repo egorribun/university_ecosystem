@@ -106,6 +106,24 @@ so the public TCP/443 Helm egress exception above is unchanged.
 Revisit: after MVP, move push egress behind an egress proxy or an FQDN-aware
 policy together with the public-egress follow-up.
 
+## Addendum 2026-12-27: the Helm chart runs notifications-worker
+
+Finding: the reminder scan has no other scheduler. The backend's periodic loop
+only cleans up, the outbox worker only delivers events, and
+`POST /notifications/check-schedule` builds one user's reminders when that user
+opens the page. A release from the chart therefore sent no scheduled reminders.
+
+Change: the chart renders `notificationsWorker` (one pod, `Recreate`) with the
+`ue_worker` login. It gets no public egress: since the addenda of 2026-11-13 the
+scan stores notifications with `push_via_outbox_only`, so `outbox-worker` sends
+the pushes and this worker reaches only PostgreSQL, telemetry and DNS. The
+Compose attachment to `public` is unchanged.
+
+The worker sends nothing, but a push request is recorded only where both Web Push
+keys are configured (`_is_push_configured`), so with `webPush.publicKey` set the
+chart gives it the keys as it does the backend. Without them reminders are visible
+in the application only and no push request is queued.
+
 ## Addendum 2026-11-13b: outbox-worker public egress for Web Push
 
 Finding: the Web Push sender for `notification.delivery_requested` events is
@@ -136,7 +154,8 @@ private, shared and link-local ranges excepted. `outbox-worker` sends Web Push t
 browser push services, which have no fixed address set, so without this rule Web
 Push fails on Kubernetes (addendum 2026-11-13b). Outbound requests still pass the
 application SSRF guard, and the owner-declared `outboxWorkerHTTPSEgress` CIDRs keep
-their meaning for other external endpoints. `gateway`, `ws-hub`, `frontend` and
+their meaning for other external endpoints (removed with Elasticsearch by
+[ADR-066](ADR-066-search-in-postgresql.md)). `gateway`, `ws-hub`, `frontend` and
 `file-processor` stay without public TCP/443.
 
 The kind proof row `aud189-public-outbox` expects an allowed connection, while the

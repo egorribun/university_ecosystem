@@ -30,6 +30,8 @@ import { withExpectedConsole } from "@/tests/strictConsole"
 const i18n = createI18nInstance("en")
 const t = (key: string) => i18n.t(key)
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const initialData: NewsEditData = {
   title: "Student council update",
   content: "Applications close at the end of the month.",
@@ -334,7 +336,7 @@ describe("NewsCardEditDialog leave guard", () => {
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
     if (!fileInput) throw new Error("Image input not found")
     fireEvent.change(fileInput, {
-      target: { files: [new File(["image"], "cover.png", { type: "image/png" })] },
+      target: { files: [new File([PNG_BYTES], "cover.png", { type: "image/png" })] },
     })
     await user.click(screen.getByRole("button", { name: t("common:buttons.save") }))
     await waitFor(() => expect(postSpy).toHaveBeenCalledOnce())

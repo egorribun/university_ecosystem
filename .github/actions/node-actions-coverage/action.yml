@@ -43,6 +43,17 @@ runs:
       run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          # The capture tests record the installed versions in their snapshot.
+          read_tool() {
+            python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["tool_versions"][sys.argv[2]])' \
+              artifacts/coverage/node-actions/coverage-source-snapshot.json "$1"
+          }
+          ast_version="$(read_tool ast-v8-to-istanbul)"
+          parser_version="$(read_tool @babel/parser)"
+          v8_coverage_version="$(read_tool @bcoe/v8-coverage)"
+          lib_coverage_version="$(read_tool istanbul-lib-coverage)"
+          lib_report_version="$(read_tool istanbul-lib-report)"
+          reports_version="$(read_tool istanbul-reports)"
           python3 scripts/quality/coverage_provenance.py write \
             --repository-root "$GITHUB_WORKSPACE" \
             --output artifacts/coverage/node-actions/coverage-provenance.json \
@@ -58,12 +69,12 @@ runs:
             --artifact "node-actions-coverage-attempt-${RUN_ATTEMPT}" \
             --collected-at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
             --tool-version "node-actions-node=$(python3 -c 'import json; print(json.load(open("artifacts/coverage/node-actions/coverage-source-snapshot.json"))["node"])')" \
-            --tool-version ast-v8-to-istanbul=1.0.7 \
-            --tool-version @babel/parser=8.0.8 \
-            --tool-version @bcoe/v8-coverage=1.0.2 \
-            --tool-version istanbul-lib-coverage=3.2.2 \
-            --tool-version istanbul-lib-report=3.0.1 \
-            --tool-version istanbul-reports=3.2.0 \
+            --tool-version "ast-v8-to-istanbul=$ast_version" \
+            --tool-version "@babel/parser=$parser_version" \
+            --tool-version "@bcoe/v8-coverage=$v8_coverage_version" \
+            --tool-version "istanbul-lib-coverage=$lib_coverage_version" \
+            --tool-version "istanbul-lib-report=$lib_report_version" \
+            --tool-version "istanbul-reports=$reports_version" \
             --tool-version quality-provenance=2.0.0 \
             --report "node-actions|lcov|artifacts/coverage/node-actions/lcov.info|artifacts/coverage/node-actions/lcov.info" \
             --report "node-actions|istanbul-json|artifacts/coverage/node-actions/coverage-final.json|artifacts/coverage/node-actions/coverage-final.json"

@@ -13,7 +13,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from hypothesis import HealthCheck, given
+from hypothesis import HealthCheck, example, given
 from hypothesis import settings as hypo_settings
 from hypothesis import strategies as st
 from hypothesis.stateful import (
@@ -26,8 +26,6 @@ from hypothesis.stateful import (
 
 # ── 1. Pydantic serialization round-trip ───────────────────────────────────────
 
-# Use a simple bounded strategy for email-like strings
-_email_st = st.from_regex(r"[a-z]{3,8}@[a-z]{3,6}\.[a-z]{2,3}", fullmatch=True)
 _name_st = st.text(
     alphabet=st.characters(whitelist_categories=("L", "N", "Zs")),
     min_size=1,
@@ -207,14 +205,17 @@ def test_uuidv7_round_trip_timestamp(dt: datetime) -> None:
         unique=True,
     )
 )
+# Two instants of one millisecond, then the next millisecond.
+@example([datetime(2025, 1, 1, 0, 0, 0, microsecond) for microsecond in (1, 2, 1000)])
 def test_uuidv7_temporal_ordering(dts: list[datetime]) -> None:
-    """UUIDv7 sorting matches temporal ordering of their timestamps."""
+    """A later millisecond sorts later; within one millisecond no order is promised."""
     from app.utils.uuid_v7 import generate_uuid7
 
-    sorted_dts = sorted([dt.replace(tzinfo=UTC) for dt in dts])
-    uuids = [generate_uuid7(dt) for dt in sorted_dts]
+    instants = [dt.replace(tzinfo=UTC) for dt in dts]
+    ids = [generate_uuid7(dt) for dt in instants]
+    millis = [int(dt.timestamp() * 1000) for dt in instants]
 
-    assert uuids == sorted(uuids)
+    assert [ms for _, ms in sorted(zip(ids, millis, strict=True))] == sorted(millis)
 
 
 # ── 7. Sanitization Invariants ───────────────────────────────────────────────
@@ -254,22 +255,6 @@ def test_filename_sanitization_length_and_safe_chars(filename: str) -> None:
 
 
 # ── 8. Pagination Property Tests ──────────────────────────────────────────────
-
-
-@hypo_settings(max_examples=50)
-@given(limit=st.integers())
-def test_cursor_params_validation(limit: int) -> None:
-    """CursorParams restricts limit to 1 <= limit <= 100."""
-    from pydantic import ValidationError
-
-    from app.utils.pagination import CursorParams
-
-    if 1 <= limit <= 100:
-        params = CursorParams(limit=limit)
-        assert params.limit == limit
-    else:
-        with pytest.raises(ValidationError):
-            CursorParams(limit=limit)
 
 
 class CircuitBreakerStateMachine(RuleBasedStateMachine):
@@ -432,21 +417,6 @@ class LockoutLifecycleStateMachine(RuleBasedStateMachine):
 
 
 TestLockoutLifecycleStateMachine = LockoutLifecycleStateMachine.TestCase
-
-
-@hypo_settings(max_examples=50)
-@given(
-    val=st.one_of(
-        st.integers(min_value=-100000, max_value=100000), st.text(max_size=100)
-    )
-)
-def test_cursor_encoding_round_trip(val: int | str) -> None:
-    """Opaque cursor encoding is fully reversible."""
-    from app.utils.pagination import decode_cursor, encode_cursor
-
-    encoded = encode_cursor(val)
-    decoded = decode_cursor(encoded)
-    assert decoded == str(val)
 
 
 @hypo_settings(max_examples=50)

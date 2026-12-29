@@ -21,7 +21,6 @@
 #   MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE=/etc/university/secrets/mfa_totp_encryption_keys
 #   VAPID_PRIVATE_KEY_SOURCE_FILE=/etc/university/secrets/vapid_private_key
 #   AUDIT_LOG_SECRET_SOURCE_FILE=/etc/university/secrets/audit_log_secret
-#   ELASTICSEARCH_PASSWORD_SOURCE_FILE=/etc/university/secrets/elasticsearch_password
 #   INTERNAL_AUTH_TOKEN_SOURCE_FILE=/etc/university/secrets/internal_auth_token
 #   INTERNAL_HMAC_SECRET_SOURCE_FILE=/etc/university/secrets/internal_hmac_secret
 #   SPICEDB_PRESHARED_KEY_SOURCE_FILE=/etc/university/secrets/spicedb_preshared_key
@@ -50,14 +49,13 @@
 # Every path above is required. Only the VAPID private source may be an empty
 # regular file, and only while Web Push is disabled. Never generate placeholder
 # credentials.
-# The operator also supplies ELASTICSEARCH_URL (HTTPS), a TLS-capable
-# SPICEDB_ENDPOINT, and EVENT_FILE_SCANNER_HOST; Compose fails rendering when any
-# is absent. The bundled SpiceDB service is configured without TLS, so production
+# The operator also supplies a TLS-capable SPICEDB_ENDPOINT and
+# EVENT_FILE_SCANNER_HOST; Compose fails rendering when either is absent. The bundled SpiceDB service is configured without TLS, so production
 # API calls must target a separately managed TLS endpoint while retaining the
 # forced-TLS client guard. EVENT_FILE_SCANNER_PORT defaults to clamd's existing
 # 3310 setting. The scanner host must be reachable from the backend container;
 # 127.0.0.1 refers to that container. No scanner is provisioned here, and render
-# checks do not prove search, SpiceDB, or scanner connectivity or production readiness.
+# checks do not prove SpiceDB or scanner connectivity or production readiness.
 # Uploads live in the bundled S3-compatible `minio` service (SeaweedFS), the same
 # object store the backup snapshot covers. The two STORAGE_S3_* source files hold
 # the S3 key pair and must equal MINIO_ROOT_USER and MINIO_ROOT_PASSWORD from the
@@ -155,8 +153,6 @@ secrets:
     file: ${VAPID_PRIVATE_KEY_SOURCE_FILE:?Set VAPID_PRIVATE_KEY_SOURCE_FILE for production}
   audit_log_secret:
     file: ${AUDIT_LOG_SECRET_SOURCE_FILE:?Set AUDIT_LOG_SECRET_SOURCE_FILE for production}
-  elasticsearch_password:
-    file: ${ELASTICSEARCH_PASSWORD_SOURCE_FILE:?Set ELASTICSEARCH_PASSWORD_SOURCE_FILE for production}
   internal_auth_token:
     file: ${INTERNAL_AUTH_TOKEN_SOURCE_FILE:?Set INTERNAL_AUTH_TOKEN_SOURCE_FILE for production}
   internal_hmac_secret:
@@ -209,7 +205,6 @@ services:
       - mfa_totp_encryption_keys
       - vapid_private_key
       - audit_log_secret
-      - elasticsearch_password
       - internal_auth_token
       - internal_hmac_secret
       - spicedb_preshared_key
@@ -277,7 +272,6 @@ services:
       # The container root is read-only. Gunicorn keeps its control socket under
       # $HOME/.gunicorn, so point HOME at the writable /tmp tmpfs below.
       HOME: /tmp
-      MINIO_SECURE: "true"
       STORAGE_BACKEND: minio
       STORAGE_S3_BUCKET: uploads
       STORAGE_S3_REGION: us-east-1
@@ -285,14 +279,12 @@ services:
       STORAGE_S3_BASE_URL: ${STORAGE_S3_BASE_URL:-https://${PUBLIC_HOSTNAME}/api/v1/img}
       STORAGE_S3_ACCESS_KEY_ID_FILE: /run/secrets/storage_s3_access_key_id
       STORAGE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/storage_s3_secret_access_key
-      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
       EVENT_FILE_SCANNER_ENABLED: "true"
       EVENT_FILE_SCANNER_HOST: ${EVENT_FILE_SCANNER_HOST:?Set reachable clamd EVENT_FILE_SCANNER_HOST for production}
       EVENT_FILE_SCANNER_PORT: ${EVENT_FILE_SCANNER_PORT:-3310}
       RATE_LIMIT_STORAGE_URI_FILE: /run/secrets/rate_limit_storage_uri
       AUDIT_LOG_SECRET_FILE: /run/secrets/audit_log_secret
-      ELASTICSEARCH_PASSWORD_FILE: /run/secrets/elasticsearch_password
       INTERNAL_AUTH_TOKEN_FILE: /run/secrets/internal_auth_token
       INTERNAL_HMAC_SECRET_FILE: /run/secrets/internal_hmac_secret
       SPICEDB_PRESHARED_KEY_FILE: /run/secrets/spicedb_preshared_key
@@ -358,7 +350,6 @@ services:
       - rate_limit_storage_uri
       - vapid_private_key
       - audit_log_secret
-      - elasticsearch_password
       - internal_auth_token
       - internal_hmac_secret
       - spicedb_preshared_key
@@ -398,8 +389,6 @@ services:
       DATABASE_URL_FILE: /run/secrets/notifications_database_url
       NATS_AUTH_TOKEN_FILE: /run/secrets/nats_auth_token
       VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid_private_key
-      MINIO_SECURE: "true"
-      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
       EVENT_FILE_SCANNER_ENABLED: "true"
       EVENT_FILE_SCANNER_HOST: ${EVENT_FILE_SCANNER_HOST:?Set reachable clamd EVENT_FILE_SCANNER_HOST for production}
@@ -413,11 +402,9 @@ services:
       INTERNAL_AUTH_TOKEN: !reset null
       RATE_LIMIT_STORAGE_URI: !reset null
       AUDIT_LOG_SECRET: !reset null
-      ELASTICSEARCH_PASSWORD: !reset null
       CACHE_REDIS_URL_FILE: /run/secrets/cache_redis_url
       RATE_LIMIT_STORAGE_URI_FILE: /run/secrets/rate_limit_storage_uri
       AUDIT_LOG_SECRET_FILE: /run/secrets/audit_log_secret
-      ELASTICSEARCH_PASSWORD_FILE: /run/secrets/elasticsearch_password
       INTERNAL_AUTH_TOKEN_FILE: /run/secrets/internal_auth_token
       INTERNAL_HMAC_SECRET_FILE: /run/secrets/internal_hmac_secret
       SPICEDB_PRESHARED_KEY_FILE: /run/secrets/spicedb_preshared_key
@@ -462,7 +449,6 @@ services:
       - storage_s3_access_key_id
       - storage_s3_secret_access_key
       - audit_log_secret
-      - elasticsearch_password
       - internal_auth_token
       - internal_hmac_secret
       - spicedb_preshared_key
@@ -488,8 +474,6 @@ services:
       SECRET_KEY_FILE: /run/secrets/secret_key
       DATABASE_URL_FILE: /run/secrets/database_url
       NATS_AUTH_TOKEN_FILE: /run/secrets/nats_auth_token
-      MINIO_SECURE: "true"
-      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
       EVENT_FILE_SCANNER_ENABLED: "true"
       EVENT_FILE_SCANNER_HOST: ${EVENT_FILE_SCANNER_HOST:?Set reachable clamd EVENT_FILE_SCANNER_HOST for production}
@@ -504,10 +488,8 @@ services:
       INTERNAL_AUTH_TOKEN: !reset null
       RATE_LIMIT_STORAGE_URI: !reset null
       AUDIT_LOG_SECRET: !reset null
-      ELASTICSEARCH_PASSWORD: !reset null
       CACHE_REDIS_URL_FILE: /run/secrets/cache_redis_url
       AUDIT_LOG_SECRET_FILE: /run/secrets/audit_log_secret
-      ELASTICSEARCH_PASSWORD_FILE: /run/secrets/elasticsearch_password
       INTERNAL_AUTH_TOKEN_FILE: /run/secrets/internal_auth_token
       INTERNAL_HMAC_SECRET_FILE: /run/secrets/internal_hmac_secret
       SPICEDB_PRESHARED_KEY_FILE: /run/secrets/spicedb_preshared_key
@@ -545,6 +527,8 @@ services:
     depends_on:
       pgbouncer:
         condition: service_healthy
+    networks:
+      - service_net
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -586,7 +570,6 @@ services:
       - revocation_redis_url
       - mfa_totp_encryption_keys
       - audit_log_secret
-      - elasticsearch_password
       - internal_auth_token
       - internal_hmac_secret
       - spicedb_preshared_key
@@ -614,8 +597,6 @@ services:
       MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE: !reset null
       SECRET_KEY_FILE: /run/secrets/secret_key
       DATABASE_URL_FILE: /run/secrets/migration_database_url
-      MINIO_SECURE: "true"
-      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
       EVENT_FILE_SCANNER_ENABLED: "true"
       EVENT_FILE_SCANNER_HOST: ${EVENT_FILE_SCANNER_HOST:?Set reachable clamd EVENT_FILE_SCANNER_HOST for production}
@@ -631,12 +612,10 @@ services:
       NATS_AUTH_TOKEN: !reset null
       RATE_LIMIT_STORAGE_URI: !reset null
       AUDIT_LOG_SECRET: !reset null
-      ELASTICSEARCH_PASSWORD: !reset null
       NATS_AUTH_TOKEN_FILE: /run/secrets/nats_auth_token
       CACHE_REDIS_URL_FILE: /run/secrets/cache_redis_url
       REVOCATION_REDIS_URL_FILE: /run/secrets/revocation_redis_url
       AUDIT_LOG_SECRET_FILE: /run/secrets/audit_log_secret
-      ELASTICSEARCH_PASSWORD_FILE: /run/secrets/elasticsearch_password
       INTERNAL_AUTH_TOKEN_FILE: /run/secrets/internal_auth_token
       INTERNAL_HMAC_SECRET_FILE: /run/secrets/internal_hmac_secret
       SPICEDB_PRESHARED_KEY_FILE: /run/secrets/spicedb_preshared_key
@@ -933,8 +912,6 @@ services:
   temporal:
     restart: unless-stopped
   temporal-ui:
-    restart: unless-stopped
-  pyroscope:
     restart: unless-stopped
 
   # ACME_EMAIL and PUBLIC_HOSTNAME default to development values in the base file

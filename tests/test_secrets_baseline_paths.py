@@ -21,7 +21,6 @@ from scripts.run_detect_secrets import (
 )
 from scripts.secrets_baseline import (
     _acquire_with_retry,
-    canonicalize_baseline_file,
     canonicalize_document,
 )
 from scripts.verify_secrets_baseline import (
@@ -112,21 +111,6 @@ def test_canonicalize_document_merges_windows_and_posix_result_paths() -> None:
     assert canonical["results"]["tests/test_auth.py"] == [
         _finding("tests/test_auth.py")
     ]
-
-
-def test_canonicalize_baseline_file_is_idempotent(tmp_path: Path) -> None:
-    baseline = tmp_path / ".secrets.baseline"
-    baseline.write_text(
-        json.dumps({"results": {r"app\core.py": [_finding(r"app\core.py")]}}),
-        encoding="utf-8",
-    )
-
-    assert canonicalize_baseline_file(baseline) is True
-    first = baseline.read_bytes()
-    assert canonicalize_baseline_file(baseline) is False
-    assert baseline.read_bytes() == first
-    assert b"app/core.py" in first
-    assert b"app\\\\core.py" not in first
 
 
 def test_hook_arguments_are_posix_normalized_without_changing_options() -> None:
@@ -592,7 +576,9 @@ def test_canonicalizer_retries_when_content_changes_before_replace(
 
     monkeypatch.setattr(baseline_module, "_replace_if_unchanged", concurrent_update)
 
-    assert canonicalize_baseline_file(baseline) is True
+    with baseline_module._baseline_lock(baseline):
+        assert baseline_module._canonicalize_baseline_file_unlocked(baseline) is True
+        assert baseline_module._canonicalize_baseline_file_unlocked(baseline) is False
     assert list(json.loads(baseline.read_text(encoding="utf-8"))["results"]) == [
         "app/two.py"
     ]

@@ -114,7 +114,6 @@ COVERAGE_SCOPE_ROOTS = {
     "go-shared": (
         "services/pkg/logging",
         "services/pkg/spiffe",
-        "services/pkg/spicedb",
     ),
     "rust-native": ("native/rust_ext",),
     "rust-wasm-sanitizer": ("frontend/wasm-sanitizer",),
@@ -131,7 +130,6 @@ SOURCE_ROOTS = {
     "go-shared": (
         "services/pkg/logging",
         "services/pkg/spiffe",
-        "services/pkg/spicedb",
     ),
     "rust-native": ("native/rust_ext",),
     "rust-wasm-sanitizer": ("frontend/wasm-sanitizer",),
@@ -186,16 +184,13 @@ CANONICAL_REPORT_DECLARATIONS = frozenset(
     for component, reports in SUPPORTED_REPORTS.items()
     for report_format, path in reports
 )
-CANONICAL_RAW_ARTIFACTS = frozenset(
-    path for _, _, path in CANONICAL_REPORT_DECLARATIONS
-)
 GO_COMPONENTS = frozenset({"go-gateway", "go-ws-hub", "go-file-processor", "go-shared"})
 RUST_COMPONENTS = frozenset({"rust-native", "rust-wasm-sanitizer", "rust-crypto"})
 # ``go test -coverprofile`` records import paths rather than repository paths.
 # Keep the accepted module-prefix map explicit and component-scoped so a report
-# cannot introduce an arbitrary path alias.  The shared component contains four
-# independent Go modules; all four must normalize before the profiles are merged
-# or a later Tier0 source (notably SpiceDB) is lost behind the first parse error.
+# cannot introduce an arbitrary path alias.  The shared component contains two
+# independent Go modules; both must normalize before the profiles are merged or a
+# later Tier0 source is lost behind the first parse error.
 GO_MODULE_SOURCE_PREFIXES: dict[
     str, tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]
 ] = {
@@ -237,16 +232,6 @@ GO_MODULE_SOURCE_PREFIXES: dict[
                 "spiffe",
             ),
             ("services", "pkg", "spiffe"),
-        ),
-        (
-            (
-                "github.com",
-                "university-ecosystem",
-                "services",
-                "pkg",
-                "spicedb",
-            ),
-            ("services", "pkg", "spicedb"),
         ),
     ),
 }

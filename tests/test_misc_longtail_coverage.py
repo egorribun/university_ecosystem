@@ -1,6 +1,6 @@
 """Long Tail coverage tests.
 
-Targets remaining from_dict() on domain events, schema validators,
+Targets domain events, schema validators,
 model edge cases, CQRS commands, notification templates, localization,
 sanitization, retry, request coalescing, privacy cleanup, and misc utilities.
 """
@@ -10,82 +10,6 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
-
-# ===========================================================================
-# Domain Events — remaining from_dict() methods
-# ===========================================================================
-
-
-class TestRemainingEventFromDict:
-    def test_event_updated_from_dict(self):
-        from app.core.events import EventUpdated
-
-        data = {"event_id_entity": str(uuid.uuid4()), "title": "Updated Event"}
-        event = EventUpdated.from_dict(data)
-        assert event.title == "Updated Event"
-
-    def test_event_registration_from_dict(self):
-        from app.core.events import EventRegistration
-
-        data = {
-            "event_id_entity": str(uuid.uuid4()),
-            "user_id": str(uuid.uuid4()),
-        }
-        event = EventRegistration.from_dict(data)
-        assert event.user_id is not None
-
-    def test_news_created_from_dict(self):
-        from app.core.events import NewsCreated
-
-        data = {"news_id": str(uuid.uuid4()), "title": "Breaking News"}
-        event = NewsCreated.from_dict(data)
-        assert event.title == "Breaking News"
-
-    def test_news_updated_from_dict(self):
-        from app.core.events import NewsUpdated
-
-        data = {"news_id": str(uuid.uuid4()), "title": "Corrected News"}
-        event = NewsUpdated.from_dict(data)
-        assert event.title == "Corrected News"
-
-    def test_attachment_cleanup_from_dict(self):
-        from app.core.events import AttachmentCleanupRequested
-
-        data = {
-            "chat_id": str(uuid.uuid4()),
-            "attachment_urls": ["https://s3/file1.pdf", "https://s3/file2.png"],
-        }
-        event = AttachmentCleanupRequested.from_dict(data)
-        assert len(event.attachment_urls) == 2
-
-    def test_notification_sent_from_dict(self):
-        from app.core.events import NotificationSent
-
-        data = {"notification_id": str(uuid.uuid4()), "user_id": str(uuid.uuid4())}
-        event = NotificationSent.from_dict(data)
-        assert event.user_id is not None
-
-    def test_all_from_dict_strip_schema_version(self):
-        """All from_dict implementations should handle _schema_version."""
-        from app.core.events import (
-            AttachmentCleanupRequested,
-            EventRegistration,
-            EventUpdated,
-            NewsCreated,
-            NewsUpdated,
-        )
-
-        for EventCls in [
-            EventUpdated,
-            EventRegistration,
-            NewsCreated,
-            NewsUpdated,
-            AttachmentCleanupRequested,
-        ]:
-            data = {"_schema_version": 2}
-            event = EventCls.from_dict(data)
-            assert event is not None
-
 
 # ===========================================================================
 # Schema validators

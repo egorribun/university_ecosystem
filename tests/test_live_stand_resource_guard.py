@@ -459,19 +459,19 @@ def test_resource_fingerprint_ignores_non_identity_volume_metadata(
         )
 
     monkeypatch.setattr(live_stand.subprocess, "run", compose_config)
-    first = live_stand._compose_resource_fingerprint(
+    first = live_stand._compose_resource_evidence(
         worktree, _PROJECT_NAME, _valid_published_ports()
-    )
+    ).fingerprint
     resolved["volumes"]["app-data"]["driver_opts"]["fixture_option"] = "second-value"
-    second = live_stand._compose_resource_fingerprint(
+    second = live_stand._compose_resource_evidence(
         worktree, _PROJECT_NAME, _valid_published_ports()
-    )
+    ).fingerprint
 
     assert first == second
     resolved["services"]["backend"]["volumes"][0]["target"] = "/var/lib/other"
-    redirected = live_stand._compose_resource_fingerprint(
+    redirected = live_stand._compose_resource_evidence(
         worktree, _PROJECT_NAME, _valid_published_ports()
-    )
+    ).fingerprint
     assert redirected != first
 
 
@@ -508,13 +508,13 @@ def test_resource_fingerprint_tracks_service_network_attachment(
         )
 
     monkeypatch.setattr(live_stand.subprocess, "run", compose_config)
-    public = live_stand._compose_resource_fingerprint(
+    public = live_stand._compose_resource_evidence(
         worktree, _PROJECT_NAME, _valid_published_ports()
-    )
+    ).fingerprint
     resolved["services"]["backend"]["networks"] = {"internal": None}
-    internal = live_stand._compose_resource_fingerprint(
+    internal = live_stand._compose_resource_evidence(
         worktree, _PROJECT_NAME, _valid_published_ports()
-    )
+    ).fingerprint
 
     assert public != internal
 

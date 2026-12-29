@@ -14,7 +14,6 @@ from app.services.auth.login_session_manager import LoginSessionManager
 from app.services.auth.mfa_coordinator import MfaCoordinator
 from app.services.auth.redis_session import RedisSessionService
 from app.services.auth_service import AuthService
-from app.services.geolocation import GeolocationService
 from app.services.session_service import SessionService
 from app.services.user.profile_service import UserProfileService
 
@@ -47,13 +46,11 @@ class AuthProvider(Provider):
         self,
         session_service: SessionService,
         redis_session: RedisSessionService,
-        geolocation_service: GeolocationService,
         audit: AuditService,
     ) -> LoginSessionManager:
         return LoginSessionManager(
             session_service=session_service,
             redis_session_service=redis_session,
-            geolocation_service=geolocation_service,
             audit=audit,
         )
 

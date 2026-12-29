@@ -81,7 +81,6 @@ async def test_handle_stats_query_valid_invalid_and_not_modified(monkeypatch):
     payload = await stats._handle_stats_query(
         "grades",
         "90D",
-        True,
         "old",
         _request(),
         response,
@@ -92,12 +91,11 @@ async def test_handle_stats_query_valid_invalid_and_not_modified(monkeypatch):
     assert response.headers["Content-Language"] == "ru"
     assert handler.queries[0].kind == "grades"
     assert handler.queries[0].period_days == 90
-    assert handler.queries[0].skip_cache is True
+    assert handler.queries[0].skip_cache is False
 
     not_modified = await stats._handle_stats_query(
         "unknown",
         "7d",
-        False,
         "etag",
         _request(),
         Response(),
@@ -127,7 +125,6 @@ async def test_individual_stats_routes_delegate_to_expected_kind():
             request=request,
             response=response,
             period="30d",
-            skip_cache=False,
             if_none_match=None,
             user=user,
             provides={"GetStatsHandler": handler},
@@ -152,7 +149,6 @@ async def test_stats_summary_combines_subqueries_and_handles_304(monkeypatch):
         _request(),
         response,
         period="180d",
-        skip_cache=True,
         if_none_match=None,
         user=_user(),
         provides={"GetStatsHandler": handler},
@@ -182,7 +178,6 @@ async def test_stats_summary_combines_subqueries_and_handles_304(monkeypatch):
         _request(),
         Response(),
         period="180d",
-        skip_cache=False,
         if_none_match=combined,
         user=_user(),
         provides={"GetStatsHandler": not_modified_handler},
@@ -229,7 +224,6 @@ async def test_both_stats_answers_name_their_language_and_cache_keys(
     result = await stats._handle_stats_query(
         "grades",
         "30d",
-        False,
         None,
         request,
         response,
@@ -241,3 +235,12 @@ async def test_both_stats_answers_name_their_language_and_cache_keys(
     assert answered.headers["Content-Language"] == "en"
     assert answered.headers["Vary"] == "Accept-Language, Cookie, Authorization"
     assert answered.headers["ETag"] == stats.format_etag("tag")
+
+
+def test_stats_routes_do_not_expose_skip_cache_query_param():
+    from app.main import app
+
+    paths = app.openapi()["paths"]
+    for suffix in ("attendance", "grades", "participation", "summary"):
+        params = paths[f"/api/v1/stats/{suffix}"]["get"].get("parameters", [])
+        assert all(param.get("name") != "skip_cache" for param in params), suffix

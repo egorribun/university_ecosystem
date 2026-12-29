@@ -500,27 +500,6 @@
     },
     {
       "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [],
-      "id": "app.api.cwv:create_cwv_envelope:POST:/envelope",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "inject"
-      ],
-      "id": "app.api.cwv:ingest_cwv_observation:POST:/observations",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
         "app.api.deps.auth.get_current_admin_user_from_dishka"
       ],
       "dishka_signals": [
@@ -711,18 +690,6 @@
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
       "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "inject"
-      ],
-      "id": "app.api.events:get_event_files:GET:/{event_id}/files",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [
         "FromDishka[EventService]",
         "inject"
       ],
@@ -876,6 +843,16 @@
     },
     {
       "dishka_dependencies": [],
+      "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
+        "inject"
+      ],
+      "id": "app.api.internal.chat:presence_changes:POST:/presence-changes",
+      "legacy_dependencies": [],
+      "ownership": "worker_internal"
+    },
+    {
+      "dishka_dependencies": [],
       "dishka_signals": [],
       "id": "app.api.internal.csp_report:receive_csp_report:POST:",
       "legacy_dependencies": [],
@@ -1011,44 +988,6 @@
         "inject"
       ],
       "id": "app.api.news:upload_news_image:POST:/upload_image",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)]",
-        "inject"
-      ],
-      "id": "app.api.notification_dead_letters:list_notification_dead_letters:GET:",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "FromDishka[SecureAuditService]",
-        "inject"
-      ],
-      "id": "app.api.notification_dead_letters:purge_notification_dead_letters:POST:/purge",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "FromDishka[SecureAuditService]",
-        "inject"
-      ],
-      "id": "app.api.notification_dead_letters:retry_notification_dead_letters:POST:/retry",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
     },
@@ -1233,9 +1172,8 @@
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
       "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
         "FromDishka[ChatQueryService]",
-        "FromDishka[SearchListingService]",
-        "FromDishka[SearchService]",
         "inject"
       ],
       "id": "app.api.search:unified_search:GET:",
@@ -1441,19 +1379,6 @@
     },
     {
       "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_auth_dto",
-        "app.api.deps.auth.require_fresh_mfa"
-      ],
-      "dishka_signals": [
-        "FromDishka[UserComplianceService]",
-        "inject"
-      ],
-      "id": "app.api.users:delete_current_user_account:POST:/me/delete",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
         "app.api.deps.auth.get_current_admin_user_from_dishka",
         "app.api.deps.auth.require_fresh_mfa"
       ],
@@ -1462,19 +1387,6 @@
         "inject"
       ],
       "id": "app.api.users:delete_user_admin:DELETE:/{user_id}",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_auth_dto",
-        "app.api.deps.auth.require_fresh_mfa"
-      ],
-      "dishka_signals": [
-        "FromDishka[UserComplianceService]",
-        "inject"
-      ],
-      "id": "app.api.users:export_current_user_data:POST:/me/export",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
     },
@@ -1585,13 +1497,6 @@
       "id": "app.api.users:verify_email_change:POST:/me/email/confirm",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [],
-      "dishka_signals": [],
-      "id": "app.api.websocket:websocket_chat:WEBSOCKET:/chat",
-      "legacy_dependencies": [],
-      "ownership": "websocket_session"
     },
     {
       "dishka_dependencies": [],
@@ -1733,9 +1638,8 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 133,
+    "canonical_dishka": 125,
     "public_no_db": 10,
-    "websocket_session": 1,
-    "worker_internal": 2
+    "worker_internal": 3
   }
 }

@@ -48,6 +48,20 @@ import {
   NewsDetailEditDialog,
 } from "@/components/news/NewsDetailEditDialog"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const oversizedPng = (size: number) => {
+  const bytes = new Uint8Array(size)
+  bytes.set(PNG_BYTES)
+  return new File([bytes], "photo", { type: "image/png" })
+}
+const emptyJpeg = () => new File([], "empty.jpg", { type: "image/jpeg" })
+const fakeHeicAsJpeg = () =>
+  new File(
+    [new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63])],
+    "photo.jpg",
+    { type: "image/jpeg" }
+  )
+
 const initialData = {
   title: "Запуск новой кампусной экосистемы",
   content: "Единая платформа: расписание, новости, события и мессенджер.",
@@ -205,8 +219,8 @@ describe("NewsDetailEditDialog mutation contracts", () => {
     const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
     const view = renderDialog()
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-    const firstFile = new File(["first"], "first.png", { type: "image/png" })
-    const secondFile = new File(["second"], "second.png", { type: "image/png" })
+    const firstFile = new File([PNG_BYTES], "first.png", { type: "image/png" })
+    const secondFile = new File([PNG_BYTES], "second.png", { type: "image/png" })
 
     fireEvent.change(fileInput, { target: { files: [firstFile] } })
     await waitFor(() => expect(createObjectURL).toHaveBeenCalledWith(firstFile))
@@ -235,7 +249,7 @@ describe("NewsDetailEditDialog mutation contracts", () => {
   })
 
   it("normalizes missing and empty file selections before preview work", () => {
-    const file = new File(["image"], "image.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "image.png", { type: "image/png" })
 
     expect(getSelectedNewsImageFile(undefined)).toBeUndefined()
     expect(getSelectedNewsImageFile(null)).toBeUndefined()
@@ -522,7 +536,7 @@ describe("NewsDetailEditDialog mutation contracts", () => {
     renderDialog()
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
     fireEvent.change(fileInput, {
-      target: { files: [new File(["x"], "x.png", { type: "image/png" })] },
+      target: { files: [new File([PNG_BYTES], "x.png", { type: "image/png" })] },
     })
     expect(await screen.findByText("common:buttons.changePhoto")).toBeInTheDocument()
 
@@ -547,7 +561,7 @@ describe("NewsDetailEditDialog mutation contracts", () => {
     const view = renderDialog()
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
     fireEvent.change(fileInput, {
-      target: { files: [new File(["x"], "x.png", { type: "image/png" })] },
+      target: { files: [new File([PNG_BYTES], "x.png", { type: "image/png" })] },
     })
     expect(await screen.findByText("common:buttons.changePhoto")).toBeInTheDocument()
 
@@ -763,10 +777,10 @@ describe("NewsDetailEditDialog mutation contracts", () => {
     const view = renderDialog()
 
     try {
-      const file = new File(["draft"], "draft.png", { type: "image/png" })
+      const file = new File([PNG_BYTES], "draft.png", { type: "image/png" })
       const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
       fireEvent.change(input, { target: { files: [file] } })
-      expect(create).toHaveBeenCalledWith(file)
+      await waitFor(() => expect(create).toHaveBeenCalledWith(file))
       view.rerender(
         <QueryClientProvider client={view.client}>
           <NewsDetailEditDialog
@@ -824,10 +838,12 @@ describe("NewsDetailEditDialog mutation contracts", () => {
       }
 
       try {
-        const file = new File(["previous"], "previous.png", { type: "image/png" })
+        const file = new File([PNG_BYTES], "previous.png", { type: "image/png" })
         const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
         fireEvent.change(input, { target: { files: [file] } })
-        expect(screen.getByTestId("edit-preview")).toHaveAttribute("src", "blob:previous-session")
+        await waitFor(() =>
+          expect(screen.getByTestId("edit-preview")).toHaveAttribute("src", "blob:previous-session")
+        )
 
         const newsId = boundary === "new-item" ? "news-next" : "news-contract"
         const language = boundary === "language" ? "en" : "ru"
@@ -952,25 +968,144 @@ describe("NewsDetailEditDialog mutation contracts", () => {
   })
 
   it.each([
-    ["a GIF", "image/gif", 4, "news:form.validation.imageFormats"],
-    ["a photo above 5 MB", "image/png", 5 * 1024 * 1024 + 1, "news:form.validation.imageMaxSize"],
-  ])("says why %s is not taken and uploads nothing", async (_name, type, size, reason) => {
+    [
+      "a GIF",
+      new File([new Uint8Array(4)], "photo", { type: "image/gif" }),
+      "news:form.validation.imageFormats",
+    ],
+    ["a photo above 5 MB", oversizedPng(5 * 1024 * 1024 + 1), "news:form.validation.imageMaxSize"],
+  ])("says why %s is not taken and uploads nothing", async (_name, file, reason) => {
     renderDialog()
     const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
 
     fireEvent.change(input, {
-      target: { files: [new File([new Uint8Array(size)], "photo", { type })] },
+      target: { files: [file] },
     })
 
-    expect(screen.getByRole("alert")).toHaveTextContent(reason)
+    expect(await screen.findByRole("alert")).toHaveTextContent(reason)
     expect(screen.getByRole("button", { name: "common:buttons.uploadPhoto" })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
     await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
     expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
 
     fireEvent.change(input, {
-      target: { files: [new File(["png"], "photo.png", { type: "image/png" })] },
+      target: { files: [new File([PNG_BYTES], "photo.png", { type: "image/png" })] },
     })
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
+  })
+
+  it("awaits a pending header check on save, uploads once without double submit, and aborts cleanly on refusal or close", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:deferred-check")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const makeDeferredFile = (name: string) => {
+      let resolveBuffer!: (buffer: ArrayBuffer) => void
+      const pending = new Promise<ArrayBuffer>((resolve) => {
+        resolveBuffer = resolve
+      })
+      const file = new File([PNG_BYTES], name, { type: "image/png" })
+      vi.spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+      return { file, resolveBuffer }
+    }
+
+    const first = makeDeferredFile("valid.png")
+    const view = renderDialog()
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const saveButton = screen.getByRole("button", { name: "common:buttons.save" })
+
+    fireEvent.change(input, { target: { files: [first.file] } })
+    act(() => {
+      fireEvent.click(saveButton)
+      fireEvent.click(saveButton)
+    })
+    expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
+    expect(apiMocks.updateNews).not.toHaveBeenCalled()
+
+    await act(async () => {
+      first.resolveBuffer(PNG_BYTES.buffer.slice(0))
+    })
+    await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
+    expect(apiMocks.uploadNewsImage).toHaveBeenCalledExactlyOnceWith(
+      first.file,
+      expect.any(AbortSignal)
+    )
+
+    apiMocks.uploadNewsImage.mockClear()
+    apiMocks.updateNews.mockClear()
+
+    const refused = makeDeferredFile("fake.png")
+    fireEvent.change(input, { target: { files: [refused.file] } })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeEnabled()
+    )
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await act(async () => {
+      refused.resolveBuffer(new Uint8Array([0x00, 0x00, 0x00, 0x18]).buffer)
+    })
+    expect(await screen.findByRole("alert")).toHaveTextContent("news:form.validation.imageFormats")
+    expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
+    expect(apiMocks.updateNews).not.toHaveBeenCalled()
+
+    const closed = makeDeferredFile("closed.png")
+    fireEvent.change(input, { target: { files: [closed.file] } })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeEnabled()
+    )
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <NewsDetailEditDialog {...makeProps({ open: false })} />
+      </QueryClientProvider>
+    )
+    await act(async () => {
+      closed.resolveBuffer(PNG_BYTES.buffer.slice(0))
+    })
+    expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
+    expect(apiMocks.updateNews).not.toHaveBeenCalled()
+
+    let resolveLateUpload!: (url: string) => void
+    apiMocks.uploadNewsImage.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveLateUpload = resolve
+        })
+    )
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <NewsDetailEditDialog {...makeProps({ open: true })} />
+      </QueryClientProvider>
+    )
+    const lateInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    fireEvent.change(lateInput, {
+      target: { files: [new File([PNG_BYTES], "late.png", { type: "image/png" })] },
+    })
+    expect(await screen.findByText("common:buttons.changePhoto")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await waitFor(() => expect(apiMocks.uploadNewsImage).toHaveBeenCalledOnce())
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <NewsDetailEditDialog {...makeProps({ open: false })} />
+      </QueryClientProvider>
+    )
+    await act(async () => {
+      resolveLateUpload("https://example.test/late.png")
+    })
+    expect(apiMocks.updateNews).not.toHaveBeenCalled()
+    vi.restoreAllMocks()
+  })
+
+  it.each([
+    ["an empty file", emptyJpeg, "common:errors.emptyFile"],
+    ["a HEIC file renamed to .jpg", fakeHeicAsJpeg, "news:form.validation.imageFormats"],
+  ])("rejects %s and uploads nothing on save", async (_name, createFile, reason) => {
+    renderDialog()
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+
+    fireEvent.change(input, { target: { files: [createFile()] } })
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(reason)
+    expect(screen.getByRole("button", { name: "common:buttons.uploadPhoto" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
+    expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
   })
 })

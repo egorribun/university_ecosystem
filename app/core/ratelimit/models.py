@@ -12,15 +12,6 @@ class RateLimitInfo:
     retry_after: int
 
 
-@dataclass(slots=True)
-class ProgressiveDelayInfo:
-    """Information about progressive delay state."""
-
-    failures: int
-    delay_seconds: float
-    should_delay: bool
-
-
 @dataclass(frozen=True, slots=True)
 class EndpointRateLimit:
     """Configuration for endpoint-specific rate limits."""

@@ -1,4 +1,3 @@
-import asyncio
 import datetime as dt
 from datetime import UTC
 from unittest.mock import AsyncMock, MagicMock
@@ -15,43 +14,6 @@ from app.services.notifications.schedule_reminders import (
     build_schedule_reminder_message,
     generate_schedule_reminders,
 )
-from app.services.notifications.scheduler import (
-    _scheduler_loop,
-    start_notifications_scheduler,
-)
-from app.services.notifications.stats import aggregate_notification_delivery_stats
-
-
-@pytest.mark.asyncio
-async def test_aggregate_notification_delivery_stats():
-    db = AsyncMock()
-
-    mock_row = MagicMock()
-    mock_row._mapping = {
-        "channel": "push",
-        "status": "delivered",
-        "count": 5,
-        "delivered": 4,
-        "first_attempt_at": dt.datetime(2023, 1, 1, tzinfo=UTC),
-        "last_attempt_at": dt.datetime(2023, 1, 2, tzinfo=UTC),
-    }
-    mock_result = MagicMock()
-    mock_result.__iter__.return_value = [mock_row]
-    db.execute.return_value = mock_result
-
-    stats = await aggregate_notification_delivery_stats(
-        db, since=dt.datetime(2023, 1, 1, tzinfo=UTC), channel="push"
-    )
-
-    assert len(stats) == 1
-    assert stats[0] == {
-        "channel": "push",
-        "status": "delivered",
-        "count": 5,
-        "delivered": 4,
-        "first_attempt_at": dt.datetime(2023, 1, 1, tzinfo=UTC),
-        "last_attempt_at": dt.datetime(2023, 1, 2, tzinfo=UTC),
-    }
 
 
 @pytest.mark.parametrize(
@@ -168,65 +130,6 @@ async def test_cleanup_stale_notifications_no_db(monkeypatch):
     n_del, d_del = await cleanup_stale_notifications()
     assert n_del == 0
     assert d_del == 0
-
-
-@pytest.mark.asyncio
-async def test_start_notifications_scheduler(monkeypatch):
-    # The wrapper imports the worker function locally, so inject a stub module.
-    # Returning a callback verifies the wrapper's result without starting a task.
-    import sys
-
-    mock_worker_notifications = MagicMock()
-    stop_callback = AsyncMock()
-    mock_start = AsyncMock(return_value=stop_callback)
-    mock_worker_notifications.start_notifications_scheduler = mock_start
-    monkeypatch.setitem(
-        sys.modules, "app.workers.notifications", mock_worker_notifications
-    )
-
-    result = await start_notifications_scheduler(
-        poll_seconds=17, window_minutes=9, max_backoff_seconds=120
-    )
-    assert result is stop_callback
-    mock_start.assert_awaited_once_with(
-        poll_seconds=17, window_minutes=9, max_backoff_seconds=120
-    )
-
-
-@pytest.mark.asyncio
-async def test_scheduler_loop(monkeypatch):
-    # _scheduler_loop does `from app.workers import notifications as worker_module`.
-    # Python resolves this by:
-    #   1. importing app.workers (gets the package from sys.modules)
-    #   2. getting `notifications` attribute off that package object
-    # app.workers.__init__.py does NOT pre-import notifications, so the attribute
-    # doesn't exist until it's explicitly set.  We inject it via monkeypatch so it
-    # is automatically restored after the test.
-    import sys
-
-    import app.workers as _workers_pkg
-
-    mock_scheduler = AsyncMock()
-    mock_scheduler.run_forever.side_effect = asyncio.CancelledError()
-
-    mock_worker_module = MagicMock()
-    # run_forever must be an AsyncMock so `await scheduler.run_forever()` works.
-    mock_worker_module.NotificationsScheduler.return_value = mock_scheduler
-
-    # Register in sys.modules (for submodule resolution) and as a package attr.
-    monkeypatch.setitem(sys.modules, "app.workers.notifications", mock_worker_module)
-    monkeypatch.setattr(
-        _workers_pkg, "notifications", mock_worker_module, raising=False
-    )
-
-    await _scheduler_loop(17, 9, max_backoff_seconds=120)
-    mock_worker_module.NotificationsScheduler.assert_called_once_with(
-        poll_seconds=17,
-        window_minutes=9,
-        max_backoff_seconds=120,
-        metrics=None,
-    )
-    mock_scheduler.run_forever.assert_awaited_once_with()
 
 
 def test_build_schedule_reminder_message():

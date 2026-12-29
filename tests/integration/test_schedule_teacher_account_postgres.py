@@ -146,7 +146,8 @@ def test_the_revision_runs_again_after_a_downgrade_and_an_interruption(
 def test_a_teacher_of_another_tenant_is_neither_listed_nor_linked(
     before: joined_at.Scratch,
 ) -> None:
-    before.upgrade(HEAD)
+    # The service code runs here, so the database takes every later revision.
+    before.upgrade("head")
     ours, theirs = _tenant(before), _tenant(before)
     teacher, stranger = _teacher(before, ours), _teacher(before, theirs)
     own = _lesson(before, ours, "Shared Name")

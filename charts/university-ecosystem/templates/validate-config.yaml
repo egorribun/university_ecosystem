@@ -10,6 +10,12 @@
 {{- if eq (toString .Values.connections.databaseURLKey) (toString .Values.connections.migrationDatabaseURLKey) -}}
   {{- fail "connections.migrationDatabaseURLKey must differ from connections.databaseURLKey" -}}
 {{- end -}}
+{{- /* The reminder scan spans tenants: the runtime login would silently match no row. */ -}}
+{{- if .Values.notificationsWorker.enabled -}}
+  {{- if has (toString .Values.connections.notificationsDatabaseURLKey) (list (toString .Values.connections.databaseURLKey) (toString .Values.connections.migrationDatabaseURLKey) (toString .Values.connections.rateLimitStorageURIKey)) -}}
+    {{- fail "connections.notificationsDatabaseURLKey must use a dedicated connection Secret key" -}}
+  {{- end -}}
+{{- end -}}
 {{- /* The backend listener requires client certificates, so every backend client must present an SVID.
        A public ingress path that still targets the backend Service would reach it without one and fail. */ -}}
 {{- if .Values.internalHttpMTLS.enabled -}}
@@ -172,13 +178,10 @@
   {{- fail "gatewayApi.enabled is blocked: the retained ingress contract of 50 requests/second with 5x per-client burst is not preserved by the local sourceCIDR Distinct rule rendered here. Envoy Gateway v1.9.5 keeps local counters per Envoy proxy and per route and RateLimitValue has no burst field, so the partial 50 requests/second per-IP limit does not preserve the burst across proxy/route boundaries. A global source-CIDR limit requires separately configured Envoy rate-limit service and datastore. The retained 20 concurrent connections per client contract cannot be represented by ClientTrafficPolicy.connection.connectionLimit, which is per Gateway/listener and proxy; setting it to 20 would cap the whole listener and conflict with WebSocket capacity. requestBuffer is attached only to the isolated /api/v1 HTTPRoute, fully buffers each request, can increase Envoy memory use, and is incompatible with streaming/WebSocket; the chart has no accepted concurrent-buffer memory budget and does not prove the ingress-wide 50 MiB limit on other paths." -}}
 {{- end -}}
 {{- $mfaSecretKeys := list .Values.applicationSecrets.keys.mfaTotpEncryptionKeys .Values.applicationSecrets.keys.mfaEmailOtpHMACKeys .Values.applicationSecrets.keys.mfaEmailOtpActiveHMACKeyId .Values.applicationSecrets.keys.mfaEmailDeliveryKEKs .Values.applicationSecrets.keys.mfaEmailDeliveryActiveKEKId .Values.applicationSecrets.keys.mfaTrustedDeviceHMACKeys .Values.applicationSecrets.keys.mfaTrustedDeviceActiveHMACKeyId -}}
-{{- if not .Values.applicationSecrets.keys.cwvManualTesterUserIds -}}
-  {{- fail "applicationSecrets.keys.cwvManualTesterUserIds must be set" -}}
-{{- end -}}
 {{- if ne (len $mfaSecretKeys) (len (uniq $mfaSecretKeys)) -}}
   {{- fail "MFA Secret key names must be pairwise unique" -}}
 {{- end -}}
-{{- $fixedApplicationSecretKeys := list "jwt-secret" "jwt-rsa-private-key" "jwt-rsa-public-key" "internal-hmac-secret" "ws-hub-internal-secret" "csrf-hmac-secret" "elasticsearch-password" "spicedb-preshared-key" "audit-log-secret" "token-hmac-secret" "idempotency-hmac-secret" "minio-access-key" "minio-secret-key" "temporal-api-key" -}}
+{{- $fixedApplicationSecretKeys := list "jwt-secret" "jwt-rsa-private-key" "jwt-rsa-public-key" "internal-hmac-secret" "ws-hub-internal-secret" "csrf-hmac-secret" "spicedb-preshared-key" "audit-log-secret" "token-hmac-secret" "idempotency-hmac-secret" "minio-access-key" "minio-secret-key" "temporal-api-key" "smtp-password" "vapid-private-key" -}}
 {{- range $mfaSecretKey := $mfaSecretKeys -}}
   {{- if has $mfaSecretKey $fixedApplicationSecretKeys -}}
     {{- fail "MFA Secret key names must not collide with fixed application Secret keys" -}}
@@ -188,7 +191,7 @@
   {{- if or .Values.backend.config.mfaTotpEncryptionKeys .Values.backend.config.mfaEmailOtpHMACKeys .Values.backend.config.mfaEmailOtpActiveHMACKeyId .Values.backend.config.mfaEmailDeliveryKEKs .Values.backend.config.mfaEmailDeliveryActiveKEKId .Values.backend.config.mfaTrustedDeviceHMACKeys .Values.backend.config.mfaTrustedDeviceActiveHMACKeyId -}}
     {{- fail "MFA key material must not be stored in Helm values when applicationSecrets.existingSecret is configured; inline secret material must not be stored in Helm values" -}}
   {{- end -}}
-  {{- if or .Values.gateway.config.jwtSecret .Values.backend.config.jwtPrivateKeyPEM .Values.backend.config.internalHMACSecret .Values.backend.config.wsHubInternalSecret .Values.backend.config.csrfHMACSecret .Values.backend.config.elasticsearchPassword .Values.backend.config.spicedbPresharedKey .Values.backend.config.auditLogSecret .Values.backend.config.tokenHMACSecret .Values.backend.config.idempotencyHMACSecret .Values.fileProcessor.config.rsaPublicKeyPEM .Values.fileProcessor.config.minioAccessKey .Values.fileProcessor.config.minioSecretKey .Values.fileProcessor.config.temporalAPIKey -}}
+  {{- if or .Values.gateway.config.jwtSecret .Values.backend.config.jwtPrivateKeyPEM .Values.backend.config.internalHMACSecret .Values.backend.config.wsHubInternalSecret .Values.backend.config.csrfHMACSecret .Values.backend.config.spicedbPresharedKey .Values.backend.config.auditLogSecret .Values.backend.config.tokenHMACSecret .Values.backend.config.idempotencyHMACSecret .Values.fileProcessor.config.rsaPublicKeyPEM .Values.fileProcessor.config.minioAccessKey .Values.fileProcessor.config.minioSecretKey .Values.fileProcessor.config.temporalAPIKey -}}
     {{- fail "Application secret material must not be stored in Helm values when applicationSecrets.existingSecret is configured" -}}
   {{- end -}}
 {{- end -}}
@@ -224,8 +227,8 @@
   {{- end -}}
   {{- /* An empty list shares the API's login, register, MFA and reset buckets across clients. The helper fails closed on an empty, loopback-only, or over-broad list. */ -}}
   {{- $_ := include "university-ecosystem.requireIngressProxyPeers" (dict "fieldPath" "backend.config.trustedProxies" "proxies" .Values.backend.config.trustedProxies) -}}
-  {{- if or (gt (len .Values.backend.env) 0) (gt (len .Values.outboxWorker.env) 0) -}}
-    {{- fail "backend.env and outboxWorker.env must be empty in staging/production; use explicit chart configuration or Secret references so inline values do not enter Helm release state" -}}
+  {{- if or (gt (len .Values.backend.env) 0) (gt (len .Values.outboxWorker.env) 0) (gt (len .Values.notificationsWorker.env) 0) -}}
+    {{- fail "backend.env, outboxWorker.env and notificationsWorker.env must be empty in staging/production; use explicit chart configuration or Secret references so inline values do not enter Helm release state" -}}
   {{- end -}}
   {{- $unsafeSubchartExtensions := list
     (dig "extraDeploy" (list) .Values.redis)
@@ -266,15 +269,6 @@
   {{- end -}}
   {{- if not (regexMatch "^[0-9a-f]{40}$" .Values.global.imageTag) -}}
     {{- fail "global.imageTag must be the exact 40-character lowercase Git SHA in staging/production" -}}
-  {{- end -}}
-  {{- if ne .Values.cwv.releaseSHA .Values.global.imageTag -}}
-    {{- fail "cwv.releaseSHA must exactly equal global.imageTag in staging/production" -}}
-  {{- end -}}
-  {{- if ne .Values.cwv.frontendImageDigest .Values.frontend.image.digest -}}
-    {{- fail "cwv.frontendImageDigest must exactly equal frontend.image.digest in staging/production" -}}
-  {{- end -}}
-  {{- if or (lt (int .Values.cwv.deploymentRunID) 1) (lt (int .Values.cwv.deploymentRunAttempt) 1) -}}
-    {{- fail "cwv deployment run ID and attempt must be positive in staging/production" -}}
   {{- end -}}
   {{- if or (not .Values.wsHub.enabled) (lt (int .Values.wsHub.replicaCount) 2) -}}
     {{- fail "wsHub.enabled=true and wsHub.replicaCount>=2 are required in staging/production" -}}
@@ -456,9 +450,6 @@
   {{- if and (eq $environment "production") (ne .Values.ingress.issuer.kind "ClusterIssuer") -}}
     {{- fail "ingress.issuer.kind must be ClusterIssuer in production" -}}
   {{- end -}}
-  {{- if not .Values.backend.config.minioSecure -}}
-    {{- fail "backend.config.minioSecure=true is required in staging/production" -}}
-  {{- end -}}
   {{- if not .Values.backend.config.eventFileScannerEnabled -}}
     {{- fail "backend.config.eventFileScannerEnabled=true is required in staging/production" -}}
   {{- end -}}
@@ -482,9 +473,6 @@
     {{- if or (not $dependency.networkPolicy.enabled) $dependency.networkPolicy.allowExternal $dependency.networkPolicy.allowExternalEgress -}}
       {{- fail (printf "%s.networkPolicy must be enabled with allowExternal=false and allowExternalEgress=false in staging/production" $name) -}}
     {{- end -}}
-  {{- end -}}
-  {{- if and .Values.backend.config.elasticsearchURL (not (hasPrefix "https://" .Values.backend.config.elasticsearchURL)) -}}
-    {{- fail "backend.config.elasticsearchURL must use https:// in staging/production" -}}
   {{- end -}}
   {{- if not .Values.gateway.config.grpcUseTLS -}}
     {{- fail "gateway.config.grpcUseTLS=true is required in staging/production" -}}
@@ -535,5 +523,59 @@
   {{- end -}}
   {{- if ne .Values.redis.metrics.passwordFileInitImage.pullPolicy "Always" -}}
     {{- fail "redis.metrics.passwordFileInitImage.pullPolicy=Always is required" -}}
+  {{- end -}}
+{{- end -}}
+{{- if .Values.temporal.server.enabled -}}
+  {{- $temporal := .Values.temporal.server -}}
+  {{- if not $temporal.database.host -}}
+    {{- fail "temporal.server.database.host must be set when temporal.server.enabled" -}}
+  {{- end -}}
+  {{- if and (has .Values.global.environment (list "staging" "production")) (not (and $temporal.database.tls.enabled $temporal.database.tls.hostVerification)) -}}
+    {{- fail "temporal.server.database.tls.enabled and tls.hostVerification must be true in staging/production" -}}
+  {{- end -}}
+  {{- if not (regexMatch "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~/-]*$" $temporal.jwks.url) -}}
+    {{- fail "temporal.server.jwks.url must be an https URL without credentials or a query" -}}
+  {{- end -}}
+  {{- if not $temporal.jwks.egressCIDRs -}}
+    {{- fail "temporal.server.jwks.egressCIDRs must name the JWKS endpoint when temporal.server.enabled" -}}
+  {{- end -}}
+  {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "temporal.server.jwks.egressCIDRs" "cidrs" $temporal.jwks.egressCIDRs) -}}
+  {{- /* The server pod reads the file processor's token, a Secret key that exists only with it. */ -}}
+  {{- if not .Values.fileProcessor.enabled -}}
+    {{- fail "temporal.server.enabled requires fileProcessor.enabled=true: the file processor is its only client, and the server reads its temporal-api-key" -}}
+  {{- end -}}
+  {{- if or (ne .Values.fileProcessor.config.temporalHost "temporal:7233") .Values.fileProcessor.config.temporalTLSDisabled -}}
+    {{- fail "temporal.server.enabled requires fileProcessor.config.temporalHost=temporal:7233 and temporalTLSDisabled=false" -}}
+  {{- end -}}
+{{- end -}}
+{{- /* Mail: the API does not start in staging and production without a server, and
+       both Python workloads send mail (app/core/config/notifications.py). */ -}}
+{{- if has .Values.global.environment (list "staging" "production") -}}
+  {{- if not .Values.smtp.host -}}
+    {{- fail "smtp.host must name the mail server in staging/production" -}}
+  {{- end -}}
+  {{- if not (contains "@" .Values.smtp.from) -}}
+    {{- fail "smtp.from must be the sender address of the deployment in staging/production" -}}
+  {{- end -}}
+  {{- if eq .Values.smtp.security "none" -}}
+    {{- fail "smtp.security must be starttls or ssl in staging/production" -}}
+  {{- end -}}
+  {{- if and .Values.webPush.publicKey (not .Values.webPush.subject) -}}
+    {{- fail "webPush.subject (mailto: or https:) must be set with webPush.publicKey in staging/production" -}}
+  {{- end -}}
+{{- end -}}
+{{- if not .Values.applicationSecrets.existingSecret -}}
+  {{- if and .Values.smtp.host .Values.smtp.user -}}
+    {{- fail "applicationSecrets.existingSecret is required with smtp.user (the SMTP password is never a chart value)" -}}
+  {{- end -}}
+  {{- if .Values.webPush.publicKey -}}
+    {{- fail "applicationSecrets.existingSecret is required with webPush.publicKey (the VAPID private key is never a chart value)" -}}
+  {{- end -}}
+{{- end -}}
+{{- /* The server refuses to start with a network that has host bits set (uvicorn would take it for a literal name). */ -}}
+{{- range $proxy := .Values.backend.config.trustedProxies -}}
+  {{- $parsed := fromJson (include "university-ecosystem.parseTrustedProxy" (dict "fieldPath" "backend.config.trustedProxies" "proxy" $proxy)) -}}
+  {{- if get $parsed "hostBits" -}}
+    {{- fail (printf "backend.config.trustedProxies: %s has host bits set, so the server would refuse to start; write the network address (for example 10.1.2.0/24) or a single address without a prefix" $proxy) -}}
   {{- end -}}
 {{- end -}}

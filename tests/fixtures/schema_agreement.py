@@ -98,9 +98,6 @@ KNOWN_DIFFERENCES = (
     "enum userrole: models student, teacher, admin, superuser, anonymous, "
     "migrations STUDENT, TEACHER, ADMIN, SUPERUSER, "
     "student, teacher, admin, superuser, anonymous",
-    # The migrations index every job: the same queries, only a larger index.
-    "index options notification_queue_jobs.ix_notification_queue_jobs_pending_claim: "
-    "models WHERE ((dead_lettered = false) AND (claimed_at IS NULL)), migrations none",
     # A lookup by creator_id never asks for the NULL rows this predicate leaves out.
     "index options schedule.ix_schedule_creator_id: "
     "models none, migrations WHERE (creator_id IS NOT NULL)",

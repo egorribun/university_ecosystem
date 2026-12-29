@@ -89,17 +89,8 @@ class UserProfileService:
         pending = await self.uow.auth.get_active_email_change_request(user_id)
         return pending.new_email if pending else None
 
-    async def get_user_by_id(self, user_id: uuid.UUID | str) -> UserDTO | None:
-        return await self.repo.get(user_id)
-
-    async def get_user_by_email(self, email: str) -> UserDTO | None:
-        return await self.repo.get_by_email(email)
-
     async def get_auth_user_by_email(self, email: str) -> UserAuthDTO | None:
         return await self.repo.get_auth_by_email(email)
-
-    async def get_auth_user_by_id(self, user_id: uuid.UUID | str) -> UserAuthDTO | None:
-        return await self.repo.get_auth_by_id(user_id)
 
     @auditable(SecurityEvent.USER_PROFILE_UPDATE, user_id_param="user")
     async def update_user_profile(
@@ -146,7 +137,6 @@ class UserProfileService:
 
     async def get_users(
         self,
-        request: Request,
         current_user: UserDTO | None = None,
         filters: schemas.UserSearchFilter | None = None,
         *,

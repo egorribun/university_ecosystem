@@ -9,53 +9,7 @@ from app.services.file_scanner import (
     FileScannerPayloadTooLarge,
     FileScannerUnavailableError,
     _scanner_size_limit_bytes,
-    _UploadStream,
 )
-
-
-class TestUploadStream:
-    """Tests for _UploadStream wrapper class."""
-
-    def test_read_within_limit(self):
-        data = b"test data here"
-        wrapped = io.BytesIO(data)
-        stream = _UploadStream(wrapped, limit=100)
-
-        result = stream.read()
-        assert result == data
-        assert stream.bytes_scanned == len(data)
-
-    def test_read_with_size(self):
-        data = b"test data here"
-        wrapped = io.BytesIO(data)
-        stream = _UploadStream(wrapped, limit=100)
-
-        result = stream.read(4)
-        assert result == b"test"
-        assert stream.bytes_scanned == 4
-
-    def test_read_exceeds_limit(self):
-        data = b"x" * 200
-        wrapped = io.BytesIO(data)
-        stream = _UploadStream(wrapped, limit=50, chunk_size=10)
-
-        # Should raise when limit is exceeded
-        with pytest.raises(FileScannerPayloadTooLarge) as exc_info:
-            while True:
-                chunk = stream.read(20)
-                if not chunk:
-                    break
-
-        assert exc_info.value.limit_bytes == 50
-
-    def test_read_exactly_at_limit(self):
-        data = b"x" * 50
-        wrapped = io.BytesIO(data)
-        stream = _UploadStream(wrapped, limit=50)
-
-        result = stream.read()
-        assert result == data
-        assert stream.bytes_scanned == 50
 
 
 class TestFileScannerPayloadTooLarge:
@@ -419,22 +373,6 @@ def test_scanner_duration_limit():
             _log_scan_result(res, "clamd")
             mock_log.assert_called_once()
             assert mock_log.call_args[0][0] == logging.WARNING
-
-
-def test_upload_stream_seek_tell_close():
-    data = b"test data"
-    wrapped = io.BytesIO(data)
-    stream = _UploadStream(wrapped, limit=100)
-
-    assert stream.tell() == 0
-    stream.read(4)
-    assert stream.tell() == 4
-
-    stream.seek(0)
-    assert stream.tell() == 0
-
-    stream.close()
-    assert wrapped.closed
 
 
 @pytest.mark.anyio

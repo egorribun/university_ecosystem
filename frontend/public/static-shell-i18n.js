@@ -111,7 +111,7 @@ function normalizeLanguage(language) {
   return fallbackLanguage;
 }
 
-export function detectLanguage(options = {}) {
+function detectLanguage(options = {}) {
   const { storedLanguage, navigatorLanguage } = options;
   if (storedLanguage && supportedLanguages.includes(storedLanguage)) {
     return storedLanguage;
@@ -139,11 +139,6 @@ function getLanguageBundle(language) {
 
 export function getStrings(language) {
   return getLanguageBundle(language);
-}
-
-export function getManifestStrings(language) {
-  const bundle = getLanguageBundle(language);
-  return bundle.manifest;
 }
 
 export function getManifestPath(language) {
@@ -230,4 +225,4 @@ export function applyNotFoundTranslations(doc, language) {
   setTextContent(doc, "notFound.login", notFound.login);
 }
 
-export { storageKey, fallbackLanguage, supportedLanguages, translations };
+export { storageKey, translations };

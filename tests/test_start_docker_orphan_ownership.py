@@ -134,7 +134,7 @@ def test_down_pins_project_and_preserves_local_data_without_docker_side_effects(
     commands = command_log.read_text(encoding="utf-8").splitlines()
     assert commands == [
         "info",
-        "compose --project-name university_ecosystem -f docker-compose.full.yml --env-file .env.docker down",
+        "compose --project-name university_ecosystem -f docker-compose.full.yml --profile temporal --env-file .env.docker down",
     ]
     assert "--volumes" not in commands[-1]
     assert "--remove-orphans" not in commands[-1]

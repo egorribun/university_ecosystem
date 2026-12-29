@@ -2,6 +2,15 @@ import { useCallback, useEffect, useRef } from "react"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
 import { useURLState } from "@/hooks/useURLState"
 import { useScheduleUIStore } from "@/stores/scheduleUIStore"
+import { isValidWeekOffset } from "@/utils/scheduleUtils"
+
+const INTEGER_WEEK_PATTERN = /^-?\d+$/
+
+function parseUrlWeek(raw: string): number {
+  if (!INTEGER_WEEK_PATTERN.test(raw)) return 0
+  const parsed = Number(raw)
+  return parsed !== 0 && isValidWeekOffset(parsed) ? parsed : 0
+}
 
 /**
  * Keeps the shareable week offset in the URL and the display store aligned.
@@ -103,8 +112,7 @@ export function useScheduleURLSync(
       lastUrlWeekRef.current = urlWeek
       lastWeekOffsetRef.current = weekOffset
 
-      const parsed = Number.parseInt(urlWeek, 10)
-      const initialOffset = Number.isFinite(parsed) ? parsed : 0
+      const initialOffset = parseUrlWeek(urlWeek)
       if (initialOffset !== weekOffset) {
         setWeekOffset(initialOffset)
       }
@@ -117,8 +125,7 @@ export function useScheduleURLSync(
     lastWeekOffsetRef.current = weekOffset
 
     if (urlChanged) {
-      const parsed = Number.parseInt(urlWeek, 10)
-      const next = Number.isFinite(parsed) ? parsed : 0
+      const next = parseUrlWeek(urlWeek)
       if (next !== weekOffset) {
         setWeekOffset(next)
       }

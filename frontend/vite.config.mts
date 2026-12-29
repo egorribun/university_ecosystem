@@ -116,52 +116,6 @@ const withStrictCspNonce = (): PluginOption => ({
   },
 })
 
-// Onest ships via fontsource as a side-effect CSS import in src/routes/__root.tsx.
-// Its @font-face rules reference woff2 files which the browser only
-// discovers AFTER CSS parse + text-render rule match. Audit of
-// dist/index.html confirmed 0 font preload links → ~50-150 ms FOIT on
-// cold cache.
-//
-// This plugin scans the build bundle for the two LCP-relevant variants
-// and injects `<link rel="preload" as="font" type="font/woff2" crossorigin>`
-// into dist/index.html. Hashes change per build, so we match by stable
-// filename pattern and read the actual hashed name from the bundle.
-//
-// - onest-cyrillic-wght-normal-*.woff2 (~16 KB) — RU text
-// - onest-latin-wght-normal-*.woff2 (~34 KB) — digits, punctuation, EN text
-//
-// Extended variants (cyrillic-ext, latin-ext, math, symbols) intentionally
-// stay lazy — rare characters, not above-the-fold. The browser still
-// discovers them via @font-face unicode-range matching when needed.
-const FONT_PRELOAD_PATTERN = /^assets\/onest-(cyrillic|latin)-wght-normal-[^/]*\.woff2$/
-const FONT_PRELOAD_ANCHOR = /(\n\s*<!--\n\s*External image fallback connection hints)/
-const withFontPreload = (): PluginOption => ({
-  name: "critical-font-preload",
-  enforce: "post",
-  apply: "build",
-  transformIndexHtml: {
-    order: "post",
-    handler(html, ctx) {
-      if (!ctx.bundle) return html
-      const criticalFonts: string[] = []
-      for (const fileName of Object.keys(ctx.bundle)) {
-        if (FONT_PRELOAD_PATTERN.test(fileName)) {
-          criticalFonts.push(fileName)
-        }
-      }
-      if (criticalFonts.length === 0) return html
-      criticalFonts.sort()
-      const preloadLinks = criticalFonts
-        .map(
-          (font) =>
-            `  <link rel="preload" as="font" type="font/woff2" crossorigin href="/${font}" />`
-        )
-        .join("\n")
-      return html.replace(FONT_PRELOAD_ANCHOR, `\n${preloadLinks}\n$1`)
-    },
-  },
-})
-
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "")
   // Use null coalescing to properly detect explicitly empty string
@@ -191,6 +145,13 @@ export default defineConfig(({ mode }) => {
     ...(rewrite ? { rewrite: (p: string) => p.replace(/^\/api/, "") } : {}),
   })
 
+  // ws-hub serves the chat socket; the backend does not. Beside a bare local
+  // backend it is the hub that start-docker publishes, and any other backend
+  // origin is an edge that routes the path itself.
+  const socketTarget = /^http:\/\/(localhost|127\.0\.0\.1):8000$/.test(target)
+    ? "http://127.0.0.1:8083"
+    : target
+
   // API v1 routes are proxied directly (no rewrite needed)
   // Backend now serves all endpoints under /api/v1
   // When disableProxy is true (E2E tests), don't configure proxy - Playwright handles mocking
@@ -204,7 +165,8 @@ export default defineConfig(({ mode }) => {
         "/media/": mk(),
         "/notifications": mk(),
         "/push": mk(),
-        "/ws": { ...mk(), ws: true }, // WebSocket support for future
+        "/ws/chat": { ...mk(), target: socketTarget }, // must precede "/ws"
+        "/ws": mk(), // the upgrade ticket
       }
 
   const plugins: PluginOption[] = [
@@ -261,8 +223,6 @@ export default defineConfig(({ mode }) => {
     // in LHCI mode creates a precedent for bypassing security headers in any mode.
     // If LHCI tests fail: use --chrome-flags='--disable-web-security' in lhci config.
     withStrictCspNonce(),
-    // Build-only preloads for the critical RU body and display-font subsets.
-    withFontPreload(),
     buildMemoryTelemetry(),
     mapLibreBuildMetadata({
       outputPath: process.env.MAPLIBRE_BUILD_METADATA_OUTPUT,
@@ -325,9 +285,6 @@ export default defineConfig(({ mode }) => {
           },
         }
       : undefined,
-    optimizeDeps: {
-      exclude: ["qrcode"],
-    },
     oxc: {
       define:
         mode === "production" ? { "console.log": "(() => {})", "console.debug": "(() => {})" } : {},

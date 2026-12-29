@@ -47,7 +47,7 @@ test("manifest and lock declare the same bounded Node range with engine-strict e
     ["24.10.0", false],
     ["24.14.9", false],
     ["24.15.0", true],
-    ["24.21.0", true],
+    ["24.24.0", true],
     ["25.0.0", false],
     ["25.99.99", false],
     ["26.0.0", true],

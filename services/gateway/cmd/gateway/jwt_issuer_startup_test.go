@@ -124,14 +124,14 @@ func TestSetupRouterUsesConfiguredJWTIssuerForRequiredAndOptionalAuth(t *testing
 					token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
 					require.NoError(t, err)
 
-					requiredRequest := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/admin/bootstrap", nil)
+					requiredRequest := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/admin/bootstrap", nil)
 					requiredRequest.Header.Set("Authorization", "Bearer "+token)
 					requiredRecorder := httptest.NewRecorder()
 					router.ServeHTTP(requiredRecorder, requiredRequest)
 					if tokenCase.authenticated {
 						require.Equal(t, http.StatusNoContent, requiredRecorder.Code)
 						observation := <-observations
-						require.Equal(t, "/api/admin/bootstrap", observation.path)
+						require.Equal(t, "/api/v1/admin/bootstrap", observation.path)
 						require.Equal(t, userID, observation.userID)
 						require.NotEmpty(t, observation.signature)
 					} else {

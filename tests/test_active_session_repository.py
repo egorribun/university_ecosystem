@@ -48,7 +48,7 @@ async def _add(
 
 
 @pytest.mark.asyncio
-async def test_create_and_get_by_jti_roundtrip_and_miss(repo, db_session, user_factory):
+async def test_create_persists_the_session(repo, db_session, user_factory):
     user = await user_factory()
     now = datetime.now(UTC)
 
@@ -63,10 +63,9 @@ async def test_create_and_get_by_jti_roundtrip_and_miss(repo, db_session, user_f
     assert dto.jti == "jti-create"
     assert dto.user_id == user.id
 
-    fetched = await repo.get_by_jti("jti-create")
-    assert fetched is not None
-    assert fetched.user_id == user.id
-    assert await repo.get_by_jti("does-not-exist") is None
+    stored = await db_session.get(ActiveSession, dto.id)
+    assert stored is not None
+    assert (stored.jti, stored.user_id) == ("jti-create", user.id)
 
 
 @pytest.mark.asyncio

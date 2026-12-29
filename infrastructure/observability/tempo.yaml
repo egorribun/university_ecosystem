@@ -37,10 +37,3 @@ backend_worker:
 querier:
   frontend_worker:
     frontend_address: ""
-
-metrics_generator:
-  registry:
-    external_labels:
-      source: tempo
-  storage:
-    path: /var/tempo/generator/wal

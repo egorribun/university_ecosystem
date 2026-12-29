@@ -253,7 +253,8 @@ def test_transport_allocation_rejects_extracted_runner_drift(
 # inventory, repaired orchestrators, typed DLQ, client-IP and owned registration
 # diagnostic, configuration-warning, exact Knip, outbox tenant and historical
 # rollback-boundary, reset-URL sink, handler, grade/delivery and DNS contracts.
-# Do not shrink this scope.
+# Do not shrink this scope. (2026-12-28: the two selections that tested the
+# removed Python /ws/chat left with it.)
 _CONSUMER_SELECTORS = (
     "tests/contracts/",
     "tests/test_live_stand_cleanup_profile_contract.py",
@@ -282,7 +283,6 @@ _CONSUMER_SELECTORS = (
     "tests/test_security_hardening_workflow_contract.py::test_generated_signing_keys_are_masked_before_environment_export",
     "tests/test_quality_configuration.py::test_virtualenv_security_floor_is_dev_only_and_locked",
     "tests/test_dnspython_security.py",
-    "tests/test_cli_infra_closure.py",
     "tests/test_check_mypy_budget.py",
     "tests/test_periodic_task_metrics.py",
     "tests/test_security_hardening_workflow_contract.py::test_npm_failure_metadata_is_diagnostic_only_and_keeps_audit_blocking",
@@ -325,7 +325,6 @@ _CONSUMER_SELECTORS = (
     "tests/test_health_api_closure.py::test_storage_probe_uses_short_outcome_ttls_and_recovers",
     "tests/test_schedule_reminders_closure.py::test_build_schedule_reminder_formats_resolved_occurrence_in_campus_timezone",
     "tests/test_notifications_news_events_closure.py::test_event_notification_times_use_campus_timezone",
-    "tests/test_ws_connection_manager_closure.py::test_send_to_user_uses_real_websocket_json_boundary",
     "tests/test_quality_inventory.py::test_typescript_import_after_jsx_keeps_exact_source_relationship",
     "tests/test_quality_inventory.py::test_typescript_non_code_jsx_and_regex_do_not_claim_source_ownership",
     "tests/test_quality_inventory.py::test_typescript_dotted_module_stem_resolves_exact_config_file",
@@ -340,9 +339,6 @@ _CONSUMER_SELECTORS = (
     "tests/test_quality_inventory.py::test_python_duplicate_checker_scopes_nested_functions_independently",
     "tests/test_quality_inventory.py::test_python_duplicate_checker_detects_async_and_mixed_same_scope_duplicates",
     "tests/test_graphql.py::test_backend_graphql_paths_return_not_found",
-    "tests/test_cdc_safety.py::test_cdc_opt_in_fails_before_lifespan_resources",
-    "tests/test_cdc_safety.py::test_cdc_opt_in_fails_before_background_tasks_or_polling_selection",
-    "tests/test_cdc_safety.py::test_standalone_cdc_fails_before_connecting_or_provisioning",
     "tests/test_configuration_reference.py",
     "tests/test_benchmark_capture_activation_workflow.py",
     "tests/test_management_scripts.py::test_mfa_reset_parser_preserves_uuid_and_notification_choice",
@@ -360,7 +356,6 @@ _CONSUMER_SELECTORS = (
     "tests/test_check_no_python2_except.py",
     "tests/test_health_endpoint.py::test_healthcheck_tiered_cache_reports_shared_layer_failure",
     "tests/test_health_endpoint.py::test_healthcheck_storage_probe_recovers_errors_and_caps_success_cache",
-    "tests/test_geolocation.py::test_geolocation_service_init_success",
     "tests/test_partition_scheduler_resilience.py",
     "tests/test_chat_query_projection_regressions.py::test_message_history_projects_page_senders_in_one_public_profile_query",
     "tests/test_chat_query_projection_regressions.py::test_message_sender_profiles_empty_batch_skips_database",
@@ -392,9 +387,7 @@ _CONSUMER_SELECTORS = (
     "tests/test_live_stand.py::test_live_caddy_probe_brackets_one_union_read_within_the_shared_deadline",
     "tests/test_health_api_closure.py::test_healthz_brief_cache_hit_filters_full_payload",
     "tests/test_logging_pii_redaction_contract.py",
-    "tests/test_cwv_rum_security.py",
     "tests/test_gitleaks_hygiene_contract.py",
-    "tests/test_websocket_closure.py",
     "tests/test_logging_object_redaction_contract.py",
     "tests/test_logging_contract_closure.py",
     "tests/test_logging_core.py",
@@ -440,7 +433,7 @@ _CONSUMER_SELECTORS = (
     "tests/test_event_handlers.py",
     "tests/test_event_handlers_closure.py",
     "tests/test_content_consistency_regressions.py",
-    "tests/test_search_indexer.py",
+    "tests/test_search_api.py",
     "tests/test_outbox_worker.py::test_outbox_worker_error_handling",
     "tests/test_outbox_worker.py::test_outbox_worker_dlq_transition",
     "tests/test_outbox_worker.py::test_durable_outbox_handler_failure_retries_without_pii",
@@ -465,7 +458,7 @@ _CONSUMER_SELECTORS = (
     "tests/test_auth_email_delivery.py::test_legacy_parking_keeps_logical_dedup_and_protects_reopened_rows",
     "tests/test_auth_email_delivery.py::test_sealed_round_trip_preserves_bytes_and_native_expiry",
     "tests/test_auth_email_delivery.py::test_marked_round_trip_never_falls_back_to_legacy_delivery",
-    "tests/test_auth_email_delivery.py::test_unsafe_marked_parking_uses_existing_nak_without_plaintext",
+    "tests/test_auth_email_delivery.py::test_unprotectable_auth_mail_is_ended_without_plaintext",
     "tests/test_auth_email_delivery.py::test_protected_replay_reopens_original_legacy_job_without_hash_drift",
     "tests/test_auth_email_delivery.py::test_real_worker_legacy_failure_keeps_sentry_event_secret_free",
     "tests/test_chat_remove_cache_failure.py",

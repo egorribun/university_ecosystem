@@ -14,7 +14,6 @@
     --fluid-py: clamp(1rem, 3vh, 2rem);
     --fluid-gap: clamp(0.75rem, 2vw, 1.5rem);
     --fluid-card-p: clamp(1rem, 4vw, 2rem);
-    --fluid-radius-lg: clamp(1rem, 3vw, 2rem);
 
     /* Navbar Action Buttons — fluid sizing for mobile */
     --nav-action-size: max(var(--size-touch-target), clamp(2.25rem, 9vw, 2.75rem));
@@ -23,7 +22,6 @@
 
     /* Animation & Transitions */
     --scale-hover: 1.02;
-    --scale-hover-subtle: 1.01;
 
     /* Motion System */
     --motion-slide-sm: 10px;
@@ -31,7 +29,6 @@
     --motion-slide-lg: 50px;
     --motion-scale-in: 0.95;
     --motion-scale-out: 1.05;
-    --motion-stagger-delay: 0.06s;
     --motion-stagger-medium: 0.08s;
 
     /* Semantic Color Mixtures */
@@ -104,12 +101,9 @@
        rings and selection marks; --primary-solid fills primary buttons under
        --text-on-primary. In light both are blue-600. */
     --primary-main: var(--color-blue-600);
-    --primary-main-rgb: 37, 99, 235;
     --primary-hover: var(--color-blue-700);
-    --primary-hover-rgb: 29, 78, 216;
     --primary-subtle: var(--color-blue-50);
     --primary-subtle-text: var(--color-blue-700);
-    --primary-text: var(--color-blue-600);
     --primary-solid: var(--color-blue-600);
     --primary-solid-hover: var(--color-blue-700);
     --text-on-primary: var(--color-white);
@@ -125,7 +119,6 @@
       transparent
     );
     --error-text: var(--color-red-700);
-    --error-text-rgb: 185, 28, 28;
 
     /* Shadows */
     --raw-shadow-xs: 0 1px 2px
@@ -148,18 +141,14 @@
       color-mix(in srgb, var(--success-text) calc(var(--opacity-dim) * 100%), transparent);
 
     /* Semantic Transparency */
-    --text-muted-subtle: color-mix(in srgb, var(--text-secondary) 60%, transparent);
     --primary-subtle-bg: color-mix(in srgb, var(--primary-main) 10%, transparent);
 
     /* Morphing Navbar Pill. Flat solid surface + subtle border in
        both themes; the former sheen overlay is gone. */
     --pill-bg: var(--bg-surface);
-    --pill-border: var(--border-subtle);
-    --pill-glow: color-mix(in srgb, var(--primary-main) 10%, transparent);
 
     /* Active Indicator — (Light) */
     --nav-active-color: var(--primary-main);
-    --nav-active-glow: color-mix(in srgb, var(--primary-main) 15%, transparent);
 
     /* Nav hover — flat solid hover fill + subtle border (both themes) */
     --nav-hover-bg: var(--bg-surface-hover);
@@ -174,14 +163,11 @@
 
     /* Mobile Drawer. Solid surface; the accent bar is a flat
        brand line (legacy token name kept for markup). */
-    --drawer-bg: var(--bg-surface);
     --drawer-overlay: color-mix(in srgb, black 20%, transparent);
     --drawer-accent-gradient: var(--primary-main);
 
     /* Bottom Nav. Solid bar; flat tinted active pill. */
     --bottom-pill-bg: var(--primary-subtle);
-    --bottom-pill-border: color-mix(in srgb, var(--primary-main) 20%, transparent);
-    --bottom-nav-bg: var(--bg-surface);
 
     /* Top accent stripe — a flat 1px line at the top edge of the footer:
        light blue on the brand footer in light, the subtle border in dark. */
@@ -267,12 +253,9 @@
 
     /* Brand / Primary */
     --primary-main: var(--color-cobalt-300);
-    --primary-main-rgb: 122, 167, 255;
     --primary-hover: var(--color-cobalt-200);
-    --primary-hover-rgb: 169, 196, 255;
     --primary-subtle: var(--color-cobalt-950);
     --primary-subtle-text: var(--color-cobalt-200);
-    --primary-text: var(--color-cobalt-300);
     --primary-solid: var(--color-cobalt-500);
     --primary-solid-hover: var(--color-cobalt-600);
     --text-on-primary: var(--color-white);
@@ -291,10 +274,8 @@
     );
     --warning-text: var(--color-amber-400);
     --error-text: var(--color-red-400);
-    --error-text-rgb: 248, 113, 113;
 
     /* Semantic Transparency */
-    --text-muted-subtle: color-mix(in srgb, var(--text-secondary) 70%, transparent);
     --primary-subtle-bg: var(--color-cobalt-950);
 
     /* Overlay */
@@ -306,19 +287,14 @@
       transparent
     );
 
-    /* Morphing Navbar Pill — (Dark) */
-    --pill-glow: color-mix(in srgb, var(--primary-main) 8%, transparent);
-
     /* Active Indicator — (Dark) */
     --nav-active-color: var(--primary-main);
-    --nav-active-glow: color-mix(in srgb, var(--primary-main) 20%, transparent);
 
     /* Mobile Drawer — (Dark) */
     --drawer-overlay: color-mix(in srgb, black 40%, transparent);
 
     /* Bottom Nav Pill — (Dark): the solid soft-accent chip fill. */
     --bottom-pill-bg: var(--color-cobalt-950);
-    --bottom-pill-border: color-mix(in srgb, var(--primary-main) 20%, transparent);
 
     /* Messenger Semantic Colors (Dark) */
     --msg-sidebar-bg: var(--bg-surface);
@@ -338,15 +314,12 @@
     /* Surface aliases, re-declared so nested `.dark` scopes resolve them
        against the dark surfaces. */
     --pill-bg: var(--bg-surface);
-    --pill-border: var(--border-subtle);
     --nav-hover-bg: var(--bg-surface-hover);
     --nav-hover-border: var(--border-subtle);
     --bg-popover: var(--color-graphite-750);
     --bg-popover-hover: var(--color-graphite-700);
     --border-popover: var(--color-graphite-600);
-    --drawer-bg: var(--bg-surface);
     --drawer-accent-gradient: var(--primary-main);
-    --bottom-nav-bg: var(--bg-surface);
     --input-bg: var(--bg-input-mix);
     --input-border: var(--border-control);
     --input-border-hover: var(--border-control-hover);

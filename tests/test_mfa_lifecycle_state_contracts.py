@@ -10,13 +10,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import (
-    immediateload,
-    joinedload,
-    lazyload,
-    selectinload,
-    subqueryload,
-)
 
 from app.auth.mfa import lifecycle
 from app.models import (
@@ -29,7 +22,6 @@ from app.models import (
     TrustedDevice,
     User,
 )
-from app.models.user_loaders import ensure_mfa_relationships_loaded
 from app.schemas.dtos import UserDTO
 from tests.helpers.synthetic_credentials import make_test_totp_secret
 
@@ -155,114 +147,7 @@ async def _reload(db: Any, user_id: uuid.UUID, *options: Any) -> User:
 # Guard of the synchronous factor check
 
 
-@pytest.mark.parametrize(
-    "loader",
-    [selectinload, joinedload, subqueryload, immediateload],
-    ids=["selectin", "joined", "subquery", "immediate"],
-)
-async def test_empty_factor_list_counts_when_it_was_loaded_on_purpose(
-    db_session, loader
-) -> None:
-    user_id = (await _account(db_session)).id
-
-    user = await _reload(db_session, user_id, loader(User.totp_enrollments))
-
-    assert lifecycle.user_has_confirmed_interactive_factor(user) is False
-
-
-@pytest.mark.parametrize(
-    "options",
-    [
-        (),
-        (lazyload(User.totp_enrollments),),
-        (selectinload(User.mfa_challenges),),
-    ],
-    ids=["no-option", "lazy-option", "other-relationship"],
-)
-async def test_empty_factor_list_that_was_never_loaded_is_refused(
-    db_session, options
-) -> None:
-    user_id = (await _account(db_session)).id
-    user = await _reload(db_session, user_id, *options)
-
-    with pytest.raises(
-        RuntimeError, match=rf"totp_enrollments.* on User\(id={user_id}\)"
-    ):
-        lifecycle.user_has_confirmed_interactive_factor(user)
-
-
-def test_account_without_any_factor_state_is_refused() -> None:
-    user = User(id=uuid.uuid4(), email="owner@example.com")
-
-    with pytest.raises(
-        RuntimeError, match=rf"totp_enrollments not loaded on User\(id={user.id}\)"
-    ):
-        lifecycle.user_has_confirmed_interactive_factor(user)
-
-
-async def test_factor_list_written_or_loaded_by_the_helper_counts(db_session) -> None:
-    user_id = (await _account(db_session)).id
-
-    written = await _reload(db_session, user_id)
-    written.totp_enrollments = []
-    assert lifecycle.user_has_confirmed_interactive_factor(written) is False
-
-    plain = await _reload(db_session, user_id)
-    loaded = await ensure_mfa_relationships_loaded(db_session, plain)
-    assert lifecycle.user_has_confirmed_interactive_factor(loaded) is False
-
-
-def test_factor_without_confirmation_or_revocation_fields() -> None:
-    unconfirmed = SimpleNamespace(totp_enrollments=[SimpleNamespace()])
-    confirmed = SimpleNamespace(
-        totp_enrollments=[SimpleNamespace(confirmed_at=datetime.now(UTC))]
-    )
-
-    assert lifecycle.user_has_confirmed_interactive_factor(unconfirmed) is False
-    assert lifecycle.user_has_confirmed_interactive_factor(confirmed) is True
-
-
 # Which factors an account has
-
-
-async def test_factors_are_looked_up_when_the_account_carries_none(db_session) -> None:
-    owner = await _account(db_session)
-    await _factor(db_session, owner)
-    bare = SimpleNamespace(id=owner.id, email_mfa_enabled_at=None)
-    stranger = SimpleNamespace(id=uuid.uuid4(), email_mfa_enabled_at=None)
-
-    assert await lifecycle.has_totp_enabled(db_session, bare) is True
-    assert await lifecycle.user_has_active_factor(db_session, bare) is True
-    assert await lifecycle.has_totp_enabled(db_session, stranger) is False
-    assert await lifecycle.user_has_active_factor(db_session, stranger) is False
-
-
-@pytest.mark.parametrize(
-    "values",
-    [{"confirmed_at": None, "is_active": False}, {"revoked_at": datetime.now(UTC)}],
-    ids=["unconfirmed", "revoked"],
-)
-async def test_stored_factor_that_is_not_usable_does_not_count(
-    db_session, values
-) -> None:
-    owner = await _account(db_session)
-    await _factor(db_session, owner, **values)
-    bare = SimpleNamespace(id=owner.id, email_mfa_enabled_at=None)
-
-    assert await lifecycle.has_totp_enabled(db_session, bare) is False
-    assert await lifecycle.user_has_active_factor(db_session, bare) is False
-
-
-async def test_factors_carried_by_the_account_are_used_as_they_are(db_session) -> None:
-    factor = SimpleNamespace(
-        confirmed_at=datetime.now(UTC), revoked_at=None, is_active=True
-    )
-    user = SimpleNamespace(
-        id=uuid.uuid4(), totp_enrollments=[factor], email_mfa_enabled_at=None
-    )
-
-    assert await lifecycle.has_totp_enabled(db_session, user) is True
-    assert await lifecycle.user_has_active_factor(db_session, user) is True
 
 
 # Preferred method

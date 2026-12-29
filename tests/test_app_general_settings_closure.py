@@ -14,6 +14,12 @@ def test_environment_is_normalized_and_development_is_cached():
     assert settings.is_development is True
 
 
+def test_production_is_not_a_development_environment():
+    settings = AppGeneralSettings(_allow_missing=True, environment="production")
+
+    assert settings.is_development is False
+
+
 def test_unknown_environment_is_rejected():
     with pytest.raises(ValidationError, match="Unknown ENVIRONMENT value"):
         AppGeneralSettings(_allow_missing=True, environment="prod")

@@ -91,6 +91,16 @@ describe("ActivityTimelineItem", () => {
       max: 0,
     })
     expect(zeroMax.paragraphs).toEqual(["Art \u2014 3", "on 2026-06-04"])
+    zeroMax.unmount()
+
+    // The server may send a mark that is not a number: it is shown as it is.
+    const letter = renderItem({
+      type: "grade",
+      date: "2026-06-05",
+      course: "Music",
+      score: "A" as unknown as number,
+    })
+    expect(letter.paragraphs).toEqual(["Music \u2014 A", "on 2026-06-05"])
   })
 
   it("shows a participation with its role underneath when it has one", () => {

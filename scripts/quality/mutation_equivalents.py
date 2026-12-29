@@ -873,10 +873,6 @@ class FrontendLedger:
         self._accepted: set[tuple[Any, ...]] = set()
         self._dead: dict[tuple[Any, ...], str] = {}
 
-    @property
-    def accepted_count(self) -> int:
-        return len(self._accepted)
-
     def accept(
         self,
         *,

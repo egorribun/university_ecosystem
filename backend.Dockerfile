@@ -30,7 +30,6 @@ RUN --mount=type=cache,id=apt-lists-builder,target=/var/lib/apt/lists \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
     build-essential \
-    curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy Rust toolchain from the dedicated stage.
@@ -106,8 +105,10 @@ COPY --chown=app:app alembic.ini ./alembic.ini
 COPY --chown=app:app infrastructure/postgres-roles/bootstrap-narrow-grants.sql \
     ./infrastructure/postgres-roles/bootstrap-narrow-grants.sql
 
-# Ensure cache directory exists with correct permissions
-RUN mkdir -p /app/cache && chown -R app:app /app/cache
+# Ensure the cache and static directories exist with correct permissions. The
+# application creates the static one at import, which a read-only root (the Helm
+# pods) refuses unless the image already has it.
+RUN mkdir -p /app/cache /app/app/static && chown -R app:app /app/cache /app/app/static
 
 USER 10001:10001
 

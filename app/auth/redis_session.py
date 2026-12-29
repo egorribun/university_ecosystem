@@ -34,10 +34,6 @@ class SessionBackend(ABC):
         pass
 
     @abstractmethod
-    async def is_session_valid(self, jti: str) -> bool:
-        pass
-
-    @abstractmethod
     async def revoke_session(
         self, jti: str, expires_at: datetime | None = None
     ) -> None:
@@ -79,12 +75,6 @@ class RedisSessionBackend(SessionBackend):
         }
         await self._redis.set(key, json.dumps(data), ex=ttl)
 
-    async def is_session_valid(self, jti: str) -> bool:
-        if await self._revocation_redis.exists(f"revoked:jti:{jti}"):
-            return False
-        key = f"{self._prefix}{jti}"
-        return await self._redis.get(key) is not None
-
     async def revoke_session(
         self, jti: str, expires_at: datetime | None = None
     ) -> None:
@@ -107,24 +97,8 @@ class RedisSessionBackend(SessionBackend):
 
 
 class NullSessionBackend(SessionBackend):
-    # Tracks whether the first-use warning has been emitted
-    # so we don't flood logs on every is_session_valid call.
-    _warned: bool = False
-
     async def register_session(self, *args: Any, **kwargs: Any) -> None:
         pass
-
-    async def is_session_valid(self, jti: str) -> bool:
-        # With session caching disabled, this answers only the revocation
-        # question; callers must still validate the authoritative DB session.
-        if not NullSessionBackend._warned:
-            NullSessionBackend._warned = True
-            logger.warning(
-                "Session caching disabled; validating durable Redis revocations. "
-                "Database session validation remains required."
-            )
-        client = await get_revocation_redis_client()
-        return not bool(await client.exists(f"revoked:jti:{jti}"))
 
     async def revoke_session(
         self, jti: str, expires_at: datetime | None = None

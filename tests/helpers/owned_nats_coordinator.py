@@ -18,7 +18,6 @@ from scripts.owned_nats_coordinator import (
     OwnerEvidence,
     ParticipantEvidence,
     PgRoleRow,
-    PinnedDaemonDrift,
     PrincipalEvidence,
     RuntimeEvidence,
     UserRow,
@@ -55,7 +54,6 @@ OWNER_PORT_NAMES = (
     "GRAFANA",
     "PROMETHEUS",
     "ALLOY",
-    "PYROSCOPE",
     "CADDY_HTTP",
     "CADDY_HTTPS",
     "MINIO",
@@ -286,7 +284,7 @@ class FakePorts:
             and self.stop_attempted
             and self.daemon_drift_after_stop
         ):
-            raise PinnedDaemonDrift("private daemon details")
+            raise RuntimeError("private daemon details")
         if name == "stop_container":
             self.stop_attempted = True
             self.stopped = not self.keep_running_after_stop

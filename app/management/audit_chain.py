@@ -1,0 +1,120 @@
+"""Verify the audit hash chains and give existing chains their head mark.
+
+``python -m app.management.audit_chain verify`` reads every chain and head mark
+(ADR-068). ``mark`` marks the chains written before the marks existed; it runs
+as the schema owner. The runbook is ``docs/runbooks/audit-chain.md``.
+
+Exit status: 0 when nothing is wrong; 1 when a chain or a head mark is at fault,
+or a chain could not be marked.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import sys
+from collections import Counter
+from contextlib import redirect_stdout
+
+from sqlalchemy import text
+
+from app.core.database import async_session, engine
+from app.core.logging import configure_logging
+from app.services.audit_chain_check import read_from_one_snapshot
+from app.services.audit_service import (
+    AuditMarkOutcome,
+    SecureAuditService,
+    get_secure_audit_service,
+)
+
+EXIT_OK = 0
+EXIT_FAULT = 1
+
+_OWNS_MARKS = text(
+    "SELECT pg_catalog.pg_has_role(current_user, relowner, 'MEMBER') "
+    "FROM pg_catalog.pg_class "
+    "WHERE oid = 'public.audit_chain_heads'::pg_catalog.regclass"
+)
+_SKIPPED = {
+    AuditMarkOutcome.BROKEN: "its records do not verify",
+    AuditMarkOutcome.SUSPECT: "its head mark disagrees with its records",
+    AuditMarkOutcome.MISSING: "its records were written with a mark that is gone",
+}
+
+
+async def _verify(service: SecureAuditService) -> int:
+    async with async_session() as db:
+        await read_from_one_snapshot(db)
+        report = await service.verify_chains(db)
+
+    for event_id, detail in report.chain_failures:
+        print(f"BROKEN chain at event {event_id}: {detail}")
+    for problem in report.head_problems:
+        print(f"BROKEN {'/'.join(problem.chain)} [{problem.fault}]: {problem.message}")
+    print(
+        f"Chains: {report.chains}; not yet marked: {report.unmarked}; "
+        f"marks behind the newest record: {report.behind}; "
+        f"head faults: {len(report.head_problems)}"
+    )
+
+    if not report.is_valid:
+        return EXIT_FAULT
+    print("OK")
+    return EXIT_OK
+
+
+async def _mark(service: SecureAuditService) -> int:
+    async with async_session() as db:
+        if db.get_bind().dialect.name == "postgresql" and not await db.scalar(
+            _OWNS_MARKS
+        ):
+            print("mark runs as the schema owner (Compose: the migrations service).")
+            return EXIT_FAULT
+        chains = await service.list_chains(db)
+
+    outcomes: Counter[AuditMarkOutcome] = Counter()
+    for chain in chains:
+        # One chain per transaction: its writers wait for this one only.
+        async with async_session() as db, db.begin():
+            outcome = await service.mark_chain(db, chain)
+        outcomes[outcome] += 1
+        if outcome in _SKIPPED:
+            print(f"SKIPPED {'/'.join(chain)}: {_SKIPPED[outcome]}")
+    print(
+        f"Chains: {len(chains)}; "
+        + "; ".join(f"{outcome}: {outcomes[outcome]}" for outcome in AuditMarkOutcome)
+    )
+    return EXIT_FAULT if _SKIPPED.keys() & outcomes.keys() else EXIT_OK
+
+
+def _build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m app.management.audit_chain",
+        description="Verify the audit hash chains and their head marks.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("verify", help="check every chain and head mark")
+    commands.add_parser("mark", help="give existing chains their head mark")
+    return parser
+
+
+async def _run(args: argparse.Namespace) -> int:
+    try:
+        service = get_secure_audit_service()
+        if args.command == "verify":
+            return await _verify(service)
+        return await _mark(service)
+    finally:
+        await engine.dispose()
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_arg_parser().parse_args(argv)
+    # The report is the only thing on stdout; log records go to stderr.
+    with redirect_stdout(sys.stderr):
+        configure_logging()
+    return asyncio.run(_run(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

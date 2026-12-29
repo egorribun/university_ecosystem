@@ -319,7 +319,7 @@ async def test_validate_fingerprint_handles_non_ascii_header_bytes(
     current = extract_fingerprint(service.request)
     assert stored.user_agent == stored_agent.decode("latin-1")
     assert current.user_agent == current_agent.decode("latin-1")
-    detector = SuspiciousActivityDetector()
+    detector, recorded = _recording_detector()
     monkeypatch.setattr(
         "app.services.auth.fingerprint_service.get_suspicious_activity_detector",
         lambda: detector,
@@ -332,7 +332,7 @@ async def test_validate_fingerprint_handles_non_ascii_header_bytes(
         assert session.revoked_at is None
         db.commit.assert_not_awaited()
         redis.revoke_session.assert_not_awaited()
-        assert detector.get_recent_events() == []
+        assert recorded == []
     else:
         with pytest.raises(HTTPException) as caught:
             await service.validate_fingerprint(user, session, db, redis)
@@ -342,9 +342,25 @@ async def test_validate_fingerprint_handles_non_ascii_header_bytes(
             session.jti, expires_at=session.expires_at
         )
         db.commit.assert_awaited_once()
-        events = detector.get_recent_events()
+        events = recorded
         assert len(events) == 1
         assert "user_agent" in events[0].details["mismatched_fields"]
+
+
+def _recording_detector() -> tuple[SuspiciousActivityDetector, list]:
+    """A real detector that also keeps the events it returns."""
+    detector = SuspiciousActivityDetector()
+    recorded: list = []
+    check = detector.check_fingerprint_mismatch
+
+    def record(*args, **kwargs):
+        event = check(*args, **kwargs)
+        if event is not None:
+            recorded.append(event)
+        return event
+
+    detector.check_fingerprint_mismatch = record
+    return detector, recorded
 
 
 def _request(headers: dict[str, str]) -> Request:
@@ -361,13 +377,13 @@ def _changed_agent_context(monkeypatch, *, headers, locale="en"):
     """A session bound to agent "UA" and a request from another agent."""
     service, user, session, db = _context("stored")
     service = AuthFingerprintService(_request(headers), locale)
-    detector = SuspiciousActivityDetector()
+    detector, recorded = _recording_detector()
     monkeypatch.setattr(
         "app.services.auth.fingerprint_service.get_suspicious_activity_detector",
         lambda: detector,
     )
     redis = SimpleNamespace(revoke_session=AsyncMock())
-    return service, user, session, db, redis, detector
+    return service, user, session, db, redis, recorded
 
 
 @pytest.mark.asyncio
@@ -386,7 +402,7 @@ def _changed_agent_context(monkeypatch, *, headers, locale="en"):
 async def test_mismatch_event_names_only_the_changed_characteristics(
     stored_language, headers, mismatched, monkeypatch
 ):
-    service, user, session, db, redis, detector = _changed_agent_context(
+    service, user, session, db, redis, recorded = _changed_agent_context(
         monkeypatch, headers=headers
     )
     session.accept_language = stored_language
@@ -394,7 +410,7 @@ async def test_mismatch_event_names_only_the_changed_characteristics(
 
     await service.validate_fingerprint(user, session, db, redis)
 
-    [event] = detector.get_recent_events()
+    [event] = recorded
     assert (event.user_id, event.session_id) == ("user-id", "session-id")
     assert event.details["mismatched_fields"] == mismatched
 
@@ -403,7 +419,7 @@ async def test_mismatch_event_names_only_the_changed_characteristics(
 async def test_session_without_stored_user_agent_is_judged_by_its_hash(
     monkeypatch,
 ):
-    service, user, session, db, redis, detector = _changed_agent_context(
+    service, user, session, db, redis, recorded = _changed_agent_context(
         monkeypatch, headers={"accept-language": "ru"}
     )
     session.user_agent = None
@@ -412,13 +428,13 @@ async def test_session_without_stored_user_agent_is_judged_by_its_hash(
     with pytest.raises(HTTPException):
         await service.validate_fingerprint(user, session, db, redis)
 
-    [event] = detector.get_recent_events()
+    [event] = recorded
     assert event.details["mismatched_fields"] == ["accept_language"]
 
 
 @pytest.mark.asyncio
 async def test_missing_stored_and_peer_addresses_are_not_a_mismatch(monkeypatch):
-    service, user, session, db, redis, detector = _changed_agent_context(
+    service, user, session, db, redis, recorded = _changed_agent_context(
         monkeypatch, headers={"user-agent": "UA2", "accept-language": "en"}
     )
     service.request.scope["client"] = ("", 0)
@@ -427,7 +443,7 @@ async def test_missing_stored_and_peer_addresses_are_not_a_mismatch(monkeypatch)
 
     await service.validate_fingerprint(user, session, db, redis)
 
-    [event] = detector.get_recent_events()
+    [event] = recorded
     assert event.details["mismatched_fields"] == ["user_agent"]
 
 
@@ -439,9 +455,6 @@ async def test_missing_stored_and_peer_addresses_are_not_a_mismatch(monkeypatch)
         ("testing", {"environment": "production"}, False),
         (None, {"environment": "production", "ENVIRONMENT": "development"}, True),
         (None, {"environment": "development", "ENVIRONMENT": "production"}, False),
-        (None, {"environment": None, "ENVIRONMENT": "testing"}, False),
-        (None, {"ENVIRONMENT": "development"}, False),
-        (None, {"environment": None, "ENVIRONMENT": "production"}, True),
         (None, {}, True),
     ],
 )

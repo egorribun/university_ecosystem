@@ -7,11 +7,11 @@ autogenerate drift checks; application metadata must not reclaim them implicitly
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Any, cast
 
 import sqlalchemy as sa
 
-RETAINED_TABLES = frozenset({"user_stats"})
+RETAINED_TABLES = frozenset({"login_history", "notification_queue_jobs", "user_stats"})
 
 # The squashed MVP baseline is the single revision that owns every migration-owned
 # object below. It replaces the historical revisions these annotations used to name.
@@ -32,6 +32,20 @@ MIGRATION_OWNED_TENANT_TABLES = (
     "notifications",
 )
 _MIGRATION_OWNED_TENANT_REVISION = _BASELINE_REVISION
+
+# Baseline columns that the application only ever wrote, so no model maps them.
+# They stay until the revision that drops the login history, so that an earlier
+# release keeps working during a rolling update.
+_RETAINED_COLUMNS: tuple[tuple[str, str, sa.types.TypeEngine[Any]], ...] = (
+    ("failed_login_attempts", "user_agent", sa.String(512)),
+    ("mfa_email_deliveries", "sent_at", sa.DateTime(timezone=True)),
+    ("mfa_totp_enrollments", "last_used_code_hash", sa.String(64)),
+    ("mfa_totp_enrollments", "last_used_at", sa.DateTime(timezone=True)),
+    ("recovery_codes", "used_at", sa.DateTime(timezone=True)),
+    ("trusted_devices", "last_used_at", sa.DateTime(timezone=True)),
+    ("trusted_devices", "ip_hash", sa.String(64)),
+    ("trusted_devices", "ua_hash", sa.String(64)),
+)
 
 # These indexes are created by the MVP baseline rather than runtime models.
 # Register only indexes that the baseline creates for the selected dialect.
@@ -132,6 +146,7 @@ def build_migration_metadata(
         )
     _project_data_access_log_primary_key(metadata, dialect_name=dialect_name)
     _register_retained_tables(metadata)
+    _register_retained_columns(metadata)
     _register_migration_owned_tenant_columns(metadata)
     _register_migration_owned_hot_indexes(metadata, dialect_name=dialect_name)
     for name in RETAINED_TABLES:
@@ -256,6 +271,24 @@ def _validate_runtime_user_tenant_column(metadata: sa.MetaData) -> None:
         or dict(index.dialect_kwargs)
     ):
         raise ValueError(diagnostic)
+
+
+def _register_retained_columns(metadata: sa.MetaData) -> None:
+    """Keep the unmapped columns, and their index, in the migration metadata."""
+    for table_name, column_name, column_type in _RETAINED_COLUMNS:
+        table = metadata.tables.get(table_name)
+        if table is None:
+            # Small isolated metadata fixtures may not model the table.
+            continue
+        if column_name in table.c:
+            raise ValueError(
+                "Retained column has competing runtime ownership: "
+                f"{table_name}.{column_name}"
+            )
+        table.append_column(sa.Column(column_name, column_type, nullable=True))
+    devices = metadata.tables.get("trusted_devices")
+    if devices is not None:
+        sa.Index("ix_trusted_devices_last_used_at", devices.c.last_used_at)
 
 
 def _register_migration_owned_tenant_columns(metadata: sa.MetaData) -> None:
@@ -399,3 +432,89 @@ def _register_retained_tables(metadata: sa.MetaData) -> None:
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("user_id"),
     )
+    # The administration of the notification queue was removed and revision
+    # 202612270002 erased the rows.
+    notification_queue_jobs = sa.Table(
+        "notification_queue_jobs",
+        metadata,
+        sa.Column("kind", sa.String(50), nullable=False),
+        sa.Column("record_id", sa.UUID(), nullable=False),
+        sa.Column("locale", sa.String(16)),
+        sa.Column(
+            "enqueued_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
+        sa.Column("claimed_at", sa.DateTime(timezone=True)),
+        sa.Column(
+            "attempts", sa.Integer(), server_default=sa.text("0"), nullable=False
+        ),
+        sa.Column("last_error", sa.Text()),
+        sa.Column("next_retry_at", sa.DateTime(timezone=True)),
+        sa.Column(
+            "dead_lettered",
+            sa.Boolean(),
+            server_default=sa.text("false"),
+            nullable=False,
+        ),
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.CheckConstraint(
+            "kind IN ('event', 'news')", name="ck_notification_queue_jobs_kind"
+        ),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint(
+            "kind", "record_id", name="uq_notification_queue_jobs_kind_record"
+        ),
+        # Revision 202612270002 set it; the drift check compares comments.
+        comment=(
+            "The rows of the removed notification queue administration were erased; "
+            "a later revision drops this table."
+        ),
+    )
+    for name in ("claimed_at", "dead_lettered", "kind", "next_retry_at"):
+        sa.Index(f"ix_notification_queue_jobs_{name}", notification_queue_jobs.c[name])
+    sa.Index(
+        "ix_notification_queue_jobs_kind_record",
+        notification_queue_jobs.c.kind,
+        notification_queue_jobs.c.record_id,
+    )
+    sa.Index(
+        "ix_notification_queue_jobs_pending_claim",
+        notification_queue_jobs.c.next_retry_at,
+        notification_queue_jobs.c.enqueued_at,
+        notification_queue_jobs.c.id,
+    )
+    # The login history was removed and revision 202612270003 erased its rows.
+    login_history = sa.Table(
+        "login_history",
+        metadata,
+        sa.Column("ip_address", sa.String(45), nullable=False),
+        sa.Column("user_agent", sa.String(512)),
+        sa.Column("country", sa.String(2)),
+        sa.Column("city", sa.String(128)),
+        sa.Column("latitude", sa.Numeric(9, 6)),
+        sa.Column("longitude", sa.Numeric(9, 6)),
+        sa.Column("status", sa.String(20), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
+        sa.Column(
+            "is_suspicious", sa.Boolean(), server_default="false", nullable=False
+        ),
+        sa.Column("id", sa.UUID(), nullable=False),
+        # The type comes from the foreign key to users.id.
+        sa.Column("user_id", nullable=False),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        # Revision 202612270003 set it; the drift check compares comments.
+        comment=(
+            "The data of the removed login history was erased; "
+            "a later revision drops this table."
+        ),
+    )
+    sa.Index("ix_login_history_created_at", login_history.c.created_at)
+    sa.Index("ix_login_history_user_id", login_history.c.user_id)

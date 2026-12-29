@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
-from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 import yaml
@@ -121,15 +120,20 @@ def test_admin_smoke_expectations_name_rows_the_seeds_create() -> None:
         action.replace(".", " ") for _, action, _ in seed_admin_data.AUDIT_ACTIONS
     }
     assert set(routes["/admin/audit"]["markers"].values()) <= shown_actions
-    queue_ids = {
-        str(uuid5(NAMESPACE_URL, f"https://university.invalid/live/admin-dlq/{index}"))
-        for index in range(20)
+    expected_topics_titles = {
+        locale: json.loads(
+            (
+                REPOSITORY_ROOT / "frontend/src/i18n/locales" / locale / "admin.json"
+            ).read_text(encoding="utf-8")
+        )["notifications"]["topics"]["title"]
+        for locale in ("en", "ru")
     }
-    assert set(seed_admin_data.LIVE_NOTIFICATION_QUEUE_RECORD_IDS[:20]) == {
-        uuid5(NAMESPACE_URL, f"https://university.invalid/live/admin-dlq/{index}")
-        for index in range(20)
-    }
-    assert set(routes["/admin/notifications"]["markers"].values()) <= queue_ids
+    assert routes["/admin/notifications"]["markers"] == expected_topics_titles
+    assert routes["/admin/notifications"]["api"] is None
+    assert any(
+        path.startswith("/api/v1/push/admin/topics/")
+        for path in expectations["deniedToNormalUser"]
+    )
     stories = routes["/admin/stories"]["markers"]
     assert any(
         (story["title"], story["title_en"]) == (stories["ru"], stories["en"])

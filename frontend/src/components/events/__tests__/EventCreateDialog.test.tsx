@@ -40,6 +40,8 @@ import { firstSelectedFile } from "@/components/events/EventFormFields"
 import { normalizeLocalizedValue } from "@/components/events/eventFormValidation"
 import * as eventDateTime from "@/utils/eventDateTime"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const baseProps = {
   open: true,
   onClose: vi.fn(),
@@ -106,7 +108,7 @@ describe("EventCreateDialog", () => {
   })
 
   it("returns only the first selected file and invalidates upload generations monotonically", () => {
-    const file = new File(["payload"], "cover.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
     expect(firstSelectedFile(null)).toBeUndefined()
     expect(firstSelectedFile(undefined)).toBeUndefined()
     expect(firstSelectedFile([] as unknown as FileList)).toBeUndefined()
@@ -467,18 +469,18 @@ describe("EventCreateDialog", () => {
       render(<EventCreateDialog {...baseProps} onCreated={onCreated} onClose={onClose} />)
 
       const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      const file = new File(["x"], "banner.png", { type: "image/png" })
+      const file = new File([PNG_BYTES], "banner.png", { type: "image/png" })
       await user.upload(fileInput, file)
 
       expect(uploadEventImage).not.toHaveBeenCalled()
-      expect(screen.getByText("events:form.replaceImage")).toBeInTheDocument()
+      expect(await screen.findByText("events:form.replaceImage")).toBeInTheDocument()
       expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:first-preview")
 
-      const replacement = new File(["y"], "replacement.png", { type: "image/png" })
+      const replacement = new File([PNG_BYTES], "replacement.png", { type: "image/png" })
       await user.upload(fileInput, replacement)
 
       expect(uploadEventImage).not.toHaveBeenCalled()
-      expect(revokeObjectURL).toHaveBeenCalledWith("blob:first-preview")
+      await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:first-preview"))
       expect(screen.getByAltText("events:alt.preview")).toHaveAttribute(
         "src",
         "blob:second-preview"
@@ -531,8 +533,11 @@ describe("EventCreateDialog", () => {
       render(<EventCreateDialog {...baseProps} onCreated={onCreated} />)
 
       const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.upload(fileInput, new File(["x"], "cover.png", { type: "image/png" }))
-      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:clear-me")
+      await user.upload(fileInput, new File([PNG_BYTES], "cover.png", { type: "image/png" }))
+      expect(await screen.findByAltText("events:alt.preview")).toHaveAttribute(
+        "src",
+        "blob:clear-me"
+      )
 
       await user.click(screen.getByRole("button", { name: "common:buttons.clear" }))
       expect(screen.queryByAltText("events:alt.preview")).not.toBeInTheDocument()
@@ -576,12 +581,13 @@ describe("EventCreateDialog", () => {
 
       render(<EventCreateDialog {...baseProps} onCreated={onCreated} onClose={onClose} />)
       const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      const firstFile = new File(["first"], "first.png", { type: "image/png" })
+      const firstFile = new File([PNG_BYTES], "first.png", { type: "image/png" })
       await user.type(fieldByLabel("events:form.title"), "Event with cover")
       await user.type(fieldByLabel("events:form.location"), "Main hall")
       await user.type(fieldByLabel("events:form.start"), "2026-01-15T10:00")
       await user.type(fieldByLabel("events:form.end"), "2026-01-15T11:00")
       await user.upload(fileInput, firstFile)
+      await screen.findByAltText("events:alt.preview")
 
       const submit = screen.getByRole("button", { name: "common:buttons.create" })
       await user.click(submit)
@@ -594,9 +600,9 @@ describe("EventCreateDialog", () => {
       expect(fieldByLabel("events:form.title")).toBeDisabled()
       expect(onClose).not.toHaveBeenCalled()
 
-      const secondFile = new File(["second"], "second.png", { type: "image/png" })
+      const secondFile = new File([PNG_BYTES], "second.png", { type: "image/png" })
       await user.upload(fileInput, secondFile)
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
 
       await user.click(submit)
       await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
@@ -641,8 +647,9 @@ describe("EventCreateDialog", () => {
       await user.type(fieldByLabel("events:form.end"), "2026-01-15T11:00")
       await user.upload(
         document.querySelector<HTMLInputElement>('input[type="file"]')!,
-        new File(["bad"], "bad.png", { type: "image/png" })
+        new File([PNG_BYTES], "bad.png", { type: "image/png" })
       )
+      await screen.findByAltText("events:alt.preview")
 
       const submit = screen.getByRole("button", { name: "common:buttons.create" })
       await user.click(submit)
@@ -850,8 +857,11 @@ describe("EventCreateDialog", () => {
     try {
       render(<EventCreateDialog {...baseProps} onClose={onClose} />)
       const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.upload(input, new File(["x"], "close.png", { type: "image/png" }))
-      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:discard-image")
+      await user.upload(input, new File([PNG_BYTES], "close.png", { type: "image/png" }))
+      expect(await screen.findByAltText("events:alt.preview")).toHaveAttribute(
+        "src",
+        "blob:discard-image"
+      )
 
       await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
       expect(screen.getByText("common:dialogs.unsavedChanges.description")).toBeInTheDocument()
@@ -1014,8 +1024,11 @@ describe("EventCreateDialog", () => {
       const user = userEvent.setup()
       const { unmount } = render(<EventCreateDialog {...baseProps} />)
       const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.upload(input, new File(["x"], "unmounted.png", { type: "image/png" }))
-      expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:unmounted")
+      await user.upload(input, new File([PNG_BYTES], "unmounted.png", { type: "image/png" }))
+      expect(await screen.findByAltText("events:alt.preview")).toHaveAttribute(
+        "src",
+        "blob:unmounted"
+      )
 
       unmount()
       expect(revokeObjectUrl).toHaveBeenCalledWith("blob:unmounted")
@@ -1131,5 +1144,88 @@ describe("EventCreateDialog", () => {
     ).not.toBeInTheDocument()
     expect(fieldByLabel("events:form.title")).toHaveValue("Preserved draft")
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("awaits a pending header check before creating, refuses invalid files, and ignores stale closes", async () => {
+    const urlCtor = URL as unknown as {
+      createObjectURL?: (obj: unknown) => string
+      revokeObjectURL?: (url: string) => void
+    }
+    const prevCreate = urlCtor.createObjectURL
+    const prevRevoke = urlCtor.revokeObjectURL
+    urlCtor.createObjectURL = vi.fn(() => "blob:deferred-create")
+    urlCtor.revokeObjectURL = vi.fn()
+    const makeDeferredFile = (name: string) => {
+      let resolveBuffer!: (buffer: ArrayBuffer) => void
+      const pending = new Promise<ArrayBuffer>((resolve) => {
+        resolveBuffer = resolve
+      })
+      const file = new File([PNG_BYTES], name, { type: "image/png" })
+      vi.spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+      return { file, resolveBuffer }
+    }
+    const fill = () => {
+      fireEvent.change(fieldByLabel("events:form.title"), { target: { value: "Deferred" } })
+      fireEvent.change(fieldByLabel("events:form.location"), { target: { value: "Hall Q" } })
+      fireEvent.change(fieldByLabel("events:form.start"), { target: { value: "2030-01-15T10:00" } })
+      fireEvent.change(fieldByLabel("events:form.end"), { target: { value: "2030-01-15T11:00" } })
+    }
+
+    try {
+      const onCreated = vi.fn().mockResolvedValue(undefined)
+      const onClose = vi.fn()
+      const view = render(
+        <EventCreateDialog {...baseProps} onCreated={onCreated} onClose={onClose} />
+      )
+      fill()
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      const form = formOf(screen.getByRole("button", { name: "common:buttons.create" }))
+
+      const valid = makeDeferredFile("valid.png")
+      fireEvent.change(input, { target: { files: [valid.file] } })
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+      expect(onCreated).not.toHaveBeenCalled()
+
+      await act(async () => {
+        valid.resolveBuffer(PNG_BYTES.buffer.slice(0))
+      })
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+      expect(onCreated).toHaveBeenCalledTimes(1)
+      expect(onCreated).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Deferred" }),
+        expect.objectContaining({ imageFile: valid.file })
+      )
+
+      onCreated.mockClear()
+      onClose.mockClear()
+      fill()
+      const refused = makeDeferredFile("fake.png")
+      fireEvent.change(input, { target: { files: [refused.file] } })
+      fireEvent.submit(form)
+      await act(async () => {
+        refused.resolveBuffer(new Uint8Array([0x00, 0x00, 0x00, 0x18]).buffer)
+      })
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "news:form.validation.imageFormats"
+      )
+      expect(onCreated).not.toHaveBeenCalled()
+      expect(screen.getByRole("button", { name: "common:buttons.create" })).toBeEnabled()
+
+      const closed = makeDeferredFile("closed.png")
+      fireEvent.change(input, { target: { files: [closed.file] } })
+      fireEvent.submit(form)
+      view.rerender(
+        <EventCreateDialog {...baseProps} open={false} onCreated={onCreated} onClose={onClose} />
+      )
+      await act(async () => {
+        closed.resolveBuffer(PNG_BYTES.buffer.slice(0))
+      })
+      expect(onCreated).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+    } finally {
+      urlCtor.createObjectURL = prevCreate
+      urlCtor.revokeObjectURL = prevRevoke
+    }
   })
 })

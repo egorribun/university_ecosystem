@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react"
 import { isAxiosError } from "axios"
-import { useNavigate, useParams } from "@tanstack/react-router"
+import { useNavigate, useParams, useRouter } from "@tanstack/react-router"
 import { useIsRestoring, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft as ArrowBackIcon, Copy as CopyIcon } from "lucide-react"
 import "@/styles/tokens/news.css"
@@ -60,6 +60,7 @@ export default function NewsDetail() {
 
 function NewsDetailArticle({ id }: { id: string }) {
   const navigate = useNavigate()
+  const router = useRouter()
   const { user } = useAuth()
   const { anonymous } = useAnonymousReadMode()
   const { t } = useTranslation(["news", "common"])
@@ -184,6 +185,11 @@ function NewsDetailArticle({ id }: { id: string }) {
   const progressRef = useReadingProgressBar()
 
   /* ── Handlers ── */
+  const goBack = () => {
+    if (router.history.canGoBack()) router.history.back()
+    else void navigate({ to: "/news" })
+  }
+
   const handleDelete = async () => {
     if (!query.data) return
     const telemetryContext = captureActiveTelemetryContext()
@@ -195,19 +201,13 @@ function NewsDetailArticle({ id }: { id: string }) {
       await telemetryContext.run(() =>
         queryClient.invalidateQueries({ queryKey: ["news", "list"] })
       )
-      if (window.history.length > 1) window.history.back()
-      else void navigate({ to: "/news" })
+      goBack()
     } catch {
       showSnackbar(t("news:notifications.deleteError"), "error")
     } finally {
       setDeleting(false)
       setConfirmDeleteOpen(false)
     }
-  }
-
-  const handleBack = () => {
-    if (window.history.length > 1) window.history.back()
-    else navigate({ to: "/news" })
   }
 
   /* ── Derived data ── */
@@ -282,6 +282,8 @@ function NewsDetailArticle({ id }: { id: string }) {
         : isAxiosError(query.error)
           ? query.error.response?.status
           : undefined
+    const canRetry =
+      query.isError && (errorStatus === undefined || errorStatus === 429 || errorStatus >= 500)
     return (
       <>
         <SEO title={t("news:pageTitle")} description={t("news:pageDescription")} />
@@ -291,7 +293,7 @@ function NewsDetailArticle({ id }: { id: string }) {
               {t("news:states.loadError")}
             </p>
             <div className="flex flex-wrap justify-center gap-3">
-              {(errorStatus ?? 0) >= 500 && (
+              {canRetry && (
                 <Button
                   variant="outline"
                   disabled={query.isFetching}
@@ -300,7 +302,7 @@ function NewsDetailArticle({ id }: { id: string }) {
                   {t("common:errorBoundary.retry")}
                 </Button>
               )}
-              <Button variant="outline" onClick={handleBack}>
+              <Button variant="outline" onClick={goBack}>
                 {t("common:buttons.back")}
               </Button>
             </div>
@@ -334,7 +336,7 @@ function NewsDetailArticle({ id }: { id: string }) {
 
           <Button
             variant="outline"
-            onClick={handleBack}
+            onClick={goBack}
             leadingIcon={<ArrowBackIcon size={18} />}
             className="mb-6"
           >

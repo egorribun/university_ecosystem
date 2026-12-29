@@ -2,7 +2,7 @@ import { resolveOptionalSameOriginUrl } from "@/notifications/contract"
 
 const fallbackNotifications = {
   en: {
-    defaultTitle: "University Ecosystem",
+    defaultTitle: "New notification",
     defaultBody: "You have a new notification.",
   },
   ru: {

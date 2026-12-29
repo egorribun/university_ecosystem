@@ -438,16 +438,23 @@ export const ensureCsrfCookie = (): Promise<void> => {
   if (import.meta.env.MODE === "test") return Promise.resolve()
   if (hasReadableCsrfCookie()) return Promise.resolve()
   if (_csrfBootstrapPromise) return _csrfBootstrapPromise
-  _csrfBootstrapPromise = fetch("/api/v1/auth/csrf-cookie", {
-    method: "GET",
-    credentials: "include",
-    headers: { "X-Requested-With": "XMLHttpRequest" },
-  })
-    .then(() => undefined)
-    .catch(() => undefined) // best-effort — backend will still 403 if cookie fails to set
-    .finally(() => {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS)
+  _csrfBootstrapPromise = (async () => {
+    try {
+      await fetch("/api/v1/auth/csrf-cookie", {
+        method: "GET",
+        credentials: "include",
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+        signal: controller.signal,
+      })
+    } catch {
+      // best-effort — backend will still 403 if cookie fails to set
+    } finally {
+      clearTimeout(timeout)
       _csrfBootstrapPromise = null
-    })
+    }
+  })()
   return _csrfBootstrapPromise
 }
 

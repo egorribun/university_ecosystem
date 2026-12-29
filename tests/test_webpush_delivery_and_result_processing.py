@@ -1517,32 +1517,6 @@ def test_an_event_is_logged_without_empty_fields_or_the_endpoint_path() -> None:
     assert second.kwargs == {"extra": {"count": 0, "event": "cleanup"}}
 
 
-def test_the_synchronous_engine_is_created_once_with_safe_options(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    engine = object()
-    create = MagicMock(return_value=engine)
-    factory = MagicMock()
-    monkeypatch.setattr(webpush, "_Session", None)
-    monkeypatch.setattr(webpush, "_sync_engine", None)
-    monkeypatch.setattr(webpush, "create_engine", create)
-    monkeypatch.setattr(webpush, "sessionmaker", factory)
-    monkeypatch.setattr(webpush, "_get_sync_url", lambda: "sqlite:///synthetic.db")
-
-    webpush._initialize_sync_resources()
-    webpush._initialize_sync_resources()
-
-    create.assert_called_once_with(
-        "sqlite:///synthetic.db",
-        pool_pre_ping=True,
-        future=True,
-        hide_parameters=True,
-    )
-    factory.assert_called_once_with(bind=engine, autocommit=False, autoflush=False)
-    assert webpush._sync_engine is engine
-    assert webpush._Session is factory.return_value
-
-
 @pytest.mark.parametrize(
     ("invalidated", "original", "expected"),
     [

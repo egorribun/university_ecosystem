@@ -66,7 +66,6 @@ def _sync_go_source_fixture(root: Path, component: str, report_path: str) -> Non
         "go-shared": (
             "services/pkg/logging",
             "services/pkg/spiffe",
-            "services/pkg/spicedb",
         ),
     }[component]
     try:
@@ -124,147 +123,6 @@ def _sync_frontend_source_fixture(root: Path, report_path: str) -> None:
         target = root / source
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("export const fixture = 1\n", encoding="utf-8")
-
-
-def _write_test_contract(path: Path) -> None:
-    contract = {
-        "version": 1,
-        "policy": {
-            "patch_coverage": 100,
-            "viable_mutant_score": 100,
-            "required_pr_matrix": True,
-        },
-        "coverage_minimums": {
-            "lines": 100,
-            "statements": 100,
-            "branches": 100,
-            "functions": 100,
-            "tier0": 100,
-        },
-        "components": {
-            "python": {
-                "coverage": {
-                    "lines": 100,
-                    "statements": 100,
-                    "branches": 100,
-                    "functions": 0,
-                }
-            },
-            "frontend": {
-                "coverage": {
-                    "lines": 100,
-                    "statements": 100,
-                    "branches": 100,
-                    "functions": 100,
-                }
-            },
-            "go-gateway": {
-                "coverage": {
-                    "lines": 100,
-                    "statements": 100,
-                    "branches": 0,
-                    "functions": 0,
-                }
-            },
-            "go-ws-hub": {
-                "coverage": {
-                    "lines": 100,
-                    "statements": 100,
-                    "branches": 0,
-                    "functions": 0,
-                }
-            },
-            "go-file-processor": {
-                "coverage": {
-                    "lines": 100,
-                    "statements": 100,
-                    "branches": 0,
-                    "functions": 0,
-                }
-            },
-            "go-shared": {
-                "coverage": {
-                    "lines": 100,
-                    "statements": 100,
-                    "branches": 0,
-                    "functions": 0,
-                }
-            },
-            "rust-native": {
-                "coverage": {
-                    "lines": 100,
-                    "statements": 0,
-                    "branches": 100,
-                    "functions": 100,
-                }
-            },
-            "rust-wasm-sanitizer": {
-                "coverage": {
-                    "lines": 100,
-                    "statements": 0,
-                    "branches": 100,
-                    "functions": 100,
-                }
-            },
-            "rust-crypto": {
-                "coverage": {
-                    "lines": 100,
-                    "statements": 0,
-                    "branches": 100,
-                    "functions": 100,
-                }
-            },
-            "infrastructure": {
-                "coverage": {
-                    "lines": 0,
-                    "statements": 0,
-                    "branches": 0,
-                    "functions": 0,
-                }
-            },
-            "workflows": {
-                "coverage": {
-                    "lines": 0,
-                    "statements": 0,
-                    "branches": 0,
-                    "functions": 0,
-                }
-            },
-            "scripts": {
-                "coverage": {
-                    "lines": 0,
-                    "statements": 0,
-                    "branches": 0,
-                    "functions": 0,
-                }
-            },
-        },
-        "tier0": {
-            "coverage": {
-                "lines": 100,
-                "statements": 100,
-                "branches": 100,
-                "functions": 100,
-            }
-        },
-        "required_artifacts": [
-            "coverage.xml",
-            "artifacts/coverage/python/coverage.json",
-            "frontend/coverage/lcov.info",
-            "frontend/coverage/coverage-final.json",
-            "artifacts/coverage/go/gateway/coverage.out",
-            "artifacts/coverage/go/ws-hub/coverage.out",
-            "artifacts/coverage/go/file-processor/coverage.out",
-            "artifacts/coverage/go/shared/coverage.out",
-            "artifacts/coverage/rust/rust-native/llvm.json",
-            "artifacts/coverage/rust/rust-wasm-sanitizer/llvm.json",
-            "artifacts/coverage/rust/rust-crypto/llvm.json",
-            "artifacts/coverage/quality-manifest.json",
-        ],
-        "exclusions": [],
-        "quarantines": [],
-    }
-    path.write_text(json.dumps(contract), encoding="utf-8")
 
 
 def _run_normalizer(
@@ -1185,7 +1043,6 @@ def test_normalizes_native_reports_with_provenance_and_honest_metadata(
         "go-shared": [
             "services/pkg/logging",
             "services/pkg/spiffe",
-            "services/pkg/spicedb",
         ],
         "go-ws-hub": ["services/ws-hub"],
         "infrastructure": ["infra", "infrastructure", "k8s", "charts"],
@@ -1323,15 +1180,17 @@ def test_tier0_missing_evidence_is_fail_closed_before_enforcement(
     manifest = json.loads(output.read_text(encoding="utf-8"))
     tier0 = manifest["tier0"]
     assert tier0["status"] == "failed"
-    spicedb = next(
+    shared_auth = next(
         record
         for record in tier0["files"]
-        if record["path"] == "services/pkg/spicedb/client.go"
+        if record["path"] == "services/pkg/spiffe/auth.go"
     )
-    assert spicedb["component"] == "go-shared"
-    assert all(metric["status"] == "missing" for metric in spicedb["metrics"].values())
+    assert shared_auth["component"] == "go-shared"
+    assert all(
+        metric["status"] == "missing" for metric in shared_auth["metrics"].values()
+    )
     assert (
-        "Tier0 source inventory is missing evidence for services/pkg/spicedb/client.go"
+        "Tier0 source inventory is missing evidence for services/pkg/spiffe/auth.go"
         in tier0["errors"]
     )
 
@@ -1661,7 +1520,6 @@ def test_source_identity_accepts_in_root_relative_backslash_and_absolute_paths(
         ("go-file-processor", "services/file-processor"),
         ("go-shared", "services/pkg/logging"),
         ("go-shared", "services/pkg/spiffe"),
-        ("go-shared", "services/pkg/spicedb"),
         ("rust-native", "native/rust_ext"),
         ("rust-wasm-sanitizer", "frontend/wasm-sanitizer"),
         ("infrastructure", "infra"),
@@ -1708,12 +1566,12 @@ def test_canonical_source_identity_rejects_every_root_directory_itself(
             "services/pkg/spiffe/spiffe.go",
         ),
         (
-            "github.com/university-ecosystem/services/pkg/spicedb/client.go",
-            "services/pkg/spicedb/client.go",
+            "github.com/university-ecosystem/services/pkg/logging/logging.go",
+            "services/pkg/logging/logging.go",
         ),
         (
-            "university-ecosystem/services/pkg/spicedb/client.go",
-            "services/pkg/spicedb/client.go",
+            "university-ecosystem/services/pkg/logging/logging.go",
+            "services/pkg/logging/logging.go",
         ),
     ),
 )
@@ -1732,7 +1590,6 @@ def test_go_shared_coverprofile_preserves_all_module_sources() -> None:
     records = (
         "github.com/university-ecosystem/services/pkg/logging/logging.go:1.1,1.10 1 1",
         "github.com/university-ecosystem/services/pkg/spiffe/spiffe.go:1.1,1.10 1 1",
-        "github.com/university-ecosystem/services/pkg/spicedb/client.go:1.1,1.10 1 1",
     )
     report = ("mode: atomic\n" + "\n".join(records) + "\n").encode()
 
@@ -1740,17 +1597,16 @@ def test_go_shared_coverprofile_preserves_all_module_sources() -> None:
     file_metrics = normalizer._parse_tier0_go_files(report, "go-shared")
 
     assert metrics["statements"] == {
-        "covered": 3,
+        "covered": 2,
         "percent": 100.0,
         "status": "native",
-        "total": 3,
+        "total": 2,
     }
     assert set(file_metrics) == {
         "services/pkg/logging/logging.go",
         "services/pkg/spiffe/spiffe.go",
-        "services/pkg/spicedb/client.go",
     }
-    assert file_metrics["services/pkg/spicedb/client.go"]["statements"] == {
+    assert file_metrics["services/pkg/spiffe/spiffe.go"]["statements"] == {
         "covered": 1,
         "percent": 100.0,
         "status": "native",
@@ -1763,8 +1619,8 @@ def test_python_source_identity_maps_coverage_source_app_aliases() -> None:
     normalizer._configure_repository_root(str(REPOSITORY_ROOT))
 
     assert (
-        normalizer._canonical_source_identity("python", "scripts/backfill_uuids.py")
-        == "app/scripts/backfill_uuids.py"
+        normalizer._canonical_source_identity("python", "services/story_cleanup.py")
+        == "app/services/story_cleanup.py"
     )
     assert (
         normalizer._canonical_source_identity("python", "core/nats_broker.py")

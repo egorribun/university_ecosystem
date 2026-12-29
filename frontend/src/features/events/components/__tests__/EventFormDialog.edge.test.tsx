@@ -33,6 +33,8 @@ import enEvents from "@/i18n/locales/en/events.json"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { EventFormDialog } from "../EventFormDialog"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 describe("EventFormDialog image upload empty URL handling", () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -67,8 +69,9 @@ describe("EventFormDialog image upload empty URL handling", () => {
     const imageGroup = screen.getByRole("group", { name: enEvents.form.image })
     const fileInput = imageGroup.querySelector<HTMLInputElement>('input[type="file"]')
     expect(fileInput).not.toBeNull()
-    const coverFile = new File(["cover-bytes"], "cover.png", { type: "image/png" })
+    const coverFile = new File([PNG_BYTES], "cover.png", { type: "image/png" })
     fireEvent.change(fileInput!, { target: { files: [coverFile] } })
+    await screen.findByAltText(enEvents.alt.preview)
 
     await user.click(screen.getByRole("button", { name: enCommon.buttons.create }))
 

@@ -6,29 +6,13 @@ from unittest.mock import patch
 
 import pytest
 
-from app.core.ssrf import (
-    _check_resolved,
-    validate_and_resolve,
-    validate_public_https_url,
-    validate_url_not_internal,
-)
+from app.core.ssrf import validate_and_resolve, validate_public_https_url
 
 
 def _resolved(address: str, port: int = 80):
     return [
         (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (address, port))
     ]
-
-
-def test_check_resolved_fails_closed_for_malformed_and_blocked_addresses():
-    with pytest.raises(ValueError, match="not a valid IP"):
-        _check_resolved("example.test", _resolved("not-an-ip"))
-    with pytest.raises(ValueError, match="internal IP"):
-        _check_resolved("example.test", _resolved("10.0.0.7"))
-
-
-def test_sync_validation_accepts_public_ip_literal():
-    assert (validate_url_not_internal("https://93.184.216.34/resource")) is None
 
 
 def test_validate_and_resolve_accepts_literal_and_rejects_empty_hostname():
@@ -89,14 +73,10 @@ def test_every_entry_point_refuses_the_address_written_or_resolved(address):
         with pytest.raises(ValueError, match=r"private/reserved"):
             validate_public_https_url(f"https://{literal}/push")
         with pytest.raises(ValueError, match=r"^SSRF blocked"):
-            validate_url_not_internal(f"https://{literal}/")
-        with pytest.raises(ValueError, match=r"^SSRF blocked"):
             validate_and_resolve(f"https://{literal}/")
     resolver.assert_not_called()
 
     with patch("app.core.ssrf.socket.getaddrinfo", return_value=_resolved(address)):
-        with pytest.raises(ValueError, match=r"resolves to internal IP"):
-            validate_url_not_internal("https://example.test/")
         with pytest.raises(ValueError, match=r"resolves to internal IP"):
             validate_and_resolve("https://example.test/")
 

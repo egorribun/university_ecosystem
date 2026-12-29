@@ -26,6 +26,12 @@ from app.core.events import EventCreated, EventUpdated
 from app.core.protocols import AsyncDatabaseSession
 from app.models import Event
 from app.repositories.base import BaseRepository
+from app.repositories.text_search import (
+    SearchHit,
+    TextMatch,
+    best_hits,
+    match_text,
+)
 from app.schemas.dtos import EventAttendanceDTO, EventDTO, EventSearchResultDTO
 
 if TYPE_CHECKING:
@@ -123,41 +129,24 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         """
         return await self.get_for_registration(event_id)
 
-    async def count_upcoming(self) -> int:
-        """Count upcoming events."""
-        now = datetime.now(UTC)
-        result = await self.db.execute(
-            select(func.count(Event.id)).where(Event.starts_at >= now)
+    async def search(self, typed: str, *, english: bool, limit: int) -> list[SearchHit]:
+        """Listed events that hold any of the typed words, the best first."""
+        return await best_hits(
+            self.db,
+            key=Event.id,
+            title=(Event.title, Event.title_en),
+            body=(Event.description, Event.description_en),
+            newest=Event.starts_at,
+            found=self._match(typed, any_word=True),
+            where=(Event.is_active.is_(True),),
+            english=english,
+            limit=limit,
         )
-        return result.scalar() or 0
 
-    async def search(
-        self,
-        query: str,
-        *,
-        limit: int = 20,
-        after_starts_at: datetime | None = None,
-        after_id: uuid.UUID | None = None,
-    ) -> list[EventDTO]:
-        """Search events by title (case-insensitive) using keyset pagination."""
-        # Escape LIKE wildcards before embedding.
-        safe_query = self._escape_like(query.strip().lower())
-        pattern = f"%{safe_query}%"
-
-        stmt = select(Event).where(func.lower(Event.title).like(pattern, escape="\\"))
-        if after_starts_at is not None and after_id is not None:
-            stmt = stmt.where(
-                or_(
-                    Event.starts_at < after_starts_at,
-                    and_(Event.starts_at == after_starts_at, Event.id < after_id),
-                )
-            )
-
-        stmt = stmt.order_by(Event.starts_at.desc(), Event.id.desc()).limit(limit)
-
-        result = await self.db.execute(stmt)
-        objs = result.scalars().all()
-        return [self._to_dto(obj) for obj in objs]
+    @staticmethod
+    def _match(typed: str, *, any_word: bool) -> TextMatch:
+        places = (Event.title, Event.title_en, Event.location, Event.location_en)
+        return match_text(Event.search_vector, places, typed, any_word=any_word)
 
     def _build_search_conditions(
         self,
@@ -172,9 +161,9 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         rank_expr: ColumnElement[float] | None = None
 
         if search_query:
-            ts_query = func.plainto_tsquery("simple", search_query)
-            conditions.append(Event.search_vector.op("@@")(ts_query))
-            rank_expr = func.coalesce(func.ts_rank(Event.search_vector, ts_query), 0.0)
+            found = self._match(search_query, any_word=False)
+            conditions.append(found.condition)
+            rank_expr = found.rank
 
         if event_type:
             safe_type = self._escape_like(event_type)
@@ -273,7 +262,10 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
                     cursor[2]
                     if len(cursor) == 3
                     else await self.db.scalar(
-                        select(rank_expr).where(Event.id == last_id)
+                        # A hidden event answers like a missing one.
+                        select(rank_expr).where(
+                            Event.id == last_id, Event.is_active.is_(True)
+                        )
                     )
                 )
                 if last_rank is None:
@@ -649,9 +641,4 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         return list(result.scalars().all())
 
 
-def get_event_repository(db: AsyncDatabaseSession) -> EventRepository:
-    """Factory function for dependency injection."""
-    return EventRepository(db)
-
-
-__all__ = ["EventRepository", "get_event_repository"]
+__all__ = ["EventRepository"]

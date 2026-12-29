@@ -268,4 +268,35 @@ describe("schedule URL week synchronization through the real router", () => {
     expect(historyChanges).toHaveLength(2)
     expect(guard.forwardedWrites).toBe(2)
   })
+
+  async function expectWeekZeroIdle(router: { state: { status: string } }, guard: NavigationGuard) {
+    await waitFor(() => {
+      expect(guard.limitReached).toBe(false)
+      expect(screen.getByTestId("week-offset")).toHaveTextContent("0")
+      expect(router.state.status).toBe("idle")
+    })
+  }
+
+  it("treats out-of-range URL weeks as week 0 and allows navigating forward", async () => {
+    const user = userEvent.setup()
+    useScheduleUIStore.setState({ weekOffset: 2 })
+    const { router, guard } = await mountSchedule("/schedule?w=99999999999")
+
+    await expectWeekZeroIdle(router, guard)
+
+    await act(async () => {
+      await router.navigate({ to: "/schedule", search: { w: -99999999999 } } as never)
+    })
+    await expectWeekZeroIdle(router, guard)
+
+    await user.click(screen.getByRole("button", { name: "Next week" }))
+    await expectSynchronizedWeek(router, guard, 1)
+  })
+
+  it("keeps week 0 on mount when the URL week is out of range", async () => {
+    useScheduleUIStore.setState({ weekOffset: 0 })
+    const { router, guard } = await mountSchedule("/schedule?w=99999999999")
+
+    await expectWeekZeroIdle(router, guard)
+  })
 })

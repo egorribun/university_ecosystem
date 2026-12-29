@@ -301,7 +301,6 @@ def test_governance_quality_configuration_matches_contract() -> None:
         "go-shared": [
             "services/pkg/logging/",
             "services/pkg/spiffe/",
-            "services/pkg/spicedb/",
         ],
         "rust-native": ["native/rust_ext/"],
         "rust-wasm-sanitizer": ["frontend/wasm-sanitizer/"],
@@ -949,3 +948,8 @@ def test_go_testing_guide_lists_every_owned_module() -> None:
     guide = _read_text("TESTING.md")
     for root in roots:
         assert f"Push-Location {root}\n" in guide
+
+
+def test_pyproject_has_no_pyright_tool_section() -> None:
+    pyproject = tomllib.loads(_read_text("pyproject.toml"))
+    assert "pyright" not in pyproject.get("tool", {})

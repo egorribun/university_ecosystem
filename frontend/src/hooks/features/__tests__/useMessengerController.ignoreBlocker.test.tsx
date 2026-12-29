@@ -76,6 +76,7 @@ const mocks = vi.hoisted(() => {
     chatApi: {
       getChats: vi.fn(),
       getChat: vi.fn(),
+      getCurrentChat: vi.fn(),
       getMessages: vi.fn(),
       sendMessage: vi.fn(),
       markRead: vi.fn(),
@@ -181,6 +182,7 @@ describe("useMessengerController navigation calls ignore blocker", () => {
       next_cursor: null,
     })
     mocks.chatApi.getChat.mockResolvedValue(makeControllerChat("chat-1"))
+    mocks.chatApi.getCurrentChat.mockResolvedValue(makeControllerChat("chat-1"))
     mocks.chatApi.getMessages.mockResolvedValue({
       items: [],
       has_more: false,

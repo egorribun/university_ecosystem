@@ -8,10 +8,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from sqlalchemy import delete, func, inspect, or_, select, update
-from sqlalchemy.exc import NoInspectionAvailable
-from sqlalchemy.orm import InstanceState
-from sqlalchemy.orm.base import NEVER_SET
+from sqlalchemy import delete, func, or_, select, update
 
 from app.auth.constants import MFA_METHOD_EMAIL_OTP, MFA_METHOD_TOTP
 from app.models import (
@@ -254,77 +251,6 @@ async def publish_mfa_session_revocations(
         )
 
 
-_EAGER_LOAD_STRATEGIES = frozenset({"selectin", "joined", "subquery", "immediate"})
-
-
-def _has_eager_load_option(insp: InstanceState[Any], rel_name: str) -> bool:
-    for opt in insp.load_options:
-        if any(
-            getattr(part, "key", None) == rel_name for part in getattr(opt, "path", ())
-        ) and any(
-            key == "lazy" and val in _EAGER_LOAD_STRATEGIES
-            for ctx in getattr(opt, "context", ())
-            for key, val in (getattr(ctx, "strategy", None) or ())
-        ):
-            return True
-    return False
-
-
-def _assert_totp_enrollments_loaded(user: object) -> None:
-    try:
-        insp: object = inspect(user)
-    except NoInspectionAvailable:  # RZ-22-01: non-ORM objects (DTOs, test doubles)
-        return
-    if not isinstance(insp, InstanceState):
-        return
-    user_id = getattr(user, "id", None)
-    loaded_value = insp.attrs["totp_enrollments"].loaded_value
-    if loaded_value is NEVER_SET:
-        raise RuntimeError(
-            f"user_has_confirmed_interactive_factor() called with "
-            f"totp_enrollments not loaded on User(id={user_id}). "
-            f"Load the relationship before calling this function."
-        )
-    if loaded_value:
-        return
-    # SQLAlchemy 2.0 lazy="noload" materializes an empty list []
-    # during row hydration without leaving loaded_value as NEVER_SET. Fail
-    # closed unless the empty collection came from an explicit load or write.
-    loaded_rels = insp.info.get("_mfa_loaded_relationships", ())
-    if (
-        "totp_enrollments" in loaded_rels
-        or "totp_enrollments" in insp.committed_state
-        or _has_eager_load_option(insp, "totp_enrollments")
-    ):
-        return
-    raise RuntimeError(
-        f"user_has_confirmed_interactive_factor() called with "
-        f"unloaded noload totp_enrollments on User(id={user_id}). "
-        f"Load via selectinload(User.totp_enrollments) or "
-        f"ensure_mfa_relationships_loaded() before calling this function."
-    )
-
-
-def user_has_confirmed_interactive_factor(user: User) -> bool:
-    """Return True if the user has at least one confirmed interactive factor.
-
-    Security-critical sync helper.  Callers must ensure MFA relationship
-    collections are loaded first (e.g. via ensure_mfa_relationships_loaded).
-    """
-    _assert_totp_enrollments_loaded(user)
-
-    # Check TOTP
-    totp = getattr(user, "totp_enrollments", None)
-    if totp is not None:
-        for enrollment in totp:
-            if enrollment:
-                confirmed = getattr(enrollment, "confirmed_at", None)
-                revoked = getattr(enrollment, "revoked_at", None)
-                if confirmed is not None and revoked is None:
-                    return True
-    return isinstance(getattr(user, "email_mfa_enabled_at", None), datetime)
-
-
 async def has_totp_enabled(db: AsyncSession, user: User) -> bool:
     """Return True if the user has at least one active TOTP enrollment."""
     enrollments = getattr(user, "totp_enrollments", None)
@@ -342,28 +268,6 @@ async def has_totp_enabled(db: AsyncSession, user: User) -> bool:
         if (res.scalar() or 0) > 0:
             return True
     return False
-
-
-async def user_has_active_factor(db: AsyncSession, user: User) -> bool:
-    """Return True if the user has any active MFA factor."""
-    # Check TOTP
-    enrollments = getattr(user, "totp_enrollments", None)
-    if enrollments:  # Use truthiness to check if list is non-empty
-        for e in enrollments:
-            if e.is_active and e.revoked_at is None:
-                return True
-    else:
-        # Fallback to DB if collection is empty or not loaded
-        stmt = select(func.count(MfaTotpEnrollment.id)).where(
-            MfaTotpEnrollment.user_id == user.id,
-            MfaTotpEnrollment.is_active.is_(True),
-            MfaTotpEnrollment.revoked_at.is_(None),
-        )
-        res = await db.execute(stmt)
-        if (res.scalar() or 0) > 0:
-            return True
-
-    return isinstance(getattr(user, "email_mfa_enabled_at", None), datetime)
 
 
 async def refresh_user_mfa_preferences(

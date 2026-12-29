@@ -25,13 +25,12 @@ from app.models import (
 from app.models.domain_events import StoredEvent
 from app.services import notifications as notifications_module
 from app.services import webpush as webpush_module
+from app.services.notifications import core as notifications_core
 from app.services.notifications import (
-    aggregate_notification_delivery_stats,
     create_notifications_for_users,
     is_user_in_quiet_hours,
     prepare_push_payload_for_user,
 )
-from app.services.notifications import core as notifications_core
 from app.services.notifications import delivery as notifications_delivery
 from app.services.notifications import (
     schedule_reminders as notifications_schedule_reminders,
@@ -270,11 +269,6 @@ async def test_create_notifications_records_webpush_deliveries(
     assert delivery.delivered_at is not None
     assert delivery.attempted_at is not None
 
-    stats = await aggregate_notification_delivery_stats(db_session)
-    key = {(row["channel"], row["status"]): row for row in stats}
-    assert key[("webpush", "sent")]["count"] == 1
-    assert key[("webpush", "sent")]["delivered"] == 1
-
 
 @pytest.mark.asyncio
 async def test_outbox_only_creation_persists_push_metadata_without_sending(
@@ -331,11 +325,81 @@ async def test_outbox_only_creation_persists_push_metadata_without_sending(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("outbox_only", [True, False])
+async def test_queued_reminder_push_keeps_its_button(
+    db_session, user_factory, configured_push_settings, monkeypatch, outbox_only
+) -> None:
+    user = await user_factory()
+    db_session.add(
+        PushSubscription(
+            user_id=user.id,
+            endpoint="https://push.example.test/button",
+            p256dh="key",
+            auth="auth",
+            topics=["schedule"],
+        )
+    )
+    await db_session.commit()
+    sent: list[dict[str, Any]] = []
+
+    async def _send(sub, payload):
+        sent.append(payload)
+        return WebPushResult(
+            subscription_id=sub.id,
+            endpoint=sub.endpoint,
+            user_id=sub.user_id,
+            status="sent",
+            status_code=201,
+        )
+
+    monkeypatch.setattr(webpush_module, "_send_push_async", _send)
+    button = {"action": "open-schedule", "title": "Open schedule", "url": "/schedule"}
+
+    await create_notifications_for_users(
+        db_session,
+        title="Lesson soon",
+        type="schedule.reminder",
+        url="/schedule",
+        user_ids=[user.id],
+        topic="schedule",
+        actions=[{**button, "unknown": "left out"}, {"action": "no-title"}],
+        push_via_outbox_only=outbox_only,
+    )
+    await db_session.commit()
+
+    stored = (
+        await db_session.execute(
+            select(StoredEvent).where(
+                StoredEvent.event_type == NotificationsRequested.EVENT_TYPE
+            )
+        )
+    ).scalar_one()
+    assert stored.payload["actions"] == [button]
+
+    if outbox_only:
+        assert sent == []
+        outcome = await notifications_delivery.redeliver_notifications(
+            db_session,
+            notification_ids=stored.payload["notification_ids"],
+            actions=stored.payload["actions"],
+        )
+        assert outcome.sent == 1
+
+    assert len(sent) == 1
+    # What the service worker receives: the button and the address it opens.
+    wire, _meta = webpush_module._normalize_payload(sent[0])
+    assert wire["options"]["actions"] == [
+        {"action": "open-schedule", "title": "Open schedule"}
+    ]
+    assert wire["data"]["actionUrls"] == {"open-schedule": "/schedule"}
+
+
+@pytest.mark.asyncio
 async def test_outbox_only_push_without_extra_metadata_stores_null_payload(
     db_session, user_factory, monkeypatch
 ) -> None:
     user = await user_factory()
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
 
     created = await create_notifications_for_users(
         db_session,
@@ -348,6 +412,8 @@ async def test_outbox_only_push_without_extra_metadata_stores_null_payload(
     events = (await db_session.execute(select(StoredEvent))).scalars().all()
     assert len(events) == 1
     assert events[0].payload["payload_data"] is None
+    # A request without buttons keeps the shape the previous release stored.
+    assert "actions" not in events[0].payload
 
 
 @pytest.mark.asyncio
@@ -355,7 +421,7 @@ async def test_direct_push_producer_keeps_legacy_outbox_payload_shape(
     db_session, user_factory, monkeypatch
 ) -> None:
     user = await user_factory()
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
 
     created = await create_notifications_for_users(
         db_session,
@@ -710,46 +776,6 @@ async def test_news_creation_persists_notification_source_event(
 
 
 @pytest.mark.asyncio
-async def test_aggregate_notification_delivery_stats_filtering(
-    db_session, user_factory
-):
-    user = await user_factory()
-    now = dt.datetime.now(dt.UTC)
-    note = Notification(user_id=user.id, title="Title", body="Body", created_at=now)
-    db_session.add(note)
-    await db_session.commit()
-
-    deliv1 = NotificationDelivery(
-        notification_id=note.id,
-        notification_created_at=note.created_at,
-        channel="email",
-        status="sent",
-        attempted_at=now - dt.timedelta(hours=2),
-        delivered_at=now - dt.timedelta(hours=2),
-    )
-    deliv2 = NotificationDelivery(
-        notification_id=note.id,
-        notification_created_at=note.created_at,
-        channel="webpush",
-        status="failed",
-        attempted_at=now - dt.timedelta(minutes=10),
-    )
-    db_session.add_all([deliv1, deliv2])
-    await db_session.commit()
-
-    # Query with since and channel
-    stats = await aggregate_notification_delivery_stats(
-        db_session,
-        since=now - dt.timedelta(hours=1),
-        channel="webpush",
-    )
-    assert len(stats) == 1
-    assert stats[0]["channel"] == "webpush"
-    assert stats[0]["status"] == "failed"
-    assert stats[0]["count"] == 1
-
-
-@pytest.mark.asyncio
 async def test_scheduler_commits_notification_and_outbox_atomically(
     db_session,
     user_factory,
@@ -781,7 +807,7 @@ async def test_scheduler_commits_notification_and_outbox_atomically(
 
     sessions = async_sessionmaker(db_session.bind, expire_on_commit=False)
     monkeypatch.setattr(notifications_worker, "async_session", sessions)
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
 
     class _FixedDatetime(dt.datetime):
         @classmethod

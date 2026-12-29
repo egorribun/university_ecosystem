@@ -396,6 +396,7 @@ def test_stand_environment_pins_the_project_and_keys() -> None:
     )
 
     assert env["COMPOSE_PROJECT_NAME"] == project_name
+    assert env["COMPOSE_PROFILES"] == "temporal"
     assert env["LIVE_VAPID_PUBLIC_KEY"] == "pub"
     assert env["LIVE_VAPID_PRIVATE_KEY"] == "priv"  # pragma: allowlist secret
     assert env["LIVE_BASE_URL"] == f"http://localhost:{ports['CADDY_HTTP']}"
@@ -2811,7 +2812,6 @@ def test_live_playwright_emits_only_closed_paint_and_footer_diagnostics(
         "admin-users",
         "admin-feature-flags",
         "admin-feature-flags-ui",
-        "admin-notifications-queue",
         "password-reset-replay",
         "messenger-message-send",
         "chat-attachment-create",
@@ -2879,31 +2879,6 @@ def test_live_playwright_email_otp_and_mfa_http_statuses_are_closed(
         )
         == []
     )
-
-
-@pytest.mark.parametrize("project", ["desktop", "mobile"])
-@pytest.mark.parametrize("status", [200, 401, 403, 429, 502, 503])
-def test_live_playwright_admin_notifications_queue_status_is_a_closed_check(
-    project: str, status: int
-) -> None:
-    row = (
-        f"UE_LIVE_HTTP_STATUS_V1 project={project} "
-        f"check=admin-notifications-queue status={status}\n"
-    )
-    assert live_stand._live_playwright_http_statuses(row) == [
-        (project, "admin-notifications-queue", status)
-    ]
-    for variant in (
-        "admin-notifications-queue-private",
-        "admin-notifications",
-        "admin-notification-queue",
-    ):
-        assert (
-            live_stand._live_playwright_http_statuses(
-                row.replace("check=admin-notifications-queue", f"check={variant}")
-            )
-            == []
-        )
 
 
 @pytest.mark.parametrize("project", ["desktop", "mobile"])
@@ -3611,22 +3586,22 @@ def test_live_playwright_http_status_deduplicates_and_bounds_records() -> None:
         for status in range(100, 600)
     )
     assert live_stand._live_playwright_http_statuses(output) == [
-        ("desktop", "admin-users", status) for status in range(100, 236)
+        ("desktop", "admin-users", status) for status in range(100, 232)
     ]
 
 
 def test_live_playwright_http_status_discards_rows_after_the_closed_cap() -> None:
     output = "".join(
         f"UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status={status}\n"
-        for status in range(100, 237)
+        for status in range(100, 233)
     )
-    output += "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=237 private-url\n"
+    output += "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=233 private-url\n"
     records = live_stand._live_playwright_http_statuses(output)
-    assert len(records) == 136
+    assert len(records) == 132
     assert records[0] == ("desktop", "admin-users", 100)
-    assert records[-1] == ("desktop", "admin-users", 235)
-    assert ("desktop", "admin-users", 236) not in records
-    assert ("desktop", "admin-users", 237) not in records
+    assert records[-1] == ("desktop", "admin-users", 231)
+    assert ("desktop", "admin-users", 232) not in records
+    assert ("desktop", "admin-users", 233) not in records
 
 
 def test_live_playwright_http_status_retains_retry_after_eight_initial_records() -> (
@@ -5694,7 +5669,6 @@ def test_port_map_covers_every_full_stack_and_mailpit_publication() -> None:
         "GRAFANA",
         "PROMETHEUS",
         "ALLOY",
-        "PYROSCOPE",
         "CADDY_HTTP",
         "CADDY_HTTPS",
         "MINIO",
@@ -8595,7 +8569,6 @@ def test_live_overlay_replaces_every_publication_with_loopback_port_variables() 
         "grafana",
         "prometheus",
         "alloy",
-        "pyroscope",
         "caddy",
         "mailpit",
         "minio",
@@ -8737,6 +8710,7 @@ def test_up_preflights_every_port_before_stopping_or_building(
         "-InitializeTrustedProxyBootstrap",
         "-ExtraCompose",
         live_stand.OVERLAY,
+        "-Temporal",
     ]
     assert compose_calls[2] == [
         "pwsh",
@@ -8750,6 +8724,7 @@ def test_up_preflights_every_port_before_stopping_or_building(
         owner.stack,
         "-LiveAcceptanceServicesJson",
         json.dumps(owner.selected_services, separators=(",", ":")),
+        "-Temporal",
         "-AllowExistingOwnedVolumes",
     ]
     started_owner = live_stand.load_stand_owner(worktree)
@@ -9365,15 +9340,6 @@ def test_live_playwright_suppresses_story_setup_diagnostics_on_success(
         _EMPTY_HTTP_OPERATIONS_LINE,
         "live E2E outcome=passed exit_code=0",
     ]
-
-
-_AUTH_REGISTRATION_PHASES = (
-    "before-submit",
-    "submit-click",
-    "response-wait",
-    "response-received",
-    "navigation",
-)
 
 
 def _auth_registration_diag_record(

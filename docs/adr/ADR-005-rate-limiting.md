@@ -11,7 +11,7 @@ The API requires protection against abuse, brute-force attacks, and resource exh
 - Per-endpoint rate limits
 - Authentication-aware limiting
 - Graceful degradation if Redis unavailable
-- Progressive delays for failed auth attempts
+- Delays for failed sign-in attempts ([ADR-063](ADR-063-login-lockout-email-and-client-address.md))
 
 ## Decision
 
@@ -33,16 +33,6 @@ EndpointRateLimit("/api/v1/users/me", 120, 60)   # 120 req/min (navigation)
 EndpointRateLimit("/api/v1/events/", 120, 60)    # 120 req/min (read-heavy)
 EndpointRateLimit("/api/v1/notifications", 120, 60) # 120 req/min (polling)
 ```
-
-### Progressive Delay for Auth Failures
-
-`ProgressiveDelayTracker` implements exponential backoff:
-
-- 1st failure: 1s delay
-- 2nd failure: 2s delay
-- 3rd failure: 5s delay
-- Max: 30s delay
-- Auto-reset after 15 min or successful auth
 
 ### Fallback Behavior
 
@@ -66,7 +56,6 @@ EndpointRateLimit("/api/v1/notifications", 120, 60) # 120 req/min (polling)
 **Negative:**
 
 - Memory usage grows with traffic
-- Delay adds latency for legitimate users after failed attempts
 
 ## Addendum: per-user bucketing for verified access tokens (2026-11-04)
 

@@ -60,29 +60,12 @@ def test_optimize_image_vips_failure():
             iv.optimize_image_vips(b"input-data")
 
 
-def test_get_image_dimensions_vips():
-    mock_image = MagicMock()
-    mock_image.width = 800
-    mock_image.height = 600
-    mock_pyvips.Image.new_from_buffer.return_value = mock_image
-
-    with patch("app.utils.images_vips.VIPS_AVAILABLE", True):
-        width, height = iv.get_image_dimensions_vips(b"input-data")
-
-        assert width == 800
-        assert height == 600
-        mock_pyvips.Image.new_from_buffer.assert_called_once_with(b"input-data", "")
-
-
 def test_vips_not_available():
     import app.utils.images_vips as local_iv
 
     with patch("app.utils.images_vips.VIPS_AVAILABLE", False):
         with pytest.raises(RuntimeError, match="pyvips is not available"):
             local_iv.optimize_image_vips(b"input-data")
-
-        with pytest.raises(RuntimeError, match="pyvips is not available"):
-            local_iv.get_image_dimensions_vips(b"input-data")
 
 
 def test_vips_pixel_budget_is_checked_before_thumbnail():
@@ -116,10 +99,6 @@ def test_unavailable_pyvips_raises_exact_runtime_error(
     with pytest.raises(RuntimeError) as optimize_exc:
         iv.optimize_image_vips(b"image-bytes")
     assert str(optimize_exc.value) == "pyvips is not available"
-
-    with pytest.raises(RuntimeError) as dims_exc:
-        iv.get_image_dimensions_vips(b"image-bytes")
-    assert str(dims_exc.value) == "pyvips is not available"
 
 
 def test_optimize_image_vips_logs_exact_warning_on_processing_failure(
