@@ -91,6 +91,18 @@ describe("ExportDropdown", () => {
     expect(trigger).toHaveFocus()
   })
 
+  it("closes the menu on Escape and keeps focus on the trigger when all items are disabled", async () => {
+    const user = userEvent.setup()
+    render(<ExportDropdown googleCalendarUrl={null} />)
+    const trigger = screen.getByRole("button", { name: /schedule:toolbar.export/ })
+    await user.click(trigger)
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+
+    await user.keyboard("{Escape}")
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
+
   it("does not intercept arrow keys after focus moves outside the export dropdown", async () => {
     const user = userEvent.setup()
     render(

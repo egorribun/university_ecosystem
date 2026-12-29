@@ -97,6 +97,7 @@ export function ExportDropdown({
   const dropdownRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const [menuElement, setMenuElement] = useState<HTMLDivElement | null>(null)
   const {
     refs: { setReference, setFloating },
     floatingStyles,
@@ -130,9 +131,10 @@ export function ExportDropdown({
     },
     [setReference]
   )
-  const setMenuElement = useCallback(
+  const setMenuNode = useCallback(
     (node: HTMLDivElement | null) => {
       menuRef.current = node
+      setMenuElement(node)
       setFloating(node)
     },
     [setFloating]
@@ -157,11 +159,11 @@ export function ExportDropdown({
   // Focus the menu on open and keep its keyboard navigation local.
   useEffect(() => {
     if (!shouldListenForExportMenu(open)) return
-    const menu = menuRef.current
-    if (!menu) return
-    menu.querySelector<HTMLElement>(ENABLED_MENU_ITEM)?.focus()
+    const dropdown = dropdownRef.current
+    if (menuElement) {
+      menuElement.querySelector<HTMLElement>(ENABLED_MENU_ITEM)?.focus()
+    }
     const handleKey = (e: KeyboardEvent) => {
-      const focused = document.activeElement as HTMLElement
       if (e.key === "Escape") {
         e.stopPropagation()
         e.preventDefault()
@@ -170,8 +172,10 @@ export function ExportDropdown({
         return
       }
       if (shouldHandleExportMenuKey(e.key)) {
+        if (!menuElement) return
         e.preventDefault()
-        const items = Array.from(menu.querySelectorAll<HTMLElement>(ENABLED_MENU_ITEM))
+        const focused = document.activeElement as HTMLElement
+        const items = Array.from(menuElement.querySelectorAll<HTMLElement>(ENABLED_MENU_ITEM))
         const idx = items.indexOf(focused)
         const nextIndex = getExportMenuNextIndex(
           idx,
@@ -182,9 +186,20 @@ export function ExportDropdown({
         next?.focus()
       }
     }
-    menu.addEventListener("keydown", handleKey)
-    return () => menu.removeEventListener("keydown", handleKey)
-  }, [open])
+    const targets = (
+      menuElement && menuElement !== dropdown && !dropdown?.contains(menuElement)
+        ? [dropdown, menuElement]
+        : [dropdown ?? menuElement]
+    ).filter((target): target is HTMLDivElement => target !== null)
+    for (const target of targets) {
+      target.addEventListener("keydown", handleKey)
+    }
+    return () => {
+      for (const target of targets) {
+        target.removeEventListener("keydown", handleKey)
+      }
+    }
+  }, [open, menuElement])
 
   const finishExport = useCallback(() => {
     const menu = menuRef.current
@@ -316,7 +331,7 @@ export function ExportDropdown({
               returnFocus={false}
             >
               <m.div
-                ref={setMenuElement}
+                ref={setMenuNode}
                 role="menu"
                 style={floatingStyles}
                 {...menuMotion}
