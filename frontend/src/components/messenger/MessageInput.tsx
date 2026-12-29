@@ -223,10 +223,11 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
   const notifyTyping = onTyping ?? NOOP_TYPING_HANDLER
 
   const handleSend = () => {
-    if (!(text.trim() || selectedFiles.length > 0) || sendInFlightRef.current) return
+    const liveFiles = selectedFilesRef.current
+    if (!(text.trim() || liveFiles.length > 0) || sendInFlightRef.current) return
 
     const sentText = text
-    const sentFiles = selectedFiles
+    const sentFiles = liveFiles
     // Clear only what is still the sent draft: the user may keep typing while a send is pending.
     const clearDraft = () => {
       // Revoke Blob URLs once the files are delivered; the
