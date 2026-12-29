@@ -16,13 +16,8 @@ import (
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 )
 
-type contextKey string
-
-const tenantIDKey contextKey = "tenant_id"
-
 type upgradeTicketIdentity struct {
 	UserID           string
-	TenantID         string
 	SessionJTI       string
 	SessionExpiresAt time.Time
 }
@@ -200,16 +195,12 @@ func (h *Hub) registerAndStartClient(r *http.Request, identity upgradeTicketIden
 	// Phase 2: long-lived client context, detached from the HTTP request
 	// but with the OTel span propagated for distributed trace correlation.
 	clientCtx, clientCancel := context.WithCancel(context.WithoutCancel(r.Context()))
-	if identity.TenantID != "" {
-		clientCtx = context.WithValue(clientCtx, tenantIDKey, identity.TenantID)
-	}
 
 	client := &Client{
 		ID:               newConnectionID(),
 		UserID:           identity.UserID,
 		SessionJTI:       identity.SessionJTI,
 		SessionExpiresAt: identity.SessionExpiresAt,
-		Identity:         &ClientIdentity{TenantID: identity.TenantID},
 		Conn:             sess,
 		Rooms:            make(map[string]bool),
 		Send:             make(chan []byte, sendBufferSize),

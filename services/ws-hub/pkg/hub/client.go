@@ -20,11 +20,6 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// ClientIdentity carries optional tenant context for a connected session.
-type ClientIdentity struct {
-	TenantID string
-}
-
 // Client represents a connected user session.
 type Client struct {
 	ID     string
@@ -35,7 +30,6 @@ type Client struct {
 	SessionJTI string
 	// SessionExpiresAt is the immutable cutoff from the authenticated OTT.
 	SessionExpiresAt time.Time
-	Identity         *ClientIdentity
 	Conn             Session
 	Rooms            map[string]bool
 	Send             chan []byte
