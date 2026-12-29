@@ -7,6 +7,7 @@ import { m } from "framer-motion"
 import { cn } from "@/utils/cn"
 import { useAppShell } from "@/contexts/AppShellContext"
 import { useIsClient } from "@/hooks/useIsClient"
+import useFocusTrap from "@/hooks/useFocusTrap"
 import { useSwipeGesture } from "@/hooks/useSwipeGesture"
 import { ACCOUNT_MENU_TARGETS } from "./AccountMenu"
 import { MobileDrawerProfile } from "./MobileDrawerProfile"
@@ -30,7 +31,7 @@ interface MobileMenuProps {
   user: User | null
   isAuth: boolean
   prefersReducedMotion: boolean
-  drawerTrapRef: React.RefObject<HTMLDivElement | null>
+  drawerTrapRef?: React.RefObject<HTMLDivElement | null>
 }
 
 const drawerSpring = {
@@ -59,10 +60,14 @@ export function MobileMenu({
   user,
   isAuth,
   prefersReducedMotion,
-  drawerTrapRef,
 }: MobileMenuProps) {
   const { t } = useTranslation(["navigation"])
   const { setOverlayState } = useAppShell()
+  const isClient = useIsClient()
+  const drawerTrapRef = useFocusTrap<HTMLDivElement>({
+    active: isOpen && isClient,
+    escapeDeactivates: false,
+  })
 
   const handleClose = useCallback(() => onClose(), [onClose])
 
@@ -103,8 +108,6 @@ export function MobileMenu({
     // dispatched on window never reaches document listeners.
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }))
   }
-
-  const isClient = useIsClient()
 
   // Keep the trigger's ID reference valid without mounting a closed dialog.
   if (!isOpen || !isClient) {
@@ -253,3 +256,5 @@ export function MobileMenu({
     document.body
   )
 }
+
+export default MobileMenu

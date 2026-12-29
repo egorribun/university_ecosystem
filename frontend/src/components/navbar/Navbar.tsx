@@ -1,10 +1,13 @@
+import { lazy, Suspense, useEffect, useState } from "react"
 import { cn } from "@/utils/cn"
-import { MobileMenu } from "./MobileMenu"
 import { NavbarLogo } from "./NavbarLogo"
 import { NavbarActions } from "./NavbarActions"
 import { useNavbarLogic } from "./useNavbarLogic"
 import { NavbarPill } from "./NavbarPill"
 import { useNavbarMorph } from "./useNavbarMorph"
+
+const loadMobileMenu = () => import("./MobileMenu")
+const MobileMenu = lazy(loadMobileMenu)
 
 /**
  * Navbar — sticky, FIXED HEIGHT in all states.
@@ -26,7 +29,6 @@ const Navbar = () => {
     scrollToTop,
     mobileMenu,
     setMobileMenu,
-    drawerTrapRef,
     menuLinks,
     isActive,
     isAuth,
@@ -43,6 +45,38 @@ const Navbar = () => {
   // Keep one hysteresis-driven compact state on phone and desktop. The shell
   // retains its fixed height, so the inset phone pill cannot shift content.
   const showPill = morph.isCompact
+
+  const [hasOpenedMobileMenu, setHasOpenedMobileMenu] = useState(false)
+  const shouldMountMobileMenu = mobileMenu || hasOpenedMobileMenu
+
+  useEffect(() => {
+    if (mobileMenu) setHasOpenedMobileMenu(true)
+  }, [mobileMenu])
+
+  useEffect(() => {
+    if (!isMobile || hasOpenedMobileMenu) return
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number
+      cancelIdleCallback?: (handle: number) => void
+    }
+    if (typeof idleWindow.requestIdleCallback === "function") {
+      const handle = idleWindow.requestIdleCallback(
+        () => {
+          void loadMobileMenu()
+        },
+        { timeout: 2_000 }
+      )
+      return () => {
+        idleWindow.cancelIdleCallback?.(handle)
+      }
+    }
+    const timer = window.setTimeout(() => {
+      void loadMobileMenu()
+    }, 200)
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [isMobile, hasOpenedMobileMenu])
 
   return (
     <>
@@ -83,19 +117,23 @@ const Navbar = () => {
         </NavbarPill>
       </nav>
 
-      {isMobile && (
-        <MobileMenu
-          isOpen={mobileMenu}
-          onClose={() => setMobileMenu(false)}
-          menuLinks={menuLinks}
-          isActive={isActive}
-          go={go}
-          user={user}
-          isAuth={Boolean(isAuth)}
-          prefersReducedMotion={prefersReducedMotion}
-          drawerTrapRef={drawerTrapRef}
-        />
-      )}
+      {isMobile &&
+        (shouldMountMobileMenu ? (
+          <Suspense fallback={null}>
+            <MobileMenu
+              isOpen={mobileMenu}
+              onClose={() => setMobileMenu(false)}
+              menuLinks={menuLinks}
+              isActive={isActive}
+              go={go}
+              user={user}
+              isAuth={Boolean(isAuth)}
+              prefersReducedMotion={prefersReducedMotion}
+            />
+          </Suspense>
+        ) : (
+          <div id="mobile-drawer" hidden />
+        ))}
     </>
   )
 }
