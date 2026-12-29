@@ -26,6 +26,7 @@ def test_an_older_postgresql_server_is_refused(version: tuple[int, ...]) -> None
 @pytest.mark.parametrize(
     ("name", "version"),
     [
+        ("postgresql", (17,)),
         ("postgresql", (17, 0)),
         ("postgresql", (18,)),
         ("postgresql", None),

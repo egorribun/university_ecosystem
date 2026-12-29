@@ -38,6 +38,10 @@ def parsed(value, retained=False):
         {"searches": [], "identity": []},
         {"searches": [{"status": 429, "results": None}] * 4},
         {"identity": [{"status": 401, "afterDialog": False}] * 4},
+        {
+            "searches": [{"status": 599, "results": 32}],
+            "identity": [{"status": 599, "afterDialog": True}],
+        },
     ],
 )
 def test_accepts_counts_and_status_codes(delta):
