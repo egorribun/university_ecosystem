@@ -710,18 +710,26 @@ reconciliation proof, and an explicit rollout applies the new values.
   and writes continue; lock waits fail after 10 seconds, statement timeout
   15 minutes, reset to `DEFAULT` afterwards), then inside a transaction (10
   second lock wait, 60 second statement timeout) drops the retired
-  `user_stats` table and the unused columns `stored_events.trace_context`,
+  `user_stats` table, the unused columns `stored_events.trace_context`,
   `messages.forwarded_from_chat_id`, `messages.forwarded_from_message_id`,
-  `invite_codes.used_by_user_id`, and `notification_deliveries.delivered_at`.
-  For a database already at `202612290003`, apply it before starting the
-  upgraded application; stop earlier instances first because they still map or
-  write those columns, and back up `user_stats` first if you need historical
-  rows. Downgrade recreates the empty table, columns, foreign keys, and
-  non-concurrent indexes (omitting `ONLY` on `notification_deliveries` so all
-  partitions receive the index), then rebuilds the twelve dropped indexes
-  concurrently. If that rebuild is interrupted, drop the index PostgreSQL
-  marked `INVALID` before you run the downgrade again: `IF NOT EXISTS` would
-  keep it.
+  `invite_codes.used_by_user_id`, and `notification_deliveries.delivered_at`,
+  and three redundant indexes on the partitioned notification tables without
+  `CONCURRENTLY`: `ix_notification_deliveries_notification_id`,
+  `ix_notification_deliveries_notif_channel`, and `ix_notifications_user_id`
+  (covered by prefix indexes `ix_notification_deliveries_dedup`,
+  `ix_notifications_user_id_read`, and `ix_notifications_user_created`). For a
+  database already at `202612290003`, apply it before starting the upgraded
+  application; stop earlier instances first because they still map or write
+  those columns, and back up `user_stats` first if you need historical rows.
+  Downgrade recreates the empty table, columns, foreign keys, and
+  non-concurrent indexes (omitting `ONLY` on both `notification_deliveries` and
+  `notifications` so all partitions receive
+  `ix_notification_deliveries_delivered_at`,
+  `ix_notification_deliveries_notification_id`,
+  `ix_notification_deliveries_notif_channel`, and `ix_notifications_user_id`),
+  then rebuilds the twelve dropped indexes concurrently. If that rebuild is
+  interrupted, drop the index PostgreSQL marked `INVALID` before you run the
+  downgrade again: `IF NOT EXISTS` would keep it.
 - Revision `202612290005` adds an index on
   `notification_deliveries.notification_created_at`. Each partition gets its own
   index concurrently (reads and writes continue; lock waits fail after 10
