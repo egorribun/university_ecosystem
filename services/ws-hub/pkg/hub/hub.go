@@ -3444,10 +3444,10 @@ func (h *Hub) drainSubscriptions(ctx context.Context, subs []*nats.Subscription)
 	defer cancel()
 	closedChans := make([]<-chan nats.SubStatus, 0, len(subs))
 	for _, sub := range subs {
-		var closed <-chan nats.SubStatus
-		if sub != nil {
-			closed = sub.StatusChanged(nats.SubscriptionClosed)
+		if sub == nil {
+			continue
 		}
+		closed := sub.StatusChanged(nats.SubscriptionClosed)
 		if err := sub.Drain(); err != nil {
 			h.Logger.WarnContext(ctx, "NATS subscription drain error", "err", err)
 			continue

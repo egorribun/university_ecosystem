@@ -1014,3 +1014,11 @@ func TestStartAdmissionWatcher_CleansFinishedWatchersAndCancelsActiveOnStop(t *t
 	h.lifecycleMu.Unlock()
 	assert.Zero(t, afterStopCount)
 }
+
+func TestDrainSubscriptions_IgnoresNilSubscription(t *testing.T) {
+	var logs bytes.Buffer
+	h := setupTestHub()
+	h.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	assert.NotPanics(t, func() { h.drainSubscriptions(context.Background(), []*nats.Subscription{nil}) })
+	assert.Empty(t, logs.String())
+}
