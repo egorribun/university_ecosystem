@@ -63,7 +63,9 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
     async def create(
         self, obj_in: dict[str, Any], *, locale: str | None = None
     ) -> EventDTO:
-        result = await super().create(obj_in)
+        data = dict(obj_in)
+        data["is_published"] = bool(data.get("is_active", True))
+        result = await super().create(data)
         record = await self._get_orm(result.id)
         if record is not None and record.is_active:
             record.record_event(
@@ -104,7 +106,10 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         if existing is None:
             return None
         was_active = bool(existing.is_active)
-        result = await super().update(id, obj_in)
+        data = {k: v for k, v in obj_in.items() if k != "is_published"}
+        if data.get("is_active") is True and existing.is_published is False:
+            data["is_published"] = True
+        result = await super().update(id, data)
         if result is not None:
             record = await self._get_orm(result.id)
             if record is not None:
