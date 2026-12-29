@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { pageScheduleQueryOptions, scheduleGroupsQueryOptions } from "@/api/hooks/schedule"
+import { ownLessonsQueryOptions } from "@/api/hooks/teacherSchedule"
 import { setQueryCacheIdentity } from "@/app/queryClient"
 import type { Lesson, ScheduleGroup } from "@/components/schedule/scheduleUtils"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
@@ -347,6 +348,61 @@ describe("Schedule delete rollback", () => {
     expect(client.getQueryState(pageScheduleQueryOptions(GROUP_1.id).queryKey)?.isInvalidated).toBe(
       true
     )
+  })
+
+  it("invalidates original group and own lessons when delete succeeds after switch", async () => {
+    const deleteFirst = deferred<unknown>()
+    apiMock.delete.mockReturnValueOnce(deleteFirst.promise)
+    apiMock.get.mockImplementation((url: string) => {
+      if (url === "/groups") return Promise.resolve({ data: [GROUP_1, GROUP_2] })
+      if (url === "/schedule/group-1") return Promise.resolve({ data: [lesson1] })
+      if (url === "/schedule/group-2") return Promise.resolve({ data: [group2Lesson] })
+      if (url === "/schedule/mine") return Promise.resolve({ data: [lesson1] })
+      return Promise.resolve({ data: [] })
+    })
+
+    const ownLessonsKey = ownLessonsQueryOptions(TEACHER_ID, "en").queryKey
+    const { client } = renderSchedule({ [GROUP_1.id]: [lesson1], [GROUP_2.id]: [group2Lesson] }, [
+      GROUP_1,
+      GROUP_2,
+    ])
+    client.setQueryData(ownLessonsKey, [lesson1])
+    expect(within(timetable()).getByText("Linear Algebra")).toBeInTheDocument()
+
+    confirmDelete("lesson-1")
+    expect(within(timetable()).queryByText("Linear Algebra")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("combobox", { name: enSchedule.form.groupLabel }))
+    fireEvent.mouseDown(screen.getByRole("option", { name: GROUP_2.name }), { button: 0 })
+    await waitFor(() => {
+      expect(within(timetable()).getByText("Databases")).toBeInTheDocument()
+    })
+
+    await act(async () => {
+      deleteFirst.resolve({})
+    })
+
+    await waitFor(() => {
+      expect(
+        screen
+          .getAllByRole("status")
+          .some((el) => el.textContent?.includes(enSchedule.snackbar.deleted))
+      ).toBe(true)
+    })
+    expect(within(timetable()).getByText("Databases")).toBeInTheDocument()
+    expect(client.getQueryState(pageScheduleQueryOptions(GROUP_2.id).queryKey)?.isInvalidated).toBe(
+      false
+    )
+    expect(client.getQueryState(pageScheduleQueryOptions(GROUP_1.id).queryKey)?.isInvalidated).toBe(
+      true
+    )
+    expect(client.getQueryState(ownLessonsKey)?.isInvalidated).toBe(true)
+
+    fireEvent.click(screen.getByRole("combobox", { name: enSchedule.form.groupLabel }))
+    fireEvent.mouseDown(screen.getByRole("option", { name: GROUP_1.name }), { button: 0 })
+    await waitFor(() => {
+      expect(scheduleGetCalls(GROUP_1.id).length).toBeGreaterThanOrEqual(1)
+    })
   })
 
   it("does not re-add a lesson that was already missing from the cache before confirmation", async () => {

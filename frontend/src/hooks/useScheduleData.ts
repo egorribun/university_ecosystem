@@ -405,7 +405,13 @@ export function useScheduleData() {
       return {
         schedule,
         isCurrent: () => Boolean(scope && revision !== undefined && scope.isCurrent(revision)),
-        invalidate: () => queryClient.invalidateQueries({ queryKey: scheduleKey, exact: true }),
+        invalidate: async () => {
+          if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: scheduleKey, exact: true }),
+            queryClient.invalidateQueries({ queryKey: OWN_LESSONS_QUERY_KEY }),
+          ])
+        },
       }
     },
     [

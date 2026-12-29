@@ -408,7 +408,11 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     try {
       await api.delete(`/schedule/${id}`)
       showSnackbar(t("schedule:snackbar.deleted"))
-      refresh()
+      if (receipt && !receipt.isCurrent()) {
+        void receipt.invalidate()
+      } else {
+        refresh()
+      }
     } catch {
       showSnackbar(t("schedule:snackbar.deleteError"), "error")
       rollback()
