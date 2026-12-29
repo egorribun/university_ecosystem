@@ -17,7 +17,7 @@ actual ``last_read_at`` back and stamps ``created_at = last_read_at + 1s`` so th
 high-water-mark comparison is a guarantee, not a wall-clock race.
 """
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 import pytest
 from sqlalchemy import func, select
@@ -246,3 +246,31 @@ async def test_mixed_dm_and_group_in_chat_list(db_session, user_factory):
     # One get_chats_for_user pass returns BOTH chats with the right distinct count.
     assert await _group_unread(repo, u.id, dm.id) == 2  # read_status branch
     assert await _group_unread(repo, u.id, group.id) == 3  # receipt-CTE branch
+
+
+@pytest.mark.asyncio
+async def test_mark_read_group_preserves_newer_existing_receipt(
+    db_session, user_factory
+):
+    creator = await user_factory()
+    a = await user_factory()
+    repo = ChatRepository(db_session)
+    group = await repo.create_group(creator, "Team", [a])
+
+    future_read_at = utc_now() + timedelta(minutes=5)
+    db_session.add(
+        ChatReadReceipt(
+            chat_id=group.id,
+            user_id=a.id,
+            last_read_at=future_read_at,
+        )
+    )
+    await db_session.flush()
+
+    read_at, _affected = await repo.mark_messages_read(group.id, a.id, "group")
+
+    expected = (
+        future_read_at if future_read_at.tzinfo else future_read_at.replace(tzinfo=UTC)
+    )
+    assert read_at.tzinfo is not None
+    assert read_at == expected

@@ -212,6 +212,8 @@ export function applyReadFrame(
       if (m.sender_id === frame.user_id) return m
       const createdAtEpoch = messageEpochMicroseconds(m.created_at)
       if (createdAtEpoch === null || createdAtEpoch > readAtEpoch) return m
+      const existingReadAtEpoch = m.read_at ? messageEpochMicroseconds(m.read_at) : null
+      if (existingReadAtEpoch !== null && readAtEpoch < existingReadAtEpoch) return m
       return { ...m, read_status: true, read_at: frame.read_at }
     }),
   }

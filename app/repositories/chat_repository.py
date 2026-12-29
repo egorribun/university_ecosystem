@@ -1189,9 +1189,10 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                     index_elements=[ChatReadReceipt.chat_id, ChatReadReceipt.user_id],
                     set_={"last_read_at": monotonic_read_at},
                 )
+                .returning(ChatReadReceipt.last_read_at)
             )
-            await self.db.execute(receipt_stmt)
-            return read_at, int(affected)
+            persisted_read_at = (await self.db.execute(receipt_stmt)).scalar_one()
+            return _receipt_utc(persisted_read_at), int(affected)
 
         # DM path: unchanged.
         stmt = (
