@@ -423,10 +423,7 @@ def test_a_restore_uploads_every_object_with_its_headers_into_an_empty_bucket(
     asyncio.run(agent.snapshot_files(config))
     original = dict(stack.source.objects)
 
-    with pytest.raises(
-        BackupArtifactError,
-        match="Restore object prefix emptiness could not be established",
-    ):
+    with pytest.raises(BackupArtifactError, match="not empty"):
         asyncio.run(agent.restore_files(config, stack.files, None))
 
     stack.source.objects.clear()

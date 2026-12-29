@@ -1259,6 +1259,8 @@ async def _restore_files(config: AgentConfig, source: Path, name: str | None) ->
             raise BackupArtifactError(f"the blob of {entry.key} is missing or damaged")
     settings = source_settings(config)
     async with s3_client(settings) as client:
+        if await _list_current_objects(client, settings.bucket):
+            raise BackupArtifactError("the uploads bucket is not empty")
         await _require_empty_restore_bucket(client, settings.bucket, "")
         for entry in manifest.objects:
             headers = {
