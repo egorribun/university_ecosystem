@@ -834,6 +834,9 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		{Name: "revocation_redis", Ready: func() bool {
 			return lifecycle.jwtMiddleware != nil && lifecycle.jwtMiddleware.RevocationStoreAvailable()
 		}},
+		{Name: "jwks", Ready: func() bool {
+			return lifecycle.jwtMiddleware != nil && lifecycle.jwtMiddleware.JWKSReady()
+		}},
 	}
 	public.Use(handlers.ReadinessGate("/health/ready", readinessChecks...))
 	switch {
