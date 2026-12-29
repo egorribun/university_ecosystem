@@ -295,98 +295,6 @@ func (lifecycle *routerLifecycle) setRevocationClient(client *redis.Client) {
 	lifecycle.revocationRedisClient = client
 }
 
-func (lifecycle *routerLifecycle) revocationClient() *redis.Client {
-	lifecycle.revocationMu.Lock()
-	defer lifecycle.revocationMu.Unlock()
-	return lifecycle.revocationRedisClient
-}
-
-const (
-	readinessRedisCacheTTL    = 5 * time.Second
-	readinessRedisPingTimeout = 1 * time.Second
-)
-
-var readinessNowFunc = time.Now
-
-func readinessNow() time.Time {
-	hooksMu.RLock()
-	fn := readinessNowFunc
-	hooksMu.RUnlock()
-	return fn()
-}
-
-type redisPingCache struct {
-	mu        sync.Mutex
-	logger    *slog.Logger
-	name      string
-	checkedAt time.Time
-	hasResult bool
-	healthy   bool
-	inFlight  chan struct{}
-}
-
-func (c *redisPingCache) ping(ctx context.Context, client *redis.Client) bool {
-	if client == nil || ctx.Err() != nil {
-		return false
-	}
-	var done chan struct{}
-	for {
-		now := readinessNow()
-		c.mu.Lock()
-		if c.hasResult && now.Sub(c.checkedAt) < readinessRedisCacheTTL {
-			healthy := c.healthy
-			c.mu.Unlock()
-			return healthy
-		}
-		if c.inFlight != nil {
-			wait := c.inFlight
-			c.mu.Unlock()
-			select {
-			case <-wait:
-				continue
-			case <-ctx.Done():
-				return false
-			}
-		}
-		done = make(chan struct{})
-		c.inFlight = done
-		c.mu.Unlock()
-		break
-	}
-
-	pingCtx, cancel := context.WithTimeout(ctx, readinessRedisPingTimeout)
-	err := client.Ping(pingCtx).Err()
-	cancel()
-	healthy := err == nil
-
-	if !healthy && ctx.Err() != nil {
-		c.mu.Lock()
-		c.inFlight = nil
-		close(done)
-		c.mu.Unlock()
-		return false
-	}
-
-	checkedAt := readinessNow()
-	c.mu.Lock()
-	recovered := c.hasResult && !c.healthy && healthy
-	failedTransition := (!c.hasResult || c.healthy) && !healthy
-	c.hasResult = true
-	c.healthy = healthy
-	c.checkedAt = checkedAt
-	c.inFlight = nil
-	close(done)
-	c.mu.Unlock()
-
-	if failedTransition && c.logger != nil {
-		c.logger.WarnContext(ctx, "Readiness Redis ping failed", "dependency", c.name, "err", err)
-	}
-	if recovered && c.logger != nil {
-		c.logger.InfoContext(ctx, "Readiness Redis ping recovered", "dependency", c.name)
-	}
-	return healthy
-}
-
 // reconnectRevocationRedis keeps trying to reach the revocation Redis that was
 // down at startup and installs it into the JWT middleware once it answers, so
 // authenticated routes stop failing closed without a restart.
@@ -921,16 +829,10 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	// A gateway that started while Redis was down keeps serving, but only
 	// throttled (rate limiting) or fail-closed (authentication). Readiness
 	// reports that until the background reconnect succeeds.
-	rateLimitPing := &redisPingCache{logger: logger, name: "rate_limit_redis"}
-	revocationPing := &redisPingCache{logger: logger, name: "revocation_redis"}
 	readinessChecks := []handlers.ReadinessCheck{
-		{Name: "rate_limit_redis", Ready: func() bool {
-			return !rateLimiter.Degraded() && rateLimitPing.ping(ctx, rateLimiter.GetClient())
-		}},
+		{Name: "rate_limit_redis", Ready: func() bool { return !rateLimiter.Degraded() }},
 		{Name: "revocation_redis", Ready: func() bool {
-			return lifecycle.jwtMiddleware != nil &&
-				lifecycle.jwtMiddleware.RevocationStoreAvailable() &&
-				revocationPing.ping(ctx, lifecycle.revocationClient())
+			return lifecycle.jwtMiddleware != nil && lifecycle.jwtMiddleware.RevocationStoreAvailable()
 		}},
 		{Name: "jwks", Ready: func() bool {
 			return lifecycle.jwtMiddleware != nil && lifecycle.jwtMiddleware.JWKSReady()
