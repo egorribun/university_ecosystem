@@ -899,10 +899,11 @@ export const useMessengerController = () => {
       if (inList.chat_type !== "group" || !detail) return inList
       const detailUpdatedAt = Date.parse(detail.updated_at ?? "")
       const inListUpdatedAt = Date.parse(inList.updated_at ?? "")
+      const bothHaveUpdatedAt = Number.isFinite(detailUpdatedAt) && Number.isFinite(inListUpdatedAt)
       const preferDetailMetadata =
-        singleChatUpdatedAt >= chatsUpdatedAt ||
-        (Number.isFinite(detailUpdatedAt) &&
-          (!Number.isFinite(inListUpdatedAt) || detailUpdatedAt > inListUpdatedAt))
+        bothHaveUpdatedAt && detailUpdatedAt !== inListUpdatedAt
+          ? detailUpdatedAt > inListUpdatedAt
+          : singleChatUpdatedAt > 0 && singleChatUpdatedAt > chatsUpdatedAt
       const readReceipts = mergeReadReceipts(inList.read_receipts, detail.read_receipts)
       if (preferDetailMetadata) {
         return {

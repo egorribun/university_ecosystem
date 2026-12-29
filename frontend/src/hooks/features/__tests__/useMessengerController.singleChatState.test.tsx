@@ -557,4 +557,129 @@ describe("useMessengerController active group metadata", () => {
       }
     }
   )
+
+  it.each<{
+    label: string
+    detailUpdatedAt: string
+    listUpdatedAt: string
+    detailCacheOffsetMs?: number
+    listCacheOffsetMs?: number
+    detailCacheAt?: number
+    listCacheAt?: number
+  }>([
+    {
+      label: "detail updated_at is older even when detail cache is newer",
+      detailUpdatedAt: "2026-11-09T10:05:00Z",
+      listUpdatedAt: "2026-11-09T10:08:00Z",
+      detailCacheOffsetMs: -5_000,
+      listCacheOffsetMs: -10_000,
+    },
+    {
+      label: "updated_at and cache timestamps tie at the same millisecond",
+      detailUpdatedAt: "2026-11-09T10:05:00Z",
+      listUpdatedAt: "2026-11-09T10:05:00Z",
+      detailCacheOffsetMs: -5_000,
+      listCacheOffsetMs: -5_000,
+    },
+    {
+      label: "both cache timestamps are zero",
+      detailUpdatedAt: "2026-11-09T10:05:00Z",
+      listUpdatedAt: "2026-11-09T10:05:00Z",
+      detailCacheAt: 0,
+      listCacheAt: 0,
+    },
+    {
+      label: "list updated_at is empty while chats cache is newer",
+      detailUpdatedAt: "2026-11-09T10:05:00Z",
+      listUpdatedAt: "",
+      detailCacheOffsetMs: -10_000,
+      listCacheOffsetMs: -5_000,
+    },
+  ])(
+    "keeps list group metadata when $label",
+    async ({
+      detailUpdatedAt,
+      listUpdatedAt,
+      detailCacheOffsetMs = 0,
+      listCacheOffsetMs = 0,
+      detailCacheAt,
+      listCacheAt,
+    }) => {
+      const previousUser = mocks.user
+      mocks.user = { id: "me", full_name: "Me", role: "student" }
+      const me: ChatParticipant = {
+        id: "me",
+        full_name: "Me",
+        avatar_url: null,
+        email: "",
+        is_active: true,
+      }
+      const oldOwner: ChatParticipant = {
+        id: "old-owner",
+        full_name: "Old Owner",
+        avatar_url: null,
+        email: "",
+        is_active: true,
+      }
+      const bob: ChatParticipant = {
+        id: "bob",
+        full_name: "Bob",
+        avatar_url: null,
+        email: "",
+        is_active: true,
+      }
+      const staleDetail: Chat = {
+        id: "chat-1",
+        chat_type: "group",
+        name: "Older",
+        created_by: "old-owner",
+        participants: [me, oldOwner, bob],
+        unread_count: 0,
+        read_receipts: [{ user_id: "bob", last_read_at: "2026-11-09T10:04:00Z" }],
+        created_at: "2026-11-09T10:00:00Z",
+        updated_at: detailUpdatedAt,
+      }
+      const currentList: Chat = {
+        id: "chat-1",
+        chat_type: "group",
+        name: "Fresh",
+        created_by: "me",
+        participants: [me, bob],
+        unread_count: 3,
+        read_receipts: [{ user_id: "bob", last_read_at: "2026-11-09T10:06:00Z" }],
+        created_at: "2026-11-09T10:00:00Z",
+        updated_at: listUpdatedAt,
+      }
+      const now = Date.now()
+      const client = createClient()
+      client.setQueryData(["chats", "chat-1"], staleDetail, {
+        updatedAt: detailCacheAt ?? now + detailCacheOffsetMs,
+      })
+      client.setQueryData(
+        ["chats"],
+        { items: [currentList], has_more: false, next_cursor: null },
+        { updatedAt: listCacheAt ?? now + listCacheOffsetMs }
+      )
+      mocks.chatApi.getChat.mockResolvedValue(staleDetail)
+      onlineManager.setOnline(false)
+
+      try {
+        const { result, unmount } = renderController(client)
+
+        await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
+        expect(result.current.activeChat?.name).toBe("Fresh")
+        expect(result.current.activeChat?.created_by).toBe("me")
+        expect(result.current.activeChat?.participants).toEqual([me, bob])
+        expect(result.current.activeChat?.unread_count).toBe(3)
+        expect(result.current.activeChat?.read_receipts).toEqual([
+          { user_id: "bob", last_read_at: "2026-11-09T10:06:00Z" },
+        ])
+        unmount()
+      } finally {
+        client.clear()
+        onlineManager.setOnline(true)
+        mocks.user = previousUser
+      }
+    }
+  )
 })
