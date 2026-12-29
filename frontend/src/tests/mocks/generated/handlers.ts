@@ -383,6 +383,7 @@ export const handlers = [
         await getUpdateSubscriptionTopicsApiV1PushSubscribeTopicsPatch200Response(),
         { status: 200 },
       ],
+      [undefined, { status: 204 }],
       [
         await getUpdateSubscriptionTopicsApiV1PushSubscribeTopicsPatch422Response(),
         { status: 422 },

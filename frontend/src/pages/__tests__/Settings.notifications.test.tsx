@@ -2,6 +2,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@te
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { domAnimation, LazyMotion } from "framer-motion"
 import { http, HttpResponse } from "msw"
+import * as logger from "@/app/logger"
 import type { ChangeEvent, ReactElement, ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { usePushPreferences } from "@/hooks/usePushPreferences"
@@ -306,20 +307,24 @@ describe("usePushPreferences notifications flow", () => {
     expect(result.current.topicState["system.release"]).toBe(false)
   })
 
-  it("keeps a topic selection pending without server writes while notifications are disabled", async () => {
+  it("saves a topic selection immediately without a push subscription", async () => {
     ensurePushSubscriptionMock.mockResolvedValue(null)
 
     const { result } = renderHook(() => usePushPreferences(), { wrapper })
 
     expect(result.current.notificationsEnabled).toBe(false)
     await waitFor(() => expect(result.current.topicState["events.published"]).toBe(false))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     const handler = result.current.handleTopicToggle("news.published")
     await act(async () => {
       await handler({} as ChangeEvent<HTMLInputElement>, false)
     })
 
-    expect(updatePushTopicsMock).not.toHaveBeenCalled()
+    expect(updatePushTopicsMock).toHaveBeenCalledWith(undefined, [
+      "schedule.changed",
+      "system.release",
+    ])
     expect(ensurePushSubscriptionMock).not.toHaveBeenCalled()
     expect(result.current.topicState["news.published"]).toBe(false)
   })
@@ -549,6 +554,319 @@ describe("NotificationsSection canonical topic load recovery", () => {
       expectNoPreferenceWrites()
     } finally {
       releaseRetry?.()
+      view.unmount()
+      await queryClient.cancelQueries()
+    }
+  })
+})
+
+describe("NotificationsSection topic persistence without push", () => {
+  const ALL_CANONICAL_TOPICS = [
+    "news.published",
+    "schedule.changed",
+    "events.published",
+    "chat.message.created",
+    "system.release",
+  ]
+
+  const createIsolatedQueryClient = () =>
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+          gcTime: Infinity,
+          refetchOnWindowFocus: false,
+          refetchOnReconnect: false,
+        },
+      },
+    })
+
+  const renderSectionWithClient = (client: QueryClient, setSnackbar = vi.fn()) =>
+    render(
+      <QueryClientProvider client={client}>
+        <LazyMotion features={domAnimation}>
+          <NotificationsSection
+            setSnackbar={setSnackbar}
+            dndEnabled={false}
+            dndStart="22:00"
+            dndEnd="07:00"
+            dndSaving={false}
+            onDndToggle={vi.fn()}
+            onDndStartChange={vi.fn()}
+            onDndStartBlur={vi.fn()}
+            onDndEndChange={vi.fn()}
+            onDndEndBlur={vi.fn()}
+          />
+        </LazyMotion>
+      </QueryClientProvider>
+    )
+
+  const openTopicsGroup = async () => {
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: i18n.t("settings:notifications.push.title"),
+        description: i18n.t("settings:notifications.push.subtitle"),
+      })
+    )
+    return screen.findByRole("group", {
+      name: i18n.t("settings:notifications.topics.legend"),
+    })
+  }
+
+  const useRealTopicApi = async () => {
+    await i18n.changeLanguage("en")
+    acceptBrowserSessionGeneration()
+    expect(getConfirmedUserId(useAuthStore.getState())).toBe(AUTH_USER_ID)
+    getExistingPushSubscriptionMock.mockResolvedValue(null)
+    queryClient.setDefaultOptions({
+      queries: {
+        retry: false,
+        gcTime: Infinity,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+      },
+    })
+    await import("@/api/client")
+    const actual =
+      await vi.importActual<typeof import("@/api/notifications")>("@/api/notifications")
+    fetchPushTopicsMock.mockImplementation(actual.fetchPushTopics)
+    updatePushTopicsMock.mockImplementation(actual.updatePushTopics)
+  }
+
+  it("saves topic toggle without endpoint and keeps it after remount", async () => {
+    await useRealTopicApi()
+
+    let savedTopics = [...ALL_CANONICAL_TOPICS]
+    let hasPreferences = false
+    let getRequests = 0
+    const patchBodies: Array<Record<string, unknown>> = []
+
+    server.use(
+      http.get("*/api/v1/push/topics", () => {
+        getRequests += 1
+        return HttpResponse.json({
+          allowed: ALL_CANONICAL_TOPICS,
+          topics: savedTopics,
+          has_preferences: hasPreferences,
+          updated_at: null,
+        })
+      }),
+      http.patch("*/api/v1/push/subscribe/topics", async ({ request }) => {
+        const raw: unknown = await request.json()
+        if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+          const record = raw as Record<string, unknown>
+          patchBodies.push(record)
+          if (Array.isArray(record.topics)) {
+            savedTopics = record.topics.filter(
+              (topic): topic is string => typeof topic === "string"
+            )
+            hasPreferences = true
+          }
+        }
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+
+    const reloadClient = createIsolatedQueryClient()
+    let activeView = renderSectionWithClient(queryClient)
+
+    try {
+      const group = await openTopicsGroup()
+      const newsSwitch = within(group).getByRole("switch", {
+        name: tNotifications("topics.newsPublished"),
+      })
+      await waitFor(() => {
+        expect(newsSwitch).toBeEnabled()
+        expect(newsSwitch).toBeChecked()
+      })
+
+      fireEvent.click(newsSwitch)
+
+      const expectedTopics = ALL_CANONICAL_TOPICS.filter((topic) => topic !== "news.published")
+      await waitFor(() => expect(patchBodies).toHaveLength(1))
+      expect(patchBodies[0]).toEqual({ topics: expectedTopics })
+      expect("endpoint" in patchBodies[0]!).toBe(false)
+      expect(newsSwitch).not.toBeChecked()
+      expect(ensurePushSubscriptionMock).not.toHaveBeenCalled()
+      expect(deleteSubscriptionMock).not.toHaveBeenCalled()
+      expect(setPushConsentMock).not.toHaveBeenCalled()
+
+      activeView.unmount()
+      activeView = renderSectionWithClient(reloadClient)
+
+      const reloadedGroup = await openTopicsGroup()
+      const reloadedNewsSwitch = within(reloadedGroup).getByRole("switch", {
+        name: tNotifications("topics.newsPublished"),
+      })
+      const reloadedScheduleSwitch = within(reloadedGroup).getByRole("switch", {
+        name: tNotifications("topics.scheduleChanged"),
+      })
+      await waitFor(() => {
+        expect(getRequests).toBeGreaterThanOrEqual(2)
+        expect(reloadedNewsSwitch).toBeEnabled()
+        expect(reloadedNewsSwitch).not.toBeChecked()
+        expect(reloadedScheduleSwitch).toBeChecked()
+      })
+    } finally {
+      activeView.unmount()
+      await queryClient.cancelQueries()
+      await reloadClient.cancelQueries()
+      reloadClient.clear()
+    }
+  })
+
+  it("reverts switch and shows error snackbar when endpoint-less PATCH fails", async () => {
+    await useRealTopicApi()
+
+    const setSnackbar = vi.fn()
+    const logErrorSpy = vi.spyOn(logger, "logError").mockImplementation(() => {})
+    const patchBodies: Array<Record<string, unknown>> = []
+
+    server.use(
+      http.get("*/api/v1/push/topics", () =>
+        HttpResponse.json({
+          allowed: ALL_CANONICAL_TOPICS,
+          topics: ALL_CANONICAL_TOPICS,
+          has_preferences: true,
+          updated_at: null,
+        })
+      ),
+      http.patch("*/api/v1/push/subscribe/topics", async ({ request }) => {
+        const raw: unknown = await request.json()
+        if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+          patchBodies.push(raw as Record<string, unknown>)
+        }
+        return HttpResponse.json({ detail: "failure" }, { status: 500 })
+      })
+    )
+
+    const view = renderSectionWithClient(queryClient, setSnackbar)
+
+    try {
+      const group = await openTopicsGroup()
+      const newsSwitch = within(group).getByRole("switch", {
+        name: tNotifications("topics.newsPublished"),
+      })
+      await waitFor(() => {
+        expect(newsSwitch).toBeEnabled()
+        expect(newsSwitch).toBeChecked()
+      })
+
+      fireEvent.click(newsSwitch)
+
+      await waitFor(() => expect(patchBodies).toHaveLength(1))
+      expect("endpoint" in patchBodies[0]!).toBe(false)
+      await waitFor(() => expect(newsSwitch).toBeChecked())
+      expect(logErrorSpy).toHaveBeenCalledWith("Failed to update topics", expect.anything())
+      expect(setSnackbar).toHaveBeenCalledWith({
+        text: tNotifications("messages.updateFailed"),
+        severity: "error",
+      })
+    } finally {
+      logErrorSpy.mockRestore()
+      view.unmount()
+      await queryClient.cancelQueries()
+    }
+  })
+
+  it("serializes two quick toggles without push and settles on the combined choice", async () => {
+    await useRealTopicApi()
+
+    let savedTopics = [...ALL_CANONICAL_TOPICS]
+    const patchBodies: Array<Record<string, unknown>> = []
+    let resolveFirst: (() => void) | undefined
+    let resolveSecond: (() => void) | undefined
+    const firstPatchGate = new Promise<void>((resolve) => {
+      resolveFirst = resolve
+    })
+    const secondPatchGate = new Promise<void>((resolve) => {
+      resolveSecond = resolve
+    })
+
+    server.use(
+      http.get("*/api/v1/push/topics", () =>
+        HttpResponse.json({
+          allowed: ALL_CANONICAL_TOPICS,
+          topics: savedTopics,
+          has_preferences: true,
+          updated_at: null,
+        })
+      ),
+      http.patch("*/api/v1/push/subscribe/topics", async ({ request }) => {
+        const raw: unknown = await request.json()
+        if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+          const record = raw as Record<string, unknown>
+          patchBodies.push(record)
+          if (Array.isArray(record.topics)) {
+            savedTopics = record.topics.filter(
+              (topic): topic is string => typeof topic === "string"
+            )
+          }
+        }
+        if (patchBodies.length === 1) {
+          await firstPatchGate
+        } else if (patchBodies.length === 2) {
+          await secondPatchGate
+        }
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+
+    const view = renderSectionWithClient(queryClient)
+
+    try {
+      const group = await openTopicsGroup()
+      const newsSwitch = within(group).getByRole("switch", {
+        name: tNotifications("topics.newsPublished"),
+      })
+      const scheduleSwitch = within(group).getByRole("switch", {
+        name: tNotifications("topics.scheduleChanged"),
+      })
+      const eventsSwitch = within(group).getByRole("switch", {
+        name: tNotifications("topics.eventsPublished"),
+      })
+      await waitFor(() => {
+        expect(newsSwitch).toBeEnabled()
+        expect(newsSwitch).toBeChecked()
+        expect(scheduleSwitch).toBeChecked()
+        expect(eventsSwitch).toBeChecked()
+      })
+
+      fireEvent.click(newsSwitch)
+      fireEvent.click(scheduleSwitch)
+      await waitFor(() => expect(patchBodies).toHaveLength(1))
+      expect(scheduleSwitch).toBeDisabled()
+      const afterFirst = ALL_CANONICAL_TOPICS.filter((topic) => topic !== "news.published")
+      expect(patchBodies[0]).toEqual({ topics: afterFirst })
+      expect("endpoint" in patchBodies[0]!).toBe(false)
+
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(patchBodies).toHaveLength(1)
+
+      await act(async () => {
+        resolveFirst?.()
+      })
+      await waitFor(() => expect(patchBodies).toHaveLength(2))
+      const afterSecond = afterFirst.filter((topic) => topic !== "schedule.changed")
+      expect(patchBodies[1]).toEqual({ topics: afterSecond })
+      expect("endpoint" in patchBodies[1]!).toBe(false)
+
+      await act(async () => {
+        resolveSecond?.()
+      })
+      await waitFor(() => {
+        expect(newsSwitch).not.toBeChecked()
+        expect(scheduleSwitch).not.toBeChecked()
+        expect(eventsSwitch).toBeChecked()
+        expect(newsSwitch).toBeEnabled()
+        expect(scheduleSwitch).toBeEnabled()
+      })
+    } finally {
+      resolveFirst?.()
+      resolveSecond?.()
       view.unmount()
       await queryClient.cancelQueries()
     }

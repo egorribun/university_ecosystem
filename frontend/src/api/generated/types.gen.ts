@@ -1800,7 +1800,7 @@ export type PushSubscriptionTopicsUpdate = {
   /**
    * Endpoint
    */
-  endpoint: string
+  endpoint?: string
   /**
    * Topics
    */
@@ -6193,6 +6193,10 @@ export type UpdateSubscriptionTopicsApiV1PushSubscribeTopicsPatchResponses = {
    * Successful Response
    */
   200: PushSubscriptionOut
+  /**
+   * Notification topics saved without a push subscription
+   */
+  204: void
 }
 
 export type UpdateSubscriptionTopicsApiV1PushSubscribeTopicsPatchResponse =

@@ -164,9 +164,10 @@ export function NotificationsSection({
                   {t("settings:notifications.topics.legend")}
                 </legend>
                 <p className="text-sm text-text-secondary">
-                  {notificationsEnabled
-                    ? t("settings:notifications.topics.hint")
-                    : t("settings:notifications.topics.disabledHint")}
+                  {t("settings:notifications.topics.hint")}
+                </p>
+                <p className="text-sm text-text-secondary">
+                  {t("settings:notifications.topics.disabledHint")}
                 </p>
                 {topicsFetching ? (
                   <p role="status" className="text-sm text-text-secondary">

@@ -22,8 +22,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import get_password_hash
-from app.models import PushSubscription, UserPushTopic
+from app.models import Notification, PushSubscription, UserPushTopic
 from app.routers import notifications
+from app.services.notifications import create_notifications_for_users
 from app.services.push_topics import (
     filter_user_ids_by_topic,
     resolve_subscription_topics_for_user,
@@ -509,3 +510,155 @@ async def test_registering_a_known_device_again_trims_to_ten_and_keeps_it(
         returning,
         *(device.endpoint for device in devices[3:]),
     }
+
+
+# ---------------------------------------------------------------------------
+# Router: account-level topic updates without a subscription endpoint
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_patch_topics_without_subscription_persists_and_filters_in_app_bell(
+    async_client: AsyncClient, db_session: AsyncSession, user_factory: Any
+) -> None:
+    caller = await _user(user_factory)
+    headers = await _login(async_client, caller.email)
+
+    resp = await async_client.patch(
+        "/push/subscribe/topics", json={"topics": [EVENTS]}, headers=headers
+    )
+    assert resp.status_code == 204, resp.text
+    assert resp.content == b""
+
+    topics_resp = await async_client.get("/push/topics", headers=headers)
+    assert topics_resp.status_code == 200, topics_resp.text
+    body = topics_resp.json()
+    assert body["has_preferences"] is True
+    assert body["topics"] == [EVENTS]
+    assert body["updated_at"] is not None
+    assert body["device_fingerprints"] == []
+
+    news_created = await create_notifications_for_users(
+        db_session,
+        title="News update",
+        body="Body",
+        user_ids=[caller.id],
+        topic=NEWS,
+    )
+    await db_session.commit()
+    assert news_created == 0
+    news_resp = await async_client.get("/notifications", headers=headers)
+    assert news_resp.status_code == 200, news_resp.text
+    assert news_resp.json()["items"] == []
+
+    events_created = await create_notifications_for_users(
+        db_session,
+        title="Event update",
+        body="Body",
+        user_ids=[caller.id],
+        topic=EVENTS,
+    )
+    await db_session.commit()
+    assert events_created == 1
+    events_resp = await async_client.get("/notifications", headers=headers)
+    assert events_resp.status_code == 200, events_resp.text
+    assert [item["title"] for item in events_resp.json()["items"]] == ["Event update"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    [{"topics": []}, {"endpoint": None, "topics": []}],
+    ids=["omitted-endpoint", "null-endpoint"],
+)
+async def test_patch_topics_without_subscription_preserves_empty_opt_out_and_default_semantics(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+    user_factory: Any,
+    payload: dict[str, Any],
+) -> None:
+    caller = await _user(user_factory)
+    default_user = await user_factory()
+    headers = await _login(async_client, caller.email)
+
+    resp = await async_client.patch(
+        "/push/subscribe/topics", json=payload, headers=headers
+    )
+    assert resp.status_code == 204, resp.text
+
+    topics_resp = await async_client.get("/push/topics", headers=headers)
+    assert topics_resp.status_code == 200, topics_resp.text
+    body = topics_resp.json()
+    assert body["has_preferences"] is True
+    assert body["topics"] == []
+    assert await _record(db_session, default_user.id) is None
+
+    created = await create_notifications_for_users(
+        db_session,
+        title="Event update",
+        body="Body",
+        user_ids=[caller.id, default_user.id],
+        topic=EVENTS,
+    )
+    await db_session.commit()
+    assert created == 1
+    recipients = (
+        await db_session.scalars(
+            select(Notification.user_id).where(
+                Notification.user_id.in_([caller.id, default_user.id])
+            )
+        )
+    ).all()
+    assert recipients == [default_user.id]
+
+
+@pytest.mark.asyncio
+async def test_patch_topics_without_endpoint_mirrors_all_caller_devices_only(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+    user_factory: Any,
+    push_subscription_factory: Any,
+) -> None:
+    caller = await _user(user_factory)
+    other = await _user(user_factory)
+    device_one = await push_subscription_factory(user=caller, topics=[SYSTEM])
+    device_two = await push_subscription_factory(user=caller, topics=[])
+    foreign_device = await push_subscription_factory(user=other, topics=[SYSTEM])
+    await _set_record(db_session, other.id, [SYSTEM])
+
+    headers = await _login(async_client, caller.email)
+    resp = await async_client.patch(
+        "/push/subscribe/topics", json={"topics": [NEWS]}, headers=headers
+    )
+    assert resp.status_code == 204, resp.text
+
+    assert await _record(db_session, caller.id) == [NEWS]
+    assert (await _subscription(db_session, device_one.endpoint)).topics == [NEWS]
+    assert (await _subscription(db_session, device_two.endpoint)).topics == [NEWS]
+    assert await _record(db_session, other.id) == [SYSTEM]
+    assert (await _subscription(db_session, foreign_device.endpoint)).topics == [SYSTEM]
+
+
+@pytest.mark.asyncio
+async def test_patch_topics_with_foreign_endpoint_still_returns_404_without_mutating_preferences(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+    user_factory: Any,
+    push_subscription_factory: Any,
+) -> None:
+    caller = await _user(user_factory)
+    other = await _user(user_factory)
+    other_device = await push_subscription_factory(user=other, topics=[SYSTEM])
+    await _set_record(db_session, other.id, [SYSTEM])
+
+    headers = await _login(async_client, caller.email)
+    resp = await async_client.patch(
+        "/push/subscribe/topics",
+        json={"endpoint": other_device.endpoint, "topics": [NEWS]},
+        headers=headers,
+    )
+    assert resp.status_code == 404, resp.text
+    assert resp.json()["code"] == "subscription_not_found"
+    assert await _record(db_session, caller.id) is None
+    assert await _record(db_session, other.id) == [SYSTEM]
+    assert (await _subscription(db_session, other_device.endpoint)).topics == [SYSTEM]

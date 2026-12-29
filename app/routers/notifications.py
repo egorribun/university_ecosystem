@@ -610,14 +610,22 @@ async def subscribe(
     return snapshot
 
 
-@router.patch("/subscribe/topics", response_model=PushSubscriptionOut)
+@router.patch(
+    "/subscribe/topics",
+    response_model=PushSubscriptionOut,
+    responses={
+        204: {
+            "description": "Notification topics saved without a push subscription",
+        }
+    },
+)
 @inject
 async def update_subscription_topics(
     payload: PushSubscriptionTopicsUpdate,
     request: Request,
     db: FromDishka[AsyncDatabaseSession],
     user: Annotated[User, Depends(get_current_user_from_dishka)],
-) -> PushSubscriptionOut:
+) -> PushSubscriptionOut | Response:
     caller_id = user.id
     locale = resolve_locale(request=request, user=user)
     client_host = resolve_client_ip(request) if request.client else None
@@ -648,22 +656,33 @@ async def update_subscription_topics(
             headers={"Retry-After": str(retry_after)},
         ) from None
 
-    endpoint = payload.endpoint.strip()
-    if not endpoint:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "error": "invalid_subscription",
-                "message": translate(
-                    "notifications.push.validation.endpoint_required", locale=locale
-                ),
-            },
-        )
+    endpoint: str | None = None
+    if payload.endpoint is not None:
+        endpoint = payload.endpoint.strip()
+        if not endpoint:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "error": "invalid_subscription",
+                    "message": translate(
+                        "notifications.push.validation.endpoint_required", locale=locale
+                    ),
+                },
+            )
 
     attempt = 0
     while True:
         try:
             await _lock_subscription_owners(db, {caller_id})
+            if endpoint is None:
+                await synchronize_user_topics(
+                    db,
+                    user_id=caller_id,
+                    topics=payload.topics,
+                )
+                await db.commit()
+                return Response(status_code=status.HTTP_204_NO_CONTENT)
+
             subscription = (
                 await db.execute(
                     select(PushSubscription)
@@ -703,7 +722,11 @@ async def update_subscription_topics(
                 "push.topics.deadlock",
                 extra={
                     "attempt": attempt,
-                    "endpoint_fingerprint": _endpoint_fingerprint(endpoint),
+                    "endpoint_fingerprint": (
+                        _endpoint_fingerprint(endpoint)
+                        if endpoint is not None
+                        else None
+                    ),
                 },
             )
             if attempt >= 3:

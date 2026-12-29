@@ -3413,9 +3413,6 @@
             "type": "array"
           }
         },
-        "required": [
-          "endpoint"
-        ],
         "title": "PushSubscriptionTopicsUpdate",
         "type": "object"
       },
@@ -11295,6 +11292,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "204": {
+            "description": "Notification topics saved without a push subscription"
           },
           "422": {
             "content": {

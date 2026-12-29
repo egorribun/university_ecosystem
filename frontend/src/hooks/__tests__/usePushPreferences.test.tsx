@@ -989,17 +989,21 @@ describe("usePushPreferences", () => {
     })
   })
 
-  it("sends topics toggled while disabled as an explicit update after binding", async () => {
+  it("sends topics toggled while disabled immediately without re-sending on enable", async () => {
     installNotification("granted")
-    mockResolveServiceWorkerRegistration.mockResolvedValue({} as any)
-    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as any)
+    mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as PushSubscription)
     const { result } = await renderReady()
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
-      await result.current.handleTopicToggle("news.published")({} as any, false)
+      await result.current.handleTopicToggle("news.published")(unusedEvent, false)
     })
-    expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+    expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
+    expect(mockUpdatePushTopics).toHaveBeenCalledWith(
+      undefined,
+      ALL_TOPICS.filter((topic) => topic !== "news.published")
+    )
 
     await act(async () => {
       await result.current.enableNotifications()
@@ -1009,47 +1013,46 @@ describe("usePushPreferences", () => {
       expect.not.objectContaining({ topics: expect.anything() })
     )
     expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
-    expect(mockUpdatePushTopics).toHaveBeenCalledWith(
-      "https://x",
-      ALL_TOPICS.filter((topic) => topic !== "news.published")
-    )
     expect(mockSetPushConsent).toHaveBeenCalledWith(true)
-
-    // The pending choice is consumed once it reached the server.
-    await act(async () => {
-      await result.current.enableNotifications()
-    })
-    expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
   })
 
-  it("sends an all-off choice made while disabled as an explicit empty update", async () => {
+  it("sends an all-off choice made while disabled immediately as an empty update", async () => {
     installNotification("granted")
-    mockResolveServiceWorkerRegistration.mockResolvedValue({} as any)
-    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as any)
+    mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as PushSubscription)
     const { result } = await renderReady()
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     for (const topic of ALL_TOPICS) {
       await act(async () => {
-        await result.current.handleTopicToggle(topic)({} as any, false)
+        await result.current.handleTopicToggle(topic)(unusedEvent, false)
       })
     }
+    expect(mockUpdatePushTopics).toHaveBeenLastCalledWith(undefined, [])
+    const callsBeforeEnable = mockUpdatePushTopics.mock.calls.length
+
     await act(async () => {
       await result.current.enableNotifications()
     })
 
-    expect(mockUpdatePushTopics).toHaveBeenCalledWith("https://x", [])
+    expect(mockUpdatePushTopics).toHaveBeenCalledTimes(callsBeforeEnable)
   })
 
-  it("drops a pending topic choice when another account is confirmed", async () => {
+  it("does not send a topic update when enabling notifications for a newly confirmed account", async () => {
     installNotification("granted")
-    mockResolveServiceWorkerRegistration.mockResolvedValue({} as any)
-    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as any)
-    const { result } = renderHook(() => usePushPreferences(), { wrapper })
+    mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as PushSubscription)
+    const { result } = await renderReady()
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
     await act(async () => {
-      await result.current.handleTopicToggle("news.published")({} as any, false)
+      await result.current.handleTopicToggle("news.published")(unusedEvent, false)
     })
+    expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
+    expect(mockUpdatePushTopics).toHaveBeenCalledWith(
+      undefined,
+      ALL_TOPICS.filter((topic) => topic !== "news.published")
+    )
+    mockUpdatePushTopics.mockClear()
 
     act(() => {
       setIdentity(8)
@@ -1061,46 +1064,6 @@ describe("usePushPreferences", () => {
 
     expect(mockEnsurePushSubscription).toHaveBeenCalledOnce()
     expect(mockUpdatePushTopics).not.toHaveBeenCalled()
-  })
-
-  it("keeps a pending topic choice when its explicit update fails", async () => {
-    installNotification("granted")
-    mockResolveServiceWorkerRegistration.mockResolvedValue({} as any)
-    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as any)
-    mockUpdatePushTopics.mockRejectedValueOnce(new Error("patch failed"))
-    const onNotify = vi.fn()
-    const { result } = await renderReady({ onNotify })
-    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
-    await act(async () => {
-      await result.current.handleTopicToggle("system.release")({} as any, false)
-    })
-
-    await act(async () => {
-      await result.current.enableNotifications()
-    })
-
-    // The endpoint is already bound: push stays on and the topic failure
-    // is reported as such, so the UI never hides active delivery.
-    expect(onNotify).toHaveBeenCalledWith(
-      expect.objectContaining({ text: "notifications:messages.updateFailed", severity: "error" })
-    )
-    expect(onNotify).not.toHaveBeenCalledWith(
-      expect.objectContaining({ text: "notifications:messages.enabled" })
-    )
-    expect(mockSetPushConsent).toHaveBeenCalledWith(true)
-    expect(result.current.notificationsEnabled).toBe(true)
-    expect(mockLogError).toHaveBeenCalledWith("Failed to update topics", expect.any(Error))
-    // The server copy is re-read so the UI shows the preference actually kept.
-    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(2))
-
-    await act(async () => {
-      await result.current.enableNotifications()
-    })
-    expect(mockUpdatePushTopics).toHaveBeenCalledTimes(2)
-    expect(mockUpdatePushTopics).toHaveBeenLastCalledWith(
-      "https://x",
-      ALL_TOPICS.filter((topic) => topic !== "system.release")
-    )
   })
 
   it("does not grant push consent when subscription persistence fails", async () => {
@@ -1362,21 +1325,113 @@ describe("usePushPreferences", () => {
 
   // ---- handleTopicToggle branches (lines 289-332) ----
 
-  it("handleTopicToggle: records the choice locally without any server call while disabled", async () => {
-    const { result } = await renderReady()
+  it("handleTopicToggle: saves immediately without a subscription while disabled", async () => {
+    const onNotify = vi.fn()
+    const { result } = await renderReady({ onNotify })
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
-      await result.current.handleTopicToggle("news.published")({} as any, false)
+      await result.current.handleTopicToggle("news.published")(unusedEvent, false)
     })
 
     expect(result.current.topicState["news.published"]).toBe(false)
-    expect(mockUpdatePushTopics).not.toHaveBeenCalled()
-    expect(mockEnsurePushSubscription).not.toHaveBeenCalled()
-    expect(mockSetPersistedTopics).not.toHaveBeenCalledWith(
-      expect.arrayContaining(["schedule.changed"]),
-      expect.anything()
+    expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
+    expect(mockUpdatePushTopics).toHaveBeenCalledWith(
+      undefined,
+      ALL_TOPICS.filter((topic) => topic !== "news.published")
     )
+    expect(onNotify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "notifications:messages.topicDisabled:notifications:topics.newsPublished",
+        severity: "success",
+      })
+    )
+    expect(mockEnsurePushSubscription).not.toHaveBeenCalled()
+  })
+
+  it("handleTopicToggle: failed save while disabled reverts topic and reports error", async () => {
+    const onNotify = vi.fn()
+    const { result } = await renderReady({ onNotify })
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    mockUpdatePushTopics.mockRejectedValueOnce(new Error("patch boom"))
+    await act(async () => {
+      await result.current.handleTopicToggle("news.published")(unusedEvent, false)
+    })
+
+    expect(mockUpdatePushTopics).toHaveBeenCalledWith(
+      undefined,
+      ALL_TOPICS.filter((topic) => topic !== "news.published")
+    )
+    expect(result.current.topicState["news.published"]).toBe(true)
+    expect(onNotify).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "notifications:messages.updateFailed", severity: "error" })
+    )
+    expect(mockLogError).toHaveBeenCalledWith("Failed to update topics", expect.anything())
+  })
+
+  it("handleTopicToggle: serializes two quick toggles while disabled with endpoint undefined", async () => {
+    const { result } = await renderReady()
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    let resolveFirst: (() => void) | undefined
+    let resolveSecond: (() => void) | undefined
+    const firstWrite = new Promise<undefined>((resolve) => {
+      resolveFirst = () => resolve(undefined)
+    })
+    const secondWrite = new Promise<undefined>((resolve) => {
+      resolveSecond = () => resolve(undefined)
+    })
+    mockUpdatePushTopics
+      .mockImplementationOnce(() => firstWrite)
+      .mockImplementationOnce(() => secondWrite)
+
+    let firstToggle!: Promise<void>
+    let secondToggle!: Promise<void>
+    try {
+      act(() => {
+        firstToggle = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+      expect(mockUpdatePushTopics).toHaveBeenNthCalledWith(
+        1,
+        undefined,
+        ALL_TOPICS.filter((topic) => topic !== "news.published")
+      )
+
+      act(() => {
+        secondToggle = result.current.handleTopicToggle("schedule.changed")(unusedEvent, false)
+      })
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        resolveFirst?.()
+        await firstToggle
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(2))
+      expect(mockUpdatePushTopics).toHaveBeenNthCalledWith(
+        2,
+        undefined,
+        ALL_TOPICS.filter((topic) => topic !== "news.published" && topic !== "schedule.changed")
+      )
+
+      await act(async () => {
+        resolveSecond?.()
+        await secondToggle
+      })
+      expect(result.current.topicState).toEqual(
+        topicStateOf(
+          ALL_TOPICS.filter((topic) => topic !== "news.published" && topic !== "schedule.changed")
+        )
+      )
+    } finally {
+      resolveFirst?.()
+      resolveSecond?.()
+    }
   })
 
   const enableWith = async (
@@ -2172,49 +2227,6 @@ describe("usePushPreferences", () => {
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
   })
 
-  it("keeps pending topic toggles visible across a server refetch while push is off", async () => {
-    installNotification("granted")
-    mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
-    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as PushSubscription)
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, gcTime: 0 },
-        mutations: { retry: false },
-      },
-    })
-    const stableWrapper = ({ children }: { children: ReactNode }) =>
-      createElement(QueryClientProvider, { client }, children)
-    mockFetchPushTopics.mockResolvedValue(
-      serverTopics(true, ["news.published", "schedule.changed"])
-    )
-    const { result, rerender } = renderHook(() => usePushPreferences(), { wrapper: stableWrapper })
-    await waitFor(() => expect(result.current.topicsReady).toBe(true))
-    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
-
-    await act(async () => {
-      await result.current.handleTopicToggle("news.published")(unusedEvent, false)
-    })
-
-    mockFetchPushTopics.mockResolvedValue(serverTopics(true, ["system.release"]))
-    let refetched: Awaited<ReturnType<typeof result.current.refetchTopics>> | undefined
-    await act(async () => {
-      refetched = await result.current.refetchTopics({ cancelRefetch: false })
-    })
-
-    expect(refetched?.data?.topics).toEqual(["system.release"])
-    expect(mockSetPersistedTopics).toHaveBeenLastCalledWith(["system.release"], { userId: "7" })
-    rerender()
-    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
-
-    expect(result.current.topicState).toEqual(topicStateOf(["schedule.changed"]))
-
-    await act(async () => {
-      await result.current.enableNotifications()
-    })
-
-    expect(mockUpdatePushTopics).toHaveBeenCalledWith("https://x", ["schedule.changed"])
-  })
-
   it("warns about a partial disable when deleting the subscription on the server fails", async () => {
     const sub = {
       endpoint: "https://endpoint",
@@ -2517,7 +2529,7 @@ describe("usePushPreferences", () => {
       unsubscribe,
     })
 
-    it("does not enable notifications or send pending topics when the account changes during permission prompt", async () => {
+    it("does not enable notifications when the account changes during permission prompt", async () => {
       setIdentity("7")
       const permissionRequest = deferred<NotificationPermission>()
       const notification = {
@@ -2533,11 +2545,6 @@ describe("usePushPreferences", () => {
       try {
         const { result } = await renderReady({ onNotify })
         await waitFor(() => expect(result.current.pushInitializing).toBe(false))
-
-        await act(async () => {
-          await result.current.handleTopicToggle("news.published")(unusedEvent, false)
-        })
-        expect(mockUpdatePushTopics).not.toHaveBeenCalled()
 
         let enabling!: Promise<void>
         act(() => {
@@ -2745,79 +2752,6 @@ describe("usePushPreferences", () => {
 
       expect(mockSetPushConsent).not.toHaveBeenCalledWith(true)
       expect(mockUpdatePushTopics).not.toHaveBeenCalled()
-      expect(onNotify).not.toHaveBeenCalled()
-    })
-
-    it("does not show an enabled toast when the account changes while saving pending topics", async () => {
-      setIdentity("7")
-      installNotification("granted")
-      const topicsUpdate = deferred<undefined>()
-      mockResolveServiceWorkerRegistration.mockResolvedValueOnce({} as ServiceWorkerRegistration)
-      mockEnsurePushSubscription.mockResolvedValueOnce(
-        createSubscription("https://push.example/account-7")
-      )
-      mockUpdatePushTopics.mockReturnValueOnce(topicsUpdate.promise)
-      const onNotify = vi.fn()
-      const { result } = await renderReady({ onNotify })
-      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
-
-      await act(async () => {
-        await result.current.handleTopicToggle("news.published")(unusedEvent, false)
-      })
-
-      let enabling!: Promise<void>
-      act(() => {
-        enabling = result.current.enableNotifications()
-      })
-      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledOnce())
-
-      act(() => {
-        setIdentity("8")
-      })
-      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
-
-      await act(async () => {
-        topicsUpdate.resolve(undefined)
-        await enabling
-      })
-
-      expect(onNotify).not.toHaveBeenCalled()
-    })
-
-    it("does not show a topic update error when the account changes before saving pending topics fails", async () => {
-      setIdentity("7")
-      installNotification("granted")
-      const topicsUpdate = deferred<undefined>()
-      mockResolveServiceWorkerRegistration.mockResolvedValueOnce({} as ServiceWorkerRegistration)
-      mockEnsurePushSubscription.mockResolvedValueOnce(
-        createSubscription("https://push.example/account-7")
-      )
-      mockUpdatePushTopics.mockReturnValueOnce(topicsUpdate.promise)
-      const onNotify = vi.fn()
-      const { result } = await renderReady({ onNotify })
-      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
-
-      await act(async () => {
-        await result.current.handleTopicToggle("news.published")(unusedEvent, false)
-      })
-
-      let enabling!: Promise<void>
-      act(() => {
-        enabling = result.current.enableNotifications()
-      })
-      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledOnce())
-
-      act(() => {
-        setIdentity("8")
-      })
-      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
-
-      await act(async () => {
-        topicsUpdate.reject(new Error("patch failed"))
-        await enabling
-      })
-
-      expect(mockLogError).toHaveBeenCalledWith("Failed to update topics", expect.any(Error))
       expect(onNotify).not.toHaveBeenCalled()
     })
 
