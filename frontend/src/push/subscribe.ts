@@ -852,7 +852,13 @@ export async function releasePushServerBinding(): Promise<void> {
         logWarning("Failed to release push subscription binding")
         // The server may still route this account's notifications here:
         // revoke the endpoint itself and keep the owner marker unless revoked.
-        if (await subscription.unsubscribe()) {
+        let revoked: boolean
+        try {
+          revoked = await subscription.unsubscribe()
+        } catch {
+          revoked = false
+        }
+        if (revoked) {
           pushOwnerStorage.remove()
         } else {
           logWarning("Failed to revoke push subscription in browser")

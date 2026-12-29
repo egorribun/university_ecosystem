@@ -155,7 +155,7 @@ describe("sign-out", () => {
     expect(stored()).toEqual(['"owner-a"', null, null])
     expect(mocks.logWarning).toHaveBeenCalledTimes(3)
     expect(mocks.logWarning).toHaveBeenLastCalledWith(
-      expect.stringMatching(/revoke|unsubscribe|release push subscription/i)
+      "Failed to revoke push subscription in browser"
     )
   })
 
@@ -196,6 +196,36 @@ describe("sign-out", () => {
       expect(vi.getTimerCount()).toBe(0)
     } finally {
       arrive(pushCode())
+    }
+  })
+
+  it("does not raise an unhandled rejection when loading the push code fails after the sign-out timeout", async () => {
+    installBrowser()
+    let failLoad: (error: unknown) => void = () => {}
+    const code = new Promise<object>((_resolve, reject) => {
+      failLoad = reject
+    })
+    const { releasePushOnSignOut } = await load(() => code)
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason)
+    }
+    process.on("unhandledRejection", onUnhandled)
+    vi.useFakeTimers()
+    try {
+      const release = releasePushOnSignOut()
+      await vi.advanceTimersByTimeAsync(3_000)
+      await release
+
+      failLoad(new TypeError("late import failure"))
+      await vi.advanceTimersByTimeAsync(0)
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(unhandled).toEqual([])
+    } finally {
+      vi.useRealTimers()
+      process.off("unhandledRejection", onUnhandled)
     }
   })
 

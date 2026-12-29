@@ -631,6 +631,27 @@ describe("subscribe", () => {
       expect(storageMod.pushConsentStorage.get()).toBe("denied")
     })
 
+    it("does not recover consent when the active user switches while serializing an already stored subscription", async () => {
+      const owner = "owner-a"
+      const serialized = { endpoint: "https://push.example.com/switch-while-serializing" }
+      const subscription = {
+        endpoint: serialized.endpoint,
+        options: { applicationServerKey: mod.urlBase64ToUint8Array(RECOVERY_KEY).buffer },
+        toJSON: () => {
+          authStore.setState({ user: { id: "owner-b" }, loading: false })
+          return serialized
+        },
+      }
+      const registration = installRecoverableRegistration(subscription)
+      storageMod.pushOwnerStorage.set(owner)
+      storageMod.pushSubStorage.set(serialized)
+
+      await expect(mod.recoverPushConsentFromBrowser(registration, owner)).resolves.toBe(false)
+      expect(saveSubscription).not.toHaveBeenCalled()
+      expect(mod.hasPushConsent()).toBe(false)
+      expect(storageMod.pushConsentStorage.get()).toBeNull()
+    })
+
     it("does not recover consent when the active user switches while looking up the subscription", async () => {
       const subscription = makeRecoverableSub("https://push.example.com/switch-during-lookup")
       const lookup = createDeferred<typeof subscription | null>()
@@ -3872,7 +3893,7 @@ describe("subscribe", () => {
         vi.mocked(deleteSubscription).mockRejectedValue(new Error("unbind failed"))
 
         await withExpectedConsole("warn", "Failed to release push subscription binding", () =>
-          withExpectedConsole("warn", /revoke|unsubscribe|release push subscription/i, () =>
+          withExpectedConsole("warn", "Failed to revoke push subscription in browser", () =>
             expect(mod.releasePushServerBinding()).resolves.toBeUndefined()
           )
         )
@@ -3891,7 +3912,7 @@ describe("subscribe", () => {
         vi.mocked(deleteSubscription).mockRejectedValue(new Error("unbind failed"))
 
         await withExpectedConsole("warn", "Failed to release push subscription binding", () =>
-          withExpectedConsole("warn", /revoke|unsubscribe|release push subscription/i, () =>
+          withExpectedConsole("warn", "Failed to revoke push subscription in browser", () =>
             expect(mod.releasePushServerBinding()).resolves.toBeUndefined()
           )
         )
