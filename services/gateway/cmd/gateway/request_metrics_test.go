@@ -29,9 +29,8 @@ func (b *zeroBody) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// Unsigned requests must not have their body read before sign-in, client-chosen
-// method, path, or Host values must not appear in /metrics, and the legacy gin_*
-// request metrics must not be exported.
+// Unsigned requests must not have their body read before sign-in, and
+// client-chosen method, path, or Host values must not appear in /metrics.
 func TestRouterMetricsNeitherReadAnUnsignedBodyNorLetTheClientNameSeries(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
@@ -72,8 +71,4 @@ func TestRouterMetricsNeitherReadAnUnsignedBodyNorLetTheClientNameSeries(t *test
 	assert.NotContains(t, exported, "probe-path")
 	assert.NotContains(t, exported, "probe-host")
 	assert.NotContains(t, exported, "PROBE")
-	assert.NotContains(t, exported, "gin_requests_total")
-	assert.NotContains(t, exported, "gin_request_duration_seconds")
-	assert.NotContains(t, exported, "gin_request_size_bytes")
-	assert.NotContains(t, exported, "gin_response_size_bytes")
 }

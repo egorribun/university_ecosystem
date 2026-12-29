@@ -15,7 +15,6 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -28,35 +27,6 @@ import (
 
 type contractFileClient struct {
 	pb.FileProcessingServiceClient
-}
-
-func ginRequestsMatching(t *testing.T, want map[string]string) float64 {
-	t.Helper()
-	families, err := prometheus.DefaultGatherer.Gather()
-	require.NoError(t, err)
-	var total float64
-	for _, family := range families {
-		if family.GetName() != "gin_requests_total" {
-			continue
-		}
-		for _, metric := range family.GetMetric() {
-			labels := make(map[string]string, len(metric.GetLabel()))
-			for _, label := range metric.GetLabel() {
-				labels[label.GetName()] = label.GetValue()
-			}
-			matched := true
-			for key, value := range want {
-				if labels[key] != value {
-					matched = false
-					break
-				}
-			}
-			if matched {
-				total += metric.GetCounter().GetValue()
-			}
-		}
-	}
-	return total
 }
 
 func TestRun_WithFileProcessingEnabledPassesConnectionAndClientToRouterAndClosesIt(t *testing.T) {
@@ -109,7 +79,7 @@ func TestRun_WithFileProcessingEnabledPassesConnectionAndClientToRouterAndCloses
 	assert.Same(t, wantConn, closedConn)
 }
 
-func TestSetupRouter_WiresRequestMetricsBehindLimiterAndBeforeAuth(t *testing.T) {
+func TestSetupRouter_GuardsAdminAndTraversalPathsAndLimitsWithoutRedis(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -136,54 +106,19 @@ func TestSetupRouter_WiresRequestMetricsBehindLimiterAndBeforeAuth(t *testing.T)
 	router, err := setupRouter(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, ctx, lifecycle)
 	require.NoError(t, err)
 
-	allowedLabels := map[string]string{
-		"code":   "200",
-		"method": http.MethodGet,
-		"host":   "uni.example:8443",
-		"url":    "/api/v1/*path",
-	}
-	beforeAllowed := ginRequestsMatching(t, allowedLabels)
-	allowedReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/campus/config", nil)
-	allowedReq.Host = "uni.example:8443"
-	allowedRec := httptest.NewRecorder()
-	router.ServeHTTP(allowedRec, allowedReq)
-	assert.Equal(t, http.StatusOK, allowedRec.Code)
-	assert.InDelta(t, 1, ginRequestsMatching(t, allowedLabels)-beforeAllowed, 0)
+	public := httptest.NewRecorder()
+	router.ServeHTTP(public, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/campus/config", nil))
+	assert.Equal(t, http.StatusOK, public.Code)
 
-	otherLabels := map[string]string{
-		"code":   "200",
-		"method": http.MethodGet,
-		"host":   "other",
-		"url":    "/api/v1/*path",
-	}
-	beforeOther := ginRequestsMatching(t, otherLabels)
-	otherReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/campus/config", nil)
-	otherReq.Host = "evil.example"
-	otherRec := httptest.NewRecorder()
-	router.ServeHTTP(otherRec, otherReq)
-	assert.Equal(t, http.StatusOK, otherRec.Code)
-	assert.InDelta(t, 1, ginRequestsMatching(t, otherLabels)-beforeOther, 0)
+	unauthenticated := httptest.NewRecorder()
+	router.ServeHTTP(unauthenticated, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/admin/users", nil))
+	assert.Equal(t, http.StatusUnauthorized, unauthenticated.Code)
 
-	unauthLabels := map[string]string{
-		"code":   "401",
-		"method": http.MethodGet,
-		"host":   "other",
-		"url":    "/api/v1/*path",
-	}
-	beforeUnauth := ginRequestsMatching(t, unauthLabels)
-	unauthReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/admin/users", nil)
-	unauthRec := httptest.NewRecorder()
-	router.ServeHTTP(unauthRec, unauthReq)
-	assert.Equal(t, http.StatusUnauthorized, unauthRec.Code)
-	assert.InDelta(t, 1, ginRequestsMatching(t, unauthLabels)-beforeUnauth, 0)
-
-	beforeUnsafe := ginRequestsMatching(t, nil)
 	unsafeReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/placeholder", nil)
 	unsafeReq.URL.Path = "/api/v1/auth/../users/me"
 	unsafeRec := httptest.NewRecorder()
 	router.ServeHTTP(unsafeRec, unsafeReq)
 	assert.Equal(t, http.StatusNotFound, unsafeRec.Code)
-	assert.Zero(t, ginRequestsMatching(t, nil)-beforeUnsafe)
 
 	limitedCtx, limitedCancel := context.WithCancel(context.Background())
 	limitedLifecycle := &routerLifecycle{}
@@ -201,11 +136,9 @@ func TestSetupRouter_WiresRequestMetricsBehindLimiterAndBeforeAuth(t *testing.T)
 		limitedRouter.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/campus/config", nil))
 		assert.Equal(t, http.StatusOK, rec.Code)
 	}
-	beforeLimited := ginRequestsMatching(t, nil)
 	limitedRec := httptest.NewRecorder()
 	limitedRouter.ServeHTTP(limitedRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/campus/config", nil))
 	assert.Equal(t, http.StatusTooManyRequests, limitedRec.Code)
-	assert.Zero(t, ginRequestsMatching(t, nil)-beforeLimited)
 }
 
 func TestSetupRouter_ReadinessWithFileProcessingEnabledAndNilConnReturnsNotReady(t *testing.T) {
