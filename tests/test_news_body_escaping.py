@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable
 from html.entities import html5
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import nh3
 import pytest
@@ -20,6 +20,7 @@ from app.schemas.news import NewsCreate, NewsUpdate
 from app.services.notification_templates import _clean_text as template_clean_text
 from app.services.notifications.core import _plain_text as core_plain_text
 from app.utils import sanitization
+from app.utils.edit_version import edit_needs_write, edit_version
 from app.utils.sanitization import sanitize_rich_text
 from tests.test_bound_text_columns_migration import _statements
 
@@ -614,3 +615,55 @@ def test_reading_unclosed_angles_takes_work_in_proportion_to_the_length(
         return sum(read)
 
     assert work(400) <= 2.5 * work(200)
+
+
+@pytest.mark.parametrize("blank", ["", "   "], ids=["empty", "whitespace"])
+def test_news_create_normalizes_blank_content_en_to_none(blank: str) -> None:
+    created = NewsCreate(title="Notice", content="Body", content_en=blank)
+    assert created.content_en is None
+
+
+@pytest.mark.parametrize("blank", ["", "   "], ids=["empty", "whitespace"])
+def test_news_update_normalizes_blank_content_en_to_none(blank: str) -> None:
+    updated = NewsUpdate(content_en=blank)
+    assert updated.content_en is None
+
+
+def test_news_create_preserves_non_blank_html_content_en() -> None:
+    created = NewsCreate(title="Notice", content="Body", content_en="<p>Hello</p>")
+    assert created.content_en == "<p>Hello</p>"
+
+
+def test_blank_content_en_keeps_edit_version_and_idempotent_retry() -> None:
+    fields = NewsUpdate.model_fields
+    baseline = SimpleNamespace(
+        title="Notice",
+        content="Body",
+        title_en=None,
+        content_en=None,
+        image_url=None,
+    )
+    initial_version = edit_version(baseline, fields)
+    created_blank = NewsCreate(title="Notice", content="Body", content_en="")
+    created_record = SimpleNamespace(
+        title=created_blank.title,
+        content=created_blank.content,
+        title_en=created_blank.title_en,
+        content_en=created_blank.content_en,
+        image_url=created_blank.image_url,
+    )
+    assert edit_version(created_record, fields) == initial_version
+
+    stored_after_edit = SimpleNamespace(
+        title="Updated",
+        content="Body",
+        title_en=None,
+        content_en=None,
+        image_url=None,
+    )
+    retry_payload = NewsUpdate(title="Updated", content_en="")
+    updates = retry_payload.model_dump(exclude_unset=True)
+    result = edit_needs_write(
+        stored_after_edit, fields, updates, f'"{initial_version}"'
+    )
+    assert result is False
