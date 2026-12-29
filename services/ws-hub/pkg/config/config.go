@@ -42,14 +42,11 @@ type Config struct {
 	// The hub caches the key set and reports it in readiness; a WebSocket upgrade
 	// is authenticated by a one-time ticket, not by a token.
 	JWKSURL string
-	// TrustedProxies is a list of IP addresses or CIDR ranges that are allowed
-	// to provide the real client IP via X-Forwarded-For.
-	TrustedProxies []string
 	// TrustedProxiesSet is the O(1)-lookup equivalent for exact IP matches.
 	// built once at load time so RealIP() does a
 	// map lookup per request instead of an O(N) linear scan of the slice.
 	TrustedProxiesSet map[string]struct{}
-	// TrustedCIDRs holds parsed CIDR blocks from TrustedProxies entries that
+	// TrustedCIDRs holds parsed CIDR blocks from TRUSTED_PROXIES entries that
 	// contain a "/" (i.e. are CIDR notation).
 	// enables proper multi-hop XFF chain traversal
 	// for CDN → Cloudflare → ingress → pod deployments.
@@ -300,7 +297,6 @@ func LoadConfig() (*Config, error) {
 		// origins configured through ALLOWED_ORIGINS still replace this safe local
 		// default entirely.
 		AllowedOrigins:         getEnvSlice("ALLOWED_ORIGINS", []string{"http://localhost", "http://localhost:80", "http://localhost:3000", "http://localhost:5173"}),
-		TrustedProxies:         trustedProxies,
 		TrustedProxiesSet:      trustedProxiesSet,
 		TrustedCIDRs:           trustedCIDRs,
 		BackendURL:             getEnv("BACKEND_INTERNAL_URL", "http://backend:8000"),

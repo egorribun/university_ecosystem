@@ -18,30 +18,11 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/university-ecosystem/gateway/internal/config"
-	"github.com/university-ecosystem/gateway/middleware"
 )
-
-func generateUnitTestJWT(t *testing.T, secret []byte, userID, role, jti string) string {
-	t.Helper()
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"sub":       userID,
-		"iss":       middleware.DefaultJWTIssuer,
-		"aud":       middleware.DefaultJWTAudience,
-		"role":      role,
-		"jti":       jti,
-		"is_active": true,
-		"iat":       time.Now().Unix(),
-		"exp":       time.Now().Add(1 * time.Hour).Unix(),
-	})
-	tokenStr, err := token.SignedString(secret)
-	require.NoError(t, err)
-	return tokenStr
-}
 
 func TestGateway_HealthAndWSRoute(t *testing.T) {
 	redisServer := miniredis.RunT(t)
@@ -271,16 +252,4 @@ func TestValidateConventionalClientCertificate(t *testing.T) {
 	t.Run("invalid configured identity", func(t *testing.T) {
 		require.Error(t, validateConventionalClientCertificate(makeCertificate(t, validTemplate), "https://example.test/gateway", now))
 	})
-}
-
-func TestGenerateTestJWT_Helpers(t *testing.T) {
-	secret := []byte("secret-key-at-least-32-chars-long")
-	tokenStr := generateUnitTestJWT(t, secret, "user-123", "student", "jti-456")
-	require.NotEmpty(t, tokenStr)
-
-	parsed, err := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) {
-		return secret, nil
-	})
-	require.NoError(t, err)
-	assert.True(t, parsed.Valid)
 }

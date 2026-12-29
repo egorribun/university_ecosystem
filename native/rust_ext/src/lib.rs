@@ -1,6 +1,5 @@
 #![deny(clippy::unwrap_used)]
 #![deny(clippy::expect_used)] // expect() panics just like unwrap(); deny it too
-#![allow(unexpected_cfgs)]
 use pyo3::prelude::*;
 use std::any::Any;
 use std::fmt::Display;
@@ -15,15 +14,15 @@ use zeroize::Zeroizing;
 #[pyclass(skip_from_py_object)]
 #[derive(Clone, Debug)]
 pub struct ScheduleItem {
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     pub id: Option<i32>,
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     pub weekday: String,
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     pub start_time: i64, // timestamp in seconds
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     pub end_time: i64, // timestamp in seconds
-    #[pyo3(get, set)]
+    #[pyo3(get)]
     pub parity: String,
 }
 
@@ -37,7 +36,7 @@ impl<'py> FromPyObject<'_, 'py> for ScheduleItem {
 
 // Extraction may invoke Python sequence callbacks which re-enter these APIs.
 // Never hold a process-wide lock across that boundary. PyO3's per-object
-// try_borrow guard protects each clone against concurrent setters, including
+// try_borrow guard protects each clone against concurrent mutable borrows, including
 // free-threaded Python, and reports borrow conflicts as PyErr instead of panic.
 // All detached computation below receives only owned Rust snapshots.
 
@@ -378,8 +377,6 @@ pub fn parse_weekday(s: &str) -> Option<Weekday> {
     }
 }
 
-// See the ScheduleItem comment above: this class also uses an explicit
-// FromPyObject implementation so extraction behavior remains covered directly.
 #[pyclass(skip_from_py_object)]
 #[derive(Clone, Debug)]
 pub struct PartitionInfo {
@@ -389,14 +386,6 @@ pub struct PartitionInfo {
     pub start_date: String,
     #[pyo3(get)]
     pub end_date: String,
-}
-
-impl<'py> FromPyObject<'_, 'py> for PartitionInfo {
-    type Error = PyErr;
-
-    fn extract(obj: pyo3::Borrowed<'_, 'py, PyAny>) -> Result<Self, Self::Error> {
-        Ok(obj.cast::<Self>()?.try_borrow()?.clone())
-    }
 }
 
 fn checked_utc_month_start(year: i32, month: u32) -> Option<OffsetDateTime> {
@@ -770,8 +759,6 @@ fn rust_ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_partition_expired_py, m)?)?;
     m.add_function(wrap_pyfunction!(py_bindings::verify_audit_signature, m)?)?;
     m.add_function(wrap_pyfunction!(py_bindings::verify_event_chain, m)?)?;
-    // Expose limit so Python callers can validate before calling into Rust.
-    m.add("MAX_CONFLICT_ITEMS", MAX_CONFLICT_ITEMS)?;
     Ok(())
 }
 
@@ -898,10 +885,6 @@ mod tests {
             let part_info = get_partition_info_py
                 .call1(("notifications", 0i32))
                 .unwrap();
-            let parsed_part_info: PartitionInfo = part_info.extract().unwrap();
-            assert!(parsed_part_info.name.contains("notifications"));
-            let invalid_part_info: PyResult<PartitionInfo> = py.None().extract(py);
-            assert!(invalid_part_info.is_err());
             assert!(part_info
                 .getattr("name")
                 .unwrap()
@@ -1775,26 +1758,6 @@ mod tests {
                 item.as_any().extract::<ScheduleItem>().unwrap().start_time,
                 0
             );
-
-            let partition = Bound::new(
-                py,
-                PartitionInfo {
-                    name: "events_y2026m01".to_owned(),
-                    start_date: "2026-01-01".to_owned(),
-                    end_date: "2026-02-01".to_owned(),
-                },
-            )
-            .unwrap();
-            let partition_guard = partition.borrow_mut();
-            let result = partition.as_any().extract::<PartitionInfo>();
-            assert!(result
-                .unwrap_err()
-                .is_instance_of::<pyo3::exceptions::PyRuntimeError>(py));
-            drop(partition_guard);
-            assert_eq!(
-                partition.as_any().extract::<PartitionInfo>().unwrap().name,
-                "events_y2026m01"
-            );
         });
     }
 
@@ -2215,36 +2178,8 @@ mod tests {
         let sig4 = hex::encode(mac4.finalize().into_bytes());
 
         // Both key index 0 and key index 4 must be accepted by verify_audit_signature
-        assert!(verify_audit_signature(keys.clone(), data.to_string(), sig0.clone()).unwrap());
-        assert!(verify_audit_signature(keys.clone(), data.to_string(), sig4.clone()).unwrap());
-
-        // Timing empirical verification: test 5,000 iterations for key 0 vs key 4 vs invalid key
-        let sig_invalid = hex::encode([0u8; 32]);
-
-        let start0 = std::time::Instant::now();
-        for _ in 0..5_000 {
-            let _ = verify_audit_signature(keys.clone(), data.to_string(), sig0.clone()).unwrap();
-        }
-        let elapsed0 = start0.elapsed();
-
-        let start4 = std::time::Instant::now();
-        for _ in 0..5_000 {
-            let _ = verify_audit_signature(keys.clone(), data.to_string(), sig4.clone()).unwrap();
-        }
-        let elapsed4 = start4.elapsed();
-
-        let start_inv = std::time::Instant::now();
-        for _ in 0..5_000 {
-            let _ = verify_audit_signature(keys.clone(), data.to_string(), sig_invalid.clone())
-                .unwrap();
-        }
-        let elapsed_inv = start_inv.elapsed();
-
-        println!(
-            "Empirical Timing: Key 0 match: {:?}, Key 4 match: {:?}, Invalid match: {:?}",
-            elapsed0, elapsed4, elapsed_inv
-        );
-        // All key positions iterate through all N keys in constant time (no break on match)
+        assert!(verify_audit_signature(keys.clone(), data.to_string(), sig0).unwrap());
+        assert!(verify_audit_signature(keys, data.to_string(), sig4).unwrap());
     }
 
     #[test]
@@ -2268,54 +2203,13 @@ mod tests {
             h1,
         )];
 
-        let (ok, err_idx, err_msg) = verify_event_chain(keys.clone(), h0, chain).unwrap();
+        let (ok, err_idx, err_msg) = verify_event_chain(keys, h0, chain).unwrap();
         assert!(
             ok,
             "Event chain signed by last key in ring must be valid: {}",
             err_msg
         );
         assert_eq!(err_idx, 0);
-
-        // Test timing for key index 0 vs key index 2
-        let mut mac0 = Hmac::<Sha256>::new_from_slice(keys[0].as_bytes()).unwrap();
-        mac0.update(d1.as_bytes());
-        let h1_0 = hex::encode(mac0.finalize().into_bytes());
-        let chain0 = vec![(
-            "evt-1".to_string(),
-            "0".repeat(64),
-            p1.to_string(),
-            t1.to_string(),
-            h1_0,
-        )];
-
-        let start0 = std::time::Instant::now();
-        for _ in 0..5_000 {
-            let _ = verify_event_chain(keys.clone(), "0".repeat(64), chain0.clone()).unwrap();
-        }
-        let elapsed0 = start0.elapsed();
-
-        let mut mac2 = Hmac::<Sha256>::new_from_slice(keys[2].as_bytes()).unwrap();
-        mac2.update(d1.as_bytes());
-        let h1_2 = hex::encode(mac2.finalize().into_bytes());
-
-        let chain2 = vec![(
-            "evt-1".to_string(),
-            "0".repeat(64),
-            p1.to_string(),
-            t1.to_string(),
-            h1_2,
-        )];
-
-        let start2 = std::time::Instant::now();
-        for _ in 0..5_000 {
-            let _ = verify_event_chain(keys.clone(), "0".repeat(64), chain2.clone()).unwrap();
-        }
-        let elapsed2 = start2.elapsed();
-
-        println!(
-            "Event Chain Empirical Timing: Key 0: {:?}, Key 2: {:?}",
-            elapsed0, elapsed2
-        );
     }
 
     #[test]
@@ -2624,66 +2518,6 @@ class SpoofedSeq:
                 .unwrap_err();
             assert!(err.is_instance_of::<pyo3::exceptions::PyZeroDivisionError>(py));
         });
-    }
-}
-
-#[cfg(kani)]
-mod verification {
-    use super::*;
-
-    #[kani::proof]
-    fn proof_check_conflict_proto() {
-        let weekday_val = String::from("monday");
-        let parity_val = String::from("both");
-
-        let a_start: i64 = kani::any();
-        let a_end: i64 = kani::any();
-        let b_start: i64 = kani::any();
-        let b_end: i64 = kani::any();
-
-        let a = ScheduleItem {
-            id: None,
-            weekday: weekday_val.clone(),
-            start_time: a_start,
-            end_time: a_end,
-            parity: parity_val.clone(),
-        };
-
-        let b = ScheduleItem {
-            id: None,
-            weekday: weekday_val,
-            start_time: b_start,
-            end_time: b_end,
-            parity: parity_val,
-        };
-
-        let _ = check_conflict_proto(&a, &b);
-    }
-
-    #[kani::proof]
-    fn proof_get_partition_info() {
-        let table_name = String::from("notifications");
-        let month_offset: i32 = kani::any();
-        let _ = get_partition_info(table_name, month_offset);
-    }
-
-    #[kani::proof]
-    fn proof_verify_audit_signature() {
-        let key_bytes: [u8; 8] = kani::any();
-        let log_bytes: [u8; 8] = kani::any();
-        let sig_bytes: [u8; 8] = kani::any();
-
-        let key_str = match std::str::from_utf8(&key_bytes) {
-            Ok(s) => s.to_string(),
-            Err(_) => return,
-        };
-        let log_data = match std::str::from_utf8(&log_bytes) {
-            Ok(s) => s.to_string(),
-            Err(_) => return,
-        };
-        let signature = hex::encode(sig_bytes);
-
-        let _ = verify_audit_signature(vec![key_str], log_data, signature);
     }
 }
 

@@ -16,6 +16,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/university-ecosystem/ws-hub/pkg/config"
 )
 
 func TestValidateUpgradeTicketIdentity_ConsumesFromRevocationRedisOnly(t *testing.T) {
@@ -27,9 +28,8 @@ func TestValidateUpgradeTicketIdentity_ConsumesFromRevocationRedisOnly(t *testin
 	revRDB := goredis.NewClient(&goredis.Options{Addr: revMR.Addr()})
 	t.Cleanup(func() { require.NoError(t, revRDB.Close()) })
 
-	h := setupTestHub()
-	h.redisClient = cacheRDB
-	h.revocationRedisClient = revRDB
+	h := mustNewTestHub(t, nil, newTestLogger(), nil, &config.Config{}, cacheRDB, revRDB)
+	t.Cleanup(h.Stop)
 
 	// A forged ticket written only to volatile cache Redis MUST be rejected.
 	forgedTicket := strings.Repeat("f1", 32)
@@ -40,10 +40,11 @@ func TestValidateUpgradeTicketIdentity_ConsumesFromRevocationRedisOnly(t *testin
 
 	// A valid ticket stored in revocation Redis MUST be consumed even when
 	// volatile cache Redis is completely unavailable (nil).
-	h.redisClient = nil
+	hNoCache := mustNewTestHub(t, nil, newTestLogger(), nil, &config.Config{}, nil, revRDB)
+	t.Cleanup(hNoCache.Stop)
 	realTicket := strings.Repeat("a2", 32)
 	require.NoError(t, revMR.Set(wsTicketKeyPrefix+realTicket, "alice:"+validSessionJTI+":9999999999"))
-	identity, err := h.validateUpgradeTicketIdentity(context.Background(), realTicket)
+	identity, err := hNoCache.validateUpgradeTicketIdentity(context.Background(), realTicket)
 	require.NoError(t, err)
 	assert.Equal(t, "alice", identity.UserID)
 	assert.Equal(t, validSessionJTI, identity.SessionJTI)

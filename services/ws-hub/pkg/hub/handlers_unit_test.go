@@ -104,9 +104,9 @@ func hubWithTicketRedisReplies(t *testing.T, getdelReply, existsReply string) *H
 	t.Helper()
 	addr := startTicketRESPServer(t, getdelReply, existsReply)
 	h := setupTestHub()
-	h.redisClient = goredis.NewClient(&goredis.Options{Addr: addr})
-	h.revocationRedisClient = h.redisClient
-	t.Cleanup(func() { _ = h.redisClient.Close() }) //nolint:errcheck // test cleanup
+	client := goredis.NewClient(&goredis.Options{Addr: addr})
+	h.revocationRedisClient = client
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	return h
 }
 
@@ -118,7 +118,7 @@ const validSessionJTI = "11111111-1111-4111-8111-111111111111"
 // ---------------------------------------------------------------------------
 
 func TestValidateUpgradeTicketIdentity_NoRedisConfigured(t *testing.T) {
-	h := setupTestHub() // redisClient nil
+	h := setupTestHub() // revocationRedisClient nil
 	_, err := h.validateUpgradeTicketIdentity(context.Background(), validTicket)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "redis not available")
@@ -217,7 +217,6 @@ func TestValidateUpgradeTicketIdentity_RejectsRevokedJTI(t *testing.T) {
 	redisClient := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
 	h := setupTestHub()
-	h.redisClient = redisClient
 	h.revocationRedisClient = redisClient
 
 	require.NoError(t, mr.Set(wsTicketKeyPrefix+validTicket, "user-77:"+validSessionJTI+":9999999999"))

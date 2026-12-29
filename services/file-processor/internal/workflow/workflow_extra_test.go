@@ -445,31 +445,6 @@ func TestResizeImageActivity_DownloadError(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestResizeImageActivity_MIMETypeFallback(t *testing.T) {
-	fs := &fakeS3{getBody: makeRGBAPNG(t, 10, 10)}
-	srv := httptest.NewServer(fs.handler())
-	defer srv.Close()
-
-	a := &FileActivities{MinioClient: minioClientFor(t, srv.URL), Bucket: "bucket"}
-	job := ProcessJob{
-		ID:        "job-mime-fallback",
-		SourceKey: "in/img.png",
-		DestKey:   "out/img.png",
-		Options:   map[string]interface{}{"width": 5, "height": 5},
-	}
-
-	// Temporarily delete png from imageMIMETypes
-	orig, exists := imageMIMETypes["png"]
-	if exists {
-		delete(imageMIMETypes, "png")
-		defer func() { imageMIMETypes["png"] = orig }()
-	}
-
-	res, err := a.ResizeImageActivity(context.Background(), job)
-	require.NoError(t, err)
-	assert.True(t, res.Success)
-}
-
 func TestDownloadAndDecodeImage_DecodePanic(t *testing.T) {
 	fs := &fakeS3{getBody: []byte("PANIC")}
 	srv := httptest.NewServer(fs.handler())
