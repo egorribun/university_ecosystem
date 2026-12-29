@@ -307,7 +307,7 @@ describe("API client 429 retry loop", () => {
     expect(adapter).toHaveBeenCalledTimes(1)
   })
 
-  it.each(["/auth/register", "/password/reset"])(
+  it.each(["/auth/register", "/password/forgot", "/password/reset"])(
     "hands a 429 from the public %s form back at once with its Retry-After",
     async (url) => {
       const { default: api } = await import("@/api/client")

@@ -1,5 +1,5 @@
 import { useState, useEffect, useContext, useRef, type FormEvent } from "react"
-import axios from "@/api/client"
+import axios, { type ApiRequestConfig } from "@/api/client"
 import { useAuthStore } from "@/stores/useAuthStore"
 import {
   CommittedAuthBootstrapContext,
@@ -27,6 +27,7 @@ import { valibotResolver } from "@hookform/resolvers/valibot"
 
 import { suggestEmailDomain } from "@/utils/authUtils"
 import { resetPasswordSchema, type ResetPasswordValues } from "@/features/auth/schemas"
+import { describeRateLimit } from "@/features/auth/serverErrors"
 import {
   captureActiveTelemetryContext,
   type CapturedTelemetryContext,
@@ -52,7 +53,7 @@ export default function ForgotPassword() {
   const [emailSuggestion, setEmailSuggestion] = useState<string | null>(null)
   const [cooldown, setCooldown] = useState(0)
   const [isSuccess, setIsSuccess] = useState(false)
-  const [requestFailed, setRequestFailed] = useState(false)
+  const [requestError, setRequestError] = useState<string | null>(null)
   // The control that had focus leaves with its view, so focus moves to the
   // screen title, which stays, instead of falling back to the page.
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -101,16 +102,20 @@ export default function ForgotPassword() {
         (!committedBootstrap.current.active || committedBootstrap.current.pending))
     )
       return
-    setRequestFailed(false)
+    setRequestError(null)
+    // A 429 is reported at once instead of retried behind Retry-After.
+    const requestOptions: ApiRequestConfig = { skipRateLimitQueue: true }
     try {
-      await telemetryContext.run(() => axios.post(FORGOT_URL, { email: data.email }))
+      await telemetryContext.run(() =>
+        axios.post(FORGOT_URL, { email: data.email }, requestOptions)
+      )
       setCooldown(RESEND_COOLDOWN_SEC)
       setIsSuccess(true)
       headingRef.current?.focus()
-    } catch {
-      // Keep the response generic so an operational failure does not reveal
-      // whether an account exists, while allowing the user to retry.
-      setRequestFailed(true)
+    } catch (error) {
+      // Neither message depends on the account, so none reveals whether it
+      // exists: the server limits every address before it looks one up.
+      setRequestError(describeRateLimit(error, t) ?? t("common:errors.generic"))
     }
   }
 
@@ -251,9 +256,9 @@ export default function ForgotPassword() {
                   )}
                 </div>
 
-                {requestFailed ? (
+                {requestError ? (
                   <p role="alert" className="text-sm text-error-text">
-                    {t("common:errors.generic")}
+                    {requestError}
                   </p>
                 ) : null}
 

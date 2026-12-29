@@ -216,6 +216,36 @@ describe("ForgotPassword page", () => {
     expect(requestCount).toBe(2)
   })
 
+  it("reports a rate limit at once, with the wait, instead of waiting silently", async () => {
+    let requestCount = 0
+    server.use(
+      http.post("*/password/forgot", () => {
+        requestCount += 1
+        return HttpResponse.json(
+          { detail: "rate limited" },
+          { status: 429, headers: { "Retry-After": "30" } }
+        )
+      })
+    )
+    const user = userEvent.setup()
+    await renderForgot()
+
+    const emailInput = screen.getByLabelText(startsWithText(tAuth("fields.email")))
+    await user.type(emailInput, "user@example.com")
+    const sendButton = screen.getByRole("button", { name: tAuth("forgot.sendLink") })
+    await user.click(sendButton)
+
+    // The same words for every address: nothing says whether an account exists.
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      tAuth("messages.rateLimitedRetry", {
+        duration: tAuth("login.duration.seconds", { count: 30 }),
+      })
+    )
+    expect(sendButton).toBeEnabled()
+    // The client does not retry the 429 behind the Retry-After window.
+    expect(requestCount).toBe(1)
+  })
+
   it("resets the request form after the resend cooldown expires", async () => {
     vi.useFakeTimers()
     try {
