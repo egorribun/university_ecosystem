@@ -345,7 +345,13 @@ const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<n
     if (!COMPARABLE_ELEMENTS.has(name)) {
       if (!closing) {
         const read = readAttributes(source, cursor.nameEnd, state)
-        if (read.ended && !read.angled && read.valued && read.quoted) {
+        const attrs = read.valued ? source.slice(cursor.nameEnd, read.end) : ""
+        if (
+          read.ended &&
+          !read.angled &&
+          read.valued &&
+          (attrs.includes('"') || attrs.includes("'"))
+        ) {
           pastTagEnd = read.end
         }
       }

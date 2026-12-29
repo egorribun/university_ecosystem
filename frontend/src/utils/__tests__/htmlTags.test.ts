@@ -482,6 +482,22 @@ describe("word-adjacent bare tag-like text", () => {
     ["List<B> <script></b></script >ok", "List&lt;B> <script></b></script >ok"],
     ["List<B> <script></b></script ", "List&lt;B> <script></b></script "],
     ["List<B> <plaintext></b>", "List&lt;B> <plaintext></b>"],
+    [
+      'List<B> <custom-tag hidden title="</b>">ok</custom-tag>',
+      'List&lt;B> &lt;custom-tag hidden title="</b>">ok&lt;/custom-tag>',
+    ],
+    [
+      'List<B> <custom-tag data-x=1 title="</b>">ok</custom-tag>',
+      'List&lt;B> &lt;custom-tag data-x=1 title="</b>">ok&lt;/custom-tag>',
+    ],
+    [
+      "List<B> <custom-tag data-x=1 title='</b>'>ok</custom-tag>",
+      "List&lt;B> &lt;custom-tag data-x=1 title='</b>'>ok&lt;/custom-tag>",
+    ],
+    [
+      "List<B> <custom-tag data-x=1>ok</custom-tag>",
+      "List&lt;B> &lt;custom-tag data-x=1>ok&lt;/custom-tag>",
+    ],
   ])(
     "ignores closing tags in multiline attributes, unknown tags, comments, and raw text for %j",
     (source, expected) => {

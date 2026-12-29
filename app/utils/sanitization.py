@@ -379,7 +379,10 @@ def _text_angles(source: str) -> dict[int, bool]:
                     and read.ended
                     and not read.angled
                     and read.valued
-                    and read.quoted
+                    and (
+                        source.find('"', name_end, read.end) != -1
+                        or source.find("'", name_end, read.end) != -1
+                    )
                 ):
                     word_tag_end = read.end
                 if read.active and read.ended and not read.angled:

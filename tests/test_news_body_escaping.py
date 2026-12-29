@@ -825,6 +825,26 @@ def test_closing_tag_inside_quoted_attribute_does_not_drop_word_tag_text(
             "List&lt;B> <plaintext></b>",
             None,
         ),
+        (
+            'List<B> <custom-tag hidden title="</b>">ok</custom-tag>',
+            'List&lt;B> &lt;custom-tag hidden title="</b>">ok&lt;/custom-tag>',
+            None,
+        ),
+        (
+            'List<B> <custom-tag data-x=1 title="</b>">ok</custom-tag>',
+            'List&lt;B> &lt;custom-tag data-x=1 title="</b>">ok&lt;/custom-tag>',
+            None,
+        ),
+        (
+            "List<B> <custom-tag data-x=1 title='</b>'>ok</custom-tag>",
+            "List&lt;B> &lt;custom-tag data-x=1 title='</b>'>ok&lt;/custom-tag>",
+            None,
+        ),
+        (
+            "List<B> <custom-tag data-x=1>ok</custom-tag>",
+            "List&lt;B> &lt;custom-tag data-x=1>ok&lt;/custom-tag>",
+            None,
+        ),
     ],
 )
 def test_closing_tag_in_attributes_comments_and_raw_text_preserves_word_tag(
