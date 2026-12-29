@@ -1379,9 +1379,11 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
     })
     vi.spyOn(api, "get").mockResolvedValue({ data: testUser } as any)
 
-    const { result } = renderProfileSync({ signingKey: mockSigningKey })
+    await withExpectedConsole("warn", "Failed to remove etag cache", async () => {
+      const { result } = renderProfileSync({ signingKey: mockSigningKey })
 
-    await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
+      await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
+    })
     expect(removeSpy).toHaveBeenCalledWith(PROFILE_CACHE_STORAGE_KEY)
   })
 
