@@ -236,6 +236,12 @@ export function useScheduleData() {
   const scheduleQuery = useQuery({
     ...scheduleOptions,
     queryFn: (context) => runScopedQuery(() => scheduleOptions.queryFn(context)),
+    placeholderData: () => {
+      if (!scheduleGroupKey) return undefined
+      return queryClient
+        .getQueriesData<Lesson[]>({ queryKey: scheduleGroupKey })
+        .find(([, data]) => data !== undefined)?.[1]
+    },
   })
   const scheduleQueryScope = useMemo<ScheduleQueryScope | null>(() => {
     if (!scheduleKey) return null

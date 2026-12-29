@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
 import { useLayoutEffect, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { I18nextProvider } from "react-i18next"
@@ -2113,6 +2113,65 @@ describe("useScheduleData cross-locale cache invalidation", () => {
       expect(client.getQueryState(ruKey)?.isInvalidated).toBe(true)
       expect(client.getQueryState(enKey)?.isInvalidated).toBe(true)
     } finally {
+      view.unmount()
+      client.clear()
+    }
+  })
+
+  it("keeps cached lessons across offline language changes for the same group", async () => {
+    const client = createQueryClient()
+    const ruKey = pageScheduleQueryOptions("group-1", false, "ru").queryKey
+    const lesson: Lesson = {
+      id: "lesson-group-1-ru",
+      group_id: "group-1",
+      weekday: "monday",
+      parity: "both",
+      start_time: "09:00",
+      end_time: "10:30",
+      subject: "Offline Russian lesson",
+      teacher: "Teacher",
+      room: "101",
+      lesson_type: "lecture",
+    }
+    setAuthFixture({
+      id: "user-offline-lang",
+      role: "student",
+      group_id: "group-1",
+    } as UserState)
+    client.setQueryData(scheduleGroupsQueryOptions(false, "ru").queryKey, [
+      { id: "group-1", name: "Group 1" },
+      { id: "group-2", name: "Group 2" },
+    ])
+    client.setQueryData(ruKey, [lesson])
+    const i18n = createI18nInstance("ru")
+    const testWrapper = ({ children }: { children: ReactNode }) => (
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      </I18nextProvider>
+    )
+    apiGetMock.mockImplementation(() => new Promise(() => {}))
+    const view = renderHook(() => useScheduleData(), { wrapper: testWrapper })
+    try {
+      await waitFor(() => {
+        expect(view.result.current.selectedGroup).toBe("group-1")
+        expect(view.result.current.schedule).toEqual([lesson])
+      })
+
+      onlineManager.setOnline(false)
+      await act(async () => {
+        await i18n.changeLanguage("en")
+      })
+
+      expect(view.result.current.schedule).toEqual([lesson])
+
+      act(() => {
+        view.result.current.setSelectedGroup("group-2")
+      })
+
+      expect(view.result.current.selectedGroup).toBe("group-2")
+      expect(view.result.current.schedule).not.toContainEqual(lesson)
+    } finally {
+      onlineManager.setOnline(true)
       view.unmount()
       client.clear()
     }
