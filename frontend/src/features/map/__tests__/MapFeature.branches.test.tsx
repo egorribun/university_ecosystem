@@ -804,3 +804,110 @@ describe("MapFeature — Escape key + locale fallback", () => {
     expect(container.querySelector(".map-theme")).not.toBeNull()
   })
 })
+
+describe("MapFeature — fullscreen overlay isolation", () => {
+  let originalFullscreenDescriptor: PropertyDescriptor | undefined
+
+  function setFullscreenElement(element: Element | null) {
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      get: () => element,
+    })
+  }
+
+  function dispatchFullscreenChange(element: Element | null) {
+    setFullscreenElement(element)
+    document.dispatchEvent(new Event("fullscreenchange"))
+  }
+
+  beforeEach(() => {
+    originalFullscreenDescriptor = Object.getOwnPropertyDescriptor(document, "fullscreenElement")
+    setFullscreenElement(null)
+  })
+
+  afterEach(() => {
+    if (originalFullscreenDescriptor) {
+      Object.defineProperty(document, "fullscreenElement", originalFullscreenDescriptor)
+    } else {
+      Reflect.deleteProperty(document, "fullscreenElement")
+    }
+  })
+
+  it("closes open sidebar and shortcuts overlay when the map viewport enters fullscreen", async () => {
+    renderFeature()
+    await whenMapMounted()
+
+    act(() => getSelectBuilding()("ГУК"))
+    act(() => ksOptions.current!.onToggleShortcuts())
+    expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "shortcuts.title" })).toBeInTheDocument()
+
+    const viewport = document.querySelector("[data-map-fullscreen-root]")!
+    act(() => dispatchFullscreenChange(viewport))
+
+    expect(
+      screen.queryByRole("radiogroup", { name: "floorPlan.selectFloor" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
+  })
+
+  it("ignores building selection, shortcuts overlay, and search focus while the map viewport is fullscreen", async () => {
+    renderFeature()
+    await whenMapMounted()
+
+    const viewport = document.querySelector<HTMLElement>("[data-map-fullscreen-root]")!
+    viewport.focus()
+    act(() => dispatchFullscreenChange(viewport))
+
+    act(() => ksOptions.current!.onSelectBuilding("ГУК"))
+    act(() => ksOptions.current!.onToggleShortcuts())
+    act(() => ksOptions.current!.onFocusSearch())
+
+    expect(
+      screen.queryByRole("radiogroup", { name: "floorPlan.selectFloor" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
+    expect(screen.getByTestId("search-input")).not.toHaveFocus()
+  })
+
+  it.each(["none", "document body"] as const)(
+    "keeps normal overlay and search behavior when fullscreen element is %s",
+    async (target) => {
+      renderFeature()
+      await whenMapMounted()
+
+      act(() => ksOptions.current!.onSelectBuilding("ГУК"))
+      act(() => ksOptions.current!.onToggleShortcuts())
+      act(() => dispatchFullscreenChange(target === "none" ? null : document.body))
+
+      expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
+      expect(screen.getByRole("dialog", { name: "shortcuts.title" })).toBeInTheDocument()
+
+      act(() => ksOptions.current!.onToggleShortcuts())
+      expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
+
+      act(() => ksOptions.current!.onFocusSearch())
+      expect(screen.getByTestId("search-input")).toHaveFocus()
+    }
+  )
+
+  it("restores normal overlay and search shortcut behavior after exiting fullscreen", async () => {
+    renderFeature()
+    await whenMapMounted()
+
+    const viewport = document.querySelector("[data-map-fullscreen-root]")!
+    act(() => dispatchFullscreenChange(viewport))
+    expect(() => act(() => dispatchFullscreenChange(null))).not.toThrow()
+
+    act(() => ksOptions.current!.onFocusSearch())
+    expect(screen.getByTestId("search-input")).toHaveFocus()
+
+    act(() => ksOptions.current!.onSelectBuilding("ГУК"))
+    expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
+
+    act(() => ksOptions.current!.onToggleShortcuts())
+    expect(screen.getByRole("dialog", { name: "shortcuts.title" })).toBeInTheDocument()
+  })
+})

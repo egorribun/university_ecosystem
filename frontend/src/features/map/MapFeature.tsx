@@ -191,12 +191,34 @@ export function MapFeature() {
     []
   )
 
+  /* ── Fullscreen overlay isolation ── */
+  const isViewportFullscreen = useCallback(
+    () =>
+      document.fullscreenElement !== null && document.fullscreenElement === mapViewportRef.current,
+    []
+  )
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (isViewportFullscreen()) {
+        setSelectedBuilding(null)
+        setShowShortcuts(false)
+      }
+    }
+    document.addEventListener("fullscreenchange", onFullscreenChange)
+    return () => document.removeEventListener("fullscreenchange", onFullscreenChange)
+  }, [isViewportFullscreen])
+
   /* ── Building selection ── */
-  const handleBuildingClick = useCallback((letter: BuildingId) => {
-    setSelectedBuilding(letter)
-    setSelectedFloor(1)
-    setSelectedRoom(null)
-  }, [])
+  const handleBuildingClick = useCallback(
+    (letter: BuildingId) => {
+      if (isViewportFullscreen()) return
+      setSelectedBuilding(letter)
+      setSelectedFloor(1)
+      setSelectedRoom(null)
+    },
+    [isViewportFullscreen]
+  )
 
   const handleFloorChange = useCallback((floor: number) => {
     setSelectedFloor(floor)
@@ -247,8 +269,12 @@ export function MapFeature() {
   useMapKeyboardShortcuts({
     onSelectBuilding: handleBuildingClick,
     onToggleFullscreen: handleToggleFullscreen,
-    onFocusSearch: () => searchInputRef.current?.focus(),
-    onToggleShortcuts: () => setShowShortcuts((prev) => !prev),
+    onFocusSearch: () => {
+      if (!isViewportFullscreen()) searchInputRef.current?.focus()
+    },
+    onToggleShortcuts: () => {
+      if (!isViewportFullscreen()) setShowShortcuts((prev) => !prev)
+    },
   })
 
   /* ── Selected building/floor data ── */
