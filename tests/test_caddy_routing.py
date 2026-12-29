@@ -45,33 +45,88 @@ def _read_caddyfile() -> str:
     return CADDYFILE.read_text(encoding="utf-8")
 
 
+def _uncommented_lines(content: str) -> list[str]:
+    lines: list[str] = []
+    for raw in content.splitlines():
+        stripped = raw.strip()
+        if stripped and not stripped.startswith("#"):
+            lines.append(stripped)
+    return lines
+
+
+def _site_block(content: str, site_header: str = ":80") -> str:
+    """Return active (uncommented) lines inside the named Caddy site block."""
+    lines = _uncommented_lines(content)
+    header_rx = re.compile(rf"^{re.escape(site_header)}\s*\{{$")
+    for start, line in enumerate(lines):
+        if header_rx.match(line):
+            depth = line.count("{") - line.count("}")
+            body: list[str] = []
+            for current in lines[start + 1 :]:
+                depth += current.count("{") - current.count("}")
+                if depth == 0:
+                    return "\n".join(body)
+                body.append(current)
+            raise AssertionError(f"Site block {site_header!r} is unterminated")
+    raise AssertionError(f"Site block {site_header!r} not found in Caddyfile")
+
+
 def _line_of(content: str, pattern: str) -> int:
-    """Return the 1-indexed line number of the FIRST match of pattern.
-    Pattern is a regex; raises AssertionError if no match found."""
+    """Return the 1-indexed line number of the FIRST active match of pattern.
+    Blank and '#'-comment lines are ignored; raises AssertionError if absent."""
     rx = re.compile(pattern)
     for idx, line in enumerate(content.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
         if rx.search(line):
             return idx
     raise AssertionError(f"Pattern {pattern!r} not found in Caddyfile")
 
 
-def test_ws_ticket_handle_exists_and_routes_to_gateway() -> None:
-    """Fix A: handle /ws/ticket → gateway:8080 must exist."""
-    content = _read_caddyfile()
+def _assert_ws_ticket_route(content: str) -> None:
+    site = _site_block(content)
     assert re.search(
         r"handle\s+/ws/ticket\s*\{[^}]*reverse_proxy\s+gateway:8080",
-        content,
+        site,
         re.DOTALL,
     ), "W173 SW1 Fix A regression: /ws/ticket must route to gateway:8080"
 
 
+def test_ws_ticket_handle_exists_and_routes_to_gateway() -> None:
+    """Fix A: handle /ws/ticket → gateway:8080 must exist."""
+    _assert_ws_ticket_route(_read_caddyfile())
+
+
+def test_commented_ws_ticket_handle_fails_route_and_order_checks() -> None:
+    sample = (
+        ":80 {\n"
+        "    # handle /ws/ticket {\n"
+        "    #     reverse_proxy gateway:8080\n"
+        "    # }\n"
+        "    handle /ws/* {\n"
+        "        reverse_proxy ws-hub:8081\n"
+        "    }\n"
+        "}\n"
+        "caddy:8443 {\n"
+        "    handle /ws/ticket {\n"
+        "        reverse_proxy gateway:8080\n"
+        "    }\n"
+        "}\n"
+    )
+    with pytest.raises(AssertionError):
+        _assert_ws_ticket_route(sample)
+    with pytest.raises(AssertionError):
+        _line_of(_site_block(sample), r"handle\s+/ws/ticket")
+
+
 def test_ws_chat_handle_exists_with_rewrite_to_ws_hub() -> None:
     """A: handle /ws/chat* { rewrite * /ws; reverse_proxy ws-hub:8081 }."""
-    content = _read_caddyfile()
+    site = _site_block(_read_caddyfile())
     # Use DOTALL so . matches newlines inside the handle block
     assert re.search(
         r"handle\s+/ws/chat\*\s*\{[^}]*rewrite\s+\*\s+/ws[^}]*reverse_proxy\s+ws-hub:8081",
-        content,
+        site,
         re.DOTALL,
     ), (
         "W173 polish-v1 Fix A regression: /ws/chat* must rewrite to /ws + proxy to ws-hub:8081"
@@ -80,10 +135,10 @@ def test_ws_chat_handle_exists_with_rewrite_to_ws_hub() -> None:
 
 def test_well_known_handle_exists_and_routes_to_backend() -> None:
     """C: handle /.well-known/* → backend:8000."""
-    content = _read_caddyfile()
+    site = _site_block(_read_caddyfile())
     assert re.search(
         r"handle\s+/\.well-known/\*\s*\{[^}]*reverse_proxy\s+backend:8000",
-        content,
+        site,
         re.DOTALL,
     ), (
         "W173 polish-v1 Fix C regression: /.well-known/* must route to backend:8000 (JWKS)"
@@ -92,10 +147,10 @@ def test_well_known_handle_exists_and_routes_to_backend() -> None:
 
 def test_general_ws_block_routes_to_ws_hub() -> None:
     """Sanity: the general /ws/* block (after exceptions) routes to ws-hub:8081."""
-    content = _read_caddyfile()
+    site = _site_block(_read_caddyfile())
     assert re.search(
         r"handle\s+/ws/\*\s*\{[^}]*reverse_proxy\s+ws-hub:8081",
-        content,
+        site,
         re.DOTALL,
     ), "General /ws/* must route to ws-hub:8081"
 
@@ -336,9 +391,9 @@ def test_ws_ticket_precedes_general_ws_block() -> None:
     Caddy matches handle blocks in declaration order; if /ws/* came
     first, /ws/ticket would never match (routed to ws-hub → 404).
     """
-    content = _read_caddyfile()
-    ticket_line = _line_of(content, r"handle\s+/ws/ticket")
-    general_ws_line = _line_of(content, r"handle\s+/ws/\*")
+    site = _site_block(_read_caddyfile())
+    ticket_line = _line_of(site, r"handle\s+/ws/ticket")
+    general_ws_line = _line_of(site, r"handle\s+/ws/\*")
     assert ticket_line < general_ws_line, (
         f"W173 SW1 invariant violated: /ws/ticket (line {ticket_line}) must "
         f"appear BEFORE /ws/* (line {general_ws_line})"
@@ -347,9 +402,9 @@ def test_ws_ticket_precedes_general_ws_block() -> None:
 
 def test_ws_chat_precedes_general_ws_block() -> None:
     """/ws/chat* must appear BEFORE /ws/*."""
-    content = _read_caddyfile()
-    chat_line = _line_of(content, r"handle\s+/ws/chat\*")
-    general_ws_line = _line_of(content, r"handle\s+/ws/\*")
+    site = _site_block(_read_caddyfile())
+    chat_line = _line_of(site, r"handle\s+/ws/chat\*")
+    general_ws_line = _line_of(site, r"handle\s+/ws/\*")
     assert chat_line < general_ws_line, (
         f"W173 polish-v1 invariant violated: /ws/chat* (line {chat_line}) must "
         f"appear BEFORE /ws/* (line {general_ws_line})"
