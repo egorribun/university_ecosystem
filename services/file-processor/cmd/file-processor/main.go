@@ -697,7 +697,7 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, healthSrv *health.Ser
 		defer shutdownWg.Done()
 		if err := metricsShutdownFunc(metricsSrv, shutdownCtx); err != nil {
 			logger.ErrorContext(shutdownCtx, "HTTP Server forced to shutdown", "err", err)
-			logCloseError(ctx, logger, "Failed to close HTTP server", metricsSrv.Close)
+			logCloseError(shutdownCtx, logger, "Failed to close HTTP server", metricsSrv.Close)
 			cancelBase()
 		}
 	}()
