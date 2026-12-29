@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/sony/gobreaker/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -478,4 +479,92 @@ func TestAuthRetryWaitIsSpreadOverTheUpperHalfOfItsStep(t *testing.T) {
 
 	assert.Greater(t, len(seen), 1)
 	assert.Zero(t, jitteredAuthRetryDelay(0))
+}
+
+func TestCheckRoomJoinCallerCancellationDoesNotTripCircuitBreaker(t *testing.T) {
+	var block atomic.Bool
+	block.Store(true)
+	arrived := make(chan struct{}, 16)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if block.Load() {
+			select {
+			case arrived <- struct{}{}:
+			case <-r.Context().Done():
+			}
+			<-r.Context().Done()
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	client := mustNewTestAuthClient(t, server.URL, "", nil)
+	client.retryWait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
+
+	for range 11 {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = client.CheckRoomJoin(ctx, rdUser, rdRoom)
+		}()
+		waitRoomMembershipSignal(t, arrived, "auth request did not reach backend")
+		cancel()
+		waitRoomMembershipSignal(t, done, "canceled CheckRoomJoin did not return")
+	}
+
+	block.Store(false)
+	assert.Equal(t, gobreaker.StateClosed, client.cb.State())
+	allowed, unavailable := client.CheckRoomJoin(context.Background(), rdUser, rdRoom)
+	assert.True(t, allowed)
+	assert.False(t, unavailable)
+}
+
+func TestCheckRoomJoinHealthyWaiterRetriesAfterCanceledLeader(t *testing.T) {
+	started := make(chan struct{})
+	var startedOnce sync.Once
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			startedOnce.Do(func() { close(started) })
+			<-r.Context().Done()
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	c := mustNewTestAuthClient(t, server.URL, "", nil)
+	c.retryWait = noAuthRetryWait
+
+	type answer struct{ allowed, unavailable bool }
+	leaderCtx, cancelLeader := context.WithCancel(context.Background())
+	defer cancelLeader()
+	leaderDone := make(chan answer, 1)
+	go func() {
+		allowed, unavailable := c.CheckRoomJoin(leaderCtx, rdUser, rdRoom)
+		leaderDone <- answer{allowed, unavailable}
+	}()
+	waitRoomMembershipSignal(t, started, "leader request did not reach backend")
+
+	waiterCtx := &observedDoneContext{Context: context.Background(), observed: make(chan struct{})}
+	waiterDone := make(chan answer, 1)
+	go func() {
+		allowed, unavailable := c.CheckRoomJoin(waiterCtx, rdUser, rdRoom)
+		waiterDone <- answer{allowed, unavailable}
+	}()
+	waitRoomMembershipSignal(t, waiterCtx.observed, "waiter did not join the flight")
+
+	cancelLeader()
+
+	select {
+	case got := <-leaderDone:
+		assert.Equal(t, answer{allowed: false, unavailable: false}, got, "canceled leader")
+	case <-time.After(5 * time.Second):
+		t.Fatal("leader did not finish")
+	}
+	select {
+	case got := <-waiterDone:
+		assert.Equal(t, answer{allowed: true, unavailable: false}, got, "healthy waiter")
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiter did not finish")
+	}
 }
