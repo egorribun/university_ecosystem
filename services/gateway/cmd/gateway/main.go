@@ -308,6 +308,13 @@ const (
 
 var readinessNowFunc = time.Now
 
+func readinessNow() time.Time {
+	hooksMu.RLock()
+	fn := readinessNowFunc
+	hooksMu.RUnlock()
+	return fn()
+}
+
 type redisPingCache struct {
 	mu        sync.Mutex
 	logger    *slog.Logger
@@ -315,32 +322,60 @@ type redisPingCache struct {
 	checkedAt time.Time
 	hasResult bool
 	healthy   bool
+	inFlight  chan struct{}
 }
 
 func (c *redisPingCache) ping(ctx context.Context, client *redis.Client) bool {
-	if client == nil {
+	if client == nil || ctx.Err() != nil {
 		return false
 	}
-	now := readinessNowFunc()
-	c.mu.Lock()
-	if c.hasResult && now.Sub(c.checkedAt) < readinessRedisCacheTTL {
-		healthy := c.healthy
+	var done chan struct{}
+	for {
+		now := readinessNow()
+		c.mu.Lock()
+		if c.hasResult && now.Sub(c.checkedAt) < readinessRedisCacheTTL {
+			healthy := c.healthy
+			c.mu.Unlock()
+			return healthy
+		}
+		if c.inFlight != nil {
+			wait := c.inFlight
+			c.mu.Unlock()
+			select {
+			case <-wait:
+				continue
+			case <-ctx.Done():
+				return false
+			}
+		}
+		done = make(chan struct{})
+		c.inFlight = done
 		c.mu.Unlock()
-		return healthy
+		break
 	}
-	c.mu.Unlock()
 
 	pingCtx, cancel := context.WithTimeout(ctx, readinessRedisPingTimeout)
 	err := client.Ping(pingCtx).Err()
 	cancel()
 	healthy := err == nil
 
+	if !healthy && ctx.Err() != nil {
+		c.mu.Lock()
+		c.inFlight = nil
+		close(done)
+		c.mu.Unlock()
+		return false
+	}
+
+	checkedAt := readinessNow()
 	c.mu.Lock()
 	recovered := c.hasResult && !c.healthy && healthy
 	failedTransition := (!c.hasResult || c.healthy) && !healthy
 	c.hasResult = true
 	c.healthy = healthy
-	c.checkedAt = now
+	c.checkedAt = checkedAt
+	c.inFlight = nil
+	close(done)
 	c.mu.Unlock()
 
 	if failedTransition && c.logger != nil {
@@ -890,12 +925,12 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	revocationPing := &redisPingCache{logger: logger, name: "revocation_redis"}
 	readinessChecks := []handlers.ReadinessCheck{
 		{Name: "rate_limit_redis", Ready: func() bool {
-			return !rateLimiter.Degraded() && rateLimitPing.ping(context.WithoutCancel(ctx), rateLimiter.GetClient())
+			return !rateLimiter.Degraded() && rateLimitPing.ping(ctx, rateLimiter.GetClient())
 		}},
 		{Name: "revocation_redis", Ready: func() bool {
 			return lifecycle.jwtMiddleware != nil &&
 				lifecycle.jwtMiddleware.RevocationStoreAvailable() &&
-				revocationPing.ping(context.WithoutCancel(ctx), lifecycle.revocationClient())
+				revocationPing.ping(ctx, lifecycle.revocationClient())
 		}},
 	}
 	public.Use(handlers.ReadinessGate("/health/ready", readinessChecks...))
