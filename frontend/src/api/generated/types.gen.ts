@@ -7352,9 +7352,9 @@ export type LivenessHealthLiveGetData = {
 
 export type LivenessHealthLiveGetErrors = {
   /**
-   * Rate limit exceeded; retry after the Retry-After interval
+   * The Host header is not one of the allowed hosts
    */
-  429: unknown
+  400: unknown
 }
 
 export type LivenessHealthLiveGetResponses = {
@@ -7380,9 +7380,9 @@ export type ReadyHealthReadyGetData = {
 
 export type ReadyHealthReadyGetErrors = {
   /**
-   * Rate limit exceeded; retry after the Retry-After interval
+   * The Host header is not one of the allowed hosts
    */
-  429: unknown
+  400: unknown
 }
 
 export type ReadyHealthReadyGetResponses = {
