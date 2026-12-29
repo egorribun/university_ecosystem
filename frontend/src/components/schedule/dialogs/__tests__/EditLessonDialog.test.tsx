@@ -624,4 +624,37 @@ describe("EditLessonDialog with backend lesson type aliases", () => {
     const body = JSON.parse(JSON.stringify(rawBody)) as Record<string, unknown>
     expect(body).toStrictEqual({ lesson_type: props.toBackendLessonType("lecture") })
   })
+
+  it("treats switching an aliased lesson type away and back as unchanged on cancel", async () => {
+    const user = userEvent.setup()
+    renderAliasDialog()
+
+    await user.click(screen.getByRole("combobox", { name: "schedule:form.lessonType" }))
+    await user.click(await screen.findByRole("option", { name: "Лекция" }))
+    await user.click(screen.getByRole("combobox", { name: "schedule:form.lessonType" }))
+    await user.click(await screen.findByRole("option", { name: "Практика" }))
+    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
+  it("omits lesson_type when saving a room edit after switching an aliased type away and back", async () => {
+    const user = userEvent.setup()
+    const patchSpy = vi.spyOn(api, "patch").mockResolvedValueOnce({ data: {} })
+    renderAliasDialog()
+
+    await user.click(screen.getByRole("combobox", { name: "schedule:form.lessonType" }))
+    await user.click(await screen.findByRole("option", { name: "Лекция" }))
+    await user.click(screen.getByRole("combobox", { name: "schedule:form.lessonType" }))
+    await user.click(await screen.findByRole("option", { name: "Практика" }))
+    await user.type(screen.getByLabelText("schedule:form.room"), "a")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1))
+    const [url, rawBody] = patchSpy.mock.calls[0]!
+    expect(url).toBe(`/schedule/${ALIAS_LESSON.id}`)
+    const body = JSON.parse(JSON.stringify(rawBody)) as Record<string, unknown>
+    expect(body).toStrictEqual({ room: `${ALIAS_LESSON.room}a` })
+    expect(body).not.toHaveProperty("lesson_type")
+  })
 })
