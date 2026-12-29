@@ -85,7 +85,7 @@ async def _complete_step_up(
     assert len(payload["methods"]) == 1
     method = payload["methods"][0]
     assert method["method"] == mfa.MFA_METHOD_TOTP
-    code = pyotp.TOTP(secret).now()
+    code = pyotp.TOTP(secret).at(datetime.now(UTC), 1)  # confirm used up this step
     verify = await async_client.post(
         "/auth/mfa/verify",
         headers=headers,
