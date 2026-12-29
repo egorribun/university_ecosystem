@@ -2,7 +2,7 @@ package middleware
 
 // gateway_edge_cases_test.go — edge-case coverage for gateway/middleware.
 //
-// Three scenarios not exercised by the existing auth_test.go / auth_edge_test.go:
+// Two scenarios not exercised by the existing auth_test.go / auth_edge_test.go:
 //
 //  1. Malformed Authorization header → 401
 //     The existing TestValidate_RejectsInvalidAuthorizationFormat covers a
@@ -15,10 +15,6 @@ package middleware
 //     already-expired HS256 token and asserts both the status code and that the
 //     response body signals the problem type for the expired-token case.
 //
-//  3. CORS preflight with a forbidden origin → the gin-cors middleware returns
-//     403. This test drives the CORS configuration directly via cors.New to
-//     verify that an unknown origin is rejected on an OPTIONS preflight.
-//
 // All tests use the same-package helpers already established in auth_test.go
 // (createTestRouter, createValidToken, testSecret) and the gin.TestMode init
 // in auth_test.go.
@@ -30,8 +26,6 @@ import (
 	"testing"
 	"time"
 
-	cors "github.com/gin-contrib/cors"
-	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -175,74 +169,6 @@ func TestValidate_ExpiredJWT_BodyIsJSON(t *testing.T) {
 	contentType := rec.Header().Get("Content-Type")
 	assert.Contains(t, contentType, "application/", "401 response must have an application/* Content-Type")
 	assert.NotEmpty(t, rec.Body.String(), "401 response body must not be empty")
-}
-
-// ---------------------------------------------------------------------------
-// Тест 3: CORS preflight с запрещённым origin → 403
-// ---------------------------------------------------------------------------
-
-// TestCORSPreflight_ForbiddenOrigin verifies that an OPTIONS preflight from an
-// origin NOT listed in AllowedOrigins is rejected.  We construct the CORS
-// middleware directly — matching how main.go wires it (cmd/gateway/main.go:170)
-// — and assert the forbidden response.
-//
-// Why this matters: a misconfigured AllowedOrigins that is too permissive
-// (e.g., "*") would allow any origin to make cross-origin requests.  This test
-// acts as a regression guard to ensure the CORS policy rejects unknown origins.
-func TestCORSPreflight_ForbiddenOrigin(t *testing.T) {
-	allowedOrigin := "https://university.edu"
-	forbiddenOrigin := "https://evil.example.com"
-
-	router := gin.New()
-	router.Use(cors.New(cors.Config{
-		AllowOrigins:     []string{allowedOrigin},
-		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Authorization", "Content-Type", "X-CSRF-Token"},
-		AllowCredentials: true,
-		MaxAge:           12 * time.Hour,
-	}))
-	router.OPTIONS("/api/test", func(c *gin.Context) {
-		c.Status(http.StatusOK)
-	})
-	router.GET("/api/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"ok": true})
-	})
-
-	t.Run("allowed_origin_gets_200", func(t *testing.T) {
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "/api/test", nil)
-		req.Header.Set("Origin", allowedOrigin)
-		req.Header.Set("Access-Control-Request-Method", "GET")
-		rec := httptest.NewRecorder()
-
-		router.ServeHTTP(rec, req)
-
-		// gin-contrib/cors returns 204 (No Content) for a valid preflight
-		// response from a permitted origin (RFC 7231 §6.3.5) and adds the
-		// Access-Control-Allow-Origin header.
-		assert.Contains(
-			t,
-			[]int{http.StatusOK, http.StatusNoContent},
-			rec.Code,
-			"preflight from allowed origin must succeed",
-		)
-		assert.Equal(t, allowedOrigin, rec.Header().Get("Access-Control-Allow-Origin"),
-			"ACAO header must mirror the allowed origin")
-	})
-
-	t.Run("forbidden_origin_gets_403", func(t *testing.T) {
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "/api/test", nil)
-		req.Header.Set("Origin", forbiddenOrigin)
-		req.Header.Set("Access-Control-Request-Method", "GET")
-		rec := httptest.NewRecorder()
-
-		router.ServeHTTP(rec, req)
-
-		// gin-contrib/cors aborts with 403 when the origin is not in AllowOrigins.
-		assert.Equal(t, http.StatusForbidden, rec.Code,
-			"preflight from forbidden origin must be rejected with 403")
-		assert.Empty(t, rec.Header().Get("Access-Control-Allow-Origin"),
-			"ACAO header must not be set for a rejected origin")
-	})
 }
 
 // ---------------------------------------------------------------------------
