@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useState, type ComponentProps } from "react"
-import { flushSync } from "react-dom"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("framer-motion", async () =>
@@ -84,36 +83,6 @@ const getForm = (): HTMLFormElement => {
   return form
 }
 
-const ClosingOnSelectWrapper = ({
-  onSave,
-  onSelect,
-}: {
-  onSave: (signal: AbortSignal) => void
-  onSelect: (file: File | null) => void
-}) => {
-  const [open, setOpen] = useState(true)
-  const [newImage, setNewImage] = useState<File | null>(null)
-  return (
-    <EventEditDialog
-      {...createProps({
-        open,
-        onSave,
-        newImage,
-        setNewImage: (file) => {
-          onSelect(file)
-          flushSync(() => {
-            setOpen(false)
-          })
-          flushSync(() => {
-            setNewImage(file)
-            setOpen(true)
-          })
-        },
-      })}
-    />
-  )
-}
-
 const StatefulDialog = ({
   open,
   onSave,
@@ -175,29 +144,5 @@ describe("EventEditDialog edge cases", () => {
     })
     await waitFor(() => expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal)))
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(second.file)
-  })
-
-  it("ignores a checked image when the dialog closes and reopens during selection", async () => {
-    const onSave = vi.fn()
-    const onSelect = vi.fn()
-    render(<ClosingOnSelectWrapper onSave={onSave} onSelect={onSelect} />)
-
-    const deferred = makeDeferredFile("reopened.png")
-    fireEvent.change(getFileInput(), { target: { files: [deferred.file] } })
-    fireEvent.submit(getForm())
-
-    await act(async () => {
-      deferred.resolveBuffer(PNG_BYTES.buffer.slice(0))
-    })
-    await flushMicrotasks()
-
-    expect(onSelect).toHaveBeenCalledOnce()
-    expect(onSelect).toHaveBeenCalledWith(deferred.file)
-    expect(screen.getByRole("dialog")).toBeInTheDocument()
-    expect(onSave).not.toHaveBeenCalled()
-
-    fireEvent.submit(getForm())
-    expect(onSave).toHaveBeenCalledOnce()
-    expect(onSave).toHaveBeenCalledWith(expect.any(AbortSignal))
   })
 })

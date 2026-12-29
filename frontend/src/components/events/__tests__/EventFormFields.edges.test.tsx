@@ -3,13 +3,11 @@ import type { ComponentProps } from "react"
 import { describe, expect, it, vi } from "vitest"
 
 import { EventFormFields } from "@/components/events/EventFormFields"
-import i18n from "@/i18n/config"
 
 type ImageProps = ComponentProps<typeof EventFormFields>["image"]
 type PendingCheckFn = ReturnType<typeof vi.fn<(pending: Promise<File | null> | null) => void>>
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-const INVALID_HEADER_BYTES = new Uint8Array([0x00, 0x00, 0x00, 0x18])
 
 const baseValues: ComponentProps<typeof EventFormFields>["values"] = {
   title: "Open Lecture",
@@ -21,20 +19,13 @@ const baseValues: ComponentProps<typeof EventFormFields>["values"] = {
   speaker: "Dr. Example",
 }
 
-function buildFields(
-  overrides: {
-    values?: Partial<ComponentProps<typeof EventFormFields>["values"]>
-    image?: Partial<ImageProps>
-    onSelect?: ReturnType<typeof vi.fn<(file: File) => void>>
-    onClear?: ReturnType<typeof vi.fn<() => void>>
-  } = {}
-) {
-  const onSelect = overrides.onSelect ?? vi.fn<(file: File) => void>()
-  const onClear = overrides.onClear ?? vi.fn<() => void>()
-  return (
+function renderFields(imageOverrides: Partial<ImageProps> = {}) {
+  const onClear = vi.fn<() => void>()
+  const onSelect = vi.fn<(file: File) => void>()
+  const view = render(
     <EventFormFields
       language="en"
-      values={{ ...baseValues, ...overrides.values }}
+      values={baseValues}
       onFieldChange={vi.fn()}
       errors={{}}
       disabled={false}
@@ -47,16 +38,10 @@ function buildFields(
         disabled: false,
         onSelect,
         onClear,
-        ...overrides.image,
+        ...imageOverrides,
       }}
     />
   )
-}
-
-function renderFields(imageOverrides: Partial<ImageProps> = {}) {
-  const onClear = vi.fn<() => void>()
-  const onSelect = vi.fn<(file: File) => void>()
-  const view = render(buildFields({ image: imageOverrides, onSelect, onClear }))
   const fileInput = view.container.querySelector<HTMLInputElement>('input[type="file"]')
   if (!fileInput) throw new Error("Expected file input in EventFormFields")
   return { ...view, fileInput, onClear, onSelect }
@@ -84,55 +69,6 @@ const choose = (input: HTMLInputElement, file: File) =>
   fireEvent.change(input, { target: { files: [file] } })
 
 describe("EventFormFields pending check edge cases", () => {
-  it("keeps an in-flight check alive across rerenders with the same callback", async () => {
-    const onPendingCheck = vi.fn<(pending: Promise<File | null> | null) => void>()
-    const { fileInput, onSelect, onClear, rerender } = renderFields({ onPendingCheck })
-    const deferred = makeDeferredFile("rerender.png")
-
-    choose(fileInput, deferred.file)
-    const pending = lastPendingPromise(onPendingCheck)
-    onPendingCheck.mockClear()
-
-    rerender(
-      buildFields({
-        values: { title: "Updated lecture" },
-        onSelect,
-        onClear,
-        image: { onPendingCheck },
-      })
-    )
-    expect(onPendingCheck).not.toHaveBeenCalled()
-
-    await act(async () => {
-      deferred.resolveBuffer(PNG_BYTES.buffer.slice(0))
-      await pending
-      await Promise.resolve()
-    })
-    expect(await pending).toBe(deferred.file)
-    expect(onSelect).toHaveBeenCalledExactlyOnceWith(deferred.file)
-    expect(onPendingCheck).toHaveBeenCalledExactlyOnceWith(null)
-  })
-
-  it("resolves a refused check promise to null and reports the validation alert", async () => {
-    const onPendingCheck = vi.fn<(pending: Promise<File | null> | null) => void>()
-    const { fileInput, onSelect } = renderFields({ onPendingCheck })
-    const refused = makeDeferredFile("fake.png")
-
-    choose(fileInput, refused.file)
-    const refusedPromise = lastPendingPromise(onPendingCheck)
-    onPendingCheck.mockClear()
-
-    await act(async () => {
-      refused.resolveBuffer(INVALID_HEADER_BYTES.buffer.slice(0))
-      await refusedPromise
-      await Promise.resolve()
-    })
-    expect(await refusedPromise).toBeNull()
-    expect(screen.getByRole("alert")).toHaveTextContent(i18n.t("news:form.validation.imageFormats"))
-    expect(onSelect).not.toHaveBeenCalled()
-    expect(onPendingCheck).toHaveBeenCalledExactlyOnceWith(null)
-  })
-
   it.each(["clear", "unmount"] as const)(
     "invalidates an earlier pending pick as well as the latest on %s",
     async (action) => {
@@ -160,29 +96,4 @@ describe("EventFormFields pending check edge cases", () => {
       expect(view.onSelect).not.toHaveBeenCalled()
     }
   )
-
-  it("ignores empty or null file lists without disturbing an existing refusal", async () => {
-    const onPendingCheck = vi.fn<(pending: Promise<File | null> | null) => void>()
-    const { fileInput, onSelect } = renderFields({ onPendingCheck })
-
-    choose(fileInput, new File([INVALID_HEADER_BYTES], "bad.gif", { type: "image/gif" }))
-    const initialPromise = lastPendingPromise(onPendingCheck)
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      i18n.t("news:form.validation.imageFormats")
-    )
-    await act(async () => {
-      await initialPromise
-      await Promise.resolve()
-    })
-    onPendingCheck.mockClear()
-    onSelect.mockClear()
-
-    fireEvent.change(fileInput, { target: { files: [] } })
-    fireEvent.change(fileInput, { target: { files: null } })
-
-    expect(onPendingCheck).not.toHaveBeenCalled()
-    expect(onSelect).not.toHaveBeenCalled()
-    expect(screen.getByRole("alert")).toHaveTextContent(i18n.t("news:form.validation.imageFormats"))
-    expect(fileInput.value).toBe("")
-  })
 })

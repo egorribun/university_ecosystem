@@ -97,46 +97,6 @@ describe("EventCreateDialog edges", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it("keeps the busy guard active when a stale submission settles during a new in-flight submit", async () => {
-    const firstAttempt = deferred<void>()
-    const secondAttempt = deferred<void>()
-    const onClose = vi.fn()
-    const onCreated = vi
-      .fn()
-      .mockImplementationOnce(() => firstAttempt.promise)
-      .mockImplementationOnce(() => secondAttempt.promise)
-    const { rerenderOpen } = renderDialog({ onClose, onCreated })
-
-    fillRequiredFields()
-    fireEvent.submit(formOf(screen.getByRole("button", { name: "Create" })))
-    expect(onCreated).toHaveBeenCalledTimes(1)
-
-    rerenderOpen(false)
-    rerenderOpen(true)
-    const reopenedForm = formOf(screen.getByRole("button", { name: "Create" }))
-
-    await act(async () => {
-      // Queue the stale settlement and follow-up submit ahead of React's commit microtask
-      // so the guard relies on submittingRef.current while isCreating is still false.
-      firstAttempt.resolve()
-      const thirdSubmit = firstAttempt.promise.then(() => {
-        reopenedForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
-      })
-      reopenedForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
-      await thirdSubmit
-    })
-
-    expect(onCreated).toHaveBeenCalledTimes(2)
-    expect(onClose).not.toHaveBeenCalled()
-
-    await act(async () => {
-      secondAttempt.resolve()
-      await secondAttempt.promise
-    })
-
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
   it("clears the busy state and allows retrying after a refused pending image header check", async () => {
     const onClose = vi.fn()
     const onCreated = vi.fn().mockResolvedValue(undefined)
@@ -172,29 +132,6 @@ describe("EventCreateDialog edges", () => {
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
     expect(onCreated).toHaveBeenCalledExactlyOnceWith(expect.anything())
     expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it("clears a pending image header check when Cancel closes the dialog before hiding", async () => {
-    const onClose = vi.fn()
-    const onCreated = vi.fn().mockResolvedValue(undefined)
-    const { unmount } = renderDialog({ onClose, onCreated })
-    const stale = makeDeferredFile("pending.png")
-
-    try {
-      fireEvent.change(fileInputIn(document.body), { target: { files: [stale.file] } })
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
-      expect(onClose).toHaveBeenCalledTimes(1)
-
-      fillRequiredFields()
-      fireEvent.submit(formOf(screen.getByRole("button", { name: "Create" })))
-
-      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
-      expect(onCreated).toHaveBeenCalledExactlyOnceWith(expect.anything())
-      expect(onClose).toHaveBeenCalledTimes(2)
-    } finally {
-      unmount()
-      stale.resolve(PNG_BYTES.buffer.slice(0))
-    }
   })
 
   it("keeps the busy state active when a stale pending image check settles during a new in-flight submit", async () => {

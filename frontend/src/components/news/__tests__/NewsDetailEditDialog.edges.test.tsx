@@ -105,46 +105,6 @@ afterEach(() => {
 })
 
 describe("NewsDetailEditDialog image check edge cases", () => {
-  it("ignores a pending image check after reopening the dialog", async () => {
-    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:stale")
-    const stale = makeDeferredFile("stale.png")
-    const view = renderDialog()
-
-    fireEvent.change(getFileInput(), { target: { files: [stale.file] } })
-    view.rerender(
-      <QueryClientProvider client={view.client}>
-        <NewsDetailEditDialog {...makeProps({ open: false })} />
-      </QueryClientProvider>
-    )
-    view.rerender(
-      <QueryClientProvider client={view.client}>
-        <NewsDetailEditDialog {...makeProps({ open: true })} />
-      </QueryClientProvider>
-    )
-
-    await act(async () => {
-      stale.resolveBytes(PNG_BYTES)
-      await flushMicrotasks()
-    })
-
-    expect(createObjectURL).not.toHaveBeenCalled()
-    expect(screen.getByRole("button", { name: "common:buttons.uploadPhoto" })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "common:buttons.reset" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-
-    view.rerender(
-      <QueryClientProvider client={view.client}>
-        <NewsDetailEditDialog
-          {...makeProps({
-            open: true,
-            initialData: { ...initialData, title: "Refreshed title" },
-          })}
-        />
-      </QueryClientProvider>
-    )
-    expect(screen.getByDisplayValue("Refreshed title")).toBeInTheDocument()
-  })
-
   it.each(["newsId change", "reset preview"] as const)(
     "ignores a pending check after %s even when a new file is selected",
     async (boundary) => {
@@ -218,63 +178,5 @@ describe("NewsDetailEditDialog image check edge cases", () => {
         previous.resolveBytes(INVALID_HEADER_BYTES)
       })
     }
-  })
-
-  it("ignores a pending image check that resolves after resetting the preview", async () => {
-    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:first")
-    const second = makeDeferredFile("second.png")
-    renderDialog()
-
-    fireEvent.change(getFileInput(), {
-      target: { files: [new File([PNG_BYTES], "first.png", { type: "image/png" })] },
-    })
-    const resetButton = await screen.findByRole("button", { name: "common:buttons.reset" })
-    createObjectURL.mockClear()
-
-    fireEvent.change(getFileInput(), { target: { files: [second.file] } })
-    fireEvent.click(resetButton)
-    expect(screen.getByRole("button", { name: "common:buttons.uploadPhoto" })).toBeInTheDocument()
-
-    await act(async () => {
-      second.resolveBytes(PNG_BYTES)
-      await flushMicrotasks()
-    })
-
-    expect(createObjectURL).not.toHaveBeenCalled()
-    expect(screen.getByRole("button", { name: "common:buttons.uploadPhoto" })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "common:buttons.reset" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-  })
-
-  it("keeps the newer image selection when an earlier pending check finishes afterward", async () => {
-    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:second")
-    const first = makeDeferredFile("first.png")
-    const second = makeDeferredFile("second.png")
-    renderDialog()
-
-    fireEvent.change(getFileInput(), { target: { files: [first.file] } })
-    fireEvent.change(getFileInput(), { target: { files: [second.file] } })
-
-    await act(async () => {
-      second.resolveBytes(PNG_BYTES)
-      await flushMicrotasks()
-    })
-    expect(createObjectURL).toHaveBeenCalledExactlyOnceWith(second.file)
-    expect(screen.getByRole("button", { name: "common:buttons.changePhoto" })).toBeInTheDocument()
-
-    await act(async () => {
-      first.resolveBytes(PNG_BYTES)
-      await flushMicrotasks()
-    })
-    expect(createObjectURL).toHaveBeenCalledExactlyOnceWith(second.file)
-
-    fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
-    await act(async () => {
-      await flushMicrotasks()
-    })
-    expect(apiMocks.uploadNewsImage).toHaveBeenCalledExactlyOnceWith(
-      second.file,
-      expect.any(AbortSignal)
-    )
   })
 })

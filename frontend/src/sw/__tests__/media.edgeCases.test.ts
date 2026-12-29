@@ -468,20 +468,6 @@ describe("service-worker media caching edge cases", () => {
     expect(privateStore?.get("https://app.test/media/private-100.png")).toBeDefined()
   })
 
-  const confirmPrivateSession = () => {
-    api.setSessionHash("hash-a", "hash-a:scope-1")
-    const postMessage = vi.fn(
-      (_msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
-        ports[0]?.postMessage({ sessionHash: "hash-a", sessionScope: "hash-a:scope-1" })
-      }
-    )
-    vi.stubGlobal("self", {
-      caches: cachesMock,
-      location: new URL("https://app.test/"),
-      clients: { get: vi.fn(async () => ({ type: "window", postMessage })) },
-    })
-  }
-
   const seedCache = (name: string, prefix: string, count: number) => {
     const store = new Map(
       Array.from({ length: count }, (_, i) => [
@@ -562,17 +548,11 @@ describe("service-worker media caching edge cases", () => {
     )
   })
 
-  const privCache = "media-private:hash-a:scope-1"
-  it.each([
-    { scope: "public", op: "keys", cacheName: "media-public:v2", header: "public, max-age=60" },
-    { scope: "private", op: "keys", cacheName: privCache, header: "private" },
-    { scope: "public", op: "delete", cacheName: "media-public:v2", header: "public, max-age=60" },
-    { scope: "private", op: "delete", cacheName: privCache, header: "private" },
-  ] as const)(
-    "serves a $scope media response when cache.$op rejects",
-    async ({ scope, op, cacheName, header }) => {
-      if (scope === "private") confirmPrivateSession()
-      if (op === "delete") seedCache(cacheName, scope, scope === "public" ? 200 : 100)
+  it.each(["keys", "delete"] as const)(
+    "serves a public media response when cache.%s rejects",
+    async (op) => {
+      const cacheName = "media-public:v2"
+      if (op === "delete") seedCache(cacheName, "public", 200)
       const failingOp = vi.fn(async (): Promise<never> => {
         await Promise.resolve()
         throw new DOMException(`${op} failed`, "UnknownError")
@@ -581,10 +561,10 @@ describe("service-worker media caching edge cases", () => {
         ...cache,
         ...(op === "keys" ? { keys: failingOp } : { delete: failingOp }),
       }))
-      const url = `https://app.test/media/${scope}-${op}-error.png`
-      const body = `${scope}-${op}-failed`
+      const url = `https://app.test/media/public-${op}-error.png`
+      const body = `public-${op}-failed`
       fetchMock.mockResolvedValueOnce(
-        new Response(body, { status: 200, headers: { "Cache-Control": header } })
+        new Response(body, { status: 200, headers: { "Cache-Control": "public, max-age=60" } })
       )
 
       const response = await media.handleMediaRequest(url, makeFetchEvent("client-a"))

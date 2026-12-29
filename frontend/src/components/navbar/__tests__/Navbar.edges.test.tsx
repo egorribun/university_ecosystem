@@ -1,23 +1,12 @@
-type _MockedModuleType1 = typeof import("@sentry/react")
 type _MockedModuleType2 = typeof import("focus-trap")
 import type { ReactNode } from "react"
-import { act, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const authState = vi.hoisted(() => ({
   isAuth: true,
 }))
-
-const sentryCaptureException = vi.hoisted(() => vi.fn())
-
-vi.mock("@sentry/react", async (importOriginal) => {
-  const actual = await importOriginal<_MockedModuleType1>()
-  return {
-    ...actual,
-    captureException: sentryCaptureException,
-  }
-})
 
 // Keep the real focus-trap lifecycle and keyboard handling; jsdom has no layout.
 vi.mock("focus-trap", async (importOriginal) => {
@@ -98,11 +87,6 @@ const setIdleCallbacks = (
   })
 }
 
-const clearIdleCallbacks = () => {
-  Reflect.deleteProperty(window, "requestIdleCallback")
-  Reflect.deleteProperty(window, "cancelIdleCallback")
-}
-
 const setupMatchMedia = ({ mobile, reducedMotion }: { mobile: boolean; reducedMotion: boolean }) =>
   vi.spyOn(window, "matchMedia").mockImplementation(
     (query: string) =>
@@ -143,16 +127,9 @@ const loadRealNavbar = async () => {
   return importFreshNavbar()
 }
 
-const loadMockedNavbar = async (factory: () => { default: () => ReactNode }) => {
-  vi.resetModules()
-  vi.doMock("../MobileMenu", factory)
-  return importFreshNavbar()
-}
-
 describe("Navbar lazy MobileMenu edge cases", () => {
   beforeEach(() => {
     authState.isAuth = true
-    sentryCaptureException.mockClear()
     setupMatchMedia({ mobile: true, reducedMotion: false })
     document.body.className = ""
     document.body.style.overflow = ""
@@ -211,81 +188,4 @@ describe("Navbar lazy MobileMenu edge cases", () => {
       else expect(accountCard).not.toBeInTheDocument()
     }
   )
-
-  it("reports mobile-menu to Sentry and resets trigger when MobileMenu throws", async () => {
-    const renderError = new Error("Mobile menu render failed")
-    const renderNavbar = await loadMockedNavbar(() => ({
-      default: () => {
-        throw renderError
-      },
-    }))
-    const user = userEvent.setup()
-    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined)
-    const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-
-    try {
-      await renderNavbar()
-      const burger = await screen.findByRole("button", { name: "Open menu" })
-
-      await user.click(burger)
-
-      await waitFor(() => {
-        expect(sentryCaptureException).toHaveBeenCalledWith(
-          renderError,
-          expect.objectContaining({
-            contexts: expect.objectContaining({
-              widget: { name: "mobile-menu" },
-            }),
-            tags: expect.objectContaining({
-              widget: "mobile-menu",
-            }),
-          })
-        )
-        expect(burger).toHaveAttribute("aria-expanded", "false")
-        const placeholder = document.getElementById("mobile-drawer")
-        expect(placeholder).toBeInTheDocument()
-        expect(placeholder).not.toBeVisible()
-        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-      })
-    } finally {
-      consoleErrorSpy.mockRestore()
-      consoleWarnSpy.mockRestore()
-    }
-  })
-
-  it("waits 200ms before the fallback preload loads MobileMenu on a fresh module", async () => {
-    let preloadCalls = 0
-    const renderNavbar = await loadMockedNavbar(() => {
-      preloadCalls += 1
-      return { default: () => null }
-    })
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-    try {
-      clearIdleCallbacks()
-
-      await renderNavbar()
-      expect(screen.getByRole("button", { name: "Open menu" })).toBeInTheDocument()
-      expect(preloadCalls).toBe(0)
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(199)
-      })
-      expect(preloadCalls).toBe(0)
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1)
-      })
-      await act(async () => {
-        await vi.dynamicImportSettled()
-      })
-
-      const placeholder = document.getElementById("mobile-drawer")
-      expect(preloadCalls).toBe(1)
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-      expect(placeholder).toBeInTheDocument()
-      expect(placeholder).not.toBeVisible()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
 })

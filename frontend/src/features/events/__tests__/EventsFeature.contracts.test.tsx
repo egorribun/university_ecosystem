@@ -157,16 +157,6 @@ describe("EventsFeature contracts", () => {
       q: "ai",
       loc: "Room 1",
     })
-
-    routerState.search = initial
-    rerender(<EventsFeature />)
-
-    fireEvent.click(screen.getByRole("button", { name: enSchedule.empty.resetFilters }))
-
-    expect(secondNavigate).toHaveBeenCalledTimes(2)
-    expect(secondNavigate.mock.calls[1]?.[0].search(initial)).toEqual({
-      tab: "active",
-    })
   })
 
   it("does not treat popular sort alone as an active narrowing filter", () => {

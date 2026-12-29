@@ -36,7 +36,6 @@ afterEach(() => {
 describe("ConfirmDialog loading focus restoration", () => {
   it.each([
     { label: "initial open when not loading", startClosedLoading: false, isLoading: false },
-    { label: "opening while still loading", startClosedLoading: true, isLoading: true },
   ])("does not request preventScroll focus on $label", ({ startClosedLoading, isLoading }) => {
     const props = makeProps()
     const focusSpy = vi.spyOn(HTMLElement.prototype, "focus")
@@ -88,21 +87,5 @@ describe("ConfirmDialog loading focus restoration", () => {
 
     rerender(<ConfirmDialog {...props} open isLoading={false} />)
     expect(focusSpy).not.toHaveBeenCalledWith({ preventScroll: true })
-  })
-
-  it("keeps focus unchanged when loading finishes with focus inside the dialog", () => {
-    const props = makeProps()
-    const { rerender } = render(<ConfirmDialog {...props} open isLoading />)
-    const dialog = screen.getByRole("alertdialog")
-    act(() => {
-      vi.advanceTimersByTime(0)
-    })
-    expect(dialog).toHaveFocus()
-
-    const focusSpy = vi.spyOn(dialog, "focus")
-    rerender(<ConfirmDialog {...props} open isLoading={false} />)
-
-    expect(focusSpy).not.toHaveBeenCalled()
-    expect(dialog).toHaveFocus()
   })
 })

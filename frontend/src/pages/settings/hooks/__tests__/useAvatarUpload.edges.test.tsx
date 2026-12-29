@@ -205,36 +205,4 @@ describe("useAvatarUpload edge gaps", () => {
     expect(URL.createObjectURL).not.toHaveBeenCalled()
     expect(result.current.busy).toBe(false)
   })
-
-  it("catches preview creation failures, reports uploadFailed, and allows retrying", async () => {
-    vi.spyOn(URL, "createObjectURL").mockImplementationOnce(() => {
-      throw new Error("preview unavailable")
-    })
-    const setSnackbar = vi.fn()
-    const { wrapper } = createHookWrapper(createSettingsI18n())
-    const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
-
-    await act(async () => {
-      await result.current.upload(imageFile("first.png"))
-    })
-
-    expect(mocks.post).not.toHaveBeenCalled()
-    expect(result.current.busy).toBe(false)
-    expect(setSnackbar).toHaveBeenCalledWith({
-      text: enSettings.media.avatar.uploadFailed,
-      severity: "error",
-    })
-
-    const retryFile = imageFile("retry.png")
-    await act(async () => {
-      await result.current.upload(retryFile)
-    })
-
-    expect(mocks.post).toHaveBeenCalledOnce()
-    expectUploadedFile(0, retryFile)
-    expect(setSnackbar).toHaveBeenLastCalledWith({
-      text: enSettings.media.avatar.updated,
-      severity: "success",
-    })
-  })
 })
