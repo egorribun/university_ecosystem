@@ -349,7 +349,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         logError("Failed to unsubscribe push", error)
       }
       if (!isSameOwner()) return
-      let serverDeleted = !endpoint
+      let serverDeleted = false
       if (endpoint) {
         try {
           await deleteSubscription(endpoint)
@@ -359,11 +359,14 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         }
         if (!isSameOwner()) return
       }
+      if (serverDeleted && !unsubscribed) {
+        droppedEndpointRef.current = endpoint
+      }
       if (unsubscribed || serverDeleted) {
         setPushSubscription(null)
         setPushConsent(false, { explicit: true })
       }
-      if (unsubscribed && serverDeleted) {
+      if (unsubscribed && (!endpoint || serverDeleted)) {
         notify({ text: t("notifications:messages.disabled"), severity: "success" })
       } else if (unsubscribed) {
         notify({ text: t("notifications:messages.disabledLocal"), severity: "warning" })
