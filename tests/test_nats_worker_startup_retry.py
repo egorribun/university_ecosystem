@@ -6,7 +6,12 @@ import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from nats.errors import BadSubjectError, ConnectionClosedError, NoRespondersError
+from nats.errors import (
+    BadSubjectError,
+    ConnectionClosedError,
+    NoRespondersError,
+    NoServersError,
+)
 from nats.js.errors import ServiceUnavailableError
 
 import app.core.nats_broker as nats_broker_module
@@ -20,11 +25,17 @@ from tests.helpers.log_events import captured_log_events
     [
         ServiceUnavailableError(),
         NoRespondersError(),
+        NoServersError(),
         ConnectionClosedError(),
     ],
 )
 async def test_run_worker_retries_transient_jetstream_startup_errors(
-    error: ServiceUnavailableError | NoRespondersError | ConnectionClosedError,
+    error: (
+        ServiceUnavailableError
+        | NoRespondersError
+        | NoServersError
+        | ConnectionClosedError
+    ),
 ) -> None:
     broker = NatsTaskBroker()
     mock_sub = AsyncMock()

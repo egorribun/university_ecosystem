@@ -795,13 +795,16 @@ class _PostgresSession:
 
 
 @pytest.mark.asyncio
-async def test_message_reads_on_postgres_need_the_caller(db_session):
-    repo = ChatRepository(_PostgresSession(db_session))
+@pytest.mark.parametrize("method", ["get_unread_count", "get_last_message"])
+async def test_message_reads_on_postgres_need_the_caller(db_session, method):
+    session = _PostgresSession(db_session)
+    repo = ChatRepository(session)
 
     with pytest.raises(ValueError) as raised:
-        await repo.get_unread_count(uuid4(), None)
+        await getattr(repo, method)(uuid4(), user_id=None)
 
     assert str(raised.value) == ("user_id is required for PostgreSQL message access")
+    assert session.identities == []
 
 
 @pytest.mark.asyncio

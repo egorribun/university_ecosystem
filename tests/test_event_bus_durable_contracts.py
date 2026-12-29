@@ -52,6 +52,28 @@ async def test_a_later_failure_wins_over_an_earlier_deferral() -> None:
 
 
 @pytest.mark.asyncio
+async def test_durable_publish_defers_after_all_handlers_finish() -> None:
+    event = EventUpdated(title="a@example.test")
+    bus = EventBus()
+    called: list[str] = []
+
+    async def defer(_event: object) -> None:
+        called.append("deferred")
+        raise events.DurableEventDeferred()
+
+    async def ok(_event: object) -> None:
+        called.append("succeeded")
+
+    bus.subscribe(event.event_type, defer)
+    bus.subscribe(event.event_type, ok)
+
+    with pytest.raises(events.DurableEventDeferred, match=r"^Durable event deferred$"):
+        await bus.publish(event, durable=True)
+
+    assert called == ["deferred", "succeeded"]
+
+
+@pytest.mark.asyncio
 async def test_all_handlers_succeeding_is_not_a_deferral() -> None:
     event = EventUpdated(title="a@example.test")
     bus = EventBus()
