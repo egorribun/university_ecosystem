@@ -177,3 +177,16 @@ func TestLoadConfigReadsTheUpgradeRateOverride(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 600, cfg.WSUpgradeRatePerMinute)
 }
+
+func TestLoadConfig_RejectsNonPositiveSendBufferSize(t *testing.T) {
+	for _, value := range []string{"0", "-1"} {
+		t.Run("value="+value, func(t *testing.T) {
+			t.Setenv("WS_SEND_BUFFER_SIZE", value)
+
+			cfg, err := LoadConfig()
+
+			require.Nil(t, cfg)
+			require.ErrorContains(t, err, "WS_SEND_BUFFER_SIZE")
+		})
+	}
+}

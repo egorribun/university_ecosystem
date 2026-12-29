@@ -138,7 +138,11 @@ func (h *Hub) logError(ctx context.Context, msg string, args ...any) {
 
 func resolveUpgradeConfig(r *http.Request, cfg *config.Config) (string, int) {
 	if cfg != nil {
-		return RealIP(r, cfg.TrustedProxiesSet, cfg.TrustedCIDRs), cfg.SendBufferSize
+		sendBufferSize := cfg.SendBufferSize
+		if sendBufferSize <= 0 {
+			sendBufferSize = 256
+		}
+		return RealIP(r, cfg.TrustedProxiesSet, cfg.TrustedCIDRs), sendBufferSize
 	}
 	return RealIP(r, nil, nil), 256
 }

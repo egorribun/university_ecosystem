@@ -287,6 +287,10 @@ func LoadConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	sendBufferSize := getEnvInt("WS_SEND_BUFFER_SIZE", 256)
+	if sendBufferSize <= 0 {
+		return nil, fmt.Errorf("WS_SEND_BUFFER_SIZE must be greater than zero")
+	}
 	return &Config{
 		Port:          getEnv("WS_HUB_PORT", "8081"),
 		MetricsAddr:   getEnv("WS_HUB_METRICS_ADDR", "127.0.0.1:9108"),
@@ -305,7 +309,7 @@ func LoadConfig() (*Config, error) {
 		TrustedCIDRs:           trustedCIDRs,
 		BackendURL:             getEnv("BACKEND_INTERNAL_URL", "http://backend:8000"),
 		JWKSURL:                getEnv("JWKS_URL", "http://backend:8000/.well-known/jwks.json"),
-		SendBufferSize:         getEnvInt("WS_SEND_BUFFER_SIZE", 256),
+		SendBufferSize:         sendBufferSize,
 		BroadcastBufferSize:    getEnvInt("WS_BROADCAST_BUFFER_SIZE", 4096),
 		BroadcastWorkers:       min(getEnvInt("WS_BROADCAST_WORKERS", runtime.GOMAXPROCS(0)*2), 12),
 		InternalSecret:         internalSecret, // no default — empty secret allows HMAC forgery
