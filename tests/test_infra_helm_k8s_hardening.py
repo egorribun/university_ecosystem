@@ -52,6 +52,11 @@ def test_apply_raw_k8s_hardens_gateway_class_name_and_vault_url() -> None:
 
 
 _HELM_COMMENT_RE = re.compile(r"\{\{-?\s*/\*[\s\S]*?\*/\s*-?\}\}")
+_HELM_ACTION_RE = re.compile(r"\{\{-?\s*(?P<body>.*?)\s*-?\}\}", re.DOTALL)
+_HELM_FALSE_IF_RE = re.compile(r"if\s+\(?\s*false\s*\)?")
+_HELM_ELSE_FALSE_IF_RE = re.compile(r"else\s+if\s+\(?\s*false\s*\)?")
+_HELM_BLOCK_START_RE = re.compile(r"(?:if|with|range|define|block)(?:\s|$)")
+_HELM_ELSE_RE = re.compile(r"else(?:\s+if\b.*)?$", re.DOTALL)
 _JWT_ISSUER_WIRING = (
     "- name: JWT_ISSUER\n"
     "              value: "
@@ -59,12 +64,45 @@ _JWT_ISSUER_WIRING = (
 )
 
 
+def _strip_disabled_helm_blocks(template: str) -> str:
+    """Remove Helm branches gated by literal ``if false`` / ``else if false``."""
+    parts: list[str] = []
+    dead_stack: list[bool] = []
+    cursor = 0
+    for match in _HELM_ACTION_RE.finditer(template):
+        was_dead = any(dead_stack)
+        if not was_dead:
+            parts.append(template[cursor : match.start()])
+        body = match.group("body").strip()
+        if _HELM_FALSE_IF_RE.fullmatch(body):
+            dead_stack.append(True)
+        elif _HELM_BLOCK_START_RE.match(body):
+            dead_stack.append(False)
+        elif _HELM_ELSE_FALSE_IF_RE.fullmatch(body):
+            if dead_stack:
+                dead_stack[-1] = True
+        elif _HELM_ELSE_RE.match(body):
+            if dead_stack:
+                dead_stack[-1] = False
+        elif body == "end":
+            if dead_stack:
+                dead_stack.pop()
+        if not was_dead and not any(dead_stack):
+            parts.append(match.group(0))
+        cursor = match.end()
+    if not any(dead_stack):
+        parts.append(template[cursor:])
+    return "".join(parts)
+
+
 def test_backend_and_ssr_frontend_take_the_jwt_issuer_from_one_value() -> None:
     for component in ("backend", "frontend"):
         template = _read(
             f"charts/university-ecosystem/templates/{component}-deployment.yaml"
         )
-        active = strip_hash_comments(_HELM_COMMENT_RE.sub("", template))
+        active = strip_hash_comments(
+            _strip_disabled_helm_blocks(_HELM_COMMENT_RE.sub("", template))
+        )
         assert _JWT_ISSUER_WIRING in active, component
 
 
