@@ -227,20 +227,58 @@ func TestOptional_ValidSessionSetsContextHS256(t *testing.T) {
 }
 
 func TestOptional_RejectsOverageIssuedToken(t *testing.T) {
-	m := NewJWTMiddlewareWithConfig(testSecret, "", nil, DefaultL1CacheConfig())
-	claims := freshClaims("jti-too-old")
-	claims.IssuedAt = jwt.NewNumericDate(time.Now().Add(-jwtMaxTokenAge - time.Hour))
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	require.NoError(t, client.Ping(t.Context()).Err())
+
+	m := NewJWTMiddlewareWithConfig(testSecret, "", client, DefaultL1CacheConfig())
+	captured := map[string]any{}
+	router := gin.New()
+	router.GET("/test", m.Optional(context.Background()), func(c *gin.Context) {
+		captured = map[string]any{}
+		if v, ok := c.Get("user_id"); ok {
+			captured["user_id"] = v
+		}
+		if v, ok := c.Get("tenant_id"); ok {
+			captured["tenant_id"] = v
+		}
+		c.Status(http.StatusOK)
+	})
+
+	now := time.Now()
+	controlClaims := Claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    DefaultJWTIssuer,
+			Audience:  jwt.ClaimStrings{DefaultJWTAudience},
+			ID:        "jti-fresh-control",
+			IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
+			ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
+		},
+		UserID:   "user-edge",
+		Role:     "student",
+		IsActive: true,
+		TenantID: "tenant-edge",
+	}
+	controlRec := httptest.NewRecorder()
+	router.ServeHTTP(controlRec, bearerRequest(t, createValidToken(testSecret, controlClaims)))
+	assert.Equal(t, http.StatusOK, controlRec.Code)
+	assert.Equal(t, "user-edge", captured["user_id"])
+	assert.Equal(t, "tenant-edge", captured["tenant_id"])
+
+	claims := controlClaims
+	claims.ID = "jti-too-old"
+	claims.IssuedAt = jwt.NewNumericDate(now.Add(-jwtMaxTokenAge - time.Hour))
 	token := createValidToken(testSecret, claims)
 
-	probe, captured := captureContextHandler()
-	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), probe)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, bearerRequest(t, token))
 
 	assert.Equal(t, http.StatusOK, rec.Code)
-	_, authenticated := (*captured)["user_id"]
-	assert.False(t, authenticated)
+	_, hasUser := captured["user_id"]
+	_, hasTenant := captured["tenant_id"]
+	assert.False(t, hasUser)
+	assert.False(t, hasTenant)
 }
 
 func TestValidate_RejectsNonClaimsParserResult(t *testing.T) {

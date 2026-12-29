@@ -7,9 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func createOptionalTestRouter(m *JWTMiddleware, capturedState *map[string]interface{}) *gin.Engine {
@@ -145,17 +148,46 @@ func TestOptional_TenantPropagation_InvalidTokenWithHeader(t *testing.T) {
 }
 
 func TestOptional_TenantPropagation_ExpiredTokenWithHeader(t *testing.T) {
-	m := NewJWTMiddlewareWithConfig(testSecret, "", nil, DefaultL1CacheConfig())
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	require.NoError(t, client.Ping(t.Context()).Err())
+
+	m := NewJWTMiddlewareWithConfig(testSecret, "", client, DefaultL1CacheConfig())
 	capturedState := make(map[string]interface{})
 	router := createOptionalTestRouter(m, &capturedState)
 
+	now := time.Now()
+	controlClaims := Claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    DefaultJWTIssuer,
+			Audience:  jwt.ClaimStrings{DefaultJWTAudience},
+			ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
+			IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
+			ID:        "sess-control",
+		},
+		UserID:   "user-control",
+		IsActive: true,
+		TenantID: "tenant-control-claims",
+	}
+	controlReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/optional-test", nil)
+	controlReq.Header.Set("Authorization", "Bearer "+createValidToken(testSecret, controlClaims))
+	controlRec := httptest.NewRecorder()
+	router.ServeHTTP(controlRec, controlReq)
+	assert.Equal(t, http.StatusOK, controlRec.Code)
+	assert.Equal(t, "user-control", capturedState["user_id"])
+	assert.Equal(t, "tenant-control-claims", capturedState["tenant_id"])
+
 	claims := Claims{
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour)),
-			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * time.Hour)),
+			Issuer:    DefaultJWTIssuer,
+			Audience:  jwt.ClaimStrings{DefaultJWTAudience},
+			ExpiresAt: jwt.NewNumericDate(now.Add(-time.Hour)),
+			IssuedAt:  jwt.NewNumericDate(now.Add(-2 * time.Hour)),
 			ID:        "sess-expired",
 		},
 		UserID:   "user-expired",
+		IsActive: true,
 		TenantID: "tenant-expired-claims",
 	}
 	tokenStr := createValidToken(testSecret, claims)
@@ -173,17 +205,46 @@ func TestOptional_TenantPropagation_ExpiredTokenWithHeader(t *testing.T) {
 }
 
 func TestOptional_TenantPropagation_ExpiredTokenWithoutHeader(t *testing.T) {
-	m := NewJWTMiddlewareWithConfig(testSecret, "", nil, DefaultL1CacheConfig())
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	require.NoError(t, client.Ping(t.Context()).Err())
+
+	m := NewJWTMiddlewareWithConfig(testSecret, "", client, DefaultL1CacheConfig())
 	capturedState := make(map[string]interface{})
 	router := createOptionalTestRouter(m, &capturedState)
 
+	now := time.Now()
+	controlClaims := Claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    DefaultJWTIssuer,
+			Audience:  jwt.ClaimStrings{DefaultJWTAudience},
+			ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
+			IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
+			ID:        "sess-control-2",
+		},
+		UserID:   "user-control-2",
+		IsActive: true,
+		TenantID: "tenant-control-claims-2",
+	}
+	controlReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/optional-test", nil)
+	controlReq.Header.Set("Authorization", "Bearer "+createValidToken(testSecret, controlClaims))
+	controlRec := httptest.NewRecorder()
+	router.ServeHTTP(controlRec, controlReq)
+	assert.Equal(t, http.StatusOK, controlRec.Code)
+	assert.Equal(t, "user-control-2", capturedState["user_id"])
+	assert.Equal(t, "tenant-control-claims-2", capturedState["tenant_id"])
+
 	claims := Claims{
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour)),
-			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * time.Hour)),
+			Issuer:    DefaultJWTIssuer,
+			Audience:  jwt.ClaimStrings{DefaultJWTAudience},
+			ExpiresAt: jwt.NewNumericDate(now.Add(-time.Hour)),
+			IssuedAt:  jwt.NewNumericDate(now.Add(-2 * time.Hour)),
 			ID:        "sess-expired-2",
 		},
 		UserID:   "user-expired-2",
+		IsActive: true,
 		TenantID: "tenant-expired-claims-2",
 	}
 	tokenStr := createValidToken(testSecret, claims)
