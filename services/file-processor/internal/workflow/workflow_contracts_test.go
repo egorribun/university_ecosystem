@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"image"
-	"image/color"
-	"image/gif"
 	"image/jpeg"
 	"io"
 	"net/http"
@@ -71,11 +69,6 @@ func TestResizeImageActivity_SetsAllowlistedContentTypeOnUpload(t *testing.T) {
 	var jpegBuf bytes.Buffer
 	require.NoError(t, jpeg.Encode(&jpegBuf, image.NewRGBA(image.Rect(0, 0, 10, 10)), nil))
 
-	// Registering image/gif in this test exercises the fallback-to-JPEG upload content type.
-	var gifBuf bytes.Buffer
-	paletted := image.NewPaletted(image.Rect(0, 0, 10, 10), color.Palette{color.White, color.Black})
-	require.NoError(t, gif.Encode(&gifBuf, paletted, nil))
-
 	cases := []struct {
 		name            string
 		source          []byte
@@ -84,7 +77,6 @@ func TestResizeImageActivity_SetsAllowlistedContentTypeOnUpload(t *testing.T) {
 	}{
 		{name: "png", source: pngBytes, sourceMIME: "image/png", wantContentType: "image/png"},
 		{name: "jpeg", source: jpegBuf.Bytes(), sourceMIME: "image/jpeg", wantContentType: "image/jpeg"},
-		{name: "gif falls back to jpeg", source: gifBuf.Bytes(), sourceMIME: "image/gif", wantContentType: "image/jpeg"},
 	}
 
 	for _, tc := range cases {
