@@ -9,7 +9,7 @@ import { getConfirmedUserId, waitForConfirmedUserId } from "@/stores/authIdentit
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { StorageItem, pushConsentStorage, pushOwnerStorage, pushSubStorage } from "@/utils/storage"
-import { prunePushTopicsStorage } from "@/utils/accountLocalData"
+import { PUSH_TOPICS_KEY, prunePushTopicsStorage } from "@/utils/accountLocalData"
 import { PushSubscribeTimeoutError, type PushConnectOptions } from "./pushConnect"
 import { installPushSubscriptionChangeListener } from "./subscriptionChange"
 
@@ -20,7 +20,7 @@ const PUSH_TOPICS_STORAGE_VERSION = 2
 // Logout must not hang on a slow push unbind; the server remains authoritative.
 const PUSH_RELEASE_TIMEOUT_MS = 3_000
 
-const pushTopicsStorage = new StorageItem<unknown>("push:last_topics")
+const pushTopicsStorage = new StorageItem<unknown>(PUSH_TOPICS_KEY)
 
 const SERVICE_WORKER_READY_TIMEOUT_MS = 2000
 let cachedVapidPublicKey: string | null | undefined

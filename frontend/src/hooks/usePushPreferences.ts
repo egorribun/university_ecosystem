@@ -347,8 +347,10 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       setPushConsent(false, { explicit: true })
       if (unsubscribed && serverDeleted) {
         notify({ text: t("notifications:messages.disabled"), severity: "success" })
-      } else {
+      } else if (unsubscribed) {
         notify({ text: t("notifications:messages.disabledLocal"), severity: "warning" })
+      } else {
+        notify({ text: t("notifications:messages.disableFailed"), severity: "warning" })
       }
       invalidatePushQueries()
     } catch (error) {

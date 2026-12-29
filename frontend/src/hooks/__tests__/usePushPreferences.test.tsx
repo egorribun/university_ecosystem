@@ -1211,7 +1211,7 @@ describe("usePushPreferences", () => {
     expect(mockDeleteSubscription).not.toHaveBeenCalled()
     expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({
-        text: "notifications:messages.disabledLocal",
+        text: "notifications:messages.disableFailed",
         severity: "warning",
       })
     )
@@ -1238,7 +1238,7 @@ describe("usePushPreferences", () => {
     )
   })
 
-  it("disableNotifications: unsubscribe throws + delete throws → disabledLocal + logging (250-271)", async () => {
+  it("disableNotifications: unsubscribe throws + delete throws → disableFailed + logging (250-271)", async () => {
     mockIsPushSupported.mockReturnValue(true)
     const sub = {
       endpoint: "https://endpoint",
@@ -1262,10 +1262,10 @@ describe("usePushPreferences", () => {
       "Failed to delete push subscription on server",
       expect.anything()
     )
-    // unsubscribed=false and delete failed -> disabledLocal warning
+    // unsubscribed=false and delete failed -> disableFailed warning
     expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({
-        text: "notifications:messages.disabledLocal",
+        text: "notifications:messages.disableFailed",
         severity: "warning",
       })
     )
@@ -2151,7 +2151,7 @@ describe("usePushPreferences", () => {
     })
   })
 
-  it("warns about a partial disable when browser unsubscribe returns false", async () => {
+  it("warns about a failed disable when browser unsubscribe returns false", async () => {
     const sub = {
       endpoint: "https://endpoint",
       unsubscribe: vi.fn(async () => false),
@@ -2168,7 +2168,7 @@ describe("usePushPreferences", () => {
     })
 
     expect(onNotify).toHaveBeenCalledWith({
-      text: "notifications:messages.disabledLocal",
+      text: "notifications:messages.disableFailed",
       severity: "warning",
     })
   })
