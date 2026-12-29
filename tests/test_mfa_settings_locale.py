@@ -154,7 +154,7 @@ async def test_confirming_and_cancelling_refusals(language) -> None:
         patch.object(mfa_api.mfa, "complete_totp_enrollment", AsyncMock()),
         patch.object(mfa_api.mfa, "refresh_user_mfa_preferences", AsyncMock()),
     ):
-        done.get.return_value = SimpleNamespace(user_id=user.id)
+        done.get.return_value = SimpleNamespace(user_id=user.id, confirmed_at=None)
         error = await _refusal(
             confirm(payload, _request(language), db=done, audit=MagicMock(), user=user)
         )

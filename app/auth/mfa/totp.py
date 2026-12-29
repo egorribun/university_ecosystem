@@ -241,6 +241,13 @@ async def complete_totp_enrollment(
             span.set_attribute("mfa.result", "invalid_code")
             raise_validation_error("errors.mfa.invalid_code", locale)
 
+        # A retry of a confirmation that already went through answers as before
+        # and changes nothing: no second epoch step, no forgotten devices.
+        if locked_enrollment.confirmed_at is not None:
+            span.set_attribute("mfa.result", "success")
+            span.set_status(Status(StatusCode.OK))
+            return locked_enrollment
+
         # The User row is locked above before counting. This serializes two
         # distinct pending enrollment confirmations, so only one can consume the
         # last active-factor slot even when both requests start concurrently.

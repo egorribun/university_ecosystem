@@ -1062,3 +1062,45 @@ async def test_totp_enrollment_errors_follow_the_request_locale(
     assert translate("errors.mfa.invalid_code", locale="ru") != translate(
         "errors.mfa.invalid_code", locale="en"
     )
+
+
+@pytest.mark.asyncio
+async def test_retried_totp_confirmation_keeps_sessions_and_epoch(
+    async_client, user_factory, db_session
+):
+    password = f"Aa1!{uuid4().hex}"
+    user = await user_factory(
+        email="mfa-totp-confirm-twice@example.com",
+        hashed_password=await get_password_hash(password),
+    )
+
+    token = await _login_for_token(async_client, user.email, password)
+    headers = {"Authorization": f"Bearer {token}"}
+    start_response = await async_client.post("/auth/mfa/totp/start", headers=headers)
+    assert start_response.status_code == status.HTTP_200_OK, start_response.text
+    start_payload = start_response.json()
+    totp = pyotp.TOTP(start_payload["secret"])
+    body = {"enrollment_id": start_payload["enrollment"]["id"], "code": totp.now()}
+    first = await async_client.post(
+        "/auth/mfa/totp/confirm", headers=headers, json=body
+    )
+    assert first.status_code == status.HTTP_200_OK, first.text
+    await db_session.refresh(user)
+    epoch = user.mfa_epoch
+    later = models.ActiveSession(
+        user_id=user.id,
+        jti=str(uuid4()),
+        expires_at=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
+    )
+    db_session.add(later)
+    await db_session.commit()
+
+    again = await async_client.post(
+        "/auth/mfa/totp/confirm", headers=headers, json=body
+    )
+
+    assert again.status_code == status.HTTP_200_OK, again.text
+    await db_session.refresh(user)
+    await db_session.refresh(later)
+    assert user.mfa_epoch == epoch
+    assert later.revoked_at is None
