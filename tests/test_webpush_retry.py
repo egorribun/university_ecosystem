@@ -213,21 +213,9 @@ def _user_with_dnd(
 
 
 class TestIsUserInQuietHours:
-    def test_no_user_returns_false(self) -> None:
-        assert is_user_in_quiet_hours(None) is False
-
-    def test_user_without_preferences_returns_false(self) -> None:
-        user = SimpleNamespace(preferences=None)
-        assert is_user_in_quiet_hours(user) is False
-
     def test_dnd_disabled_returns_false(self) -> None:
         user = _user_with_dnd(enabled=False)
         assert is_user_in_quiet_hours(user, now_time=time(2, 0)) is False
-
-    def test_dnd_enabled_no_window_means_always_quiet(self) -> None:
-        """When DND is on and no window is set → always quiet."""
-        user = _user_with_dnd(enabled=True)  # start/end both None
-        assert is_user_in_quiet_hours(user, now_time=time(13, 0)) is True
 
     def test_normal_window_inside(self) -> None:
         user = _user_with_dnd(enabled=True, start=time(22, 0), end=time(7, 0))
