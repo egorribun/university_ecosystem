@@ -6,7 +6,7 @@ require (
 	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/getsentry/sentry-go/gin v0.50.1
-	github.com/gin-contrib/cors v1.7.11
+	github.com/gin-contrib/cors v1.7.12
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-redis/redis_rate/v10 v10.0.1
 	github.com/golang-jwt/jwt/v5 v5.4.0
@@ -15,7 +15,7 @@ require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/redis/go-redis/extra/redisprometheus/v9 v9.24.1
 	github.com/redis/go-redis/v9 v9.24.1
-	github.com/spiffe/go-spiffe/v2 v2.10.0
+	github.com/spiffe/go-spiffe/v2 v2.11.0
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/redis v0.45.0
