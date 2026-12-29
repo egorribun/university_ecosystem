@@ -56,7 +56,6 @@ function createNotificationsState(): NotificationsState {
     fetchMore: vi.fn(),
     isFetchingMore: false,
     isFetchMoreError: false,
-    fetchMoreError: null,
   }
 }
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-// Mock the generated SDK + the lazy-imported axios client so the api/notifications
+// Mock the generated SDK + the axios client so the api/notifications
 // wrappers run against canned responses (no MSW / contract validator needed).
 vi.mock("@/api/generated", () => ({
   adminGetUserTopicsApiV1PushAdminTopicsUserIdGet: vi.fn(),

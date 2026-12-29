@@ -7,11 +7,9 @@ import { logWarning } from "@/app/logger"
 // a live response body and signing key. Response payloads stay in memory only
 // (: no sensitive data in localStorage).
 //
-// versioned key so stale localStorage entries from
+// Versioned key so stale localStorage entries from
 // previous schema versions are ignored automatically after deployment.
-// Increment VITE_API_SCHEMA_VERSION in .env when making breaking API schema changes.
-const _API_SCHEMA_VERSION = (import.meta.env.VITE_API_SCHEMA_VERSION as string | undefined) ?? "1"
-const ETAG_CACHE_KEY = `ue:etag-cache:v${_API_SCHEMA_VERSION}`
+const ETAG_CACHE_KEY = "ue:etag-cache:v1"
 // Increased from 50 → 200.
 // A power-user with 10 open chats + feed + schedule + profile needs 17+ URLs.
 // At 50 entries, frequently-accessed ETags were evicted by low-frequency ones,
