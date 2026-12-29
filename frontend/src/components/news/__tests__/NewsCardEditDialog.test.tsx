@@ -590,6 +590,88 @@ describe("NewsCardEditDialog", () => {
     expect(apiMocks.post).toHaveBeenCalledTimes(1)
     expect(apiMocks.patch).toHaveBeenCalledTimes(1)
   })
+
+  it.each(["close", "unmount"] as const)(
+    "ignores a pending image header check after %s",
+    async (action) => {
+      let resolveBuffer!: (buffer: ArrayBuffer) => void
+      const pendingBuffer = new Promise<ArrayBuffer>((resolve) => {
+        resolveBuffer = resolve
+      })
+      const image = new File([PNG_BYTES], `${action}.png`, { type: "image/png" })
+      vi.spyOn(image, "slice").mockReturnValue({
+        arrayBuffer: () => pendingBuffer,
+      } as Blob)
+      apiMocks.post.mockResolvedValueOnce({ data: { url: "https://example.test/stale.png" } })
+      const onClose = vi.fn()
+      const onSuccess = vi.fn()
+      const view = render(
+        <NewsCardEditDialog {...baseProps} onClose={onClose} onSuccess={onSuccess} />
+      )
+
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      fireEvent.change(fileInput, { target: { files: [image] } })
+      const form = document.getElementById("news-edit-form-news-1") as HTMLFormElement
+      fireEvent.submit(form)
+
+      if (action === "close") {
+        view.rerender(
+          <NewsCardEditDialog {...baseProps} open={false} onClose={onClose} onSuccess={onSuccess} />
+        )
+      } else {
+        view.unmount()
+      }
+
+      await act(async () => {
+        resolveBuffer(PNG_BYTES.buffer.slice(0))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect(apiMocks.post).not.toHaveBeenCalled()
+      expect(apiMocks.patch).not.toHaveBeenCalled()
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(["close", "unmount"] as const)(
+    "ignores a pending save completion after %s",
+    async (action) => {
+      let resolvePatch!: (value: { data: Record<string, never> }) => void
+      apiMocks.patch.mockImplementationOnce(
+        () =>
+          new Promise<{ data: Record<string, never> }>((resolve) => {
+            resolvePatch = resolve
+          })
+      )
+      const onClose = vi.fn()
+      const onSuccess = vi.fn()
+      const view = render(
+        <NewsCardEditDialog {...baseProps} onClose={onClose} onSuccess={onSuccess} />
+      )
+
+      const form = document.getElementById("news-edit-form-news-1") as HTMLFormElement
+      fireEvent.submit(form)
+      await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledOnce())
+
+      if (action === "close") {
+        view.rerender(
+          <NewsCardEditDialog {...baseProps} open={false} onClose={onClose} onSuccess={onSuccess} />
+        )
+      } else {
+        view.unmount()
+      }
+
+      await act(async () => {
+        resolvePatch({ data: {} })
+        await Promise.resolve()
+      })
+
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+    }
+  )
 })
 
 describe("NewsCardEditDialog - somebody else saved first", () => {
