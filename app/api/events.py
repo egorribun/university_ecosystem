@@ -584,18 +584,23 @@ async def upload_event_file(
         await db.commit()
     except IntegrityError:
         if await _rollback_and_cleanup_event_file(db, str(url)):
-            remaining_event = await db.scalar(
-                select(models.Event)
-                .where(models.Event.id == event_id)
-                .execution_options(populate_existing=True)
-            )
-            if remaining_event is None:
-                raise_not_found("events", locale)
+            try:
+                remaining_event = await db.scalar(
+                    select(models.Event)
+                    .where(models.Event.id == event_id)
+                    .execution_options(populate_existing=True)
+                )
+            except (SQLAlchemyError, ConnectionError, OSError, RuntimeError):
+                logger.warning("event_file_parent_check_failed")
+            else:
+                if remaining_event is None:
+                    raise_not_found("events", locale)
         raise
     except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — rollback and cleanup file then re-raise
         await _rollback_and_cleanup_event_file(db, str(url))
         raise
     # The row is committed now: its file stays, whatever happens next.
+    await _increment_events_list_version()
     await db.refresh(ef)
     return ef
 
@@ -837,7 +842,9 @@ async def update_event(
         )
 
     files_result = await db.execute(
-        select(models.EventFile).where(models.EventFile.event_id == event_dto.id)
+        select(models.EventFile)
+        .where(models.EventFile.event_id == event_dto.id)
+        .order_by(models.EventFile.id)
     )
     files = [EventFileDTO.model_validate(f) for f in files_result.scalars().all()]
 
@@ -1013,6 +1020,7 @@ async def delete_event_file(
         await db.rollback()
         raise_not_found("events", locale, exact_key="errors.events.file_not_found")
     await db.commit()
+    await _increment_events_list_version()
     return {"ok": True}
 
 

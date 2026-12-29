@@ -335,3 +335,81 @@ async def test_delete_event_file_removes_storage_object_and_row(
     assert (
         await db_session.get(models.EventFile, file_id, populate_existing=True) is None
     )
+
+
+@pytest.mark.asyncio
+async def test_delete_event_file_increments_events_cache_version_after_commit(
+    db_session, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi import HTTPException, status
+    from sqlalchemy import delete
+
+    from app.api import events
+    from app.core import database
+    from tests.conftest import call_injected
+
+    creator, file_id, _file_url = await _seed_event_file(db_session, user_factory)
+    bump_spy = AsyncMock()
+    monkeypatch.setattr(events, "_increment_events_list_version", bump_spy)
+
+    _patch_storage_backend(
+        monkeypatch,
+        _StubStorageBackend(
+            delete_file=AsyncMock(), exists=AsyncMock(return_value=True)
+        ),
+    )
+    with pytest.raises(HTTPException) as excinfo:
+        await call_injected(
+            events.delete_event_file,
+            file_id,
+            request=None,
+            user=creator,
+            checker=_granting_checker(),
+            provides={"AsyncDatabaseSession": db_session},
+        )
+    assert excinfo.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+    bump_spy.assert_not_awaited()
+
+    _patch_storage_backend(
+        monkeypatch,
+        _StubStorageBackend(
+            delete_file=AsyncMock(), exists=AsyncMock(return_value=False)
+        ),
+    )
+    result = await call_injected(
+        events.delete_event_file,
+        file_id,
+        request=None,
+        user=creator,
+        checker=_granting_checker(),
+        provides={"AsyncDatabaseSession": db_session},
+    )
+    assert result == {"ok": True}
+    bump_spy.assert_awaited_once()
+
+    creator2, file_id2, _file_url2 = await _seed_event_file(db_session, user_factory)
+    bump_spy.reset_mock()
+
+    async def delete_row_during_permission_check(*_args, **_kwargs) -> None:
+        async with database.async_session() as other_db:
+            await other_db.execute(
+                delete(models.EventFile).where(models.EventFile.id == file_id2)
+            )
+            await other_db.commit()
+        # Advance SQLite's deferred snapshot to match PostgreSQL Read Committed.
+        await db_session.rollback()
+
+    monkeypatch.setattr(
+        events, "_require_event_permission", delete_row_during_permission_check
+    )
+    with pytest.raises(HTTPException) as excinfo:
+        await call_injected(
+            events.delete_event_file,
+            file_id2,
+            request=None,
+            user=creator2,
+            checker=_granting_checker(),
+            provides={"AsyncDatabaseSession": db_session},
+        )
+    assert excinfo.value.status_code == status.HTTP_404_NOT_FOUND
+    bump_spy.assert_not_awaited()
