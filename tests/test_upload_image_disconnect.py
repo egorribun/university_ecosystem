@@ -720,7 +720,7 @@ def _verify_session_factory(verify_db: AsyncMock) -> MagicMock:
 @pytest.mark.asyncio
 async def test_upload_news_image_deletes_orphan_when_no_asset_row_exists() -> None:
     user = _user(UserRole.ADMIN)
-    upload = SimpleNamespace(size=12)
+    upload = _png_upload(_valid_png_bytes())
     error = _operational_error()
     service = AsyncMock()
     service.register_uploaded_image.side_effect = error
@@ -757,7 +757,7 @@ async def test_upload_news_image_deletes_orphan_when_no_asset_row_exists() -> No
 @pytest.mark.asyncio
 async def test_upload_news_image_retains_file_when_asset_row_exists() -> None:
     user = _user(UserRole.ADMIN)
-    upload = SimpleNamespace(size=12)
+    upload = _png_upload(_valid_png_bytes())
     error = _operational_error("commit outcome ambiguous")
     service = AsyncMock()
     service.register_uploaded_image.side_effect = error
@@ -794,7 +794,7 @@ async def test_upload_news_image_retains_file_when_asset_row_exists() -> None:
 @pytest.mark.asyncio
 async def test_upload_news_image_retains_file_when_verification_fails() -> None:
     user = _user(UserRole.ADMIN)
-    upload = SimpleNamespace(size=12)
+    upload = _png_upload(_valid_png_bytes())
     error = _operational_error()
     service = AsyncMock()
     service.register_uploaded_image.side_effect = error
@@ -831,7 +831,7 @@ async def test_upload_news_image_retains_file_when_verification_fails() -> None:
 @pytest.mark.asyncio
 async def test_upload_news_image_retains_file_when_session_uninitialized() -> None:
     user = _user(UserRole.ADMIN)
-    upload = SimpleNamespace(size=12)
+    upload = _png_upload(_valid_png_bytes())
     error = _operational_error()
     service = AsyncMock()
     service.register_uploaded_image.side_effect = error
@@ -865,7 +865,7 @@ async def test_upload_news_image_retains_file_when_session_uninitialized() -> No
 @pytest.mark.asyncio
 async def test_upload_news_image_preserves_error_when_orphan_delete_fails() -> None:
     user = _user(UserRole.ADMIN)
-    upload = SimpleNamespace(size=12)
+    upload = _png_upload(_valid_png_bytes())
     error = _operational_error()
     service = AsyncMock()
     service.register_uploaded_image.side_effect = error
@@ -904,7 +904,7 @@ async def test_upload_news_image_preserves_error_when_orphan_delete_fails() -> N
 @pytest.mark.asyncio
 async def test_upload_news_image_retains_noncanonical_url_without_db_check() -> None:
     user = _user(UserRole.ADMIN)
-    upload = SimpleNamespace(size=12)
+    upload = _png_upload(_valid_png_bytes())
     error = _operational_error()
     service = AsyncMock()
     service.register_uploaded_image.side_effect = error

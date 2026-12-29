@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import inspect
+import io
+import struct
 import uuid
+import zlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
+from starlette.datastructures import Headers
 
 import app.api.news as news_api
 from app.models.enums import UserRole
@@ -17,6 +21,32 @@ from tests.conftest import call_injected
 
 NEWS_ID = uuid.UUID("019c1468-f495-7980-9ad0-d8f31705df79")
 NEWS_IMAGE_URL = "/static/news_images/news_0123456789abcdef0123456789abcdef.jpg"
+
+
+def _valid_png_bytes() -> bytes:
+    """Return a minimal valid 1x1 RGB PNG image."""
+
+    def chunk(chunk_type: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    idat = zlib.compress(b"\x00\xff\x00\x00")
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", idat)
+        + chunk(b"IEND", b"")
+    )
+
+
+def _png_upload(data: bytes, filename: str = "news.png") -> UploadFile:
+    return UploadFile(
+        filename=filename,
+        file=io.BytesIO(data),
+        size=len(data),
+        headers=Headers({"content-type": "image/png"}),
+    )
 
 
 def _request(*, cache: object | None = None, locale: str = "en") -> SimpleNamespace:
@@ -663,7 +693,8 @@ async def test_delete_comment_preserves_service_denial_after_admin_check() -> No
 
 async def test_upload_news_image_scans_and_saves() -> None:
     handler = inspect.unwrap(news_api.upload_news_image)
-    upload = SimpleNamespace(size=12)
+    png_bytes = _valid_png_bytes()
+    upload = _png_upload(png_bytes)
     user = _admin()
     service = AsyncMock()
 
@@ -685,7 +716,13 @@ async def test_upload_news_image_scans_and_saves() -> None:
         )
 
     assert result == {"url": NEWS_IMAGE_URL}
-    scan.assert_awaited_once_with(upload, locale="en", size_bytes=12)
+    scan.assert_awaited_once()
+    assert scan.await_args is not None
+    assert scan.await_args.args == (png_bytes,)
+    assert scan.await_args.kwargs["locale"] == "en"
+    assert scan.await_args.kwargs["size_bytes"] == len(png_bytes)
+    assert scan.await_args.kwargs["quarantine_payload"] == png_bytes
+    assert callable(scan.await_args.kwargs["quarantine_handler"])
     save.assert_awaited_once_with(upload, "news_images", "news", locale="en")
     service.register_uploaded_image.assert_awaited_once_with(
         NEWS_IMAGE_URL, owner_user_id=user.id
@@ -730,14 +767,22 @@ async def test_upload_news_image_maps_registration_conflict_after_scan_and_save(
     from app.services.news_service import NewsImageOwnershipError
 
     handler = inspect.unwrap(news_api.upload_news_image)
-    upload = SimpleNamespace(size=12)
+    png_bytes = _valid_png_bytes()
+    upload = _png_upload(png_bytes)
     service = AsyncMock()
     service.register_uploaded_image.side_effect = NewsImageOwnershipError(
         "news_image_not_owned"
     )
     order: list[str] = []
 
-    async def scan(_file, *, locale, size_bytes):
+    async def scan(
+        _file,
+        *,
+        locale,
+        size_bytes,
+        quarantine_payload=None,
+        quarantine_handler=None,
+    ):
         order.append(f"scan:{locale}:{size_bytes}")
 
     async def save(_file, folder, prefix, *, locale):
@@ -758,7 +803,7 @@ async def test_upload_news_image_maps_registration_conflict_after_scan_and_save(
         )
 
     assert exc.value.status_code == 403
-    assert order == ["scan:en:12", "save:news_images:news:en"]
+    assert order == [f"scan:en:{len(png_bytes)}", "save:news_images:news:en"]
     service.register_uploaded_image.assert_awaited_once_with(
         NEWS_IMAGE_URL, owner_user_id=_admin().id
     )
