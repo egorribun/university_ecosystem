@@ -183,6 +183,16 @@ describe("useScheduleConfig — lesson type config (valid resource)", () => {
     expect(result.current.toBackendLessonType(null)).toBe("")
     expect(result.current.toBackendLessonType("not-an-id")).toBe("not-an-id")
   })
+
+  it("toLessonTypeId: canonical id, backend alias, unknown value, and empty values", () => {
+    const { result } = renderValid()
+    expect(result.current.toLessonTypeId("lecture")).toBe("lecture")
+    expect(result.current.toLessonTypeId("Лекция")).toBe("lecture")
+    expect(result.current.toLessonTypeId("custom")).toBe("custom")
+    expect(result.current.toLessonTypeId("")).toBe("")
+    expect(result.current.toLessonTypeId(null)).toBe("")
+    expect(result.current.toLessonTypeId(undefined)).toBe("")
+  })
 })
 
 describe("useScheduleConfig — shipped lesson types", () => {
@@ -217,6 +227,23 @@ describe("useScheduleConfig — shipped lesson types", () => {
       expect(result.current.toBackendLessonType("consultation")).toBe("consultation")
     }
   )
+
+  it.each([
+    ["en", enSchedule],
+    ["ru", ruSchedule],
+  ] as const)("maps backend lesson type aliases to canonical ids in %s", (_language, schedule) => {
+    const inst = makeI18n(schedule)
+    const { result } = renderHook(() => useScheduleConfig(), { wrapper: wrap(inst) })
+    expect(result.current.toLessonTypeId("lecture")).toBe("lecture")
+    expect(result.current.toLessonTypeId("ПЗ")).toBe("practice")
+    expect(result.current.toLessonTypeId("Лекция")).toBe("lecture")
+    expect(result.current.toLessonTypeId("Семинар")).toBe("seminar")
+    expect(result.current.toLessonTypeId("Lecture")).toBe("lecture")
+    expect(result.current.toLessonTypeId("custom")).toBe("custom")
+    expect(result.current.toLessonTypeId("")).toBe("")
+    expect(result.current.toLessonTypeId(null)).toBe("")
+    expect(result.current.toLessonTypeId(undefined)).toBe("")
+  })
 })
 
 describe("resolveLessonTypeLabel", () => {

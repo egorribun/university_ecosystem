@@ -495,6 +495,7 @@ export function useScheduleData() {
     defaultLessonType: config.defaultLessonType,
     getLessonTypeColor: config.getLessonTypeColor,
     toBackendLessonType: config.toBackendLessonType,
+    toLessonTypeId: config.toLessonTypeId,
 
     // Time/State (from useScheduleTime)
     todayIdx: shownTodayIdx,
