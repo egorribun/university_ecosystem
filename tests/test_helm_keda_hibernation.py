@@ -117,6 +117,13 @@ def test_event_driven_hibernated_workloads_can_scale_to_zero_and_restore_daytime
     } in cron_triggers
 
     active_resources = _render_staging("--set", "keda.enabled=true")
+    if workload_key == "fileProcessor":
+        assert not any(
+            item.get("kind") == "ScaledObject"
+            and item["metadata"]["name"].endswith("-file-processor")
+            for item in active_resources
+        )
+        return
     active_scaled = _scaled_object(active_resources, suffix)
     expected_min = _values(CHART / "values.yaml")["keda"][workload_key]["minReplicas"]
     assert active_scaled["spec"]["minReplicaCount"] == expected_min
@@ -129,7 +136,12 @@ def test_nats_jetstream_triggers_use_global_account_host_port_and_no_invalid_aut
 
     _helm()
     resources = _render_staging("--set", "keda.enabled=true")
-    for suffix in ("-file-processor", "-backend"):
+    assert not any(
+        item.get("kind") == "ScaledObject"
+        and item["metadata"]["name"].endswith("-file-processor")
+        for item in resources
+    )
+    for suffix in ("-backend",):
         scaled = _scaled_object(resources, suffix)
         nats_triggers = [
             t for t in scaled["spec"]["triggers"] if t["type"] == "nats-jetstream"
@@ -291,7 +303,6 @@ def test_hibernated_backend_without_queue_scaler_renders_hibernation_scaled_obje
     [
         ("backend", "natsJetstream"),
         ("outboxWorker", "postgresql"),
-        ("fileProcessor", "natsJetstream"),
     ],
 )
 def test_a_backend_scaler_without_a_trigger_is_refused(
@@ -313,7 +324,6 @@ def test_a_backend_scaler_without_a_trigger_is_refused(
     [
         ("backend", "natsJetstream", "-backend"),
         ("outboxWorker", "postgresql", "-outbox-worker"),
-        ("fileProcessor", "natsJetstream", "-file-processor"),
     ],
 )
 def test_a_hibernated_backend_scales_on_its_schedule_alone(
@@ -326,6 +336,13 @@ def test_a_hibernated_backend_scales_on_its_schedule_alone(
     )
 
     triggers = _scaled_object(resources, suffix)["spec"]["triggers"]
+    assert [item["type"] for item in triggers] == ["cron", "cron"]
+
+
+def test_a_hibernated_file_processor_scales_on_its_schedule_alone() -> None:
+    resources = _render_staging(*HIBERNATION_OVERRIDES)
+
+    triggers = _scaled_object(resources, "-file-processor")["spec"]["triggers"]
     assert [item["type"] for item in triggers] == ["cron", "cron"]
 
 
@@ -350,8 +367,16 @@ def test_the_keda_operator_reaches_only_the_ports_its_scalers_read() -> None:
             "--set",
             "keda.fileProcessor.enabled=false",
         ),
+        (
+            "--set",
+            "keda.enabled=true",
+            "--set",
+            "keda.backend.enabled=false",
+            "--set",
+            "keda.fileProcessor.enabled=true",
+        ),
     ],
-    ids=["keda-off", "no-queue-scaler"],
+    ids=["keda-off", "no-queue-scaler", "only-file-processor-enabled"],
 )
 def test_nothing_is_opened_for_keda_without_a_queue_scaler(
     extra: tuple[str, ...],

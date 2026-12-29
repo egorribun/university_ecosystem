@@ -1000,9 +1000,8 @@ spec:
   {{- fail "keda.operator.namespaceSelector and keda.operator.podSelector must both identify the KEDA operator pods" -}}
 {{- end -}}
 {{- $backendNats := and .Values.keda.backend.enabled .Values.keda.backend.natsJetstream.enabled -}}
-{{- $fileNats := and .Values.fileProcessor.enabled .Values.keda.fileProcessor.enabled .Values.keda.fileProcessor.natsJetstream.enabled -}}
 {{- $stores := list -}}
-{{- if or $backendNats $fileNats -}}
+{{- if $backendNats -}}
   {{- $stores = append $stores (dict "app" "nats" "port" 8222) -}}
 {{- end -}}
 {{- range $store := $stores }}

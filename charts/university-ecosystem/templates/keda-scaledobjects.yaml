@@ -50,12 +50,7 @@ spec:
 
 {{- if and .Values.fileProcessor.enabled .Values.keda.fileProcessor.enabled }}
 {{- $fileProcessorHibernated := and .Values.hibernation.enabled .Values.hibernation.workloads.fileProcessor.enabled }}
-{{- if not (or .Values.keda.fileProcessor.natsJetstream.enabled $fileProcessorHibernated) }}
-{{- fail "keda.fileProcessor has no trigger: set keda.fileProcessor.natsJetstream.enabled=true or keda.fileProcessor.enabled=false" }}
-{{- end }}
-{{- $fpMonitoringRaw := default (printf "%s-nats:8222" .Release.Name) .Values.keda.fileProcessor.natsJetstream.monitoringEndpoint }}
-{{- $fpUseHttps := hasPrefix "https://" $fpMonitoringRaw }}
-{{- $fpMonitoringEndpoint := $fpMonitoringRaw | trimPrefix "https://" | trimPrefix "http://" }}
+{{- if $fileProcessorHibernated }}
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -70,23 +65,11 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: {{ include "university-ecosystem.fullname" . }}-file-processor
-  minReplicaCount: {{ ternary 0 .Values.keda.fileProcessor.minReplicas $fileProcessorHibernated }}
+  minReplicaCount: 0
   maxReplicaCount: {{ .Values.keda.fileProcessor.maxReplicas }}
   cooldownPeriod: {{ .Values.keda.fileProcessor.cooldownPeriod }}
   pollingInterval: {{ .Values.keda.fileProcessor.pollingInterval }}
   triggers:
-    {{- if .Values.keda.fileProcessor.natsJetstream.enabled }}
-    - type: nats-jetstream
-      metadata:
-        natsServerMonitoringEndpoint: {{ $fpMonitoringEndpoint | quote }}
-        useHttps: {{ ternary "true" "false" $fpUseHttps | quote }}
-        account: "$G"
-        stream: {{ .Values.keda.fileProcessor.natsJetstream.stream | quote }}
-        consumer: {{ .Values.keda.fileProcessor.natsJetstream.consumer | quote }}
-        lagThreshold: {{ .Values.keda.fileProcessor.natsJetstream.lagThreshold | quote }}
-        activationLagThreshold: "0"
-    {{- end }}
-    {{- if $fileProcessorHibernated }}
     - type: cron
       metadata:
         timezone: {{ .Values.hibernation.schedules.offPeak.timezone | quote }}
@@ -99,7 +82,7 @@ spec:
         start: {{ .Values.hibernation.schedules.offPeak.end | quote }}
         end: {{ .Values.hibernation.schedules.offPeak.start | quote }}
         desiredReplicas: {{ .Values.hibernation.workloads.fileProcessor.minReplicasDay | quote }}
-    {{- end }}
+{{- end }}
 {{- end }}
 
 {{- if .Values.keda.backend.enabled }}
