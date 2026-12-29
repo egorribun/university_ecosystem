@@ -32,14 +32,6 @@ async def test_remove_group_member_reuses_persisted_outbox_event_id(
 
     invalidate_ws_hub = AsyncMock(side_effect=ConnectionError("test transport failure"))
     monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_chat_participants_cache",
-        AsyncMock(),
-    )
-    monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_presence_audience_cache",
-        AsyncMock(),
-    )
-    monkeypatch.setattr(
         "app.services.ws_hub_client.invalidate_ws_hub_cache", invalidate_ws_hub
     )
     service = ChatMaintenanceService(

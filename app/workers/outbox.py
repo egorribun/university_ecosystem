@@ -33,7 +33,6 @@ from sqlalchemy.orm import aliased
 from app.core.config import settings
 from app.core.database import async_session
 from app.core.events import (
-    ChatParticipantCacheInvalidation,
     ChatParticipantRemoved,
     DurableEventDeferred,
     EventMetadata,
@@ -61,10 +60,7 @@ _IN_FLIGHT_EVENT_IDS: set[uuid.UUID] = set()
 # Below the ten seconds Compose waits before it kills a stopping container.
 _SHUTDOWN_DRAIN_SECONDS = 8.0
 
-_CRITICAL_CHAT_EVENTS = (
-    ChatParticipantRemoved.EVENT_TYPE,
-    ChatParticipantCacheInvalidation.EVENT_TYPE,
-)
+_CRITICAL_CHAT_EVENTS = (ChatParticipantRemoved.EVENT_TYPE,)
 
 # A push batch waits for its slowest provider, so push events are drained by a
 # loop of their own: they never hold back the others, sign-in code mail first.

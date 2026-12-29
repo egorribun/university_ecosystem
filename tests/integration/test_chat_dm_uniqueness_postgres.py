@@ -88,10 +88,6 @@ class _NoopLockCache(BaseCache):
         return _NoopLockClient()
 
 
-async def _noop_invalidate(*_args: object) -> None:
-    return None
-
-
 async def _empty_presence_map(
     _user_ids: object, **_kwargs: object
 ) -> dict[UUID, PresenceStatus]:
@@ -207,12 +203,6 @@ def test_concurrent_dm_creation_without_valkey_lock_creates_one_chat_and_returns
     alice, bob = _user(before), _user(before)
     expected_key = dm_key_for(alice, bob)
 
-    monkeypatch.setattr(
-        creation_service, "invalidate_chat_participants_cache", _noop_invalidate
-    )
-    monkeypatch.setattr(
-        creation_service, "invalidate_presence_audience_cache", _noop_invalidate
-    )
     monkeypatch.setattr(creation_service, "build_presence_map", _empty_presence_map)
 
     barrier = asyncio.Barrier(2)

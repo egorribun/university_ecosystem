@@ -71,17 +71,7 @@ async def test_chat_creation_service_get_users_by_ids_is_o1(
     # Listen to SQL statements executed during create_group
     queries, cleanup = _track_sql_queries(db_session)
 
-    with (
-        patch("app.core.config.settings.chat_group_max_members", 100),
-        patch(
-            "app.services.chat.creation_service.invalidate_chat_participants_cache",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            "app.services.chat.creation_service.invalidate_presence_audience_cache",
-            new_callable=AsyncMock,
-        ),
-    ):
+    with patch("app.core.config.settings.chat_group_max_members", 100):
         result = await svc.create_group(creator, f"Group {n_members}", member_ids, "en")
 
     cleanup()

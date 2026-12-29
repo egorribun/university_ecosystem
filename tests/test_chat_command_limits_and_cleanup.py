@@ -395,29 +395,6 @@ async def test_a_full_group_refuses_a_new_member_in_the_request_locale(monkeypat
     assert refused.value.detail == "Участников в группе не может быть более 1"
 
 
-async def test_adding_a_member_refreshes_the_audience_of_old_and_new_members(
-    monkeypatch,
-):
-    uow = _mock_uow()
-    user = _mock_user()
-    newcomer = uuid.uuid4()
-    uow.chats.lock_membership_snapshot = AsyncMock(
-        return_value=MagicMock(participant_ids=[user.id], chat_type="group")
-    )
-    uow.chats.get_user_not_erased = AsyncMock(return_value=MagicMock())
-    uow.chats.add_participant = AsyncMock(return_value=True)
-    uow.chats.seed_read_receipt = AsyncMock()
-    audience = AsyncMock()
-    monkeypatch.setattr(cs_module, "invalidate_chat_participants_cache", AsyncMock())
-    monkeypatch.setattr(cs_module, "invalidate_presence_audience_cache", audience)
-
-    await ChatMaintenanceService(uow, _mock_attachment_service()).add_participant(
-        uuid.uuid4(), user, newcomer, "en"
-    )
-
-    assert set(audience.await_args.args) == {newcomer, user.id}
-
-
 def test_the_idempotency_cache_key_keeps_its_published_shape():
     key = cs_module._make_idempotency_key(uuid.uuid4(), uuid.uuid4(), "client-key")
 

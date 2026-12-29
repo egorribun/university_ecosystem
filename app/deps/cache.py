@@ -430,31 +430,6 @@ class RedisCache(BaseCache):
         return ttl if ttl > 0 else 0
 
 
-# Cache key versioning for safe invalidation
-_cache_key_version: int = 1
-
-
-def current_cache_key_version() -> int:
-    """Capture the exact cache namespace for a durable invalidation event."""
-    return _cache_key_version
-
-
-def versioned_key_at(key: str, version: int) -> str:
-    """Reconstruct the namespace recorded by a prior transaction."""
-    if (
-        isinstance(version, bool)
-        or not isinstance(version, int)
-        or not 0 < version <= 2**31 - 1
-    ):
-        raise ValueError("Invalid cache key version")
-    return f"v{version}:{key}"
-
-
-def versioned_key(key: str) -> str:
-    """Create a versioned cache key for safe invalidation."""
-    return versioned_key_at(key, _cache_key_version)
-
-
 class TieredCache(BaseCache):
     enabled = True
 
