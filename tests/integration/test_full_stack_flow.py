@@ -100,9 +100,8 @@ async def test_user_registration_and_login_flow(
         "/auth/register",
         json={"email": email, "password": password, "role": "student"},
     )
-    # 409 is acceptable if the same e-mail was already registered in a prior
-    # test run that did not fully clean up.
-    assert register_response.status_code in (200, 201, 409), (
+    # Each run generates a unique email, so a conflict indicates a real bug.
+    assert register_response.status_code in (200, 201), (
         f"Registration failed unexpectedly: {register_response.status_code} "
         f"— {register_response.text}"
     )
@@ -128,13 +127,12 @@ async def test_user_registration_and_login_flow(
         "/users/me",
         headers={"Authorization": f"Bearer {token}", "X-Query-Budget": "15"},
     )
-    # 200 means auth worked end-to-end; 403 would indicate an RBAC issue
-    # that is a separate concern.  Both are acceptable here — what we guard
-    # against is 401 (token rejected) or 500 (server error).
-    assert protected_response.status_code in (200, 403), (
+    # The authenticated user must be able to read their own profile.
+    assert protected_response.status_code == 200, (
         f"Authenticated request rejected: {protected_response.status_code} "
         f"— {protected_response.text}"
     )
+    assert protected_response.json()["email"] == email
 
 
 @skip_without_db
