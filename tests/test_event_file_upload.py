@@ -220,6 +220,9 @@ async def test_upload_event_file_keeps_the_file_of_a_committed_row(
     monkeypatch.setattr(settings, "event_file_allowed_extensions", [".txt"])
     monkeypatch.setattr(settings, "event_file_max_size_bytes", 1024)
 
+    bump_spy = AsyncMock()
+    monkeypatch.setattr(events, "_increment_events_list_version", bump_spy)
+
     async def failing_refresh(*_args, **_kwargs):
         raise RuntimeError("refresh failed")
 
@@ -236,9 +239,540 @@ async def test_upload_event_file_keeps_the_file_of_a_committed_row(
             provides={"AsyncDatabaseSession": db_session},
         )
 
+    bump_spy.assert_awaited_once()
     stored = await db_session.scalar(select(models.EventFile.file_url))
     assert stored is not None
     assert (tmp_path / "event_files" / stored.rsplit("/", 1)[-1]).exists()
+
+
+def _prepare_event_file_upload(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> UploadFile:
+    monkeypatch.setattr(settings, "static_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "event_file_allowed_mime_types", ["text/plain"])
+    monkeypatch.setattr(settings, "event_file_allowed_extensions", [".txt"])
+    monkeypatch.setattr(settings, "event_file_max_size_bytes", 1024)
+    monkeypatch.setattr(
+        type(settings),
+        "event_file_allowed_mime_types_set",
+        property(lambda _self: {"text/plain"}),
+    )
+    monkeypatch.setattr(
+        type(settings),
+        "event_file_allowed_extensions_set",
+        property(lambda _self: {"txt"}),
+    )
+    return UploadFile(
+        filename="notes.txt",
+        file=io.BytesIO(b"example data"),
+        headers=Headers({"content-type": "text/plain"}),
+    )
+
+
+def _track_event_file_io(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[str], list[str]]:
+    saved_urls: list[str] = []
+    original_save = events.save_attachment
+
+    async def tracking_save(*args: Any, **kwargs: Any) -> str:
+        url = await original_save(*args, **kwargs)
+        saved_urls.append(url)
+        return url
+
+    delete_calls: list[str] = []
+    original_delete = events.delete_static_file
+
+    async def tracking_delete(url: str) -> None:
+        delete_calls.append(url)
+        await original_delete(url)
+
+    monkeypatch.setattr(events, "save_attachment", tracking_save)
+    monkeypatch.setattr(events, "delete_static_file", tracking_delete)
+    return saved_urls, delete_calls
+
+
+def _is_event_file_url_lookup(statement: str) -> bool:
+    normalized = " ".join(statement.lower().replace('"', "").split())
+    return (
+        normalized.startswith("select ")
+        and "event_files" in normalized
+        and "file_url" in normalized
+    )
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_retains_file_when_commit_drops_after_persist(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    from sqlalchemy.exc import OperationalError
+
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
+    original_commit = db_session.commit
+
+    async def commit_then_drop(*_args: Any, **_kwargs: Any) -> None:
+        await original_commit()
+        raise OperationalError("COMMIT", {}, OSError("connection lost"))
+
+    monkeypatch.setattr(db_session, "commit", commit_then_drop)
+
+    with pytest.raises(OperationalError, match="connection lost"):
+        await call_injected(
+            events.upload_event_file,
+            event.id,
+            upload,
+            request=None,
+            user=admin,
+            checker=mock_checker,
+            provides={"AsyncDatabaseSession": db_session},
+        )
+
+    assert len(saved_urls) == 1
+    stored_url = saved_urls[0]
+    assert delete_calls == []
+    stored_path = tmp_path / "event_files" / stored_url.rsplit("/", 1)[-1]
+    assert stored_path.exists()
+    stored = await db_session.scalar(
+        select(models.EventFile.file_url).where(models.EventFile.file_url == stored_url)
+    )
+    assert stored == stored_url
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_retains_file_when_rollback_fails(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    from sqlalchemy.exc import OperationalError
+
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
+    original_rollback = db_session.rollback
+
+    async def failing_commit(*_args: Any, **_kwargs: Any) -> None:
+        raise OperationalError("COMMIT", {}, OSError("commit failed"))
+
+    async def failing_rollback(*_args: Any, **_kwargs: Any) -> None:
+        raise OperationalError("ROLLBACK", {}, OSError("rollback failed"))
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+    monkeypatch.setattr(db_session, "rollback", failing_rollback)
+
+    try:
+        with pytest.raises(OperationalError, match="commit failed"):
+            await call_injected(
+                events.upload_event_file,
+                event.id,
+                upload,
+                request=None,
+                user=admin,
+                checker=mock_checker,
+                provides={"AsyncDatabaseSession": db_session},
+            )
+    finally:
+        monkeypatch.setattr(db_session, "rollback", original_rollback)
+
+    assert len(saved_urls) == 1
+    stored_url = saved_urls[0]
+    assert delete_calls == []
+    stored_path = tmp_path / "event_files" / stored_url.rsplit("/", 1)[-1]
+    assert stored_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_retains_file_when_existence_check_fails(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    from sqlalchemy.exc import OperationalError, SQLAlchemyError
+
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
+
+    async def failing_commit(*_args: Any, **_kwargs: Any) -> None:
+        raise OperationalError("COMMIT", {}, OSError("commit failed"))
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+
+    failed_checks = 0
+
+    def fail_existence_check(
+        _conn: Any,
+        _cursor: Any,
+        statement: str,
+        _params: Any,
+        _ctx: Any,
+        _many: Any,
+    ) -> None:
+        nonlocal failed_checks
+        if _is_event_file_url_lookup(statement):
+            failed_checks += 1
+            raise SQLAlchemyError("injected event-file check failure")
+
+    sync_engine = db_session.get_bind()
+    sa_event.listen(sync_engine, "before_cursor_execute", fail_existence_check)
+    try:
+        with pytest.raises(OperationalError, match="commit failed"):
+            await call_injected(
+                events.upload_event_file,
+                event.id,
+                upload,
+                request=None,
+                user=admin,
+                checker=mock_checker,
+                provides={"AsyncDatabaseSession": db_session},
+            )
+    finally:
+        sa_event.remove(sync_engine, "before_cursor_execute", fail_existence_check)
+
+    assert failed_checks == 1
+    assert len(saved_urls) == 1
+    stored_url = saved_urls[0]
+    assert delete_calls == []
+    stored_path = tmp_path / "event_files" / stored_url.rsplit("/", 1)[-1]
+    assert stored_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_deletes_file_after_rollback_and_empty_check(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    from sqlalchemy.exc import OperationalError
+
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
+    original_rollback = db_session.rollback
+    rollback_calls = 0
+
+    async def flush_then_fail_commit(*_args: Any, **_kwargs: Any) -> None:
+        await db_session.flush()
+        raise OperationalError("COMMIT", {}, OSError("commit failed"))
+
+    async def tracking_rollback(*_args: Any, **_kwargs: Any) -> None:
+        nonlocal rollback_calls
+        rollback_calls += 1
+        await original_rollback()
+
+    monkeypatch.setattr(db_session, "commit", flush_then_fail_commit)
+    monkeypatch.setattr(db_session, "rollback", tracking_rollback)
+
+    verification_queries = 0
+
+    def count_existence_checks(
+        _conn: Any,
+        _cursor: Any,
+        statement: str,
+        _params: Any,
+        _ctx: Any,
+        _many: Any,
+    ) -> None:
+        nonlocal verification_queries
+        if _is_event_file_url_lookup(statement):
+            verification_queries += 1
+
+    sync_engine = db_session.get_bind()
+    sa_event.listen(sync_engine, "before_cursor_execute", count_existence_checks)
+    try:
+        with pytest.raises(OperationalError, match="commit failed"):
+            await call_injected(
+                events.upload_event_file,
+                event.id,
+                upload,
+                request=None,
+                user=admin,
+                checker=mock_checker,
+                provides={"AsyncDatabaseSession": db_session},
+            )
+    finally:
+        sa_event.remove(sync_engine, "before_cursor_execute", count_existence_checks)
+        monkeypatch.setattr(db_session, "rollback", original_rollback)
+
+    assert rollback_calls == 1
+    assert verification_queries == 1
+    assert len(saved_urls) == 1
+    stored_url = saved_urls[0]
+    assert delete_calls == [stored_url]
+    stored_path = tmp_path / "event_files" / stored_url.rsplit("/", 1)[-1]
+    assert not stored_path.exists()
+    folder = tmp_path / "event_files"
+    if folder.exists():
+        assert not any(folder.iterdir())
+    stored = await db_session.scalar(
+        select(models.EventFile.file_url).where(models.EventFile.file_url == stored_url)
+    )
+    assert stored is None
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_returns_404_when_event_deleted_during_save(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    from sqlalchemy import delete
+    from sqlalchemy.exc import IntegrityError
+
+    from app.core import database
+
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    event_id = event.id
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
+    original_save = events.save_attachment
+
+    async def save_then_delete_event(*args: Any, **kwargs: Any) -> str:
+        url = await original_save(*args, **kwargs)
+        async with database.async_session() as other_db:
+            await other_db.execute(
+                delete(models.Event).where(models.Event.id == event_id)
+            )
+            await other_db.commit()
+        return url
+
+    monkeypatch.setattr(events, "save_attachment", save_then_delete_event)
+
+    original_rollback = db_session.rollback
+    rollback_calls = 0
+
+    async def failing_commit(*_args: Any, **_kwargs: Any) -> None:
+        raise IntegrityError(
+            "INSERT INTO event_files", {}, OSError("foreign key violation")
+        )
+
+    async def tracking_rollback(*_args: Any, **_kwargs: Any) -> None:
+        nonlocal rollback_calls
+        rollback_calls += 1
+        await original_rollback()
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+    monkeypatch.setattr(db_session, "rollback", tracking_rollback)
+
+    verification_queries = 0
+
+    def count_existence_checks(
+        _conn: Any,
+        _cursor: Any,
+        statement: str,
+        _params: Any,
+        _ctx: Any,
+        _many: Any,
+    ) -> None:
+        nonlocal verification_queries
+        if _is_event_file_url_lookup(statement):
+            verification_queries += 1
+
+    sync_engine = db_session.get_bind()
+    sa_event.listen(sync_engine, "before_cursor_execute", count_existence_checks)
+    try:
+        with pytest.raises(HTTPException) as excinfo:
+            await call_injected(
+                events.upload_event_file,
+                event_id,
+                upload,
+                request=None,
+                user=admin,
+                checker=mock_checker,
+                provides={"AsyncDatabaseSession": db_session},
+            )
+    finally:
+        sa_event.remove(sync_engine, "before_cursor_execute", count_existence_checks)
+        monkeypatch.setattr(db_session, "rollback", original_rollback)
+
+    assert excinfo.value.status_code == status.HTTP_404_NOT_FOUND
+    assert rollback_calls == 1
+    assert verification_queries == 1
+    assert len(saved_urls) == 1
+    stored_url = saved_urls[0]
+    assert delete_calls == [stored_url]
+    stored_path = tmp_path / "event_files" / stored_url.rsplit("/", 1)[-1]
+    assert not stored_path.exists()
+    assert await db_session.get(models.Event, event_id) is None
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_reraises_integrity_error_when_event_still_exists(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    from sqlalchemy.exc import IntegrityError
+
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    event_id = event.id
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
+    original_rollback = db_session.rollback
+    rollback_calls = 0
+
+    async def failing_commit(*_args: Any, **_kwargs: Any) -> None:
+        raise IntegrityError("INSERT INTO event_files", {}, OSError("other constraint"))
+
+    async def tracking_rollback(*_args: Any, **_kwargs: Any) -> None:
+        nonlocal rollback_calls
+        rollback_calls += 1
+        await original_rollback()
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+    monkeypatch.setattr(db_session, "rollback", tracking_rollback)
+
+    verification_queries = 0
+
+    def count_existence_checks(
+        _conn: Any,
+        _cursor: Any,
+        statement: str,
+        _params: Any,
+        _ctx: Any,
+        _many: Any,
+    ) -> None:
+        nonlocal verification_queries
+        if _is_event_file_url_lookup(statement):
+            verification_queries += 1
+
+    sync_engine = db_session.get_bind()
+    sa_event.listen(sync_engine, "before_cursor_execute", count_existence_checks)
+    try:
+        with pytest.raises(IntegrityError, match="other constraint"):
+            await call_injected(
+                events.upload_event_file,
+                event_id,
+                upload,
+                request=None,
+                user=admin,
+                checker=mock_checker,
+                provides={"AsyncDatabaseSession": db_session},
+            )
+    finally:
+        sa_event.remove(sync_engine, "before_cursor_execute", count_existence_checks)
+        monkeypatch.setattr(db_session, "rollback", original_rollback)
+
+    assert rollback_calls == 1
+    assert verification_queries == 1
+    assert len(saved_urls) == 1
+    stored_url = saved_urls[0]
+    assert delete_calls == [stored_url]
+    stored_path = tmp_path / "event_files" / stored_url.rsplit("/", 1)[-1]
+    assert not stored_path.exists()
+    assert await db_session.get(models.Event, event_id) is not None
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_retains_file_when_verify_session_uninitialized(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    from sqlalchemy.exc import OperationalError
+
+    from app.core import database
+
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
+
+    async def failing_commit(*_args: Any, **_kwargs: Any) -> None:
+        raise OperationalError("COMMIT", {}, OSError("commit failed"))
+
+    def uninitialized_session() -> Any:
+        raise RuntimeError("not initialized")
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+    monkeypatch.setattr(database, "async_session", uninitialized_session)
+
+    with pytest.raises(OperationalError, match="commit failed"):
+        await call_injected(
+            events.upload_event_file,
+            event.id,
+            upload,
+            request=None,
+            user=admin,
+            checker=mock_checker,
+            provides={"AsyncDatabaseSession": db_session},
+        )
+
+    assert len(saved_urls) == 1
+    stored_url = saved_urls[0]
+    assert delete_calls == []
+    stored_path = tmp_path / "event_files" / stored_url.rsplit("/", 1)[-1]
+    assert stored_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_preserves_commit_error_when_cleanup_delete_fails(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    from sqlalchemy.exc import OperationalError
+
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
+
+    async def failing_delete(url: str) -> None:
+        delete_calls.append(url)
+        raise OSError("disk busy")
+
+    monkeypatch.setattr(events, "delete_static_file", failing_delete)
+
+    original_rollback = db_session.rollback
+    rollback_calls = 0
+
+    async def flush_then_fail_commit(*_args: Any, **_kwargs: Any) -> None:
+        await db_session.flush()
+        raise OperationalError("COMMIT", {}, OSError("commit failed"))
+
+    async def tracking_rollback(*_args: Any, **_kwargs: Any) -> None:
+        nonlocal rollback_calls
+        rollback_calls += 1
+        await original_rollback()
+
+    monkeypatch.setattr(db_session, "commit", flush_then_fail_commit)
+    monkeypatch.setattr(db_session, "rollback", tracking_rollback)
+
+    verification_queries = 0
+
+    def count_existence_checks(
+        _conn: Any,
+        _cursor: Any,
+        statement: str,
+        _params: Any,
+        _ctx: Any,
+        _many: Any,
+    ) -> None:
+        nonlocal verification_queries
+        if _is_event_file_url_lookup(statement):
+            verification_queries += 1
+
+    sync_engine = db_session.get_bind()
+    sa_event.listen(sync_engine, "before_cursor_execute", count_existence_checks)
+    try:
+        with pytest.raises(OperationalError, match="commit failed"):
+            await call_injected(
+                events.upload_event_file,
+                event.id,
+                upload,
+                request=None,
+                user=admin,
+                checker=mock_checker,
+                provides={"AsyncDatabaseSession": db_session},
+            )
+    finally:
+        sa_event.remove(sync_engine, "before_cursor_execute", count_existence_checks)
+        monkeypatch.setattr(db_session, "rollback", original_rollback)
+
+    assert rollback_calls == 1
+    assert verification_queries == 1
+    assert len(saved_urls) == 1
+    stored_url = saved_urls[0]
+    assert delete_calls == [stored_url]
+    stored = await db_session.scalar(
+        select(models.EventFile.file_url).where(models.EventFile.file_url == stored_url)
+    )
+    assert stored is None
 
 
 @pytest.mark.asyncio
@@ -1093,3 +1627,142 @@ async def test_delete_event_removes_all_files(
         )
     ).scalars()
     assert list(remaining_files) == []
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_increments_events_cache_version_after_commit(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    bump_spy = AsyncMock()
+    monkeypatch.setattr(events, "_increment_events_list_version", bump_spy)
+
+    result = await call_injected(
+        events.upload_event_file,
+        event.id,
+        upload,
+        request=None,
+        user=admin,
+        checker=mock_checker,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+
+    assert result.event_id == event.id
+    bump_spy.assert_awaited_once()
+
+    upload2 = _prepare_event_file_upload(monkeypatch, tmp_path)
+    bump_spy.reset_mock()
+
+    async def failing_commit(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("commit failed")
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await call_injected(
+            events.upload_event_file,
+            event.id,
+            upload2,
+            request=None,
+            user=admin,
+            checker=mock_checker,
+            provides={"AsyncDatabaseSession": db_session},
+        )
+
+    bump_spy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_retains_file_when_integrity_error_rollback_fails(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    from sqlalchemy.exc import IntegrityError, OperationalError
+
+    from tests.helpers.log_events import captured_log_events
+
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
+    original_rollback = db_session.rollback
+
+    async def failing_commit(*_args: Any, **_kwargs: Any) -> None:
+        raise IntegrityError("INSERT INTO event_files", {}, OSError("fk failed"))
+
+    async def failing_rollback(*_args: Any, **_kwargs: Any) -> None:
+        raise OperationalError("ROLLBACK", {}, OSError("rollback failed"))
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+    monkeypatch.setattr(db_session, "rollback", failing_rollback)
+
+    try:
+        with (
+            captured_log_events(events) as logs,
+            pytest.raises(IntegrityError),
+        ):
+            await call_injected(
+                events.upload_event_file,
+                event.id,
+                upload,
+                request=None,
+                user=admin,
+                checker=mock_checker,
+                provides={"AsyncDatabaseSession": db_session},
+            )
+    finally:
+        monkeypatch.setattr(db_session, "rollback", original_rollback)
+
+    assert len(saved_urls) == 1
+    stored_url = saved_urls[0]
+    assert delete_calls == []
+    stored_path = tmp_path / "event_files" / stored_url.rsplit("/", 1)[-1]
+    assert stored_path.exists()
+    assert any(entry.get("event") == "event_file_rollback_failed" for entry in logs)
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_preserves_integrity_error_when_parent_check_fails(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    from sqlalchemy.exc import IntegrityError, OperationalError
+
+    from tests.helpers.log_events import captured_log_events
+
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
+    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
+
+    async def failing_commit(*_args: Any, **_kwargs: Any) -> None:
+        raise IntegrityError("INSERT INTO event_files", {}, OSError("fk failed"))
+
+    original_scalar = db_session.scalar
+
+    async def failing_parent_scalar(statement: Any, *args: Any, **kwargs: Any) -> Any:
+        rendered = str(statement)
+        if "events" in rendered and "event_files" not in rendered:
+            raise OperationalError("SELECT events", {}, OSError("connection dropped"))
+        return await original_scalar(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+    monkeypatch.setattr(db_session, "scalar", failing_parent_scalar)
+
+    with (
+        captured_log_events(events) as logs,
+        pytest.raises(IntegrityError, match="fk failed"),
+    ):
+        await call_injected(
+            events.upload_event_file,
+            event.id,
+            upload,
+            request=None,
+            user=admin,
+            checker=mock_checker,
+            provides={"AsyncDatabaseSession": db_session},
+        )
+
+    assert len(saved_urls) == 1
+    assert delete_calls == [saved_urls[0]]
+    assert any(entry.get("event") == "event_file_parent_check_failed" for entry in logs)

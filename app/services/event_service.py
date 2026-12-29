@@ -23,6 +23,7 @@ from app.models import Event
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas import schemas
 from app.schemas.dtos import EventAttendanceDTO, EventDTO, EventFileDTO
+from app.schemas.dtos.event import event_file_dtos
 from app.services import attendance_tokens, stats_cache
 from app.services.content_media import delete_unreferenced_owned_event_image
 from app.utils.edit_version import edit_needs_write, edit_version
@@ -495,6 +496,7 @@ class EventService:
                     event,
                     locale,
                     participant_count=p_count,
+                    files=search_result.files,
                     is_registered=is_registered,
                     my_qr_token=my_qr_token,
                 )
@@ -811,6 +813,7 @@ class EventService:
             self.serialize_event(
                 event,
                 normalized_locale,
+                files=event_file_dtos(event.files),
                 is_registered=True,
                 my_qr_token=attendance_tokens.issue_token(user_attendance),
             )
@@ -885,6 +888,7 @@ class EventService:
                     event,
                     normalized_locale,
                     participant_count=participant_count,
+                    files=event_file_dtos(event.files),
                     is_registered=True,
                     my_qr_token=qr_token,
                 )
@@ -928,6 +932,7 @@ class EventService:
             event_record,
             locale,
             participant_count=p_count,
+            files=result.files,
             is_registered=attendance is not None,
             my_qr_token=qr_token,
         )
@@ -941,7 +946,9 @@ class EventService:
         attendee's registration; a visible event without that registration and
         a missing event are indistinguishable to the caller.
         """
-        result = await self.repo.get_event_with_details(event_id, user_id)
+        result = await self.repo.get_event_with_details(
+            event_id, user_id, include_files=False
+        )
         if result is None or result.user_attendance is None:
             return None
         attendance = await self._with_secret_material(

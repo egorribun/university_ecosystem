@@ -778,17 +778,18 @@ def sanitize_optional_text(value: Any) -> str | None:
         return None
     if isinstance(value, bytes | bytearray):
         try:
-            decoded = value.decode("utf-8")
+            text = value.decode("utf-8")
         except (
             UnicodeDecodeError,
             ValueError,
         ):  # RZ-22-01: narrowed — bytes decode errors
-            decoded = value.decode("utf-8", "ignore")
-        return decoded if decoded.strip() else None
-    if isinstance(value, str):
-        return value if value.strip() else None
-    text = str(value)
-    return text if text.strip() else None
+            text = value.decode("utf-8", "ignore")
+    elif isinstance(value, str):
+        text = value
+    else:
+        text = str(value)
+    cleaned = strip_control_chars(text)
+    return cleaned if cleaned.strip() else None
 
 
 __all__ = [

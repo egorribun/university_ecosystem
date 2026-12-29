@@ -26,6 +26,7 @@ _LESSON_TYPE_ALIASES: Mapping[str, str] = {
     "пз": "practice",
     "практика": "practice",
     "практическоезанятие": "practice",
+    "practicalclass": "practice",
     "семинар": "seminar",
     "семинарское": "seminar",
     "семинарскоезанятие": "seminar",
@@ -34,10 +35,12 @@ _LESSON_TYPE_ALIASES: Mapping[str, str] = {
     "лаб": "lab",
     "лабораторная": "lab",
     "лабораторнаяработа": "lab",
+    "labwork": "lab",
     "консультация": "consultation",
     "consultation": "consultation",
     "project": "project",
     "проектнаядеятельность": "project",
+    "проектнаяработа": "project",
     "projectwork": "project",
 }
 

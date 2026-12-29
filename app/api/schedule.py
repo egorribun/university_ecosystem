@@ -60,10 +60,13 @@ from app.services.schedule_teacher_links import (
 
 
 @lru_cache(maxsize=1)
-def _get_vary_helper() -> Callable[[Response, str], None]:
-    from app.core.middleware.response_hardening import _ensure_vary_header
+def _get_vary_helper() -> Callable[..., None]:
+    from app.api.deps.etag import _ensure_vary_headers
 
-    return _ensure_vary_header
+    return _ensure_vary_headers
+
+
+_SCHEDULE_VARY_HEADERS = ("Accept-Language", "Cookie", "Authorization")
 
 
 # Teachers change a group's timetable at any time, so a browser must revalidate
@@ -270,7 +273,7 @@ async def get_schedule(
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> list[schemas.ScheduleOut] | Response:
     locale = resolve_locale(request=request, user=user)
-    _get_vary_helper()(response, "Accept-Language")
+    _get_vary_helper()(response, *_SCHEDULE_VARY_HEADERS)
     response.headers["Content-Language"] = locale
     _set_schedule_cache_headers(response)
 
@@ -287,7 +290,7 @@ async def get_schedule(
         cached_response = Response(status_code=status.HTTP_304_NOT_MODIFIED)
         cached_response.headers["ETag"] = result.etag
         cached_response.headers["Content-Language"] = locale
-        _get_vary_helper()(cached_response, "Accept-Language")
+        _get_vary_helper()(cached_response, *_SCHEDULE_VARY_HEADERS)
         _set_schedule_cache_headers(cached_response)
         return cached_response
 
