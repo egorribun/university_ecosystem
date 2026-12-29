@@ -158,14 +158,30 @@ test("live WebSocket assertions exercise real group fan-out without transport mo
     /allowed, refreshed, backendDown := c\.Hub\.authorizeRoomJoinStatus\(ctx, c\.UserID, room, pending\)/u
   )
   assert.match(websocketClient, /return finished, unavailable \|\| backendDown/u)
+  const authStart = websocketHub.indexOf("func (h *Hub) authorizeRoomJoinStatus(")
+  const nextAuthClose = authStart >= 0 ? websocketHub.indexOf("\n}", authStart) : -1
+  const authEnd = nextAuthClose >= 0 ? nextAuthClose + 2 : websocketHub.length
+  assert.ok(authStart >= 0 && authEnd > authStart, "authorizeRoomJoinStatus must exist")
+  const authorizeRoomJoinStatus = websocketHub.slice(authStart, authEnd)
   assert.match(
-    websocketHub,
-    /allowed, refreshed, _ = h\.authorizeRoomJoinStatus\(ctx, userID, room, pending\)/u
+    authorizeRoomJoinStatus,
+    /^func \(h \*Hub\) authorizeRoomJoinStatus\(ctx context\.Context, userID, room string, pending bool\) \(allowed, refreshed, unavailable bool\)/u
   )
-  assert.match(websocketHub, /allowed, unavailable = checker\.CheckRoomJoin\(ctx, userID, room\)/u)
   assert.match(
-    websocketHub,
-    /return h\.authClient\.CanJoinRoom\(ctx, userID, room\), false, false/u
+    authorizeRoomJoinStatus,
+    /if pending \{\s*refresher, ok := h\.authClient\.\(RoomAuthorizationRefresher\)\s*if !ok \{\s*return false, false, false\s*\}\s*allowed, err := refresher\.RefreshRoomAuthorization\(ctx, userID, room\)\s*return allowed && err == nil, err == nil, err != nil\s*\}/u
+  )
+  assert.match(
+    authorizeRoomJoinStatus,
+    /if h\.authClient == nil \{(?:[^{}]|\{[^{}]*\})*return false, false, false\s*\}/u
+  )
+  assert.match(
+    authorizeRoomJoinStatus,
+    /if checker, ok := h\.authClient\.\(RoomJoinStatusClient\); ok \{\s*allowed, unavailable = checker\.CheckRoomJoin\(ctx, userID, room\)\s*return allowed, false, unavailable\s*\}/u
+  )
+  assert.match(
+    authorizeRoomJoinStatus,
+    /return h\.authClient\.CanJoinRoom\(ctx, userID, room\), false, false\s*\}$/u
   )
   assert.match(config, /testMatch:\s*\/\.\*\\\.live\\\.spec\\\.ts\$\//u)
   assert.doesNotMatch(spec, /page\.route\(|routeWebSocket\(|fulfill\(|useMockApi/u)
