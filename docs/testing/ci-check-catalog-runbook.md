@@ -115,10 +115,12 @@ The job uses only its pinned, disposable PostgreSQL service. That service uses
 passwordless trust authentication inside the isolated CI runner; the helper
 refuses a non-local endpoint, a password-bearing URL, or a database other than
 the disposable migration database. It creates a dedicated non-superuser,
-`NOBYPASSRLS` reader with `SELECT` on `users`, checks the clean result, inserts a
-random synthetic active row with a non-verifiable bcrypt prefix sentinel and
-requires the expected nonzero result, verifies the row is unchanged, removes it,
-then requires a clean result again. The sentinel is only used to exercise the
+`NOBYPASSRLS`, `NOINHERIT` reader with `SELECT` on `users`, verifies the CLI
+fails with exit code 2 before `ue_rls_bypass` is granted, runs
+`GRANT ue_rls_bypass`, checks the clean result (exit 0), inserts a random
+synthetic active row with a non-verifiable bcrypt prefix sentinel and requires
+exit 1, verifies the row is unchanged, removes it, then requires exit 0 again.
+The sentinel is only used to exercise the
 CLI's prefix predicate and is never passed to authentication code.
 
 This catalog entry proves the CI image and CLI wiring plus fail-closed behavior
@@ -157,14 +159,17 @@ when changing the selected profile or a profile definition.
 The reusable security workflow starts with the required `Security policy
 integrity` job. On pull requests it compares every scanner configuration,
 ignore list, suppression ledger, and release-quality policy against the
-immutable base commit; all dependency, container, SBOM, secrets, and Semgrep
-consumers declare that job in `needs` before reading the checkout. Owner-authored
+immutable base commit; all dependency, container, Go vulnerability, SBOM, and
+secrets-baseline consumers in that workflow declare that job in `needs` before
+reading the checkout. Owner-authored
 policy changes remain visible for review, while external policy changes fail
 closed. Non-pull-request invocations pass this prerequisite without a base
 comparison because no untrusted merge ref is involved.
 
 `expected_duration_seconds` is currently an explicit upper-budget placeholder
-(`expected_timeout_minutes * 60`) until the CI timing ledger has enough history
+(at least `expected_timeout_minutes * 60`; currently equal for every job except
+`manual-mutation-stats` and `npm-audit`, which use `1800` s over a 25-minute
+timeout) until the CI timing ledger has enough history
 to replace it with measured p50/p95 data.  The distinction is intentional and
 must remain visible in reviews.  This is an open observability task, not a
 claim that CI speed is already fully optimized: the accountable owner is
@@ -172,7 +177,7 @@ claim that CI speed is already fully optimized: the accountable owner is
 JSON emitted by `ci-success` and rendered by
 `scripts/quality/render_ci_health_report.py`, and acceptance requires three
 comparable terminal runs on the same workflow topology with non-empty
-queue/setup/test/upload p50/p95, observed peak concurrency, retry/timeout
+queue/setup/test/artifact p50/p95, observed peak concurrency, retry/timeout
 classification and a recorded reason for every skip.  Only then may
 `expected_duration_seconds` be replaced with measured values through a
 reviewed catalog change.
@@ -207,9 +212,9 @@ privileged `workflow_dispatch`/`workflow_run` jobs; the canonical image builder
 is main-only and `reusable-build-and-sign.yml` uses a per-image BuildKit cache
 scope.  PR frontend npm caches use `frontend/package-lock.json`, while the
 release tool's npm cache uses the repository-root `package-lock.json`.
-`test_precommit_cache_cannot_cross_into_privileged_workflows` protects the two
-pre-commit namespaces, and `test_reusable_node_cache_never_restores_stale_node_modules`
-checks that the reusable npm cache contains only lock-bound package downloads.
+No focused contract test currently protects the two pre-commit namespaces;
+`test_reusable_node_cache_never_restores_stale_node_modules` checks that the
+reusable npm cache contains only lock-bound package downloads.
 This is not a complete cache-trust certification: no focused contract proves
 that every privileged consumer and cache backend cannot restore PR-writable
 state.  Keep that proof as an O3 acceptance item; different lockfile paths or

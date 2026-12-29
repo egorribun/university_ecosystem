@@ -10,10 +10,12 @@ sources that emit localized user text:
 - `app/core/localization/dictionary.py` backend RU/EN translation data.
 
 The product scan deliberately excludes tests, generated clients,
-vendors, build output, Python bytecode, and coverage. The exclusion is not silent: the report
-contains `scope.included`, `scope.excluded`, the excluded directory names, and
-the file-name patterns. Test and generated source therefore needs its own
-tests, while never becoming an implicit product-string allowlist.
+vendors, build output, and coverage, and reports `scope.included`,
+`scope.excluded`, `scope.excludedDirectories` (`SCOPE_EXCLUDED_DIRECTORIES`),
+and `scope.excludedFilePatterns`. Directory traversal (`SKIPPED_DIRECTORIES`)
+also omits `.git`, `.next`, and Python bytecode directories; they are not
+listed in `scope.excludedDirectories`. Test and generated source therefore needs
+its own tests, while never becoming an implicit product-string allowlist.
 
 ## Contracts
 
