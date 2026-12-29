@@ -88,7 +88,7 @@ function buildGenericNotification(url = "/", silent = false) {
       tag: NEUTRAL_NOTICE_TAG,
       // The same sentence does not alert a second time while it is still shown.
       renotify: false,
-      ...(silent ? { silent: true, vibrate: [] } : {}),
+      ...(silent ? { silent: true } : {}),
       data: { url },
     },
   }
@@ -175,7 +175,7 @@ export function initPushHandlers() {
           // Neutral on purpose: nothing from the message is shown.
           const fallback = buildGenericNotification(
             decision === "signed-out" ? pageAfterSignIn(notificationData.url) : undefined,
-            Boolean(options.silent || notificationData.dnd_suppressed)
+            options.silent === true || notificationData.dnd_suppressed === true
           )
           await self.registration.showNotification(fallback.title, fallback.options)
           return
