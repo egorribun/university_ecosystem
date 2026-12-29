@@ -154,10 +154,12 @@ async def _assert_chain(
             "0" * 64,
             *(row.hash for row in rows[:-1]),
         ]
-        result = await service.verify_chain_integrity(
-            observer, aggregate_type, aggregate_id
+        report = await service.verify_chains(observer, aggregate_type, aggregate_id)
+        chain_is_valid = (
+            report.is_valid
+            and report.chain_failures == ()
+            and report.head_problems == ()
         )
-        chain_is_valid = result == (True, None, None)
         assert chain_is_valid, "committed events must form a valid HMAC chain"
 
 
@@ -356,10 +358,12 @@ async def test_existing_head_and_snapshot_isolation_obey_the_writer_contract(
             "0" * 64,
             *(row.hash for row in rows[:-1]),
         ]
-        integrity = await service.verify_chain_integrity(
-            observer, "aud340", aggregate_id
+        report = await service.verify_chains(observer, "aud340", aggregate_id)
+        evidence["existing_head_hmac"] = (
+            report.is_valid
+            and report.chain_failures == ()
+            and report.head_problems == ()
         )
-        evidence["existing_head_hmac"] = integrity == (True, None, None)
 
     # Closed sequence/boolean receipt: no keys, payloads, hashes or raw errors.
     print("AUD340_WRITER_OBSERVATIONS=" + json.dumps(evidence, sort_keys=True))

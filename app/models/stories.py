@@ -16,7 +16,7 @@ from sqlalchemy import (
 )
 
 # Removed postgresql UUID import
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db.base import Base
 from app.models.constraints import max_length_check
@@ -72,8 +72,6 @@ class Story(Base, UUID7PrimaryKeyMixin):
         server_default=func.now(),
         index=True,
     )
-
-    created_by_user = relationship("User", lazy="noload")  # Avoid implicit load
 
     def __repr__(self) -> str:
         return (

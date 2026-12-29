@@ -13,7 +13,6 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-from typing import Any
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
@@ -182,12 +181,6 @@ class SecuritySettings(
     the individual concerns. All fields are loaded from environment variables
     via Pydantic BaseSettings.
     """
-
-    # ── ABAC & Subnet Security ─────────────────────────────────────────────
-    campus_subnets: list[str] | str = Field(
-        default_factory=lambda: ["192.168.0.0/16", "10.0.0.0/8", "127.0.0.1/32"]
-    )
-    control_work_grace_minutes: int = 15
 
     # ── Audit log ────────────────────────────────────────────────────────────
     # CFG-2 (audit 2026-03): Keep a conspicuous development-only sentinel as
@@ -421,10 +414,3 @@ class SecuritySettings(
                 "INTERNAL_HMAC_SECRET MUST be set in production to prevent identity spoofing (SSRF)."
             )
         return _validate_internal_hmac_secret_strength(v, label="INTERNAL_HMAC_SECRET")
-
-    @field_validator("campus_subnets", mode="before")
-    @classmethod
-    def _validate_campus_subnets(cls, v: Any) -> list[str]:
-        if v is None:
-            return ["192.168.0.0/16", "10.0.0.0/8", "127.0.0.1/32"]
-        return _coerce_str_list(v)

@@ -124,14 +124,10 @@ async def test_registration_create_returns_the_stored_profile(
     assert invited.education_path.institute == "Test Institute"
     assert plain.full_name == full_name
     # The caller's commit writes the invite update with the new account.
-    stored_invite = (
-        await db_session.execute(
-            select(models.InviteCode.is_used, models.InviteCode.used_by_user_id).where(
-                models.InviteCode.id == invite.id
-            )
-        )
-    ).one()
-    assert tuple(stored_invite) == (True, invited.id)
+    stored_invite = await db_session.scalar(
+        select(models.InviteCode.is_used).where(models.InviteCode.id == invite.id)
+    )
+    assert stored_invite is True
     assert await _stored_full_name(db_session, invited.id) == full_name
 
 

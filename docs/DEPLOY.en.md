@@ -706,6 +706,20 @@ reconciliation proof, and an explicit rollout applies the new values.
   must see every lesson: one that row-level security filters and that is not a
   member of `ue_rls_bypass` stops before any change. Downgrade restores the
   seven-day check.
+- Revision `202612290004` drops twelve redundant indexes concurrently (so reads
+  and writes continue; lock waits fail after 10 seconds, statement timeout
+  15 minutes, reset to `DEFAULT` afterwards), then inside a transaction (10
+  second lock wait, 60 second statement timeout) drops the retired
+  `user_stats` table and the unused columns `stored_events.trace_context`,
+  `messages.forwarded_from_chat_id`, `messages.forwarded_from_message_id`,
+  `invite_codes.used_by_user_id`, and `notification_deliveries.delivered_at`.
+  For a database already at `202612290003`, apply it before starting the
+  upgraded application; stop earlier instances first because they still map or
+  write those columns, and back up `user_stats` first if you need historical
+  rows. Downgrade recreates the empty table, columns, foreign keys, and
+  non-concurrent indexes (omitting `ONLY` on `notification_deliveries` so all
+  partitions receive the index), then rebuilds the twelve dropped indexes
+  concurrently.
 - Update the backend before ws-hub. The new ws-hub reports presence to the
   backend ([ADR-067](adr/ADR-067-presence-under-ws-hub.md)); the previous backend
   refuses those reports and still counts them against ws-hub's chat rate limit,

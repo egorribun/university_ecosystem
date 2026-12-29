@@ -675,11 +675,11 @@ async def test_c1_09_audit_service_falls_back_when_rust_raises_value_error() -> 
     rust_mock = MagicMock()
     rust_mock.verify_event_chain.side_effect = ValueError("surrogate or empty key")
     with patch.dict(sys.modules, {"rust_ext": rust_mock}):
-        valid, failed_id, err = await secure.verify_chain_integrity(db)
+        report = await secure.verify_chains(db)
 
-    assert valid is True
-    assert failed_id is None
-    assert err is None
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 # ---------------------------------------------------------------------------

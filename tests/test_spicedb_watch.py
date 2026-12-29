@@ -11,7 +11,6 @@ from app.core.spicedb_watch import (
     _INHERITING_TYPES,
     _invalidate_for_update,
     _watch_once,
-    get_watch_task_age,
     start_permission_watch,
 )
 
@@ -85,9 +84,7 @@ async def test_invalidate_for_update_full_pipeline():
         assert ("user-1", "folder", "fold-456", "read", "tenant-1", "campus-1") in cache
 
         # 2. Redis cache invalidation check
-        mock_redis_cache.invalidate.assert_called_once_with(
-            "auth:perms:user-1*", "auth:perms:user-1"
-        )
+        mock_redis_cache.invalidate.assert_called_once_with("auth:perms:user-1*")
 
         # 3. NATS disconnect control event check
         mock_ws_client.publish_control_event.assert_called_once_with(
@@ -275,24 +272,6 @@ async def test_start_permission_watch_loop():
                     mock_sleep.assert_called_once_with(1.0)
 
 
-def test_get_watch_task_age():
-    # Empty cache
-    with patch("app.auth.rbac._permission_cache", {}):
-        assert get_watch_task_age() is None
-
-    # Cache with entries
-    now = time.monotonic()
-    cache = {
-        ("user1", "resource", "1", "perm"): (True, now - 10.0),
-        ("user2", "resource", "2", "perm"): (True, now - 5.0),
-    }
-    with patch("app.auth.rbac._permission_cache", cache):
-        age = get_watch_task_age()
-        assert age is not None
-        # Age should correspond to oldest timestamp (now - 10.0) -> approx 10 seconds
-        assert 9.0 <= age <= 11.0
-
-
 @pytest.mark.anyio
 async def test_permission_grant_touch_evicts_caches_without_disconnecting_user():
     """OPERATION_TOUCH/CREATE grants must NOT disconnect user WebSockets."""
@@ -321,9 +300,7 @@ async def test_permission_grant_touch_evicts_caches_without_disconnecting_user()
         await _invalidate_for_update(mock_update, cache)
 
     assert cache == {}
-    mock_redis_cache.invalidate.assert_awaited_once_with(
-        "auth:perms:user-1*", "auth:perms:user-1"
-    )
+    mock_redis_cache.invalidate.assert_awaited_once_with("auth:perms:user-1*")
     mock_ws_client.publish_control_event.assert_not_awaited()
 
 

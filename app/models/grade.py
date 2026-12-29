@@ -20,7 +20,6 @@ class Grade(Base, UUID7PrimaryKeyMixin):
         PG_UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     subject: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     score: Mapped[float] = mapped_column(Float, nullable=False)

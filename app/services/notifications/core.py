@@ -136,7 +136,6 @@ def _build_delivery_row(
     channel: str = "webpush",
     subscription_id: uuid.UUID | None = None,
     attempted_at: dt.datetime | None = None,
-    delivered: bool = False,
     status_code: int | None = None,
     detail: str | None = None,
 ) -> dict[str, Any]:
@@ -155,7 +154,6 @@ def _build_delivery_row(
         "subscription_id": subscription_id,
         "status": status,
         "attempted_at": attempt_ts,
-        "delivered_at": attempt_ts if delivered else None,
         # Keep every delivery mapping structurally identical.  PostgreSQL's
         # multi-row INSERT compiler rejects heterogeneous mappings when a
         # nullable column appears in only some rows (e.g. a successful result

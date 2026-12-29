@@ -1,0 +1,380 @@
+"""The superfluous schema drop revision orders its DDL and matches the models."""
+
+from __future__ import annotations
+
+import importlib.util
+from contextlib import nullcontext
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+
+import pytest
+import sqlalchemy as sa
+
+from app import models
+from app.core.db.retained_table_metadata import (
+    RETAINED_TABLES,
+    build_migration_metadata,
+)
+from tests.test_bound_text_columns_migration import _statements
+
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATION_PATH = (
+    ROOT / "alembic" / "versions" / "202612290004_drop_superfluous_schema_objects.py"
+)
+
+DROPPED_INDEXES: tuple[tuple[str, str, str], ...] = (
+    ("ix_chat_participants_chat_id_user_id", "chat_participants", "chat_id, user_id"),
+    ("ix_user_push_topics_user_id", "user_push_topics", "user_id"),
+    ("ix_dead_letter_jobs_status", "dead_letter_jobs", "status"),
+    ("ix_event_attendance_event_id", "event_attendance", "event_id"),
+    ("ix_event_attendance_user_id", "event_attendance", "user_id"),
+    ("ix_events_starts_at", "events", "starts_at"),
+    ("ix_grades_student_id", "grades", "student_id"),
+    ("ix_news_likes_news_id", "news_likes", "news_id"),
+    ("ix_news_likes_user_id", "news_likes", "user_id"),
+    ("ix_schedule_group_id", "schedule", "group_id"),
+    ("ix_news_comments_news_id", "news_comments", "news_id"),
+    ("ix_news_comments_news_created", "news_comments", "news_id, created_at"),
+)
+
+USER_STATS_CLAUSES: tuple[str, ...] = (
+    "user_id uuid NOT NULL",
+    "attendance_percent double precision DEFAULT '0'::double precision NOT NULL",
+    "attendance_present integer DEFAULT 0 NOT NULL",
+    "attendance_total integer DEFAULT 0 NOT NULL",
+    "attendance_trend double precision DEFAULT '0'::double precision NOT NULL",
+    "grades_average double precision DEFAULT '0'::double precision NOT NULL",
+    "grades_trend double precision DEFAULT '0'::double precision NOT NULL",
+    "participation_events integer DEFAULT 0 NOT NULL",
+    "participation_hours double precision DEFAULT '0'::double precision NOT NULL",
+    "participation_groups integer DEFAULT 0 NOT NULL",
+    "participation_trend integer DEFAULT 0 NOT NULL",
+    "last_computed_at timestamp with time zone DEFAULT now() NOT NULL",
+    "CONSTRAINT user_stats_pkey PRIMARY KEY (user_id)",
+)
+
+RESTORED_COLUMNS: tuple[str, ...] = (
+    "ALTER TABLE public.stored_events ADD COLUMN IF NOT EXISTS trace_context json",
+    "ALTER TABLE public.messages ADD COLUMN IF NOT EXISTS forwarded_from_chat_id uuid",
+    (
+        "ALTER TABLE public.messages ADD COLUMN IF NOT EXISTS "
+        "forwarded_from_message_id uuid"
+    ),
+    "ALTER TABLE public.invite_codes ADD COLUMN IF NOT EXISTS used_by_user_id uuid",
+    (
+        "ALTER TABLE public.notification_deliveries ADD COLUMN IF NOT EXISTS "
+        "delivered_at timestamp with time zone"
+    ),
+)
+
+RESTORED_FKS: tuple[tuple[str, str, str], ...] = (
+    (
+        "user_stats_user_id_fkey",
+        "public.user_stats",
+        "FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE",
+    ),
+    (
+        "messages_forwarded_from_chat_id_fkey",
+        "public.messages",
+        "FOREIGN KEY (forwarded_from_chat_id) REFERENCES public.chats(id) "
+        "ON DELETE SET NULL",
+    ),
+    (
+        "messages_forwarded_from_message_id_fkey",
+        "public.messages",
+        "FOREIGN KEY (forwarded_from_message_id) REFERENCES public.messages(id) "
+        "ON DELETE SET NULL",
+    ),
+    (
+        "fk_invite_codes_used_by_user_id",
+        "public.invite_codes",
+        "FOREIGN KEY (used_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL",
+    ),
+)
+
+RESTORED_INDEXES: dict[str, str] = {
+    "ix_messages_forwarded_from_message_id": (
+        "CREATE INDEX IF NOT EXISTS ix_messages_forwarded_from_message_id "
+        "ON public.messages USING btree (forwarded_from_message_id)"
+    ),
+    "ix_invite_codes_used_by_user_id": (
+        "CREATE INDEX IF NOT EXISTS ix_invite_codes_used_by_user_id "
+        "ON public.invite_codes USING btree (used_by_user_id)"
+    ),
+    "ix_notification_deliveries_delivered_at": (
+        "CREATE INDEX IF NOT EXISTS ix_notification_deliveries_delivered_at "
+        "ON public.notification_deliveries USING btree (delivered_at)"
+    ),
+}
+
+
+def _migration() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "drop_superfluous_schema_objects", MIGRATION_PATH
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _find_index(statements: list[str], predicate: object) -> int:
+    assert callable(predicate)
+    matches = [idx for idx, stmt in enumerate(statements) if predicate(stmt)]
+    assert len(matches) == 1, matches
+    return matches[0]
+
+
+def test_revision_metadata() -> None:
+    migration = _migration()
+
+    assert migration.revision == "202612290004"
+    assert migration.down_revision == "202612290003"
+    assert migration.branch_labels is None
+    assert migration.depends_on is None
+    assert not hasattr(migration, "downgrade_policy")
+
+
+def test_upgrade_drops_indexes_concurrently_then_table_and_columns() -> None:
+    statements = _statements(_migration().upgrade)
+
+    assert statements == [
+        "COMMIT",
+        "SET lock_timeout = '10s'",
+        "SET statement_timeout = '15min'",
+        *(
+            f"DROP INDEX CONCURRENTLY IF EXISTS public.{name}"
+            for name, _, _ in DROPPED_INDEXES
+        ),
+        "SET lock_timeout = DEFAULT",
+        "SET statement_timeout = DEFAULT",
+        "BEGIN",
+        "SET LOCAL lock_timeout = '10s'",
+        "SET LOCAL statement_timeout = '60s'",
+        "DROP TABLE IF EXISTS public.user_stats",
+        "ALTER TABLE public.stored_events DROP COLUMN IF EXISTS trace_context",
+        "ALTER TABLE public.messages DROP COLUMN IF EXISTS forwarded_from_chat_id",
+        "ALTER TABLE public.messages DROP COLUMN IF EXISTS forwarded_from_message_id",
+        "ALTER TABLE public.invite_codes DROP COLUMN IF EXISTS used_by_user_id",
+        "ALTER TABLE public.notification_deliveries DROP COLUMN IF EXISTS delivered_at",
+    ]
+    assert statements.count("COMMIT") == statements.count("BEGIN") == 1
+
+
+def test_upgrade_resets_session_timeouts_if_autocommit_step_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    migration = _migration()
+    executed: list[str] = []
+
+    def _execute(statement: object) -> None:
+        normalized = " ".join(str(statement).split())
+        executed.append(normalized)
+        if "DROP INDEX CONCURRENTLY" in normalized:
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(migration.op, "execute", _execute)
+    monkeypatch.setattr(
+        migration.op,
+        "get_context",
+        lambda: SimpleNamespace(autocommit_block=nullcontext),
+    )
+
+    with pytest.raises(RuntimeError, match="boom"):
+        migration.upgrade()
+
+    assert executed[-3].startswith("DROP INDEX CONCURRENTLY IF EXISTS ")
+    assert executed[-2:] == [
+        "SET lock_timeout = DEFAULT",
+        "SET statement_timeout = DEFAULT",
+    ]
+
+
+def test_downgrade_restores_table_columns_fks_then_indexes_concurrently() -> None:
+    statements = _statements(_migration().downgrade)
+
+    assert statements.count("COMMIT") == statements.count("BEGIN") == 1
+    commit_idx = statements.index("COMMIT")
+    phase1 = statements[:commit_idx]
+    phase2 = statements[commit_idx:]
+
+    assert phase1[:2] == [
+        "SET LOCAL lock_timeout = '10s'",
+        "SET LOCAL statement_timeout = '60s'",
+    ]
+    assert all(
+        "ADD CONSTRAINT" not in stmt or stmt.startswith("DO $$") for stmt in phase1
+    )
+
+    user_stats_idx = _find_index(
+        phase1,
+        lambda stmt: stmt.startswith("CREATE TABLE IF NOT EXISTS public.user_stats ("),
+    )
+    user_stats_sql = phase1[user_stats_idx]
+    for clause in USER_STATS_CLAUSES:
+        assert clause in user_stats_sql
+
+    column_indices = {
+        stmt: _find_index(phase1, lambda candidate, target=stmt: candidate == target)
+        for stmt in RESTORED_COLUMNS
+    }
+
+    fk_indices: dict[str, int] = {}
+    for fk_name, table_name, fk_clause in RESTORED_FKS:
+        fk_idx = _find_index(
+            phase1,
+            lambda stmt, name=fk_name: stmt.startswith("DO $$") and name in stmt,
+        )
+        fk_sql = phase1[fk_idx]
+        assert "pg_constraint" in fk_sql
+        assert f"ALTER TABLE {table_name}" in fk_sql or (
+            f"ALTER TABLE ONLY {table_name}" in fk_sql
+        )
+        assert f"ADD CONSTRAINT {fk_name} {fk_clause}" in fk_sql
+        fk_indices[fk_name] = fk_idx
+
+    index_indices = {
+        name: _find_index(phase1, lambda stmt, target=ddl: stmt == target)
+        for name, ddl in RESTORED_INDEXES.items()
+    }
+    assert (
+        "ON ONLY"
+        not in phase1[index_indices["ix_notification_deliveries_delivered_at"]]
+    )
+    assert not any(
+        stmt.startswith("CREATE INDEX") and "ON ONLY" in stmt for stmt in phase1
+    )
+
+    assert user_stats_idx < fk_indices["user_stats_user_id_fkey"]
+    assert (
+        column_indices[RESTORED_COLUMNS[1]]
+        < fk_indices["messages_forwarded_from_chat_id_fkey"]
+    )
+    assert (
+        column_indices[RESTORED_COLUMNS[2]]
+        < fk_indices["messages_forwarded_from_message_id_fkey"]
+    )
+    assert (
+        column_indices[RESTORED_COLUMNS[2]]
+        < index_indices["ix_messages_forwarded_from_message_id"]
+    )
+    assert (
+        column_indices[RESTORED_COLUMNS[3]]
+        < fk_indices["fk_invite_codes_used_by_user_id"]
+    )
+    assert (
+        column_indices[RESTORED_COLUMNS[3]]
+        < index_indices["ix_invite_codes_used_by_user_id"]
+    )
+    assert (
+        column_indices[RESTORED_COLUMNS[4]]
+        < index_indices["ix_notification_deliveries_delivered_at"]
+    )
+
+    assert phase2 == [
+        "COMMIT",
+        "SET lock_timeout = '10s'",
+        "SET statement_timeout = '15min'",
+        *(
+            f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} "
+            f"ON public.{table} USING btree ({cols})"
+            for name, table, cols in DROPPED_INDEXES
+        ),
+        "SET lock_timeout = DEFAULT",
+        "SET statement_timeout = DEFAULT",
+        "BEGIN",
+    ]
+
+
+def test_downgrade_resets_session_timeouts_if_autocommit_step_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    migration = _migration()
+    executed: list[str] = []
+
+    def _execute(statement: object) -> None:
+        normalized = " ".join(str(statement).split())
+        executed.append(normalized)
+        if "CREATE INDEX CONCURRENTLY" in normalized:
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(migration.op, "execute", _execute)
+    monkeypatch.setattr(
+        migration.op,
+        "get_context",
+        lambda: SimpleNamespace(autocommit_block=nullcontext),
+    )
+
+    with pytest.raises(RuntimeError, match="boom"):
+        migration.downgrade()
+
+    assert executed[-3].startswith("CREATE INDEX CONCURRENTLY IF NOT EXISTS ")
+    assert executed[-2:] == [
+        "SET lock_timeout = DEFAULT",
+        "SET statement_timeout = DEFAULT",
+    ]
+
+
+@pytest.mark.parametrize("dialect_name", ["postgresql", "sqlite"])
+def test_migration_metadata_omits_user_stats_and_dropped_indexes(
+    dialect_name: str,
+) -> None:
+    assert "user_stats" not in RETAINED_TABLES
+    metadata = build_migration_metadata(models.Base.metadata, dialect_name=dialect_name)
+    assert "user_stats" not in metadata.tables
+
+    all_index_names = {
+        index.name for table in metadata.tables.values() for index in table.indexes
+    }
+    dropped_names = {name for name, _, _ in DROPPED_INDEXES}
+    assert dropped_names.isdisjoint(all_index_names)
+
+    chat_participants_indexes = {
+        index.name for index in metadata.tables["chat_participants"].indexes
+    }
+    assert "ix_chat_participants_chat_id_user_id" not in chat_participants_indexes
+
+    news_comments_indexes = {
+        index.name for index in metadata.tables["news_comments"].indexes
+    }
+    assert "ix_news_comments_news_id" not in news_comments_indexes
+    assert "ix_news_comments_news_created" not in news_comments_indexes
+
+
+def test_models_drop_unused_columns_and_declare_comment_cursor_index() -> None:
+    assert "trace_context" not in models.StoredEvent.__table__.c
+    assert "forwarded_from_chat_id" not in models.Message.__table__.c
+    assert "forwarded_from_message_id" not in models.Message.__table__.c
+    assert "used_by_user_id" not in models.InviteCode.__table__.c
+    assert "delivered_at" not in models.NotificationDelivery.__table__.c
+
+    comment_indexes = {
+        index.name: index for index in models.NewsComment.__table__.indexes
+    }
+    assert "idx_news_comment_cursor" in comment_indexes
+    cursor_index = comment_indexes["idx_news_comment_cursor"]
+    assert cursor_index.unique is False
+    assert [col.name for col in cursor_index.columns] == [
+        "news_id",
+        "created_at",
+        "id",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("table", "expected_fk_name"),
+    [
+        (models.EventAttendance.__table__, "fk_event_attendance_user_id"),
+        (models.NewsLike.__table__, "fk_news_likes_user_id"),
+    ],
+)
+def test_models_preserve_user_foreign_keys_with_cascade(
+    table: sa.Table, expected_fk_name: str
+) -> None:
+    foreign_keys = list(table.c.user_id.foreign_keys)
+    assert len(foreign_keys) == 1
+    foreign_key = foreign_keys[0]
+    assert foreign_key.constraint is not None
+    assert foreign_key.constraint.name == expected_fk_name
+    assert foreign_key.target_fullname == "users.id"
+    assert foreign_key.ondelete == "CASCADE"

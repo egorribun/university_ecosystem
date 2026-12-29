@@ -14,12 +14,11 @@ from sqlalchemy.event import listens_for
 from sqlalchemy.sql import ClauseElement
 
 from app import models
-from app.api.ws import connection_manager, presence
+from app.api.ws import connection_manager
 from app.core import events
 from app.core.events import (
     AttachmentCleanupRequested,
     ChatDeleted,
-    ChatParticipantCacheInvalidation,
     ChatParticipantRemoved,
     EventCreated,
     MessageDeleted,
@@ -100,26 +99,6 @@ async def test_comment_notification_loads_news_and_author_by_foreign_keys(
     assert session.commit_calls == 1
 
 
-async def test_shared_cache_invalidation_is_not_reported(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        presence,
-        "invalidate_participant_caches_strict",
-        AsyncMock(return_value="shared"),
-    )
-    log = MagicMock()
-    monkeypatch.setattr(event_handlers, "logger", log)
-
-    await event_handlers.handle_chat_participant_cache_invalidation(
-        events.ChatParticipantCacheInvalidation(
-            chat_id=uuid4(), participant_ids=[uuid4()], cache_key_version=1
-        )
-    )
-
-    log.info.assert_not_called()
-
-
 def test_every_event_type_is_subscribed_to_its_handlers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -157,9 +136,6 @@ def test_every_event_type_is_subscribed_to_its_handlers(
         "NOTIFICATION_DEAD_LETTER_PURGE": audit_only,
         "chat.deleted": [handlers.handle_chat_deleted],
         "chat.participant_removed": [handlers.handle_chat_participant_removed],
-        "chat.participant_cache_invalidation": [
-            handlers.handle_chat_participant_cache_invalidation
-        ],
         "chat.attachment_cleanup_requested": [
             handlers.handle_attachment_cleanup_requested
         ],
@@ -634,44 +610,6 @@ async def test_handle_chat_participant_removed_rejects_missing_ids_and_invalidat
         event_id=event.event_id,
         raise_on_failure=True,
     )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("scope", "expect_log"),
-    [
-        ("shared", False),
-        ("SHARED", True),
-        ("local", True),
-    ],
-)
-async def test_handle_chat_participant_cache_invalidation_logs_only_non_shared_scope(
-    monkeypatch: pytest.MonkeyPatch,
-    scope: str,
-    expect_log: bool,
-) -> None:
-    monkeypatch.setattr(
-        presence,
-        "invalidate_participant_caches_strict",
-        AsyncMock(return_value=scope),
-    )
-    event = ChatParticipantCacheInvalidation(
-        chat_id=uuid4(),
-        participant_ids=[uuid4()],
-        cache_key_version=1,
-    )
-
-    with captured_log_events(event_handlers) as events:
-        await event_handlers.handle_chat_participant_cache_invalidation(event)
-
-    if expect_log:
-        assert len(events) == 1
-        payload = events[0]
-        assert payload.get("event") == "chat_cache_invalidation_local_scope"
-        assert payload.get("log_level") == "info"
-        assert payload.get("scope") == scope
-    else:
-        assert events == []
 
 
 async def test_handlers_log_which_records_they_saw(

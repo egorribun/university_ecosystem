@@ -196,10 +196,7 @@ def test_a_cut_off_last_record_is_found(stand: _Stand) -> None:
     assert [problem.fault for problem in report.head_problems] == [
         AuditHeadFault.SHORTENED
     ]
-    valid, _event, error = stand.commit("ue_app", _SIGNER.verify_chain_integrity)
-    assert valid is False
-    assert error is not None
-    assert "no longer holds record 3" in error
+    assert "no longer holds record 3" in report.head_problems[0].message
 
     # The next write does not hide the cut.
     stand.commit("ue_app", lambda db: _write(db, "g-1", 2))

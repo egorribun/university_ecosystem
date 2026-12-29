@@ -420,12 +420,6 @@ class InviteCode(Base, UUID7PrimaryKeyMixin):
         server_default=func.now(),
         index=True,
     )
-    used_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        index=True,
-        nullable=True,
-    )
 
     def __init__(self, **kwargs: Any) -> None:
         kwargs.pop("_allow_system_managed_assignment", None)

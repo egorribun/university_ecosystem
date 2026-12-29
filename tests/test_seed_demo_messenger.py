@@ -7,7 +7,6 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from app.api.ws import presence
 from app.auth.security import verify_password_sync
 from app.models.chat import Chat
 from app.models.enums import UserRole
@@ -165,15 +164,6 @@ async def test_demo_peer_and_dm_are_owned_idempotent_and_preserve_custom_fields(
         "token_urlsafe",
         lambda _length: "synthetic-discarded-demo-input",
     )
-    invalidations: list[tuple[str, tuple[object, ...]]] = []
-
-    async def record_invalidation(chat_id, participant_ids) -> None:
-        invalidations.append(("chat", (chat_id,)))
-        invalidations.append(("presence", participant_ids))
-
-    monkeypatch.setattr(
-        seed_demo_data, "_invalidate_demo_chat_caches", record_invalidation
-    )
 
     group = SimpleNamespace(id=uuid4())
     owner_hash_marker = make_test_marker(length=20)
@@ -255,7 +245,6 @@ async def test_demo_peer_and_dm_are_owned_idempotent_and_preserve_custom_fields(
     assert peer_education.program == "Synthetic user-edited program"
     assert peer_education.record_book_number == "SYNTHETIC-USER-EDITED-008"
     assert len(database.chats) == 2
-    assert invalidations == [("chat", (dm.id,)), ("presence", (owner.id, peer.id))]
 
 
 @pytest.mark.asyncio
@@ -387,28 +376,3 @@ def test_messenger_demo_seed_requires_a_verified_live_stand(
     monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
     monkeypatch.delenv("UE_SEED_TARGET", raising=False)
     assert not seed_demo_data._is_live_stand_demo_target(project)
-
-
-@pytest.mark.asyncio
-async def test_dm_cache_invalidation_uses_existing_presence_hooks(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    chat_id = uuid4()
-    participant_ids = (uuid4(), uuid4())
-    invalidations: list[tuple[str, tuple[object, ...]]] = []
-
-    async def record_chat(chat_id: UUID) -> None:
-        invalidations.append(("chat", (chat_id,)))
-
-    async def record_presence(*user_ids: UUID) -> None:
-        invalidations.append(("presence", user_ids))
-
-    monkeypatch.setattr(presence, "invalidate_chat_participants_cache", record_chat)
-    monkeypatch.setattr(presence, "invalidate_presence_audience_cache", record_presence)
-
-    await seed_demo_data._invalidate_demo_chat_caches(chat_id, participant_ids)
-
-    assert invalidations == [
-        ("chat", (chat_id,)),
-        ("presence", participant_ids),
-    ]

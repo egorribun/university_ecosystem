@@ -460,7 +460,7 @@ SEARCHED = frozenset(
     schedule.teacher schedule.weekday
     stored_events.aggregate_id stored_events.event_type
     stored_events.last_error stored_events.metadata stored_events.payload
-    stored_events.subject stored_events.trace_context
+    stored_events.subject
     stories.cover_url stories.cta_url stories.short_text stories.short_text_en
     stories.title stories.title_en
     tenants.domain tenants.name

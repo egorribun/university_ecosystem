@@ -68,7 +68,7 @@ def create_mock_event(event_id=None):
     mock_event.about = "About RU"
     mock_event.about_en = "About EN"
     mock_event.files = []
-    mock_event.attendance = []
+
     return mock_event
 
 

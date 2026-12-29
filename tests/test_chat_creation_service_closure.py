@@ -168,20 +168,10 @@ async def test_create_chat_creates_and_hydrates_presence():
     lock = AsyncMock(return_value=True)
     cache = _cache(lock=lock)
 
-    with (
-        patch(
-            "app.services.chat.creation_service.invalidate_chat_participants_cache",
-            new_callable=AsyncMock,
-        ) as invalidate_chat,
-        patch(
-            "app.services.chat.creation_service.invalidate_presence_audience_cache",
-            new_callable=AsyncMock,
-        ) as invalidate_audience,
-        patch(
-            "app.services.chat.creation_service.build_presence_map",
-            new_callable=AsyncMock,
-            return_value={people[0].id: PresenceStatus(active=True)},
-        ),
+    with patch(
+        "app.services.chat.creation_service.build_presence_map",
+        new_callable=AsyncMock,
+        return_value={people[0].id: PresenceStatus(active=True)},
     ):
         result = await ChatCreationService(uow, "db", cache).create_chat(
             user, participant_id, "en"
@@ -189,8 +179,6 @@ async def test_create_chat_creates_and_hydrates_presence():
 
     assert result.presence[people[0].id].active is True
     assert result.presence[people[1].id].active is False
-    invalidate_chat.assert_awaited_once_with(created.id)
-    invalidate_audience.assert_awaited_once_with(user.id, participant_id)
     uow.commit.assert_awaited_once()
 
 
@@ -225,20 +213,10 @@ async def test_create_group_deduplicates_creator_and_members():
     uow.chats.create_group = AsyncMock(return_value=created)
     service = ChatCreationService(uow, "db", MagicMock())
 
-    with (
-        patch(
-            "app.services.chat.creation_service.invalidate_chat_participants_cache",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            "app.services.chat.creation_service.invalidate_presence_audience_cache",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            "app.services.chat.creation_service.build_presence_map",
-            new_callable=AsyncMock,
-            return_value={},
-        ),
+    with patch(
+        "app.services.chat.creation_service.build_presence_map",
+        new_callable=AsyncMock,
+        return_value={},
     ):
         result = await service.create_group(
             creator,
@@ -254,16 +232,12 @@ async def test_create_group_deduplicates_creator_and_members():
 
 @contextmanager
 def _quiet_fan_out(presence: dict | None = None):
-    """Replace cache invalidation and presence reads; yield the three doubles."""
+    """Replace presence reads; yield the presence lookup double."""
     module = "app.services.chat.creation_service"
-    with (
-        patch(f"{module}.invalidate_chat_participants_cache", AsyncMock()) as chat,
-        patch(f"{module}.invalidate_presence_audience_cache", AsyncMock()) as audience,
-        patch(
-            f"{module}.build_presence_map", AsyncMock(return_value=presence or {})
-        ) as lookup,
-    ):
-        yield chat, audience, lookup
+    with patch(
+        f"{module}.build_presence_map", AsyncMock(return_value=presence or {})
+    ) as lookup:
+        yield lookup
 
 
 def _dm_setup(user, participant_id, *, existing=None, created=None, acquire=None):
@@ -360,7 +334,7 @@ async def test_a_direct_chat_answer_carries_the_stored_fields(found):
     # A lock that cannot be released any more does not fail the request.
     cache._test_lock.release.side_effect = RuntimeError("lock expired")
 
-    with _quiet_fan_out({participant_id: PresenceStatus(active=True)}) as doubles:
+    with _quiet_fan_out({participant_id: PresenceStatus(active=True)}) as lookup:
         result = await service.create_chat(user, participant_id, "en")
 
     assert (result.id, result.chat_type, result.name, result.created_by) == (
@@ -371,9 +345,6 @@ async def test_a_direct_chat_answer_carries_the_stored_fields(found):
     )
     cache._test_lock.release.assert_awaited_once_with()
     if found == "new":
-        chat_cache, audience_cache, lookup = doubles
-        chat_cache.assert_awaited_once_with(stored.id)
-        audience_cache.assert_awaited_once_with(user.id, participant_id)
         lookup.assert_awaited_once_with([user.id, participant_id], db=session)
         assert {key: value.active for key, value in result.presence.items()} == {
             user.id: False,
@@ -394,14 +365,11 @@ async def test_a_new_group_announces_itself_and_shows_who_is_online():
     session = AsyncMock()
     everyone = [creator.id, first_id, second_id]
 
-    with _quiet_fan_out({second_id: PresenceStatus(active=True)}) as doubles:
+    with _quiet_fan_out({second_id: PresenceStatus(active=True)}) as lookup:
         result = await ChatCreationService(uow, session, MagicMock()).create_group(
             creator, "Team", [first_id, second_id], "en"
         )
 
-    chat_cache, audience_cache, lookup = doubles
-    chat_cache.assert_awaited_once_with(created.id)
-    audience_cache.assert_awaited_once_with(*everyone)
     lookup.assert_awaited_once_with(everyone, db=session)
     uow.chats.create_group.assert_awaited_once_with(creator, "Team", members)
     assert (result.id, result.chat_type, result.name, result.created_by) == (
@@ -522,20 +490,10 @@ async def test_a_new_chat_is_answered_as_it_was_stored():
     uow.chats.find_existing_dm = AsyncMock(return_value=None)
     uow.chats.create_chat = AsyncMock(return_value=created)
 
-    with (
-        patch(
-            "app.services.chat.creation_service.invalidate_chat_participants_cache",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            "app.services.chat.creation_service.invalidate_presence_audience_cache",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            "app.services.chat.creation_service.build_presence_map",
-            new_callable=AsyncMock,
-            return_value={},
-        ),
+    with patch(
+        "app.services.chat.creation_service.build_presence_map",
+        new_callable=AsyncMock,
+        return_value={},
     ):
         result = await ChatCreationService(
             uow, "db", _cache(lock=AsyncMock(return_value=True))

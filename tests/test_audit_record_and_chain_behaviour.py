@@ -345,18 +345,6 @@ def test_a_row_without_signature_is_unsigned(signer: SecureAuditService) -> None
     assert signer.signature_status(_log_row()).signature_scheme == "unsigned"
 
 
-@pytest.mark.parametrize(
-    ("signature", "covered"),
-    [("v2:abc", True), ("abc", False), ("", False), (None, False)],
-)
-def test_only_a_v2_signature_covers_metadata(
-    signature: str | None, covered: bool
-) -> None:
-    row = _log_row(signature=signature)
-
-    assert SecureAuditService.signature_covers_metadata(row) is covered
-
-
 def test_the_canonical_event_is_fixed_byte_for_byte() -> None:
     assert SecureAuditService.canonicalize_event_payload(7, 8, 9, {"b": 2, "a": 1}) == (
         '{"aggregate_id":"8","aggregate_type":"7","event_type":"9",'
@@ -665,11 +653,13 @@ async def test_every_row_is_verified_exactly_once_in_chain_order(
     expected = await _seed_pages(db_session, signer)
     pages = _Pages(db_session)
 
-    result = await signer.verify_chain_integrity(
+    report = await signer.verify_chains(
         pages, aggregate_type="paged", batch_size=batch_size
     )
 
-    assert result == (True, None, None)
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
     size = max(1, batch_size)
     assert [row for page in pages.pages for row in page] == expected
     assert all(len(page) <= size for page in pages.pages)
@@ -685,7 +675,7 @@ async def test_one_page_holds_a_thousand_rows_by_default(
         statements.append(statement)
         return SimpleNamespace(all=list, scalars=lambda: SimpleNamespace(all=list))
 
-    await signer.verify_chain_integrity(SimpleNamespace(execute=execute))
+    await signer.verify_chains(SimpleNamespace(execute=execute))
 
     # A page of records, then a page of the marks of chains that no page could hold.
     assert [list(s.compile().params.values()) for s in statements] == [[1000], [1000]]

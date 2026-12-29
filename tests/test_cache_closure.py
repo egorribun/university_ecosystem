@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -108,49 +107,6 @@ async def test_tiered_cache_l1_hit_l2_backfill_and_miss() -> None:
 
     l2.get.return_value = None
     assert await tiered.get("key") is None
-
-
-@pytest.mark.asyncio
-async def test_cached_decorator_uses_distinct_tiered_l1_ttl() -> None:
-    from app.deps.cache import TieredCache, cached
-
-    l1 = AsyncMock()
-    l2 = AsyncMock()
-    cache = TieredCache(l1, l2)
-    cache.get = AsyncMock(return_value=None)
-
-    @cached(
-        prefix="closure",
-        ttl=timedelta(seconds=20),
-        _l1_ttl=timedelta(seconds=3),
-    )
-    async def load(value: int) -> dict[str, int]:
-        return {"value": value}
-
-    with patch("app.deps.cache.get_cache", return_value=cache):
-        result = await load(7)
-    assert result == {"value": 7}
-    l2.set.assert_awaited_once_with("closure:7", result, ttl=20)
-    l1.set.assert_awaited_once_with("closure:7", result, ttl=3)
-
-
-@pytest.mark.asyncio
-async def test_cached_decorator_includes_receiver_in_bound_method_key() -> None:
-    from app.deps.cache import cached
-
-    cache = AsyncMock()
-    cache.enabled = True
-    cache.get.return_value = None
-
-    class Loader:
-        @cached(prefix="bound")
-        async def load(self, value: int) -> int:
-            return value
-
-    loader = Loader()
-    with patch("app.deps.cache.get_cache", return_value=cache):
-        assert await loader.load(4) == 4
-    cache.set.assert_awaited_once_with(f"bound:{loader}:4", 4, ttl=None)
 
 
 def test_get_cache_inner_double_check() -> None:

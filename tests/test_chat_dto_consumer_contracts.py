@@ -239,19 +239,9 @@ async def test_direct_chat_service_serialization_with_profile_state(
     client = SimpleNamespace(lock=MagicMock(return_value=lock))
     cache = SimpleNamespace(_get_client=AsyncMock(return_value=client))
     service = ChatCreationService(uow_from_session(db_session), db_session, cache)
-    with (
-        patch(
-            "app.services.chat.creation_service.invalidate_chat_participants_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.invalidate_presence_audience_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.build_presence_map",
-            new=AsyncMock(return_value={}),
-        ),
+    with patch(
+        "app.services.chat.creation_service.build_presence_map",
+        new=AsyncMock(return_value={}),
     ):
         result = await service.create_chat(users[ids.owner], ids.peer, "en")
     db_session.expunge_all()

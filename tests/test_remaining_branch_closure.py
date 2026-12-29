@@ -8,9 +8,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
-from starlette.responses import Response
-
-from app.core.middleware.response_hardening import http_response_hardening
 
 
 def test_reset_mfa_audit_without_extra_payload():
@@ -77,26 +74,6 @@ async def test_reset_mfa_changed_without_notification():
     publish_revocations.assert_awaited_once_with(pending)
     assert events == ["publish", "commit"]
     audit_cli.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_response_hardening_options_without_requested_headers():
-    request = MagicMock()
-    request.url.path = "/api/v1/health"
-    request.method = "OPTIONS"
-    request.headers = {}
-
-    async def call_next(_request):
-        response = Response(status_code=200)
-        response.headers["access-control-allow-origin"] = "https://example.com"
-        return response
-
-    response = await http_response_hardening(request, call_next)
-
-    vary = response.headers["Vary"]
-    assert "Origin" in vary
-    assert "Access-Control-Request-Method" in vary
-    assert "Access-Control-Request-Headers" not in vary
 
 
 def test_middleware_setup_handles_missing_proxy_headers_dependency(monkeypatch):

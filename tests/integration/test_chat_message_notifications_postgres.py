@@ -251,12 +251,9 @@ async def test_moderator_clear_and_delete_remove_the_chats_entries_only(
         await _bulk_entries(db_session, elsewhere_id, peer_id)
         # A different kind of entry that links to this chat and shares a key.
         await _bulk_entries(db_session, chat_id, peer_id, kind="event.reminder")
-        for target in (
-            "app.services.chat.command_service.invalidate_chat_participants_cache",
-            "app.services.chat.command_service.invalidate_presence_audience_cache",
-            "app.services.ws_hub_client.invalidate_ws_hub_cache",
-        ):
-            monkeypatch.setattr(target, AsyncMock())
+        monkeypatch.setattr(
+            "app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()
+        )
         await db_session.refresh(admin)
 
         service = ChatMaintenanceService(

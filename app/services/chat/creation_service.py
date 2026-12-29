@@ -22,11 +22,7 @@ if TYPE_CHECKING:
     from app.schemas.dtos.chat import ChatDTO, ChatParticipantDTO
 
 from app.api.validation import ensure_exists, raise_validation_error
-from app.api.ws.presence import (
-    build_presence_map,
-    invalidate_chat_participants_cache,
-    invalidate_presence_audience_cache,
-)
+from app.api.ws.presence import build_presence_map
 from app.core.config import settings
 from app.core.exceptions import BusinessRuleViolation
 from app.core.protocols import AsyncDatabaseSession
@@ -178,10 +174,6 @@ class ChatCreationService:
                 ):  # RZ-22-01-JUSTIFIED: best-effort cleanup — lock release after chat creation
                     await lock.release()
 
-        participant_ids: list[uuid.UUID] = [p.id for p in new_chat.participants]
-        await invalidate_chat_participants_cache(new_chat.id)
-        await invalidate_presence_audience_cache(*participant_ids)
-
         presence_map = await build_presence_map(
             [p.id for p in new_chat.participants], db=self.session
         )
@@ -216,7 +208,7 @@ class ChatCreationService:
         *other* members, de-duplicated with the creator dropped. Enforces the
         settings.chat_group_min_members..max_members total-size bound (creator +
         distinct members), then mirrors create_chat's post-commit
-        cache-invalidation + presence-hydration.
+        presence hydration.
         """
         clean_name = name.strip()
         if not clean_name:
@@ -259,8 +251,6 @@ class ChatCreationService:
             await self.uow.commit()
 
         participant_ids_all: list[uuid.UUID] = [p.id for p in new_chat.participants]
-        await invalidate_chat_participants_cache(new_chat.id)
-        await invalidate_presence_audience_cache(*participant_ids_all)
 
         presence_map = await build_presence_map(participant_ids_all, db=self.session)
 

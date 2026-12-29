@@ -171,8 +171,6 @@ async def test_chat_list_resolves_uuid_last_message_without_coercion(
         deleted_at=_NOW if deleted else None,
         reply_to_message_id=reply_target.id,
         forwarded_from_name="Original sender",
-        forwarded_from_chat_id=hidden.id,
-        forwarded_from_message_id=original.id,
     )
     db_session.add(latest)
     await db_session.flush()

@@ -70,17 +70,11 @@ from app.api.validation import (
     raise_validation_error,
 )
 from app.api.ws.connection_manager import manager as ws_manager
-from app.api.ws.presence import (
-    invalidate_chat_participants_cache,
-    invalidate_participant_caches_strict,
-    invalidate_presence_audience_cache,
-)
 from app.core.chat_constants import CHAT_ATTACHMENT_FILENAME_MAX_LENGTH
 from app.core.config import settings
 from app.core.events import EventEmitterMixin, MessageSent
 from app.core.localization import normalize_locale
 from app.core.logging import get_logger
-from app.deps.cache import StrictCacheInvalidationError, current_cache_key_version
 from app.models import Message
 from app.models.chat import Attachment
 from app.models.enums import UserRole
@@ -101,7 +95,6 @@ from app.services.chat.group_deletion import (
 
 logger = get_logger(__name__)
 
-_MEMBERSHIP_CACHE_BATCH_SIZE = 128
 # Width of messages.forwarded_from_name; a user name may be longer.
 _FORWARDED_FROM_NAME_LENGTH = 128
 _MEMBERSHIP_FAST_PATH_SECONDS = 2.0
@@ -1041,14 +1034,10 @@ class ChatMessageDispatcher:
                     chat_id=dest_chat_id,
                     sender_id=user.id,
                     content=src.content,
-                    # Snapshot the ORIGINAL sender's name (the only forwarded-from datum
-                    # the FE renders), resolved via the profile-loaded batch above. The
-                    # audit-only *_id columns record provenance but are never serialized
-                    # / dereferenced cross-chat (privacy).
+                    # Snapshot the original sender's name (the only forwarded-from
+                    # datum stored or rendered), resolved via the batch above.
                     forwarded_from_name=sender_name
                     and sender_name[:_FORWARDED_FROM_NAME_LENGTH],
-                    forwarded_from_chat_id=source_chat_id,
-                    forwarded_from_message_id=src.id,
                 )
                 await self.repository.create_message(message)
                 # Record the event right after the flush (see send_message /
@@ -1490,9 +1479,6 @@ class ChatMaintenanceService:
             raise
 
         if added:
-            await invalidate_chat_participants_cache(chat_id)
-            await invalidate_presence_audience_cache(new_user_id, *participant_ids)
-
             from app.services.ws_hub_client import invalidate_ws_hub_cache
 
             try:
@@ -1530,14 +1516,11 @@ class ChatMaintenanceService:
         """Remove a member from a group.
 
         The owner (created_by) may remove anyone; any member may remove themselves
-        (leave); anyone else → 403 remove_forbidden. After commit, invalidate the
-        same caches as add (security invariant). A permitted no-op retries the
-        fast cache cleanup without creating additional outbox events.
+        (leave); anyone else → 403 remove_forbidden.
 
         When the last member leaves, the group goes with its messages and files
         in this same transaction; erased accounts do not keep a group alive.
         """
-        from app.core.events import ChatParticipantCacheInvalidation
         from app.core.events import ChatParticipantRemoved as _ChatParticipantRemoved
         from app.models.domain_events import StoredEvent as _StoredEvent
         from app.utils.uuid_v7 import generate_uuid7 as _generate_uuid7
@@ -1549,8 +1532,6 @@ class ChatMaintenanceService:
             if target_user_id != user_id and snapshot.created_by != user_id:
                 raise_forbidden(locale, "errors.chat.remove_forbidden")
 
-            participant_ids = sorted(set(snapshot.participant_ids) | {target_user_id})
-            cache_version = current_cache_key_version()
             others = [p for p in snapshot.participant_ids if p != target_user_id]
             # The roster is locked: whoever leaves or adds at the same moment
             # waits, then sees what this transaction did.
@@ -1595,28 +1576,6 @@ class ChatMaintenanceService:
                         },
                     )
                 )
-                for start in range(
-                    0, len(participant_ids), _MEMBERSHIP_CACHE_BATCH_SIZE
-                ):
-                    cache_event_id = _generate_uuid7()
-                    batch = participant_ids[
-                        start : start + _MEMBERSHIP_CACHE_BATCH_SIZE
-                    ]
-                    self.repository.add(
-                        _StoredEvent(
-                            id=cache_event_id,
-                            event_type=ChatParticipantCacheInvalidation.EVENT_TYPE,
-                            aggregate_type="ChatMembershipCache",
-                            aggregate_id=str(cache_event_id),
-                            payload={
-                                "chat_id": str(chat_id),
-                                "cache_key_version": cache_version,
-                                "participant_ids": [
-                                    str(participant) for participant in batch
-                                ],
-                            },
-                        )
-                    )
             await self.uow.commit()
         except (
             BaseException
@@ -1626,22 +1585,6 @@ class ChatMaintenanceService:
             except Exception:  # RZ-22-01-JUSTIFIED: cleanup preserves original failure
                 logger.warning("chat_remove_participant_rollback_failed")
             raise
-
-        async def invalidate_caches() -> None:
-            try:
-                async with asyncio.timeout(_MEMBERSHIP_FAST_PATH_SECONDS):
-                    for start in range(
-                        0, len(participant_ids), _MEMBERSHIP_CACHE_BATCH_SIZE
-                    ):
-                        await invalidate_participant_caches_strict(
-                            chat_id,
-                            participant_ids[
-                                start : start + _MEMBERSHIP_CACHE_BATCH_SIZE
-                            ],
-                            cache_version,
-                        )
-            except (StrictCacheInvalidationError, OSError):
-                logger.warning("chat_membership_cache_invalidation_deferred")
 
         async def evict_room() -> None:
             from app.services.ws_hub_client import invalidate_ws_hub_cache
@@ -1672,23 +1615,17 @@ class ChatMaintenanceService:
                     raise
                 logger.warning("chat_membership_hub_eviction_deferred")
 
-        effects = [invalidate_caches()]
         if affected:
-            effects.append(evict_room())
-        outcomes = await asyncio.gather(*effects, return_exceptions=True)
-        for outcome in outcomes:
-            if isinstance(outcome, BaseException):
-                raise outcome
+            await evict_room()
 
     async def rename_chat(
         self, chat_id: uuid.UUID, user: User, name: str, locale: str
     ) -> None:
         """Rename a group's display title (any participant may rename).
 
-        No cache invalidation — the rename changes only the display name, not the
-        roster (the participant cache holds ids). FE refetches the chat list. The
-        RenameChat schema enforces min_length=1, but a whitespace-only name passes
-        that and is blank after strip, so re-validate here.
+        FE refetches the chat list. The RenameChat schema enforces min_length=1,
+        but a whitespace-only name passes that and is blank after strip, so
+        re-validate here.
         """
         chat = await self.repository.get_by_id(chat_id)
         ensure_exists(chat, "chat", locale)
@@ -1831,12 +1768,6 @@ class ChatMaintenanceService:
             except Exception:  # RZ-22-01-JUSTIFIED: cleanup preserves original failure
                 logger.warning("chat_delete_rollback_failed")
             raise
-
-        # Cache invalidation moved to after commit so that a failure
-        # in the invalidation calls does not trigger an erroneous rollback of
-        # an already-committed transaction.
-        await invalidate_chat_participants_cache(chat_id)
-        await invalidate_presence_audience_cache(*p_ids)
 
         # R-02 (audit 2026-03-08) / RED-04 (audit 2026-03-14):
         # Best-effort immediate invalidation — fast-path that works when ws-hub

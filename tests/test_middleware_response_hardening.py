@@ -1,7 +1,7 @@
 """Tests for response hardening middleware (app/core/middleware/response_hardening.py).
 
-Validates the _ensure_vary_header helper and the http_response_hardening
-middleware function for Cache-Control and CORS Vary header injection, and that
+Validates the _ensure_vary_header helper and the ResponseHardeningMiddleware
+middleware class for Cache-Control and CORS Vary header injection, and that
 the single API version never advertises a deprecation, sunset or successor.
 """
 
@@ -14,8 +14,8 @@ from httpx import ASGITransport, AsyncClient
 from starlette.responses import Response
 
 from app.core.middleware.response_hardening import (
+    ResponseHardeningMiddleware,
     _ensure_vary_header,
-    http_response_hardening,
 )
 
 # ---------------------------------------------------------------------------
@@ -78,7 +78,7 @@ class TestEnsureVaryHeader:
 
 
 # ---------------------------------------------------------------------------
-# http_response_hardening integration tests
+# ResponseHardeningMiddleware integration tests
 # ---------------------------------------------------------------------------
 
 
@@ -95,7 +95,7 @@ def _build_test_app(*, cors_origins: list[str] | None = None) -> FastAPI:
             allow_headers=["*"],
         )
 
-    test_app.middleware("http")(http_response_hardening)
+    test_app.add_middleware(ResponseHardeningMiddleware)
 
     @test_app.get("/static/avatar.png")
     async def static_avatar() -> Response:

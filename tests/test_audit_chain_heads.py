@@ -349,15 +349,12 @@ async def test_a_chain_cut_at_the_end_is_reported(
     events = await _write(signer, db_session, 3)
     await _remove(db_session, events[-1])
 
-    assert await signer.verify_chain_integrity(db_session) == (
-        False,
-        None,
-        f"grade/g-1: {_SHORTENED_AT_3}",
-    )
     report = await signer.verify_chains(db_session)
     # The records that are left link up: only the mark shows what is missing.
     assert report.chain_failures == ()
     assert not report.is_valid
+    assert report.head_problems[0].chain == _CHAIN
+    assert report.head_problems[0].message == _SHORTENED_AT_3
 
 
 async def test_a_chain_removed_whole_is_reported(
@@ -396,12 +393,6 @@ async def test_a_removed_mark_is_reported(
     await _remove(db_session, events[-1])
     await db_session.execute(delete(AuditChainHead))
 
-    assert await signer.verify_chain_integrity(db_session) == (
-        False,
-        None,
-        "grade/g-1: the head mark is missing, although the chain holds records "
-        "that were written with one",
-    )
     assert await _faults(signer, db_session) == [(_CHAIN, AuditHeadFault.MISSING)]
 
 
@@ -441,7 +432,6 @@ async def test_a_chain_written_before_the_marks_is_not_yet_marked(
     report = await signer.verify_chains(db_session)
     assert report.is_valid
     assert report.unmarked == 1
-    assert await signer.verify_chain_integrity(db_session) == (True, None, None)
 
     (written,) = await _write(signer, db_session, first_minute=3)
 
@@ -545,8 +535,6 @@ async def test_a_broken_record_is_reported_beside_the_marks(
         str(tampered[0].id)
     ]
     assert [problem.chain for problem in report.head_problems] == [other]
-    valid, failed_id, _error = await signer.verify_chain_integrity(db_session)
-    assert (valid, failed_id) == (False, str(tampered[0].id))
 
 
 @pytest.mark.parametrize("batch_size", [1, 1000])

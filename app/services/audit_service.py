@@ -672,11 +672,6 @@ class SecureAuditService:
 
         return None, None
 
-    def _find_valid_key(self, log: DataAccessLog | DataAccessLogDTO) -> bytes | None:
-        """Return the signing key for any supported valid signature format."""
-        key, _scheme = self._find_valid_signature(log)
-        return key
-
     def signature_status(
         self, log: DataAccessLog | DataAccessLogDTO
     ) -> AuditSignatureStatus:
@@ -824,15 +819,6 @@ class SecureAuditService:
         await db.flush()
         repo = AuditRepository(db)
         return [repo._to_dto(row) for row in rows]
-
-    def verify_integrity(self, log: DataAccessLog | DataAccessLogDTO) -> bool:
-        """Verify the fields authenticated by the signature's declared scheme."""
-        return self.signature_status(log).is_valid
-
-    @staticmethod
-    def signature_covers_metadata(log: DataAccessLog | DataAccessLogDTO) -> bool:
-        """Whether this signature version authenticates context and user agent."""
-        return str(log.signature).startswith(_AUDIT_LOG_SIGNATURE_V2_PREFIX)
 
     @staticmethod
     def canonicalize_event_payload(
@@ -1783,31 +1769,6 @@ class SecureAuditService:
             unmarked=unmarked,
             behind=behind,
         )
-
-    async def verify_chain_integrity(
-        self,
-        db: AsyncDatabaseSession,
-        aggregate_type: str | None = None,
-        aggregate_id: str | uuid.UUID | None = None,
-        *,
-        batch_size: int = 1000,
-    ) -> tuple[bool, str | None, str | None]:
-        """
-        Verify the hash chains of domain events and their head marks.
-
-        Returns:
-            (is_valid, failed_event_id_str, error_message); a head problem names
-            no event.
-        """
-        report = await self.verify_chains(
-            db, aggregate_type, aggregate_id, batch_size=batch_size
-        )
-        if report.chain_failures:
-            return False, *report.chain_failures[0]
-        if report.head_problems:
-            problem = report.head_problems[0]
-            return False, None, f"{'/'.join(problem.chain)}: {problem.message}"
-        return True, None, None
 
     async def list_chains(self, db: AsyncDatabaseSession) -> list[ChainKey]:
         """Every aggregate that has chain records."""

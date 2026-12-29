@@ -288,7 +288,6 @@ async def test_sent_path_normalizes_payload(
     rows = await _delivery_rows_for_user(db_session, user.id)
     assert len(rows) == 1
     assert rows[0].status == "sent"
-    assert rows[0].delivered_at is not None
     assert rows[0].subscription_id == sub.id
 
     assert len(payloads) == 1
@@ -374,7 +373,6 @@ async def test_error_result_records_error_row(
     await create_notifications_for_users(db_session, title="Err", user_ids=[user.id])
     rows = await _delivery_rows_for_user(db_session, user.id)
     assert [r.status for r in rows] == ["error"]
-    assert rows[0].delivered_at is None
     assert rows[0].detail == "boom"
 
 
@@ -809,7 +807,6 @@ async def test_outbox_redelivery_retries_only_failed_recipients(
     assert calls.count(second_sub.id) == 2
     second_rows = await _delivery_rows_for_user(db_session, second_user.id)
     assert len(second_rows) == 1
-    assert second_rows[0].delivered_at is not None
     assert second_rows[0].status_code == 201
 
 
@@ -1039,7 +1036,6 @@ async def test_direct_broadcast_records_every_outcome(
             detail,
         )
         assert row["attempted_at"] == frozen_clock
-        assert row["delivered_at"] == (frozen_clock if status == "sent" else None)
 
     delivered_metric.assert_called_once_with(notification_type=metric_type)
     assert sorted(

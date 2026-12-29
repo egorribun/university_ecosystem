@@ -544,7 +544,6 @@ async def create_sqlite_schema(engine: AsyncEngine) -> None:
                 subscription_id VARCHAR(36),
                 status VARCHAR NOT NULL DEFAULT 'delivered',
                 attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                delivered_at DATETIME,
                 status_code INTEGER,
                 detail TEXT,
                 UNIQUE (notification_id, channel, subscription_id),
@@ -607,7 +606,7 @@ async def create_sqlite_schema(engine: AsyncEngine) -> None:
             )
         """
         )
-        for idx in ("user_id", "event_id", "registered_at"):
+        for idx in ("registered_at",):
             await conn.exec_driver_sql(
                 f"CREATE INDEX IF NOT EXISTS ix_event_attendance_{idx} ON "
                 f"event_attendance({idx})"
@@ -643,7 +642,6 @@ async def create_sqlite_schema(engine: AsyncEngine) -> None:
                 hash VARCHAR(64),
                 subject VARCHAR(255),
                 status VARCHAR(20) NOT NULL DEFAULT 'pending',
-                trace_context JSON,
                 created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 processed_at DATETIME,
                 error_count INTEGER NOT NULL DEFAULT 0,

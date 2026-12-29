@@ -262,7 +262,7 @@ async def test_list_audit_logs_actor_filtering(root_client, user_factory, db_ses
     data = response.json()
     assert len(data["items"]) >= 1
     assert all(item["actor_user_id"] == str(actor_user.id) for item in data["items"])
-    # This also covers the verify_integrity call in the loop
+    # This also covers the signature_status call in the loop
     assert "is_valid" in data["items"][0]
 
 
