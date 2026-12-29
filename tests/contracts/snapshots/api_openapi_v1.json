@@ -13223,8 +13223,8 @@
             },
             "description": "Successful Response"
           },
-          "429": {
-            "description": "Rate limit exceeded; retry after the Retry-After interval"
+          "400": {
+            "description": "The Host header is not one of the allowed hosts"
           }
         },
         "summary": "Liveness Probe",
@@ -13252,8 +13252,8 @@
             },
             "description": "Successful Response"
           },
-          "429": {
-            "description": "Rate limit exceeded; retry after the Retry-After interval"
+          "400": {
+            "description": "The Host header is not one of the allowed hosts"
           }
         },
         "summary": "Readiness Probe",

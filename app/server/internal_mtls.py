@@ -31,8 +31,8 @@ CLIENT_IDS_ENV: Final = "INTERNAL_HTTP_MTLS_ALLOWED_CLIENT_SPIFFE_IDS"
 SOCKET_ENV: Final = "SPIFFE_ENDPOINT_SOCKET"
 PROBE_PATHS: Final = ("/health/live", "/health/ready")
 PROBE_HOST: Final = "127.0.0.1"
-# One probe request. The health routes pass the rate limiter, which a hanging
-# Redis holds for its 2 s socket timeout; the kubelet allows the whole probe 5 s.
+# One probe request. The health routes bypass the rate limiter; the kubelet
+# allows the whole probe 5 s.
 PROBE_TIMEOUT_SECONDS: Final = 3
 _DISABLED_VALUES: Final = frozenset({"", "0", "false", "no", "off"})
 _ENABLED_VALUES: Final = frozenset({"1", "true", "yes", "on"})
