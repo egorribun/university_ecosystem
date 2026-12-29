@@ -7,6 +7,7 @@ package main
 // connectTemporal / startNatsSubscriber / runServers need live infrastructure.
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -273,12 +274,39 @@ func TestAuthFunc_InvalidTokenUnauthenticated(t *testing.T) {
 }
 
 func TestAuthFunc_MissingSubRejected(t *testing.T) {
-	fn := authFuncWithOptions("grpc-secret", nil, testLogger(), jwtAuthOptions{})
-	token := signedToken(t, jwt.SigningMethodHS256, []byte("grpc-secret"), jwt.MapClaims{"role": "nobody"})
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	fn := authFuncWithOptions("grpc-secret", nil, logger, jwtAuthOptions{})
 
-	_, err := fn(metadataCtx(token))
-	require.Error(t, err)
-	assert.Equal(t, codes.Unauthenticated, status.Code(err))
+	controlToken := signedToken(t, jwt.SigningMethodHS256, []byte("grpc-secret"), validAuthClaims("grpc-user", "grpc-session-control"))
+	controlCtx, err := fn(metadataCtx(controlToken))
+	require.NoError(t, err)
+	assert.Equal(t, "grpc-user", controlCtx.Value(userIDKey))
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(jwt.MapClaims)
+	}{
+		{name: "omitted", mutate: func(claims jwt.MapClaims) { delete(claims, "sub") }},
+		{name: "empty", mutate: func(claims jwt.MapClaims) { claims["sub"] = "" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs.Reset()
+			claims := validAuthClaims("grpc-user", "grpc-session-no-sub")
+			tc.mutate(claims)
+			token := signedToken(t, jwt.SigningMethodHS256, []byte("grpc-secret"), claims)
+
+			ctx, err := fn(metadataCtx(token))
+			require.Error(t, err)
+			assert.Nil(t, ctx)
+			assert.Equal(t, codes.Unauthenticated, status.Code(err))
+			assert.Contains(t, logs.String(), `"error_reason":"invalid_claims"`)
+
+			_, parseErr := parseAndValidateJWT(context.Background(), token, "grpc-secret", nil, jwtAuthOptions{})
+			require.ErrorIs(t, parseErr, errInvalidJWTClaims)
+			assert.Contains(t, parseErr.Error(), "missing sub")
+		})
+	}
 }
 
 func TestAuthFunc_NonMapClaimsAreRejected(t *testing.T) {
