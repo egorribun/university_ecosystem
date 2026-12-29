@@ -269,8 +269,8 @@ export function setPushConsent(consented: boolean, options?: { explicit?: boolea
  * @returns true if consent was recovered
  */
 export async function recoverPushConsentFromBrowser(
-  registration?: ServiceWorkerRegistration,
-  owner?: string
+  registration: ServiceWorkerRegistration | undefined,
+  owner: string
 ): Promise<boolean> {
   if (!isPushSupported()) return false
 
@@ -280,17 +280,16 @@ export async function recoverPushConsentFromBrowser(
   // Browser permission not granted, can't recover
   if (Notification.permission !== "granted") return false
 
-  const expectedOwner = owner ?? readActiveUserId()
-  if (!expectedOwner || readActiveUserId() !== expectedOwner) return false
+  if (!owner || readActiveUserId() !== owner) return false
 
   // Check if browser still has an active push subscription
   const reg = await resolveServiceWorkerRegistration(registration)
   if (!reg) return false
-  if (readActiveUserId() !== expectedOwner) return false
+  if (readActiveUserId() !== owner) return false
 
   try {
     if (!(await reg.pushManager.getSubscription())) return false
-    if (readActiveUserId() !== expectedOwner) return false
+    if (readActiveUserId() !== owner) return false
     // A browser subscription alone does not prove that the authenticated
     // account owns it on the server. Recover consent only after persistence.
     if (!(await ensurePushSubscription({ registration: reg, owner, preserveOptOut: true }))) {
@@ -301,13 +300,10 @@ export async function recoverPushConsentFromBrowser(
     return false
   }
 
-  const activeOwner = readActiveUserId()
   if (
     pushConsentStorage.get() === "denied" ||
-    activeOwner !== expectedOwner ||
-    (owner !== undefined
-      ? pushOwnerStorage.get() !== owner
-      : pushOwnerStorage.get() !== null && pushOwnerStorage.get() !== activeOwner)
+    readActiveUserId() !== owner ||
+    pushOwnerStorage.get() !== owner
   ) {
     return false
   }
@@ -587,10 +583,7 @@ async function runEnsurePushSubscription(
     if (options?.preserveOptOut) {
       if (pushConsentStorage.get() === "denied") return false
       if (readActiveUserId() !== owner) return false
-      if (options.owner !== undefined) {
-        return pushOwnerStorage.get() === owner
-      }
-      return pushOwnerStorage.get() === null || pushOwnerStorage.get() === owner
+      return pushOwnerStorage.get() === owner
     }
     if (options?.owner !== undefined) {
       return readActiveUserId() === owner

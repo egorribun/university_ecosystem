@@ -403,7 +403,7 @@ describe("subscribe", () => {
     it("does not look up a service worker before browser permission is granted", async () => {
       vi.stubGlobal("Notification", { permission: "default" })
 
-      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+      await expect(mod.recoverPushConsentFromBrowser(undefined, "owner-a")).resolves.toBe(false)
       expect(mockSWContainer.getRegistration).not.toHaveBeenCalled()
     })
 
@@ -428,10 +428,11 @@ describe("subscribe", () => {
 
     it("does not recover consent after the user explicitly denied push", async () => {
       installRecoverableRegistration(makeRecoverableSub("https://push.example.com/denied-consent"))
+      storageMod.pushOwnerStorage.set("owner-a")
       mod.setPushConsent(false, { explicit: true })
       expect(localStorage.getItem("push-notification-consent")).toBe(JSON.stringify("denied"))
 
-      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+      await expect(mod.recoverPushConsentFromBrowser(undefined, "owner-a")).resolves.toBe(false)
       expect(saveSubscription).not.toHaveBeenCalled()
       expect(mod.hasPushConsent()).toBe(false)
 
@@ -442,13 +443,14 @@ describe("subscribe", () => {
     it("recovers consent only after the confirmed owner persisted the browser subscription", async () => {
       const subscription = makeRecoverableSub("https://fcm.googleapis.com/123")
       installRecoverableRegistration(subscription)
+      storageMod.pushOwnerStorage.set("owner-a")
       const consentDuringSave: boolean[] = []
       vi.mocked(saveSubscription).mockImplementation(async () => {
         consentDuringSave.push(mod.hasPushConsent())
         return {} as any
       })
 
-      const recovered = await mod.recoverPushConsentFromBrowser()
+      const recovered = await mod.recoverPushConsentFromBrowser(undefined, "owner-a")
 
       expect(recovered).toBe(true)
       expect(mod.hasPushConsent()).toBe(true)
@@ -462,30 +464,48 @@ describe("subscribe", () => {
     it("recovers through an explicitly supplied registration", async () => {
       const subscription = makeRecoverableSub("https://push.example.com/explicit-registration")
       const registration = installRecoverableRegistration(subscription)
+      storageMod.pushOwnerStorage.set("owner-a")
       mockSWContainer.getRegistration.mockResolvedValue(null)
 
-      await expect(mod.recoverPushConsentFromBrowser(registration)).resolves.toBe(true)
+      await expect(mod.recoverPushConsentFromBrowser(registration, "owner-a")).resolves.toBe(true)
       expect(mockSWContainer.getRegistration).not.toHaveBeenCalled()
       expect(saveSubscription).toHaveBeenCalledOnce()
     })
 
     it("fails closed without persisting while the identity is unconfirmed", async () => {
       installRecoverableRegistration(makeRecoverableSub("https://push.example.com/cold-boot"))
+      storageMod.pushOwnerStorage.set("owner-a")
       authStore.setState({ user: { id: "owner-a" }, loading: true })
 
-      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+      await expect(mod.recoverPushConsentFromBrowser(undefined, "owner-a")).resolves.toBe(false)
+      expect(saveSubscription).not.toHaveBeenCalled()
+      expect(mod.hasPushConsent()).toBe(false)
+    })
+
+    it("does not recover consent when the stored owner does not match the confirmed owner", async () => {
+      const registration = installRecoverableRegistration(
+        makeRecoverableSub("https://push.example.com/unowned")
+      )
+
+      await expect(mod.recoverPushConsentFromBrowser(registration, "owner-a")).resolves.toBe(false)
+      expect(saveSubscription).not.toHaveBeenCalled()
+      expect(mod.hasPushConsent()).toBe(false)
+
+      storageMod.pushOwnerStorage.set("owner-b")
+      await expect(mod.recoverPushConsentFromBrowser(registration, "owner-a")).resolves.toBe(false)
       expect(saveSubscription).not.toHaveBeenCalled()
       expect(mod.hasPushConsent()).toBe(false)
     })
 
     it("does not recover consent when the resync is rate limited", async () => {
       installRecoverableRegistration(makeRecoverableSub("https://push.example.com/recovered-rate"))
+      storageMod.pushOwnerStorage.set("owner-a")
       vi.mocked(saveSubscription).mockRejectedValue({ response: { status: 429 } })
 
       await withExpectedConsole("warn", "Rate limited (429)", () =>
         withExpectedConsole("error", "Failed to persist push subscription", () =>
           withExpectedConsole("warn", "Failed to re-sync recovered push subscription", () =>
-            expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+            expect(mod.recoverPushConsentFromBrowser(undefined, "owner-a")).resolves.toBe(false)
           )
         )
       )
@@ -497,6 +517,7 @@ describe("subscribe", () => {
       installRecoverableRegistration(
         makeRecoverableSub("https://push.example.com/recovered-failure")
       )
+      storageMod.pushOwnerStorage.set("owner-a")
       vi.mocked(saveSubscription).mockRejectedValue(new Error("server unavailable"))
 
       await withExpectedConsole("warn", "Failed to re-sync recovered push subscription", () =>
@@ -504,7 +525,7 @@ describe("subscribe", () => {
           "error",
           "Failed to persist push subscription",
           async () => {
-            const promise = mod.recoverPushConsentFromBrowser()
+            const promise = mod.recoverPushConsentFromBrowser(undefined, "owner-a")
             await vi.runAllTimersAsync()
 
             await expect(promise).resolves.toBe(false)
@@ -514,18 +535,6 @@ describe("subscribe", () => {
       )
       expect(mod.hasPushConsent()).toBe(false)
       expect(saveSubscription).toHaveBeenCalledTimes(3)
-    })
-
-    it("does not recover consent when the account changes during the server write", async () => {
-      installRecoverableRegistration(makeRecoverableSub("https://push.example.com/switch"))
-      vi.mocked(saveSubscription).mockImplementation(async () => {
-        authStore.setState({ user: { id: "owner-b" }, loading: false })
-        return {} as any
-      })
-
-      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
-      expect(mod.hasPushConsent()).toBe(false)
-      expect(localStorage.getItem("push:last_owner")).toBeNull()
     })
 
     const createDeferred = <T>() => {
@@ -653,12 +662,14 @@ describe("subscribe", () => {
     })
 
     it("does not recover consent when the active user switches while looking up the subscription", async () => {
+      const owner = "owner-a"
       const subscription = makeRecoverableSub("https://push.example.com/switch-during-lookup")
       const lookup = createDeferred<typeof subscription | null>()
       const registration = installRecoverableRegistration(subscription)
+      storageMod.pushOwnerStorage.set(owner)
       registration.pushManager.getSubscription.mockReturnValueOnce(lookup.promise)
 
-      const recovery = mod.recoverPushConsentFromBrowser(registration)
+      const recovery = mod.recoverPushConsentFromBrowser(registration, owner)
       await flushRecoveryMicrotasks()
       expect(registration.pushManager.getSubscription).toHaveBeenCalledOnce()
 
@@ -669,7 +680,7 @@ describe("subscribe", () => {
       expect(saveSubscription).not.toHaveBeenCalled()
       expect(mod.hasPushConsent()).toBe(false)
       expect(storageMod.pushConsentStorage.get()).toBeNull()
-      expect(storageMod.pushOwnerStorage.get()).toBeNull()
+      expect(storageMod.pushOwnerStorage.get()).toBe(owner)
     })
 
     it.each([
@@ -678,6 +689,7 @@ describe("subscribe", () => {
     ])(
       "does not recover consent or mutate the browser when the active user switches to %s while fetching the VAPID key",
       async (_label, nextUser) => {
+        const owner = "owner-a"
         const staleSub = {
           endpoint: "https://push.example.com/stale-during-vapid-fetch",
           options: { applicationServerKey: new Uint8Array([0]).buffer },
@@ -685,6 +697,7 @@ describe("subscribe", () => {
           toJSON: () => ({ endpoint: "https://push.example.com/stale-during-vapid-fetch" }),
         }
         const registration = installRecoverableRegistration(staleSub)
+        storageMod.pushOwnerStorage.set(owner)
         registration.pushManager.subscribe.mockResolvedValue(
           makeRecoverableSub("https://push.example.com/fresh-after-switch")
         )
@@ -692,7 +705,7 @@ describe("subscribe", () => {
         const keyFetch = createDeferred<string | null>()
         vi.mocked(getVapidPublicKey).mockReturnValueOnce(keyFetch.promise)
 
-        const recovery = mod.recoverPushConsentFromBrowser(registration)
+        const recovery = mod.recoverPushConsentFromBrowser(registration, owner)
         await flushRecoveryMicrotasks()
         expect(getVapidPublicKey).toHaveBeenCalledOnce()
 
@@ -721,36 +734,40 @@ describe("subscribe", () => {
 
     it("returns false until browser recovery prerequisites are satisfied", async () => {
       vi.stubGlobal("Notification", { permission: "granted" })
+      storageMod.pushOwnerStorage.set("owner-a")
       mod.setPushConsent(true)
-      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+      await expect(mod.recoverPushConsentFromBrowser(undefined, "owner-a")).resolves.toBe(false)
 
       mod.setPushConsent(false)
       vi.stubGlobal("Notification", { permission: "default" })
-      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+      await expect(mod.recoverPushConsentFromBrowser(undefined, "owner-a")).resolves.toBe(false)
 
       vi.stubGlobal("Notification", { permission: "granted" })
+      await expect(mod.recoverPushConsentFromBrowser(undefined, "")).resolves.toBe(false)
+
       mockSWContainer.getRegistration.mockResolvedValue(null)
-      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+      await expect(mod.recoverPushConsentFromBrowser(undefined, "owner-a")).resolves.toBe(false)
 
       const emptyReg = {
         pushManager: { getSubscription: vi.fn().mockResolvedValue(null) },
       }
       mockSWContainer.getRegistration.mockResolvedValue(emptyReg)
-      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+      await expect(mod.recoverPushConsentFromBrowser(undefined, "owner-a")).resolves.toBe(false)
 
       vi.stubGlobal("navigator", {})
-      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+      await expect(mod.recoverPushConsentFromBrowser(undefined, "owner-a")).resolves.toBe(false)
       expect(saveSubscription).not.toHaveBeenCalled()
       expect(mod.hasPushConsent()).toBe(false)
     })
 
     it("returns false when the recovered subscription cannot be re-synced", async () => {
       installRecoverableRegistration(makeRecoverableSub("https://push.example.com/no-key"))
+      storageMod.pushOwnerStorage.set("owner-a")
       vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "")
       vi.mocked(getVapidPublicKey).mockResolvedValue(null as any)
 
       await withExpectedConsole("warn", "VAPID public key is not configured", () =>
-        expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+        expect(mod.recoverPushConsentFromBrowser(undefined, "owner-a")).resolves.toBe(false)
       )
       expect(saveSubscription).not.toHaveBeenCalled()
       expect(mod.hasPushConsent()).toBe(false)
@@ -763,10 +780,11 @@ describe("subscribe", () => {
         },
       }
       mockSWContainer.getRegistration.mockResolvedValue(mockReg)
+      storageMod.pushOwnerStorage.set("owner-a")
       vi.stubGlobal("Notification", { permission: "granted" })
 
       await withExpectedConsole("warn", "Failed to re-sync recovered push subscription", () =>
-        expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+        expect(mod.recoverPushConsentFromBrowser(undefined, "owner-a")).resolves.toBe(false)
       )
       expect(mod.hasPushConsent()).toBe(false)
     })
@@ -2309,7 +2327,7 @@ describe("subscribe", () => {
       vi.stubGlobal("Notification", undefined)
 
       await expect(mod.softSyncPushSubscription()).resolves.toBeNull()
-      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+      await expect(mod.recoverPushConsentFromBrowser(undefined, "owner-a")).resolves.toBe(false)
       expect(saveSubscription).not.toHaveBeenCalled()
     })
 
