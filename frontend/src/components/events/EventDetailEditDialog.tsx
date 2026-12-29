@@ -4,7 +4,7 @@
  * Handles PATCH /events/{id} and image upload.
  */
 
-import { useState, useCallback, useMemo, useEffect } from "react"
+import { useState, useCallback, useMemo, useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { EventEditDialog } from "./EventEditDialog"
@@ -65,9 +65,11 @@ export function EventDetailEditDialog({
   const [imageLoading, setImageLoading] = useState(false)
   const [newImage, setNewImage] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const uploadedImageRef = useRef<{ file: File; url: string } | null>(null)
 
   // Create/revoke ObjectURL preview when user picks a new image
   useEffect(() => {
+    uploadedImageRef.current = null
     if (newImage) {
       const url = URL.createObjectURL(newImage)
       setPreviewUrl(url)
@@ -88,6 +90,7 @@ export function EventDetailEditDialog({
   useEffect(() => {
     if (!open) {
       clearConflict()
+      uploadedImageRef.current = null
       setNewImage(null)
     }
   }, [open, clearConflict])
@@ -96,6 +99,7 @@ export function EventDetailEditDialog({
   const handleClose = useCallback(() => {
     setDraft(initialDraft)
     setOpenedDraft(initialDraft)
+    uploadedImageRef.current = null
     setNewImage(null) // triggers useEffect → revokes ObjectURL + clears previewUrl
     clearConflict()
     onClose()
@@ -123,16 +127,23 @@ export function EventDetailEditDialog({
       // Upload image if changed
       let imageUrl = values.image_url
       if (newImage) {
-        setImageLoading(true)
-        await awaitUpload(
-          uploadEventImage(newImage, event.id, uploadSignal),
-          uploadSignal,
-          (url) => {
-            imageUrl = url
-          }
-        )
-        if (uploadSignal.aborted) return
-        setImageLoading(false)
+        if (uploadedImageRef.current?.file === newImage) {
+          imageUrl = uploadedImageRef.current.url
+        } else {
+          setImageLoading(true)
+          let uploadedUrl = ""
+          await awaitUpload(
+            uploadEventImage(newImage, event.id, uploadSignal),
+            uploadSignal,
+            (url) => {
+              uploadedUrl = url
+            }
+          )
+          if (uploadSignal.aborted) return
+          imageUrl = uploadedUrl
+          uploadedImageRef.current = { file: newImage, url: uploadedUrl }
+          setImageLoading(false)
+        }
       }
 
       const next = {
@@ -182,6 +193,7 @@ export function EventDetailEditDialog({
   const takeLatest = (latest: EventFormDraft) => {
     setDraft(latest)
     setOpenedDraft(latest)
+    uploadedImageRef.current = null
     setNewImage(null)
     conflict.accept()
   }

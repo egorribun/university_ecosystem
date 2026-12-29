@@ -2,7 +2,7 @@
 import { Activity, useLayoutEffect, useRef, type PropsWithChildren } from "react"
 import { createInstance } from "i18next"
 import { I18nextProvider } from "react-i18next"
-import { act, render, renderHook, screen } from "@testing-library/react"
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
@@ -605,6 +605,41 @@ describe("useEventCardLogic - somebody else saved first", () => {
       { headers: { "If-Match": '"v2"' } }
     )
     expect(onChange).toHaveBeenCalledOnce()
+    expect(result.current.editOpen).toBe(false)
+    expect(result.current.editConflict.state).toEqual({ status: "none" })
+  })
+
+  it("reuses the uploaded image when saving over a newer version after a conflict", async () => {
+    const onChange = vi.fn()
+    mocks.post.mockReset().mockResolvedValue({ data: { url: "/media/mine.png" } })
+    mocks.get.mockReset().mockResolvedValue({
+      data: { ...theirs, image_url: "/media/theirs.png" },
+    })
+    const { result } = renderHook(() => useEventCardLogic({ ...props, onChange }), {
+      wrapper: CampusWrapper,
+    })
+    const file = new File(["img"], "mine.png", { type: "image/png" })
+
+    act(() => result.current.setEditOpen(true))
+    act(() => {
+      result.current.setEditData({ ...result.current.editData, title: "My title" })
+      result.current.setNewImage(file)
+    })
+    await act(() => result.current.handleEdit())
+    expect(result.current.editConflict.state).toEqual({ status: "refused", refused: "v1" })
+    expect(mocks.post).toHaveBeenCalledTimes(1)
+
+    const latest = await showLatest(result)
+    await act(async () => result.current.editConflict.onSaveAnyway(latest))
+    await waitFor(() => expect(onChange).toHaveBeenCalledOnce())
+
+    expect(mocks.post).toHaveBeenCalledTimes(1)
+    expect(mocks.patch).toHaveBeenCalledTimes(2)
+    expect(mocks.patch).toHaveBeenLastCalledWith(
+      "/events/event-1",
+      { title: "My title", image_url: "/media/mine.png" },
+      { headers: { "If-Match": '"v2"' } }
+    )
     expect(result.current.editOpen).toBe(false)
     expect(result.current.editConflict.state).toEqual({ status: "none" })
   })
