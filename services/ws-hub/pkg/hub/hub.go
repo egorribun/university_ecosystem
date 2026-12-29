@@ -2168,7 +2168,11 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 	}
 
 	var wsMsg Message
-	if err := hubJSONUnmarshalFunc(msg.Data, &wsMsg); err != nil {
+	err := hubJSONUnmarshalFunc(msg.Data, &wsMsg)
+	if h.stopped.Load() {
+		return
+	}
+	if err != nil {
 		h.Logger.WarnContext(ctx, "ws-hub: malformed NATS chat message dropped",
 			"size", len(msg.Data), "error_type", fmt.Sprintf("%T", err))
 		if requireSequence {
@@ -2414,6 +2418,9 @@ func (h *Hub) enqueueChatDelivery(
 	msgID string,
 	requireSequence bool,
 ) {
+	if h.stopped.Load() {
+		return
+	}
 	if requireSequence && wsMsg.replaySequence() > 0 {
 		reason := sequencedChatUndeliverableReason(wsMsg)
 		if reason == "oversized" {
@@ -2515,7 +2522,11 @@ func (h *Hub) handleNotificationsCallback(appCtx context.Context, msg *nats.Msg)
 
 func (h *Hub) decodeNotification(msgCtx context.Context, msg *nats.Msg) (*Message, bool) {
 	var wsMsg Message
-	if err := hubJSONUnmarshalFunc(msg.Data, &wsMsg); err != nil {
+	err := hubJSONUnmarshalFunc(msg.Data, &wsMsg)
+	if h.stopped.Load() {
+		return nil, false
+	}
+	if err != nil {
 		h.Logger.WarnContext(msgCtx, "ws-hub: malformed NATS notification dropped",
 			"size", len(msg.Data), "error_type", fmt.Sprintf("%T", err))
 		safeAck(msg)

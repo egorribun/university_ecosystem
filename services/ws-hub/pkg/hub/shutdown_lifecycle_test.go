@@ -1474,7 +1474,11 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 
 		msg1 := []byte(`{"type":"new_message","room":"room-drain","payload":{"type":"new_message","chat_id":"room-drain","content":"first"}}`)
 		msg2 := []byte(`{"type":"new_message","room":"room-drain","payload":{"type":"new_message","chat_id":"room-drain","content":"second"}}`)
-		require.NoError(t, nc.Publish("chat.room-drain", msg1))
+		require.NoError(t, nc.PublishMsg(&nats.Msg{
+			Subject: "chat.room-drain",
+			Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.54.54.1700000000000000000.0",
+			Data:    msg1,
+		}))
 		require.NoError(t, nc.PublishMsg(&nats.Msg{
 			Subject: "chat.room-drain",
 			Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.55.55.1700000000000000000.0",
@@ -1506,18 +1510,73 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 					assert.Zero(t, h.lastChatSeq.Load())
 					return
 				}
-				if got != nil && got.MessageReplayMetadata != nil && got.Seq == 55 {
-					t.Fatal("drained chat message seq 55 was broadcast during Stop")
-				}
-				if got != nil {
-					assert.NotContains(t, string(got.Payload), `"second"`)
-				}
+				t.Fatalf("unexpected chat broadcast during Stop: %+v", got)
 			default:
 				assert.Zero(t, acks.Load())
 				assert.Zero(t, h.lastChatSeq.Load())
 				return
 			}
 		}
+	})
+
+	t.Run("in-flight notification during Stop is not broadcast or acked", func(t *testing.T) {
+		acks.Store(0)
+		server := newReplyMockNatsServer(t)
+		nc, err := nats.Connect(server.Addr())
+		require.NoError(t, err)
+		t.Cleanup(nc.Close)
+
+		h := setupTestHub()
+		h.Nats = nc
+		h.enableJetStream = true
+
+		var entered atomic.Bool
+		notifEntered := make(chan struct{})
+		releaseNotif := make(chan struct{})
+		var releaseOnce sync.Once
+		release := func() { releaseOnce.Do(func() { close(releaseNotif) }) }
+		t.Cleanup(release)
+
+		oldUnmarshal := hubJSONUnmarshalFunc
+		t.Cleanup(func() { hubJSONUnmarshalFunc = oldUnmarshal })
+		hubJSONUnmarshalFunc = func(data []byte, v any) error {
+			if entered.CompareAndSwap(false, true) {
+				close(notifEntered)
+				<-releaseNotif
+			}
+			return json.Unmarshal(data, v)
+		}
+
+		sub, err := nc.Subscribe("notifications.user-1", h.handleNotifications(context.Background()))
+		require.NoError(t, err)
+		h.subs = append(h.subs, sub)
+		require.NoError(t, nc.Flush())
+
+		require.NoError(t, nc.PublishMsg(&nats.Msg{
+			Subject: "notifications.user-1",
+			Reply:   "$JS.ACK.NOTIFICATIONS.ws-hub-notif.1.58.58.1700000000000000000.0",
+			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
+		}))
+		require.NoError(t, nc.Flush())
+
+		waitForSignal(t, notifEntered, "notification to enter unmarshal")
+
+		stopDone := make(chan struct{})
+		go func() {
+			h.Stop()
+			close(stopDone)
+		}()
+		require.Eventually(t, func() bool { return h.stopped.Load() }, 2*time.Second, time.Millisecond)
+
+		release()
+		select {
+		case <-stopDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("Hub.Stop did not finish after releasing notification")
+		}
+
+		assert.Empty(t, h.Broadcast)
+		assert.Zero(t, acks.Load())
 	})
 
 	t.Run("direct callbacks after Stop are not broadcast or acked", func(t *testing.T) {
@@ -1534,11 +1593,35 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 		notifMsg := &nats.Msg{
 			Subject: "notifications.user-1",
 			Reply:   "$JS.ACK.NOTIFICATIONS.ws-hub-notif.1.57.57.1700000000000000000.0",
-			Data:    []byte(`{"type":"notification","user_id":"user-1","payload":{"id":"n-1"}}`),
+			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
 		}
 
 		h.handleChat(context.Background())(chatMsg)
 		h.handleNotifications(context.Background())(notifMsg)
+
+		assert.Empty(t, h.Broadcast)
+		assert.Zero(t, acks.Load())
+		assert.Zero(t, h.lastChatSeq.Load())
+	})
+
+	t.Run("enqueueChatDelivery after Stop is not broadcast or acked", func(t *testing.T) {
+		acks.Store(0)
+		h := setupTestHub()
+		h.enableJetStream = true
+		h.Stop()
+
+		chatMsg := &nats.Msg{
+			Subject: "chat.room-drain",
+			Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.59.59.1700000000000000000.0",
+		}
+		wsMsg := &Message{
+			Type:                  "new_message",
+			Room:                  "room-drain",
+			Payload:               []byte(`{"type":"new_message","chat_id":"room-drain","content":"stopped"}`),
+			MessageReplayMetadata: &MessageReplayMetadata{Seq: 59, Stream: "CHAT_EVENTS"},
+		}
+
+		h.enqueueChatDelivery(context.Background(), chatMsg, wsMsg, "msg-stopped", true)
 
 		assert.Empty(t, h.Broadcast)
 		assert.Zero(t, acks.Load())
