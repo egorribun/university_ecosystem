@@ -394,8 +394,12 @@ class ResourceRegistry:
         except OSError:
             pass
 
-    def forget_state(self) -> None:
-        self._state_path.unlink(missing_ok=True)
+    def forget_state(self) -> bool:
+        try:
+            self._state_path.unlink(missing_ok=True)
+        except OSError:
+            return False
+        return True
 
     @classmethod
     def load(cls, state_path: Path, run_id: str) -> ResourceRegistry:

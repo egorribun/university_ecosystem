@@ -2391,3 +2391,27 @@ class TestSoftDeleteMessageAttachments:
             await service.soft_delete_message(chat.id, message_id, user, "en")
 
         log.warning.assert_called_once_with("chat_soft_delete_rollback_failed")
+
+
+@pytest.mark.asyncio
+async def test_delete_chat_requests_room_eviction_from_ws_hub() -> None:
+    _, admin, chat, service = _maintenance_setup(role="admin")
+    roster = [admin.id, chat.participants[1].id]
+    hub = AsyncMock()
+
+    with (
+        patch(
+            "app.services.chat.command_service.invalidate_chat_participants_cache",
+            new_callable=AsyncMock,
+        ),
+        patch(
+            "app.services.chat.command_service.invalidate_presence_audience_cache",
+            new_callable=AsyncMock,
+        ),
+        patch("app.services.ws_hub_client.invalidate_ws_hub_cache", hub),
+    ):
+        await service.delete_chat(chat.id, admin, "en")
+
+    assert hub.await_args_list == [
+        call(str(member), str(chat.id), evict_room=True) for member in roster
+    ]

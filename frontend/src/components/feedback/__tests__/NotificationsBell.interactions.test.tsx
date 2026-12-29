@@ -368,4 +368,103 @@ describe("NotificationsBell interactions", () => {
       document.removeEventListener("click", captureBrowserNavigation)
     }
   })
+
+  it("allows long unbroken notification titles and bodies to wrap inside the flex column", () => {
+    const longTitle = "A".repeat(120)
+    const longBody = "B".repeat(200)
+    useNotificationsMock.mockReturnValue(
+      createNotificationsState({
+        data: [
+          {
+            id: "long-unbroken-1",
+            title: longTitle,
+            body: longBody,
+            created_at: "2026-05-01T12:00:00Z",
+            read: false,
+          },
+        ],
+        unreadCount: 1,
+      })
+    )
+
+    render(<NotificationsBell />)
+    fireEvent.click(screen.getByRole("button", { name: "Open notifications: 1 unread" }))
+
+    const titleElement = screen.getByText(longTitle)
+    const bodyElement = screen.getByText(longBody)
+    const contentWrapper = titleElement.parentElement
+
+    expect(titleElement.tagName).toBe("P")
+    expect(bodyElement.tagName).toBe("P")
+    expect(contentWrapper).not.toBeNull()
+    expect(contentWrapper).toHaveClass("flex-1", "min-w-0")
+    expect(titleElement).toHaveClass("break-words")
+    expect(bodyElement).toHaveClass("break-words")
+  })
+
+  it("omits the raw notification ID from a mark-read failure banner when the item is absent from the list", () => {
+    const missingNotificationId = "11111111-2222-3333-4444-555555555555"
+    useNotificationsMock.mockReturnValue(
+      createNotificationsState({
+        data: [
+          {
+            id: "present-notification-1",
+            title: "Existing notice",
+            body: "Still in the list",
+            created_at: "2026-05-01T12:00:00Z",
+            read: false,
+          },
+        ],
+        unreadCount: 1,
+        mutationFailures: [
+          {
+            operation: "mark-read",
+            notificationId: missingNotificationId,
+            ownerId: "user-1",
+            ownerRevision: 1,
+            failureKey: `["user-1",1,"mark-read","${missingNotificationId}"]`,
+            attemptId: 1,
+            mutationSequence: 1,
+          },
+        ],
+      })
+    )
+
+    render(<NotificationsBell />)
+    fireEvent.click(screen.getByRole("button", { name: "Open notifications: 1 unread" }))
+
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent("Something went wrong: Mark as read")
+    expect(alert).not.toHaveTextContent(missingNotificationId)
+
+    const retryButton = screen.getByRole("button", { name: "Try again: Mark as read" })
+    expect(retryButton).toBeInTheDocument()
+    expect(retryButton).not.toHaveTextContent(missingNotificationId)
+  })
+
+  it("keeps header actions enabled when the list is empty but a mutation failure banner is visible", () => {
+    useNotificationsMock.mockReturnValue(
+      createNotificationsState({
+        data: [],
+        unreadCount: 0,
+        mutationFailures: [
+          {
+            operation: "clear",
+            ownerId: "user-1",
+            ownerRevision: 1,
+            failureKey: '["user-1",1,"clear",null]',
+            attemptId: 1,
+            mutationSequence: 1,
+          },
+        ],
+      })
+    )
+
+    render(<NotificationsBell />)
+    fireEvent.click(screen.getByRole("button", { name: "Open notifications" }))
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong: Clear")
+    expect(screen.getByRole("button", { name: "Mark all as read" })).not.toBeDisabled()
+    expect(screen.getByRole("button", { name: "Clear" })).not.toBeDisabled()
+  })
 })

@@ -3,6 +3,7 @@ import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import enCommon from "@/i18n/locales/en/common.json"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
+import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 import { Alert, Avatar, Snackbar } from "@/components/settings/ui/Feedback"
 
 afterEach(() => {
@@ -41,6 +42,19 @@ describe("Feedback primitives behavioral contracts", () => {
       expect(candidate).toMatch(/^\/api\/v1\/img\/media\/avatars\/student\.jpg\?w=\d+ \d+w$/u)
     }
     expect(image.getAttribute("sizes")).toBeTruthy()
+  })
+
+  it("falls back to the avatar placeholder when the image fails to load", () => {
+    render(<Avatar src="/media/avatars/missing.jpg" alt="Missing avatar" />)
+
+    const image = screen.getByRole("img", { name: "Missing avatar" })
+    fireEvent.error(image)
+
+    expect(image).toHaveAttribute(
+      "src",
+      new URL(AVATAR_PLACEHOLDER_URL, window.location.origin).href
+    )
+    expect(image).not.toHaveAttribute("srcset")
   })
 
   describe("Snackbar auto-hide timer reactivity", () => {

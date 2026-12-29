@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react"
 import { cn } from "@/utils/cn"
 import { BodyPortal } from "@/components/ui/BodyPortal"
 import SmartImage from "@/components/media/SmartImage"
+import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 
 export type AlertSeverity = "info" | "error" | "warning" | "success"
 
@@ -160,6 +161,7 @@ export function Avatar({
         <SmartImage
           srcRaw={src}
           alt={alt}
+          fallback={AVATAR_PLACEHOLDER_URL}
           className="h-full w-full object-cover"
           responsiveWidths={[64, 96, 128, 196]}
           sizes="(max-width: 40rem) 6rem, 9rem"

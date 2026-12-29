@@ -142,11 +142,14 @@ export function EventDetailHero({ imageUrl }: EventDetailHeroProps) {
             >
               <X size={20} />
             </button>
-            {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- lightbox image, keyboard handled by dialog */}
-            <img
-              src={imageUrl}
+            <SmartImage
+              srcRaw={imageUrl}
               alt={t("events:alt.image")}
               className="max-h-[90vh] max-w-[95vw] rounded-lg object-contain"
+              style={{ objectFit: "contain" }}
+              responsiveWidths={[]}
+              loading="eager"
+              draggable={false}
               onClick={(e) => e.stopPropagation()}
             />
           </div>,

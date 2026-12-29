@@ -115,6 +115,68 @@ function installServiceWorker(): EventTarget {
   return serviceWorker
 }
 
+function installBroadcastChannel() {
+  const channels = new Map<string, Set<FakeBroadcastChannel>>()
+  const posted: Array<{ name: string; data: unknown }> = []
+
+  class FakeBroadcastChannel {
+    readonly name: string
+    onmessage: ((event: MessageEvent<unknown>) => void) | null = null
+    private readonly listeners = new Set<EventListenerOrEventListenerObject>()
+    private closed = false
+
+    constructor(name: string) {
+      this.name = name
+      let group = channels.get(name)
+      if (!group) {
+        group = new Set()
+        channels.set(name, group)
+      }
+      group.add(this)
+    }
+
+    postMessage(data: unknown): void {
+      if (this.closed) return
+      posted.push({ name: this.name, data })
+      const group = channels.get(this.name)
+      if (!group) return
+      for (const peer of group) {
+        if (peer === this || peer.closed) continue
+        const event = new MessageEvent("message", { data })
+        peer.onmessage?.(event)
+        for (const listener of peer.listeners) {
+          if (typeof listener === "function") {
+            listener(event)
+          } else {
+            listener.handleEvent(event)
+          }
+        }
+      }
+    }
+
+    addEventListener(type: string, listener: EventListenerOrEventListenerObject | null): void {
+      if (type !== "message" || listener === null) return
+      this.listeners.add(listener)
+    }
+
+    removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null): void {
+      if (type !== "message" || listener === null) return
+      this.listeners.delete(listener)
+    }
+
+    close(): void {
+      this.closed = true
+      channels.get(this.name)?.delete(this)
+    }
+  }
+
+  vi.stubGlobal("BroadcastChannel", FakeBroadcastChannel)
+  return {
+    posted,
+    openCount: (name: string) => channels.get(name)?.size ?? 0,
+  }
+}
+
 function setDocumentVisibility(state: DocumentVisibilityState): void {
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
@@ -1179,5 +1241,164 @@ describe("useNotifications — bulk pending flags across lifecycle and identity 
       await switchedMarkAll.catch(() => undefined)
       await switchedClear.catch(() => undefined)
     })
+  })
+})
+
+describe("useNotifications — cross-tab sync, stale failure pruning, and markRead race suppression", () => {
+  it("broadcasts markRead, markAll, and clearAll to ecosystem.notifications.sync and invalidates only notifications in other tabs", async () => {
+    const bc = installBroadcastChannel()
+    const syncChannel = "ecosystem.notifications.sync"
+    let listVersion = 0
+    api.fetchNotificationsList.mockImplementation(() => {
+      listVersion += 1
+      return Promise.resolve(
+        makeListResult([makeEntry("1", { title: `Notification v${listVersion}` })])
+      )
+    })
+    const unrelatedFetch = vi.fn<() => Promise<string>>().mockResolvedValue("unrelated-ok")
+    const clientA = createQueryClient()
+    const clientB = createQueryClient()
+    const wrapperA = createWrapper(clientA)
+    const wrapperB = createWrapper(clientB)
+
+    const unrelatedB = renderHook(
+      () =>
+        useQuery({
+          queryKey: ["profile", "summary"],
+          queryFn: unrelatedFetch,
+        }),
+      { wrapper: wrapperB }
+    )
+    const tabA = renderHook(() => useNotifications(), { wrapper: wrapperA })
+    const tabB = renderHook(() => useNotifications(), { wrapper: wrapperB })
+
+    await waitFor(() => expect(unrelatedB.result.current.isSuccess).toBe(true))
+    await waitFor(() => expect(tabA.result.current.isLoading).toBe(false))
+    await waitFor(() => expect(tabB.result.current.isLoading).toBe(false))
+
+    const syncMessages = () => bc.posted.filter((entry) => entry.name === syncChannel)
+    const tabBInitialUpdates = clientB.getQueryState(NOTIFICATIONS_QUERY_KEY)?.dataUpdateCount ?? 0
+
+    expect(syncMessages()).toHaveLength(0)
+
+    await act(async () => {
+      await tabA.result.current.markRead("1")
+    })
+    await waitFor(() => {
+      expect(syncMessages()).toHaveLength(1)
+      expect(clientB.getQueryState(NOTIFICATIONS_QUERY_KEY)?.dataUpdateCount).toBe(
+        tabBInitialUpdates + 1
+      )
+    })
+
+    await act(async () => {
+      await tabA.result.current.markAll()
+    })
+    await waitFor(() => {
+      expect(syncMessages()).toHaveLength(2)
+      expect(clientB.getQueryState(NOTIFICATIONS_QUERY_KEY)?.dataUpdateCount).toBe(
+        tabBInitialUpdates + 2
+      )
+    })
+
+    await act(async () => {
+      await tabA.result.current.clearAll()
+    })
+    await waitFor(() => {
+      expect(syncMessages()).toHaveLength(3)
+      expect(clientB.getQueryState(NOTIFICATIONS_QUERY_KEY)?.dataUpdateCount).toBe(
+        tabBInitialUpdates + 3
+      )
+    })
+
+    expect(unrelatedFetch).toHaveBeenCalledTimes(1)
+    expect(clientB.getQueryState(["profile", "summary"])?.isInvalidated).toBe(false)
+
+    tabA.unmount()
+    tabB.unmount()
+    expect(bc.openCount(syncChannel)).toBe(0)
+  })
+
+  it("prunes a mark-read failure once a fresh notification list load no longer contains that notification id", async () => {
+    const staleId = "11111111-2222-3333-4444-555555555555"
+    const keptId = "22222222-3333-4444-5555-666666666666"
+    api.fetchNotificationsList
+      .mockResolvedValueOnce(makeListResult([makeEntry(staleId), makeEntry(keptId)]))
+      .mockResolvedValue(makeListResult([makeEntry(keptId)]))
+    api.markNotificationRead
+      .mockRejectedValueOnce(new Error("not found"))
+      .mockRejectedValueOnce(new Error("temporary failure"))
+
+    const client = createQueryClient()
+    const { result } = renderHook(() => useNotifications(), { wrapper: createWrapper(client) })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(result.current.data.map((item) => item.id)).toEqual([staleId, keptId])
+
+    await act(async () => {
+      await result.current.markRead(staleId).catch(() => undefined)
+      await result.current.markRead(keptId).catch(() => undefined)
+    })
+    await waitFor(() =>
+      expect(
+        result.current.mutationFailures.map((failure) =>
+          failure.operation === "mark-read" ? failure.notificationId : failure.operation
+        )
+      ).toEqual([staleId, keptId])
+    )
+
+    await act(async () => {
+      await result.current.refetch()
+    })
+
+    await waitFor(() => expect(result.current.data.map((item) => item.id)).toEqual([keptId]))
+    await waitFor(() =>
+      expect(
+        result.current.mutationFailures.map((failure) =>
+          failure.operation === "mark-read" ? failure.notificationId : failure.operation
+        )
+      ).toEqual([keptId])
+    )
+  })
+
+  it("suppresses a racing markRead failure after an earlier overlapping markRead for the same id succeeded, while still reporting later failures", async () => {
+    const firstRead = deferred<void>()
+    const secondRead = deferred<void>()
+    api.markNotificationRead
+      .mockImplementationOnce(() => firstRead.promise)
+      .mockImplementationOnce(() => secondRead.promise)
+      .mockRejectedValueOnce(new Error("real failure"))
+    const client = createQueryClient()
+
+    const { result } = renderHook(() => useNotifications(), { wrapper: createWrapper(client) })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    let firstCall: Promise<void> = Promise.resolve()
+    let secondCall: Promise<void> = Promise.resolve()
+    act(() => {
+      firstCall = result.current.markRead("1")
+      secondCall = result.current.markRead("1")
+    })
+    await waitFor(() => expect(api.markNotificationRead).toHaveBeenCalledTimes(2))
+
+    await act(async () => {
+      firstRead.resolve(undefined)
+      await firstCall.catch((error: unknown) => {
+        if (!(error instanceof Error) || error.name !== "NotificationMutationSupersededError") {
+          throw error
+        }
+      })
+    })
+
+    await act(async () => {
+      secondRead.reject(new Error("already read"))
+      await secondCall.catch(() => undefined)
+    })
+    expect(result.current.mutationFailures).toEqual([])
+
+    await act(async () => {
+      await result.current.markRead("1").catch(() => undefined)
+    })
+    await waitFor(() => expect(result.current.mutationFailures).toHaveLength(1))
+    expect(result.current.mutationFailures[0]?.operation).toBe("mark-read")
   })
 })

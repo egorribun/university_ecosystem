@@ -43,7 +43,6 @@ class _FakeS3Store:
         *,
         objects: dict[tuple[str, str], bytes] | None = None,
         pages: list[dict[str, object]] | None = None,
-        trace: list[tuple[object, ...]] | None = None,
         head_error: Exception | None = None,
         list_error: Exception | None = None,
         delete_error: Exception | None = None,
@@ -52,7 +51,6 @@ class _FakeS3Store:
             dict(objects) if objects is not None else {}
         )
         self.pages: list[dict[str, object]] = list(pages) if pages is not None else []
-        self.trace = trace
         self.head_error = head_error
         self.list_error = list_error
         self.delete_error = delete_error
@@ -61,8 +59,6 @@ class _FakeS3Store:
 
     def _record(self, operation: str, bucket: str, key: str) -> None:
         self.calls.append((operation, bucket, key))
-        if self.trace is not None:
-            self.trace.append((operation, bucket, key))
 
     async def delete_object(self, *, Bucket: str, Key: str) -> None:
         self._record("delete_object", Bucket, Key)
@@ -79,10 +75,6 @@ class _FakeS3Store:
 
     async def list_objects_v2(self, **kwargs: object) -> dict[str, object]:
         self.list_calls.append(dict(kwargs))
-        if self.trace is not None:
-            self.trace.append(
-                ("list_objects_v2", kwargs.get("Bucket"), kwargs.get("Prefix"))
-            )
         if self.list_error is not None:
             raise self.list_error
         if not self.pages:

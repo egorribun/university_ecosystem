@@ -319,6 +319,90 @@ describe("useMessengerController — single-chat detail, access denial, and mess
 
     expect(result.current.messages[0]?.text).toBe("server normalized edit")
   })
+
+  it("prefers newer microsecond read_at and edited_at timestamps within the same millisecond when merging refetched messages", async () => {
+    const listedDm = makeChat("chat-1", { chat_type: "dm" })
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [listedDm],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getMessages.mockResolvedValueOnce({
+      items: [
+        makeMessage("m-micro", {
+          sender_id: "user-1",
+          content: "initial edit",
+          created_at: "2026-12-01T12:00:00.123000Z",
+          edited_at: "2026-12-01T12:00:00.123400Z",
+          read_status: true,
+          read_at: "2026-12-01T12:00:00.123400Z",
+        }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    const { queryClient, HookWrapper } = createHarness()
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => {
+      expect(result.current.messages[0]?.text).toBe("initial edit")
+      expect(queryClient.getQueryState(["messages", "chat-1"])?.fetchStatus).toBe("idle")
+    })
+
+    mocks.chatApi.getMessages.mockResolvedValueOnce({
+      items: [
+        makeMessage("m-micro", {
+          sender_id: "user-1",
+          content: "newer edit",
+          created_at: "2026-12-01T12:00:00.123000Z",
+          edited_at: "2026-12-01T12:00:00.123600Z",
+          read_status: true,
+          read_at: "2026-12-01T12:00:00.123600Z",
+        }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    await act(async () => {
+      await result.current.refetchMessages()
+    })
+
+    await waitFor(() => {
+      expect(result.current.messages[0]).toMatchObject({
+        text: "newer edit",
+        editedAt: "2026-12-01T12:00:00.123600Z",
+        readAt: "2026-12-01T12:00:00.123600Z",
+      })
+    })
+
+    mocks.chatApi.getMessages.mockResolvedValueOnce({
+      items: [
+        makeMessage("m-micro", {
+          sender_id: "user-1",
+          content: "stale edit",
+          created_at: "2026-12-01T12:00:00.123000Z",
+          edited_at: "2026-12-01T12:00:00.123200Z",
+          read_status: true,
+          read_at: "2026-12-01T12:00:00.123200Z",
+        }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    await act(async () => {
+      await result.current.refetchMessages()
+    })
+
+    expect(result.current.messages[0]).toMatchObject({
+      text: "newer edit",
+      editedAt: "2026-12-01T12:00:00.123600Z",
+      readAt: "2026-12-01T12:00:00.123600Z",
+    })
+  })
 })
 
 describe("useMessengerController — older history pagination abort guards", () => {

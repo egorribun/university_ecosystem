@@ -47,4 +47,30 @@ describe(": replay retry policy", () => {
     expect(isExpiredOtherSessionRecord(0, OTHER_SESSION_RECORD_TTL_MS - 1)).toBe(false)
     expect(isExpiredOtherSessionRecord(0, OTHER_SESSION_RECORD_TTL_MS)).toBe(true)
   })
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["-Infinity", Number.NEGATIVE_INFINITY],
+  ])("expires another session's record when timestamp is %s", (_label, timestamp) => {
+    expect(isExpiredOtherSessionRecord(timestamp, 1_000)).toBe(true)
+  })
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["-Infinity", Number.NEGATIVE_INFINITY],
+  ])("expires another session's record when now is %s", (_label, now) => {
+    expect(isExpiredOtherSessionRecord(1_000, now)).toBe(true)
+  })
+
+  it("expires another session's record when timestamp is in the future", () => {
+    expect(isExpiredOtherSessionRecord(1_001, 1_000)).toBe(true)
+  })
+
+  it("retains another session's record when timestamp equals now or is within the retention limit", () => {
+    expect(isExpiredOtherSessionRecord(1_000, 1_000)).toBe(false)
+    expect(isExpiredOtherSessionRecord(1_000, 1_000 + OTHER_SESSION_RECORD_TTL_MS - 1)).toBe(false)
+    expect(isExpiredOtherSessionRecord(1_000, 1_000 + OTHER_SESSION_RECORD_TTL_MS)).toBe(true)
+  })
 })

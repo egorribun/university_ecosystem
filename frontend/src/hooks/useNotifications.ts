@@ -41,6 +41,7 @@ type NormalizedNotificationsResponse = {
 }
 
 export const NOTIFICATIONS_QUERY_KEY = ["notifications", "list"] as const
+const NOTIFICATIONS_SYNC_CHANNEL = "ecosystem.notifications.sync"
 
 // The server answers the schedule check from a per-user budget of 60 a minute. Every
 // bell on the page mounts the hook, so the check is shared per client for a minute: the
@@ -217,7 +218,9 @@ export function useNotifications() {
   const mutationAttempts = useRef(new Map<string, number>())
   const mutationSequence = useRef(0)
   const mutationWatermarks = useRef(new Map<string, MutationWatermarks>())
+  const markReadSucceededAtSequence = useRef(new Map<string, number>())
   const seenLiveNotificationIds = useRef(new Set<string>())
+  const syncChannelRef = useRef<BroadcastChannel | null>(null)
   const mutationFailures = Array.from(mutationFailuresByKey.values()).filter(
     (failure) => failure.ownerRevision === ownerRevision
   )
@@ -225,6 +228,7 @@ export function useNotifications() {
   useEffect(() => {
     mutationAttempts.current.clear()
     mutationWatermarks.current.clear()
+    markReadSucceededAtSequence.current.clear()
     seenLiveNotificationIds.current.clear()
     setMutationFailuresByKey((current) => {
       const activeFailures = new Map(
@@ -288,6 +292,13 @@ export function useNotifications() {
       ) {
         return
       }
+      if (
+        variables.operation === "mark-read" &&
+        variables.mutationSequence <=
+          (markReadSucceededAtSequence.current.get(variables.failureKey) ?? 0)
+      ) {
+        return
+      }
       setMutationFailuresByKey((current) => {
         const next = new Map(current)
         next.set(variables.failureKey, variables)
@@ -306,8 +317,26 @@ export function useNotifications() {
       void qc.invalidateQueries({ queryKey: ["notifications"] }).catch((error: unknown) => {
         logWarning("Failed to refresh notifications after a mutation", error)
       })
+      syncChannelRef.current?.postMessage({
+        type: "notifications-updated",
+        operation: variables.operation,
+      })
 
-      if (variables.operation !== "mark-read") {
+      if (variables.operation === "mark-read") {
+        const currentSucceeded = markReadSucceededAtSequence.current.get(variables.failureKey) ?? 0
+        markReadSucceededAtSequence.current.set(
+          variables.failureKey,
+          Math.max(currentSucceeded, mutationSequence.current)
+        )
+        if (isCurrentAttempt(variables)) {
+          setMutationFailuresByKey((currentFailures) => {
+            if (!currentFailures.has(variables.failureKey)) return currentFailures
+            const next = new Map(currentFailures)
+            next.delete(variables.failureKey)
+            return next
+          })
+        }
+      } else {
         const scopeKey = JSON.stringify([variables.ownerId, variables.ownerRevision])
         const current = mutationWatermarks.current.get(scopeKey) ?? {
           markAllSequence: 0,
@@ -450,6 +479,23 @@ export function useNotifications() {
     return () => navigator.serviceWorker.removeEventListener("message", handlePushMessage)
   }, [qc])
 
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return
+    const channel = new BroadcastChannel(NOTIFICATIONS_SYNC_CHANNEL)
+    syncChannelRef.current = channel
+    const handleSyncMessage = () => {
+      void qc.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY }).catch((error: unknown) => {
+        logWarning("Failed to refresh notifications after a cross-tab sync", error)
+      })
+    }
+    channel.addEventListener("message", handleSyncMessage)
+    return () => {
+      channel.removeEventListener("message", handleSyncMessage)
+      channel.close()
+      syncChannelRef.current = null
+    }
+  }, [qc])
+
   const markReadMutation = useMutation<void, unknown, MarkReadVariables>({
     mutationFn: async (variables) => {
       assertMutationOwner(variables)
@@ -546,6 +592,21 @@ export function useNotifications() {
   // asked about yet make the messenger mark the chat read: they are committed
   // (the list carries them), so that mark-read finds them.
   const loadedItems = list.data?.items ?? NO_ITEMS
+  const hasMoreLoaded = list.data?.hasMore ?? false
+  const isListSettled = list.isSuccess && !list.isFetching
+  useEffect(() => {
+    if (!isListSettled || hasMoreLoaded) return
+    const loadedIds = new Set(loadedItems.map((item) => item.id))
+    setMutationFailuresByKey((current) => {
+      const retained = new Map(
+        [...current].filter(
+          ([, failure]) =>
+            failure.operation !== "mark-read" || loadedIds.has(failure.notificationId)
+        )
+      )
+      return retained.size === current.size ? current : retained
+    })
+  }, [isListSettled, hasMoreLoaded, loadedItems])
   const readingChatId = useReadingChatId()
   const uncountedChatId = useUncountedChatId()
   useEffect(() => {

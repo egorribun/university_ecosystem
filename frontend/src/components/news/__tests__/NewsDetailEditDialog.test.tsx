@@ -211,6 +211,66 @@ describe("NewsDetailEditDialog - somebody else saved first", () => {
     )
   })
 
+  it("reuses the uploaded image when saving anyway after a conflict", async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const picture = new File([pngBytes], "mine.png", { type: "image/png" })
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mine")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      const user = userEvent.setup()
+      const onSuccess = vi.fn()
+      const onError = vi.fn()
+      apiMocks.uploadNewsImage.mockReset().mockResolvedValue("https://example.test/mine.png")
+      apiMocks.updateNews.mockReset().mockResolvedValue({ data: {} })
+      apiMocks.updateNews.mockRejectedValueOnce(editConflictError())
+      apiMocks.fetchNewsItem.mockReset().mockResolvedValue({
+        status: 200,
+        data: { ...theirs, image_url: "https://example.test/theirs.png" },
+      })
+      renderDialog({
+        ...baseProps,
+        initialData: { ...initialData, version: "v1" },
+        onSuccess,
+        onError,
+      })
+
+      const title = screen.getByDisplayValue(initialData.title)
+      await user.clear(title)
+      await user.type(title, "My title")
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      await user.upload(fileInput, picture)
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "common:buttons.changePhoto" })).toBeEnabled()
+      )
+      await user.click(save())
+      await screen.findByRole("button", { name: "editConflict.show" })
+      expect(apiMocks.uploadNewsImage).toHaveBeenCalledTimes(1)
+
+      await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+      expect(await screen.findByText("Their text")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "editConflict.saveAnyway" }))
+
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+      expect(onError).not.toHaveBeenCalled()
+      expect(apiMocks.uploadNewsImage).toHaveBeenCalledTimes(1)
+      expect(apiMocks.updateNews).toHaveBeenCalledTimes(2)
+      expect(apiMocks.updateNews).toHaveBeenLastCalledWith(
+        "news-1",
+        {
+          title: "My title",
+          content: "Their text",
+          title_en: "Their title in English",
+          content_en: initialData.content_en,
+          image_url: "https://example.test/mine.png",
+        },
+        "v2"
+      )
+    } finally {
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
+  })
+
   it("takes the new version into the form when asked to", async () => {
     const { user, title } = await refuseSave()
 

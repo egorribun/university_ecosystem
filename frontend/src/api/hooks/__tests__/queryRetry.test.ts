@@ -135,4 +135,40 @@ describe("HTTP 429 retry budget with TanStack Query", () => {
     expect(defaultQueryRetryDelay(4)).toBe(10_000)
     expect(defaultQueryRetryDelay(10)).toBe(10_000)
   })
+
+  it("stops immediately on HTTP 401 and 403 while keeping 5xx responses retryable", async () => {
+    const { AxiosError, AxiosHeaders } = await import("axios")
+    const { shouldRetryQuery } = await import("@/api/hooks/queryRetry")
+
+    const makeHttpError = (status: number, statusText: string) =>
+      new AxiosError(
+        statusText,
+        status >= 500 ? "ERR_BAD_RESPONSE" : "ERR_BAD_REQUEST",
+        undefined,
+        undefined,
+        {
+          status,
+          statusText,
+          headers: AxiosHeaders.from({}),
+          data: {},
+          config: { headers: AxiosHeaders.from({}) },
+        }
+      )
+
+    const retryPolicy = shouldRetryQuery(2)
+    const unauthorized = makeHttpError(401, "Unauthorized")
+    const forbidden = makeHttpError(403, "Forbidden")
+    const serverError = makeHttpError(500, "Internal Server Error")
+    const badGateway = makeHttpError(502, "Bad Gateway")
+
+    expect(retryPolicy(0, unauthorized)).toBe(false)
+    expect(retryPolicy(1, unauthorized)).toBe(false)
+    expect(retryPolicy(0, forbidden)).toBe(false)
+    expect(retryPolicy(1, forbidden)).toBe(false)
+    expect(retryPolicy(0, serverError)).toBe(true)
+    expect(retryPolicy(1, serverError)).toBe(true)
+    expect(retryPolicy(0, badGateway)).toBe(true)
+    expect(retryPolicy(1, badGateway)).toBe(true)
+    expect(retryPolicy(2, serverError)).toBe(false)
+  })
 })

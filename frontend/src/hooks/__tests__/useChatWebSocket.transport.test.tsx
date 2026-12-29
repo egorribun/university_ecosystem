@@ -2117,7 +2117,8 @@ describe("remaining selected WebSocket decisions", () => {
     expect(queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]).toBe(
       originalMessage
     )
-    expect(invalidateQueries).not.toHaveBeenCalled()
+    expect(invalidateQueries).toHaveBeenCalledOnce()
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["notifications", "list"] })
 
     act(() =>
       socket.receive({
@@ -2132,7 +2133,7 @@ describe("remaining selected WebSocket decisions", () => {
     expect(
       queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]?.reactions
     ).toStrictEqual([{ emoji: "👍", count: 2, reacted_by_me: true }])
-    expect(invalidateQueries).toHaveBeenCalledOnce()
+    expect(invalidateQueries).toHaveBeenCalledTimes(2)
   })
 
   it("updates only the current edited sidebar preview", async () => {

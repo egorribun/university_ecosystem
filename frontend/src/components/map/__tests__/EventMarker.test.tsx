@@ -104,7 +104,7 @@ const formatExpectedDate = (isoString: string, locale: string) =>
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
     timeZone: "Europe/Istanbul",
   }).format(new Date(isoString))
 
@@ -250,6 +250,23 @@ describe("EventMarker", () => {
     render(<EventMarker {...baseProps} />)
 
     expect(mocks.logError).toHaveBeenCalledOnce()
+  })
+
+  it("formats midnight events as 00:xx instead of 24:xx", () => {
+    const midnightStartsAt = "2026-06-14T21:15:00Z"
+    const expectedDate = formatExpectedDate(midnightStartsAt, "en")
+    expect(expectedDate).toContain("00:15")
+
+    render(<EventMarker event={{ ...EVENT, startsAt: midnightStartsAt }} isPopupOpen />)
+
+    expect(screen.getByText(expectedDate)).toBeInTheDocument()
+    expect(screen.queryByText(/24:15/)).not.toBeInTheDocument()
+    expect(mocks.translationCalls.find(({ key }) => key === "events.markerLabel")?.options).toEqual(
+      {
+        title: EVENT.title,
+        date: expectedDate,
+      }
+    )
   })
 })
 

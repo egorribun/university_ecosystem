@@ -32,7 +32,7 @@ export function formatDate(
  */
 export const presets = {
   chatGroup: { month: "long", day: "numeric", year: "numeric" } as Intl.DateTimeFormatOptions,
-  chatTime: { hour: "2-digit", minute: "2-digit", hour12: false } as Intl.DateTimeFormatOptions,
+  chatTime: { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as Intl.DateTimeFormatOptions,
   // Presets carry no zone. Displayed instants are formatted in the campus
   // display zone (`useCampusDisplayTimezone` + `formatCampusDate`), which is the
   // same on the server and in the hydrating render, so audit rows no longer need
@@ -45,7 +45,7 @@ export const presets = {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   } as Intl.DateTimeFormatOptions,
 }
 

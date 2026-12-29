@@ -2134,6 +2134,73 @@ describe("MapLibreMapComponent popup lifecycle", () => {
     expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
   })
 
+  it("closes open POI and event popups when selectedBuilding changes", () => {
+    const ref = makeRef(makeMap())
+    const mapEvents = [
+      {
+        id: "event-1",
+        title: "Open Lecture",
+        startsAt: "2026-05-15T10:00:00Z",
+        endsAt: "2026-05-15T12:00:00Z",
+        buildingId: "ГУК" as const,
+        location: "ГУК-305",
+        geoCoords: [55.71405, 37.81165] as [number, number],
+      },
+    ]
+    const { rerender } = render(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={ref}
+        selectedBuilding={null}
+        mapEvents={mapEvents}
+      />
+    )
+
+    fireEvent.click(screen.getAllByTestId("poi-open")[0]!)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+
+    rerender(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={ref}
+        selectedBuilding="ГУК"
+        mapEvents={mapEvents}
+      />
+    )
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(false)
+
+    fireEvent.click(screen.getByTestId("event-open"))
+    expect(latestEvent("event-1")?.isPopupOpen).toBe(true)
+
+    rerender(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={ref}
+        selectedBuilding="ПА"
+        mapEvents={mapEvents}
+      />
+    )
+    expect(latestEvent("event-1")?.isPopupOpen).toBe(false)
+  })
+
+  it("still opens a newly requested POI popup when selectedBuilding changes in the same render", () => {
+    const ref = makeRef(makeMap())
+    const poi = CAMPUS_POIS[1]!
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />
+    )
+
+    rerender(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={ref}
+        selectedBuilding={null}
+        requestedPlace={{ kind: "poi", id: poi.id, coords: poi.coords }}
+      />
+    )
+    expect(latestPoi(poi.id)?.isPopupOpen).toBe(true)
+  })
+
   it("closes an open building popup when its category is hidden and shown again", () => {
     const ref = makeRef(makeMap())
     const { rerender } = render(

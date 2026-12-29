@@ -372,7 +372,6 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         stmt = stmt.limit(limit)
         result = await self.db.execute(stmt)
         rows = result.all()
-        from app.schemas.dtos.event import EventAttendanceDTO, EventSearchResultDTO
 
         return [
             EventSearchResultDTO(
@@ -426,8 +425,6 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         attendance_dto = (
             EventAttendanceDTO.model_validate(first[2]) if first[2] else None
         )
-        from app.schemas.dtos.event import EventSearchResultDTO
-
         return EventSearchResultDTO(
             event=self._to_dto(first[0]),
             participant_count=first[1] or 0,

@@ -1141,6 +1141,33 @@ describe("NewsCardEditDialog - somebody else saved first", () => {
     )
   })
 
+  it("reuses the uploaded picture when saving anyway after a conflict", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mine")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      const picture = new File([PNG_BYTES], "mine.png", { type: "image/png" })
+      const { user, onClose, onSuccess } = await refuseSave((events) =>
+        events.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, picture)
+      )
+
+      await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+      await user.click(await screen.findByRole("button", { name: "editConflict.saveAnyway" }))
+
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+      expect(onClose).toHaveBeenCalledOnce()
+      expect(apiMocks.post).toHaveBeenCalledTimes(1)
+      expect(apiMocks.patch).toHaveBeenCalledTimes(2)
+      expect(apiMocks.patch).toHaveBeenLastCalledWith(
+        "/news/news-1",
+        expect.objectContaining({ image_url: "https://example.test/mine.png" }),
+        { headers: { "If-Match": '"v2"' } }
+      )
+    } finally {
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
+  })
+
   it("replaces the form with the new version when asked to", async () => {
     const { user, title } = await refuseSave()
 

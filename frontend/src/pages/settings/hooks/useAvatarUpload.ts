@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { useProfileSessionGuard } from "@/hooks/useProfileSessionGuard"
 import { useSessionProfileRefresh } from "./useSessionProfileRefresh"
 import { useState, useCallback, useRef, useMemo, useEffect } from "react"
@@ -14,12 +15,28 @@ import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 // Served by the app itself: img-src allows no third-party avatar service.
 const DEFAULT_AVATAR = AVATAR_PLACEHOLDER_URL
 
+const PROFILE_DEPENDENT_QUERY_KEYS = [
+  ["chats"],
+  ["messages"],
+  ["admin", "users"],
+  ["users", "search"],
+  ["schedule", "teacher-accounts"],
+  ["news"],
+] as const
+
 export function useAvatarUpload(setSnackbar: SetSnackbar) {
   const { t } = useTranslation(["settings", "common"])
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const captureOperation = useProfileSessionGuard()
   const refreshUser = useSessionProfileRefresh()
   const refreshFailedMessage = t("settings:media.avatar.savedRefreshFailed")
+
+  const invalidateProfileQueries = useCallback(() => {
+    for (const queryKey of PROFILE_DEPENDENT_QUERY_KEYS) {
+      void queryClient.invalidateQueries({ queryKey })
+    }
+  }, [queryClient])
 
   const inputRef = useRef<HTMLInputElement | null>(null)
   const activeUploadRef = useRef<(() => boolean) | null>(null)
@@ -72,6 +89,8 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
         await api.post("/users/me/avatar", formData, {
           headers: { "Content-Type": "multipart/form-data" },
         })
+        if (!isCurrent()) return
+        invalidateProfileQueries()
         // The refresh refuses an operation that is no longer current.
         let refreshedUser
         try {
@@ -110,6 +129,7 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
       beginPreview,
       captureOperation,
       clearPreview,
+      invalidateProfileQueries,
       refreshFailedMessage,
       refreshUser,
       setSnackbar,
@@ -124,6 +144,8 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
     setBusy(true)
     try {
       await api.delete("/users/me/avatar")
+      if (!isCurrent()) return
+      invalidateProfileQueries()
       let refreshedUser
       try {
         refreshedUser = await refreshUser(isCurrent)
@@ -150,7 +172,14 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
       if (activeUploadRef.current === isCurrent) activeUploadRef.current = null
       if (isCurrent()) setBusy(false)
     }
-  }, [captureOperation, refreshFailedMessage, refreshUser, setSnackbar, t])
+  }, [
+    captureOperation,
+    invalidateProfileQueries,
+    refreshFailedMessage,
+    refreshUser,
+    setSnackbar,
+    t,
+  ])
 
   const handleError = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
     const img = event.currentTarget

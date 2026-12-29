@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
+import secrets
 import traceback
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 from uuid import uuid4
@@ -29,6 +32,7 @@ from tests.helpers.log_events import captured_log_events
 def _primary_db(*, referenced_user_id=None):
     result = MagicMock()
     result.scalar_one_or_none.return_value = referenced_user_id
+    result.scalars.return_value.first.return_value = None
     return SimpleNamespace(execute=AsyncMock(return_value=result))
 
 
@@ -138,7 +142,7 @@ async def test_delete_avatar_commits_before_deleting_and_reports_a_missing_user(
     assert result.id == user.id
     delete.assert_awaited_once_with("old-avatar", owner_id=user.id, media_kind="avatar")
     assert events == ["commit", "delete"]
-    uow.users.db.execute.assert_awaited_once()
+    assert uow.users.db.execute.await_count == 2
     update.assert_called_once_with(user, {"avatar_url": None})
 
     missing_uow = _uow(None)
@@ -234,7 +238,7 @@ async def test_media_cleanup_deletes_only_unreferenced_current_users_asset(
         await UserMediaService(uow).upload_avatar(user.id, _upload())
 
     assert asset_path.exists() == (asset_owner != "current" or referenced)
-    uow.users.db.execute.assert_awaited_once()
+    assert uow.users.db.execute.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -279,7 +283,12 @@ async def test_old_avatar_is_kept_when_its_references_cannot_be_checked(
         id=owner_id, profile=SimpleNamespace(avatar_url=f"/static/{relative_path}")
     )
     uow = _uow(user)
-    uow.users.db.execute.side_effect = RuntimeError("database unavailable")
+    no_pending = MagicMock()
+    no_pending.scalars.return_value.first.return_value = None
+    uow.users.db.execute.side_effect = [
+        RuntimeError("database unavailable"),
+        no_pending,
+    ]
 
     with patch("app.services.user.media_service.update_user_attributes"):
         result = await UserMediaService(uow).delete_avatar(user.id)
@@ -320,7 +329,10 @@ class _FakeDb:
     async def execute(self, _statement: object) -> object:
         if self._error is not None:
             raise self._error
-        return SimpleNamespace(scalar_one_or_none=lambda: None)
+        return SimpleNamespace(
+            scalar_one_or_none=lambda: None,
+            scalars=lambda: SimpleNamespace(first=lambda: None),
+        )
 
 
 class _FakeRepo:
@@ -391,6 +403,10 @@ class _FakeUoW:
 
 def _commit_boom() -> None:
     raise RuntimeError("commit-boom")
+
+
+def _cancel_commit() -> None:
+    raise asyncio.CancelledError("commit-cancelled")
 
 
 def _make_upload() -> UploadFile:
@@ -902,3 +918,79 @@ async def test_upload_avatar_logs_and_still_deletes_upload_when_pre_lock_rollbac
 
     delete.assert_awaited_once_with(AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar")
     assert {"event": "profile_media_rollback_failed", "log_level": "warning"} in events
+
+
+@pytest.mark.asyncio
+async def test_commit_avatar_change_cancelling_commit_rolls_back_cleans_up_and_reraises() -> (
+    None
+):
+    db_user = SimpleNamespace(id=OWNER_ID, profile=None)
+    repo = _FakeRepo(user=db_user)
+    uow = _FakeUoW(repo, commit_raiser=_cancel_commit)
+    service = UserMediaService(uow)
+    cleanup_mock = AsyncMock()
+
+    with (
+        patch.object(media_service, "update_user_attributes"),
+        patch.object(service, "_cleanup_unreferenced_media", new=cleanup_mock),
+    ):
+        with pytest.raises(asyncio.CancelledError):
+            await service._commit_avatar_change(
+                db_user,
+                OWNER_ID,
+                new_url=AVATAR_URL,
+                old_url=None,
+                cleanup_on_failure_url=AVATAR_URL,
+            )
+
+    assert uow.rolled_back is True
+    cleanup_mock.assert_awaited_once_with(
+        AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar"
+    )
+
+
+@pytest.mark.asyncio
+async def test_upload_and_delete_avatar_preserve_pending_email(
+    db_session: AsyncSession,
+    user_factory: Callable[[], Awaitable[models.User]],
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = await user_factory()
+    owner_id = owner.id
+    pending_email = f"pending-{owner_id.hex[:8]}@example.com"
+    db_session.add(
+        models.EmailChangeToken(
+            user_id=owner_id,
+            new_email=pending_email,
+            token_hash=secrets.token_hex(32),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+            used=False,
+        )
+    )
+    await db_session.commit()
+    monkeypatch.setattr(
+        file_utils,
+        "_get_storage_backend",
+        lambda: StaticFSStorage(tmp_path, base_url="/static"),
+    )
+    (tmp_path / "avatars").mkdir()
+
+    async def store(_file, subdir: str, prefix: str, *, locale=None) -> str:
+        name = f"{prefix}_{'a' * 32}.png"
+        (tmp_path / subdir / name).write_bytes(b"profile media")
+        return f"/static/{subdir}/{name}"
+
+    monkeypatch.setattr(media_service, "save_upload", store)
+    service = UserMediaService(uow_from_session(db_session))
+    actor = SimpleNamespace(id=owner_id)
+
+    uploaded = await service.upload_avatar(actor, _make_upload())
+    assert (
+        uploaded.avatar_url == f"/static/avatars/user_{owner_id}_avatar_{'a' * 32}.png"
+    )
+    assert uploaded.pending_email == pending_email
+
+    deleted = await service.delete_avatar(actor)
+    assert deleted.avatar_url is None
+    assert deleted.pending_email == pending_email

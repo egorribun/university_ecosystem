@@ -110,6 +110,7 @@ export function NewsDetailEditDialog({
   const imageCheckIdRef = useRef(0)
   const pendingImageCheckRef = useRef<Promise<File | null> | null>(null)
   const savingRef = useRef(false)
+  const uploadedImageRef = useRef<{ file: File; url: string } | null>(null)
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
@@ -137,6 +138,7 @@ export function NewsDetailEditDialog({
     dirtyRef.current = false
     clearConflict()
     setNewImage(null)
+    uploadedImageRef.current = null
     setPreviewUrl(null)
     if (imageInputRef.current) imageInputRef.current.value = ""
   }, [open, newsId, language, cancelUpload, clearConflict])
@@ -147,6 +149,7 @@ export function NewsDetailEditDialog({
       imageCheckIdRef.current += 1
       pendingImageCheckRef.current = null
       savingRef.current = false
+      uploadedImageRef.current = null
       cancelUpload()
     },
     [cancelUpload]
@@ -209,6 +212,7 @@ export function NewsDetailEditDialog({
     setImageRefusal(null)
     setPreviewUrl(null)
     if (imageInputRef.current) imageInputRef.current.value = ""
+    uploadedImageRef.current = null
     setNewImage(null)
   }, [])
 
@@ -239,6 +243,7 @@ export function NewsDetailEditDialog({
       setImageRefusal(refusal)
       if (refusal) return null
       dirtyRef.current = true
+      uploadedImageRef.current = null
       setNewImage(file)
       setPreviewUrl(URL.createObjectURL(file))
       return file
@@ -268,22 +273,27 @@ export function NewsDetailEditDialog({
       }
       let finalImageUrl = values.image_url
       if (image) {
-        const controller = new AbortController()
-        uploadAbortRef.current = controller
-        setImageLoading(true)
-        try {
-          await awaitUpload(
-            telemetryContext.run(() => uploadNewsImage(image, controller.signal)),
-            controller.signal,
-            (url) => {
-              finalImageUrl = url
-            }
-          )
-        } finally {
-          if (uploadAbortRef.current === controller) uploadAbortRef.current = null
-          if (openingRef.current === opening) setImageLoading(false)
+        if (uploadedImageRef.current?.file === image) {
+          finalImageUrl = uploadedImageRef.current.url
+        } else {
+          const controller = new AbortController()
+          uploadAbortRef.current = controller
+          setImageLoading(true)
+          try {
+            await awaitUpload(
+              telemetryContext.run(() => uploadNewsImage(image, controller.signal)),
+              controller.signal,
+              (url) => {
+                finalImageUrl = url
+              }
+            )
+          } finally {
+            if (uploadAbortRef.current === controller) uploadAbortRef.current = null
+            if (openingRef.current === opening) setImageLoading(false)
+          }
+          if (controller.signal.aborted) return
+          uploadedImageRef.current = { file: image, url: finalImageUrl }
         }
-        if (controller.signal.aborted) return
       }
       const { data } = await telemetryContext.run(() =>
         updateNews(
