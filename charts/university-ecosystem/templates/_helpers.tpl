@@ -522,11 +522,33 @@ server, as in docker-compose.prod-tls.yml. Both helpers are empty when it is off
 {{- toJson $mounts -}}
 {{- end -}}
 
+{{/* SSL_CERT_DIR appends the mounted CA directory while keeping /etc/ssl/certs/ca-certificates.crt. */}}
 {{- define "university-ecosystem.temporalTrustEnv" -}}
 {{- if .Values.temporal.server.enabled -}}
-- name: SSL_CERT_FILE
-  value: {{ printf "/run/secrets/%s/ca.crt" .Values.temporal.server.existingSecret | quote }}
+- name: SSL_CERT_DIR
+  value: {{ printf "/run/secrets/%s" .Values.temporal.server.existingSecret | quote }}
 {{- end -}}
+{{- end -}}
+
+{{/* Egress to temporal.server.database.port, restricted to the declared PostgreSQL peer. */}}
+{{- define "university-ecosystem.temporalDatabaseEgressRules" -}}
+{{- $db := .Values.temporal.server.database -}}
+- to:
+{{- range $cidr := $db.egressCIDRs }}
+    - ipBlock:
+        cidr: {{ $cidr | quote }}
+{{- end }}
+{{- if not $db.egressCIDRs }}
+    - namespaceSelector:
+        matchLabels:
+          {{- toYaml $db.namespaceSelector | nindent 10 }}
+      podSelector:
+        matchLabels:
+          {{- toYaml $db.podSelector | nindent 10 }}
+{{- end }}
+  ports:
+    - protocol: TCP
+      port: {{ $db.port | int }}
 {{- end -}}
 
 {{/*

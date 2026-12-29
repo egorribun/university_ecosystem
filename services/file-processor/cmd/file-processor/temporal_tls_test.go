@@ -2,17 +2,33 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/hex"
+	"encoding/pem"
 	"io"
+	"log"
+	"math/big"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/file-processor/internal/config"
 	"go.temporal.io/sdk/client"
+	"google.golang.org/grpc/credentials"
 )
 
 // Observe the real SDK's first bytes, not just the options passed to a mock.
@@ -99,6 +115,220 @@ func TestConfiguredTemporalTransportWithoutAPIKey(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("Temporal SDK did not send a transport preface")
 			}
+		})
+	}
+}
+
+func generateTestCAAndLeaf(t *testing.T, commonName string) (caPEM []byte, leafCert tls.Certificate, leafKeyPEM []byte) {
+	t.Helper()
+	now := time.Now()
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	caTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: commonName + " CA"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
+	require.NoError(t, err)
+	caCert, err := x509.ParseCertificate(caDER)
+	require.NoError(t, err)
+	caPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
+
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	leafTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: commonName},
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, caCert, &leafKey.PublicKey, caKey)
+	require.NoError(t, err)
+	leafCertPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER})
+	leafPKCS8, err := x509.MarshalPKCS8PrivateKey(leafKey)
+	require.NoError(t, err)
+	leafKeyPEM = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: leafPKCS8})
+
+	leafCert, err = tls.X509KeyPair(leafCertPEM, leafKeyPEM)
+	require.NoError(t, err)
+	return caPEM, leafCert, leafKeyPEM
+}
+
+func startTestTLSServer(t *testing.T, cert tls.Certificate) string {
+	t.Helper()
+	rawLis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	tlsLis := tls.NewListener(rawLis, &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{cert},
+		NextProtos:   []string{"h2"},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			conn, acceptErr := tlsLis.Accept()
+			if acceptErr != nil {
+				return
+			}
+			wg.Add(1)
+			go func(c net.Conn) {
+				defer wg.Done()
+				defer c.Close()
+				if tlsConn, ok := c.(*tls.Conn); ok {
+					_ = tlsConn.HandshakeContext(ctx)
+				}
+			}(conn)
+		}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, tlsLis.Close())
+		wg.Wait()
+	})
+	return tlsLis.Addr().String()
+}
+
+func withEnvOverrides(base []string, overrides map[string]string) []string {
+	out := make([]string, 0, len(base)+len(overrides))
+	for _, entry := range base {
+		key, _, ok := strings.Cut(entry, "=")
+		if ok {
+			if _, replace := overrides[key]; replace {
+				continue
+			}
+		}
+		out = append(out, entry)
+	}
+	for k, v := range overrides {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
+func TestTemporalTrustDirPreservesSystemBundle(t *testing.T) {
+	if os.Getenv("FP_TEST_TRUST_SUBPROCESS") == "1" {
+		mode := os.Getenv("FP_TEST_TRUST_MODE")
+		temporalAddr := os.Getenv("FP_TEST_TEMPORAL_ADDR")
+		systemAddr := os.Getenv("FP_TEST_SYSTEM_ADDR")
+		systemURL := os.Getenv("FP_TEST_SYSTEM_URL")
+		untrustedAddr := os.Getenv("FP_TEST_UNTRUSTED_ADDR")
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		tls13Dialer := tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS13}}
+		conn, err := tls13Dialer.DialContext(ctx, "tcp", temporalAddr)
+		require.NoError(t, err)
+		require.NoError(t, conn.Close())
+
+		switch mode {
+		case "file-only":
+			resp, getErr := defaultJWKSHTTPClient(nil).Get(systemURL)
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			var unknownAuth x509.UnknownAuthorityError
+			require.ErrorAs(t, getErr, &unknownAuth)
+		case "bundle-and-dir":
+			resp, getErr := defaultJWKSHTTPClient(nil).Get(systemURL)
+			require.NoError(t, getErr)
+			require.NoError(t, resp.Body.Close())
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			rawConn, dialErr := (&net.Dialer{}).DialContext(ctx, "tcp", systemAddr)
+			require.NoError(t, dialErr)
+			creds := credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
+			hsConn, _, hsErr := creds.ClientHandshake(ctx, systemAddr, rawConn)
+			if hsConn != nil {
+				require.NoError(t, hsConn.Close())
+			} else {
+				_ = rawConn.Close()
+			}
+			require.NoError(t, hsErr)
+
+			badConn, badErr := tls13Dialer.DialContext(ctx, "tcp", untrustedAddr)
+			if badConn != nil {
+				_ = badConn.Close()
+			}
+			var unknownAuth x509.UnknownAuthorityError
+			require.ErrorAs(t, badErr, &unknownAuth)
+		default:
+			t.Fatalf("unexpected trust test mode %q", mode)
+		}
+		return
+	}
+
+	caTemporalPEM, temporalLeaf, temporalLeafKeyPEM := generateTestCAAndLeaf(t, "temporal")
+	caSystemPEM, systemLeaf, _ := generateTestCAAndLeaf(t, "system")
+	_, untrustedLeaf, _ := generateTestCAAndLeaf(t, "untrusted")
+
+	tmpDir := t.TempDir()
+	bundleFile := filepath.Join(tmpDir, "ca-certificates.crt")
+	require.NoError(t, os.WriteFile(bundleFile, caSystemPEM, 0o600))
+
+	trustDir := filepath.Join(tmpDir, "trust")
+	require.NoError(t, os.Mkdir(trustDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(trustDir, "ca.crt"), caTemporalPEM, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(trustDir, "tls.key"), temporalLeafKeyPEM, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(trustDir, "token"), []byte("opaque-token-value\n"), 0o600))
+
+	temporalAddr := startTestTLSServer(t, temporalLeaf)
+	systemAddr := startTestTLSServer(t, systemLeaf)
+	untrustedAddr := startTestTLSServer(t, untrustedLeaf)
+
+	systemHTTP := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	systemHTTP.TLS = &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{systemLeaf},
+	}
+	systemHTTP.Config.ErrorLog = log.New(io.Discard, "", 0)
+	systemHTTP.StartTLS()
+	t.Cleanup(systemHTTP.Close)
+
+	for _, tc := range []struct {
+		mode        string
+		sslCertFile string
+		sslCertDir  string
+	}{
+		{
+			mode:        "file-only",
+			sslCertFile: filepath.Join(trustDir, "ca.crt"),
+			sslCertDir:  "",
+		},
+		{
+			mode:        "bundle-and-dir",
+			sslCertFile: bundleFile,
+			sslCertDir:  trustDir,
+		},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestTemporalTrustDirPreservesSystemBundle$")
+			cmd.Env = withEnvOverrides(os.Environ(), map[string]string{
+				"FP_TEST_TRUST_SUBPROCESS": "1",
+				"FP_TEST_TRUST_MODE":       tc.mode,
+				"FP_TEST_TEMPORAL_ADDR":    temporalAddr,
+				"FP_TEST_SYSTEM_ADDR":      systemAddr,
+				"FP_TEST_SYSTEM_URL":       systemHTTP.URL,
+				"FP_TEST_UNTRUSTED_ADDR":   untrustedAddr,
+				"SSL_CERT_FILE":            tc.sslCertFile,
+				"SSL_CERT_DIR":             tc.sslCertDir,
+			})
+			output, err := cmd.CombinedOutput()
+			require.NoError(t, err, "subprocess %s failed:\n%s", tc.mode, string(output))
 		})
 	}
 }

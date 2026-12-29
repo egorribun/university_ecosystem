@@ -46,6 +46,8 @@ TEMPORAL_SERVER_ARGS = (
     "--set",
     "temporal.server.database.host=postgres.staging.internal",
     "--set",
+    "temporal.server.database.egressCIDRs[0]=198.51.100.0/24",
+    "--set",
     "temporal.server.jwks.url=https://university.staging.example.org/.well-known/jwks.json",
     "--set",
     "temporal.server.jwks.egressCIDRs[0]=192.0.2.0/24",

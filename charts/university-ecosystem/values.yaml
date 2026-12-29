@@ -877,6 +877,12 @@ temporal:
     database:
       host: ""
       port: 5432
+      # Declare the PostgreSQL peer for the NetworkPolicies, one of the two
+      # forms: addresses outside the cluster (IPv4 /8 to /32, IPv6 /16 to /128)
+      # or the namespace and pod labels of an in-cluster PostgreSQL.
+      egressCIDRs: []
+      namespaceSelector: {}
+      podSelector: {}
       # TLS from the server and the schema Job to PostgreSQL. The host name is
       # checked against database.host. caKey names the key of existingSecret
       # that holds the CA of the database certificate; empty uses the system

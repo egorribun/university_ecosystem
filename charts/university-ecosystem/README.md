@@ -524,7 +524,10 @@ Before enabling it:
 
 1. Create the role `ue_temporal` and the databases `temporal` and
    `temporal_visibility` on an external PostgreSQL
-   (`infrastructure/postgres-roles/`), and set `temporal.server.database.host`.
+   (`infrastructure/postgres-roles/`), and set `temporal.server.database.host`
+   along with `temporal.server.database.egressCIDRs` (or both
+   `namespaceSelector` and `podSelector` for an in-cluster PostgreSQL) so the
+   NetworkPolicies name the database peer.
    The server and the schema Job use TLS and check the certificate against that
    host name (`database.tls`). For a private CA put it in the Secret of step 2
    and name its key in `database.tls.caKey`; empty means the system roots.
