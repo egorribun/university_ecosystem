@@ -209,10 +209,18 @@ type StoryAdminItemProps = {
   nowTick: Date
   localeCode: string
   timeZone: string | null
+  sessionSnapshot: string
   onRefresh: () => void
 }
 
-function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: StoryAdminItemProps) {
+function StoryAdminItem({
+  story,
+  nowTick,
+  localeCode,
+  timeZone,
+  sessionSnapshot,
+  onRefresh,
+}: StoryAdminItemProps) {
   const { t } = useTranslation(["stories", "common", "news"])
   const [publishedAt, setPublishedAt] = useState(story.published_at)
   const [expiresAt, setExpiresAt] = useState(story.expires_at)
@@ -228,9 +236,21 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
   } = useStoryCoverUpload((refusal) => setActionError(refusal ? t(refusal) : null))
   const [updatingCover, setUpdatingCover] = useState(false)
   const updatingCoverRef = useRef(false)
+  const coverControllerRef = useRef<AbortController | null>(null)
+  const mounted = useRef(false)
   const [unpublishing, setUnpublishing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+
+  useIsomorphicLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      coverControllerRef.current?.abort()
+    }
+  }, [])
+
+  const isCurrentSession = () => mounted.current && sessionSnapshot === getSessionIdentitySnapshot()
 
   useEffect(() => {
     setPublishedAt(story.published_at)
@@ -273,17 +293,22 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
           expires_at: dates.expires_at,
         })
       )
+      if (!isCurrentSession()) return
       telemetryContext.run(onRefresh)
     } catch (error: unknown) {
-      setActionError(getErrorMessage(error, t("stories:errors.updateFailed")))
+      if (isCurrentSession())
+        setActionError(getErrorMessage(error, t("stories:errors.updateFailed")))
     } finally {
-      setSavingTime(false)
+      if (mounted.current) setSavingTime(false)
     }
   }
 
   const handleCoverUpdate = async (selectedCover: File) => {
     if (updatingCoverRef.current) return
     updatingCoverRef.current = true
+    const controller = new AbortController()
+    coverControllerRef.current = controller
+    const isCurrent = () => isCurrentSession() && !controller.signal.aborted
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
     setUpdatingCover(true)
@@ -292,19 +317,30 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
       const pendingCover = resolvePendingCover()
       if (pendingCover) {
         const checkedCover = await pendingCover
-        if (!checkedCover) return
+        if (!isCurrent() || !checkedCover) return
         coverToUpload = checkedCover
       }
-      const uploaded = await telemetryContext.run(() => uploadStoryCover(coverToUpload))
+      const uploaded = await telemetryContext.run(() =>
+        uploadStoryCover(coverToUpload, { signal: controller.signal })
+      )
+      if (!isCurrent()) return
       const url = ((uploaded as Record<string, unknown>).url as string | undefined) ?? ""
-      await telemetryContext.run(() => updateStory(story.id, { cover_url: url }))
+      await telemetryContext.run(() =>
+        updateStory(story.id, { cover_url: url }, { signal: controller.signal })
+      )
+      if (!isCurrent()) return
       handleCoverReset()
       telemetryContext.run(onRefresh)
     } catch (error: unknown) {
-      setActionError(getErrorMessage(error, t("stories:errors.coverUpdateFailed")))
+      if (isCurrent()) {
+        setActionError(getErrorMessage(error, t("stories:errors.coverUpdateFailed")))
+      }
     } finally {
-      updatingCoverRef.current = false
-      setUpdatingCover(false)
+      coverControllerRef.current = null
+      if (mounted.current) {
+        updatingCoverRef.current = false
+        setUpdatingCover(false)
+      }
     }
   }
 
@@ -314,11 +350,14 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
     setUnpublishing(true)
     try {
       await telemetryContext.run(() => updateStory(story.id, { is_active: false }))
+      if (!isCurrentSession()) return
       telemetryContext.run(onRefresh)
     } catch (error: unknown) {
-      setActionError(getErrorMessage(error, t("stories:errors.unpublishFailed")))
+      if (isCurrentSession()) {
+        setActionError(getErrorMessage(error, t("stories:errors.unpublishFailed")))
+      }
     } finally {
-      setUnpublishing(false)
+      if (mounted.current) setUnpublishing(false)
     }
   }
 
@@ -328,12 +367,15 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
     setDeleting(true)
     try {
       await telemetryContext.run(() => deleteStory(story.id))
+      if (!isCurrentSession()) return
       telemetryContext.run(onRefresh)
       setShowDeleteConfirm(false)
     } catch (error: unknown) {
-      setActionError(getErrorMessage(error, t("stories:errors.deleteFailed")))
+      if (isCurrentSession()) {
+        setActionError(getErrorMessage(error, t("stories:errors.deleteFailed")))
+      }
     } finally {
-      setDeleting(false)
+      if (mounted.current) setDeleting(false)
     }
   }
 
@@ -583,6 +625,7 @@ function StoriesAdminSession({
   const [formSuccess, setFormSuccess] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
+  const submitControllerRef = useRef<AbortController | null>(null)
   const [listError, setListError] = useState<string | null>(null)
   const latestListRequest = useRef(0)
   const mounted = useRef(false)
@@ -591,6 +634,7 @@ function StoriesAdminSession({
     return () => {
       mounted.current = false
       latestListRequest.current += 1
+      submitControllerRef.current?.abort()
     }
   }, [])
 
@@ -653,6 +697,12 @@ function StoriesAdminSession({
       setFormError(t(dates.error))
       return
     }
+    const controller = new AbortController()
+    submitControllerRef.current = controller
+    const isCurrent = () =>
+      mounted.current &&
+      !controller.signal.aborted &&
+      sessionSnapshot === getSessionIdentitySnapshot()
     const telemetryContext = captureActiveTelemetryContext()
     submittingRef.current = true
     setSubmitting(true)
@@ -661,36 +711,47 @@ function StoriesAdminSession({
       const pendingCover = resolvePendingCover()
       if (pendingCover) {
         const checkedCover = await pendingCover
-        if (!mounted.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
-        if (!checkedCover) return
+        if (!isCurrent() || !checkedCover) return
         selectedCover = checkedCover
       }
       let coverUrl: string | null = null
       if (selectedCover) {
-        const uploaded = await telemetryContext.run(() => uploadStoryCover(selectedCover))
+        const uploaded = await telemetryContext.run(() =>
+          uploadStoryCover(selectedCover, { signal: controller.signal })
+        )
+        if (!isCurrent()) return
         coverUrl = ((uploaded as Record<string, unknown>).url as string | undefined) ?? null
       }
       await telemetryContext.run(() =>
-        createStory({
-          title: titleRu,
-          short_text: shortTextRu,
-          ...(formState.titleEn.trim() ? { title_en: formState.titleEn.trim() } : {}),
-          ...(formState.shortTextEn.trim() ? { short_text_en: formState.shortTextEn.trim() } : {}),
-          ...(formState.ctaUrl.trim() ? { cta_url: formState.ctaUrl.trim() } : {}),
-          published_at: dates.published_at,
-          expires_at: dates.expires_at,
-          ...(coverUrl ? { cover_url: coverUrl } : {}),
-          is_active: true,
-        })
+        createStory(
+          {
+            title: titleRu,
+            short_text: shortTextRu,
+            ...(formState.titleEn.trim() ? { title_en: formState.titleEn.trim() } : {}),
+            ...(formState.shortTextEn.trim()
+              ? { short_text_en: formState.shortTextEn.trim() }
+              : {}),
+            ...(formState.ctaUrl.trim() ? { cta_url: formState.ctaUrl.trim() } : {}),
+            published_at: dates.published_at,
+            expires_at: dates.expires_at,
+            ...(coverUrl ? { cover_url: coverUrl } : {}),
+            is_active: true,
+          },
+          { signal: controller.signal }
+        )
       )
+      if (!isCurrent()) return
       resetForm()
       setFormSuccess(t("stories:form.success"))
       void telemetryContext.run(refreshAfterChange)
     } catch (error: unknown) {
-      setFormError(getErrorMessage(error, t("stories:errors.createFailed")))
+      if (isCurrent()) setFormError(getErrorMessage(error, t("stories:errors.createFailed")))
     } finally {
-      submittingRef.current = false
-      setSubmitting(false)
+      submitControllerRef.current = null
+      if (mounted.current) {
+        submittingRef.current = false
+        setSubmitting(false)
+      }
     }
   }
 
@@ -897,6 +958,7 @@ function StoriesAdminSession({
                     nowTick={nowTick}
                     localeCode={localeCode}
                     timeZone={timeZone}
+                    sessionSnapshot={sessionSnapshot}
                     onRefresh={refreshAfterChange}
                   />
                 ))}

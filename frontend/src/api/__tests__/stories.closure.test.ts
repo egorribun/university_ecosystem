@@ -78,4 +78,37 @@ describe("stories API wrappers", () => {
 
     await expect(uploadStoryCover(file)).rejects.toBe(serverError)
   })
+
+  it("forwards AbortSignal to generated client calls when provided", async () => {
+    const controller = new AbortController()
+    const createPayload = { title: "Campus update" }
+    const updatePayload = { title: "Updated campus update" }
+    const file = new File(["cover"], "cover.png", { type: "image/png" })
+    generated.createStoryApiV1StoriesPost.mockResolvedValueOnce({ data: { id: "story-1" } })
+    generated.updateStoryApiV1StoriesStoryIdPatch.mockResolvedValueOnce({ data: { id: "story-1" } })
+    generated.uploadStoryCoverApiV1StoriesUploadCoverPost.mockResolvedValueOnce({
+      data: { url: "/uploads/cover.png" },
+    })
+
+    await createStory(createPayload as never, { signal: controller.signal })
+    await updateStory("story-1", updatePayload as never, { signal: controller.signal })
+    await uploadStoryCover(file, { signal: controller.signal })
+
+    expect(generated.createStoryApiV1StoriesPost).toHaveBeenCalledWith({
+      body: createPayload,
+      signal: controller.signal,
+      throwOnError: true,
+    })
+    expect(generated.updateStoryApiV1StoriesStoryIdPatch).toHaveBeenCalledWith({
+      path: { story_id: "story-1" },
+      body: updatePayload,
+      signal: controller.signal,
+      throwOnError: true,
+    })
+    expect(generated.uploadStoryCoverApiV1StoriesUploadCoverPost).toHaveBeenCalledWith({
+      body: { file },
+      signal: controller.signal,
+      throwOnError: true,
+    })
+  })
 })
