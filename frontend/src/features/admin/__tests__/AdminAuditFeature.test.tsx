@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, render, screen, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { http, HttpResponse } from "msw"
 import { I18nextProvider } from "react-i18next"
@@ -51,9 +51,13 @@ function makeAuditLog(overrides: Partial<AuditLog> = {}): AuditLog {
 }
 
 function renderAuditFeature(
-  options: { i18n?: ReturnType<typeof createLazyI18n>; timeZone?: string } = {}
+  options: {
+    i18n?: ReturnType<typeof createLazyI18n>
+    timeZone?: string
+    queryClient?: QueryClient
+  } = {}
 ) {
-  const queryClient = new QueryClient()
+  const queryClient = options.queryClient ?? new QueryClient()
   activeClients.push(queryClient)
   const i18n =
     options.i18n ??
@@ -554,5 +558,93 @@ describe("AdminAuditFeature", () => {
     expect(
       within(unsignedUndefRow).queryByText(enAdmin.audit.details.integrityUnsigned)
     ).not.toBeInTheDocument()
+  })
+
+  it("keeps Retry and Previous controls visible when a subsequent page fails with 500", async () => {
+    let failOffset50 = true
+    let offset50Requests = 0
+    server.use(
+      http.get("*/admin/audit", ({ request }) => {
+        const offset = new URL(request.url).searchParams.get("offset") ?? ""
+        if (offset === "50") {
+          offset50Requests += 1
+          if (failOffset50) {
+            return HttpResponse.json({ detail: "Server error" }, { status: 500 })
+          }
+        }
+        const offsetNumber = Number(offset)
+        return HttpResponse.json({
+          items: Array.from({ length: 50 }, (_, index) =>
+            makeAuditLog({
+              id: `log-${offset}-${index}`,
+              actor_name: `Actor ${offsetNumber + index}`,
+            })
+          ),
+          total: 120,
+        })
+      })
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { user } = renderAuditFeature({ queryClient })
+    await screen.findByText("Actor 0")
+    expect(screen.getByText("Page 1")).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Expand audit entry" })).toHaveLength(50)
+
+    await user.click(screen.getByRole("button", { name: "Next" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(enCommon.statuses.error)
+    expect(screen.queryByText(/Total:\s*0/)).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: enCommon.statuses.tryAgain })).toBeVisible()
+    const previousButton = screen.getByRole("button", { name: enAdmin.audit.pagination.previous })
+    expect(previousButton).toBeVisible()
+    expect(previousButton).toBeEnabled()
+    expect(offset50Requests).toBe(1)
+
+    await user.click(previousButton)
+    expect(await screen.findByText("Actor 0")).toBeInTheDocument()
+    expect(screen.getByText("Page 1")).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Next" }))
+    await waitFor(() => expect(offset50Requests).toBe(2))
+    expect(await screen.findByRole("alert")).toHaveTextContent(enCommon.statuses.error)
+
+    failOffset50 = false
+    await user.click(screen.getByRole("button", { name: enCommon.statuses.tryAgain }))
+    expect(await screen.findByText("Actor 50")).toBeInTheDocument()
+    expect(screen.getByText("Page 2")).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(offset50Requests).toBe(3)
+  })
+
+  it("disables Next at the maximum offset so requests never exceed offset 100000", async () => {
+    const requestedOffsets: string[] = []
+    server.use(
+      http.get("*/admin/audit", ({ request }) => {
+        const offset = new URL(request.url).searchParams.get("offset") ?? ""
+        requestedOffsets.push(offset)
+        return HttpResponse.json({
+          items: [makeAuditLog({ id: `max-offset-${offset}`, actor_name: `Actor ${offset}` })],
+          total: 100_100,
+        })
+      })
+    )
+
+    renderAuditFeature()
+    await screen.findByText("Actor 0")
+
+    const initialNextButton = screen.getByRole("button", { name: "Next" })
+    act(() => {
+      for (let i = 0; i < 2000; i += 1) {
+        initialNextButton.click()
+      }
+    })
+
+    await screen.findByText("Actor 100000")
+    expect(screen.getByText("Page 2001")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled()
+    expect(requestedOffsets).toEqual(["0", "100000"])
+    expect(requestedOffsets).not.toContain("100050")
   })
 })

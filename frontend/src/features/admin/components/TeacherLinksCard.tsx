@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import api from "@/api/client"
@@ -28,7 +28,26 @@ export function TeacherLinksCard() {
     ...teacherAccountsQueryOptions(userId),
     enabled: rows.length > 0,
   })
+  const accountIds = useMemo(
+    () => new Set((accounts.data ?? []).map((account) => account.id)),
+    [accounts.data]
+  )
   const [chosen, setChosen] = useState<Record<string, string>>({})
+  useEffect(() => {
+    if (accounts.data === undefined) return
+    setChosen((current) => {
+      let changed = false
+      const next: Record<string, string> = {}
+      for (const [teacher, id] of Object.entries(current)) {
+        if (id && !accountIds.has(id)) {
+          changed = true
+        } else {
+          next[teacher] = id
+        }
+      }
+      return changed ? next : current
+    })
+  }, [accounts.data, accountIds])
   const headingRef = useRef<HTMLHeadingElement>(null)
   const link = useMutation({
     mutationFn: async (body: TeacherLinkCreate) =>
@@ -78,47 +97,49 @@ export function TeacherLinksCard() {
         </Alert>
       )}
       <ul className="flex flex-col divide-y divide-border-subtle">
-        {rows.map((row) => (
-          <li key={row.teacher} className="flex flex-wrap items-center gap-3 py-3">
-            {/* A row of its own on a phone, where the list beside it left no room. */}
-            <div className="w-full min-w-0 sm:w-auto sm:flex-1">
-              <p className="break-words text-sm font-medium text-text-primary">{row.teacher}</p>
-              <p className="break-words text-xs text-text-secondary">
-                {[t("teacherLinks.lessons", { count: row.lessons }), row.groups.join(", ")]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-            </div>
-            <select
-              aria-label={t("teacherLinks.accountFor", { name: row.teacher })}
-              value={chosen[row.teacher] ?? ""}
-              onChange={(event) => {
-                const { value } = event.target
-                setChosen((current) => ({ ...current, [row.teacher]: value }))
-              }}
-              className="min-h-11 max-w-full rounded-lg border border-border-subtle bg-surface px-3 text-sm text-text-primary transition-colors focus:border-border-focus focus:outline-none input-focus-glow"
-            >
-              <option value="">{t("teacherLinks.choose")}</option>
-              {(accounts.data ?? []).map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.full_name ? `${account.full_name} (${account.email})` : account.email}
-                </option>
-              ))}
-            </select>
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              aria-label={t("teacherLinks.linkName", { name: row.teacher })}
-              disabled={!chosen[row.teacher] || link.isPending}
-              onClick={() =>
-                link.mutate({ teacher: row.teacher, teacher_id: chosen[row.teacher]! })
-              }
-            >
-              {t("teacherLinks.link")}
-            </Button>
-          </li>
-        ))}
+        {rows.map((row) => {
+          const chosenId = chosen[row.teacher]
+          const selectedId = chosenId && accountIds.has(chosenId) ? chosenId : ""
+          return (
+            <li key={row.teacher} className="flex flex-wrap items-center gap-3 py-3">
+              {/* A row of its own on a phone, where the list beside it left no room. */}
+              <div className="w-full min-w-0 sm:w-auto sm:flex-1">
+                <p className="break-words text-sm font-medium text-text-primary">{row.teacher}</p>
+                <p className="break-words text-xs text-text-secondary">
+                  {[t("teacherLinks.lessons", { count: row.lessons }), row.groups.join(", ")]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+              <select
+                aria-label={t("teacherLinks.accountFor", { name: row.teacher })}
+                value={selectedId}
+                onChange={(event) => {
+                  const { value } = event.target
+                  setChosen((current) => ({ ...current, [row.teacher]: value }))
+                }}
+                className="min-h-11 max-w-full rounded-lg border border-border-subtle bg-surface px-3 text-sm text-text-primary transition-colors focus:border-border-focus focus:outline-none input-focus-glow"
+              >
+                <option value="">{t("teacherLinks.choose")}</option>
+                {(accounts.data ?? []).map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.full_name ? `${account.full_name} (${account.email})` : account.email}
+                  </option>
+                ))}
+              </select>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                aria-label={t("teacherLinks.linkName", { name: row.teacher })}
+                disabled={!selectedId || link.isPending}
+                onClick={() => link.mutate({ teacher: row.teacher, teacher_id: selectedId })}
+              >
+                {t("teacherLinks.link")}
+              </Button>
+            </li>
+          )
+        })}
       </ul>
     </SectionCard>
   )

@@ -80,48 +80,24 @@ function EventDetailContent({ id }: { id: string }) {
 
   /* ── Local state ── */
   const [snackbar, setSnackbar] = useState("")
-  const [nowFloor, setNowFloor] = useState(0)
 
   /* ── Registration ── */
-  const handleRegistrationNotify = useCallback((message: string) => {
-    setSnackbar(message)
-    setNowFloor((prev) => Math.max(prev, Date.now()))
-  }, [])
-
   const registration = useEventRegistration({
     eventId: id,
     user: user ?? null,
     initialRegistered: event?.is_registered ?? undefined,
     initialParticipantCount: event?.participant_count ?? 0,
-    onNotify: handleRegistrationNotify,
+    onNotify: setSnackbar,
   })
 
   /* ── Registration window ──
      The backend closes registration once the event is inactive or its end has
      passed (`registration_closed`), while an attendee may still cancel until
-     `ends_at` arrives. The minute clock advances the page past the end, and a
-     bounded timer fires at the exact boundary when the end is within an hour. */
+     `ends_at` arrives. The shared minute clock advances the page past the end. */
   const clock = useMinuteClock()
   const endsAtMs = event?.ends_at ? new Date(event.ends_at).getTime() : Number.NaN
-  const nowMs = Math.max(clock, nowFloor)
-  const eventEnded = !Number.isNaN(endsAtMs) && endsAtMs <= nowMs
+  const eventEnded = !Number.isNaN(endsAtMs) && endsAtMs <= clock
   const registrationClosed = !event?.is_active || eventEnded
-
-  useEffect(() => {
-    if (Number.isNaN(endsAtMs)) return
-    const now = Date.now()
-    if (now >= endsAtMs) {
-      setNowFloor((prev) => Math.max(prev, now))
-      return
-    }
-    const remaining = endsAtMs - now
-    if (remaining > 60 * 60_000) return
-    const timer = window.setTimeout(() => {
-      const reached = Date.now()
-      setNowFloor((prev) => Math.max(prev, reached))
-    }, remaining)
-    return () => window.clearTimeout(timer)
-  }, [endsAtMs, clock])
 
   /* ── View transition: set hero ID for back-nav morph ── */
   useEffect(() => {

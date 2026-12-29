@@ -6,7 +6,7 @@ import enEvents from "@/i18n/locales/en/events.json"
 import ruEvents from "@/i18n/locales/ru/events.json"
 import EventDetail from "../EventDetail"
 
-const ENDS_AT_ISO = "2026-08-01T12:00:30.000Z"
+const ENDS_AT_ISO = "2026-08-01T12:00:00.000Z"
 const ENDS_AT_MS = new Date(ENDS_AT_ISO).getTime()
 
 const baseEvent = {

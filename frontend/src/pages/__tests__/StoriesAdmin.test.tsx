@@ -108,6 +108,7 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
     title,
     confirmText,
     cancelText,
+    isLoading,
     onConfirm,
     onCancel,
   }: {
@@ -115,13 +116,18 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
     title: string
     confirmText: string
     cancelText: string
+    isLoading?: boolean
     onConfirm: () => void
     onCancel: () => void
   }) =>
     open ? (
       <div role="alertdialog" aria-label={title}>
-        <button onClick={onCancel}>{cancelText}</button>
-        <button onClick={onConfirm}>{confirmText}</button>
+        <button disabled={isLoading} onClick={onCancel}>
+          {cancelText}
+        </button>
+        <button disabled={isLoading} onClick={onConfirm}>
+          {confirmText}
+        </button>
       </div>
     ) : null,
 }))
@@ -230,6 +236,7 @@ describe("StoriesAdmin", () => {
 
     expect(await screen.findByText(story.title)).toBeInTheDocument()
     expect(mocks.getStories).toHaveBeenCalledWith("/stories/all", {
+      params: { limit: 100, offset: 0 },
       headers: { "Cache-Control": "no-cache, no-store" },
     })
 
@@ -999,6 +1006,80 @@ describe("StoriesAdmin", () => {
     }
   })
 
+  it("disables create form fields, cover controls, and reset button while submitting a story", async () => {
+    const pendingUpload = deferred<{ url: string }>()
+    const pendingCreate = deferred<{ id: string }>()
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:submit-disabled")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.uploadStoryCover.mockReturnValueOnce(pendingUpload.promise)
+    mocks.createStory.mockReturnValueOnce(pendingCreate.promise)
+    const { unmount } = renderStoriesAdmin()
+
+    try {
+      await screen.findByText("stories:list.empty")
+      const titleRu = screen.getByLabelText("stories:form.titleRu")
+      const titleEn = screen.getByLabelText("stories:form.titleEn")
+      const shortTextRu = screen.getByLabelText("stories:form.shortTextRu")
+      const shortTextEn = screen.getByLabelText("stories:form.shortTextEn")
+      const ctaUrl = screen.getByLabelText("stories:form.ctaUrl")
+      const publishedAt = screen.getByLabelText("stories:form.publishedAt")
+      const expiresAt = screen.getByLabelText("stories:form.expiresAt")
+      const coverInput = screen.getByLabelText("common:buttons.uploadPhoto")
+      const resetButton = screen.getByRole("button", { name: "common:buttons.reset" })
+
+      fireEvent.change(titleRu, { target: { value: "Submitting story" } })
+      fireEvent.change(shortTextRu, { target: { value: "Submitting text" } })
+      fireEvent.change(publishedAt, { target: { value: "2026-08-01T10:00" } })
+      fireEvent.change(expiresAt, { target: { value: "2026-08-02T10:00" } })
+      fireEvent.change(coverInput, { target: { files: [pngFile("submit.png")] } })
+
+      const changePhotoButton = await screen.findByRole("button", {
+        name: "common:buttons.changePhoto",
+      })
+      const resetCoverButton = screen.getByRole("button", { name: "stories:form.resetCover" })
+      fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
+
+      await waitFor(() => expect(mocks.uploadStoryCover).toHaveBeenCalledOnce())
+      for (const control of [
+        titleRu,
+        titleEn,
+        shortTextRu,
+        shortTextEn,
+        ctaUrl,
+        publishedAt,
+        expiresAt,
+        changePhotoButton,
+        coverInput,
+        resetCoverButton,
+        resetButton,
+      ]) {
+        expect(control).toBeDisabled()
+      }
+
+      await act(async () => {
+        pendingUpload.resolve({ url: "https://cdn.example/submit.png" })
+        await pendingUpload.promise
+      })
+      await waitFor(() => expect(mocks.createStory).toHaveBeenCalledOnce())
+      expect(titleRu).toBeDisabled()
+      expect(resetButton).toBeDisabled()
+
+      await act(async () => {
+        pendingCreate.resolve({ id: "created-story" })
+        await pendingCreate.promise
+      })
+      expect(await screen.findByRole("status")).toHaveTextContent("stories:form.success")
+      expect(titleRu).toBeEnabled()
+      expect(screen.getByRole("button", { name: "common:buttons.uploadPhoto" })).toBeEnabled()
+      expect(coverInput).toBeEnabled()
+      expect(resetButton).toBeEnabled()
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
   it.each(["upload", "save"])(
     "keeps the selected cover available to retry after a failed %s",
     async (failedStage) => {
@@ -1122,6 +1203,7 @@ describe("StoriesAdmin", () => {
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.refresh" }))
     await waitFor(() =>
       expect(mocks.getStories).toHaveBeenCalledWith("/stories/all", {
+        params: { limit: 100, offset: 0 },
         headers: { "Cache-Control": "no-cache, no-store" },
       })
     )
@@ -1847,6 +1929,172 @@ describe("StoriesAdmin", () => {
     }
   })
 
+  it("ignores duplicate synchronous clicks on update timer and disables sibling item actions", async () => {
+    const pendingSave = deferred<void>()
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:double-click-timer")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    mocks.updateStory.mockReturnValueOnce(pendingSave.promise)
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText(story.title)
+      const coverInput = screen.getByLabelText("stories:list.actions.pickCover")
+      fireEvent.change(coverInput, { target: { files: [pngFile("timer-item.png")] } })
+      const clearCover = await screen.findByRole("button", {
+        name: "stories:list.actions.clearCover",
+      })
+      const changePhoto = screen.getByRole("button", { name: "common:buttons.changePhoto" })
+      const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+      const updateTimer = screen.getByRole("button", { name: "stories:list.actions.updateTimer" })
+      const unpublish = screen.getByRole("button", { name: "stories:list.actions.unpublish" })
+      const deleteBtn = screen.getByRole("button", { name: "common:buttons.delete" })
+      await waitFor(() => expect(updateCover).toBeEnabled())
+
+      act(() => {
+        updateTimer.click()
+        updateTimer.click()
+      })
+      expect(mocks.updateStory).toHaveBeenCalledTimes(1)
+      for (const control of [
+        updateTimer,
+        unpublish,
+        deleteBtn,
+        changePhoto,
+        coverInput,
+        clearCover,
+        updateCover,
+      ]) {
+        expect(control).toBeDisabled()
+      }
+
+      await act(async () => {
+        pendingSave.resolve()
+        await pendingSave.promise
+      })
+      await waitFor(() => expect(updateTimer).toBeEnabled())
+      expect(unpublish).toBeEnabled()
+      expect(deleteBtn).toBeEnabled()
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("ignores duplicate synchronous clicks on unpublish and disables sibling item actions", async () => {
+    const pendingSave = deferred<void>()
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:double-click-unpublish")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    mocks.updateStory.mockReturnValueOnce(pendingSave.promise)
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText(story.title)
+      const coverInput = screen.getByLabelText("stories:list.actions.pickCover")
+      fireEvent.change(coverInput, { target: { files: [pngFile("unpublish-item.png")] } })
+      const clearCover = await screen.findByRole("button", {
+        name: "stories:list.actions.clearCover",
+      })
+      const changePhoto = screen.getByRole("button", { name: "common:buttons.changePhoto" })
+      const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+      const updateTimer = screen.getByRole("button", { name: "stories:list.actions.updateTimer" })
+      const unpublish = screen.getByRole("button", { name: "stories:list.actions.unpublish" })
+      const deleteBtn = screen.getByRole("button", { name: "common:buttons.delete" })
+      await waitFor(() => expect(updateCover).toBeEnabled())
+
+      act(() => {
+        unpublish.click()
+        unpublish.click()
+      })
+      expect(mocks.updateStory).toHaveBeenCalledTimes(1)
+      for (const control of [
+        unpublish,
+        updateTimer,
+        deleteBtn,
+        changePhoto,
+        coverInput,
+        clearCover,
+        updateCover,
+      ]) {
+        expect(control).toBeDisabled()
+      }
+
+      await act(async () => {
+        pendingSave.resolve()
+        await pendingSave.promise
+      })
+      await waitFor(() => expect(updateTimer).toBeEnabled())
+      expect(deleteBtn).toBeEnabled()
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("ignores duplicate synchronous clicks on delete confirmation and disables sibling item actions", async () => {
+    const pendingDelete = deferred<void>()
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:double-click-delete")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    mocks.deleteStory.mockReturnValueOnce(pendingDelete.promise)
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText(story.title)
+      const coverInput = screen.getByLabelText("stories:list.actions.pickCover")
+      fireEvent.change(coverInput, { target: { files: [pngFile("delete-item.png")] } })
+      const clearCover = await screen.findByRole("button", {
+        name: "stories:list.actions.clearCover",
+      })
+      const changePhoto = screen.getByRole("button", { name: "common:buttons.changePhoto" })
+      const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+      const updateTimer = screen.getByRole("button", { name: "stories:list.actions.updateTimer" })
+      const unpublish = screen.getByRole("button", { name: "stories:list.actions.unpublish" })
+      const deleteBtn = screen.getByRole("button", { name: "common:buttons.delete" })
+      await waitFor(() => expect(updateCover).toBeEnabled())
+
+      fireEvent.click(deleteBtn)
+      const dialog = screen.getByRole("alertdialog")
+      const cancelBtn = within(dialog).getByRole("button", { name: "common:buttons.cancel" })
+      const confirmBtn = within(dialog).getByRole("button", { name: "common:buttons.delete" })
+
+      act(() => {
+        confirmBtn.click()
+        confirmBtn.click()
+      })
+      expect(mocks.deleteStory).toHaveBeenCalledTimes(1)
+      for (const control of [
+        confirmBtn,
+        cancelBtn,
+        deleteBtn,
+        updateTimer,
+        unpublish,
+        changePhoto,
+        coverInput,
+        clearCover,
+        updateCover,
+      ]) {
+        expect(control).toBeDisabled()
+      }
+
+      await act(async () => {
+        pendingDelete.resolve()
+        await pendingDelete.promise
+      })
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
   it("waits for a pending replacement cover check before updating a story cover", async () => {
     const second = createDeferredPngFile("second.png")
     const createObjectUrl = vi
@@ -2120,5 +2368,99 @@ describe("dashboard stories cache invalidation", () => {
 
     expect(invalidateSpy).not.toHaveBeenCalled()
     expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(false)
+  })
+
+  it("does not create a story or invalidate dashboard stories when the session rotates during cover upload", async () => {
+    const generationKey = "ecosystem.session.generation.v1"
+    localStorage.removeItem(generationKey)
+    acceptBrowserSessionGeneration()
+    rotateBrowserSession()
+    const pendingUpload = deferred<{ url: string }>()
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:rotated-upload")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.uploadStoryCover.mockReturnValueOnce(pendingUpload.promise)
+    const { client, invalidateSpy, unmount } = renderWithQueryClient()
+    try {
+      await screen.findByText("stories:list.empty")
+
+      fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+        target: { value: "Rotated upload story" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+        target: { value: "Rotated upload text" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.publishedAt"), {
+        target: { value: "2026-08-01T10:00" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.expiresAt"), {
+        target: { value: "2026-08-02T10:00" },
+      })
+      fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
+        target: { files: [pngFile("rotated-upload.png")] },
+      })
+      await screen.findByAltText("stories:form.previewAlt")
+      fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
+
+      await waitFor(() => expect(mocks.uploadStoryCover).toHaveBeenCalledOnce())
+      await act(async () => {
+        invalidateSessionEpoch()
+        rotateBrowserSession()
+        pendingUpload.resolve({ url: "https://cdn.example/rotated-upload.png" })
+        await pendingUpload.promise
+        await Promise.resolve()
+      })
+
+      expect(mocks.createStory).not.toHaveBeenCalled()
+      expect(invalidateSpy).not.toHaveBeenCalled()
+      expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(false)
+    } finally {
+      unmount()
+      localStorage.removeItem(generationKey)
+      acceptBrowserSessionGeneration()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("does not update a story or invalidate dashboard stories when the session rotates during item cover upload", async () => {
+    const generationKey = "ecosystem.session.generation.v1"
+    localStorage.removeItem(generationKey)
+    acceptBrowserSessionGeneration()
+    rotateBrowserSession()
+    const pendingUpload = deferred<{ url: string }>()
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:rotated-item")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    mocks.uploadStoryCover.mockReturnValueOnce(pendingUpload.promise)
+    const { client, invalidateSpy, unmount } = renderWithQueryClient()
+    try {
+      await screen.findByText(story.title)
+
+      fireEvent.change(screen.getByLabelText("stories:list.actions.pickCover"), {
+        target: { files: [pngFile("rotated-item.png")] },
+      })
+      const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+      await waitFor(() => expect(updateCover).toBeEnabled())
+      fireEvent.click(updateCover)
+
+      await waitFor(() => expect(mocks.uploadStoryCover).toHaveBeenCalledOnce())
+      await act(async () => {
+        invalidateSessionEpoch()
+        rotateBrowserSession()
+        pendingUpload.resolve({ url: "https://cdn.example/rotated-item.png" })
+        await pendingUpload.promise
+        await Promise.resolve()
+      })
+
+      expect(mocks.updateStory).not.toHaveBeenCalled()
+      expect(invalidateSpy).not.toHaveBeenCalled()
+      expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(false)
+    } finally {
+      unmount()
+      localStorage.removeItem(generationKey)
+      acceptBrowserSessionGeneration()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
   })
 })
