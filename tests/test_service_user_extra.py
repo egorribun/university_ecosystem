@@ -79,12 +79,23 @@ async def test_upload_avatar_success(mock_uow, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_upload_avatar_not_found(mock_uow):
+async def test_upload_avatar_not_found(mock_uow, monkeypatch):
+    user_id = uuid.uuid4()
     mock_uow.users.get_orm_for_update_with_relations.return_value = None
+    mock_save = AsyncMock(return_value="avatars/temp.webp")
+    monkeypatch.setattr("app.services.user.media_service.save_upload", mock_save)
+    mock_delete = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.user.media_service.delete_static_file", mock_delete
+    )
     svc = UserMediaService(mock_uow)
 
     with pytest.raises(EntityNotFound):
-        await svc.upload_avatar(uuid.uuid4(), MagicMock(spec=UploadFile))
+        await svc.upload_avatar(user_id, MagicMock(spec=UploadFile))
+
+    mock_delete.assert_awaited_once_with(
+        "avatars/temp.webp", owner_id=user_id, media_kind="avatar"
+    )
 
 
 @pytest.mark.asyncio

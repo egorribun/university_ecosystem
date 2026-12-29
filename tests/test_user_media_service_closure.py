@@ -162,9 +162,23 @@ async def test_delete_avatar_without_an_existing_file():
 
 @pytest.mark.asyncio
 async def test_avatar_paths_handle_missing_and_existing_avatar_files():
+    missing_user_id = uuid4()
     missing_uow = _uow(None)
-    with pytest.raises(EntityNotFound):
-        await UserMediaService(missing_uow).upload_avatar(uuid4(), _upload())
+    missing_delete = AsyncMock()
+    with (
+        patch(
+            "app.services.user.media_service.save_upload",
+            new=AsyncMock(return_value="new-avatar"),
+        ),
+        patch("app.services.user.media_service.delete_static_file", new=missing_delete),
+    ):
+        with pytest.raises(EntityNotFound):
+            await UserMediaService(missing_uow).upload_avatar(
+                missing_user_id, _upload()
+            )
+    missing_delete.assert_awaited_once_with(
+        "new-avatar", owner_id=missing_user_id, media_kind="avatar"
+    )
 
     user = SimpleNamespace(id=uuid4(), profile=SimpleNamespace(avatar_url="old-avatar"))
     uow = _uow(user)
@@ -548,14 +562,26 @@ async def test_upload_and_delete_media_missing_user_raise_exact_entity_not_found
         lambda svc: svc.upload_avatar(actor, upload),
         lambda svc: svc.delete_avatar(actor),
     ]
+    save_mock = AsyncMock(return_value=AVATAR_URL)
+    delete_mock = AsyncMock()
     for operation in operations:
         repo = _FakeRepo(user=None)
         service = UserMediaService(_FakeUoW(repo))
-        with pytest.raises(EntityNotFound) as exc_info:
-            await operation(service)
+        with (
+            patch.object(media_service, "save_upload", new=save_mock),
+            patch.object(media_service, "delete_static_file", new=delete_mock),
+        ):
+            with pytest.raises(EntityNotFound) as exc_info:
+                await operation(service)
         assert exc_info.value.message == f"User with identifier {OWNER_ID} not found."
         assert exc_info.value.details == {"entity": "User", "identifier": OWNER_ID}
         assert repo.looked_up_ids == [OWNER_ID]
+    save_mock.assert_awaited_once_with(
+        upload, "avatars", f"user_{OWNER_ID}_avatar", locale=None
+    )
+    delete_mock.assert_awaited_once_with(
+        AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar"
+    )
 
 
 @pytest.mark.asyncio
@@ -677,3 +703,97 @@ async def test_upload_passes_the_readers_language_to_the_image_backend(
 
     assert stored == AVATAR_URL
     backend.assert_awaited_once_with(upload, "avatars", "prefix", locale="en")
+
+
+@pytest.mark.asyncio
+async def test_upload_avatar_saves_file_before_locking_user() -> None:
+    events: list[str] = []
+    user = SimpleNamespace(id=OWNER_ID, profile=SimpleNamespace(avatar_url=None))
+    uow = _uow(user)
+
+    async def record_save(*_args: object, **_kwargs: object) -> str:
+        events.append("save_upload")
+        return AVATAR_URL
+
+    async def record_lock(_user_id: uuid.UUID) -> object:
+        events.append("lock_user")
+        return user
+
+    uow.users.get_orm_for_update_with_relations.side_effect = record_lock
+
+    with (
+        patch.object(
+            media_service, "save_upload", new=AsyncMock(side_effect=record_save)
+        ),
+        patch.object(media_service, "update_user_attributes"),
+    ):
+        result = await UserMediaService(uow).upload_avatar(user.id, _upload())
+
+    assert result.id == OWNER_ID
+    assert events == ["save_upload", "lock_user"]
+
+
+@pytest.mark.asyncio
+async def test_upload_avatar_deletes_uploaded_file_when_user_is_missing() -> None:
+    events: list[str] = []
+    uow = _uow(None)
+
+    async def record_save(*_args: object, **_kwargs: object) -> str:
+        events.append("save_upload")
+        return AVATAR_URL
+
+    async def record_lock(_user_id: uuid.UUID) -> None:
+        events.append("lock_user")
+        return None
+
+    async def record_delete(*_args: object, **_kwargs: object) -> None:
+        events.append("delete_static_file")
+
+    uow.users.get_orm_for_update_with_relations.side_effect = record_lock
+    delete = AsyncMock(side_effect=record_delete)
+
+    with (
+        patch.object(
+            media_service, "save_upload", new=AsyncMock(side_effect=record_save)
+        ),
+        patch.object(media_service, "delete_static_file", new=delete),
+    ):
+        with pytest.raises(EntityNotFound):
+            await UserMediaService(uow).upload_avatar(OWNER_ID, _upload())
+
+    assert events == ["save_upload", "lock_user", "delete_static_file"]
+    delete.assert_awaited_once_with(AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar")
+
+
+@pytest.mark.asyncio
+async def test_upload_avatar_deletes_uploaded_file_when_user_lock_fails() -> None:
+    events: list[str] = []
+    lock_error = RuntimeError("lock failed")
+    uow = _uow(None)
+
+    async def record_save(*_args: object, **_kwargs: object) -> str:
+        events.append("save_upload")
+        return AVATAR_URL
+
+    async def fail_lock(_user_id: uuid.UUID) -> object:
+        events.append("lock_user")
+        raise lock_error
+
+    async def record_delete(*_args: object, **_kwargs: object) -> None:
+        events.append("delete_static_file")
+
+    uow.users.get_orm_for_update_with_relations.side_effect = fail_lock
+    delete = AsyncMock(side_effect=record_delete)
+
+    with (
+        patch.object(
+            media_service, "save_upload", new=AsyncMock(side_effect=record_save)
+        ),
+        patch.object(media_service, "delete_static_file", new=delete),
+    ):
+        with pytest.raises(RuntimeError) as raised:
+            await UserMediaService(uow).upload_avatar(OWNER_ID, _upload())
+
+    assert raised.value is lock_error
+    assert events == ["save_upload", "lock_user", "delete_static_file"]
+    delete.assert_awaited_once_with(AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar")
