@@ -1,4 +1,3 @@
-import contextlib
 import uuid
 from datetime import datetime
 
@@ -35,6 +34,7 @@ class NewsService:
         locale: str = "ru",
     ) -> schemas.PaginatedNews:
         from app.utils.pagination import (
+            InvalidCursorError,
             decode_datetime_cursor,
             decode_ranked_datetime_cursor,
             encode_datetime_cursor,
@@ -42,13 +42,17 @@ class NewsService:
 
         # A cursor with a relevance score (``r1:``) names a time and an id too;
         # this list is ordered by those alone.
-        ranked = decode_ranked_datetime_cursor(cursor)
-        decoded = ranked[:2] if ranked else decode_datetime_cursor(cursor)
         decoded_cursor: tuple[datetime, str] | None = None
-        if decoded:
-            with contextlib.suppress(ValueError, TypeError):
+        if cursor:
+            ranked = decode_ranked_datetime_cursor(cursor)
+            decoded = ranked[:2] if ranked else decode_datetime_cursor(cursor)
+            if not decoded:
+                raise InvalidCursorError("Invalid pagination cursor")
+            try:
                 dt, id_str = decoded
-                decoded_cursor = (dt, id_str)
+            except (ValueError, TypeError) as exc:
+                raise InvalidCursorError("Invalid pagination cursor") from exc
+            decoded_cursor = (dt, id_str)
 
         # Fetch limit + 1 to determine has_more
         results = await self.repo.list_news(

@@ -9,7 +9,7 @@ import pytest
 from app.repositories.news_repository import NewsRepository
 from app.schemas.dtos.news import NewsDTO, NewsListingDTO
 from app.services.news_service import NewsService
-from app.utils.pagination import encode_datetime_cursor
+from app.utils.pagination import InvalidCursorError, encode_datetime_cursor
 
 
 def _service():
@@ -72,31 +72,37 @@ async def test_list_news_uses_cursor_and_builds_next_cursor():
 
 @pytest.mark.asyncio
 async def test_list_news_suppresses_malformed_decoded_cursor():
+    """A malformed decoded cursor raises InvalidCursorError before querying."""
     service, repo = _service()
     repo.list_news.return_value = []
 
-    with patch("app.utils.pagination.decode_datetime_cursor", return_value=object()):
-        result = await service.list_news(limit=1, cursor="malformed")
+    with (
+        patch("app.utils.pagination.decode_datetime_cursor", return_value=object()),
+        pytest.raises(InvalidCursorError),
+    ):
+        await service.list_news(limit=1, cursor="malformed")
 
-    assert result.next_cursor is None
-    assert repo.list_news.call_args.kwargs["cursor"] is None
+    repo.list_news.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_list_news_ignores_cursor_without_decoded_value():
+    """A non-empty cursor that fails to decode raises InvalidCursorError."""
     service, repo = _service()
     repo.list_news.return_value = []
 
-    with patch("app.utils.pagination.decode_datetime_cursor", return_value=None):
-        result = await service.list_news(limit=1, cursor="not-decodable")
+    with (
+        patch("app.utils.pagination.decode_datetime_cursor", return_value=None),
+        pytest.raises(InvalidCursorError),
+    ):
+        await service.list_news(limit=1, cursor="not-decodable")
 
-    assert result.has_more is False
-    assert repo.list_news.call_args.kwargs["cursor"] is None
+    repo.list_news.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_list_news_ignores_empty_secondary_cursor_before_repository_cast():
-    """The public ``/news?cursor=0:`` path must not cast an empty UUID."""
+    """The public ``/news?cursor=0:`` path rejects an empty secondary id."""
     db = AsyncMock()
     db_result = MagicMock()
     db_result.scalars.return_value.all.return_value = []
@@ -106,11 +112,30 @@ async def test_list_news_ignores_empty_secondary_cursor_before_repository_cast()
     uow.news = NewsRepository(db)
     service = NewsService(uow)
 
-    result = await service.list_news(limit=1, cursor="0:")
+    with pytest.raises(InvalidCursorError):
+        await service.list_news(limit=1, cursor="0:")
 
-    assert result.items == []
+    db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_list_news_rejects_garbage_cursor_and_allows_empty_cursor():
+    service, repo = _service()
+    first_id = uuid4()
+    first_time = datetime(2026, 1, 2, tzinfo=UTC)
+    repo.list_news.return_value = [_listing(first_time, first_id)]
+
+    with pytest.raises(InvalidCursorError):
+        await service.list_news(limit=1, cursor="garbage")
+    repo.list_news.assert_not_awaited()
+
+    result = await service.list_news(limit=1, cursor="")
+
+    assert len(result.items) == 1
+    assert result.items[0].id == first_id
     assert result.has_more is False
     assert result.next_cursor is None
+    assert repo.list_news.call_args.kwargs["cursor"] is None
 
 
 @pytest.mark.asyncio
