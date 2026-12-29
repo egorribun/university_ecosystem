@@ -546,12 +546,11 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         await self.db.execute(
             delete(models.Notification).where(models.Notification.user_id == user_id)
         )
+        # Records of what this person looked at stay until retention removes them:
+        # they concern other people, and the account they name is anonymous now.
         await self.db.execute(
             delete(models.DataAccessLog).where(
-                or_(
-                    models.DataAccessLog.actor_user_id == user_id,
-                    models.DataAccessLog.subject_user_id == user_id,
-                )
+                models.DataAccessLog.subject_user_id == user_id
             )
         )
         await self.db.execute(
