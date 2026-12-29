@@ -83,8 +83,9 @@ apply an incomplete raw bundle, recreating the audited outage risk.
 
 Helm is the **sole canonical producer** and **single canonical deployment
 artifact** for application workloads in staging and production. The chart
-owns exactly these first-party workloads: `backend`, `frontend`, `gateway`,
-`ws-hub`, `file-processor` and `outbox-worker`.
+owns exactly these seven first-party workloads: `backend`, `frontend`,
+`gateway`, `ws-hub`, `file-processor`, `outbox-worker` and
+`notifications-worker`.
 
 The raw k8s tree (`k8s/`) intentionally does not duplicate the Go service
 Deployments or Services. It may be used only for explicitly approved
@@ -117,9 +118,14 @@ application subdirectories is not a staging or production release path.
 - **Risk:** someone treats the raw tree as a complete release. **Mitigation:**
   the raw README, chart README and infrastructure contract tests state the
   boundary and reject contradictory documentation.
-- **Risk:** the chart omits a workload. **Mitigation:** the contract test
-  asserts the exact six-template inventory; Helm lint/template, kubeconform
-  and Kyverno checks remain release gates.
+- **Risk:** the chart omits a workload. **Mitigation:**
+  `tests/test_infra_audit_contract.py` asserts the six `*-deployment.yaml`
+  template files (`backend`, `file-processor`, `frontend`, `gateway`,
+  `outbox-worker`, `ws-hub`), and
+  `tests/test_helm_notifications_worker_contract.py` asserts the seventh
+  Deployment (`notifications-worker`, rendered from
+  `outbox-worker-deployment.yaml`); Helm lint/template, kubeconform and Kyverno
+  checks remain release gates.
 - **Risk:** a chart release is not proven in a cluster. **Mitigation:** fresh
   current-SHA Helm render and production-like staging smoke remain required
   before release certification.
@@ -128,13 +134,18 @@ application subdirectories is not a staging or production release path.
 
 - `k8s/README.md` declares Helm the sole canonical producer and forbids raw
   staging/production release use.
-- `tests/test_infra_audit_contract.py` asserts the scope wording, exact Helm
-  workload inventory and absence of duplicate raw Go Deployments.
+- `tests/test_infra_audit_contract.py` asserts the scope wording, the six
+  `*-deployment.yaml` template files (`backend`, `file-processor`, `frontend`,
+  `gateway`, `outbox-worker`, `ws-hub`) and absence of duplicate raw Go
+  Deployments.
+- `tests/test_helm_notifications_worker_contract.py` asserts the seventh
+  Deployment (`notifications-worker`, rendered from
+  `outbox-worker-deployment.yaml`).
 - `tests/test_helm_staging_contract.py` covers rendered gateway, ws-hub,
   file-processor, mTLS and ingress behavior.
 - Every current-SHA certification must run `helm dependency build`,
   `helm lint --strict`, `helm template`, kubeconform/Kyverno validation and a
-  staging smoke proving that all six workloads belong to one Helm release.
+  staging smoke proving that all seven workloads belong to one Helm release.
 
 ## Related Decisions
 

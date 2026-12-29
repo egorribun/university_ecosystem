@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -47,6 +48,8 @@ import psycopg
 from alembic.config import Config as AlembicConfig
 from alembic.script import ScriptDirectory
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from scripts import backup_db
 from scripts import restore_drill_checks as checks
@@ -63,6 +66,13 @@ REGION = "us-east-1"
 DATABASE_USER = "drill_admin"
 ROLES = ("backup-s3", "src-s3", "src-db", "tgt-db")
 ALEMBIC_TIMEOUT_SECONDS = 900
+APP_READY_TIMEOUT_SECONDS = 60.0
+_APP_ARTIFACTS = (
+    "app-database-url.secret",
+    "app-secret-key.secret",
+    "app-jwt-rs256.pem",
+    "app.log",
+)
 # Owner decision 2026-12-17: database backups every 12 hours (Compose and Helm).
 DEFAULT_BACKUP_INTERVAL_HOURS = 12.0
 # Environment that the Alembic child process may inherit. Everything that could
@@ -130,7 +140,6 @@ class SourceFacts:
     alembic: list[str]
     table_counts: dict[str, int]
     schema: str
-    roles: list[str]
 
 
 @dataclass
@@ -153,6 +162,13 @@ class RunContext:
     store_secrets: dict[str, tuple[str, str]]
     environ: Mapping[str, str]
     repo_root: Path = REPO_ROOT
+    popen_runner: Callable[..., Any] = subprocess.Popen
+    port_allocator: Callable[[], int] = targets.allocate_loopback_port
+    role_passwords: dict[str, str] = field(default_factory=dict)
+    app_secret_key: str = ""
+    rls_tenant_id: str | None = None
+    rls_group_id: str | None = None
+    app: targets.ApplicationProcess | None = None
     src_db: targets.DatabaseEndpoint | None = None
     src_store: targets.ObjectStoreEndpoint | None = None
     backup_store: targets.ObjectStoreEndpoint | None = None
@@ -185,6 +201,19 @@ class RunContext:
         url = endpoint.url(database=database)
         self.guard.require_database_url(url)
         return psycopg.connect(url, autocommit=True)
+
+    def role_connection(
+        self,
+        endpoint: targets.DatabaseEndpoint,
+        *,
+        user: str,
+        password: str,
+        database: str,
+        autocommit: bool = True,
+    ) -> Any:
+        url = replace(endpoint, user=user, password=password, database=database).url()
+        self.guard.require_database_url(url)
+        return psycopg.connect(url, autocommit=autocommit)
 
     def object_client(self, endpoint: targets.ObjectStoreEndpoint) -> Any:
         self.guard.require_object_store(endpoint.endpoint_url, endpoint.bucket)
@@ -286,6 +315,16 @@ def instrumented_backup_cli(
     finally:
         for name, function in originals.items():
             setattr(module, name, function)
+
+
+def generate_rsa_private_key_pem() -> str:
+    """Generate a throwaway 2048-bit RSA private key in unencrypted PKCS#8 PEM."""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("ascii")
 
 
 def repository_heads(repo_root: Path) -> list[str]:
@@ -443,7 +482,6 @@ def _collect_source_facts(ctx: RunContext) -> SourceFacts:
             alembic=drill_io.read_alembic_revisions(connection),
             table_counts=drill_io.read_table_counts(connection),
             schema=drill_io.read_schema_fingerprint(connection),
-            roles=drill_io.read_cluster_roles(connection),
         )
 
 
@@ -548,6 +586,14 @@ def step_seed(ctx: RunContext) -> None:
             redact=ctx.vault.redact,
         )
         ctx.writer.seed(ctx.config.profile.seed_rows)
+        ctx.rls_tenant_id = str(uuid.uuid4())
+        ctx.rls_group_id = str(uuid.uuid4())
+        drill_io.seed_rls_probe_row(
+            ctx.writer_connection,
+            tenant_id=ctx.rls_tenant_id,
+            group_id=ctx.rls_group_id,
+            slug=f"drill-{ctx.identity.run_id}",
+        )
 
 
 def _close_writer_handles(ctx: RunContext) -> None:
@@ -622,22 +668,110 @@ def _provision_target_database(ctx: RunContext) -> targets.ContainerPgRunner:
     )
 
 
+def _bootstrap_roles(ctx: RunContext) -> None:
+    target = ctx.tgt_db
+    if target is None:
+        raise targets.DrillError("the recovery server does not exist")
+    with ctx.recorder.stage("bootstrap_roles", counted_in_rto=True):
+        targets.run_role_bootstrap(
+            ctx.cli,
+            target,
+            database=ctx.identity.restore_database,
+            bootstrap_dir=ctx.repo_root / "infrastructure" / "postgres-roles",
+            role_passwords=ctx.role_passwords,
+        )
+
+
+def _start_application(ctx: RunContext) -> None:
+    target = ctx.tgt_db
+    if target is None:
+        raise targets.DrillError("the recovery server does not exist")
+    with ctx.recorder.stage("start_application", counted_in_rto=True):
+        pem = generate_rsa_private_key_pem()
+        ctx.vault.add(pem)
+        for line in pem.splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("-----"):
+                ctx.vault.add(stripped)
+        app_db_url = replace(
+            target,
+            user="ue_app",
+            password=ctx.role_passwords["app"],
+            database=ctx.identity.restore_database,
+        ).url(scheme="postgresql+asyncpg")
+        run_dir = ctx.config.state_root / f"run-{ctx.identity.run_id}"
+        ctx.app = targets.launch_application(
+            guard=ctx.guard,
+            repo_root=ctx.repo_root,
+            run_dir=run_dir,
+            database_url=app_db_url,
+            secret_key=ctx.app_secret_key,
+            jwt_private_key_pem=pem,
+            environ=ctx.environ,
+            child_env_allowlist=_CHILD_ENVIRONMENT,
+            popen=ctx.popen_runner,
+            port_allocator=ctx.port_allocator,
+        )
+        targets.wait_for_application_ready(
+            ctx.app,
+            ctx.guard,
+            timeout_seconds=APP_READY_TIMEOUT_SECONDS,
+            redact=ctx.vault.redact,
+        )
+
+
+def _verify_app_rls(
+    ctx: RunContext,
+    *,
+    admin_connection: Any,
+    table_counts: Mapping[str, int],
+) -> list[checks.CheckResult]:
+    target = ctx.tgt_db
+    if target is None:
+        raise targets.DrillError("the recovery server does not exist")
+    tenant_id, group_id = ctx.rls_tenant_id, ctx.rls_group_id
+    if not (tenant_id and group_id):
+        if "groups" in table_counts:
+            found = drill_io.find_rls_probe_row(admin_connection)
+            if found is not None:
+                group_id, tenant_id = found
+            elif "tenants" in table_counts:
+                tenant_id = str(uuid.uuid4())
+                group_id = str(uuid.uuid4())
+                drill_io.seed_rls_probe_row(
+                    admin_connection,
+                    tenant_id=tenant_id,
+                    group_id=group_id,
+                    slug=f"drill-{ctx.identity.run_id}",
+                )
+    if tenant_id and group_id:
+        with ctx.role_connection(
+            target,
+            user="ue_app",
+            password=ctx.role_passwords["app"],
+            database=ctx.identity.restore_database,
+            autocommit=False,
+        ) as app_connection:
+            inside, outside = drill_io.probe_rls_as_role(
+                app_connection, tenant_id=tenant_id, group_id=group_id
+            )
+    else:
+        inside, outside = [], []
+    return [
+        checks.check_row_level_security(
+            group_id=group_id,
+            inside_tenant_ids=inside,
+            without_tenant_ids=outside,
+        )
+    ]
+
+
 def step_recover(ctx: RunContext) -> None:
     facts = ctx.source_facts
     if ctx.backup_store is None or facts is None:
         raise targets.DrillError("nothing to recover from")
     recorder = ctx.recorder
     runner = _provision_target_database(ctx)
-    with recorder.stage("bootstrap_roles", counted_in_rto=True):
-        # pg_dump carries no roles. The drill recreates the source's roles as
-        # NOLOGIN; a real recovery runs infrastructure/postgres-roles instead.
-        for role in facts.roles:
-            result = runner(
-                ["createuser", "--no-password", "--no-login", role],
-                env={"PGDATABASE": "postgres"},
-            )
-            if result.returncode != 0:
-                raise targets.DrillError(f"role bootstrap failed: {runner.last_error}")
     with recorder.stage("provision_object_bucket", counted_in_rto=True):
         client = ctx.object_client(_restore_bucket_endpoint(ctx))
         drill_io.create_bucket(client, ctx.identity.restore_bucket)
@@ -646,17 +780,22 @@ def step_recover(ctx: RunContext) -> None:
             ctx.manifest = asyncio.run(restore_backup(ctx, runner))
         except backup_db.BackupArtifactError as error:
             raise _tool_failure("restore failed", error, runner) from None
+    _bootstrap_roles(ctx)
     with recorder.stage("usable_probe", counted_in_rto=True):
         _usable_probe(ctx)
+    _start_application(ctx)
 
 
 def _usable_probe(ctx: RunContext) -> None:
-    """The first read of the restored service: a query and an object."""
+    """The first read of the restored service: a query and an object as ue_app."""
     target = ctx.tgt_db
     if target is None:
         raise targets.DrillError("the recovery targets do not exist")
-    with ctx.database_connection(
-        target, database=ctx.identity.restore_database
+    with ctx.role_connection(
+        target,
+        user="ue_app",
+        password=ctx.role_passwords["app"],
+        database=ctx.identity.restore_database,
     ) as connection:
         count, newest = drill_io.read_usable_probe(connection)
         row = drill_io.read_newest_row(connection)
@@ -683,6 +822,9 @@ def step_verify(ctx: RunContext) -> None:
             restored_alembic = drill_io.read_alembic_revisions(connection)
             restored_counts = drill_io.read_table_counts(connection)
             restored_schema = drill_io.read_schema_fingerprint(connection)
+            role_results = _verify_app_rls(
+                ctx, admin_connection=connection, table_counts=restored_counts
+            )
         client = ctx.object_client(_restore_bucket_endpoint(ctx))
         objects = drill_io.list_stored_objects(
             client, ctx.identity.restore_bucket, f"{RESTORE_OBJECT_PREFIX}/"
@@ -728,6 +870,7 @@ def step_verify(ctx: RunContext) -> None:
             foreign_fernet=ctx.foreign_fernet,
         )
     )
+    results.extend(role_results)
     last_made = ctx.ledger.last()
     if last_made is None or ctx.backup_finished_at is None:
         raise targets.DrillError("the writer made no writes")
@@ -780,17 +923,19 @@ def step_restore_dump(ctx: RunContext) -> None:
             dump_flow.restore_dump(runner, ctx.identity.restore_database, dump)
         except targets.DrillError as error:
             raise _tool_failure("restore failed", error, runner) from None
+    _bootstrap_roles(ctx)
     with ctx.recorder.stage("usable_probe", counted_in_rto=True):
         with ctx.database_connection(
             target, database=ctx.identity.restore_database
         ) as connection:
             ctx.restored = dump_flow.read_restored(connection)
         dump_flow.require_data(ctx.restored)
+    _start_application(ctx)
 
 
 def step_verify_dump(ctx: RunContext) -> None:
-    facts = ctx.restored
-    if facts is None:
+    target, facts = ctx.tgt_db, ctx.restored
+    if target is None or facts is None:
         raise targets.DrillError("there is no restored database to verify")
     with ctx.recorder.stage("verification", counted_in_rto=False):
         ctx.results.extend(
@@ -800,6 +945,14 @@ def step_verify_dump(ctx: RunContext) -> None:
                 heads=repository_heads(ctx.repo_root),
             )
         )
+        with ctx.database_connection(
+            target, database=ctx.identity.restore_database
+        ) as connection:
+            ctx.results.extend(
+                _verify_app_rls(
+                    ctx, admin_connection=connection, table_counts=facts.counts
+                )
+            )
     ctx.dump_facts["table_row_counts"] = dict(sorted(facts.counts.items()))
 
 
@@ -831,10 +984,20 @@ def execute(ctx: RunContext, steps: Sequence[Step]) -> None:
 
 
 def finish(ctx: RunContext) -> dict[str, list[str]]:
-    """Stop the writer, keep a log tail on failure, remove everything created."""
+    """Stop the writer and application, keep log tails on failure, remove everything."""
     if ctx.writer is not None:
         ctx.writer.stop()
     _close_writer_handles(ctx)
+    app_outcome: dict[str, list[str]] = {"removed": [], "leftovers": []}
+    if ctx.app is not None:
+        if ctx.failure:
+            ctx.diagnostics["app"] = targets.read_application_log_tail(
+                ctx.app, redact=ctx.vault.redact
+            )
+        try:
+            app_outcome = targets.stop_application(ctx.app, ctx.guard)
+        finally:
+            ctx.app = None
     if ctx.failure:
         for resource in ctx.registry.resources:
             if resource.kind != "container":
@@ -846,16 +1009,23 @@ def finish(ctx: RunContext) -> dict[str, list[str]]:
             ctx.diagnostics[resource.role] = ctx.vault.redact(
                 (logs.stdout + logs.stderr).strip()
             )[-1500:]
-    outcome = targets.cleanup_resources(ctx.cli, ctx.registry)
+    docker_outcome = targets.cleanup_resources(ctx.cli, ctx.registry)
+    outcome = {
+        "removed": [*app_outcome.get("removed", []), *docker_outcome["removed"]],
+        "leftovers": [
+            *app_outcome.get("leftovers", []),
+            *docker_outcome["leftovers"],
+        ],
+    }
     if not outcome["leftovers"]:
         ctx.registry.forget_state()
     return outcome
 
 
 def _recovery_time(ctx: RunContext) -> checks.RtoResult | None:
-    """The time to a usable service, when the run reached the usable probe."""
+    """The time to a usable service, when the run reached the started application."""
     recovered = any(
-        stage.name == "usable_probe" and stage.counted_in_rto and stage.succeeded
+        stage.name == "start_application" and stage.counted_in_rto and stage.succeeded
         for stage in ctx.recorder.stages
     )
     ctx.host.update(
@@ -1036,17 +1206,30 @@ def new_context(
     environ: Mapping[str, str],
     docker_runner: Callable[..., Any] = subprocess.run,
     process_runner: Callable[..., Any] = subprocess.run,
+    popen_runner: Callable[..., Any] = subprocess.Popen,
+    port_allocator: Callable[[], int] | None = None,
 ) -> RunContext:
     identity = targets.RunIdentity.new()
     vault = checks.SecretVault()
     valid_fernet, foreign_fernet = Fernet.generate_key(), Fernet.generate_key()
     source_password = secrets.token_hex(16)
     target_password = secrets.token_hex(16)
+    role_passwords = {
+        name: secrets.token_hex(16) for name in ("migrator", "app", "worker")
+    }
+    app_secret_key = secrets.token_urlsafe(32)
     store_secrets = {
         role: (f"drill{secrets.token_hex(6)}", secrets.token_hex(20))
         for role in ("backup-s3", "src-s3")
     }
-    vault.add(valid_fernet, foreign_fernet, source_password, target_password)
+    vault.add(
+        valid_fernet,
+        foreign_fernet,
+        source_password,
+        target_password,
+        *role_passwords.values(),
+        app_secret_key,
+    )
     for access_key, secret_key in store_secrets.values():
         vault.add(access_key, secret_key)
     vault.add(identity.token)
@@ -1072,6 +1255,10 @@ def new_context(
             SANDBOX_COMPOSE.read_text(encoding="utf-8")
         ),
         process_runner=process_runner,
+        popen_runner=popen_runner,
+        port_allocator=port_allocator or targets.allocate_loopback_port,
+        role_passwords=role_passwords,
+        app_secret_key=app_secret_key,
         sleep=_pause,
         valid_fernet=valid_fernet,
         foreign_fernet=foreign_fernet,
@@ -1099,6 +1286,7 @@ class Runners:
 
     docker: Callable[..., Any] = subprocess.run
     process: Callable[..., Any] = subprocess.run
+    popen: Callable[..., Any] = subprocess.Popen
 
 
 def command_run(args: Any, environ: Mapping[str, str], runners: Runners) -> int:
@@ -1108,6 +1296,7 @@ def command_run(args: Any, environ: Mapping[str, str], runners: Runners) -> int:
         environ=environ,
         docker_runner=runners.docker,
         process_runner=runners.process,
+        popen_runner=runners.popen,
     )
     return _run_and_report(config, ctx, run_drill, checks.exit_code)
 
@@ -1127,6 +1316,7 @@ def command_restore_dump(
         environ=environ,
         docker_runner=runners.docker,
         process_runner=runners.process,
+        popen_runner=runners.popen,
     )
     # Only the PostgreSQL image is needed: nothing else is started or checked.
     ctx.images = {"postgres": ctx.images["postgres"]}
@@ -1165,10 +1355,9 @@ def _run_and_report(
         return 4
     report_path = config.report_path or run_directory / "report.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(
-        ctx.vault.redact(json.dumps(report, indent=2, sort_keys=True)) + "\n",
-        encoding="utf-8",
-    )
+    safe_report = ctx.vault.redact(json.dumps(report, indent=2, sort_keys=True)) + "\n"
+    ctx.vault.assert_clean(safe_report)
+    report_path.write_text(safe_report, encoding="utf-8")
     _emit(ctx.vault, checks.render_summary(report))
     _emit(ctx.vault, f"Report: {report_path}")
     code = exit_of(report)
@@ -1225,6 +1414,11 @@ def command_cleanup(args: Any, environ: Mapping[str, str], runners: Runners) -> 
     )
     targets.require_local_docker(cli, environ)
     outcome = targets.cleanup_resources(cli, registry)
+    for filename in _APP_ARTIFACTS:
+        try:
+            (state_path.parent / filename).unlink(missing_ok=True)
+        except OSError:
+            outcome["leftovers"].append(f"file {filename}: could not be removed")
     if not outcome["leftovers"]:
         registry.forget_state()
     _emit(

@@ -330,10 +330,11 @@ func TestApplyChatRecoveryStateClearsPendingNaksAndLogs(t *testing.T) {
 		h := setupTestHub()
 		h.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 		h.recordChatStreamSeq(10)
-		h.recordChatStreamSeqNak(8)
+		h.recordChatStreamSeqNakFor(8, nil)
 
-		h.applyChatRecoveryState(
+		h.applyChatRecoveryStateFor(
 			context.Background(),
+			nil,
 			"2026-12-01T09:00:00Z",
 			true,
 			true,
@@ -358,10 +359,11 @@ func TestApplyChatRecoveryStateClearsPendingNaksAndLogs(t *testing.T) {
 		h := setupTestHub()
 		h.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 		h.recordChatStreamSeq(12)
-		h.recordChatStreamSeqNak(11)
+		h.recordChatStreamSeqNakFor(11, nil)
 
-		h.applyChatRecoveryState(
+		h.applyChatRecoveryStateFor(
 			context.Background(),
+			nil,
 			"same",
 			false,
 			true,
@@ -385,10 +387,11 @@ func TestApplyChatRecoveryStateClearsPendingNaksAndLogs(t *testing.T) {
 		h := setupTestHub()
 		h.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 		h.recordChatStreamSeq(20)
-		h.recordChatStreamSeqNak(5)
+		h.recordChatStreamSeqNakFor(5, nil)
 
-		h.applyChatRecoveryState(
+		h.applyChatRecoveryStateFor(
 			context.Background(),
+			nil,
 			"same",
 			false,
 			true,

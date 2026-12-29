@@ -557,6 +557,24 @@ func TestSetupRouter_WSTicketUsesAuthenticatedBackendRoute(t *testing.T) {
 
 	assert.Equal(t, 2, backendHits)
 	assert.Equal(t, 1, wsHubHits)
+
+	forbiddenPreflight, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodOptions,
+		server.URL+"/ws/ticket",
+		nil,
+	)
+	require.NoError(t, err)
+	forbiddenPreflight.Header.Set("Origin", "https://evil.example")
+	forbiddenPreflight.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	forbiddenResponse, err := server.Client().Do(forbiddenPreflight)
+	require.NoError(t, err)
+	require.NotNil(t, forbiddenResponse)
+	t.Cleanup(func() { require.NoError(t, forbiddenResponse.Body.Close()) })
+	assert.Equal(t, http.StatusForbidden, forbiddenResponse.StatusCode)
+	assert.Empty(t, forbiddenResponse.Header.Get("Access-Control-Allow-Origin"))
+	assert.Equal(t, 2, backendHits)
+	assert.Equal(t, 1, wsHubHits)
 }
 
 func TestSetupRouter_RedisStartupFailureFailsAuthClosedAndKeepsRateLimit(t *testing.T) {

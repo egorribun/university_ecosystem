@@ -42,10 +42,6 @@ ROWS_SQL = (
     "FROM restore_drill_writes ORDER BY seq"
 )
 ALEMBIC_SQL = "SELECT version_num FROM alembic_version ORDER BY version_num"
-ROLES_SQL = (
-    "SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' AND NOT rolsuper "
-    "ORDER BY rolname"
-)
 # An exact row count per table without interpolating names in Python: the
 # statement is generated and run inside the database by query_to_xml.
 COUNTS_SQL = (
@@ -76,6 +72,15 @@ NEWEST_ROW_SQL = (
     "SELECT object_key, object_sha256 FROM restore_drill_writes "
     "ORDER BY seq DESC LIMIT 1"
 )
+SEED_TENANT_SQL = "INSERT INTO public.tenants (id, name, slug) VALUES (%s, %s, %s)"
+SEED_GROUP_SQL = "INSERT INTO public.groups (id, name, tenant_id) VALUES (%s, %s, %s)"
+FIND_RLS_PROBE_GROUP_SQL = (
+    "SELECT id, tenant_id FROM public.groups "
+    "WHERE tenant_id IS NOT NULL ORDER BY id LIMIT 1"
+)
+SET_TENANT_SQL = "SELECT set_config('app.current_tenant', %s, true)"
+CLEAR_TENANT_SQL = "SELECT set_config('app.current_tenant', '', true)"
+READ_TENANT_GROUP_SQL = "SELECT id FROM public.groups WHERE id = %s"
 _HASH_CHUNK_BYTES = 64 * 1024
 
 
@@ -127,10 +132,6 @@ def read_alembic_revisions(connection: Any) -> list[str]:
     return [str(row[0]) for row in connection.execute(ALEMBIC_SQL).fetchall()]
 
 
-def read_cluster_roles(connection: Any) -> list[str]:
-    return [str(row[0]) for row in connection.execute(ROLES_SQL).fetchall()]
-
-
 def read_table_counts(connection: Any) -> dict[str, int]:
     return {
         str(name): int(count)
@@ -159,6 +160,36 @@ def read_usable_probe(connection: Any) -> tuple[int, int]:
 def read_newest_row(connection: Any) -> tuple[str, str] | None:
     row = connection.execute(NEWEST_ROW_SQL).fetchone()
     return None if row is None else (str(row[0]), str(row[1]))
+
+
+def seed_rls_probe_row(
+    connection: Any, *, tenant_id: str, group_id: str, slug: str
+) -> None:
+    connection.execute(SEED_TENANT_SQL, (tenant_id, slug, slug))
+    connection.execute(SEED_GROUP_SQL, (group_id, slug, tenant_id))
+
+
+def find_rls_probe_row(connection: Any) -> tuple[str, str] | None:
+    row = connection.execute(FIND_RLS_PROBE_GROUP_SQL).fetchone()
+    return None if row is None else (str(row[0]), str(row[1]))
+
+
+def probe_rls_as_role(
+    connection: Any, *, tenant_id: str, group_id: str
+) -> tuple[list[str], list[str]]:
+    connection.execute(SET_TENANT_SQL, (tenant_id,))
+    inside = [
+        str(row[0])
+        for row in connection.execute(READ_TENANT_GROUP_SQL, (group_id,)).fetchall()
+    ]
+    connection.rollback()
+    connection.execute(CLEAR_TENANT_SQL)
+    outside = [
+        str(row[0])
+        for row in connection.execute(READ_TENANT_GROUP_SQL, (group_id,)).fetchall()
+    ]
+    connection.rollback()
+    return inside, outside
 
 
 def make_s3_client(

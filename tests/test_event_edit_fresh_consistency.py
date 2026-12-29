@@ -164,7 +164,11 @@ class _Route:
             SimpleNamespace(event_id=self.event.id, file_url="/file.txt"),
             self.event,
         ]
-        with patch.object(events, "delete_static_file", self.mutation):
+        backend = SimpleNamespace(
+            delete_file=self.mutation,
+            exists=AsyncMock(return_value=False),
+        )
+        with patch.object(events, "_get_storage_backend", return_value=backend):
             return await call_injected(
                 events.delete_event_file,
                 file_id=uuid4(),

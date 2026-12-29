@@ -229,7 +229,7 @@ async def test_create_notifications_records_webpush_deliveries(
             status_code=201,
         )
 
-    monkeypatch.setattr(notifications_delivery, "send_web_push", _fake_send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _fake_send)
 
     async def _fake_process_results(_results):
         pass
@@ -287,7 +287,7 @@ async def test_outbox_only_creation_persists_push_metadata_without_sending(
     )
     await db_session.commit()
     send = unittest.mock.Mock(side_effect=AssertionError("push before commit"))
-    monkeypatch.setattr(notifications_delivery, "send_web_push", send)
+    monkeypatch.setattr(webpush_module, "send_web_push", send)
 
     created = await create_notifications_for_users(
         db_session,
@@ -402,8 +402,10 @@ async def test_reminder_push_localizes_action_titles_per_recipient(
 ) -> None:
     ru_user = await user_factory(notification_language="ru")
     en_user = await user_factory(notification_language="en")
+    unset_user = await user_factory()
     ru_endpoint = "https://push.example.test/action-ru"
     en_endpoint = "https://push.example.test/action-en"
+    unset_endpoint = "https://push.example.test/action-unset"
     db_session.add_all(
         [
             PushSubscription(
@@ -418,6 +420,13 @@ async def test_reminder_push_localizes_action_titles_per_recipient(
                 endpoint=en_endpoint,
                 p256dh="key-en",
                 auth="auth-en",
+                topics=["schedule.changed"],
+            ),
+            PushSubscription(
+                user_id=unset_user.id,
+                endpoint=unset_endpoint,
+                p256dh="key-unset",
+                auth="auth-unset",
                 topics=["schedule.changed"],
             ),
         ]
@@ -442,15 +451,17 @@ async def test_reminder_push_localizes_action_titles_per_recipient(
         "title_en": "Open schedule",
         "url": "/schedule",
     }
+    # A button without an English title keeps its one title for everybody.
+    plain = {"action": "details", "title": "Details", "url": "/details"}
 
     await create_notifications_for_users(
         db_session,
         title="Lesson soon",
         type="schedule.reminder",
         url="/schedule",
-        user_ids=[ru_user.id, en_user.id],
+        user_ids=[ru_user.id, en_user.id, unset_user.id],
         topic="schedule.changed",
-        actions=[button],
+        actions=[button, plain],
         push_via_outbox_only=outbox_only,
     )
     await db_session.commit()
@@ -462,7 +473,7 @@ async def test_reminder_push_localizes_action_titles_per_recipient(
             )
         )
     ).scalar_one()
-    assert stored.payload["actions"] == [button]
+    assert stored.payload["actions"] == [button, plain]
 
     if outbox_only:
         assert sent_by_endpoint == {}
@@ -471,21 +482,26 @@ async def test_reminder_push_localizes_action_titles_per_recipient(
             notification_ids=stored.payload["notification_ids"],
             actions=stored.payload["actions"],
         )
-        assert outcome.sent == 2
+        assert outcome.sent == 3
 
-    assert set(sent_by_endpoint) == {ru_endpoint, en_endpoint}
+    assert set(sent_by_endpoint) == {ru_endpoint, en_endpoint, unset_endpoint}
     for endpoint, expected_title in (
         (ru_endpoint, "Открыть расписание"),
         (en_endpoint, "Open schedule"),
+        (unset_endpoint, "Открыть расписание"),
     ):
         sent_payload = sent_by_endpoint[endpoint]
         assert sent_payload["actions"][0]["title"] == expected_title
         assert "title_en" not in sent_payload["actions"][0]
         wire, _meta = webpush_module._normalize_payload(sent_payload)
         assert wire["options"]["actions"] == [
-            {"action": "open-schedule", "title": expected_title}
+            {"action": "open-schedule", "title": expected_title},
+            {"action": "details", "title": "Details"},
         ]
-        assert wire["data"]["actionUrls"] == {"open-schedule": "/schedule"}
+        assert wire["data"]["actionUrls"] == {
+            "open-schedule": "/schedule",
+            "details": "/details",
+        }
 
 
 @pytest.mark.asyncio

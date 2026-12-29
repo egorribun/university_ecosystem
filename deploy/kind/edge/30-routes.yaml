@@ -99,9 +99,10 @@ spec:
           kind: Service
           name: ue-university-ecosystem-gateway
           port: 8080
-    # The browser connects to /ws/chat; ws-hub registers the exact path /ws. The
-    # rewrite replaces the path only. The one-time ticket travels in the query
-    # string, which must survive (runtime check in ue-kind.sh verify).
+    # The browser connects to /ws/chat; ws-hub handles both /ws and /ws/chat.
+    # Rewriting the whole path to /ws normalizes it (including any trailing
+    # slash). The one-time ticket travels in the query string, which must
+    # survive (runtime check in ue-kind.sh verify).
     - matches:
         - path:
             type: PathPrefix

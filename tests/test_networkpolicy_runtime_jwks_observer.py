@@ -35,11 +35,6 @@ def load_program(source, path):
     return namespace["arm_jwks_witness"].__globals__
 
 
-def test_positive_witness_program_is_available():
-    standins = importlib.import_module("networkpolicy_runtime_standins")
-    assert hasattr(standins, "JWKS_WITNESS_COMMON_SRC")
-
-
 @pytest.fixture
 def witness(tmp_path):
     standins = importlib.import_module("networkpolicy_runtime_standins")

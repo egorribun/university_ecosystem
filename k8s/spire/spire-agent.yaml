@@ -66,17 +66,15 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
-        - name: create-socket-symlink
-          # SPIRE images are scratch and contain no shell. A dedicated pinned
-          # init image creates the compatibility symlink on the mounted volume.
+        - name: wait-for-bundle
+          # SPIRE images are scratch and contain no shell, so a separate pinned
+          # image waits here until the trust bundle is there.
           image: busybox:1.38.0-musl@sha256:ea2b9914a16a4ac1981994af97b318f7c7d4db76b580c56177f08bf76f4a0be8
           imagePullPolicy: Always
           command:
             - sh
             - -ec
             - >-
-              mkdir -p /tmp/spire-agent/public;
-              ln -sf /run/spire/sockets/agent.sock /tmp/spire-agent/public/api.sock;
               until [ -s /run/spire/bundle/bundle.crt ]; do sleep 2; done
           resources:
             requests:
@@ -91,10 +89,6 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
-            - name: spire-agent-socket
-              mountPath: /run/spire/sockets
-            - name: spire-legacy-socket
-              mountPath: /tmp/spire-agent/public
             - name: spire-bundle
               mountPath: /run/spire/bundle
               readOnly: true
@@ -122,8 +116,6 @@ spec:
               mountPath: /run/spire/data
             - name: spire-agent-socket
               mountPath: /run/spire/sockets
-            - name: spire-legacy-socket
-              mountPath: /tmp/spire-agent/public
             - name: spire-token
               mountPath: /var/run/secrets/tokens
             - name: spire-bundle
@@ -169,10 +161,6 @@ spec:
         - name: spire-agent-socket
           hostPath:
             path: /run/spire/sockets
-            type: DirectoryOrCreate
-        - name: spire-legacy-socket
-          hostPath:
-            path: /tmp/spire-agent/public
             type: DirectoryOrCreate
         - name: spire-token
           projected:

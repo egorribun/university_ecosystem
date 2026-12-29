@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 
@@ -11,18 +11,21 @@ from app.services.notification_service import NotificationService
 
 
 @pytest.mark.asyncio
-async def test_send_security_notification_converts_uuid_and_integer_ids():
+async def test_send_security_notification_passes_uuid_ids():
     service = NotificationService(db=AsyncMock())
-    user_id = uuid4()
+    first_user_id = uuid4()
+    second_user_id = uuid4()
 
     with patch(
         "app.services.notification_service.create_notifications_for_users",
         new=AsyncMock(return_value=2),
     ) as create:
-        result = await service.send_security_notification([user_id, 5], "Title", "Body")
+        result = await service.send_security_notification(
+            (first_user_id, second_user_id), "Title", "Body"
+        )
 
     assert result == 2
-    assert create.await_args.kwargs["user_ids"] == [user_id, UUID(int=5)]
+    assert create.await_args.kwargs["user_ids"] == [first_user_id, second_user_id]
 
 
 async def test_security_notification_is_stored_through_the_outbox_only():

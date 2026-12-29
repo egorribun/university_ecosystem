@@ -212,8 +212,10 @@ async def test_old_etag_cannot_replay_expired_qr_from_server_payload_cache(
 
 @pytest.mark.asyncio
 async def test_detail_never_loads_unexposed_attachments_on_200_or_304(
-    async_client, db_session, user_factory, monkeypatch
+    async_client, db_session, user_factory, monkeypatch, mock_spicedb_permissions
 ) -> None:
+    mock_spicedb_permissions.check_permission.side_effect = None
+    mock_spicedb_permissions.check_permission.return_value = False
     password = f"{uuid.uuid4().hex}Aa1!"
     owner = await user_factory(
         hashed_password=await get_password_hash(password), is_active=True

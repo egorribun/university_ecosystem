@@ -78,13 +78,16 @@ async def delete_unreferenced_owned_event_image(
     backend, storage_key = owned_storage
 
     try:
-        # Absence under tenant RLS cannot prove that a shared legacy key is
-        # globally unreferenced. Retain even genuine orphans rather than acquire
-        # bypass privileges. SQLite has no row-security filtering.
-        if await why_rows_may_be_hidden(db_session) is not None:
-            return False
-        if await is_referenced(db_session, storage_key):
-            return False
+        # Use a savepoint so a failed read check cannot abort the caller's
+        # outer transaction on PostgreSQL.
+        async with db_session.begin_nested():
+            # Absence under tenant RLS cannot prove that a shared legacy key is
+            # globally unreferenced. Retain even genuine orphans rather than acquire
+            # bypass privileges. SQLite has no row-security filtering.
+            if await why_rows_may_be_hidden(db_session) is not None:
+                return False
+            if await is_referenced(db_session, storage_key):
+                return False
     except Exception as exc:  # RZ-22-01-JUSTIFIED: fail closed on uncertainty
         logger.warning(
             "event_image_reference_check_failed",

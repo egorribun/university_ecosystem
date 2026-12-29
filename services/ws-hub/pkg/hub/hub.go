@@ -362,6 +362,9 @@ type Hub struct {
 	chatSeqMu                     sync.Mutex
 	pendingChatSeqs               map[uint64]struct{}
 	lastChatSeq                   atomic.Uint64
+	chatSubGenSeq                 uint64
+	activeChatSubGen              uint64
+	pendingChatReconnect          atomic.Bool
 	// revocationCatchingUp is set while the cache.revoke replay window is still
 	// draining. Admission and readiness fail closed until it clears.
 	revocationCatchingUp atomic.Bool
@@ -492,10 +495,20 @@ func (h *Hub) runNATSCallbackWithPanicRecovery(
 	callback string,
 	body func(),
 ) {
+	h.runNATSCallbackWithPanicRecoveryFor(ctx, msg, callback, nil, body)
+}
+
+func (h *Hub) runNATSCallbackWithPanicRecoveryFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	callback string,
+	tracker *chatSeqTracker,
+	body func(),
+) {
 	completed := false
 	defer func() {
 		if recovered := recover(); !completed || recovered != nil {
-			h.handleNATSCallbackPanic(ctx, msg, callback)
+			h.handleNATSCallbackPanicFor(ctx, msg, callback, tracker)
 		}
 	}()
 
@@ -518,7 +531,12 @@ func natsCallbackLogIdentity(callback string) (string, string) {
 	}
 }
 
-func (h *Hub) handleNATSCallbackPanic(ctx context.Context, msg *nats.Msg, callback string) {
+func (h *Hub) handleNATSCallbackPanicFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	callback string,
+	tracker *chatSeqTracker,
+) {
 	callbackName, subject := natsCallbackLogIdentity(callback)
 	if h.Logger != nil {
 		h.Logger.ErrorContext(ctx, "Recovered panic in NATS callback",
@@ -535,12 +553,12 @@ func (h *Hub) handleNATSCallbackPanic(ctx context.Context, msg *nats.Msg, callba
 		}
 		safeNakWithDelay(msg, 5*time.Second)
 		if callback == "chat" {
-			h.recordChatStreamSeqNakFromMsg(msg)
+			h.recordChatStreamSeqNakFromMsgFor(msg, tracker)
 		}
 		return
 	}
 	if callback == "chat" {
-		h.recordChatStreamSeqFromMsg(msg)
+		h.recordChatStreamSeqFromMsgFor(msg, tracker)
 	}
 }
 
@@ -1787,11 +1805,13 @@ func (h *Hub) subscribeChatAndNotifications(appCtx context.Context) error {
 func (h *Hub) subscribeJetStreamChatConsumers(
 	appCtx context.Context,
 	chatStartOpt nats.SubOpt,
+	tracker *chatSeqTracker,
 ) (*nats.Subscription, *nats.Subscription, error) {
 	// Chat and notification consumers are ephemeral. Each replica must receive
 	// every live event for its own sockets, so no shared durable name is used:
 	// nats.go rejects a second non-queue subscriber on one push consumer.
-	chatSub, err := h.js.Subscribe("chat.*", h.handleChat(appCtx),
+	chatSub, err := h.js.Subscribe("chat.*",
+		h.handleChatDeliveryFor(appCtx, h.enableJetStream, tracker),
 		chatStartOpt,
 		nats.AckExplicit(),
 		nats.ManualAck(),
@@ -1823,10 +1843,13 @@ func (h *Hub) subscribeJetStreamChatAndNotifications(appCtx context.Context) (*n
 		return nil, nil, fmt.Errorf("chat stream incarnation is unavailable")
 	}
 	incarnation := streamInfo.Created.UTC().Format(time.RFC3339Nano)
-	chatSub, notifSub, err := h.subscribeJetStreamChatConsumers(appCtx, nats.DeliverNew())
+	tracker := h.newChatSeqTracker(false)
+	defer h.abortChatSeqTracker(tracker)
+	chatSub, notifSub, err := h.subscribeJetStreamChatConsumers(appCtx, nats.DeliverNew(), tracker)
 	if err != nil {
 		return nil, nil, err
 	}
+	h.activateChatSeqTracker(tracker)
 	h.setChatStreamIncarnation(incarnation)
 	h.recordChatStreamSeq(streamInfo.State.LastSeq)
 	h.chatReplayAvailable.Store(true)
@@ -2144,23 +2167,28 @@ func (h *Hub) subscribeKeyRotation(appCtx context.Context) {
 	h.subsMu.Unlock()
 }
 
-func (h *Hub) handleChat(appCtx context.Context) nats.MsgHandler {
-	return h.handleChatDelivery(appCtx, h.enableJetStream)
-}
-
 func (h *Hub) handleCoreChat(appCtx context.Context) nats.MsgHandler {
-	return h.handleChatDelivery(appCtx, false)
+	return h.handleChatDeliveryFor(appCtx, false, nil)
 }
 
-func (h *Hub) handleChatDelivery(appCtx context.Context, requireSequence bool) nats.MsgHandler {
+func (h *Hub) handleChatDeliveryFor(
+	appCtx context.Context,
+	requireSequence bool,
+	tracker *chatSeqTracker,
+) nats.MsgHandler {
 	return func(msg *nats.Msg) {
-		h.runNATSCallbackWithPanicRecovery(appCtx, msg, "chat", func() {
-			h.handleChatDeliveryCallback(appCtx, msg, requireSequence)
+		h.runNATSCallbackWithPanicRecoveryFor(appCtx, msg, "chat", tracker, func() {
+			h.handleChatDeliveryCallbackFor(appCtx, msg, requireSequence, tracker)
 		})
 	}
 }
 
-func (h *Hub) handleChatDeliveryCallback(appCtx context.Context, msg *nats.Msg, requireSequence bool) {
+func (h *Hub) handleChatDeliveryCallbackFor(
+	appCtx context.Context,
+	msg *nats.Msg,
+	requireSequence bool,
+	tracker *chatSeqTracker,
+) {
 	if h.stopped.Load() {
 		return
 	}
@@ -2182,15 +2210,20 @@ func (h *Hub) handleChatDeliveryCallback(appCtx context.Context, msg *nats.Msg, 
 		),
 	)
 	defer span.End()
-	h.processChatDelivery(msgCtx, msg, requireSequence)
+	h.processChatDeliveryFor(msgCtx, msg, requireSequence, tracker)
 }
 
-func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSequence bool) {
+func (h *Hub) processChatDeliveryFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	requireSequence bool,
+	tracker *chatSeqTracker,
+) {
 	msgID := natsMessageID(msg)
 	if h.isDuplicateChatMessage(msgID) {
 		JetStreamDedupHitsTotal.Inc()
 		if requireSequence {
-			h.recordChatStreamSeqFromMsg(msg)
+			h.recordChatStreamSeqFromMsgFor(msg, tracker)
 		}
 		safeAck(msg)
 		return
@@ -2205,17 +2238,17 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 		h.Logger.WarnContext(ctx, "ws-hub: malformed NATS chat message dropped",
 			"size", len(msg.Data), "error_type", fmt.Sprintf("%T", err))
 		if requireSequence {
-			h.recordChatStreamSeqFromMsg(msg)
+			h.recordChatStreamSeqFromMsgFor(msg, tracker)
 		}
 		safeAck(msg)
 		return
 	}
 	if !validateLiveChatBinding(msg.Subject, &wsMsg) {
 		h.Logger.WarnContext(ctx, "ws-hub: chat subject/envelope/payload room mismatch")
-		h.terminateChatMessage(ctx, msg, "room binding mismatch")
+		h.terminateChatMessageFor(ctx, msg, "room binding mismatch", tracker)
 		return
 	}
-	if !h.applyChatSequence(ctx, msg, &wsMsg, requireSequence) {
+	if !h.applyChatSequenceFor(ctx, msg, &wsMsg, requireSequence, tracker) {
 		return
 	}
 	audienceUserIDs, audiencePresent, audienceErr := decodeChatAudience(msg.Data)
@@ -2223,7 +2256,7 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 		h.Logger.WarnContext(ctx, "ws-hub: malformed NATS chat audience dropped",
 			"size", len(msg.Data), "error_type", fmt.Sprintf("%T", audienceErr))
 		if requireSequence {
-			h.rejectUndeliverableSequencedChat(ctx, msg, &wsMsg, "invalid audience")
+			h.rejectUndeliverableSequencedChatFor(ctx, msg, &wsMsg, "invalid audience", tracker)
 		} else {
 			safeAck(msg)
 		}
@@ -2247,7 +2280,7 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 			h.Logger.WarnContext(ctx, "ws-hub: failed to build missing-audience checkpoint",
 				"subject", msg.Subject, "room", wsMsg.Room, "err", err)
 			if requireSequence {
-				h.rejectUndeliverableSequencedChat(ctx, msg, &wsMsg, "checkpoint marshal failed")
+				h.rejectUndeliverableSequencedChatFor(ctx, msg, &wsMsg, "checkpoint marshal failed", tracker)
 			} else {
 				safeAck(msg)
 			}
@@ -2261,7 +2294,7 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 	}
 	wsMsg.audienceUserIDs = audienceUserIDs
 	wsMsg.audiencePresent = audiencePresent
-	h.enqueueChatDelivery(ctx, msg, &wsMsg, msgID, requireSequence)
+	h.enqueueChatDeliveryFor(ctx, msg, &wsMsg, msgID, requireSequence, tracker)
 }
 
 func (h *Hub) isDuplicateChatMessage(msgID string) bool {
@@ -2272,7 +2305,25 @@ func (h *Hub) isDuplicateChatMessage(msgID string) bool {
 	return found
 }
 
-func (h *Hub) applyChatSequence(ctx context.Context, msg *nats.Msg, wsMsg *Message, requireSequence bool) bool {
+// chatSeqTracker isolates sequence and pending-NAK updates for a single
+// JetStream chat subscription across recovery and replacement. All fields are
+// guarded by Hub.chatSeqMu.
+type chatSeqTracker struct {
+	gen       uint64
+	active    bool
+	committed bool
+	aborted   bool
+	maxSeq    uint64
+	pending   map[uint64]struct{}
+}
+
+func (h *Hub) applyChatSequenceFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	wsMsg *Message,
+	requireSequence bool,
+	tracker *chatSeqTracker,
+) bool {
 	// Replay metadata is server-owned. Core NATS fallback has no trusted stream
 	// sequence and must not retain client- or publisher-supplied JSON fields.
 	wsMsg.MessageReplayMetadata = nil
@@ -2289,11 +2340,16 @@ func (h *Hub) applyChatSequence(ctx context.Context, msg *nats.Msg, wsMsg *Messa
 	}
 	h.Logger.WarnContext(ctx, "ws-hub: unsequenced JetStream chat message rejected",
 		"error_type", fmt.Sprintf("%T", err))
-	h.terminateChatMessage(ctx, msg, "missing JetStream sequence")
+	h.terminateChatMessageFor(ctx, msg, "missing JetStream sequence", tracker)
 	return false
 }
 
-func (h *Hub) terminateChatMessage(ctx context.Context, msg *nats.Msg, reason string) {
+func (h *Hub) terminateChatMessageFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	reason string,
+	tracker *chatSeqTracker,
+) {
 	if err := safeTerm(msg); err != nil {
 		if errors.Is(err, nats.ErrMsgNotBound) || errors.Is(err, nats.ErrNotJSMessage) {
 			return
@@ -2301,19 +2357,41 @@ func (h *Hub) terminateChatMessage(ctx context.Context, msg *nats.Msg, reason st
 		h.Logger.WarnContext(ctx, "Failed to terminate rejected NATS chat message",
 			"reason", reason, "error_type", fmt.Sprintf("%T", err))
 		safeNakWithDelay(msg, 5*time.Second)
-		h.recordChatStreamSeqNakFromMsg(msg)
+		h.recordChatStreamSeqNakFromMsgFor(msg, tracker)
 		return
 	}
-	h.recordChatStreamSeqFromMsg(msg)
+	h.recordChatStreamSeqFromMsgFor(msg, tracker)
 }
 
 // recordChatStreamSeq advances the highest terminally handled chat stream
 // sequence without ever regressing it and clears any pending NAK for it.
 func (h *Hub) recordChatStreamSeq(seq uint64) {
+	h.recordChatStreamSeqFor(seq, nil)
+}
+
+func (h *Hub) recordChatStreamSeqFor(seq uint64, tracker *chatSeqTracker) {
 	if seq == 0 {
 		return
 	}
 	h.chatSeqMu.Lock()
+	if tracker != nil {
+		if tracker.aborted {
+			h.chatSeqMu.Unlock()
+			return
+		}
+		if tracker.active {
+			delete(tracker.pending, seq)
+			if seq > tracker.maxSeq {
+				tracker.maxSeq = seq
+			}
+			h.chatSeqMu.Unlock()
+			return
+		}
+		if tracker.gen < h.activeChatSubGen {
+			h.chatSeqMu.Unlock()
+			return
+		}
+	}
 	delete(h.pendingChatSeqs, seq)
 	if seq > h.lastChatSeq.Load() {
 		h.lastChatSeq.Store(seq)
@@ -2321,12 +2399,30 @@ func (h *Hub) recordChatStreamSeq(seq uint64) {
 	h.chatSeqMu.Unlock()
 }
 
-// recordChatStreamSeqNak marks seq as unhandled so recovery does not skip it.
-func (h *Hub) recordChatStreamSeqNak(seq uint64) {
+// recordChatStreamSeqNakFor marks seq as unhandled so recovery does not skip it.
+func (h *Hub) recordChatStreamSeqNakFor(seq uint64, tracker *chatSeqTracker) {
 	if seq == 0 {
 		return
 	}
 	h.chatSeqMu.Lock()
+	if tracker != nil {
+		if tracker.aborted {
+			h.chatSeqMu.Unlock()
+			return
+		}
+		if tracker.active {
+			if tracker.pending == nil {
+				tracker.pending = make(map[uint64]struct{})
+			}
+			tracker.pending[seq] = struct{}{}
+			h.chatSeqMu.Unlock()
+			return
+		}
+		if tracker.gen < h.activeChatSubGen {
+			h.chatSeqMu.Unlock()
+			return
+		}
+	}
 	if h.pendingChatSeqs == nil {
 		h.pendingChatSeqs = make(map[uint64]struct{})
 	}
@@ -2334,9 +2430,9 @@ func (h *Hub) recordChatStreamSeqNak(seq uint64) {
 	h.chatSeqMu.Unlock()
 }
 
-// recordChatStreamSeqNakFromMsg marks the JetStream sequence from msg as
+// recordChatStreamSeqNakFromMsgFor marks the JetStream sequence from msg as
 // unhandled when metadata is present.
-func (h *Hub) recordChatStreamSeqNakFromMsg(msg *nats.Msg) {
+func (h *Hub) recordChatStreamSeqNakFromMsgFor(msg *nats.Msg, tracker *chatSeqTracker) {
 	if msg == nil {
 		return
 	}
@@ -2344,7 +2440,7 @@ func (h *Hub) recordChatStreamSeqNakFromMsg(msg *nats.Msg) {
 	if err != nil || metadata.Sequence.Stream == 0 {
 		return
 	}
-	h.recordChatStreamSeqNak(metadata.Sequence.Stream)
+	h.recordChatStreamSeqNakFor(metadata.Sequence.Stream, tracker)
 }
 
 // resetChatStreamSeq clears pending NAKs and sets lastChatSeq to seq.
@@ -2355,13 +2451,74 @@ func (h *Hub) resetChatStreamSeq(seq uint64) {
 	h.chatSeqMu.Unlock()
 }
 
-// advanceChatStreamSeqPastGap clears pending NAKs behind a purged gap and
-// advances lastChatSeq to seq when seq is higher.
-func (h *Hub) advanceChatStreamSeqPastGap(seq uint64) {
+// newChatSeqTracker allocates a generation-scoped tracker for one chat
+// subscription. When recoveryWindow is true, updates buffer inside the tracker
+// until finishChatRecovery commits them.
+func (h *Hub) newChatSeqTracker(recoveryWindow bool) *chatSeqTracker {
 	h.chatSeqMu.Lock()
+	h.chatSubGenSeq++
+	tracker := &chatSeqTracker{
+		gen:    h.chatSubGenSeq,
+		active: recoveryWindow,
+	}
+	h.chatSeqMu.Unlock()
+	return tracker
+}
+
+// abortChatSeqTracker discards buffered updates from an uncommitted chat
+// subscription so late callbacks cannot mutate hub sequence state.
+func (h *Hub) abortChatSeqTracker(tracker *chatSeqTracker) {
+	h.chatSeqMu.Lock()
+	if !tracker.committed {
+		tracker.active = false
+		tracker.aborted = true
+		tracker.pending = nil
+	}
+	h.chatSeqMu.Unlock()
+}
+
+// activateChatSeqTracker promotes tracker as the active chat subscription
+// generation without resetting sequence state.
+func (h *Hub) activateChatSeqTracker(tracker *chatSeqTracker) {
+	h.chatSeqMu.Lock()
+	tracker.committed = true
+	tracker.active = false
+	if tracker.gen > h.activeChatSubGen {
+		h.activeChatSubGen = tracker.gen
+	}
+	h.chatSeqMu.Unlock()
+}
+
+// finishChatRecovery promotes tracker and reconciles lastChatSeq and pending
+// NAKs after a gap or stream recreation while keeping newer arrivals and NAKs
+// observed on the replacement subscription.
+func (h *Hub) finishChatRecovery(tracker *chatSeqTracker, seq uint64, resetLast bool) {
+	h.chatSeqMu.Lock()
+	var windowMax uint64
+	if tracker != nil {
+		tracker.committed = true
+		tracker.active = false
+		if tracker.gen > h.activeChatSubGen {
+			h.activeChatSubGen = tracker.gen
+		}
+		windowMax = tracker.maxSeq
+	}
+	if resetLast {
+		h.lastChatSeq.Store(max(seq, windowMax))
+	} else if nextSeq := max(seq, windowMax); nextSeq > h.lastChatSeq.Load() {
+		h.lastChatSeq.Store(nextSeq)
+	}
 	clear(h.pendingChatSeqs)
-	if seq > h.lastChatSeq.Load() {
-		h.lastChatSeq.Store(seq)
+	if tracker != nil {
+		if len(tracker.pending) > 0 && h.pendingChatSeqs == nil {
+			h.pendingChatSeqs = make(map[uint64]struct{})
+		}
+		for pending := range tracker.pending {
+			if pending > seq {
+				h.pendingChatSeqs[pending] = struct{}{}
+			}
+		}
+		tracker.pending = nil
 	}
 	h.chatSeqMu.Unlock()
 }
@@ -2384,9 +2541,9 @@ func (h *Hub) effectiveLastChatSeq() uint64 {
 	return last
 }
 
-// recordChatStreamSeqFromMsg records the JetStream stream sequence from msg
+// recordChatStreamSeqFromMsgFor records the JetStream stream sequence from msg
 // when metadata is present.
-func (h *Hub) recordChatStreamSeqFromMsg(msg *nats.Msg) {
+func (h *Hub) recordChatStreamSeqFromMsgFor(msg *nats.Msg, tracker *chatSeqTracker) {
 	if msg == nil {
 		return
 	}
@@ -2394,7 +2551,7 @@ func (h *Hub) recordChatStreamSeqFromMsg(msg *nats.Msg) {
 	if err != nil || metadata.Sequence.Stream == 0 {
 		return
 	}
-	h.recordChatStreamSeq(metadata.Sequence.Stream)
+	h.recordChatStreamSeqFor(metadata.Sequence.Stream, tracker)
 }
 
 // sequencedChatUndeliverableReason reports why a sequenced chat message cannot
@@ -2428,24 +2585,31 @@ func replaceOversizedChatPayload(wsMsg *Message) string {
 	return sequencedChatUndeliverableReason(wsMsg)
 }
 
-// rejectUndeliverableSequencedChat terminates the message instead of
+// rejectUndeliverableSequencedChatFor terminates the message instead of
 // acknowledging it, then resynchronizes the room: connected clients reconnect
 // and resume from their last delivered sequence instead of continuing past the
 // gap. Termination stops JetStream from redelivering a poison message forever.
-func (h *Hub) rejectUndeliverableSequencedChat(ctx context.Context, msg *nats.Msg, wsMsg *Message, reason string) {
+func (h *Hub) rejectUndeliverableSequencedChatFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	wsMsg *Message,
+	reason string,
+	tracker *chatSeqTracker,
+) {
 	BroadcastDropsTotal.Inc()
 	h.Logger.WarnContext(ctx, "ws-hub: sequenced chat message cannot be broadcast; resynchronizing room",
 		"sequence", wsMsg.replaySequence(), "reason", reason)
 	h.scheduleFailRoomClients(wsMsg.Room)
-	h.terminateChatMessage(ctx, msg, reason)
+	h.terminateChatMessageFor(ctx, msg, reason, tracker)
 }
 
-func (h *Hub) enqueueChatDelivery(
+func (h *Hub) enqueueChatDeliveryFor(
 	ctx context.Context,
 	msg *nats.Msg,
 	wsMsg *Message,
 	msgID string,
 	requireSequence bool,
+	tracker *chatSeqTracker,
 ) {
 	if h.stopped.Load() {
 		return
@@ -2456,7 +2620,7 @@ func (h *Hub) enqueueChatDelivery(
 			reason = replaceOversizedChatPayload(wsMsg)
 		}
 		if reason != "" {
-			h.rejectUndeliverableSequencedChat(ctx, msg, wsMsg, reason)
+			h.rejectUndeliverableSequencedChatFor(ctx, msg, wsMsg, reason, tracker)
 			return
 		}
 	}
@@ -2466,13 +2630,13 @@ func (h *Hub) enqueueChatDelivery(
 			h.dedupCache.Add(msgID, time.Now())
 		}
 		if requireSequence {
-			h.recordChatStreamSeq(wsMsg.replaySequence())
+			h.recordChatStreamSeqFor(wsMsg.replaySequence(), tracker)
 		}
 		safeAck(msg)
 	default:
 		BroadcastDropsTotal.Inc()
 		if requireSequence && wsMsg.replaySequence() > 0 {
-			h.recordChatStreamSeqNak(wsMsg.replaySequence())
+			h.recordChatStreamSeqNakFor(wsMsg.replaySequence(), tracker)
 			h.scheduleFailRoomClients(wsMsg.Room)
 		}
 		h.Logger.WarnContext(ctx, "Broadcast channel full, dropping NATS chat message",

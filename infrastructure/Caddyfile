@@ -2,7 +2,6 @@
 # Automatic HTTPS reverse proxy with compression and security headers
 {
 	# Global options
-	email admin@example.com
 
 	# Development mode: the plain :80 edge does not redirect to HTTPS. Certificate
 	# management stays enabled so the internal JWKS listener (caddy:8443) obtains
@@ -54,7 +53,7 @@
 # Development: localhost
 :80 {
 	# Throttle WebSocket connection creation before requests reach ws-hub.
-	# The backend applies its own limiter as defense in depth.
+	# ws-hub applies its own limiter as defense in depth.
 	@ws_upgrade {
 		path /ws/*
 		header_regexp Connection (?i)\bupgrade\b
@@ -158,13 +157,10 @@
 		}
 	}
 
-	# frontend `useChatWebSocket.ts` constructs the WS URL
-	# as `/ws/chat?ticket=<hex>` but ws-hub Go service serves WS upgrade at
-	# plain `/ws` (`services/ws-hub/main.go` http.Handle("/ws", ...)). Go's
-	# net/http `Handle("/ws", ...)` matches ONLY the exact path `/ws`, NOT
-	# `/ws/chat` (which would require `Handle("/ws/", ...)` trailing slash).
-	# Rewrite `/ws/chat` → `/ws` before proxying so frontend code + ws-hub Go
-	# both stay unchanged.
+	# frontend `useChatWebSocket.ts` connects to `/ws/chat?ticket=<hex>`.
+	# `services/ws-hub/main.go` handles both `/ws` and `/ws/chat`; rewriting
+	# `/ws/chat*` to `/ws` normalizes the path (including any trailing slash)
+	# while preserving the query string.
 	handle /ws/chat* {
 		rewrite * /ws
 		reverse_proxy ws-hub:8081 {

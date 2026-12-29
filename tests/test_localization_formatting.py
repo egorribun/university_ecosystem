@@ -7,6 +7,8 @@ app/core/localization/dictionary.py.
 
 from __future__ import annotations
 
+import pytest
+
 from app.core.localization.formatting import translate, translate_lesson_type
 
 
@@ -74,3 +76,20 @@ def test_translate_lesson_type_unknown_returns_raw() -> None:
 def test_translate_project_lesson_type_matches_public_schedule_labels() -> None:
     assert translate_lesson_type("project", locale="en") == "Project work"
     assert translate_lesson_type("project", locale="ru") == "Проектная работа"
+
+
+@pytest.mark.parametrize(
+    ("raw_label", "target_locale", "expected"),
+    [
+        ("Practical class", "ru", "Практическое занятие"),
+        ("practical class", "ru", "Практическое занятие"),
+        ("Lab work", "ru", "Лабораторная работа"),
+        ("LAB WORK", "ru", "Лабораторная работа"),
+        ("Проектная работа", "en", "Project work"),
+        ("проектная работа", "en", "Project work"),
+    ],
+)
+def test_translate_lesson_type_round_trips_dictionary_labels(
+    raw_label: str, target_locale: str, expected: str
+) -> None:
+    assert translate_lesson_type(raw_label, locale=target_locale) == expected

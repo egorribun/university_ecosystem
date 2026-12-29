@@ -166,7 +166,6 @@ def test_the_environment_difference_from_the_three_file_stack_is_exactly_the_tls
             "dropped": {
                 "INTERNAL_HMAC_SECRET",
                 "FILE_PROCESSING_CAPABILITY_SECRET",
-                "OTEL_EXPORTER_OTLP_INSECURE",
             },
             "added": {
                 "GRPC_CA_FILE",

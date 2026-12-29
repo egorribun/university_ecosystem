@@ -47,12 +47,12 @@ SCOPE = (
 NOT_MEASURED: tuple[str, ...] = (
     "detection, escalation and the decision to start recovery",
     "retrieval of the real encryption key rings from the secret provider",
-    "application database roles, ownership and grants "
-    "(the backup CLI dumps with --no-owner --no-privileges)",
-    "application services start, DNS, ingress and TLS",
+    "DNS, ingress, TLS, gateway, workers and frontend services "
+    "(only the backend API starts against the restored database)",
     "transfer time from a remote backup location (this drill reads over loopback)",
     "provisioning of real infrastructure (containers start from a warm image cache)",
     "behaviour of a writer other than the synthetic append-only one",
+    "object ownership of the paired restore",
 )
 
 _OBJECT_SEQ_RE = re.compile(r"/(\d{10})\.bin$")
@@ -561,6 +561,24 @@ def check_schema(source_fingerprint: str, restored_fingerprint: str) -> CheckRes
     )
 
 
+def check_row_level_security(
+    *,
+    group_id: str | None,
+    inside_tenant_ids: Sequence[str],
+    without_tenant_ids: Sequence[str],
+) -> CheckResult:
+    passed = (
+        bool(group_id)
+        and list(inside_tenant_ids) == [group_id]
+        and not without_tenant_ids
+    )
+    detail = (
+        f"probe={group_id} inside_tenant={list(inside_tenant_ids)} "
+        f"without_tenant={list(without_tenant_ids)}"
+    )
+    return CheckResult("row_level_security_enforced_for_ue_app", passed, detail)
+
+
 def _decrypt(cipher: Fernet | MultiFernet, token: str) -> str | None:
     try:
         return cipher.decrypt(token.encode("utf-8")).decode("utf-8")
@@ -836,7 +854,7 @@ def render_summary(report: Mapping[str, Any]) -> str:
     rto = report["rto"]
     if rto:
         lines.append(
-            f"RTO (time to a usable restored service): "
+            f"RTO (time to a working application, /health/ready 200): "
             f"{_format_seconds(rto['total_seconds'])} against target "
             f"{_format_seconds(rto['target_seconds'])}"
         )
@@ -844,6 +862,12 @@ def render_summary(report: Mapping[str, Any]) -> str:
             lines.append(f"  {stage['name']}: {_format_seconds(stage['seconds'])}")
             for name, seconds in rto["details"].get(stage["name"], {}).items():
                 lines.append(f"    - {name}: {_format_seconds(seconds)}")
+        lines.append("")
+    other_stages = report.get("other_stages")
+    if other_stages:
+        lines.append("Other stages (not counted in RTO)")
+        for stage in other_stages:
+            lines.append(f"  {stage['name']}: {_format_seconds(stage['seconds'])}")
         lines.append("")
     if report["checks"]:
         lines.append("Checks")

@@ -124,7 +124,7 @@ func TestChatAudienceLiveFilterIntersectsCurrentRoomMembership(t *testing.T) {
 		externalID,
 	))
 	message := &nats.Msg{Subject: "chat.room", Data: data}
-	h.processChatDelivery(context.Background(), message, false)
+	h.processChatDeliveryFor(context.Background(), message, false, nil)
 
 	var delivered *Message
 	select {
@@ -155,10 +155,10 @@ func TestChatAudienceExplicitEmptyDropsLiveMessageAndClientCannotSetPolicy(t *te
 	h.Rooms["room"] = map[*Client]bool{client: true}
 	h.mu.Unlock()
 
-	h.processChatDelivery(context.Background(), &nats.Msg{
+	h.processChatDeliveryFor(context.Background(), &nats.Msg{
 		Subject: "chat.room",
 		Data:    []byte(`{"type":"new_message","room":"room","payload":{"chat_id":"room"},"audience":[]}`),
-	}, false)
+	}, false, nil)
 	var delivered *Message
 	select {
 	case delivered = <-h.Broadcast:
@@ -182,10 +182,10 @@ func TestChatAudienceExplicitEmptyDropsLiveMessageAndClientCannotSetPolicy(t *te
 
 func TestChatAudienceMalformedLiveMessageDoesNotFallBackToRoomBroadcast(t *testing.T) {
 	h := setupTestHub()
-	h.processChatDelivery(context.Background(), &nats.Msg{
+	h.processChatDeliveryFor(context.Background(), &nats.Msg{
 		Subject: "chat.room",
 		Data:    []byte(`{"type":"new_message","room":"room","payload":{"chat_id":"room"},"audience":null}`),
-	}, false)
+	}, false, nil)
 	assert.Empty(t, h.Broadcast)
 }
 
@@ -234,7 +234,7 @@ func TestChatAudienceMissingLiveEmitsPayloadFreeCheckpoint(t *testing.T) {
 					`{"type":"new_message","room":"room","seq":999,"resume_token":"publisher-token","payload":{"type":"new_message","chat_id":"room","secret_content":"must-not-reach-browsers"}}`,
 				),
 			}
-			h.processChatDelivery(context.Background(), message, test.requireSequence)
+			h.processChatDeliveryFor(context.Background(), message, test.requireSequence, nil)
 			require.Equal(t, 1, ackCount, "the original NATS row is acknowledged after enqueue")
 
 			var queued *Message
@@ -315,10 +315,10 @@ func TestChatAudienceMissingLiveCheckpointRefreshesPersistedTypes(t *testing.T) 
 				},
 			})
 			require.NoError(t, err)
-			h.processChatDelivery(context.Background(), &nats.Msg{
+			h.processChatDeliveryFor(context.Background(), &nats.Msg{
 				Subject: "chat.room",
 				Data:    messageData,
-			}, false)
+			}, false, nil)
 
 			var queued *Message
 			select {
@@ -362,7 +362,7 @@ func TestChatAudienceMissingLiveCheckpointOmitsRefreshForEphemeralAndUnknownType
 			require.NoError(t, err)
 			message := &nats.Msg{Subject: "chat.room", Data: messageData}
 
-			h.processChatDelivery(context.Background(), message, false)
+			h.processChatDeliveryFor(context.Background(), message, false, nil)
 			var queued *Message
 			select {
 			case queued = <-h.Broadcast:

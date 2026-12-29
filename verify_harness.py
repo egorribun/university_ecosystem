@@ -40,7 +40,6 @@ USER_HOME = Path.home()
 GEMINI_CONFIG_DIR = USER_HOME / ".gemini" / "config"
 MCP_CONFIG_FILE = GEMINI_CONFIG_DIR / "mcp_config.json"
 INFRA_MCP_PLUGIN_DIR = GEMINI_CONFIG_DIR / "plugins" / "ue-infra-mcp"
-GLOBAL_CONFIG_FILE = GEMINI_CONFIG_DIR / "config.json"
 RUN_GLOBAL_CHECKS = os.environ.get("HARNESS_GLOBAL_CONFIG", "0") == "1"
 
 

@@ -3,7 +3,7 @@ package hub
 // Coverage tests (testing session 16) for the NATS-handler branches the existing
 // hub_nats_test.go leaves out: the appCtx.Done() early-return in
 // handleNotifications + handleCacheInvalidation, and the broadcast-full drop in
-// handleNotifications. Mirrors the handleChat cancelled/full tests.
+// handleNotifications. Mirrors the handleChatDeliveryFor cancelled/full tests.
 
 import (
 	"context"

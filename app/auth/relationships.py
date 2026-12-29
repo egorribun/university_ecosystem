@@ -1,15 +1,12 @@
-"""Write event ownership and attendance relationships to SpiceDB.
+"""Write event and group relationships to SpiceDB.
 
-``schema.zed`` grants ``event`` permissions through the ``creator`` and
-``attendee`` relations, but application code previously never wrote them. This
-module is the writer for those relations. Both are written best effort on the
+This module writes three relations defined in ``schema.zed`` best effort on the
 backend request path after the domain commit:
 
-- ``creator`` by the event service after ``create_event`` commits.
-- ``attendee`` by the attendance service after register/unregister commits.
-- ``group`` ``participant`` by the registration/create handlers and profile
-  service after a ``group_id`` change commits (see ``sync_group_participant``).
-  Group schedules are gated by ``group#view``, which includes ``participant``.
+- ``event#creator`` by the event service after ``create_event`` commits.
+- ``event#attendee`` by the attendance service after register/unregister commits.
+- ``group#participant`` by the registration/create handlers and profile service
+  after a ``group_id`` change commits (see ``sync_group_participant``).
 
 A transient SpiceDB failure is retried a bounded number of times within the
 write timeout; the creator grant also gets a bounded number of further full

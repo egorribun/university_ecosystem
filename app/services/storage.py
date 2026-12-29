@@ -649,7 +649,6 @@ class S3Storage(StorageBackend):
         base_url: str | None = None,
         static_origin: str = DEFAULT_STATIC_STORAGE_ORIGIN,
         client: Any = None,
-        extra_put_object_args: dict[str, Any] | None = None,
     ) -> None:
         if not bucket:
             raise ValueError("Bucket name must not be empty")
@@ -686,7 +685,6 @@ class S3Storage(StorageBackend):
                 f"{self.static_origin}/{self.base_url.lstrip('/')}".rstrip("/")
             )
         self._canonical_base_url_parsed = urlparse(self._canonical_base_url)
-        self._extra_put_object_args: dict[str, str] = extra_put_object_args or {}
         # Strong references keep compensating deletes alive if their caller is cancelled.
         self._abandoned_delete_tasks: set[asyncio.Task[None]] = set()
         # The event loop that created the cached aioboto3 session, and the session.
@@ -761,7 +759,6 @@ class S3Storage(StorageBackend):
             "Bucket": self.bucket,
             "Key": key,
             "Body": data,
-            **self._extra_put_object_args,
         }
         if content_type:
             args["ContentType"] = content_type

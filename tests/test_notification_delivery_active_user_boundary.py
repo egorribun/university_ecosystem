@@ -67,7 +67,7 @@ async def test_initial_fanout_skips_inactive_subscription_owner(
         return None
 
     monkeypatch.setattr(delivery, "_is_push_configured", lambda: True)
-    monkeypatch.setattr(delivery, "send_web_push", _send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _send)
     monkeypatch.setattr(webpush_module, "process_push_results", _process_results)
 
     created = await delivery.create_notifications_for_users(
@@ -116,7 +116,7 @@ async def test_initial_fanout_respects_explicit_topic_opt_out(
         return None
 
     monkeypatch.setattr(delivery, "_is_push_configured", lambda: True)
-    monkeypatch.setattr(delivery, "send_web_push", _send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _send)
     monkeypatch.setattr(webpush_module, "process_push_results", _process_results)
 
     created = await delivery.create_notifications_for_users(

@@ -14,7 +14,8 @@ of v1.0.x ([ADR-054](../adr/ADR-054-mvp-docker-compose-deployment-target.md)).
 - Envoy Gateway v1.9.5 (not yet run; the first run used v1.9.2) on Gateway API v1.6.1, and
   cert-manager issuing a self-signed certificate for the edge that lives only in
   the cluster.
-- The six first-party workloads from the published digests, the chart's cache
+- The seven first-party workloads (including `notifications-worker`) from the
+  published digests, the chart's cache
   Redis and NATS, the revocation store, and in-cluster PostgreSQL, SeaweedFS,
   SpiceDB and a Temporal development server.
 - One public origin, `https://ue.localhost:8443`, bound to loopback only. Plain HTTP

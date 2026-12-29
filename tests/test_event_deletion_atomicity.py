@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -44,12 +45,16 @@ async def test_delete_event_file_atomicity_vulnerability_fix(
     async def failing_delete(url: str):
         raise RuntimeError("Storage failure")
 
-    monkeypatch.setattr(events, "delete_static_file", failing_delete)
+    monkeypatch.setattr(
+        events,
+        "_get_storage_backend",
+        lambda: SimpleNamespace(delete_file=failing_delete),
+    )
 
     # 3. Execution
-    # The new logic in events.py:delete_event_file calls delete_static_file
-    # and THEN db.delete(file_record) + db.commit().
-    # If the storage delete fails, the handler should raise and NOT commit.
+    # delete_event_file deletes from storage via the backend and THEN executes
+    # a Core DELETE + db.commit(). If storage deletion raises, the handler
+    # must propagate the error and keep the DB row intact.
 
     with pytest.raises(RuntimeError) as excinfo:
         await call_injected(

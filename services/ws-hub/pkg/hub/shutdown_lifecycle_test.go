@@ -1469,7 +1469,7 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 			return json.Unmarshal(data, v)
 		}
 
-		sub, err := nc.Subscribe("chat.room-drain", h.handleChat(context.Background()))
+		sub, err := nc.Subscribe("chat.room-drain", h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil))
 		require.NoError(t, err)
 		h.subs = append(h.subs, sub)
 		require.NoError(t, nc.Flush())
@@ -1598,7 +1598,7 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
 		}
 
-		h.handleChat(context.Background())(chatMsg)
+		h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)(chatMsg)
 		h.handleNotifications(context.Background())(notifMsg)
 
 		assert.Empty(t, h.Broadcast)
@@ -1643,7 +1643,7 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 			MessageReplayMetadata: &MessageReplayMetadata{Seq: 59, Stream: "CHAT_EVENTS"},
 		}
 
-		h.enqueueChatDelivery(context.Background(), chatMsg, wsMsg, "msg-stopped", true)
+		h.enqueueChatDeliveryFor(context.Background(), chatMsg, wsMsg, "msg-stopped", true, nil)
 
 		assert.Empty(t, h.Broadcast)
 		assert.Zero(t, acks.Load())

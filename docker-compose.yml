@@ -229,7 +229,6 @@ services:
       INTERNAL_HMAC_SECRET: ${INTERNAL_HMAC_SECRET:?INTERNAL_HMAC_SECRET is required - set in .env file}
       FILE_PROCESSING_CAPABILITY_SECRET: ${INTERNAL_HMAC_SECRET:?INTERNAL_HMAC_SECRET is required - set in .env file}
       OTEL_EXPORTER_OTLP_ENDPOINT: tempo:4317
-      OTEL_EXPORTER_OTLP_INSECURE: "true"
     depends_on:
       backend:
         condition: service_healthy

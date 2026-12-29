@@ -104,7 +104,7 @@ func TestEnqueueChatDelivery_OversizedSequencedMessageSendsCheckpointWithoutDisc
 	require.Greater(t, len(rawBefore), maxBroadcastBytes)
 
 	beforeDrops := testutil.ToFloat64(BroadcastDropsTotal)
-	h.enqueueChatDelivery(t.Context(), natsMsg, wsMsg, "", true)
+	h.enqueueChatDeliveryFor(t.Context(), natsMsg, wsMsg, "", true, nil)
 
 	assert.Equal(t, 1, acks)
 	assert.Equal(t, 0, terms)
@@ -181,7 +181,7 @@ func TestEnqueueChatDelivery_OversizedCheckpointMarshalFailureRejectsRoom(t *tes
 	natsMsg, wsMsg := newOversizedLiveChatMessage(t, room, userID)
 
 	beforeDrops := testutil.ToFloat64(BroadcastDropsTotal)
-	h.enqueueChatDelivery(t.Context(), natsMsg, wsMsg, "", true)
+	h.enqueueChatDeliveryFor(t.Context(), natsMsg, wsMsg, "", true, nil)
 
 	assert.Equal(t, 2, marshalCalls)
 	assert.Equal(t, 0, acks)
@@ -214,7 +214,7 @@ func TestEnqueueChatDelivery_InitialMarshalFailureRejectsRoom(t *testing.T) {
 	natsMsg, wsMsg := newOversizedLiveChatMessage(t, room, userID)
 
 	beforeDrops := testutil.ToFloat64(BroadcastDropsTotal)
-	h.enqueueChatDelivery(t.Context(), natsMsg, wsMsg, "", true)
+	h.enqueueChatDeliveryFor(t.Context(), natsMsg, wsMsg, "", true, nil)
 
 	assert.Equal(t, 1, marshalCalls)
 	assert.Equal(t, 0, acks)
@@ -352,7 +352,7 @@ func TestBroadcastMessage_PostPersonalizationOversizedFrameSendsCheckpoint(t *te
 	allowed := newOversizedChatTestClient(t, h, "boundary-allowed-client", allowedUserID, room)
 	natsMsg, wsMsg, _ := newBoundaryLiveChatMessage(t, room, allowedUserID, maxBroadcastBytes-10)
 
-	h.enqueueChatDelivery(t.Context(), natsMsg, wsMsg, "", true)
+	h.enqueueChatDeliveryFor(t.Context(), natsMsg, wsMsg, "", true, nil)
 
 	assert.Equal(t, 1, acks)
 	assert.Equal(t, 0, terms)

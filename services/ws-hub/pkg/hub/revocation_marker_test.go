@@ -313,7 +313,7 @@ func TestRecoveredNATSPanicsTerminateMessages(t *testing.T) {
 		{
 			name:    "chat",
 			subject: "chat.room",
-			handler: func(h *Hub) nats.MsgHandler { return h.handleChatDelivery(context.Background(), true) },
+			handler: func(h *Hub) nats.MsgHandler { return h.handleChatDeliveryFor(context.Background(), true, nil) },
 		},
 		{
 			name:    "notifications",
@@ -389,11 +389,11 @@ func TestUnboundPanicMessageDoesNotScheduleNak(t *testing.T) {
 	jetStreamNakFunc = func(*nats.Msg, time.Duration) error { nakCalls++; return nil }
 
 	h := &Hub{}
-	h.handleNATSCallbackPanic(context.Background(), &nats.Msg{Subject: "core.subject"}, "core")
+	h.handleNATSCallbackPanicFor(context.Background(), &nats.Msg{Subject: "core.subject"}, "core", nil)
 	assert.Zero(t, nakCalls, "core NATS messages do not have JetStream redelivery controls")
 
 	// The nil message path cannot be acknowledged, and remains safe to handle.
-	h.handleNATSCallbackPanic(context.Background(), nil, "synthetic")
+	h.handleNATSCallbackPanicFor(context.Background(), nil, "synthetic", nil)
 }
 
 func TestRecoveredPanicAndTermErrorAreNotLogged(t *testing.T) {
@@ -512,7 +512,7 @@ func TestNormalCallbackEarlyReturnsDoNotTerminateMessages(t *testing.T) {
 		handler func(*Hub, context.Context) nats.MsgHandler
 	}{
 		{name: "chat", subject: "chat.room", handler: func(h *Hub, ctx context.Context) nats.MsgHandler {
-			return h.handleChatDelivery(ctx, false)
+			return h.handleChatDeliveryFor(ctx, false, nil)
 		}},
 		{name: "notifications", subject: "notifications." + testUserID, handler: func(h *Hub, ctx context.Context) nats.MsgHandler {
 			return h.handleNotifications(ctx)

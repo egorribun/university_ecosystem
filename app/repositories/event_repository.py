@@ -18,7 +18,7 @@ from sqlalchemy import (
     select,
     update,
 )
-from sqlalchemy.orm import aliased, selectinload
+from sqlalchemy.orm import aliased
 from sqlalchemy.orm.attributes import flag_dirty, set_committed_value
 
 import app.models as models
@@ -347,15 +347,11 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
                 user_attendance_alias.user_id == uuid.UUID(int=0),
             )
 
-        stmt = (
-            select(
-                Event,
-                participant_count_col,
-                user_attendance_alias,
-            )
-            .outerjoin(user_attendance_alias, join_cond)
-            .options(selectinload(Event.files))
-        )
+        stmt = select(
+            Event,
+            participant_count_col,
+            user_attendance_alias,
+        ).outerjoin(user_attendance_alias, join_cond)
 
         # The shared builder always includes the manual-visibility predicate.
         stmt = stmt.where(and_(*conditions))
@@ -381,7 +377,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         return [
             EventSearchResultDTO(
                 rank=float(row[3]) if rank_expr is not None else None,
-                event=row[0] if isinstance(row[0], EventDTO) else self._to_dto(row[0]),
+                event=self._to_dto(row[0]),
                 participant_count=row[1] or 0,
                 user_attendance=EventAttendanceDTO.model_validate(row[2])
                 if row[2]
@@ -674,9 +670,26 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
     ) -> list[models.EventFile]:
         """Fetch all attachments for the given event."""
         event_id = self._cast_id(event_id)
-        stmt = select(models.EventFile).where(models.EventFile.event_id == event_id)
+        stmt = (
+            select(models.EventFile)
+            .where(models.EventFile.event_id == event_id)
+            .order_by(models.EventFile.id)
+        )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
+
+    async def get_newest_event_files(
+        self, event_id: uuid.UUID | str | int, limit: int
+    ) -> list[models.EventFile]:
+        """Fetch the newest ``limit`` attachments of the event, in upload order."""
+        stmt = (
+            select(models.EventFile)
+            .where(models.EventFile.event_id == self._cast_id(event_id))
+            .order_by(models.EventFile.id.desc())
+            .limit(limit)
+        )
+        result = await self.db.execute(stmt)
+        return list(reversed(result.scalars().all()))
 
 
 __all__ = ["EventRepository"]

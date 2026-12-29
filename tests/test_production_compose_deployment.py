@@ -315,7 +315,7 @@ def test_the_notifications_worker_disables_fastapis_extra_exporters(
 @pytest.mark.parametrize(
     ("service_name", "service_label"),
     [
-        ("backend", "university-ecosystem"),
+        ("backend", "backend"),
         ("notifications-worker", "notifications-worker"),
     ],
 )

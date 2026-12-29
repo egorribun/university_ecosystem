@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 from functools import wraps
 from typing import Annotated, Any, Literal
 
+from botocore.exceptions import BotoCoreError, ClientError
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import (
@@ -20,8 +21,8 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import func, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 import app.models as models
 from app.api.deps import (
@@ -69,7 +70,12 @@ from app.services.private_attachments import (
     private_attachment_response,
     private_attachment_storage_key,
 )
-from app.utils.files import _get_storage_backend, delete_static_file, save_attachment
+from app.utils.files import (
+    _get_storage_backend,
+    cleanup_unreferenced_upload,
+    delete_static_file,
+    save_attachment,
+)
 from app.utils.pagination import InvalidCursorError
 
 logger = get_logger(__name__)
@@ -78,6 +84,9 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/events", tags=["events"])
 
 _EVENTS_CACHE_CONTROL = "private, max-age=180"
+_EVENTS_LIST_MAX_CACHE_TTL_SECONDS = 30
+# Uploads have no count limit per event, so the detail answer sets its own.
+_EVENT_DETAIL_FILES_LIMIT = 100
 
 
 def _fresh_private_event_endpoint(
@@ -236,6 +245,7 @@ async def create_event(
     version_resolver=events_cache_version,
     cache_prefix=_EVENTS_LIST_CACHE_PREFIX,
     cache_control=_EVENTS_CACHE_CONTROL,
+    max_cache_ttl_seconds=_EVENTS_LIST_MAX_CACHE_TTL_SECONDS,
 )
 @inject
 async def all_events(
@@ -506,6 +516,30 @@ async def my_events(
         ) from exc
 
 
+async def _cleanup_unreferenced_event_file(url: str) -> None:
+    """Delete an uploaded event file only if a fresh primary query finds no row."""
+    await cleanup_unreferenced_upload(
+        url,
+        reference_stmt=(
+            select(models.EventFile.id).where(models.EventFile.file_url == url).limit(1)
+        ),
+        check_failed_event="event_file_reference_check_failed",
+        delete_failed_event="event_file_cleanup_delete_failed",
+        delete_file=delete_static_file,
+    )
+
+
+async def _rollback_and_cleanup_event_file(db: AsyncDatabaseSession, url: str) -> bool:
+    """Roll back the failed upload transaction and remove the file if unreferenced."""
+    try:
+        await db.rollback()
+    except (SQLAlchemyError, ConnectionError, OSError):
+        logger.warning("event_file_rollback_failed")
+        return False
+    await _cleanup_unreferenced_event_file(url)
+    return True
+
+
 @router.post(
     "/{event_id}/upload_file",
     response_model=schemas.EventFileOut,
@@ -541,9 +575,22 @@ async def upload_event_file(
     db.add(ef)
     try:
         await db.commit()
+    except IntegrityError:
+        if await _rollback_and_cleanup_event_file(db, str(url)):
+            try:
+                remaining_event = await db.scalar(
+                    select(models.Event)
+                    .where(models.Event.id == event_id)
+                    .execution_options(populate_existing=True)
+                )
+            except (SQLAlchemyError, ConnectionError, OSError, RuntimeError):
+                logger.warning("event_file_parent_check_failed")
+            else:
+                if remaining_event is None:
+                    raise_not_found("events", locale)
+        raise
     except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — rollback and cleanup file then re-raise
-        await db.rollback()
-        await delete_static_file(str(url))
+        await _rollback_and_cleanup_event_file(db, str(url))
         raise
     # The row is committed now: its file stays, whatever happens next.
     await db.refresh(ef)
@@ -622,6 +669,26 @@ async def _require_event_file_view(
         ) from None
     if not allowed:
         raise_forbidden(locale)
+
+
+async def _event_detail_files(
+    repo: EventRepository,
+    checker: PermissionChecker,
+    event_id: uuid.UUID | int,
+    user_id: uuid.UUID | int,
+    locale: str,
+) -> list[schemas.EventFileOut]:
+    """The attachments one reader gets with the event, by the download's rule.
+
+    A reader who may not download them, or whose right cannot be checked, still
+    reads the event, only without the files.
+    """
+    try:
+        await _require_event_file_view(repo, checker, event_id, user_id, locale)
+    except HTTPException:
+        return []
+    files = await repo.get_newest_event_files(event_id, _EVENT_DETAIL_FILES_LIMIT)
+    return [schemas.EventFileOut.model_validate(item) for item in files]
 
 
 @router.get(
@@ -789,7 +856,9 @@ async def update_event(
         )
 
     files_result = await db.execute(
-        select(models.EventFile).where(models.EventFile.event_id == event_dto.id)
+        select(models.EventFile)
+        .where(models.EventFile.event_id == event_dto.id)
+        .order_by(models.EventFile.id)
     )
     files = [EventFileDTO.model_validate(f) for f in files_result.scalars().all()]
 
@@ -854,7 +923,10 @@ async def get_event(
     response: Response,
     # Detail may repair legacy QR material, so it must use the primary UoW.
     events: FromDishka[EventService],
+    # File authorization is revocation-sensitive: the primary database again.
+    db: FromDishka[AsyncDatabaseSession],
     user: models.User = Depends(get_current_user_from_dishka),
+    checker: PermissionChecker = Depends(get_permission_checker),
     if_none_match: str | None = Header(default=None),
 ) -> schemas.EventOut | Response | Any:
     _validate_id_type(event_id, request)
@@ -864,6 +936,11 @@ async def get_event(
     if not payload:
         raise_not_found("events", locale)
 
+    files = await _event_detail_files(
+        EventRepository(db), checker, event_id, user.id, locale
+    )
+    if files:
+        payload = payload.model_copy(update={"files": files})
     return payload
 
 
@@ -913,6 +990,7 @@ async def delete_event_file(
     if not ef:
         raise_not_found("events", locale, exact_key="errors.events.file_not_found")
     assert ef is not None  # noqa: S101  # narrowing for type checkers
+    file_url = str(ef.file_url)
     event = await db.get(models.Event, ef.event_id)
     # Explicitly guard against a concurrently deleted
     # parent event. Without this check `event.created_by` raises AttributeError
@@ -927,15 +1005,42 @@ async def delete_event_file(
         user_id=user.id,
         locale=locale,
     )
-    file_url = ef.file_url
     # Delete from storage BEFORE committing the DB transaction.
     # This prevents orphaned files in storage if the DB commit fails or is
-    # interrupted. While this may leave a "broken link" in the DB if the
-    # storage deletion succeeds but commit fails, it prevents the more
-    # dangerous "Storage Exhaustion DoS" vector where unlinked files
-    # accumulate indefinitely without any path for automated cleanup.
-    await delete_static_file(str(file_url))
-    await db.delete(ef)
+    # interrupted. Verify removal because storage backends may swallow delete
+    # errors rather than raising.
+    backend = _get_storage_backend()
+    try:
+        await backend.delete_file(file_url)
+        still_exists = await backend.exists(file_url)
+    except (
+        OSError,
+        ConnectionError,
+        TimeoutError,
+        ValueError,
+        BotoCoreError,
+        ClientError,
+    ) as exc:
+        logger.warning(
+            "event_file_storage_delete_failed",
+            error_type=type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=translate("errors.common.service_unavailable", locale=locale),
+        ) from None
+    if still_exists:
+        logger.warning("event_file_storage_delete_incomplete")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=translate("errors.common.service_unavailable", locale=locale),
+        )
+    result = await db.execute(
+        delete(models.EventFile).where(models.EventFile.id == file_id)
+    )
+    if getattr(result, "rowcount", None) == 0:
+        await db.rollback()
+        raise_not_found("events", locale, exact_key="errors.events.file_not_found")
     await db.commit()
     return {"ok": True}
 

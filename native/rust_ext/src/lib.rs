@@ -9,7 +9,7 @@ use zeroize::Zeroizing;
 
 // pyo3 0.29 (RUSTSEC-2026-0176/-0177 bump): the automatic FromPyObject
 // implementation for Clone #[pyclass] types is no longer implicit. The explicit
-// manual implementations below preserve extraction from Python while keeping the
+// manual implementation below preserves extraction from Python while keeping the
 // conversion path directly testable and forward-compatible with future PyO3.
 #[pyclass(skip_from_py_object)]
 #[derive(Clone, Debug)]
@@ -99,38 +99,6 @@ where
     Ok(items)
 }
 
-trait BoundedSequenceSpec {
-    type Item;
-    const MAX_LEN: usize;
-    fn overflow_message() -> String;
-}
-
-struct BoundedSeq<S: BoundedSequenceSpec>(Vec<S::Item>);
-
-impl<'py, S> FromPyObject<'_, 'py> for BoundedSeq<S>
-where
-    S: BoundedSequenceSpec,
-    S::Item: for<'a> FromPyObject<'a, 'py, Error = PyErr>,
-{
-    type Error = PyErr;
-
-    fn extract(obj: pyo3::Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
-        Ok(Self(extract_bounded_vec(
-            obj,
-            S::MAX_LEN,
-            S::overflow_message,
-        )?))
-    }
-}
-
-struct ConflictItemsSpec;
-impl BoundedSequenceSpec for ConflictItemsSpec {
-    type Item = ScheduleItem;
-    const MAX_LEN: usize = MAX_CONFLICT_ITEMS;
-    fn overflow_message() -> String {
-        format!("existing exceeds maximum allowed items ({MAX_CONFLICT_ITEMS})")
-    }
-}
 fn hmac_key_error<E: Display>(_error: E) -> PyErr {
     pyo3::exceptions::PyValueError::new_err("Invalid HMAC key length")
 }
@@ -304,8 +272,10 @@ fn detect_conflicts_py(
     existing: Bound<'_, PyAny>,
 ) -> PyResult<Vec<ScheduleItem>> {
     let target: ScheduleItem = target.extract()?;
-    let existing: BoundedSeq<ConflictItemsSpec> = existing.extract()?;
-    let existing = existing.0;
+    let existing: Vec<ScheduleItem> =
+        extract_bounded_vec(existing.as_borrowed(), MAX_CONFLICT_ITEMS, || {
+            format!("existing exceeds maximum allowed items ({MAX_CONFLICT_ITEMS})")
+        })?;
 
     // Extraction above is GIL-bound by necessity. The pure Rust scan operates
     // only on owned values, so release the interpreter lock during the work.

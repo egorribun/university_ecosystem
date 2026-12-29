@@ -46,13 +46,13 @@ func TestSequencedInvalidAudienceLogsOmitRoomAndTermError(t *testing.T) {
 			var logs bytes.Buffer
 			h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 1)
 			h.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
-			h.processChatDelivery(t.Context(), &nats.Msg{
+			h.processChatDeliveryFor(t.Context(), &nats.Msg{
 				Subject: "chat." + room,
 				Reply:   "$JS.ACK.CHAT_EVENTS.offline-replay.1.17.17.1690000000000000000.0",
 				Sub:     &nats.Subscription{},
 				Data: []byte(
 					`{"type":"new_message","room":"synthetic-audience-room","payload":{"chat_id":"synthetic-audience-room"},"audience":null}`),
-			}, true)
+			}, true, nil)
 
 			output := logs.String()
 			require.Contains(t, output, "malformed NATS chat audience dropped")

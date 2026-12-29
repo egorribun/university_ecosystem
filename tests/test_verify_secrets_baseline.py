@@ -140,6 +140,8 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_AUDITENUM_PINS") or {}),
         **(globals().get("_DOWNRESET_PINS") or {}),
         **(globals().get("_SIXDAYS_PINS") or {}),
+        **(globals().get("_EVENTFILES_PINS") or {}),
+        **(globals().get("_COMPOSELEFT_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -94129,6 +94131,8 @@ def _treejoin_removed(path: str, actual: bytes) -> bytes:
 
 def _treejoin_source_if_current(path: str, actual: bytes) -> bytes:
     """Give the older layers the bytes of the last green tree."""
+    # The newer composeleft layer restores its exact predecessor first.
+    actual = _composeleft_source_if_current(path, actual)
     return _treejoin_step(
         _TREEJOIN_PINS, _TREEJOIN_HUNKS, path, _treejoin_removed(path, actual)
     )
@@ -95158,6 +95162,8 @@ _EVENTNOTICE_HUNKS = {
 
 
 def _eventnotice_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer eventfiles layer restores its exact predecessor first.
+    actual = _eventfiles_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _EVENTNOTICE_PINS
@@ -95170,7 +95176,7 @@ def _eventnotice_source_if_current(path: str, actual: bytes) -> bytes:
 @pytest.mark.parametrize("path", sorted(_EVENTNOTICE_PINS))
 def test_eventnotice_restores_the_exact_predecessor(path: str) -> None:
     previous, current = _EVENTNOTICE_PINS[path]
-    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    live = _eventfiles_source_if_current(path, _eventfiles_live_bytes(path))
     assert hashlib.sha256(live).digest() == current
     restored = _eventnotice_source_if_current(path, live)
     assert hashlib.sha256(restored).digest() == previous
@@ -95183,7 +95189,7 @@ def test_eventnotice_restores_the_exact_predecessor(path: str) -> None:
 def test_eventnotice_rejects_an_unreviewed_edit(
     path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    changed = (_CLEANUP1212_ROOT / path).read_bytes() + b"\n"
+    changed = _eventfiles_source_if_current(path, _eventfiles_live_bytes(path)) + b"\n"
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _pr3join_restore(_EVENTNOTICE_PINS, _EVENTNOTICE_HUNKS, path, changed)
     previous, _current = _EVENTNOTICE_PINS[path]
@@ -95319,3 +95325,231 @@ def test_sixdays_leaves_other_sources_alone() -> None:
 
 
 # --- sixdays layer: end ---
+
+
+# --- eventfiles layer: begin ---
+# One event answers with its files to a person who may download them; uploads
+# and deletes verify what storage did. This restore-only layer gives the older
+# layers the exact previous bytes of the router.
+# path -> (exact predecessor digest, exact current digest)
+_EVENTFILES_PINS = {
+    "app/api/events.py": (
+        bytes.fromhex(
+            "41 e0 db 48 e8 eb 1b a6 38 4a 14 cb 80 cd 93 f8"
+            " 42 f0 2e 67 42 a8 2c 51 78 21 12 13 8a 15 3a ca"
+        ),
+        bytes.fromhex(
+            "39 57 a0 bb fd 62 0e 1e 63 0d 3c 5e ba a4 43 e4"
+            " 34 87 97 16 1b 3a 4e 02 6a cc 29 5b 30 3d c4 3b"
+        ),
+    ),
+}
+_EVENTFILES_HUNKS = {
+    "app/api/events.py": bytes.fromhex(
+        "78 da 7d 52 cb 6e db 30 10 fc 95 85 72 b1 00 42 b0 e5 97 7c c8 a1 45 dc 53 2f 85 0f"
+        " 3d 38 86 40 93 2b 8b 08 25 aa 7c d8 f1 df 77 a9 87 83 26 40 75 1a ad 66 67 67 76 75"
+        " 3c 6e d9 82 1d 4f 27 76 cc 97 2c 67 c7 a4 b2 a6 01 f7 47 73 2d 6a 6c ee a0 9a ce 58"
+        " 0f 55 68 05 03 87 1a 85 4f d8 67 56 86 ef 62 62 1e 7e fd fc 36 54 f7 d6 1a 9b 44 ed"
+        " 6d ce 36 93 36 ef ba 2c 78 a5 5d 56 29 8d 6e 6a 2b 2f e8 4b e7 8d e5 17 2c cf 5c bc"
+        " 61 2b 19 48 1a e8 91 ea dc 2b 51 c6 06 32 c1 af 58 72 ef b9 a8 1b 6c 7d 3f a0 d8 b0"
+        " e5 18 63 f5 48 b4 5e 14 2c 5f 8d 78 4b e5 09 ef f2 48 49 60 7c f8 8d 2b 0f f2 9c 59"
+        " a3 75 1c 3d 4b 29 e2 a7 af 5f 8c cc 9c b7 b3 60 75 9a f6 0e 36 db 05 cb e7 c3 80 62"
+        " 5d 44 3b 0f 89 61 6d b3 c6 90 8a cb f6 57 72 fd 83 14 d2 ec 56 a3 c5 2f f5 0c 23 2a"
+        " 95 84 e7 67 18 b0 f4 26 53 72 98 b4 cb d7 f1 52 03 2c a6 b0 bb 65 c1 d6 23 1c f2 45"
+        " b8 98 cf b7 6c 3e 5a 89 ae 4b 72 0c a4 5a 65 d3 5b 32 f2 76 6c b9 1a 89 4f a0 5a 8f"
+        " d6 86 ce a3 cc e0 77 4d 54 f0 b5 72 d0 f0 3b 68 a4 03 00 87 d7 e4 6c 0d 9d 09 b4 6a"
+        " df 5e 13 ea 21 0e c2 cb 77 50 55 44 e3 0e 9f 60 bc ea b0 43 65 5a 70 41 08 44 e9 e0"
+        " 1c 3c 08 d3 34 b4 e0 8a d3 2f c1 80 50 67 fb cc ae 57 6b 8c fd 10 92 bc bd a0 35 c1"
+        " d1 ec c3 28 ba 7f af 79 70 bd ec 8b 39 90 8d 2b ad da 58 e8 57 0b a1 8d e6 50 f6 d9"
+        " dd 43 88 0b 11 9a a0 b9 47 72 2d b1 52 ad f2 a8 ef 70 53 be 36 e4 89 b7 77 e8 b8 af"
+        " a1 22 25 1e bc 69 88 2a 41 50 f4 36 74 d9 a8 f3 df 3f 63 5a 6f 9a fe cb 3e 67 43 c3"
+        " 0c ab 78 ce d3 5f 58 74 23 4b"
+    ),
+}
+
+
+def _eventfiles_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer composeleft layer restores its exact predecessor first.
+    actual = _composeleft_source_if_current(path, actual)
+    pins = _EVENTFILES_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_EVENTFILES_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _eventfiles_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer composeleft layer restores its exact predecessor first.
+    actual = _composeleft_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _EVENTFILES_PINS
+        and hashlib.sha256(actual).digest() == _EVENTFILES_PINS[path][1]
+    ):
+        return _eventfiles_source_predecessor(path, actual)
+    return actual
+
+
+def _eventfiles_live_bytes(path: str) -> bytes:
+    return _composeleft_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+
+
+@pytest.mark.parametrize("path", sorted(_EVENTFILES_PINS))
+def test_eventfiles_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _EVENTFILES_PINS[path]
+    live = _eventfiles_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _eventfiles_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _eventfiles_source_predecessor(path, restored) == restored
+    assert _eventfiles_source_if_current(path, live) == restored
+    assert _eventfiles_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _eventfiles_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _eventnotice_source_if_current(path, live) == _eventnotice_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_EVENTFILES_PINS))
+def test_eventfiles_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _eventfiles_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _eventfiles_source_predecessor(path, changed)
+    previous, _current = _EVENTFILES_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _EVENTFILES_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _eventfiles_source_predecessor(path, changed)
+
+
+def test_eventfiles_leaves_other_sources_alone() -> None:
+    assert _eventfiles_source_predecessor("unrelated", b"same") == b"same"
+    assert _eventfiles_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- eventfiles layer: end ---
+
+
+# --- composeleft layer: begin ---
+# The slim Compose file changed after the layer "treejoin" pinned it: the worker
+# health check, the Temporal schema start, the allowed origins, the server repairs
+# and the removed unused plaintext export switch of the gateway. This restore-only
+# layer gives the older layers the exact bytes they pinned.
+# path -> (exact predecessor digest, exact current digest)
+_COMPOSELEFT_PINS = {
+    "docker-compose.yml": (
+        bytes.fromhex(
+            "66 f3 22 ef 13 24 d7 cc 83 1d c2 55 29 f2 54 97"
+            " 58 71 70 cf 53 66 02 a2 d5 87 e0 68 73 c8 9a 30"
+        ),
+        bytes.fromhex(
+            "68 e1 12 1f bb 23 06 fc 86 e3 29 2a 0f 1f 2c 69"
+            " 71 44 af 83 ac 3f 56 f0 c6 bf ec d6 3e 62 ed 8e"
+        ),
+    ),
+}
+_COMPOSELEFT_HUNKS = {
+    "docker-compose.yml": bytes.fromhex(
+        "78 da 5d 8e 4f 0b 82 40 14 c4 bf ca b2 17 0b 36 75 35 0c 8d 4e b6 87 c0 52 cc 20 d8"
+        " 15 a9 58 50 f0 5f f6 f6 50 9f be 4d eb d2 bc c3 cc 1c 7e c3 e3 dc a1 3e a1 84 e7 39"
+        " e1 8e 4b 89 4d 38 46 a3 e2 8c 45 05 3b 27 71 9a b1 b4 88 b3 28 29 76 87 23 0b 4f 29"
+        " 0b 90 c0 30 28 29 30 1e 39 cf fb 4d b8 9e fd 89 df 09 90 0f 08 10 17 38 dc 6f 05 26"
+        " 9a ea 9f 50 76 ed 94 17 b7 c9 ab a6 ef 06 40 6a a8 eb ea 6a 0e f2 ae 34 b6 fe eb a6"
+        " ae 5d 2f db 99 51 02 f4 81 65 51 67 65 da fa 68 e0 53 9b 5a a5 bc d4 50 be 0c 82 a0"
+        " 6a 64 a7 60 b3 9c 0b 9c eb ff f2 37 7c 04 43 19"
+    ),
+}
+
+
+def _composeleft_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _COMPOSELEFT_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_COMPOSELEFT_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _composeleft_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _COMPOSELEFT_PINS
+        and hashlib.sha256(actual).digest() == _COMPOSELEFT_PINS[path][1]
+    ):
+        return _composeleft_source_predecessor(path, actual)
+    return actual
+
+
+def _composeleft_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_COMPOSELEFT_PINS))
+def test_composeleft_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _COMPOSELEFT_PINS[path]
+    live = _composeleft_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _composeleft_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _composeleft_source_predecessor(path, restored) == restored
+    assert _composeleft_source_if_current(path, live) == restored
+    assert _composeleft_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _composeleft_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _eventfiles_source_if_current(path, live) == _eventfiles_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_COMPOSELEFT_PINS))
+def test_composeleft_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _composeleft_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _composeleft_source_predecessor(path, changed)
+    previous, _current = _COMPOSELEFT_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _COMPOSELEFT_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _composeleft_source_predecessor(path, changed)
+
+
+def test_composeleft_leaves_other_sources_alone() -> None:
+    assert _composeleft_source_predecessor("unrelated", b"same") == b"same"
+    assert _composeleft_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- composeleft layer: end ---
