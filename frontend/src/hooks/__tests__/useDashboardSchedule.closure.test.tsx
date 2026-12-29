@@ -326,4 +326,58 @@ describe("useDashboardSchedule edge contracts", () => {
       act(() => useAuthStore.setState({ user: null, loading: true }))
     }
   })
+
+  it("reads the SSR language getter and normalizes region language tags", async () => {
+    const previousGetter = globalThis.__ssrLangGetter__
+    useAuthStore.setState({ user: { id: "dashboard-test-user" } as UserState, loading: false })
+    try {
+      globalThis.__ssrLangGetter__ = () => "en"
+      mockGet.mockResolvedValueOnce({ status: 200, data: [lesson] })
+      const ssrClient = createClient()
+      const ruI18n = createI18nInstance("ru")
+      const ssrHook = renderHook(() => useDashboardSchedule(studentRole, "group-ssr"), {
+        wrapper: ({ children }) =>
+          createElement(
+            I18nextProvider,
+            { i18n: ruI18n },
+            createElement(Wrapper, { client: ssrClient }, children)
+          ),
+      })
+
+      await waitFor(() => expect(ssrHook.result.current.data).toEqual([lesson]))
+      expect(mockGet).toHaveBeenLastCalledWith(
+        "/schedule/group-ssr",
+        expect.objectContaining({
+          etagCacheKey: "schedule:group:group-ssr:en",
+        })
+      )
+      ssrHook.unmount()
+
+      globalThis.__ssrLangGetter__ = undefined
+      mockGet.mockResolvedValueOnce({ status: 200, data: [lesson] })
+      const tagClient = createClient()
+      const regionalI18n = createI18nInstance("en")
+      Object.defineProperty(regionalI18n, "language", { value: "en-US", configurable: true })
+      const tagHook = renderHook(() => useDashboardSchedule(studentRole, "group-tag"), {
+        wrapper: ({ children }) =>
+          createElement(
+            I18nextProvider,
+            { i18n: regionalI18n },
+            createElement(Wrapper, { client: tagClient }, children)
+          ),
+      })
+
+      await waitFor(() => expect(tagHook.result.current.data).toEqual([lesson]))
+      expect(mockGet).toHaveBeenLastCalledWith(
+        "/schedule/group-tag",
+        expect.objectContaining({
+          etagCacheKey: "schedule:group:group-tag:en",
+        })
+      )
+      tagHook.unmount()
+    } finally {
+      globalThis.__ssrLangGetter__ = previousGetter
+      act(() => useAuthStore.setState({ user: null, loading: true }))
+    }
+  })
 })

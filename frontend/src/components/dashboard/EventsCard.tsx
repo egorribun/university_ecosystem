@@ -287,7 +287,7 @@ const EventsCardContent = memo(function EventsCardContent({
                               {
                                 hour: "2-digit",
                                 minute: "2-digit",
-                                hour12: false,
+                                hourCycle: "h23",
                               },
                               // Both interface languages write a 24-hour time the same way.
                               "ru-RU",

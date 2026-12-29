@@ -157,4 +157,45 @@ describe("EventsCard date boundary handling", () => {
       browser.restore()
     }
   })
+
+  it("formats event times with hourCycle h23 instead of hour12 false", () => {
+    eventsState.current = {
+      data: [
+        {
+          id: "evt-clock-cycle",
+          title: "Afternoon seminar",
+          starts_at: "2026-06-15T14:30:00.000Z",
+          location: "Room 101",
+        },
+      ],
+      isPending: false,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+    }
+    const formatterSpy = vi.spyOn(Intl, "DateTimeFormat")
+    try {
+      const queryClient = new QueryClient()
+      render(
+        <QueryClientProvider client={queryClient}>
+          <LanguageProvider>
+            <CampusTimezoneProvider timeZone="UTC">
+              <EventsCard />
+            </CampusTimezoneProvider>
+          </LanguageProvider>
+        </QueryClientProvider>
+      )
+
+      const timeCalls = formatterSpy.mock.calls.filter(
+        ([locale, options]) => locale === "ru-RU" && options?.hour !== undefined
+      )
+      expect(timeCalls.length).toBeGreaterThan(0)
+      for (const [, options] of timeCalls) {
+        expect(options).toMatchObject({ hourCycle: "h23" })
+        expect(options).not.toHaveProperty("hour12")
+      }
+    } finally {
+      formatterSpy.mockRestore()
+    }
+  })
 })

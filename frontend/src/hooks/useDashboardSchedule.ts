@@ -1,9 +1,11 @@
 import { useTranslation } from "react-i18next"
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 
-import api, { fetchAnonymousGroupSchedule } from "@/api/client"
+import api, { fetchAnonymousGroupSchedule, type ApiRequestConfig } from "@/api/client"
 import { etagCache } from "@/api/interceptors/etagCache"
 import { useAnonymousReadMode } from "@/api/hooks/news"
+import { resolveLang } from "@/ssrTheme"
+import { resolveLoaderLang } from "@/utils/loaderLang"
 import type { User } from "@/types/User"
 
 export type DashboardLesson = {
@@ -92,11 +94,12 @@ export const createScheduleQueryOptions = (
 
       const etagKey = `schedule:group:${groupId}:${language}`
       try {
-        const response = await api.get<DashboardLesson[]>(`/schedule/${groupId}`, {
+        const requestConfig: ApiRequestConfig = {
           signal,
           validateStatus: (status: number) => status === 304 || (status >= 200 && status < 300),
           etagCacheKey: etagKey,
-        } as Parameters<typeof api.get>[1])
+        }
+        const response = await api.get<DashboardLesson[]>(`/schedule/${groupId}`, requestConfig)
 
         if (response.status === 304) {
           if (previous) return previous
@@ -132,12 +135,17 @@ export const useDashboardSchedule = (
   const queryClient = useQueryClient()
   const { anonymous } = useAnonymousReadMode()
   const { i18n: translation } = useTranslation()
+  const resolvedLanguage =
+    globalThis.__ssrLangGetter__?.() ??
+    (translation?.language
+      ? resolveLang(translation.language.split(/[-_]/)[0])
+      : resolveLoaderLang())
   const queryOptions = createScheduleQueryOptions(
     queryClient,
     role,
     groupId,
     anonymous,
-    translation.language
+    resolvedLanguage
   )
 
   return useQuery(queryOptions)
