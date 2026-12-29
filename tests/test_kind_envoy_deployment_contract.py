@@ -1091,10 +1091,10 @@ INSTALLED_CRD_GROUPS = {
 }
 
 
-def test_chart_pods_skip_service_links() -> None:
+def test_chart_pods_disable_service_links() -> None:
     # Every pod of a namespace gets NAME_PORT=tcp://ip:port for each Service NAME
-    # unless it sets enableServiceLinks: false, and such a variable can replace an
-    # application setting of the same name. The chart's pods opt out.
+    # unless it sets enableServiceLinks: false, and such a variable can populate an
+    # unset application setting of the same name. The chart's pods opt out.
     pods = _pod_specs(_rendered())
     assert {name for name, _ in pods} >= {
         f"{RELEASE}-university-ecosystem-backend",

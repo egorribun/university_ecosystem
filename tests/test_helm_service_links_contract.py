@@ -2,7 +2,7 @@
 
 By default the kubelet injects ``<SERVICE>_SERVICE_HOST``, ``<SERVICE>_PORT`` and
 ``<SERVICE>_PORT_<n>_TCP*`` for every Service of the namespace into every pod.
-Such a variable can replace an application setting of the same name: a Service
+Such a variable can populate an unset application setting of the same name: a Service
 once named like a ``<NAME>_PORT`` setting broke the migration Job in a real kind
 run. Nothing in the repository reads a service-link variable; every dependency is
 addressed through explicit configuration. Every pod template that the chart
