@@ -88,9 +88,9 @@ describe("LessonCard", () => {
     expect(getLessonAccentClass("PRACTICE")).toBe("sched-accent-practice")
     expect(getLessonAccentClass("lab-work")).toBe("sched-accent-lab")
     expect(getLessonAccentClass("project-seminar")).toBe("sched-accent-project")
-    expect(getLessonAccentClass("seminar")).toBe("sched-accent-default")
-    expect(getLessonAccentClass(null)).toBe("sched-accent-default")
-    expect(getLessonAccentClass(undefined)).toBe("sched-accent-default")
+    expect(getLessonAccentClass("seminar")).toBe("")
+    expect(getLessonAccentClass(null)).toBe("")
+    expect(getLessonAccentClass(undefined)).toBe("")
   })
 
   it("renders the rich card and handles click, keyboard, and delete actions", async () => {
@@ -535,7 +535,7 @@ describe("LessonCard", () => {
     ["physics-lab", "sched-accent-lab"],
     ["final-project", "sched-accent-project"],
     ["LAB-WORK", "sched-accent-lab"],
-    ["", "sched-accent-default"],
+    ["", ""],
   ])("finds the accent of lesson type %j anywhere in its name", (lessonType, accent) => {
     expect(getLessonAccentClass(lessonType)).toBe(accent)
   })

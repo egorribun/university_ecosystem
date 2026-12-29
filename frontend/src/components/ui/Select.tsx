@@ -66,7 +66,6 @@ const Select = ({
   // ever exposing a synthetic option id to assistive technology.
   const [activeIndex, setActiveIndex] = React.useState<number>()
   const containerRef = React.useRef<HTMLDivElement>(null)
-  const listboxRef = React.useRef<HTMLDivElement>(null)
   const typeAheadBuffer = React.useRef("")
   const typeAheadTimer = React.useRef<ReturnType<typeof setTimeout>>(undefined)
 
@@ -272,7 +271,6 @@ const Select = ({
       <AnimatePresence>
         {isOpen && (
           <m.div
-            ref={listboxRef}
             role="listbox"
             id={listboxId}
             aria-labelledby={ariaLabelledBy}

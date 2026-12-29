@@ -79,7 +79,7 @@ export const NewsCardList = memo(function NewsCardList({
       {news.map((n, idx) => {
         const rowId = `${dateDescriptionId}-${idx}`
         return (
-          <li key={n.id} className="dash-list-item">
+          <li key={n.id}>
             <button
               type="button"
               className={cn(

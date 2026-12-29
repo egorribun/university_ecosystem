@@ -282,7 +282,7 @@ export const ScheduleCard = memo(function ScheduleCard({
               return (
                 <li
                   key={l.id}
-                  className="dash-list-item px-0 py-0"
+                  className="px-0 py-0"
                   data-lesson-status={isCurrent ? "now" : isNext ? "next" : undefined}
                 >
                   <div

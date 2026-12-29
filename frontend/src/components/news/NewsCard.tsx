@@ -27,7 +27,6 @@ type NewsEditData = {
 
 type NewsEditSession = {
   id: string
-  locale: string
   initialData: NewsEditData
 }
 
@@ -168,7 +167,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
     setError("")
     if (!isAdmin || editSession) return
     if (language !== "en") {
-      setEditSession({ id, locale: language, initialData: { ...editData } })
+      setEditSession({ id, initialData: { ...editData } })
       return
     }
 
@@ -188,7 +187,6 @@ const NewsCardComponent: FC<NewsCardProps> = ({
       if (response.status === 304) throw new Error("Russian source was not returned")
       setEditSession({
         id,
-        locale: language,
         initialData: {
           title: response.data.title,
           content: response.data.content,

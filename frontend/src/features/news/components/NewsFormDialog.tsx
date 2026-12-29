@@ -35,11 +35,10 @@ type FieldProps = {
   htmlFor: string
   children: React.ReactNode
   error?: string
-  errorId?: string
   required?: boolean
 }
 
-function Field({ label, htmlFor, children, error, errorId, required = false }: FieldProps) {
+function Field({ label, htmlFor, children, error, required = false }: FieldProps) {
   return (
     <div className="space-y-2">
       <label htmlFor={htmlFor} className="text-sm font-medium text-(--text-secondary)">
@@ -48,7 +47,7 @@ function Field({ label, htmlFor, children, error, errorId, required = false }: F
       </label>
       {children}
       {error ? (
-        <p id={errorId ?? `${htmlFor}-error`} role="alert" className={errorClassName}>
+        <p id={`${htmlFor}-error`} role="alert" className={errorClassName}>
           {error}
         </p>
       ) : null}
