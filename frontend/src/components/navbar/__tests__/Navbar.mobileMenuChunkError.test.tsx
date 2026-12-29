@@ -6,8 +6,33 @@ import { AppShellProvider } from "@/contexts/AppShellContext"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 import Navbar from "../Navbar"
 
-vi.mock("../MobileMenu", async () => {
-  throw new Error("Failed to fetch dynamically imported module")
+const mobileMenuLoad = vi.hoisted(() => ({
+  attempts: 0,
+  shouldFail: true,
+}))
+
+vi.mock("../MobileMenu", async (importOriginal) => {
+  mobileMenuLoad.attempts += 1
+  if (mobileMenuLoad.shouldFail) {
+    throw new Error("Failed to fetch dynamically imported module")
+  }
+  return importOriginal<typeof import("../MobileMenu")>()
+})
+
+// Keep the real focus-trap lifecycle and keyboard handling; jsdom has no layout.
+vi.mock("focus-trap", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("focus-trap")>()
+  return {
+    ...actual,
+    createFocusTrap: (
+      container: Parameters<typeof actual.createFocusTrap>[0],
+      options: Parameters<typeof actual.createFocusTrap>[1]
+    ) =>
+      actual.createFocusTrap(container, {
+        ...options,
+        tabbableOptions: { displayCheck: "none" },
+      }),
+  }
 })
 
 vi.mock("framer-motion", async () =>
@@ -108,6 +133,8 @@ const renderNavbar = (children?: ReactNode) => {
 
 describe("Navbar MobileMenu chunk error handling", () => {
   beforeEach(() => {
+    mobileMenuLoad.attempts = 0
+    mobileMenuLoad.shouldFail = true
     window.sessionStorage.clear()
     document.body.className = ""
     document.body.style.overflow = ""
@@ -146,6 +173,7 @@ describe("Navbar MobileMenu chunk error handling", () => {
       })
 
       expect(onUnhandled).not.toHaveBeenCalled()
+      expect(mobileMenuLoad.attempts).toBe(1)
     } finally {
       process.off("unhandledRejection", onUnhandled)
     }
@@ -166,6 +194,7 @@ describe("Navbar MobileMenu chunk error handling", () => {
       await user.click(burger)
 
       await waitFor(() => {
+        expect(mobileMenuLoad.attempts).toBe(1)
         expect(screen.getByText("Page content stays visible")).toBeInTheDocument()
         expect(screen.getByRole("navigation")).toBeInTheDocument()
         expect(burger).toHaveAttribute("aria-expanded", "false")
@@ -174,6 +203,25 @@ describe("Navbar MobileMenu chunk error handling", () => {
         expect(placeholder).not.toBeVisible()
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
       })
+
+      await user.click(burger)
+
+      await waitFor(() => {
+        expect(mobileMenuLoad.attempts).toBe(2)
+        expect(burger).toHaveAttribute("aria-expanded", "false")
+        const placeholder = document.getElementById("mobile-drawer")
+        expect(placeholder).toBeInTheDocument()
+        expect(placeholder).not.toBeVisible()
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      })
+
+      mobileMenuLoad.shouldFail = false
+      await user.click(burger)
+
+      const drawer = await screen.findByRole("dialog")
+      expect(drawer).toBeVisible()
+      expect(burger).toHaveAttribute("aria-expanded", "true")
+      expect(mobileMenuLoad.attempts).toBe(3)
     } finally {
       consoleErrorSpy.mockRestore()
       consoleWarnSpy.mockRestore()
