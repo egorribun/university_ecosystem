@@ -35,8 +35,8 @@ _DEFAULT_DDL = re.compile(
     r"CREATE TABLE IF NOT EXISTS (\S+) PARTITION OF (\S+) DEFAULT"
 )
 _TABLES = (
-    "notifications",
     "notification_deliveries",
+    "notifications",
     "data_access_logs",
     "failed_login_attempts",
 )
@@ -92,6 +92,8 @@ class _Database:
         self.busy: set[str] = set()
         self.failures: dict[str, Exception] = {}
         self.moved_after_lock: set[str] = set()
+        self.drops: list[str] = []
+        self.operations: list[tuple[str, str, dict[str, object]]] = []
         self._next_oid = 100
         self._committed = self._snapshot()
 
@@ -144,6 +146,9 @@ class _Database:
     async def execute(self, statement, parameters=None):
         values = statement.compile().construct_params(parameters or {})
         query = " ".join(str(statement).split()).lower()
+        if query.startswith("delete "):
+            self.operations.append(("delete", query, dict(values)))
+            return _Rows([])
         if not query.startswith("select"):
             raise ProgrammingError(query, values, Exception("syntax error"))
         if "has_schema_privilege" in query:
@@ -242,6 +247,8 @@ class _Database:
             name = _bare(statement.removeprefix("DROP TABLE "))
             self._fail(f"drop:{name}")
             self.locks_at_change[f"drop:{name}"] = set(self.locks)
+            self.drops.append(name)
+            self.operations.append(("drop", name, {}))
             del self.leaves[name]
         else:
             raise ProgrammingError(statement, None, Exception("syntax error"))
@@ -902,6 +909,90 @@ async def test_the_same_month_written_differently_is_not_created_again(
     assert await manager.ensure_partitions_exist(strict=True) is True
 
     assert "notifications_y2026m11" not in server.leaves
+
+
+async def test_deliveries_partition_and_cross_month_rows_are_removed_before_notifications(
+    server, rust, monkeypatch
+) -> None:
+    server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
+    server.add(
+        "notification_deliveries",
+        "notification_deliveries_y2020m01",
+        _bound(2020, 1),
+    )
+    _configure(monkeypatch, retention=30)
+    _freeze(monkeypatch, datetime(2026, 11, 15, tzinfo=UTC))
+
+    assert await manager.ensure_partitions_exist(strict=True) is True
+
+    assert server.drops.index("notification_deliveries_y2020m01") < server.drops.index(
+        "notifications_y2020m01"
+    )
+    drop_index = server.operations.index(("drop", "notifications_y2020m01", {}))
+    prior_deletes = [
+        (query, params)
+        for kind, query, params in server.operations[:drop_index]
+        if kind == "delete" and 'from "public"."notification_deliveries"' in query
+    ]
+    assert len(prior_deletes) == 1
+    _, params = prior_deletes[0]
+    normalized_bounds = {
+        manager._normalise_partition_timestamp(value)
+        for value in params.values()
+        if isinstance(value, str)
+    } | {value for value in params.values() if isinstance(value, datetime)}
+    assert normalized_bounds == {
+        datetime(2020, 1, 1, tzinfo=UTC),
+        datetime(2020, 2, 1, tzinfo=UTC),
+    }
+
+
+async def test_strict_mode_fails_when_a_partition_prune_fails(
+    server, rust, monkeypatch
+) -> None:
+    server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
+    server.failures["drop:notifications_y2020m01"] = ConnectionError("lost")
+    _configure(monkeypatch, retention=30)
+
+    with pytest.raises(manager.PartitionMaintenanceError) as failure:
+        await manager.ensure_partitions_exist(strict=True)
+
+    assert "prune" in str(failure.value).lower()
+
+
+async def test_strict_mode_reports_both_creation_and_prune_failures(
+    server, rust, monkeypatch
+) -> None:
+    server.failures["create:notifications_y2026m11"] = ConnectionError("lost")
+    server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
+    server.failures["drop:notifications_y2020m01"] = OperationalError(
+        "DROP", None, Exception("unavailable")
+    )
+    _configure(monkeypatch, retention=30)
+
+    with pytest.raises(manager.PartitionMaintenanceError) as failure:
+        await manager.ensure_partitions_exist(strict=True)
+
+    message = str(failure.value).lower()
+    assert "creation" in message
+    assert "prune" in message
+
+
+async def test_prune_expired_partition_returns_false_without_failure_collector(
+    server, rust
+) -> None:
+    server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
+    server.failures["drop:notifications_y2020m01"] = ConnectionError("lost")
+    (candidate,) = await manager._list_prunable_partitions(
+        server, "notifications", "created_at"
+    )
+
+    assert (
+        await manager._prune_expired_partition(
+            server, "notifications", "created_at", 30, rust, candidate
+        )
+        is False
+    )
 
 
 # --- the maintenance command ------------------------------------------------

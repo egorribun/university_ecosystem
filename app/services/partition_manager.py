@@ -7,10 +7,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import DateTime, cast, column, delete, text
+from sqlalchemy import table as sql_table
 from sqlalchemy.exc import OperationalError as SAOperationalError
 from sqlalchemy.exc import ProgrammingError as SAProgrammingError
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.sql.elements import quoted_name
 
 from app.core.database import engine
 from app.core.logging import get_logger
@@ -30,8 +32,8 @@ _RANGE_PARTITION_BOUND_RE = re.compile(
 )
 
 PARTITIONED_TABLES = [
-    ("notifications", "created_at"),
     ("notification_deliveries", "attempted_at"),
+    ("notifications", "created_at"),
     ("data_access_logs", "created_at"),
     ("failed_login_attempts", "attempted_at"),
 ]
@@ -326,6 +328,8 @@ async def _prune_expired_partition(
     retention_days: int,
     rust: Any,
     candidate: _PartitionCandidate,
+    *,
+    failed_prunes: list[str] | None = None,
 ) -> bool:
     """Drop only a still-attached, expired monthly leaf; caller owns the transaction."""
     if not _expired_partition_has_matching_bounds(table, candidate, retention_days):
@@ -381,6 +385,29 @@ async def _prune_expired_partition(
                 table, candidate, retention_days
             )
             if valid:
+                if table == "notifications":
+                    for start_bound, end_bound in _RANGE_PARTITION_BOUND_RE.findall(
+                        candidate.partition_bound.strip()
+                    ):
+                        deliveries_table = sql_table(
+                            quoted_name("notification_deliveries", True),
+                            schema=quoted_name(candidate.parent_schema, True),
+                        )
+                        notification_created_at: Any = column("notification_created_at")
+                        await conn.execute(
+                            delete(deliveries_table).where(
+                                notification_created_at
+                                >= cast(
+                                    start_bound,
+                                    DateTime(timezone=True),
+                                ),
+                                notification_created_at
+                                < cast(
+                                    end_bound,
+                                    DateTime(timezone=True),
+                                ),
+                            )
+                        )
                 await conn.exec_driver_sql(f"DROP TABLE {child}")
     except (OSError, ConnectionError, SQLAlchemyError, TypeError, ValueError) as exc:
         logger.warning(
@@ -388,6 +415,8 @@ async def _prune_expired_partition(
             candidate.partition_name,
             type(exc).__name__,
         )
+        if failed_prunes is not None:
+            failed_prunes.append(candidate.partition_name)
         return False
     if valid:
         logger.info("Pruned old partition %s", candidate.partition_name)
@@ -402,8 +431,9 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
 
     Returns False, without any DDL, when this login cannot create tables: the
     runtime role is refused and the migrator maintenance step does the work.
-    With ``strict``, a failed partition creation raises PartitionMaintenanceError
-    after isolation has run, instead of being logged and skipped.
+    With ``strict``, a failed partition creation or prune raises
+    PartitionMaintenanceError after isolation has run, instead of only being
+    logged.
     """
     from app.core.config import settings
 
@@ -547,6 +577,8 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
                         exception_type=type(exc).__name__,
                     )
 
+        failed_prunes: list[str] = []
+
         # 2. Prune old partitions
         retention_days = settings.partition_retention_days
         if retention_days > 0:
@@ -579,6 +611,7 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
                             retention_days,
                             rust_ext,
                             candidate,
+                            failed_prunes=failed_prunes,
                         )
                         # Release parent/child locks before examining the next candidate.
                         await conn.commit()
@@ -589,9 +622,18 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
         # 3. Isolate audit leaves that predate this code, such as baseline leaves
         # that were created while ue_app still held the default-privilege grants.
         await _isolate_audit_partitions(conn)
-        if strict and failed_creations:
+        if strict and (failed_creations or failed_prunes):
+            if failed_creations and not failed_prunes:
+                raise PartitionMaintenanceError(
+                    f"{failed_creations} partition creation(s) failed"
+                )
+            if failed_prunes and not failed_creations:
+                raise PartitionMaintenanceError(
+                    f"{len(failed_prunes)} partition prune(s) failed"
+                )
             raise PartitionMaintenanceError(
-                f"{failed_creations} partition creation(s) failed"
+                f"{failed_creations} partition creation(s) and "
+                f"{len(failed_prunes)} partition prune(s) failed"
             )
         return True
 
