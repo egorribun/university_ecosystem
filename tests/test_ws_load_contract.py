@@ -283,3 +283,11 @@ def test_comparison_settings_reuse_the_existing_threshold() -> None:
     ) == json.dumps({"goroutines": 0.1, "latency": 0.2, "memory": 0.05})
     for number in ("20 percent", "5 percent", "10 percent", "1.10"):
         assert number in DOC
+
+
+def test_protocol_scopes_reconnect_attempt_cap_to_load_script() -> None:
+    normalized = " ".join(DOC.split())
+    assert "(1 s base, 30 s cap, 10 attempts)" not in normalized
+    assert "(1 s base, 30 s cap)" in normalized
+    assert "10-attempt cap" in normalized
+    assert "belongs only to the load script" in normalized

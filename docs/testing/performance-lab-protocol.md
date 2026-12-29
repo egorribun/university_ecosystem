@@ -134,9 +134,10 @@ Measurements, per scenario (the report lists each):
 - Revocation: time from sign-out to the closed socket (it includes the sign-out request), sockets
   still open after 10 s, frames after 2 s, and whether the revoked token still obtains a ticket.
 
-Reconnect delays are the frontend's full-jitter backoff (1 s base, 30 s cap, 10 attempts). The
-script resets its attempt counter when a socket is admitted; the frontend resets it after the
-connection has stayed up for 30 s. The difference does not matter for one hub restart.
+Reconnect delays use the frontend's full-jitter backoff (1 s base, 30 s cap); the 10-attempt cap
+belongs only to the load script (the browser keeps retrying at the 30 s cap). The script resets
+its attempt counter when a socket is admitted; the frontend resets it after the connection has
+stayed up for 30 s. The difference does not matter for one hub restart.
 
 Users are synthetic and created by the run (`wsload-<run id>-NNNNN@example.com`, random passwords
 that are never stored) through the public registration, login and chat routes. Messages carry a
