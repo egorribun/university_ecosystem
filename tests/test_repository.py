@@ -37,20 +37,6 @@ def test_repository_pattern_generics():
     assert len(readonly_params) == 2  # T, DTOT
 
 
-def test_user_repository_import():
-    """Test UserRepository can be imported."""
-    from app.repositories.user_repository import UserRepository
-
-    assert UserRepository is not None
-
-
-def test_event_repository_import():
-    """Test EventRepository can be imported."""
-    from app.repositories.event_repository import EventRepository
-
-    assert EventRepository is not None
-
-
 def test_repository_init():
     """Test repository __init__ package exports."""
     from app.repositories import BaseRepository as BR

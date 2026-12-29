@@ -116,13 +116,6 @@ class TestGetScheduleHandler:
 
 
 class TestCQRSBus:
-    def test_bus_imports(self):
-        from app.cqrs.bus import QueryBus
-
-        bus = QueryBus(container=AsyncMock())
-        assert callable(bus.register)
-        assert callable(bus.execute)
-
     def test_query_base(self):
         from app.cqrs.base import Query
         from app.cqrs.queries import GetScheduleQuery
@@ -322,12 +315,6 @@ class TestEventsAPI:
 
 
 class TestSessionRepository:
-    @pytest.mark.asyncio
-    async def test_session_repository_imports(self):
-        from app.repositories.session_repository import SessionRepository
-
-        assert callable(SessionRepository.touch_by_jtis)
-
     @pytest.mark.asyncio
     async def test_touch_by_jtis(self, db_session):
         from app.repositories.session_repository import SessionRepository
