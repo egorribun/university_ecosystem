@@ -6601,7 +6601,7 @@
             "links": {
               "GetCurrentUser": {
                 "description": "Get current user profile after login",
-                "operationId": "get_me_api_v1_users_me_get"
+                "operationId": "me_api_v1_users_me_get"
               }
             }
           },
