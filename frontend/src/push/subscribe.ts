@@ -645,6 +645,9 @@ async function runEnsurePushSubscription(
       expiresAt > 0 && expiresAt - Date.now() < SUBSCRIPTION_EXPIRY_THRESHOLD_MS
 
     if (!matches || isExpiringSoon || sub.endpoint === options?.droppedEndpoint) {
+      if (sub.endpoint === options?.droppedEndpoint) {
+        pushSubStorage.remove()
+      }
       try {
         await sub.unsubscribe()
       } catch (error) {

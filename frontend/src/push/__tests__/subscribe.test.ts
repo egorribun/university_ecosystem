@@ -2584,6 +2584,35 @@ describe("subscribe", () => {
         expect(saveSubscription).toHaveBeenCalledWith(stale.toJSON(), undefined)
       })
 
+      it("clears the stored payload when persisting a dropped endpoint fails", async () => {
+        const rateLimitError = { response: { status: 429 } }
+        const stale = {
+          ...makeSub(),
+          unsubscribe: vi.fn().mockRejectedValue(new Error("unsubscribe failed")),
+        }
+        const registration = makeReg(stale)
+        registration.pushManager.subscribe.mockResolvedValue(stale)
+        vi.mocked(saveSubscription).mockRejectedValueOnce(rateLimitError)
+        setIdentity("owner-a")
+        storageMod.pushOwnerStorage.set("owner-a")
+        storageMod.pushSubStorage.set(stale.toJSON())
+
+        await withExpectedConsole("warn", "Failed to unsubscribe push subscription", () =>
+          withExpectedConsole("warn", "Rate limited (429)", () =>
+            withExpectedConsole("error", "Failed to persist push subscription", () =>
+              expect(ensure(registration, { droppedEndpoint: stale.endpoint })).rejects.toBe(
+                rateLimitError
+              )
+            )
+          )
+        )
+
+        expect(stale.unsubscribe).toHaveBeenCalledOnce()
+        expect(saveSubscription).toHaveBeenCalledOnce()
+        expect(storageMod.pushSubStorage.get()).toBeNull()
+        expect(storageMod.pushOwnerStorage.get()).toBe("owner-a")
+      })
+
       it("aborts without caching anything when the identity changes during the server write", async () => {
         const registration = makeReg()
         setIdentity("owner-a")
