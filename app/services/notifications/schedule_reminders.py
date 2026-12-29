@@ -568,7 +568,8 @@ async def _generate_schedule_reminders(
             existing_tenant = row[2] if tenant_scoped else None
             existing_by_dedupe[(str(dedupe_key), existing_tenant)].add(user_id)
 
-    action_title = translate("notifications.actions.open_schedule", locale=None)
+    action_title = translate("notifications.actions.open_schedule", locale="ru")
+    action_title_en = translate("notifications.actions.open_schedule", locale="en")
     total_created = 0
     for (group_id, tenant), group_schedules in schedules_by_group.items():
         user_ids = group_users.get((group_id, tenant))
@@ -614,6 +615,7 @@ async def _generate_schedule_reminders(
                         {
                             "action": "open-schedule",
                             "title": action_title,
+                            "title_en": action_title_en,
                             "url": "/schedule",
                         }
                     ],

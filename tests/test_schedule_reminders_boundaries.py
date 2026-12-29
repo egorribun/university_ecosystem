@@ -14,6 +14,7 @@ from sqlalchemy.event import listens_for
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import TextClause
 
+from app.core.localization import translate
 from app.core.tenant import bypass_rls_ctx, get_current_tenant, tenant_id_ctx
 from app.models import Group, Notification, Schedule, User
 from app.services.notifications import schedule_reminders
@@ -771,3 +772,57 @@ async def test_generate_schedule_reminders_reschedules_within_four_hours_and_ded
         f"schedule-reminder:{lesson.id}:{int(t1.timestamp())}",
         f"schedule-reminder:{lesson.id}:{int(t2.timestamp())}",
     }
+
+
+@pytest.mark.asyncio
+async def test_generate_schedule_reminders_includes_english_action_title(
+    db_session: AsyncSession,
+    user_factory: _UserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = dt.datetime(2026, 1, 5, 10, 0, tzinfo=dt.UTC)
+    _freeze_clock(monkeypatch, fixed_now)
+    monkeypatch.setattr(schedule_reminders.settings, "campus_timezone", "UTC")
+
+    group = Group(name="Action-Group")
+    db_session.add(group)
+    await db_session.flush()
+    await user_factory(is_active=True, group_id=group.id)
+    lesson = Schedule(
+        group_id=group.id,
+        subject="Chemistry",
+        weekday="monday",
+        parity="both",
+        start_time=dt.datetime(1970, 1, 5, 10, 2, tzinfo=dt.UTC),
+        end_time=dt.datetime(1970, 1, 5, 11, 2, tzinfo=dt.UTC),
+    )
+    db_session.add(lesson)
+    await db_session.commit()
+
+    captured_actions: list[list[dict[str, str]] | None] = []
+
+    async def fake_create(
+        _db: object,
+        *,
+        user_ids: list[uuid.UUID],
+        actions: list[dict[str, str]] | None = None,
+        **_kwargs: object,
+    ) -> int:
+        captured_actions.append(actions)
+        return len(user_ids)
+
+    monkeypatch.setattr(
+        schedule_reminders, "create_notifications_for_users", fake_create
+    )
+
+    assert await schedule_reminders.generate_schedule_reminders(db_session) == 1
+    assert len(captured_actions) == 1
+    assert captured_actions[0] is not None
+    assert len(captured_actions[0]) == 1
+    action = captured_actions[0][0]
+    assert action["action"] == "open-schedule"
+    assert action["url"] == "/schedule"
+    assert action["title"]
+    assert action.get("title_en") == translate(
+        "notifications.actions.open_schedule", locale="en"
+    )

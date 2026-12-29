@@ -806,3 +806,286 @@ async def test_direct_push_claims_only_outcome_unknown_results(
     assert set(claims) == {
         (uuid.UUID(str(unknown_notification_id)), unknown_sub_id, "webpush")
     }
+
+
+@pytest.mark.asyncio
+async def test_redelivery_localizes_actions_and_strips_title_en(
+    db_session: AsyncSession,
+    user_factory: Any,
+    push_enabled: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    en_user, en_sub = await _add_user_with_subscription(
+        db_session, user_factory, language="en"
+    )
+    ru_user, ru_sub = await _add_user_with_subscription(
+        db_session, user_factory, language="ru"
+    )
+    unset_user, unset_sub = await _add_user_with_subscription(
+        db_session, user_factory, language=None
+    )
+    n_en = await _add_notification(db_session, en_user.id)
+    n_ru = await _add_notification(db_session, ru_user.id)
+    n_unset = await _add_notification(db_session, unset_user.id)
+    en_sub_id = uuid.UUID(str(en_sub.id))
+    ru_sub_id = uuid.UUID(str(ru_sub.id))
+    unset_sub_id = uuid.UUID(str(unset_sub.id))
+    ids = [uuid.UUID(str(item.id)) for item in (n_en, n_ru, n_unset)]
+    await db_session.commit()
+
+    payloads: dict[uuid.UUID, dict[str, Any]] = {}
+
+    async def _send(
+        subscription: PushSubscription, payload: Mapping[str, Any]
+    ) -> WebPushResult:
+        payloads[uuid.UUID(str(subscription.id))] = dict(payload)
+        return _sent_result(subscription)
+
+    monkeypatch.setattr(webpush_module, "_send_push_async", _send)
+    localized_action = {
+        "action": "open-schedule",
+        "title": "Открыть расписание",
+        "title_en": "Open schedule",
+        "url": "/schedule",
+    }
+    plain_action = {"action": "details", "title": "Details", "url": "/details"}
+
+    outcome = await delivery.redeliver_notifications(
+        db_session,
+        notification_ids=ids,
+        actions=(localized_action, plain_action),
+    )
+
+    assert outcome.sent == 3
+    assert payloads[en_sub_id]["actions"] == [
+        {
+            "action": "open-schedule",
+            "title": "Open schedule",
+            "url": "/schedule",
+        },
+        plain_action,
+    ]
+    for sub_id in (ru_sub_id, unset_sub_id):
+        assert payloads[sub_id]["actions"] == [
+            {
+                "action": "open-schedule",
+                "title": "Открыть расписание",
+                "url": "/schedule",
+            },
+            plain_action,
+        ]
+    for payload in payloads.values():
+        assert all("title_en" not in item for item in payload["actions"])
+    assert localized_action["title_en"] == "Open schedule"
+
+
+@pytest.mark.asyncio
+async def test_outbox_event_preserves_action_title_en_for_redelivery(
+    db_session: AsyncSession,
+    user_factory: Any,
+    push_enabled: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    en_user, en_sub = await _add_user_with_subscription(
+        db_session, user_factory, language="en"
+    )
+    ru_user, ru_sub = await _add_user_with_subscription(
+        db_session, user_factory, language="ru"
+    )
+    en_sub_id = uuid.UUID(str(en_sub.id))
+    ru_sub_id = uuid.UUID(str(ru_sub.id))
+    sent_payloads: dict[uuid.UUID, dict[str, Any]] = {}
+
+    async def _send(
+        subscription: PushSubscription, payload: Mapping[str, Any]
+    ) -> WebPushResult:
+        sent_payloads[uuid.UUID(str(subscription.id))] = dict(payload)
+        return _sent_result(subscription)
+
+    monkeypatch.setattr(webpush_module, "_send_push_async", _send)
+    plain_action = {"action": "details", "title": "Details", "url": "/details"}
+    await delivery.create_notifications_for_users(
+        db_session,
+        title="Schedule",
+        user_ids=[en_user.id, ru_user.id],
+        push_via_outbox_only=True,
+        actions=(
+            {
+                "action": "open-schedule",
+                "title": "Открыть расписание",
+                "title_en": "Open schedule",
+                "url": "/schedule",
+                "extra": "drop",
+            },
+            plain_action,
+        ),
+    )
+    notification_ids = list(
+        (
+            await db_session.execute(
+                select(Notification.id).where(
+                    Notification.user_id.in_([en_user.id, ru_user.id])
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    target_ids = {str(item) for item in notification_ids}
+    events = (
+        (
+            await db_session.execute(
+                select(StoredEvent).where(
+                    StoredEvent.event_type == NotificationsRequested.EVENT_TYPE
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    matching = [
+        event
+        for event in events
+        if target_ids.issubset(set(event.payload.get("notification_ids", ())))
+    ]
+    assert len(matching) == 1
+    stored_actions = matching[0].payload["actions"]
+    assert stored_actions == [
+        {
+            "action": "open-schedule",
+            "title": "Открыть расписание",
+            "title_en": "Open schedule",
+            "url": "/schedule",
+        },
+        plain_action,
+    ]
+    assert sent_payloads == {}
+    await db_session.commit()
+
+    outcome = await delivery.redeliver_notifications(
+        db_session,
+        notification_ids=notification_ids,
+        actions=stored_actions,
+    )
+
+    assert outcome.sent == 2
+    assert sent_payloads[en_sub_id]["actions"] == [
+        {
+            "action": "open-schedule",
+            "title": "Open schedule",
+            "url": "/schedule",
+        },
+        plain_action,
+    ]
+    assert sent_payloads[ru_sub_id]["actions"] == [
+        {
+            "action": "open-schedule",
+            "title": "Открыть расписание",
+            "url": "/schedule",
+        },
+        plain_action,
+    ]
+    for payload in sent_payloads.values():
+        assert all("title_en" not in item for item in payload["actions"])
+
+
+@pytest.mark.asyncio
+async def test_direct_push_localizes_actions_and_strips_title_en(
+    db_session: AsyncSession,
+    user_factory: Any,
+    push_enabled: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    en_user, en_sub = await _add_user_with_subscription(
+        db_session, user_factory, language="en"
+    )
+    ru_user, ru_sub = await _add_user_with_subscription(
+        db_session, user_factory, language="ru"
+    )
+    unset_user, unset_sub = await _add_user_with_subscription(
+        db_session, user_factory, language=None
+    )
+    en_sub_id = uuid.UUID(str(en_sub.id))
+    ru_sub_id = uuid.UUID(str(ru_sub.id))
+    unset_sub_id = uuid.UUID(str(unset_sub.id))
+    payloads: dict[uuid.UUID, dict[str, Any]] = {}
+
+    async def _send(
+        subscription: PushSubscription, payload: Mapping[str, Any]
+    ) -> WebPushResult:
+        payloads[uuid.UUID(str(subscription.id))] = dict(payload)
+        return _sent_result(subscription)
+
+    monkeypatch.setattr(webpush_module, "_send_push_async", _send)
+    localized_action = {
+        "action": "open-schedule",
+        "title": "Открыть расписание",
+        "title_en": "Open schedule",
+        "url": "/schedule",
+    }
+    plain_action = {"action": "details", "title": "Details", "url": "/details"}
+
+    created = await delivery.create_notifications_for_users(
+        db_session,
+        title="Schedule",
+        user_ids=[en_user.id, ru_user.id, unset_user.id],
+        push_via_outbox_only=False,
+        actions=(localized_action, plain_action),
+    )
+
+    assert created == 3
+    assert payloads[en_sub_id]["actions"] == [
+        {
+            "action": "open-schedule",
+            "title": "Open schedule",
+            "url": "/schedule",
+        },
+        plain_action,
+    ]
+    for sub_id in (ru_sub_id, unset_sub_id):
+        assert payloads[sub_id]["actions"] == [
+            {
+                "action": "open-schedule",
+                "title": "Открыть расписание",
+                "url": "/schedule",
+            },
+            plain_action,
+        ]
+    for payload in payloads.values():
+        assert all("title_en" not in item for item in payload["actions"])
+    assert localized_action["title_en"] == "Open schedule"
+    notification_ids = [
+        str(item)
+        for item in (
+            await db_session.execute(
+                select(Notification.id).where(
+                    Notification.user_id.in_([en_user.id, ru_user.id, unset_user.id])
+                )
+            )
+        )
+        .scalars()
+        .all()
+    ]
+    events = (
+        (
+            await db_session.execute(
+                select(StoredEvent).where(
+                    StoredEvent.event_type == NotificationsRequested.EVENT_TYPE
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    matching = [
+        event
+        for event in events
+        if set(notification_ids).issubset(
+            set(event.payload.get("notification_ids", ()))
+        )
+    ]
+    assert len(matching) == 1
+    assert matching[0].payload["actions"] == [
+        localized_action,
+        plain_action,
+    ]
