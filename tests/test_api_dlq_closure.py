@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from dishka import Provider, Scope
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 
@@ -14,12 +15,20 @@ from app.api.deps import (
 )
 from app.api.dlq import DLQReplayRequest, get_dlq_status, trigger_dlq_replay
 from app.core.database import get_db
-from app.core.events import event_bus
-from tests.conftest import build_dishka_app, call_injected, dishka_overrides
+from app.core.di_provider import create_dishka_container
+from app.core.nats_broker import NatsTaskBroker
+from tests.conftest import (
+    build_dishka_app,
+    call_injected,
+    dishka_overrides,
+)
+from tests.conftest import (
+    test_session_overrides as _session_overrides,
+)
 
 
 @pytest.mark.asyncio
-async def test_get_dlq_status_combines_memory_database_and_circuit_breaker_state():
+async def test_get_dlq_status_combines_database_and_circuit_breaker_state():
     db = MagicMock()
     db_dlq = MagicMock()
     db_dlq.get_queue_stats = AsyncMock(
@@ -38,13 +47,6 @@ async def test_get_dlq_status_combines_memory_database_and_circuit_breaker_state
 
     with (
         patch.object(dlq_module, "DeadLetterQueue", dead_letter_queue_class),
-        patch.object(
-            dlq_module.in_memory_dlq,
-            "get_replay_status",
-            new=AsyncMock(
-                return_value={"size": 7, "max_size": 50, "is_replaying": False}
-            ),
-        ),
         patch.object(dlq_module, "get_circuit_breaker", return_value=circuit_breaker),
         patch.object(
             dlq_module,
@@ -56,7 +58,6 @@ async def test_get_dlq_status_combines_memory_database_and_circuit_breaker_state
             get_dlq_status, _=None, provides={"AsyncDatabaseSession": db}
         )
 
-    assert result.in_memory_queue_depth == 7
     assert result.outbox_unresolved == 6
     assert result.db_total_active == 3
     assert result.circuit_breaker_state == "OPEN"
@@ -70,24 +71,15 @@ async def test_trigger_dlq_replay_covers_all_and_single_targets():
     db_dlq = MagicMock()
     db_dlq.auto_replay_jobs = AsyncMock(return_value=(3, 0))
     circuit_breaker = object()
-    memory_replay = AsyncMock(return_value=(2, 1))
     broker = MagicMock()
 
     with (
-        patch.object(dlq_module.in_memory_dlq, "auto_replay", new=memory_replay),
         patch.object(dlq_module, "DeadLetterQueue", return_value=db_dlq),
         patch.object(dlq_module, "get_circuit_breaker", return_value=circuit_breaker),
     ):
         all_result = await call_injected(
             trigger_dlq_replay,
             DLQReplayRequest(batch_size=7, force=True, target="all"),
-            locale="en",
-            _=None,
-            provides={"AsyncDatabaseSession": db, "NatsTaskBroker": broker},
-        )
-        memory_result = await call_injected(
-            trigger_dlq_replay,
-            DLQReplayRequest(target="in_memory"),
             locale="en",
             _=None,
             provides={"AsyncDatabaseSession": db, "NatsTaskBroker": broker},
@@ -100,15 +92,10 @@ async def test_trigger_dlq_replay_covers_all_and_single_targets():
             provides={"AsyncDatabaseSession": db, "NatsTaskBroker": broker},
         )
 
-    assert all_result.success is False
-    assert all_result.in_memory_replayed == 2
+    assert all_result.success is True
+    assert all_result.target == "all"
     assert all_result.db_replayed == 3
-    assert memory_result.target == "in_memory"
     assert db_result.target == "db"
-    assert memory_replay.await_count == 2
-    assert all(
-        call.kwargs["bus"] is event_bus for call in memory_replay.await_args_list
-    )
     assert db_dlq.auto_replay_jobs.await_count == 2
     # The DB replay re-enqueues through the broker (a missing handler used to make
     # every replayed job fail with "No DB DLQ replay handler is configured").
@@ -118,19 +105,20 @@ async def test_trigger_dlq_replay_covers_all_and_single_targets():
 
 @pytest.mark.asyncio
 async def test_trigger_dlq_replay_rejects_unknown_target():
-    with pytest.raises(HTTPException) as exc_info:
-        await call_injected(
-            trigger_dlq_replay,
-            DLQReplayRequest(target="unknown"),
-            locale="en",
-            _=None,
-            provides={
-                "AsyncDatabaseSession": AsyncMock(),
-                "NatsTaskBroker": MagicMock(),
-            },
-        )
+    for invalid_target in ("unknown", "in_memory"):
+        with pytest.raises(HTTPException) as exc_info:
+            await call_injected(
+                trigger_dlq_replay,
+                DLQReplayRequest(target=invalid_target),
+                locale="en",
+                _=None,
+                provides={
+                    "AsyncDatabaseSession": AsyncMock(),
+                    "NatsTaskBroker": MagicMock(),
+                },
+            )
 
-    assert exc_info.value.status_code == 400
+        assert exc_info.value.status_code == 400
 
 
 def _build_dlq_http_app(db):
@@ -175,33 +163,46 @@ async def test_cleanup_dlq_rejects_negative_age_but_accepts_zero():
 @pytest.mark.asyncio
 async def test_replay_dlq_rejects_nonpositive_batch_and_accepts_one():
     db = AsyncMock()
-    test_app = _build_dlq_http_app(db)
+    broker = MagicMock()
+    queue = MagicMock()
     replay = AsyncMock(return_value=(0, 0))
+    queue.auto_replay_jobs = replay
+    test_app = _build_dlq_http_app(db)
+    broker_provider = Provider(scope=Scope.APP)
+    broker_provider.provide(lambda: broker, provides=NatsTaskBroker, scope=Scope.APP)
+    previous_container = getattr(test_app.state, "dishka_container", None)
+    test_app.state.dishka_container = create_dishka_container(
+        overrides=(*_session_overrides(test_app), broker_provider)
+    )
 
-    with (
-        dishka_overrides(test_app),
-        patch.object(dlq_module.in_memory_dlq, "auto_replay", new=replay),
-    ):
-        async with AsyncClient(
-            transport=ASGITransport(app=test_app), base_url="http://testserver"
-        ) as client:
-            zero = await client.post(
-                "/admin/dlq/replay",
-                json={"batch_size": 0, "target": "in_memory"},
-            )
-            negative = await client.post(
-                "/admin/dlq/replay",
-                json={"batch_size": -1, "target": "in_memory"},
-            )
-            minimum = await client.post(
-                "/admin/dlq/replay",
-                json={"batch_size": 1, "target": "in_memory"},
-            )
+    try:
+        with patch.object(dlq_module, "DeadLetterQueue", return_value=queue):
+            async with AsyncClient(
+                transport=ASGITransport(app=test_app), base_url="http://testserver"
+            ) as client:
+                zero = await client.post(
+                    "/admin/dlq/replay",
+                    json={"batch_size": 0, "target": "db"},
+                )
+                negative = await client.post(
+                    "/admin/dlq/replay",
+                    json={"batch_size": -1, "target": "db"},
+                )
+                minimum = await client.post(
+                    "/admin/dlq/replay",
+                    json={"batch_size": 1, "target": "db"},
+                )
+    finally:
+        test_app.state.dishka_container = previous_container
 
     assert zero.status_code == 422
     assert negative.status_code == 422
     assert minimum.status_code == 200
-    replay.assert_awaited_once_with(bus=event_bus, batch_size=1, force=False)
+    replay.assert_awaited_once()
+    assert replay.await_args.args == (broker.replay_dead_letter,)
+    assert replay.await_args.kwargs["batch_size"] == 1
+    assert replay.await_args.kwargs["force"] is False
+    db.commit.assert_awaited_once()
 
 
 @pytest.mark.asyncio

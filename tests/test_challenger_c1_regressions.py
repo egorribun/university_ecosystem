@@ -612,7 +612,7 @@ async def test_c1_08_api_bounds_older_than_days_and_batch_size() -> None:
 
             too_big_batch = await client.post(
                 "/admin/dlq/replay",
-                json={"batch_size": 501, "target": "in_memory"},
+                json={"batch_size": 501, "target": "db"},
             )
             assert too_big_batch.status_code == 422
 

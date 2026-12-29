@@ -22,8 +22,6 @@ from app.core.tenant import capture_tenant_id
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from app.core.event_dlq import DeadLetterQueue
-
 logger = get_logger(__name__)
 
 # Fixed, PII-free durable-dispatch messages (they reach the outbox audit trail).
@@ -677,14 +675,12 @@ class EventBus:
     - Async handlers with concurrent execution
     - Wildcard subscriptions (subscribe to all events)
     - Middleware pipeline for cross-cutting concerns
-    - Dead Letter Queue integration for failed events
     """
 
     def __init__(self) -> None:
         self._handlers: dict[str, list[EventHandler]] = defaultdict(list)
         self._all_handlers: list[EventHandler] = []
         self._middleware: list[EventMiddleware] = []
-        self._dlq: DeadLetterQueue | None = None
 
     def add_middleware(self, middleware: EventMiddleware) -> None:
         """
@@ -697,10 +693,6 @@ class EventBus:
             "Middleware added: %s",
             getattr(middleware, "__name__", type(middleware).__name__),
         )
-
-    def set_dlq(self, dlq: DeadLetterQueue) -> None:
-        """Set the Dead Letter Queue for failed events."""
-        self._dlq = dlq
 
     def subscribe(self, event_type: str, handler: EventHandler) -> None:
         """Subscribe a handler to a specific event type."""
@@ -753,8 +745,7 @@ class EventBus:
         async def execute_handlers(evt: DomainEvent) -> None:
             if durable:
                 # Await every handler before reporting a failure. The outbox
-                # owns retry/DLQ for durable events; routing the same failure
-                # through the event-bus DLQ would duplicate dead letters.
+                # owns retry/DLQ for durable events.
                 outcomes = await asyncio.gather(
                     *(handler(evt) for handler in handlers),
                     return_exceptions=True,
@@ -854,30 +845,16 @@ class EventBus:
             raise
 
     async def _safe_handle(self, handler: EventHandler, event: DomainEvent) -> None:
-        """Execute handler with error protection and optional DLQ."""
+        """Execute handler with error protection."""
         try:
             await handler(event)
-        except Exception as e:  # RZ-22-01-JUSTIFIED: handler-nak — catches handler errors, routes to DLQ
+        except Exception as e:  # RZ-22-01-JUSTIFIED: handler-nak — catches and logs non-durable handler errors
             logger.error(
                 "Domain event handler failed",
                 event_type=event.event_type,
                 handler_name=handler.__name__,
                 error_type=type(e).__name__,
             )
-            # Send to DLQ if configured
-            if self._dlq is not None:
-                try:
-                    await self._dlq.add(event, e, handler.__name__)
-                except Exception as dlq_err:  # RZ-22-01-JUSTIFIED: handler-nak — critical fallback when DLQ itself fails
-                    # Critical fallback. If DLQ fails, we MUST ensure
-                    # the error is catastrophic and visible.
-                    logger.critical(
-                        "DOMAIN EVENT LOST: Both handler and DLQ failed",
-                        handler_error_type=type(e).__name__,
-                        dlq_error_type=type(dlq_err).__name__,
-                        event_type=event.event_type,
-                        handler_name=handler.__name__,
-                    )
 
 
 # Global event bus instance

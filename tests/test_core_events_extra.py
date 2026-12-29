@@ -1,34 +1,6 @@
 from dataclasses import dataclass
 
-import pytest
-
-from app.core.event_dlq import DeadLetterQueue
 from app.core.events import DomainEvent
-
-
-@dataclass
-class DummyEvent(DomainEvent):
-    event_type = "dummy.event"
-    some_value: str = "test"
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_queue():
-    dlq = DeadLetterQueue(max_size=10)
-    event = DummyEvent(event_id="dlq-1")
-
-    await dlq.add(event, ValueError("test error"), "my_handler")
-    assert dlq.size == 1
-
-    events = list(dlq._queue)
-    assert len(events) == 1
-    assert events[0].event.event_id == "dlq-1"
-    assert events[0].error_type == "ValueError"
-
-    # Test remove
-    removed = await dlq.remove("dlq-1")
-    assert removed is True
-    assert dlq.size == 0
 
 
 def test_capture_domain_events_serializes_nested_uuids_and_datetimes_for_json():
