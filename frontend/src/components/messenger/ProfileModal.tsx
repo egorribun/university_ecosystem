@@ -49,6 +49,7 @@ export function ProfileModal({ user, onClose }: ProfileModalProps) {
   const { t } = useTranslation(["messenger", "common"])
   const titleId = useId()
   const isOpen = Boolean(user)
+  const safeAvatarHref = user ? getSafeAvatarHref(user.avatar_url) : null
   // UseReducedMotion guards on dialog entrance + close button
   // rotate. Framer rotation is the most disorienting interaction for users
   // with vestibular sensitivities; explicit gate ensures the X button just
@@ -91,7 +92,7 @@ export function ProfileModal({ user, onClose }: ProfileModalProps) {
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={reducedMotionExit(prefersReducedMotion, { scale: 0.92, opacity: 0, y: 20 })}
               transition={reducedMotionTransition(prefersReducedMotion, undefined)}
-              className="relative z-modal flex max-h-[calc(100dvh-2rem)] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
+              className="flex max-h-[calc(100dvh-2rem)] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
               onClick={(event) => event.stopPropagation()}
             >
               <span id={`${titleId}-desc`} className="sr-only">
@@ -122,7 +123,12 @@ export function ProfileModal({ user, onClose }: ProfileModalProps) {
                 </m.button>
               </div>
 
-              <div className="min-h-0 overflow-y-auto p-6">
+              <div
+                tabIndex={safeAvatarHref ? undefined : 0}
+                role="region"
+                aria-labelledby={titleId}
+                className="min-h-0 overflow-y-auto p-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+              >
                 {user && (
                   <div className="flex flex-col gap-6">
                     <div className="flex flex-col items-center text-center">
@@ -167,24 +173,21 @@ export function ProfileModal({ user, onClose }: ProfileModalProps) {
                           {user.is_active ? t("common:active") : t("common:inactive")}
                         </span>
                       </div>
-                      {(() => {
-                        const safeAvatarHref = getSafeAvatarHref(user.avatar_url)
-                        return safeAvatarHref ? (
-                          <a
-                            href={safeAvatarHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="rounded-md border border-border-subtle p-4 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                          >
-                            <p className="mb-1 text-xs font-medium text-text-secondary">
-                              {t("messenger:avatar")}
-                            </p>
-                            <p className="text-sm font-medium text-brand">
-                              {t("messenger:viewAvatar")}
-                            </p>
-                          </a>
-                        ) : null
-                      })()}
+                      {safeAvatarHref ? (
+                        <a
+                          href={safeAvatarHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-md border border-border-subtle p-4 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        >
+                          <p className="mb-1 text-xs font-medium text-text-secondary">
+                            {t("messenger:avatar")}
+                          </p>
+                          <p className="text-sm font-medium text-brand">
+                            {t("messenger:viewAvatar")}
+                          </p>
+                        </a>
+                      ) : null}
                     </div>
                   </div>
                 )}

@@ -104,6 +104,39 @@ describe("ProfileModal", () => {
     expectBaseUtility(body, "overflow-y", "auto")
   })
 
+  it("makes the scrollable body keyboard-focusable when the user has no avatar", () => {
+    render(<ProfileModal user={{ ...testUser, avatar_url: null }} onClose={() => {}} />)
+
+    const dialog = screen.getByRole("dialog")
+    const titleId = dialog.getAttribute("aria-labelledby")!
+    const heading = screen.getByRole("heading", { name: "Test User", level: 3 })
+    const header = heading.parentElement!
+    const body = header.nextElementSibling as HTMLElement
+
+    expect(body).toHaveClass("min-h-0", "overflow-y-auto")
+    expectBaseUtility(body, "min-height", "0")
+    expectBaseUtility(body, "overflow-y", "auto")
+    expect(body).toHaveAttribute("tabindex", "0")
+    expect(body).toHaveAttribute("role", "region")
+    expect(body).toHaveAttribute("aria-labelledby", titleId)
+    expect(screen.getByRole("region", { name: "Test User" })).toBe(body)
+    expect(body.className).toMatch(/focus-visible:ring/)
+  })
+
+  it("omits tabindex from the scrollable body when a valid avatar link is present", () => {
+    render(
+      <ProfileModal
+        user={{ ...testUser, avatar_url: "https://example.com/avatar.jpg" }}
+        onClose={() => {}}
+      />
+    )
+
+    const heading = screen.getByRole("heading", { name: "Test User", level: 3 })
+    const body = heading.parentElement!.nextElementSibling as HTMLElement
+
+    expect(body).not.toHaveAttribute("tabindex")
+  })
+
   it("close button has proper aria-label + 44x44 touch target", () => {
     render(<ProfileModal user={testUser} onClose={() => {}} />)
 
