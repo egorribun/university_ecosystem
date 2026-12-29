@@ -93,7 +93,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const submittingRef = useRef(false)
   const [submissionError, setSubmissionError] = useState<"upload" | "save" | "text" | null>(null)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
-  const [dialogTrapVersion, setDialogTrapVersion] = useState<boolean>()
+  const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
@@ -191,7 +191,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     if (isSubmitting) {
       // Escape deactivates the focus trap. Remounting the same dialog keeps the
       // pending request visible and restores keyboard containment.
-      setDialogTrapVersion((current) => !current)
+      setDialogTrapVersion((current) => current + 1)
       return
     }
     if (isDirty) {
