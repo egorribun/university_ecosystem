@@ -259,8 +259,16 @@ describe("NotificationsSection — push and quiet-hours branches", () => {
     const group = screen.getByRole("group", { name: "Notification topics" })
     expect(group).toBeInTheDocument()
     expect(
-      screen.getByText("Your topic choice applies once you turn notifications on.")
+      screen.getByText(
+        "Choose what push notifications are about. Your choice applies to all your devices."
+      )
     ).toBeInTheDocument()
+    expect(
+      screen.getByText("Your choice also applies to the bell on the site.")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Your topic choice applies once you turn notifications on.")
+    ).toBeNull()
     const chat = screen.getByRole("switch", { name: "Topic chat.message.created" })
     expect(chat).not.toBeChecked()
     expect(chat).toBeEnabled()
@@ -280,6 +288,9 @@ describe("NotificationsSection — push and quiet-hours branches", () => {
       screen.getByText(
         "Choose what push notifications are about. Your choice applies to all your devices."
       )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Your choice also applies to the bell on the site.")
     ).toBeInTheDocument()
   })
 

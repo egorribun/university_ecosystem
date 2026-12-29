@@ -120,7 +120,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     ...DEFAULT_NOTIFICATION_TOPICS,
   }))
   const [pushSubscription, setPushSubscription] = useState<PushSubscription | null>(null)
-  const [pendingTopicsOwner, setPendingTopicsOwner] = useState<string | null>(null)
   // Hydrate during render: server data wins; the cached mirror is only a
   // placeholder for a newly confirmed account until the server responds.
   const topicSource = serverTopics ?? confirmedUserId
@@ -133,23 +132,18 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const topicWriteTailRef = useRef<Promise<void>>(Promise.resolve())
   const sessionScopeRef = useRef(0)
   const actionEpochRef = useRef(0)
-  const hasPendingForUser = pendingTopicsOwner !== null && pendingTopicsOwner === confirmedUserId
   if (topicSource !== appliedTopicSource && topicWriteCount === 0) {
     setAppliedTopicSource(topicSource)
-    if (!hasPendingForUser || pushSubscription !== null) {
-      setTopicState(
-        toTopicState(
-          serverTopics
-            ? serverTopics.has_preferences
-              ? serverTopics.topics
-              : NOTIFICATION_TOPIC_KEYS
-            : (getPersistedTopics({ userId: confirmedUserId }) ?? NOTIFICATION_TOPIC_KEYS)
-        )
+    setTopicState(
+      toTopicState(
+        serverTopics
+          ? serverTopics.has_preferences
+            ? serverTopics.topics
+            : NOTIFICATION_TOPIC_KEYS
+          : (getPersistedTopics({ userId: confirmedUserId }) ?? NOTIFICATION_TOPIC_KEYS)
       )
-    }
+    )
   }
-  // Topics chosen while notifications are off are sent explicitly on enable.
-  const pendingExplicitTopicsRef = useRef<string[] | undefined>(undefined)
   // The endpoint the server no longer has; switching on replaces it.
   const droppedEndpointRef = useRef<string | undefined>(undefined)
   const [pushSupported, setPushSupported] = useState(true)
@@ -285,25 +279,10 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         setPushSubscription(subscription)
         return
       }
-      // The endpoint is bound now: reflect that before any topic update.
+      // The endpoint is bound now.
       droppedEndpointRef.current = undefined
       setPushSubscription(subscription)
       setPushConsent(true)
-      const pendingTopics = pendingExplicitTopicsRef.current
-      if (pendingTopics !== undefined) {
-        try {
-          await updatePushTopics(subscription.endpoint, pendingTopics)
-          if (!isSameOwner()) return
-          pendingExplicitTopicsRef.current = undefined
-          setPendingTopicsOwner(null)
-        } catch (error) {
-          logError("Failed to update topics", error)
-          if (!isSameOwner()) return
-          invalidatePushQueries()
-          notify({ text: t("notifications:messages.updateFailed"), severity: "error" })
-          return
-        }
-      }
       invalidatePushQueries()
       notify({ text: t("notifications:messages.enabled"), severity: "success" })
     } catch (error) {
@@ -430,13 +409,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       const topicsToSend = NOTIFICATION_TOPIC_KEYS.filter((topic) => nextState[topic])
       topicStateRef.current = nextState
       setTopicState(nextState)
-      if (!pushSubscription) {
-        pendingExplicitTopicsRef.current = topicsToSend
-        setPendingTopicsOwner(confirmedUserId)
-        return
-      }
-      pendingExplicitTopicsRef.current = undefined
-      setPendingTopicsOwner(null)
       const writeScope = sessionScopeRef.current
       pendingTopicWritesRef.current += 1
       setTopicWriteCount(pendingTopicWritesRef.current)
@@ -447,7 +419,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         await queryClient.cancelQueries({ queryKey: ["notifications", "push-topics"] })
         if (!isSameOwner()) return
         // PATCH, not POST: an empty list must mean "opt out of everything".
-        await updatePushTopics(pushSubscription.endpoint, topicsToSend)
+        await updatePushTopics(pushSubscription?.endpoint, topicsToSend)
       })
       topicWriteTailRef.current = write.catch(() => undefined)
       try {
@@ -556,15 +528,12 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     actionEpochRef.current += 1
     pendingTopicWritesRef.current = 0
     topicWriteTailRef.current = Promise.resolve()
-    // A topic choice belongs to the account that made it.
-    pendingExplicitTopicsRef.current = undefined
     droppedEndpointRef.current = undefined
     setTopicWriteCount(0)
     setOptimisticEnabled(null)
     setPushBusy(false)
     setPushConnectStatus("idle")
     setPushSubscription(null)
-    setPendingTopicsOwner(null)
     setAppliedTopicSource(null)
   }, [confirmedUserId, sessionEpoch, sessionGeneration])
 

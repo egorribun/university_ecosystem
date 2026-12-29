@@ -66,7 +66,7 @@
     "topics": {
       "legend": "Notification topics",
       "hint": "Choose what push notifications are about. Your choice applies to all your devices.",
-      "disabledHint": "Your topic choice applies once you turn notifications on.",
+      "disabledHint": "Your choice also applies to the bell on the site.",
       "loadError": "Couldn't load notification topics. Try again."
     }
   },

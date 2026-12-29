@@ -212,7 +212,7 @@ test("live notification preferences cover every topic, owner scope, and post-rel
     /optedOutTopicsAfterReload = await readTopicPreferences\(\s*page,\s*diagnosticProject\(testInfo\.project\.name\)\s*\)/u
   )
   assert.match(spec, /optedOutAdminTopics = await readAdminTopicPreferences/u)
-  assert.match(spec, /topicPatchRequests\)\.toBe\(1 \+ SELECTED_TOPICS\.length\)/u)
+  assert.match(spec, /topicPatchRequests\)\.toBe\(TOPICS\.length\)/u)
   assert.match(
     spec,
     /optedOutTopicsAfterReload = await readTopicPreferences\(\s*page,\s*diagnosticProject\(testInfo\.project\.name\)\s*\)[\s\S]*?const optedOutPushRebind = waitForPushAction\(\s*page,\s*"\/api\/v1\/push\/subscribe",\s*"POST",\s*PUSH_SUBSCRIBE_SAVE_TIMEOUT_MS\s*\)[\s\S]*?const reboundTopics = await readTopicPreferences\(page,\s*diagnosticProject\(testInfo\.project\.name\)\)[\s\S]*?reboundTopics\.has_preferences\)\.toBe\(true\)[\s\S]*?reboundTopics\.topics\)\.toEqual\(\[\]\)[\s\S]*?await page\.reload\(\)[\s\S]*?expectTopicSelection\(page, \[\]\)/u,
@@ -269,16 +269,31 @@ test("live notification preferences cover every topic, owner scope, and post-rel
   assert.match(quietHoursReload, /persistedProfile\.dnd_enabled\)\.toBe\(true\)/u)
   assert.match(quietHoursReload, /persistedProfile\.dnd_start\)\.toMatch\(\/\^21:35/u)
   assert.match(quietHoursReload, /persistedProfile\.dnd_end\)\.toMatch\(\/\^06:45/u)
+  const updateTopicsRoute = notificationRouter
+    .split(/(?=^@router\.)/mu)
+    .find((route) => /^@router\.patch\(\s*["']\/subscribe\/topics["']/u.test(route))
+  assert.ok(updateTopicsRoute, "the topic update PATCH endpoint must exist")
   assert.match(
-    notificationRouter,
-    /@router\.patch\(["']\/subscribe\/topics["'][\s\S]*?PushSubscription\.user_id == user\.id/u,
+    updateTopicsRoute,
+    /\bcaller_id\s*=\s*user\.id\b/u,
+    "topic mutations must capture the authenticated caller id"
+  )
+  assert.match(
+    updateTopicsRoute,
+    /synchronize_user_topics\([\s\S]*?\buser_id\s*=\s*caller_id\b/u,
+    "topic mutations must persist canonical preferences for the authenticated caller"
+  )
+  assert.match(
+    updateTopicsRoute,
+    /PushSubscription\.user_id == caller_id/u,
     "topic mutations must target a subscription owned by the authenticated user"
   )
   assert.match(
     preferencesHook,
-    /updatePushTopics\(subscription\.endpoint, pendingTopics\)[\s\S]*?updatePushTopics\(pushSubscription\.endpoint, topicsToSend\)/u,
-    "pending and enabled topic choices persist through the real preferences hook"
+    /updatePushTopics\(pushSubscription\?\.endpoint, topicsToSend\)/u,
+    "topic choices persist immediately with or without an owned endpoint"
   )
+  assert.doesNotMatch(preferencesHook, /pendingExplicitTopicsRef|setPendingTopicsOwner/u)
   assert.match(
     notificationsApi,
     /updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch/u,

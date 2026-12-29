@@ -392,6 +392,64 @@ describe("updatePushTopics", () => {
     expect(caught).not.toHaveProperty("config")
     expect(JSON.stringify(caught)).not.toContain(privatePushEndpoint)
   })
+
+  it("sends topics without an endpoint property when endpoint is undefined", async () => {
+    vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mockResolvedValue({
+      data: { topics: ["news"] },
+    } as never)
+
+    await expect(updatePushTopics(undefined, ["news"])).resolves.toBeUndefined()
+
+    const call = vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mock
+      .calls[0]?.[0]
+    expect(call).toEqual({
+      body: { topics: ["news"] },
+      throwOnError: true,
+    })
+    expect(call?.body).toBeDefined()
+    expect("endpoint" in (call?.body ?? {})).toBe(false)
+  })
+
+  it("sends an empty topic list without an endpoint property when endpoint is undefined", async () => {
+    vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mockResolvedValue({
+      data: { topics: [] },
+    } as never)
+
+    await expect(updatePushTopics(undefined, [])).resolves.toBeUndefined()
+
+    const call = vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mock
+      .calls[0]?.[0]
+    expect(call).toEqual({
+      body: { topics: [] },
+      throwOnError: true,
+    })
+    expect(call?.body).toBeDefined()
+    expect("endpoint" in (call?.body ?? {})).toBe(false)
+  })
+
+  it("keeps only the HTTP status of a failed endpoint-less update", async () => {
+    const privateDetail = "sensitive-server-detail"
+    vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mockRejectedValue(
+      Object.assign(new Error(`Failed with ${privateDetail}`), {
+        isAxiosError: true,
+        response: { status: 500, data: { detail: privateDetail } },
+        config: { data: JSON.stringify({ topics: ["news"] }) },
+      })
+    )
+
+    const caught = await updatePushTopics(undefined, ["news"]).then(
+      () => null,
+      (error: unknown) => error
+    )
+
+    expect(caught).toMatchObject({
+      name: "PushSubscriptionPersistenceError",
+      message: "Push subscription request failed",
+      response: { status: 500 },
+    })
+    expect(caught).not.toHaveProperty("config")
+    expect(JSON.stringify(caught)).not.toContain(privateDetail)
+  })
 })
 
 describe("deleteSubscription", () => {
