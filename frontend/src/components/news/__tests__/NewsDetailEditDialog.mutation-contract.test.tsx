@@ -305,8 +305,8 @@ describe("NewsDetailEditDialog mutation contracts", () => {
 
     resolveUpdate({ data: { ...initialData, title: "Updated title", content: "Updated content" } })
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated"))
-    expect(setQueryData).toHaveBeenCalledWith(
-      ["news", "news-contract", "ru"],
+    expect(setQueryData).toHaveBeenCalledWith(["news", "news-contract", "ru"], expect.any(Function))
+    expect(client.getQueryData(["news", "news-contract", "ru"])).toEqual(
       expect.objectContaining({ title: "Updated title" })
     )
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["news", "list"] })

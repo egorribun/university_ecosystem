@@ -347,6 +347,18 @@ describe("NewsFeature", () => {
     expect(screen.queryByRole("heading", { name: "Chemistry Lecture" })).not.toBeInTheDocument()
   })
 
+  it.each(["Digest ", "  Digest  "])(
+    "matches articles when the search query %j has surrounding whitespace",
+    (query) => {
+      state.urlParams = { q: query, cat: "all", sort: "newest" }
+
+      renderNewsFeature()
+
+      expect(screen.getByRole("heading", { name: "Weekly Digest" })).toBeInTheDocument()
+      expect(screen.queryByRole("heading", { name: "Chemistry Lecture" })).not.toBeInTheDocument()
+    }
+  )
+
   it("filters to bookmarked articles when the saved category is active without a search query", () => {
     state.bookmarks = new Set(["article-library"])
     state.urlParams = { q: "", cat: "saved", sort: "newest" }

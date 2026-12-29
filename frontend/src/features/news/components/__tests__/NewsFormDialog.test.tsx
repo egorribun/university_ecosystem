@@ -1,5 +1,5 @@
 import { expectImagePickerKeyboard } from "@/tests/helpers/imagePickerKeyboard"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -212,11 +212,13 @@ describe("NewsFormDialog", () => {
     const image = new File([PNG_BYTES], "cover.png", { type: "image/png" })
     await user.upload(imageInput, image)
 
-    expect(objectUrl).toHaveBeenCalledWith(image)
+    await waitFor(() => expect(objectUrl).toHaveBeenCalledWith(image))
     expect(screen.getByText(/Change photo/i)).toBeInTheDocument()
-    expect(screen.getByRole("img", { name: /new cover/i })).toHaveAttribute(
-      "src",
-      "blob:news-preview"
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: /new cover/i })).toHaveAttribute(
+        "src",
+        "blob:news-preview"
+      )
     )
 
     await user.type(screen.getByLabelText(/^Title(?! \()/i), "My Breaking News")
@@ -280,6 +282,139 @@ describe("NewsFormDialog", () => {
     await user.upload(imageInput, createFile())
 
     expect(await screen.findByRole("alert")).toHaveTextContent(message)
+  })
+
+  it("does not create a preview URL or render a cover image for an invalid file", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:invalid")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const user = userEvent.setup({ applyAccept: false })
+    renderWithProviders(<NewsFormDialog {...defaultProps} />)
+    const imageInput = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await user.upload(imageInput, new File(["gif"], "cover.gif", { type: "image/gif" }))
+
+    expect(
+      await screen.findByText(/Only \.jpg, \.jpeg, \.png and \.webp formats are supported/i)
+    ).toBeInTheDocument()
+    expect(createObjectURL).not.toHaveBeenCalled()
+    expect(screen.queryByRole("img", { name: /new cover/i })).not.toBeInTheDocument()
+  })
+
+  it("revokes a valid preview URL and hides the cover preview when an invalid file is chosen", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:valid")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const user = userEvent.setup({ applyAccept: false })
+    renderWithProviders(<NewsFormDialog {...defaultProps} />)
+    const imageInput = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await user.upload(imageInput, new File([PNG_BYTES], "cover.png", { type: "image/png" }))
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: /new cover/i })).toHaveAttribute("src", "blob:valid")
+    )
+
+    await user.upload(imageInput, new File(["gif"], "cover.gif", { type: "image/gif" }))
+    expect(
+      await screen.findByText(/Only \.jpg, \.jpeg, \.png and \.webp formats are supported/i)
+    ).toBeInTheDocument()
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:valid")
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("img", { name: /new cover/i })).not.toBeInTheDocument()
+  })
+
+  it("does not create a preview URL when unmounted before image validation settles", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:late")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pendingBuffer = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const image = new File([PNG_BYTES], "slow.png", { type: "image/png" })
+    vi.spyOn(image, "slice").mockReturnValue({
+      arrayBuffer: () => pendingBuffer,
+    } as Blob)
+
+    const { unmount } = renderWithProviders(<NewsFormDialog {...defaultProps} />)
+    const imageInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    fireEvent.change(imageInput, { target: { files: [image] } })
+    unmount()
+
+    await act(async () => {
+      resolveBuffer(PNG_BYTES.buffer.slice(0))
+      await pendingBuffer
+      for (let i = 0; i < 10; i += 1) await Promise.resolve()
+    })
+
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it("does not create a preview URL when closed before image validation settles", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:closed-late")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pendingBuffer = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const image = new File([PNG_BYTES], "slow.png", { type: "image/png" })
+    vi.spyOn(image, "slice").mockReturnValue({
+      arrayBuffer: () => pendingBuffer,
+    } as Blob)
+
+    const { rerender, queryClient } = renderWithProviders(<NewsFormDialog {...defaultProps} />)
+    const imageInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    fireEvent.change(imageInput, { target: { files: [image] } })
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <LanguageProvider>
+          <NewsFormDialog {...defaultProps} open={false} />
+        </LanguageProvider>
+      </QueryClientProvider>
+    )
+
+    await act(async () => {
+      resolveBuffer(PNG_BYTES.buffer.slice(0))
+      await pendingBuffer
+      for (let i = 0; i < 10; i += 1) await Promise.resolve()
+    })
+
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it("keeps the previous preview URL alive until a replacement image passes validation", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:first")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pendingBuffer = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const firstFile = new File([PNG_BYTES], "first.png", { type: "image/png" })
+    const secondFile = new File([PNG_BYTES], "second.png", { type: "image/png" })
+    vi.spyOn(secondFile, "slice").mockReturnValue({
+      arrayBuffer: () => pendingBuffer,
+    } as Blob)
+
+    renderWithProviders(<NewsFormDialog {...defaultProps} />)
+    const imageInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    fireEvent.change(imageInput, { target: { files: [firstFile] } })
+
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: /new cover/i })).toHaveAttribute("src", "blob:first")
+    )
+
+    createObjectURL.mockReturnValue("blob:second")
+    fireEvent.change(imageInput, { target: { files: [secondFile] } })
+
+    await act(async () => {
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:first")
+    expect(screen.getByRole("img", { name: /new cover/i })).toHaveAttribute("src", "blob:first")
+
+    resolveBuffer(PNG_BYTES.buffer.slice(0))
+
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: /new cover/i })).toHaveAttribute("src", "blob:second")
+    )
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:first")
   })
 
   it("asks the browser to focus the cover input when the cover is the only invalid field on submit", async () => {

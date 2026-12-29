@@ -311,3 +311,132 @@ describe("NewsDetailEditDialog - somebody else saved first", () => {
     expect(save()).toBeEnabled()
   })
 })
+
+describe("NewsDetailEditDialog - optional English fields", () => {
+  it.each([
+    ["empty", ""],
+    ["whitespace-only", "   "],
+  ])("sends null when title_en and content_en are %s", async (_label, value) => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue({ data: {} })
+    renderDialog({ onSuccess })
+
+    const titleEn = screen.getByLabelText("news:form.title_en")
+    const contentEn = screen.getByLabelText("news:form.content_en")
+    await user.clear(titleEn)
+    await user.clear(contentEn)
+    if (value) {
+      await user.type(titleEn, value)
+      await user.type(contentEn, value)
+    }
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(apiMocks.updateNews).toHaveBeenCalledExactlyOnceWith(
+      "news-1",
+      {
+        title: initialData.title,
+        content: initialData.content,
+        title_en: null,
+        content_en: null,
+        image_url: initialData.image_url,
+      },
+      undefined
+    )
+  })
+
+  it("trims non-empty title_en and content_en before saving", async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue({ data: {} })
+    renderDialog({ onSuccess })
+
+    const titleEn = screen.getByLabelText("news:form.title_en")
+    const contentEn = screen.getByLabelText("news:form.content_en")
+    await user.clear(titleEn)
+    await user.type(titleEn, "  English title  ")
+    await user.clear(contentEn)
+    await user.type(contentEn, "  English body  ")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(apiMocks.updateNews).toHaveBeenCalledExactlyOnceWith(
+      "news-1",
+      {
+        title: initialData.title,
+        content: initialData.content,
+        title_en: "English title",
+        content_en: "English body",
+        image_url: initialData.image_url,
+      },
+      undefined
+    )
+  })
+})
+
+describe("NewsDetailEditDialog - cache preservation after save", () => {
+  const updatedResponse = {
+    data: {
+      id: "news-1",
+      title: "Updated title",
+      content: initialData.content,
+      likes_count: 0,
+      comments_count: 0,
+      is_liked: false,
+    },
+  }
+
+  it("keeps cached counters and like state when updating the cached news item", async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue(updatedResponse)
+    const view = renderDialog({ onSuccess })
+    view.client.setQueryData(["news", "news-1", "ru"], {
+      id: "news-1",
+      title: initialData.title,
+      content: initialData.content,
+      likes_count: 12,
+      comments_count: 5,
+      is_liked: true,
+    })
+
+    const title = screen.getByDisplayValue(initialData.title)
+    await user.clear(title)
+    await user.type(title, "Updated title")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(view.client.getQueryData(["news", "news-1", "ru"])).toEqual(
+      expect.objectContaining({
+        title: "Updated title",
+        likes_count: 12,
+        comments_count: 5,
+        is_liked: true,
+      })
+    )
+  })
+
+  it("stores the server response when the news item is not yet cached", async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue(updatedResponse)
+    const view = renderDialog({ onSuccess })
+    expect(view.client.getQueryData(["news", "news-1", "ru"])).toBeUndefined()
+
+    const title = screen.getByDisplayValue(initialData.title)
+    await user.clear(title)
+    await user.type(title, "Updated title")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(view.client.getQueryData(["news", "news-1", "ru"])).toEqual(
+      expect.objectContaining({
+        title: "Updated title",
+        likes_count: 0,
+        comments_count: 0,
+        is_liked: false,
+      })
+    )
+  })
+})

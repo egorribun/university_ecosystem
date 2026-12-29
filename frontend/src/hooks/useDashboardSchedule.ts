@@ -56,7 +56,6 @@ const ensureLessons = (payload: unknown): DashboardLesson[] => {
 type DashboardSchedulePlaceholder = (previous: DashboardLesson[] | undefined) => DashboardLesson[]
 
 const emptyDashboardSchedulePlaceholder: DashboardSchedulePlaceholder = () => []
-const keepDashboardSchedulePlaceholder: DashboardSchedulePlaceholder = (previous) => previous ?? []
 
 // Exported for forward-compat with /dashboard SSR loader.
 // Doesn't yet prefetch schedule server-side (loader has only role
@@ -118,9 +117,7 @@ export const createScheduleQueryOptions = (
     enabled: role === "student" && Boolean(groupId),
     staleTime: 60_000,
     gcTime: 10 * 60_000,
-    placeholderData: anonymous
-      ? emptyDashboardSchedulePlaceholder
-      : keepDashboardSchedulePlaceholder,
+    placeholderData: emptyDashboardSchedulePlaceholder,
     meta: anonymous ? { persist: false } : undefined,
   }
 }

@@ -237,9 +237,11 @@ async function editDraftAndStartUpload(
   await user.type(titleInput(i18n), " updated")
   await user.type(textInput(i18n), " More details.")
   await user.upload(getFileInput(), new File([PNG_BYTES], "cover.png", { type: "image/png" }))
-  expect(screen.getByRole("img", { name: i18n.t("news:alt.preview") })).toHaveAttribute(
-    "src",
-    "blob:card-cover"
+  await waitFor(() =>
+    expect(screen.getByRole("img", { name: i18n.t("news:alt.preview") })).toHaveAttribute(
+      "src",
+      "blob:card-cover"
+    )
   )
   await waitFor(() => expect(saveButton(i18n)).toBeEnabled())
   await user.click(saveButton(i18n))
