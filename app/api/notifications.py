@@ -687,7 +687,8 @@ async def check_schedule_and_generate(
                 if existing_title:
                     seen_titles.add(str(existing_title))
 
-        action_title = translate("notifications.actions.open_schedule", locale=locale)
+        action_title_ru = translate("notifications.actions.open_schedule", locale="ru")
+        action_title_en = translate("notifications.actions.open_schedule", locale="en")
         for (
             title,
             body,
@@ -717,12 +718,13 @@ async def check_schedule_and_generate(
                 actions=[
                     {
                         "action": "open-schedule",
-                        "title": action_title,
+                        "title": action_title_ru,
+                        "title_en": action_title_en,
                         "url": url,
                     }
                 ],
                 user_ids=[user.id],
-                topic="schedule",
+                topic="schedule.changed",
                 push_via_outbox_only=True,
             )
             if key_for_dedupe:
