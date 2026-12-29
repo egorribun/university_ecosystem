@@ -9,7 +9,7 @@ const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
   month: "long",
 }
 
-const getCurrentMinute = (now = new Date()) => {
+const getCurrentMinute = (now: Date) => {
   const d = new Date(now)
   d.setSeconds(0, 0)
   return d
@@ -23,22 +23,23 @@ export function useClock(locale: string) {
   const [isReady, setIsReady] = useState(false)
 
   useEffect(() => {
-    const tick = () => setTime(getCurrentMinute())
     const now = new Date()
     setTime(getCurrentMinute(now))
     setIsReady(true)
 
-    let intervalId: number | null = null
-    const msUntilNextMinute = (60 - now.getSeconds()) * 1000 - now.getMilliseconds()
-    const timeoutId = window.setTimeout(() => {
-      tick()
-      intervalId = window.setInterval(tick, 60_000)
-    }, msUntilNextMinute)
+    let timeoutId: number | undefined
+    const scheduleNextTick = (current: Date) => {
+      const msUntilNextMinute = 60_000 - (current.getSeconds() * 1000 + current.getMilliseconds())
+      timeoutId = window.setTimeout(() => {
+        const ticked = new Date()
+        setTime(getCurrentMinute(ticked))
+        scheduleNextTick(ticked)
+      }, msUntilNextMinute)
+    }
+
+    scheduleNextTick(now)
     return () => {
       window.clearTimeout(timeoutId)
-      if (intervalId) {
-        window.clearInterval(intervalId)
-      }
     }
   }, [])
 

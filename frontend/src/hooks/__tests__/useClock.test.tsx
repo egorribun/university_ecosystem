@@ -84,6 +84,67 @@ describe("useClock", () => {
     expect(() => unmount()).not.toThrow()
   })
 
+  it("recovers on the next minute when the alignment timer fires early", () => {
+    vi.setSystemTime(new Date("2026-08-14T10:20:30.000"))
+    const timeoutDescriptor = Object.getOwnPropertyDescriptor(window, "setTimeout")!
+    const originalSetTimeout = window.setTimeout.bind(window)
+    let firedEarly = false
+    Object.defineProperty(window, "setTimeout", {
+      ...timeoutDescriptor,
+      value: (handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+        if (!firedEarly && timeout === 30_000) {
+          firedEarly = true
+          return originalSetTimeout(handler, timeout - 10, ...args)
+        }
+        return originalSetTimeout(handler, timeout, ...args)
+      },
+    })
+    let unmount: (() => void) | undefined
+
+    try {
+      const rendered = renderHook(() => useClock("en-US"))
+      unmount = rendered.unmount
+      expect(firedEarly).toBe(true)
+      expect(rendered.result.current.hh).toBe("10")
+      expect(rendered.result.current.mm).toBe("20")
+
+      act(() => vi.advanceTimersByTime(29_990))
+      expect(Date.now()).toBe(new Date("2026-08-14T10:20:59.990").getTime())
+      expect(rendered.result.current.mm).toBe("20")
+
+      act(() => vi.advanceTimersByTime(10))
+      expect(Date.now()).toBe(new Date("2026-08-14T10:21:00.000").getTime())
+      expect(rendered.result.current.mm).toBe("21")
+    } finally {
+      try {
+        unmount?.()
+      } finally {
+        Object.defineProperty(window, "setTimeout", timeoutDescriptor)
+      }
+    }
+  })
+
+  it("resyncs to the next minute boundary after the clock jumps forward", () => {
+    vi.setSystemTime(new Date("2026-08-14T10:20:30.000"))
+    const { result, unmount } = renderHook(() => useClock("en-US"))
+
+    try {
+      expect(result.current.hh).toBe("10")
+      expect(result.current.mm).toBe("20")
+
+      // Jump wall clock so the pending 30s timer wakes at 10:25:45.000.
+      vi.setSystemTime(new Date("2026-08-14T10:25:15.000"))
+      act(() => vi.advanceTimersByTime(30_000))
+      expect(Date.now()).toBe(new Date("2026-08-14T10:25:45.000").getTime())
+      expect(result.current.mm).toBe("25")
+
+      act(() => vi.advanceTimersByTime(15_000))
+      expect(result.current.mm).toBe("26")
+    } finally {
+      unmount()
+    }
+  })
+
   it.each([
     ["2026-09-30T03:14:52.000Z", "06:14|Wednesday, September 30"],
     ["2026-09-30T22:14:52.000Z", "01:14|Thursday, October 1"],
