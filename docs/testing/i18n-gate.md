@@ -9,11 +9,11 @@ sources that emit localized user text:
   email and Web Push notification templates);
 - `app/core/localization/dictionary.py` backend RU/EN translation data.
 
-The product scan deliberately excludes tests, generated clients,
-vendors, build output, Python bytecode, and coverage. The exclusion is not silent: the report
-contains `scope.included`, `scope.excluded`, the excluded directory names, and
-the file-name patterns. Test and generated source therefore needs its own
-tests, while never becoming an implicit product-string allowlist.
+The product scan excludes tests, generated clients, `node_modules`, vendors,
+build output, and coverage, reporting `scope.included`, `scope.excluded`,
+`scope.excludedDirectories`, and `scope.excludedFilePatterns` (`.git` and
+`.next` are omitted during traversal and unlisted). Test and generated source
+still need their own tests and never become an implicit product-string allowlist.
 
 ## Contracts
 

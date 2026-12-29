@@ -33,7 +33,7 @@ percent, and every slow consumer evicted. The comparison settings below are prop
 ## 2. What already exists
 
 - k6 2.3.0, pinned by checksum in the `ws-stress-test` job of `ci.yml`. CI only runs `k6 inspect`
-  on the scripts; no job executes a load run.
+  on `tests/performance/ws_hub_mvp_load_test.js`; no job executes a load run.
 - `tests/performance/ws_hub_mvp_load_test.js` is the plan profile for one scenario (steady
   fan-out of 500 pairs). It needs a fixture of 500 pairs prepared outside the repository, nine
   or more source IPs and a disposable Compose project.
@@ -59,7 +59,7 @@ percent, and every slow consumer evicted. The comparison settings below are prop
   the disposable load stack.
 - Hub limits that shape a run: 120 upgrades per minute per source IP (token bucket),
   `WS_SEND_BUFFER_SIZE` 256 per client, 60 KiB frame and 64 KiB read limits, 30 s ping with a
-  60 s read deadline, a 10 s write deadline, slow clients evicted with close code 1013, revoked
+  60 s read deadline, a 10 s write deadline (5 s for direct close control frames; 10 s for queued close frames), slow clients evicted with close code 1013, revoked
   sessions closed with 4401, and a 60 sends per minute per user chat write limit on the backend.
   The shipped Compose files cap ws-hub at 0.30 CPU and 256 MB; the full profiles can saturate
   that, so read their memory and goroutine figures as figures inside the cap.
@@ -77,9 +77,8 @@ percent, and every slow consumer evicted. The comparison settings below are prop
 `POST /api/v1/chats/{id}/messages` reads `content` as a form field (the generated OpenAPI document
 lists only `multipart/form-data`), so the body arrived empty and the service rejects an empty
 message. The script now sends a form-encoded body. A rejected message was already counted in
-`ws_mvp_send_failures`, which has the threshold `count==0`, so such a run could not pass. No hosted
-job has ever executed the script: CI only runs `k6 inspect` on it, so no earlier result exists and
-no document cites one.
+`ws_mvp_send_failures`, which has the threshold `count==0`, so such a run could not pass. No
+earlier result exists and no document cites one.
 
 ## 3. Scenarios
 
@@ -163,11 +162,11 @@ marker and run-scoped idempotency keys.
    containers or printing secret values. It uses exclusive file creation, refuses symlinks and
    refuses to overwrite any existing file (naming the file and exiting `2`), never changes the
    permissions of directories it did not create, and on abort removes only the files and empty
-   directories it created. File modes match `.github/workflows/nightly-full-gate.yml` ("Prepare full
-   chaos compose environment"): `.env` is `0600` (host-only, read by Compose), newly created
-   `.secrets/` is `0755`, and `.secrets/jwt_rs256.pem`, `.secrets/jwt_rs256.pub.pem` and
-   `.secrets/temporal_api_key` are `0644` so non-root containers (UIDs `10001` and `65532`) can read
-   the read-only bind mounts on Linux. That layering raises the default,
+   directories it created. `.secrets/*` files are `0644` (matching
+   `.github/workflows/nightly-full-gate.yml`, "Prepare full chaos compose environment")
+   so non-root containers (UIDs `10001` and `65532`) can read the bind mounts on Linux;
+   `preflight.py` also sets a newly created `--prepare-dir` to `0700`, `.env` to `0600`
+   (host-only, read by Compose), and newly created `.secrets/` to `0755`. That layering raises the default,
    sensitive, login, registration and WebSocket rate limits that seeding and the ticket calls would
    otherwise hit. Never use a shared or persistent stand.
 4. Hub settings that a scenario changes (`WS_LOAD_SEND_BUFFER_SIZE=16` for slow consumers) are

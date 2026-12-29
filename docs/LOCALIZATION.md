@@ -7,8 +7,9 @@ content from the main application locales to keep copy consistent.
 
 - Meta descriptions reference the `navigation.brandDescription` string in both
   Russian and English.
-- Offline fallback description states that queued actions sync automatically
-  when back online, and its hints cover previously viewed schedule and news.
+- Offline fallback description states that the page cannot load without a
+  connection; hints state previously viewed schedule and news stay available
+  offline and to select Try again once reconnected.
 - Manifest names and descriptions cover previously viewed schedule and campus
   news; manifest shortcuts mirror the primary navigation sections (Schedule,
   News, Campus map). Edit
@@ -25,7 +26,6 @@ in this file so future updates can trace back to the in-app locale keys.
 The dashboard "stories" carousel now exposes additional localized strings in
 `dashboard.json`:
 
-- `stories.subheading` — short tagline under the block heading.
 - `stories.emptyDescription` — supporting text for the empty state.
 - `stories.viewer.hints.auto` — navigation tip shown inside the viewer dialog.
 - `stories.viewer.aria.instructions` — screen reader summary announced when the
@@ -53,7 +53,7 @@ The interactive MapLibre/OpenFreeMap campus map (`frontend/src/features/map/MapF
 uses the dedicated `map` namespace (`frontend/src/i18n/locales/{en,ru}/map.json`)
 paired with structured building metadata in `frontend/src/data/campusBuildings.ts`:
 
-- `campusMap.ariaLabel`, `campusMap.groundLabel`, `campusMap.loading`, and
+- `campusMap.ariaLabel`, `campusMap.loading`, and
   `campusMap.loadError` provide the viewport ARIA label, `Suspense` loading
   placeholder, and `WidgetErrorBoundary` error fallback strings.
 - `buildings.*`, `rooms.*`, `categories.*`, `poi.*`, `sidebar.*`, `controls.*`,
@@ -64,7 +64,7 @@ Update both `en` and `ru` copies of `map.json` whenever campus map labels or
 fallback copy change so loading, error, and accessibility states stay consistent
 across languages. The MapLibre/OpenFreeMap chunks are lazy and intentionally
 network-only rather than install-time precached; a cold offline navigation
-therefore renders the generic shell fallback (`offlineFallback.*` in `system.json`).
+therefore renders the precached SPA shell (`_shell.html`).
 
 ## Documentation localization workflow
 

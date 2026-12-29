@@ -1314,8 +1314,8 @@ still needs its owner-approved entry, and every Alpine pin must also be listed i
 Dockerfile asks for it. The signature check stays: the files are verified against
 Alpine's signing keys when they are published and again at install, and
 `--allow-untrusted` is never used. No advisory suppression, scanner bypass,
-merge or deployment is authorized by this entry. The Dockerfiles switch to the
-published image in a later change, after the first publication.
+merge or deployment is authorized by this entry. Commit `075adf873` (2026-12-19) switched
+`frontend.Dockerfile` and `services/caddy/Dockerfile` to the pinned `alpine-apk-mirror` digest.
 
 ## Exact ammonia security exception, 2026-12-23
 
