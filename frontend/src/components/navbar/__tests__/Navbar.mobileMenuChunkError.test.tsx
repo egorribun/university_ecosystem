@@ -1,4 +1,6 @@
 import type { ReactNode } from "react"
+import type * as FocusTrapModule from "focus-trap"
+import type * as MobileMenuModule from "../MobileMenu"
 import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -16,12 +18,12 @@ vi.mock("../MobileMenu", async (importOriginal) => {
   if (mobileMenuLoad.shouldFail) {
     throw new Error("Failed to fetch dynamically imported module")
   }
-  return importOriginal<typeof import("../MobileMenu")>()
+  return importOriginal<typeof MobileMenuModule>()
 })
 
 // Keep the real focus-trap lifecycle and keyboard handling; jsdom has no layout.
 vi.mock("focus-trap", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("focus-trap")>()
+  const actual = await importOriginal<typeof FocusTrapModule>()
   return {
     ...actual,
     createFocusTrap: (

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, renderHook } from "@testing-library/react"
 import type { PropsWithChildren } from "react"
+import type * as ApiClientModule from "@/api/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { pageScheduleQueryOptions, scheduleGroupsQueryOptions } from "@/api/hooks/schedule"
@@ -13,7 +14,7 @@ import { useAuthStore } from "@/stores/useAuthStore"
 import type { User } from "@/types/User"
 
 vi.mock("@/api/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/api/client")>()
+  const actual = await importOriginal<typeof ApiClientModule>()
   return {
     ...actual,
     default: {

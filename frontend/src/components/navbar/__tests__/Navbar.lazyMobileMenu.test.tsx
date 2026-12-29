@@ -178,7 +178,7 @@ const renderIsolatedNavbar = async () => {
     }
     const [{ createElement, useEffect }, actual] = await Promise.all([
       import("react"),
-      importOriginal<typeof import("../MobileMenu")>(),
+      importOriginal<typeof MobileMenuModule>(),
     ])
     const RealMobileMenu = actual.default
 
