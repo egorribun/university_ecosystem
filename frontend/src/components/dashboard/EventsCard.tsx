@@ -98,9 +98,8 @@ const EventsCardContent = memo(function EventsCardContent({
   const isOnline = useOnlineStatus()
   const offline =
     !isOnline &&
-    (events.length === 0
-      ? dashboardEventsQuery.isPending || dashboardEventsQuery.isError
-      : !campusToday)
+    events.length === 0 &&
+    (dashboardEventsQuery.isPending || dashboardEventsQuery.isError)
   // A failed fetch must not read as "no events today" (same contract as ScheduleCard).
   const eventsQueryFailed = !offline && dashboardEventsQuery.isError
   const awaitingTimezone = !offline && !eventsQueryFailed && events.length > 0 && !campusToday

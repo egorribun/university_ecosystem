@@ -29,8 +29,8 @@ def _set_stats_headers(
     # The private cache is browser-local, not account-local.
     _ensure_vary_headers(response, "Accept-Language", "Cookie", "Authorization")
     response.headers["Content-Language"] = locale
-    # Stats responses must be revalidated so clients do not serve stale cached data.
-    response.headers["Cache-Control"] = "private, no-cache"
+    # Revalidate online while allowing the session-scoped SW cache to serve offline.
+    response.headers["Cache-Control"] = "private, max-age=0, must-revalidate"
     if etag:
         response.headers["ETag"] = format_etag(etag)
 
