@@ -82,20 +82,19 @@ headings (`font-semibold`). Markup uses no heavier weight utility.
 ## Override Pattern (intentional, NOT drift)
 
 Some tokens are **deliberately redefined** in scoped contexts to give a
-themed page bigger typography or a scoped value. The
-canonical example:
+themed page or responsive container a scoped value. The canonical example:
 
 ```css
-/* primitives.css → semantic baseline */
-:root {
-  --fs-card-title: 1rem;
-  --fs-hero: 2rem;
+/* schedule.css → desktop week-grid baseline */
+.schedule-theme {
+  --sched-grid-col-min: 169px;
 }
 
-/* dashboard.css → bigger typography on .dashboard-theme */
-.dashboard-theme {
-  --fs-card-title: 1.125rem; /* INTENTIONAL */
-  --fs-hero: 3rem; /* INTENTIONAL */
+/* schedule.css → fluid column width inside a narrower container */
+@container sched-grid (max-width: 900px) {
+  .sched-scroll-wrapper {
+    --sched-grid-col-min: clamp(130px, 18cqi, 180px); /* INTENTIONAL */
+  }
 }
 ```
 
