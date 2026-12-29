@@ -15,7 +15,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.api.deps import (
@@ -26,6 +25,7 @@ from app.api.openapi_responses import RATE_LIMITED, UNAUTHENTICATED
 from app.api.validation import raise_unauthorized
 from app.auth.mfa import current_sign_in_id
 from app.core.config import settings
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
@@ -843,8 +843,14 @@ async def send_test(
         ) from exc
 
     target_id = payload.user_id if payload and payload.user_id else user.id
-    target = await db.get(User, target_id)
-    if not target:
+    target = (
+        await db.execute(
+            select(User)
+            .where(User.id == target_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if not target or _is_erased_user(target):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
@@ -897,11 +903,6 @@ async def send_test(
                     ]
                 else:
                     message[field] = value
-    data_payload = dict(message.get("data") or {})
-    data_payload["recipientUserId"] = str(target.id)
-    if payload and payload.type:
-        data_payload.setdefault("type", payload.type)
-    message["data"] = data_payload
 
     # A typed text goes out as typed; a default one in the reader's language,
     # or in the administrator's where that is not known.
@@ -923,10 +924,11 @@ async def send_test(
             "body": typed_body
             or translate("notifications.push.test.body_default", locale=language),
         }
-        localized["data"] = {
-            **(localized.get("data") or {}),
-            "recipientUserId": str(target.id),
-        }
+        localized_data = dict(message.get("data") or {})
+        localized_data["recipientUserId"] = str(target.id)
+        if payload and payload.type:
+            localized_data["type"] = payload.type
+        localized["data"] = localized_data
         _mark_announcement(localized)
         results += await deliver_and_process_push_results(
             browsers,
@@ -975,11 +977,7 @@ async def _load_topic_preferences(
 
 
 def _is_erased_user(user: User) -> bool:
-    return (
-        not user.is_active
-        and user.profile is not None
-        and user.profile.status == "deleted"
-    )
+    return not user.is_active and user.hashed_password == ANONYMIZED_USER_CREDENTIAL
 
 
 @router.get("/admin/topics/{user_id}", response_model=AdminUserTopicsResponse)
@@ -993,7 +991,9 @@ async def admin_get_user_topics(
     locale = resolve_locale(request=request, user=user)
     target = (
         await db.execute(
-            select(User).options(selectinload(User.profile)).where(User.id == user_id)
+            select(User)
+            .where(User.id == user_id)
+            .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
     if not target or _is_erased_user(target):
@@ -1031,9 +1031,9 @@ async def admin_update_user_topics(
     target = (
         await db.execute(
             select(User)
-            .options(selectinload(User.profile))
             .where(User.id == user_id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
     if not target or _is_erased_user(target):

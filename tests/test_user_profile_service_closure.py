@@ -14,6 +14,8 @@ from app.models.enums import UserRole
 from app.schemas import schemas
 from app.services.user.profile_service import UserProfileService
 
+_ACTIVE_ACCOUNT_DIGEST = "stored-active-digest"
+
 
 @pytest.fixture
 def profile_service() -> UserProfileService:
@@ -242,6 +244,77 @@ async def test_admin_update_user_rejects_erased_user_group_update(
 
 
 @pytest.mark.asyncio
+async def test_admin_update_user_rejects_profileless_erased_user(
+    profile_service, monkeypatch
+) -> None:
+    target_id = uuid4()
+    db_user = SimpleNamespace(
+        id=target_id,
+        email=f"deleted+{target_id}@deleted.example.com",
+        role=UserRole.STUDENT,
+        group_id=uuid4(),
+        is_active=False,
+        hashed_password=ANONYMIZED_USER_CREDENTIAL,
+        profile=None,
+    )
+    profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
+    profile_service.repo._to_dto.return_value = SimpleNamespace(id=target_id)
+    data = MagicMock()
+    data.model_dump.return_value = {"group_id": uuid4()}
+    sync_group = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.user.profile_service.sync_group_participant", sync_group
+    )
+
+    with pytest.raises(EntityNotFound):
+        await profile_service.admin_update_user(
+            target_id, data, MagicMock(), SimpleNamespace(role="admin")
+        )
+
+    sync_group.assert_not_awaited()
+    profile_service.repo.add.assert_not_called()
+    profile_service.uow.flush.assert_not_awaited()
+    profile_service.uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_update_user_allows_inactive_non_erased_user_with_deleted_status(
+    profile_service, monkeypatch
+) -> None:
+    target_id = uuid4()
+    old_group_id = uuid4()
+    new_group_id = uuid4()
+    db_user = SimpleNamespace(
+        id=target_id,
+        email="member@example.com",
+        role=UserRole.STUDENT,
+        group_id=old_group_id,
+        is_active=False,
+        hashed_password=_ACTIVE_ACCOUNT_DIGEST,
+        profile=SimpleNamespace(status="deleted"),
+    )
+    updated_user = SimpleNamespace(id=target_id, group_id=new_group_id)
+    profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
+    profile_service.repo._to_dto.return_value = updated_user
+    data = MagicMock()
+    data.model_dump.return_value = {"group_id": new_group_id}
+    sync_group = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.user.profile_service.sync_group_participant", sync_group
+    )
+
+    result = await profile_service.admin_update_user(
+        target_id, data, MagicMock(), SimpleNamespace(role="admin")
+    )
+
+    assert result is updated_user
+    assert db_user.group_id == new_group_id
+    profile_service.uow.flush.assert_awaited_once()
+    profile_service.uow.commit.assert_awaited_once()
+    sync_group.assert_awaited_once_with(target_id, old_group_id, new_group_id)
+
+
+@pytest.mark.asyncio
 async def test_admin_update_user_rejects_erased_user_email_update(
     profile_service, monkeypatch
 ):
@@ -310,6 +383,7 @@ async def test_admin_update_user_allows_non_erased_inactive_and_profileless_user
         role=UserRole.STUDENT,
         group_id=old_group_id,
         is_active=is_active,
+        hashed_password=_ACTIVE_ACCOUNT_DIGEST,
         profile=profile,
     )
     updated_user = SimpleNamespace(id=target_id, group_id=new_group_id)
