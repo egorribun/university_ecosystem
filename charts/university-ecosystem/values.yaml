@@ -997,11 +997,9 @@ hibernation:
     fileProcessor:
       enabled: true
       minReplicasDay: 1
-      maxReplicasDay: 5
     outboxWorker:
       enabled: true
       minReplicasDay: 2
-      maxReplicasDay: 10
 
 # Outgoing mail of the backend and the outbox worker (password reset, e-mail
 # change, MFA codes, notifications). Staging and production refuse to render
