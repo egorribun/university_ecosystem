@@ -376,6 +376,10 @@ describe("initApiCaching — route matching", () => {
       expect(isRouteMatched("/auth/session")).toBe(false)
     })
 
+    it("does NOT match GET /api/v1/auth/session (excluded for security)", () => {
+      expect(isRouteMatched("/api/v1/auth/session")).toBe(false)
+    })
+
     it("does NOT match GET /api/csrf (excluded for security)", () => {
       expect(isRouteMatched("/api/csrf")).toBe(false)
     })

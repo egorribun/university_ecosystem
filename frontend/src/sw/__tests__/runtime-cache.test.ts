@@ -108,12 +108,15 @@ describe(": the custom worker registers its real API cache route", () => {
     }
   )
 
-  it.each(["/api/v1/users/me", "/api/v1/auth/csrf-cookie", "/api/v1/csrf", "/api/v1/public/news"])(
-    "does not intercept sensitive or public GET path %s",
-    (path) => {
-      expect(workbox.routes[0]!.match(requestContext(path))).toBe(false)
-    }
-  )
+  it.each([
+    "/api/v1/users/me",
+    "/api/v1/auth/csrf-cookie",
+    "/api/v1/auth/session",
+    "/api/v1/csrf",
+    "/api/v1/public/news",
+  ])("does not intercept sensitive or public GET path %s", (path) => {
+    expect(workbox.routes[0]!.match(requestContext(path))).toBe(false)
+  })
 
   it("does not intercept API mutations", () => {
     expect(workbox.routes[0]!.match(requestContext("/api/v1/news/1/like", "POST"))).toBe(false)
