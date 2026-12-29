@@ -34,8 +34,24 @@ SERVICE_DATABASE_OWNERS = {
 }
 
 
+def _strip_sql_comments(source: str) -> str:
+    return re.sub(r"/\*.*?\*/|--[^\n]*", "", source, flags=re.S)
+
+
+def _strip_shell_comments(source: str) -> str:
+    lines = source.splitlines()
+    active: list[str] = []
+    for index, line in enumerate(lines):
+        if index == 0 and line.startswith("#!"):
+            active.append(line)
+            continue
+        if line.strip() and not line.lstrip().startswith("#"):
+            active.append(line)
+    return "\n".join(active)
+
+
 def _service_sql() -> str:
-    return SERVICE_SQL.read_text(encoding="utf-8")
+    return _strip_sql_comments(SERVICE_SQL.read_text(encoding="utf-8"))
 
 
 def test_each_service_role_is_created_with_only_the_login_attributes() -> None:
@@ -121,35 +137,47 @@ def test_bootstrap_diagnostic_accepts_only_matching_safe_sqlstate(
 
 
 def test_service_file_runs_after_the_application_roles_in_the_same_session() -> None:
-    environment = ENVIRONMENT_SQL.read_text(encoding="utf-8")
+    environment = _strip_sql_comments(ENVIRONMENT_SQL.read_text(encoding="utf-8"))
     app_include = environment.index("\\ir bootstrap-app-roles.sql")
     service_include = environment.index("\\ir bootstrap-service-roles.sql")
     assert app_include < service_include
 
 
 def test_environment_script_reads_both_service_passwords() -> None:
-    environment = ENVIRONMENT_SQL.read_text(encoding="utf-8")
+    environment = _strip_sql_comments(ENVIRONMENT_SQL.read_text(encoding="utf-8"))
     assert "\\getenv spicedb_password UE_SPICEDB_DB_PASSWORD" in environment
     assert "\\getenv temporal_password UE_TEMPORAL_DB_PASSWORD" in environment
 
 
 def test_wrapper_loads_service_passwords_as_file_or_env_secrets() -> None:
-    wrapper = WRAPPER.read_text(encoding="utf-8")
-    assert "load_secret UE_SPICEDB_DB_PASSWORD" in wrapper
-    assert "load_secret UE_TEMPORAL_DB_PASSWORD" in wrapper
+    wrapper = _strip_shell_comments(WRAPPER.read_text(encoding="utf-8"))
+    assert wrapper.startswith("#!/bin/sh\n")
+    consumer = wrapper.index("-f /bootstrap/bootstrap-from-environment.sql")
+    for secret_name in ("UE_SPICEDB_DB_PASSWORD", "UE_TEMPORAL_DB_PASSWORD"):
+        loader = f"load_secret {secret_name}"
+        assert loader in wrapper
+        assert wrapper.index(loader) < consumer
 
 
 def test_wrapper_projects_sqlstate_from_both_bootstrap_files() -> None:
-    wrapper = WRAPPER.read_text(encoding="utf-8")
+    wrapper = _strip_shell_comments(WRAPPER.read_text(encoding="utf-8"))
     assert "'psql:/bootstrap/bootstrap-'*'.sql:'*)" in wrapper
     assert "remainder=${record#psql:/bootstrap/bootstrap-*.sql:}" in wrapper
 
 
 def test_password_sql_keeps_statement_logging_suppressed() -> None:
     source = _service_sql()
+    first_password_alter = min(
+        source.index("ALTER ROLE ue_spicedb"),
+        source.index("ALTER ROLE ue_temporal"),
+    )
     for setting in (
         "SET LOCAL log_statement = 'none';",
         "SET LOCAL log_min_error_statement = 'panic';",
+        "SET LOCAL log_min_duration_statement = -1;",
+        "SET LOCAL log_min_duration_sample = -1;",
+        "SET LOCAL log_transaction_sample_rate = 0;",
         "SET LOCAL log_parameter_max_length_on_error = 0;",
     ):
         assert setting in source
+        assert source.index(setting) < first_password_alter
