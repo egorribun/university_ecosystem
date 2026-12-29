@@ -15,13 +15,17 @@ import { registerPdfFont } from "./pdfFont"
 
 export type { ExportResult, PdfExportOptions }
 
+function shouldIncludeExportNode(node: Node): boolean {
+  return !(node instanceof Element) || !node.classList.contains("print:hidden")
+}
+
 export async function exportActivityAsPng(
   element: HTMLElement,
   filename = "activity.png"
 ): Promise<ExportResult> {
   try {
     const { toPng } = await import("html-to-image")
-    const dataUrl = await toPng(element, { pixelRatio: 2 })
+    const dataUrl = await toPng(element, { pixelRatio: 2, filter: shouldIncludeExportNode })
     const a = document.createElement("a")
     a.href = dataUrl
     a.download = filename
@@ -43,7 +47,7 @@ export async function exportActivityAsPdf(
   try {
     const [{ toPng }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")])
 
-    const dataUrl = await toPng(element, { pixelRatio: 2 })
+    const dataUrl = await toPng(element, { pixelRatio: 2, filter: shouldIncludeExportNode })
     const img = await loadImageWithTimeout(dataUrl)
 
     const pdf = new jsPDF({
