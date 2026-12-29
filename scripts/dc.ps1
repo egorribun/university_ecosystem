@@ -112,9 +112,11 @@ if ($composeCommand -notin $safeCommand) {
   if ([string]::IsNullOrWhiteSpace($composeProject)) {
     $composeProject = "university_ecosystem"
   }
-  for ($index = 0; $index -lt $args.Count; $index++) {
-    if ([string]$args[$index] -in @("-p", "--project-name") -and $index + 1 -lt $args.Count) {
+  $projectOptionLimit = if ($composeCommandIndex -ge 0) { $composeCommandIndex } else { $args.Count }
+  for ($index = 0; $index -lt $projectOptionLimit; $index++) {
+    if ([string]$args[$index] -in @("-p", "--project-name") -and $index + 1 -lt $projectOptionLimit) {
       $composeProject = [string]$args[$index + 1]
+      $index++
     } elseif ([string]$args[$index] -like "--project-name=*") {
       $composeProject = ([string]$args[$index] -split '=', 2)[1]
     }
