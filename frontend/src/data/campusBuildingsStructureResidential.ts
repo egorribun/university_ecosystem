@@ -42,7 +42,6 @@ export function createResidentialStructure(): BuildingStructure[] {
           floor: 1,
           rooms: [
             { id: "О6-101", number: "101", type: "study", capacity: 25 },
-            { id: "О6-102", number: "102", type: "cafeteria", capacity: 50 },
             { id: "О6-103", number: "103", type: "admin", capacity: 6 },
           ],
         },

@@ -48,14 +48,14 @@ describe("campus building data helpers", () => {
     // Keep the deterministic test vector readable while avoiding a false
     // high-entropy secret finding on one long hexadecimal literal.
     const expectedDigest = [
-      "d9e51d69",
-      "747c28b7",
-      "a4811e55",
-      "122545a8",
-      "b9abb973",
-      "de564bd0",
-      "4aaaf15c",
-      "eeba1253",
+      "0c98d3ff",
+      "5455519f",
+      "d5f3e8c7",
+      "06988bd4",
+      "27e0fe30",
+      "adfbe1df",
+      "f3a89270",
+      "2f80bc81",
     ].join("")
 
     expect(digest).toBe(expectedDigest)

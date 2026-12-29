@@ -71,7 +71,7 @@
       "description": "Student dormitory with modern amenities. 1,197 capacity. Built in 1987.",
       "address": "99 Ryazansky Prospekt, bldg. 6",
       "hours": { "weekday": "24/7", "saturday": "24/7", "sunday": "24/7" },
-      "amenities": ["Wi-Fi", "Kitchen", "Laundry", "Cafeteria"]
+      "amenities": ["Wi-Fi", "Kitchen", "Laundry"]
     },
     "ЦИТ": {
       "name": "Business Center",
@@ -199,7 +199,6 @@
     "О2-202": { "name": "Laundry" },
     "О2-203": { "name": "Concert Hall (CECP)" },
     "О6-101": { "name": "Study Room" },
-    "О6-102": { "name": "Ground Floor Cafeteria" },
     "О6-103": { "name": "Security Post" },
     "О6-201": { "name": "Common Room" },
     "О6-202": { "name": "Recreation Room" },
