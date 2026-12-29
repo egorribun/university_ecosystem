@@ -1,5 +1,5 @@
 import * as v from "valibot"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { MAX_IMAGE_UPLOAD_BYTES } from "@/constants/uploads"
 import { newsFormResolver, newsFormSchema, type NewsFormValues } from "@/features/news/schema"
@@ -33,8 +33,8 @@ const validForm = (overrides: Record<string, unknown> = {}) => ({
 
 describe("news public schemas", () => {
   describe("news form values", () => {
-    it("trims submitted text and accepts the documented maximum lengths", () => {
-      const parsed = v.parse(
+    it("trims submitted text and accepts the documented maximum lengths", async () => {
+      const parsed = await v.parseAsync(
         newsFormSchema,
         validForm({
           title: `  ${"t".repeat(512)}  `,
@@ -50,8 +50,8 @@ describe("news public schemas", () => {
       expect(parsed.content_en).toBe("English content")
     })
 
-    it("preserves optional English fields when omitted, undefined, empty, or whitespace", () => {
-      const omitted = v.parse(newsFormSchema, {
+    it("preserves optional English fields when omitted, undefined, empty, or whitespace", async () => {
+      const omitted = await v.parseAsync(newsFormSchema, {
         title: "Campus update",
         content: "A short announcement",
         image: null,
@@ -59,14 +59,14 @@ describe("news public schemas", () => {
       expect(omitted).not.toHaveProperty("title_en")
       expect(omitted).not.toHaveProperty("content_en")
 
-      const undefinedFields = v.parse(
+      const undefinedFields = await v.parseAsync(
         newsFormSchema,
         validForm({ title_en: undefined, content_en: undefined })
       )
       expect(undefinedFields.title_en).toBeUndefined()
       expect(undefinedFields.content_en).toBeUndefined()
 
-      const emptyAndWhitespace = v.parse(
+      const emptyAndWhitespace = await v.parseAsync(
         newsFormSchema,
         validForm({ title_en: "", content_en: "   " })
       )
@@ -85,11 +85,17 @@ describe("news public schemas", () => {
         max: 50_000,
         message: "news:form.validation.contentEnMaxLength",
       },
-    ])("preserves the $field length boundary", ({ field, max, message }) => {
-      const atLimit = v.parse(newsFormSchema, validForm({ [field]: `${"x".repeat(max)} ` }))
+    ])("preserves the $field length boundary", async ({ field, max, message }) => {
+      const atLimit = await v.parseAsync(
+        newsFormSchema,
+        validForm({ [field]: `${"x".repeat(max)} ` })
+      )
       expect(atLimit[field]).toBe("x".repeat(max))
 
-      const overLimit = v.safeParse(newsFormSchema, validForm({ [field]: "x".repeat(max + 1) }))
+      const overLimit = await v.safeParseAsync(
+        newsFormSchema,
+        validForm({ [field]: "x".repeat(max + 1) })
+      )
       expect(overLimit.success).toBe(false)
       if (overLimit.success) return
       expect(overLimit.issues.map((issue) => issue.message)).toContain(message)
@@ -97,15 +103,17 @@ describe("news public schemas", () => {
 
     it.each(["title_en", "content_en"] as const)(
       "rejects null for optional $field text",
-      (field) => {
-        expect(v.safeParse(newsFormSchema, validForm({ [field]: null })).success).toBe(false)
+      async (field) => {
+        expect((await v.safeParseAsync(newsFormSchema, validForm({ [field]: null }))).success).toBe(
+          false
+        )
       }
     )
 
-    it("accepts news longer than the old 100/3000 UI caps up to the backend limits", () => {
+    it("accepts news longer than the old 100/3000 UI caps up to the backend limits", async () => {
       // Regression: news created via API/seed with a 3001+ character body or a
       // 101+ character title could not be re-saved from the edit dialog.
-      const result = v.safeParse(
+      const result = await v.safeParseAsync(
         newsFormSchema,
         validForm({
           title: "t".repeat(101),
@@ -118,8 +126,8 @@ describe("news public schemas", () => {
       expect(result.success).toBe(true)
     })
 
-    it("reports the title and content limits when input exceeds them", () => {
-      const result = v.safeParse(
+    it("reports the title and content limits when input exceeds them", async () => {
+      const result = await v.safeParseAsync(
         newsFormSchema,
         validForm({ title: "t".repeat(513), content: "c".repeat(50_001) })
       )
@@ -139,8 +147,8 @@ describe("news public schemas", () => {
       ["image/jpeg", JPEG_BYTES],
       ["image/png", PNG_BYTES],
       ["image/webp", WEBP_BYTES],
-    ] as const)("accepts supported image type %s", (type, bytes) => {
-      const result = v.safeParse(
+    ] as const)("accepts supported image type %s", async (type, bytes) => {
+      const result = await v.safeParseAsync(
         newsFormSchema,
         validForm({ image: new File([bytes], "cover", { type }) })
       )
@@ -148,10 +156,10 @@ describe("news public schemas", () => {
       expect(result.success).toBe(true)
     })
 
-    it("allows the image-size limit and rejects the first byte above it", () => {
+    it("allows the image-size limit and rejects the first byte above it", async () => {
       const atLimitBytes = new Uint8Array(MAX_IMAGE_UPLOAD_BYTES)
       atLimitBytes.set(PNG_BYTES)
-      const atLimit = v.safeParse(
+      const atLimit = await v.safeParseAsync(
         newsFormSchema,
         validForm({
           image: new File([atLimitBytes], "cover.png", {
@@ -161,7 +169,7 @@ describe("news public schemas", () => {
       )
       expect(atLimit.success).toBe(true)
 
-      const overLimit = v.safeParse(
+      const overLimit = await v.safeParseAsync(
         newsFormSchema,
         validForm({
           image: new File([oversizedBytes(PNG_BYTES)], "cover.png", {
@@ -177,8 +185,8 @@ describe("news public schemas", () => {
       )
     })
 
-    it("reports the format error before the size error when an image is unsupported and too large", () => {
-      const result = v.safeParse(
+    it("reports the format error before the size error when an image is unsupported and too large", async () => {
+      const result = await v.safeParseAsync(
         newsFormSchema,
         validForm({
           image: new File([new Uint8Array(MAX_IMAGE_UPLOAD_BYTES + 1)], "cover.gif", {
@@ -192,12 +200,34 @@ describe("news public schemas", () => {
       expect(result.issues[0]?.message).toBe("news:form.validation.imageFormats")
     })
 
-    it("rejects an empty image file", () => {
-      const result = v.safeParse(newsFormSchema, validForm({ image: emptyJpeg() }))
+    it("rejects an empty image file", async () => {
+      const result = await v.safeParseAsync(newsFormSchema, validForm({ image: emptyJpeg() }))
 
       expect(result.success).toBe(false)
       if (result.success) return
       expect(result.issues[0]?.message).toBe("common:errors.emptyFile")
+    })
+
+    it("rejects a renamed non-image file through the schema header check", async () => {
+      const result = await v.safeParseAsync(newsFormSchema, validForm({ image: fakeHeicAsJpeg() }))
+
+      expect(result.success).toBe(false)
+      if (result.success) return
+      expect(result.issues[0]?.message).toBe("news:form.validation.imageFormats")
+    })
+
+    it("reports the image format error before the size error when a huge file has an invalid header", async () => {
+      const result = await v.safeParseAsync(
+        newsFormSchema,
+        validForm({
+          image: new File([oversizedBytes(HEIC_BYTES)], "big.jpg", { type: "image/jpeg" }),
+        }),
+        { abortPipeEarly: true }
+      )
+
+      expect(result.success).toBe(false)
+      if (result.success) return
+      expect(result.issues[0]?.message).toBe("news:form.validation.imageFormats")
     })
   })
 
@@ -256,12 +286,37 @@ describe("news public schemas", () => {
 
     it("reports empty file without reading header bytes", async () => {
       const file = emptyJpeg()
+      const sliceSpy = vi.spyOn(file, "slice")
       const result = await newsFormResolver(
         validForm({ image: file }) as NewsFormValues,
         undefined,
         resolveOptions
       )
       expect(result.errors.image?.message).toBe("common:errors.emptyFile")
+      expect(sliceSpy).not.toHaveBeenCalled()
+    })
+
+    it("accepts an undefined image without errors", async () => {
+      const result = await newsFormResolver(
+        validForm({ image: undefined }) as NewsFormValues,
+        undefined,
+        resolveOptions
+      )
+      expect(result.errors).toEqual({})
+    })
+
+    it("reports format before size for an oversized unsupported MIME type without reading header bytes", async () => {
+      const file = new File([new Uint8Array(MAX_IMAGE_UPLOAD_BYTES + 1)], "cover.gif", {
+        type: "image/gif",
+      })
+      const sliceSpy = vi.spyOn(file, "slice")
+      const result = await newsFormResolver(
+        validForm({ image: file }) as NewsFormValues,
+        undefined,
+        resolveOptions
+      )
+      expect(result.errors.image?.message).toBe("news:form.validation.imageFormats")
+      expect(sliceSpy).not.toHaveBeenCalled()
     })
   })
 
