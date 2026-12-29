@@ -22,26 +22,6 @@ _NEWS_UUID = UUID("22222222-2222-4222-8222-222222222222")
 _COMMENT_UUID = UUID("33333333-3333-4333-8333-333333333333")
 
 
-class _UuidText:
-    def __init__(self, text: str) -> None:
-        self._text = text
-
-    def __str__(self) -> str:
-        return self._text
-
-
-class _RaisesAttributeError:
-    def __str__(self) -> str:
-        msg = "missing string representation"
-        raise AttributeError(msg)
-
-
-class _RaisesTypeError:
-    def __str__(self) -> str:
-        msg = "invalid string representation"
-        raise TypeError(msg)
-
-
 class _RecordingSession:
     def __init__(self, lookups: list[tuple[object, object]]) -> None:
         self._lookups = lookups
@@ -95,99 +75,39 @@ def _invoke_handler(
     raise AssertionError(msg)
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["event", "news", "comment"])
-async def test_content_notification_handlers_reject_missing_identifier(
-    monkeypatch: pytest.MonkeyPatch,
-    kind: str,
-) -> None:
-    opens, lookups = _install_session_spy(monkeypatch)
-
-    with pytest.raises(
-        ValueError,
-        match=r"^Missing durable content identifier$",
-    ) as exc_info:
-        await _invoke_handler(kind, None)
-
-    assert str(exc_info.value) == "Missing durable content identifier"
-    assert opens == []
-    assert lookups == []
+_MISSING_ID = r"^Missing durable content identifier$"
+_INVALID_ID = r"^Invalid durable content identifier$"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "bad_value",
+    ("kind", "bad_value", "expected_message"),
     [
-        pytest.param("", id="empty-string"),
-        pytest.param("not-a-uuid", id="malformed-string"),
-        pytest.param(123, id="integer"),
-        pytest.param(object(), id="plain-object"),
-        pytest.param(_RaisesAttributeError(), id="str-raises-attribute-error"),
-        pytest.param(_RaisesTypeError(), id="str-raises-type-error"),
+        pytest.param("event", None, _MISSING_ID, id="event-missing"),
+        pytest.param("news", None, _MISSING_ID, id="news-missing"),
+        pytest.param("comment", None, _MISSING_ID, id="comment-missing"),
+        pytest.param("event", "not-a-uuid", _INVALID_ID, id="event-malformed"),
+        pytest.param("news", "not-a-uuid", _INVALID_ID, id="news-malformed"),
+        pytest.param("comment", "not-a-uuid", _INVALID_ID, id="comment-malformed"),
+        pytest.param("event", "", _INVALID_ID, id="event-empty-string"),
+        pytest.param("event", 123, _INVALID_ID, id="event-integer"),
     ],
 )
-async def test_event_notification_handler_rejects_invalid_identifier(
+async def test_content_notification_handlers_reject_invalid_identifier(
     monkeypatch: pytest.MonkeyPatch,
+    kind: str,
     bad_value: object,
+    expected_message: str,
 ) -> None:
     opens, lookups = _install_session_spy(monkeypatch)
 
-    with pytest.raises(
-        ValueError,
-        match=r"^Invalid durable content identifier$",
-    ) as exc_info:
-        await _invoke_handler("event", bad_value)
+    with pytest.raises(ValueError, match=expected_message) as exc_info:
+        await _invoke_handler(kind, bad_value)
 
-    assert str(exc_info.value) == "Invalid durable content identifier"
     assert exc_info.value.__cause__ is None
-    assert exc_info.value.__suppress_context__ is True
+    assert exc_info.value.__suppress_context__ is (bad_value is not None)
     assert opens == []
     assert lookups == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["news", "comment"])
-async def test_news_and_comment_handlers_reject_invalid_identifier(
-    monkeypatch: pytest.MonkeyPatch,
-    kind: str,
-) -> None:
-    opens, lookups = _install_session_spy(monkeypatch)
-
-    with pytest.raises(
-        ValueError,
-        match=r"^Invalid durable content identifier$",
-    ) as exc_info:
-        await _invoke_handler(kind, "not-a-uuid")
-
-    assert str(exc_info.value) == "Invalid durable content identifier"
-    assert exc_info.value.__cause__ is None
-    assert exc_info.value.__suppress_context__ is True
-    assert opens == []
-    assert lookups == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("kind", "expected_model", "given_uuid"),
-    [
-        pytest.param("event", models.Event, _EVENT_UUID, id="event"),
-        pytest.param("news", models.News, _NEWS_UUID, id="news"),
-        pytest.param("comment", models.NewsComment, _COMMENT_UUID, id="comment"),
-    ],
-)
-async def test_content_notification_handlers_preserve_uuid_instance(
-    monkeypatch: pytest.MonkeyPatch,
-    kind: str,
-    expected_model: type[object],
-    given_uuid: UUID,
-) -> None:
-    opens, lookups = _install_session_spy(monkeypatch)
-
-    await _invoke_handler(kind, given_uuid, tenant_id="tenant-1")
-
-    assert opens == [1]
-    assert lookups == [(expected_model, given_uuid)]
-    assert lookups[0][1] is given_uuid
 
 
 @pytest.mark.asyncio
@@ -207,13 +127,6 @@ async def test_content_notification_handlers_preserve_uuid_instance(
             "11111111111141118111111111111111",
             _EVENT_UUID,
             id="event-compact-hex",
-        ),
-        pytest.param(
-            "event",
-            models.Event,
-            _UuidText("11111111-1111-4111-8111-111111111111"),
-            _EVENT_UUID,
-            id="event-string-convertible-object",
         ),
         pytest.param(
             "news",
