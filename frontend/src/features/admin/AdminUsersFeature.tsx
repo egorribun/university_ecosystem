@@ -160,9 +160,8 @@ export function AdminUsersFeature() {
       const nextGroup = groupId || null
       try {
         await api.patch(`/users/${userId}`, { group_id: nextGroup })
-        if (ownsSession() && latestMutationRequestIds.current.get(scope) === requestId) {
-          void invalidateAllAdminUsers(queryClient)
-        }
+        // A superseded change that the server took still has to show in the list.
+        if (ownsSession()) void invalidateAllAdminUsers(queryClient)
       } catch (error) {
         if (!ownsSession() || latestMutationRequestIds.current.get(scope) !== requestId) return
         if (!options?.skipStepUp && isStepUpError(error)) {

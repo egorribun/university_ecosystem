@@ -915,7 +915,7 @@ describe("AdminUsersFeature behavioral contracts", () => {
     )
   })
 
-  it("does not invalidate queries again when a superseded group change resolves late", async () => {
+  it("refreshes the list when a superseded group change is saved and the newer one fails", async () => {
     const firstPatch = deferred<AxiosResponse<unknown>>()
     const secondPatch = deferred<AxiosResponse<unknown>>()
     apiPatchMock.mockReturnValueOnce(firstPatch.promise).mockReturnValueOnce(secondPatch.promise)
@@ -930,20 +930,18 @@ describe("AdminUsersFeature behavioral contracts", () => {
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
     fireEvent.change(groupSelect, { target: { value: "g2" } })
     fireEvent.change(groupSelect, { target: { value: "" } })
-
     await act(async () => {
-      secondPatch.resolve(makeAxiosResponse({ success: true }))
-      await secondPatch.promise
+      secondPatch.reject(makeAxiosStatusError(500, "Database unavailable"))
+      await secondPatch.promise.catch(() => undefined)
     })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["admin", "users"] })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["schedule", "teacher-accounts"] })
+    expect(invalidateSpy).not.toHaveBeenCalled()
 
-    invalidateSpy.mockClear()
     await act(async () => {
       firstPatch.resolve(makeAxiosResponse({ success: true }))
       await firstPatch.promise
     })
-    expect(invalidateSpy).not.toHaveBeenCalled()
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["admin", "users"] })
   })
 
   it("does not invalidate queries when a group change resolves after session epoch invalidation", async () => {
