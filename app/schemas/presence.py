@@ -19,6 +19,6 @@ class HubPresenceChange(SecureBaseModel):
 
 
 class HubPresenceReport(SecureBaseModel):
-    """ws-hub sends at most 200 people in one report."""
+    """Presence changes reported by ws-hub (hub batches at most 200; schema accepts up to 500)."""
 
     changes: list[HubPresenceChange] = Field(max_length=500)
