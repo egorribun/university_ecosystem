@@ -891,4 +891,54 @@ describe("Select — empty options", () => {
     fireEvent.keyDown(secondButton, { key: "ArrowUp" })
     expect(secondButton).toHaveAttribute("aria-activedescendant", "empty-up-option-0")
   })
+
+  it("hides a stale active descendant and clamps ArrowUp when options shrink", () => {
+    const view = render(<Select id="sel" options={OPTIONS} />)
+    const btn = trigger()
+    fireEvent.click(btn)
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(2))
+
+    view.rerender(<Select id="sel" options={[OPTIONS[0]!]} />)
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    fireEvent.keyDown(btn, { key: "ArrowUp" })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(0))
+  })
+
+  it("clamps ArrowDown to the last remaining option after options shrink", () => {
+    const view = render(<Select id="sel" options={OPTIONS} />)
+    const btn = trigger()
+    fireEvent.click(btn)
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+
+    view.rerender(<Select id="sel" options={[OPTIONS[0]!]} />)
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(0))
+  })
+
+  it("keeps active index undefined across empty navigation after options shrink", () => {
+    const view = render(<Select id="sel" options={OPTIONS} />)
+    const btn = trigger()
+    fireEvent.click(btn)
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+
+    view.rerender(<Select id="sel" options={[]} />)
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    fireEvent.keyDown(btn, { key: "ArrowUp" })
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    view.rerender(<Select id="sel" options={OPTIONS} />)
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(0))
+  })
 })

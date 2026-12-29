@@ -174,11 +174,11 @@ const Select = ({
           openListbox()
         } else {
           setActiveIndex((previous) =>
-            previous === undefined
-              ? options.length > 0
+            options.length === 0
+              ? undefined
+              : previous === undefined
                 ? 0
-                : undefined
-              : Math.min(previous + 1, options.length - 1)
+                : Math.min(previous + 1, options.length - 1)
           )
         }
         break
@@ -189,11 +189,11 @@ const Select = ({
           openListbox()
         } else {
           setActiveIndex((previous) =>
-            previous === undefined
-              ? options.length > 0
+            options.length === 0
+              ? undefined
+              : previous === undefined
                 ? 0
-                : undefined
-              : Math.max(previous - 1, 0)
+                : Math.max(Math.min(previous - 1, options.length - 1), 0)
           )
         }
         break
@@ -242,7 +242,9 @@ const Select = ({
         // The listbox exists only while open; never reference a missing element.
         aria-controls={isOpen ? listboxId : undefined}
         aria-activedescendant={
-          isOpen && activeIndex !== undefined ? computeOptionId(activeIndex) : undefined
+          isOpen && activeIndex !== undefined && activeIndex < options.length
+            ? computeOptionId(activeIndex)
+            : undefined
         }
         aria-labelledby={ariaLabelledBy}
         aria-describedby={ariaDescribedBy}
