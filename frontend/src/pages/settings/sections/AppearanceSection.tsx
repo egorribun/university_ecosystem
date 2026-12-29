@@ -62,6 +62,7 @@ export function AppearanceSection(_props: SettingsSectionProps) {
             >
               <RadioGroup
                 name="language"
+                aria-label={t("settings:appearance.language.title")}
                 value={language}
                 onChange={handleLanguageChange}
                 className="flex flex-col gap-1.5"
@@ -87,6 +88,7 @@ export function AppearanceSection(_props: SettingsSectionProps) {
             >
               <RadioGroup
                 name="theme"
+                aria-label={t("settings:appearance.theme.title")}
                 value={theme}
                 onChange={handleThemeChange}
                 className="flex flex-col gap-1.5"

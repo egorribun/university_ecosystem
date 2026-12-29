@@ -516,11 +516,14 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
 
   it("holds unbound records even when a live window answers the credential request", async () => {
     stubWindows([answeringWindow()])
-    await addRecord(STORES.REPORT, reportRecord(queuedRecord({ sessionNonce: undefined })))
+    await addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ sessionNonce: undefined, timestamp: NOW }))
+    )
     await storePendingReport({
       url: "http://localhost/page",
       reportUrl: "/api/v1/report",
-      timestamp: 1,
+      timestamp: NOW,
       payload: {},
     })
     const fetchMock = vi.fn()

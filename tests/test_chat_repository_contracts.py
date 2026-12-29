@@ -486,7 +486,7 @@ async def test_a_write_reports_the_rows_it_changed(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("rowcount", "affected"), [(-1, 0), (0, 0), (2, 2)])
+@pytest.mark.parametrize(("rowcount", "affected"), [(-1, 0), (None, 0), (0, 0), (2, 2)])
 async def test_bulk_writes_never_report_a_negative_count(rowcount, affected):
     session = MagicMock()
     session.execute = AsyncMock(return_value=MagicMock(rowcount=rowcount))
@@ -496,6 +496,8 @@ async def test_bulk_writes_never_report_a_negative_count(rowcount, affected):
     assert await repo.delete_messages([uuid.uuid4()]) == affected
     _, read = await repo.mark_messages_read(uuid.uuid4(), uuid.uuid4())
     assert read == affected
+    assert await repo.remove_reaction(uuid.uuid4(), uuid.uuid4(), "👍") == affected
+    assert await repo.remove_participant(uuid.uuid4(), uuid.uuid4()) == affected
 
 
 @pytest.mark.asyncio
@@ -593,6 +595,14 @@ async def test_group_read_counts_from_this_members_mark_in_this_chat(
         (chat.id, peer.id): _BASE,
         (other_chat.id, me.id): _BASE,
     }
+    group_flags = (
+        await db_session.execute(
+            select(Message.read_status, Message.read_at).where(
+                Message.chat_id == chat.id
+            )
+        )
+    ).all()
+    assert all(row.read_status is False and row.read_at is None for row in group_flags)
 
 
 @pytest.mark.asyncio
@@ -631,6 +641,8 @@ async def test_the_presence_audience_holds_only_people_sharing_a_chat(
     [
         ("get_send_receipt", ("chat", "user", "digest")),
         ("get_chats_for_user", ("user", None, 5)),
+        ("mark_messages_read", ("chat", "user", "dm")),
+        ("create_send_receipt", ("chat", "user", "digest", "msg")),
     ],
 )
 async def test_a_postgresql_read_is_bound_to_the_asking_user(method, arguments):
@@ -639,11 +651,13 @@ async def test_a_postgresql_read_is_bound_to_the_asking_user(method, arguments):
     session.get_bind = MagicMock()
     session.get_bind.return_value.dialect.name = "postgresql"
     session.in_transaction = MagicMock(return_value=True)
-    empty = MagicMock()
+    session.add = MagicMock()
+    session.scalar = AsyncMock(return_value=_BASE)
+    empty = MagicMock(rowcount=0)
     empty.all.return_value = []
     empty.one_or_none.return_value = None
     session.execute = AsyncMock(return_value=empty)
-    values = {"chat": chat_id, "user": user_id, "digest": "d"}
+    values = {"chat": chat_id, "user": user_id, "digest": "d", "msg": uuid.uuid4()}
 
     await getattr(ChatRepository(session), method)(
         *(

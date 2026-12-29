@@ -234,6 +234,8 @@ describe("usePushPreferences notifications flow", () => {
     expect(ensurePushSubscriptionMock).toHaveBeenCalledOnce()
     expect(ensurePushSubscriptionMock).toHaveBeenCalledWith({
       registration,
+      owner: "123",
+      droppedEndpoint: undefined,
       requestPermission: false,
       connect: { timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS, onRetry: expect.any(Function) },
     })

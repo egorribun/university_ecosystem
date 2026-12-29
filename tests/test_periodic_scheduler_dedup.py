@@ -117,3 +117,28 @@ async def test_task_queue_stream_config_sets_one_hour_duplicate_window(
     }
     assert "TASK_QUEUE" in configs
     assert configs["TASK_QUEUE"].duplicate_window == 3600
+
+
+_HOURLY_TASK_NAMES = (
+    "cleanup_stories_task",
+    "cleanup_password_reset_tokens_task",
+    "cleanup_email_change_tokens_task",
+    "cleanup_mfa_challenges_task",
+)
+
+
+@pytest.mark.asyncio
+async def test_periodic_scheduler_formats_exact_msg_id_and_resets_context_var(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instant = datetime(2026, 11, 29, 3, 15, tzinfo=UTC)
+
+    published = await _run_scheduler_once(monkeypatch, instant)
+
+    expected = {
+        f"{broker._subject_prefix}.app.tasks.cleanups.{name}": (
+            f"periodic:{name}:2026-333-3"
+        )
+        for name in _HOURLY_TASK_NAMES
+    }
+    assert published == expected

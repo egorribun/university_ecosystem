@@ -164,7 +164,8 @@ export function initPushHandlers() {
       const hasRecipientBoundMetadata =
         (payload.data?.type !== undefined && payload.data.type !== "default") ||
         "recipientUserId" in notificationData ||
-        typeof notificationData.notificationId === "string"
+        typeof notificationData.notificationId === "string" ||
+        "announcementKey" in notificationData
 
       if (hasRecipientBoundMetadata) {
         const decision = await checkNativeNotificationRecipient(notificationData.recipientUserId)

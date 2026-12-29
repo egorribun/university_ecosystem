@@ -596,4 +596,203 @@ describe("MessengerContext presence synchronization", () => {
       vi.useRealTimers()
     }
   })
+
+  const makeChatsPage = (items: Chat[], has_more = false, next_cursor: string | null = null) => ({
+    items,
+    has_more,
+    next_cursor,
+  })
+  const initialPeer: PresenceStatus = { active: false, last_seen_at: "2026-12-01T10:00:00Z" }
+  const livePeer: PresenceStatus = { active: true, last_seen_at: null }
+
+  const startRefetchWithPresence = async (emitBeforeRefetch: boolean) => {
+    mocks.getChats.mockResolvedValueOnce(
+      makeChatsResponse([makeChat({ unreadCount: 1, presence: { "peer-1": initialPeer } })])
+    )
+    const view = mountWithScreenQuery()
+    await waitFor(() => expect(view.getLatest().presenceMap["peer-1"]).toEqual(initialPeer))
+    if (emitBeforeRefetch) {
+      act(() => emitPresence("peer-1", true, null))
+      expect(view.getLatest().presenceMap["peer-1"]).toEqual(livePeer)
+    }
+    const inFlight = createDeferred<ChatsListResponse>()
+    mocks.getChats.mockReturnValueOnce(inFlight.promise)
+    let refetchPromise: Promise<unknown> | undefined
+    act(() => {
+      refetchPromise = view.refetchChats()
+    })
+    await waitFor(() => expect(mocks.getChats).toHaveBeenCalledTimes(2))
+    if (!emitBeforeRefetch) {
+      act(() => emitPresence("peer-1", true, null))
+      expect(view.getLatest().presenceMap["peer-1"]).toEqual(livePeer)
+    }
+    return {
+      ...view,
+      resolveRefetch: async (unreadCount: number, lastSeen: string) => {
+        const presence = { "peer-1": { active: false, last_seen_at: lastSeen } }
+        await act(async () => {
+          inFlight.resolve(makeChatsResponse([makeChat({ unreadCount, presence })]))
+          await refetchPromise
+        })
+        await waitFor(() => expect(view.getLatest().unreadCount).toBe(unreadCount))
+      },
+      finish: async () => {
+        await act(async () => {
+          inFlight.resolve(makeChatsResponse([]))
+          await refetchPromise
+        })
+        view.queryClient.clear()
+      },
+    }
+  }
+
+  it("ignores fetch events from other chat queries during a chats refetch", async () => {
+    const ctx = await startRefetchWithPresence(false)
+    const detailFetch = createDeferred<Chat>()
+    let detailPromise: Promise<Chat> | undefined
+    try {
+      act(() => {
+        detailPromise = ctx.queryClient.fetchQuery({
+          queryKey: ["chats", "chat-1"],
+          queryFn: () => detailFetch.promise,
+        })
+      })
+      await ctx.resolveRefetch(2, "2026-12-01T10:02:00Z")
+      expect(ctx.getLatest().presenceMap["peer-1"]).toEqual(livePeer)
+    } finally {
+      await act(async () => {
+        detailFetch.resolve(makeChat({ id: "chat-1" }))
+        await detailPromise
+      })
+      await ctx.finish()
+    }
+  })
+
+  it.each(["manual cache write", "cache invalidation"] as const)(
+    "does not let a %s consume an in-flight chats fetch sequence",
+    async (kind) => {
+      const ctx = await startRefetchWithPresence(true)
+      try {
+        if (kind === "manual cache write") {
+          act(() => {
+            ctx.queryClient.setQueryData<ChatsListResponse>(["chats"], (old) =>
+              old
+                ? {
+                    ...old,
+                    items: old.items.map((c) =>
+                      c.id === "chat-1" ? { ...c, unread_count: 5 } : c
+                    ),
+                  }
+                : old
+            )
+          })
+          await waitFor(() => expect(ctx.getLatest().unreadCount).toBe(5))
+        } else {
+          await act(async () => {
+            await ctx.queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
+          })
+        }
+        await ctx.resolveRefetch(9, "2026-12-01T10:05:00Z")
+        expect(ctx.getLatest().presenceMap["peer-1"]).toEqual({
+          active: false,
+          last_seen_at: "2026-12-01T10:05:00Z",
+        })
+      } finally {
+        await ctx.finish()
+      }
+    }
+  )
+
+  it("refreshes all loaded chat pages and forwards AbortSignal", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    })
+    const initialChats = Array.from({ length: 21 }, (_, i) => makeChat({ id: `chat-${i}` }))
+    queryClient.setQueryData(["chats"], makeChatsPage(initialChats, true, "stale-cursor"))
+    const page1 = createDeferred<ChatsListResponse>()
+    const page2 = createDeferred<ChatsListResponse>()
+    const page3 = createDeferred<ChatsListResponse>()
+    mocks.getChats
+      .mockReturnValueOnce(page1.promise)
+      .mockReturnValueOnce(page2.promise)
+      .mockReturnValueOnce(page3.promise)
+    const state: { latest: ReturnType<typeof useMessenger> | null } = { latest: null }
+    const onValue = (value: ReturnType<typeof useMessenger>) => {
+      state.latest = value
+    }
+    try {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MessengerProvider>
+            <MessengerProbe onValue={onValue} />
+          </MessengerProvider>
+        </QueryClientProvider>
+      )
+      await waitFor(() => expect(mocks.getChats).toHaveBeenCalledTimes(1))
+      await act(async () => {
+        page1.resolve(makeChatsPage(initialChats.slice(0, 20), true, "page-2"))
+        await page1.promise
+      })
+      await waitFor(() => expect(mocks.getChats).toHaveBeenCalledTimes(2))
+      expect(mocks.getChats.mock.calls[1]?.[0]).toBe("page-2")
+      await act(async () => {
+        page2.resolve(makeChatsPage([makeChat({ id: "chat-20", unreadCount: 4 })]))
+        await page2.promise
+      })
+      await waitFor(() => expect(state.latest?.unreadCount).toBe(4))
+
+      act(() => {
+        void queryClient.refetchQueries({ queryKey: ["chats"] })
+      })
+      await waitFor(() => expect(mocks.getChats).toHaveBeenCalledTimes(3))
+      const signal: unknown = mocks.getChats.mock.calls[2]?.[2]
+      if (!(signal instanceof AbortSignal)) throw new Error("Expected AbortSignal")
+      expect(signal.aborted).toBe(false)
+      await act(async () => {
+        await queryClient.cancelQueries({ queryKey: ["chats"] })
+      })
+      expect(signal.aborted).toBe(true)
+    } finally {
+      page1.resolve(makeChatsResponse([]))
+      page2.resolve(makeChatsResponse([]))
+      page3.resolve(makeChatsResponse([]))
+      queryClient.clear()
+    }
+  })
+
+  it("refreshes LRU recency when a fetched chat updates a peer at 500 entries", async () => {
+    const initialPresence: Record<string, PresenceStatus> = Object.fromEntries(
+      Array.from({ length: 500 }, (_, i): [string, PresenceStatus] => [`peer-${i}`, initialPeer])
+    )
+    const refreshed: PresenceStatus = { active: true, last_seen_at: "2026-12-01T11:00:00Z" }
+    const newest: PresenceStatus = { active: true, last_seen_at: "2026-12-01T11:05:00Z" }
+    mocks.getChats
+      .mockResolvedValueOnce(
+        makeChatsResponse([makeChat({ unreadCount: 1, presence: initialPresence })])
+      )
+      .mockResolvedValueOnce(
+        makeChatsResponse([makeChat({ unreadCount: 2, presence: { "peer-0": refreshed } })])
+      )
+      .mockResolvedValueOnce(
+        makeChatsResponse([makeChat({ unreadCount: 3, presence: { "peer-500": newest } })])
+      )
+    const { queryClient, getLatest, refetchChats } = mountWithScreenQuery()
+    try {
+      await waitFor(() => expect(Object.keys(getLatest().presenceMap)).toHaveLength(500))
+      await act(async () => {
+        await refetchChats()
+      })
+      await waitFor(() => expect(getLatest().unreadCount).toBe(2))
+      await act(async () => {
+        await refetchChats()
+      })
+      await waitFor(() => expect(getLatest().unreadCount).toBe(3))
+      expect(Object.keys(getLatest().presenceMap)).toHaveLength(500)
+      expect(getLatest().presenceMap["peer-1"]).toBeUndefined()
+      expect(getLatest().presenceMap["peer-0"]).toEqual(refreshed)
+      expect(getLatest().presenceMap["peer-500"]).toEqual(newest)
+    } finally {
+      queryClient.clear()
+    }
+  })
 })

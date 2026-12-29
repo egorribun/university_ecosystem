@@ -75,6 +75,10 @@ function requireCurrentSession(ownsSession: () => boolean) {
 // earlier would undo the change, so their reads go to the server.
 const ownWrites = new Map<string, () => boolean>()
 
+function recordOwnWrite(newsId: string, ownsSession: () => boolean) {
+  if (ownsSession()) ownWrites.set(newsId, ownsSession)
+}
+
 // Numbers the page requests, to tell which were made after a post was confirmed.
 let readCount = 0
 
@@ -439,7 +443,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       await api.post(`/news/${newsId}/like`)
     },
     onSuccess: (_data, { ownsSession }) => {
-      ownWrites.set(newsId, ownsSession)
+      recordOwnWrite(newsId, ownsSession)
     },
     onMutate: async ({ ownsSession }) => {
       const write = await beginWrite(ownsSession)
@@ -553,7 +557,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       return res.data
     },
     onSuccess: (_data, { ownsSession }) => {
-      ownWrites.set(newsId, ownsSession)
+      recordOwnWrite(newsId, ownsSession)
     },
     onMutate: async ({ commentId, content, ownsSession }) => {
       const write = await beginWrite(ownsSession)
@@ -586,7 +590,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       }
     },
     onSuccess: (_data, { ownsSession }) => {
-      ownWrites.set(newsId, ownsSession)
+      recordOwnWrite(newsId, ownsSession)
     },
     onMutate: async ({ commentId, ownsSession }) => {
       const write = await beginWrite(ownsSession)

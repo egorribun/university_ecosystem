@@ -322,7 +322,7 @@ async def test_hidden_event_is_excluded_from_my_events(
     assert [event.title for event, _attendance, _count in rows] == ["Visible"]
 
 
-@pytest.mark.parametrize("limit", [True, 0, 102, "100"])
+@pytest.mark.parametrize("limit", [True, False, -1, 0, 102, "100"])
 @pytest.mark.asyncio
 async def test_user_attended_event_query_rejects_unbounded_limits(
     event_repo_db, limit: Any

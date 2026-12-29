@@ -56,6 +56,7 @@ async def test_receipt_cleanup_materializes_no_more_than_100_candidate_ids(
     )
 
     assert deleted == len(deleted_ids)
+    assert session.execute.await_args_list[0].args[1] == {"uid": str(user_id)}
     candidate_statement = session.scalars.await_args.args[0]
     candidate_sql = str(
         candidate_statement.compile(

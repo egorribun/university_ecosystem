@@ -23,6 +23,15 @@ def test_day_and_month_follow_the_reader(locale: str | None, expected: str) -> N
     assert format_day_month(datetime(2026, 3, 5), locale=locale) == expected
 
 
+def test_english_month_abbreviations_cover_all_twelve_months() -> None:
+    months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+    actual = [
+        format_day_month(datetime(2026, month, 7), locale="en")
+        for month in range(1, 13)
+    ]
+    assert actual == [f"{name} 7" for name in months]
+
+
 @pytest.mark.parametrize("scenario", ["schedule.reminder", "events.new"])
 @pytest.mark.parametrize(("locale", "day"), [("ru", "05.03"), ("en", "Mar 5")])
 def test_notification_bodies_write_the_date_for_the_reader(

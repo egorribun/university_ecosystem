@@ -150,8 +150,13 @@ async def test_auth_email_kept_for_redelivery_is_not_erased(
 
 @pytest.mark.parametrize(
     "failure",
-    [nats.errors.Error(MARKER), TimeoutError(MARKER), KeyError(MARKER)],
-    ids=["nats", "timeout", "missing_success"],
+    [
+        nats.errors.Error(MARKER),
+        TimeoutError(MARKER),
+        KeyError(MARKER),
+        ValueError(MARKER),
+    ],
+    ids=["nats", "timeout", "missing_success", "value"],
 )
 async def test_erase_failure_is_logged_by_type_only(failure: Exception) -> None:
     broker = NatsTaskBroker()

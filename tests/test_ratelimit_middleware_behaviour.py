@@ -725,3 +725,59 @@ async def test_fallback_reports_effective_halved_limit_in_headers_and_logs(
     ]
     assert len(exceeded_warnings) == 1
     assert exceeded_warnings[0]["positional_args"][-1] == 5
+
+
+class _BudgetStrategy:
+    def __init__(self, budget: int) -> None:
+        self._budget = budget
+        self._counts: dict[str, int] = {}
+        self.calls: list[tuple[str, int, int, bool]] = []
+
+    async def check(
+        self,
+        key: str,
+        limit: int,
+        window_seconds: int,
+        *,
+        record: bool = True,
+    ) -> RateLimitInfo:
+        self.calls.append((key, limit, window_seconds, record))
+        used = self._counts.get(key, 0)
+        if used >= self._budget:
+            return RateLimitInfo(allowed=False, remaining=0, retry_after=window_seconds)
+        if record:
+            used += 1
+            self._counts[key] = used
+        return RateLimitInfo(
+            allowed=True,
+            remaining=max(self._budget - used, 0),
+            retry_after=0,
+        )
+
+
+@pytest.mark.asyncio
+async def test_redis_healthy_path_peeks_uncounted_requests_without_consuming_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    breaker = RedisCircuitBreaker(failure_threshold=5, recovery_timeout=60.0)
+    monkeypatch.setattr(middleware_module, "get_circuit_breaker", lambda: breaker)
+    strategy = _BudgetStrategy(budget=2)
+    middleware = RateLimitMiddleware(
+        _ok_app,
+        storage_backend="redis",
+        limit=2,
+        window_seconds=60,
+        endpoint_limits=(EndpointRateLimit("/", 2, 60),),
+        uncounted=_is_lookup,
+    )
+    middleware._strategy = strategy
+
+    statuses = [
+        (await _call_middleware(middleware, _http_scope(path="/lookup")))[0]
+        for _ in range(5)
+    ]
+
+    assert statuses == [200] * 5
+    assert len(strategy.calls) == 5
+    assert all(record is False for _, _, _, record in strategy.calls)
+    assert breaker.state is CircuitState.CLOSED
