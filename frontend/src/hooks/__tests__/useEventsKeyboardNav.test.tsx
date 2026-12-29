@@ -327,17 +327,30 @@ describe("useEventsKeyboardNav", () => {
   // -------------------------------------------------------------------------
   it("removes the keydown listener on unmount (line 84)", () => {
     const { result, unmount } = renderHook(() => useEventsKeyboardNav(ITEMS))
+    const first = document.createElement("div")
+    const second = document.createElement("div")
+    const scrollSpy = vi.fn()
+    first.scrollIntoView = scrollSpy
+    second.scrollIntoView = scrollSpy
+
+    act(() => {
+      result.current.registerRef(0, first)
+      result.current.registerRef(1, second)
+    })
 
     dispatchKey("j")
     expect(result.current.activeIndex).toBe(0)
+    expect(scrollSpy).toHaveBeenCalledTimes(1)
+    scrollSpy.mockClear()
 
     unmount()
 
-    // after unmount the handler is gone — dispatching must not throw / nothing observable
-    const before = result.current.activeIndex
-    dispatchKey("j")
-    // result.current is frozen at last render; this only asserts no error is thrown
-    expect(result.current.activeIndex).toBe(before)
+    const downEvent = dispatchKey("j")
+    const enterEvent = dispatchKey("Enter")
+    expect(downEvent.defaultPrevented).toBe(false)
+    expect(enterEvent.defaultPrevented).toBe(false)
+    expect(scrollSpy).not.toHaveBeenCalled()
+    expect(mockNavigateFn).not.toHaveBeenCalled()
   })
 
   // -------------------------------------------------------------------------

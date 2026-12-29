@@ -24,12 +24,13 @@ const ITEMS: NewsItem[] = [{ id: "a" }, { id: "b" }, { id: "c" }]
 // Default dispatch goes through a real <body>-attached element so the event
 // bubbles to the document listener with a proper HTMLElement target (the source
 // calls e.target.closest / e.target.tagName, which Document lacks in jsdom).
-function dispatchKey(key: string, target?: EventTarget) {
+function dispatchKey(key: string, target?: EventTarget): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
   act(() => {
-    const event = new KeyboardEvent("keydown", { key, bubbles: true })
     const emitter = (target as Element | undefined) ?? document.body
     emitter.dispatchEvent(event)
   })
+  return event
 }
 
 describe("useNewsKeyboardNav", () => {
@@ -370,15 +371,30 @@ describe("useNewsKeyboardNav", () => {
   // -------------------------------------------------------------------------
   it("removes the keydown listener on unmount (line 80)", () => {
     const { result, unmount } = renderHook(() => useNewsKeyboardNav(ITEMS))
+    const first = document.createElement("div")
+    const second = document.createElement("div")
+    const scrollSpy = vi.fn()
+    first.scrollIntoView = scrollSpy
+    second.scrollIntoView = scrollSpy
+
+    act(() => {
+      result.current.registerRef(0, first)
+      result.current.registerRef(1, second)
+    })
 
     dispatchKey("j")
     expect(result.current.activeIndex).toBe(0)
+    expect(scrollSpy).toHaveBeenCalledTimes(1)
+    scrollSpy.mockClear()
 
     unmount()
 
-    const before = result.current.activeIndex
-    dispatchKey("j")
-    expect(result.current.activeIndex).toBe(before)
+    const downEvent = dispatchKey("j")
+    const enterEvent = dispatchKey("Enter")
+    expect(downEvent.defaultPrevented).toBe(false)
+    expect(enterEvent.defaultPrevented).toBe(false)
+    expect(scrollSpy).not.toHaveBeenCalled()
+    expect(mockNavigateFn).not.toHaveBeenCalled()
   })
 
   // -------------------------------------------------------------------------
