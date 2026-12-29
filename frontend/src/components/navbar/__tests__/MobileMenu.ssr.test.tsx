@@ -16,7 +16,7 @@ vi.mock("@/hooks/useSwipeGesture", () => ({
   useSwipeGesture: () => ({ dragOffset: 0, handlers: {} }),
 }))
 
-import { MobileMenu } from "@/components/navbar/MobileMenu"
+import MobileMenu from "@/components/navbar/MobileMenu"
 
 describe("MobileMenu SSR", () => {
   it("keeps the closed drawer placeholder during server rendering even when open", () => {
@@ -30,7 +30,6 @@ describe("MobileMenu SSR", () => {
         user={null}
         isAuth={false}
         prefersReducedMotion={false}
-        drawerTrapRef={{ current: null }}
       />
     )
     expect(html).toBe('<div id="mobile-drawer" hidden=""></div>')

@@ -15,6 +15,8 @@ function createMemoryCaches() {
       put: async (req: Request, res: Response) => {
         store!.set(req.url, res.clone())
       },
+      keys: async () => [...store!.keys()].map((url) => new Request(url)),
+      delete: async (req: Request) => store!.delete(req.url),
     }
   }
   return {
@@ -30,7 +32,6 @@ describe("handleMediaRequest session suspension and null-scope fence", () => {
   let cachesMock: ReturnType<typeof createMemoryCaches>
 
   beforeEach(async () => {
-    vi.useFakeTimers()
     cachesMock = createMemoryCaches()
     vi.stubGlobal("caches", cachesMock)
     vi.stubGlobal("self", {
@@ -52,13 +53,14 @@ describe("handleMediaRequest session suspension and null-scope fence", () => {
       },
     })
     await clearSessionCaches()
+    vi.useFakeTimers()
   })
 
   afterEach(async () => {
+    vi.useRealTimers()
     await clearSessionCaches()
     vi.stubGlobal("fetch", originalFetch)
     vi.unstubAllGlobals()
-    vi.useRealTimers()
   })
 
   it("does not abort an in-flight media read during same-session suspend and restore", async () => {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createElement, type HTMLAttributes, type ReactNode } from "react"
@@ -16,6 +16,10 @@ const translationState = vi.hoisted(() => ({
 
 const overlayState = vi.hoisted(() => ({
   setOverlayState: vi.fn(),
+}))
+
+const trapState = vi.hoisted(() => ({
+  lastTrap: undefined as { deactivate: () => void } | undefined,
 }))
 
 const swipeState = vi.hoisted(() => ({
@@ -113,6 +117,24 @@ vi.mock("@tanstack/react-router", () => ({
 
 vi.mock("@/contexts/AppShellContext", () => ({ useAppShell: () => overlayState }))
 
+vi.mock("focus-trap", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("focus-trap")>()
+  return {
+    ...actual,
+    createFocusTrap: (
+      container: Parameters<typeof actual.createFocusTrap>[0],
+      options: Parameters<typeof actual.createFocusTrap>[1]
+    ) => {
+      const trap = actual.createFocusTrap(container, {
+        ...options,
+        tabbableOptions: { displayCheck: "none" },
+      })
+      trapState.lastTrap = trap
+      return trap
+    },
+  }
+})
+
 vi.mock("@/hooks/useSwipeGesture", () => ({
   useSwipeGesture: (config: typeof swipeState.config) => {
     swipeState.config = config
@@ -155,7 +177,7 @@ vi.mock("@/components/navbar/MobileDrawerQuickActions", () => ({
   ),
 }))
 
-import { clickGlobalNotifications, getMobileDrawerOffset, MobileMenu } from "../MobileMenu"
+import MobileMenu, { clickGlobalNotifications, getMobileDrawerOffset } from "../MobileMenu"
 
 const links = [
   { to: "/", label: "Home" },
@@ -169,14 +191,17 @@ beforeEach(() => {
   motionState.entries.length = 0
   translationState.useTranslation.mockClear()
   overlayState.setOverlayState.mockClear()
+  trapState.lastTrap = undefined
   swipeState.config = undefined
   swipeState.dragOffset = 12
 })
 
+const getActiveElement = (): HTMLElement | null =>
+  document.activeElement instanceof HTMLElement ? document.activeElement : null
+
 function renderMenu(overrides: Partial<React.ComponentProps<typeof MobileMenu>> = {}) {
   const onClose = vi.fn()
   const go = vi.fn()
-  const drawerTrapRef = { current: null }
   const props = {
     isOpen: true,
     onClose,
@@ -186,7 +211,6 @@ function renderMenu(overrides: Partial<React.ComponentProps<typeof MobileMenu>> 
     user,
     isAuth: true,
     prefersReducedMotion: false,
-    drawerTrapRef,
     ...overrides,
   }
   return { onClose, go, props, ...render(<MobileMenu {...props} />) }
@@ -371,7 +395,6 @@ describe("MobileMenu closure paths", () => {
         user={user}
         isAuth
         prefersReducedMotion={false}
-        drawerTrapRef={{ current: null }}
       />
     )
     swipeState.config?.onSwipeClose()
@@ -388,7 +411,6 @@ describe("MobileMenu closure paths", () => {
         user={null}
         isAuth={false}
         prefersReducedMotion={false}
-        drawerTrapRef={{ current: null }}
       />
     )
     expect(overlayState.setOverlayState).toHaveBeenLastCalledWith("mobile-drawer", null)
@@ -450,7 +472,6 @@ describe("MobileMenu closure paths", () => {
         user={null}
         isAuth={false}
         prefersReducedMotion={false}
-        drawerTrapRef={{ current: null }}
       />
     )
 
@@ -534,5 +555,50 @@ describe("MobileMenu closure paths", () => {
       { duration: 0 },
       { duration: 0 },
     ])
+  })
+
+  it("traps focus while open, ignores prevented Escape deactivation, closes on trap deactivation, and returns focus to opener", async () => {
+    const user = userEvent.setup()
+    const opener = document.createElement("button")
+    opener.type = "button"
+    opener.textContent = "Open menu"
+    document.body.append(opener)
+
+    try {
+      const { onClose, props, rerender } = renderMenu({ isOpen: false })
+      opener.focus()
+      expect(opener).toHaveFocus()
+
+      rerender(<MobileMenu {...props} isOpen />)
+      const dialog = screen.getByRole("dialog", { name: "navigation:aria.mobileMenu" })
+      await waitFor(() => expect(dialog).toContainElement(getActiveElement()))
+
+      await user.tab()
+      expect(dialog).toContainElement(getActiveElement())
+
+      await user.tab({ shift: true })
+      expect(dialog).toContainElement(getActiveElement())
+
+      const preventedEscape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+      preventedEscape.preventDefault()
+      dialog.dispatchEvent(preventedEscape)
+      expect(onClose).not.toHaveBeenCalled()
+      expect(dialog).toContainElement(getActiveElement())
+
+      expect(trapState.lastTrap).toBeDefined()
+      act(() => {
+        trapState.lastTrap?.deactivate()
+      })
+      expect(onClose).toHaveBeenCalledOnce()
+
+      rerender(<MobileMenu {...props} isOpen={false} />)
+      await waitFor(() => expect(opener).toHaveFocus())
+    } finally {
+      opener.remove()
+    }
   })
 })

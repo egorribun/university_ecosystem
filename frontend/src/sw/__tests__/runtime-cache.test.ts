@@ -31,7 +31,12 @@ vi.mock("workbox-strategies", () => ({
     }
   },
 }))
-vi.mock("workbox-expiration", () => ({ ExpirationPlugin: class {} }))
+vi.mock("workbox-expiration", () => ({
+  ExpirationPlugin: class {},
+  CacheExpiration: class {
+    delete = async () => undefined
+  },
+}))
 vi.mock("../precaching", () => ({ initPrecaching: vi.fn() }))
 vi.mock("../media", () => ({ initMediaCaching: vi.fn(), handleMediaRequest: vi.fn() }))
 vi.mock("../push", () => ({ initPushHandlers: vi.fn() }))

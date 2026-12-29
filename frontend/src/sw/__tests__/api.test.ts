@@ -18,6 +18,7 @@ import { deferred } from "@/tests/helpers/testHarness"
 
 const registeredRoutes: Array<{ matchFn: (...args: any[]) => boolean; handler: any }> = []
 const networkFirstOptions: Array<Record<string, unknown>> = []
+const deletedMetadataCaches: string[] = []
 let networkFirstHandleResult: Response | Promise<Response> = new Response(
   JSON.stringify({ ok: true }),
   { status: 200, headers: { "Content-Type": "application/json" } }
@@ -65,6 +66,18 @@ vi.mock("workbox-expiration", () => ({
 
     constructor(readonly opts: unknown) {}
   },
+  CacheExpiration: class CacheExpirationMock {
+    readonly type = "CacheExpiration"
+
+    constructor(
+      readonly cacheName: string,
+      readonly config: unknown
+    ) {}
+
+    readonly delete = vi.fn(async () => {
+      deletedMetadataCaches.push(this.cacheName)
+    })
+  },
 }))
 
 vi.mock("./logger", () => ({
@@ -110,6 +123,7 @@ let mod: typeof import("../api")
 beforeEach(async () => {
   registeredRoutes.length = 0
   networkFirstOptions.length = 0
+  deletedMetadataCaches.length = 0
   networkFirstHandleResult = new Response(JSON.stringify({ ok: true }), { status: 200 })
   vi.resetModules()
   // Fresh import so initApiCaching re-registers all routes cleanly
@@ -216,6 +230,13 @@ describe("clearSessionCaches", () => {
     expect(deletedCaches).toContain("api-news-interactions")
     expect(deletedCaches).toContain("api-events-cache")
     expect(deletedCaches).not.toContain("fonts-cache")
+    expect(deletedMetadataCaches).toContain("api-cache")
+    expect(deletedMetadataCaches).toContain("api-cache:user-42")
+    expect(deletedMetadataCaches).toContain("media-private:avatar")
+    expect(deletedMetadataCaches).toContain("api-news-cache")
+    expect(deletedMetadataCaches).toContain("api-news-interactions")
+    expect(deletedMetadataCaches).toContain("api-events-cache")
+    expect(deletedMetadataCaches).not.toContain("fonts-cache")
   })
 
   it("purges the shared media cache but not its versioned successor", async () => {
@@ -228,6 +249,7 @@ describe("clearSessionCaches", () => {
     await mod.clearSessionCaches()
 
     expect(deletedCaches).toEqual(["media-public"])
+    expect(deletedMetadataCaches).toEqual(["media-public"])
   })
 
   it("is a no-op when there are no matching caches", async () => {
@@ -237,6 +259,7 @@ describe("clearSessionCaches", () => {
     await mod.clearSessionCaches()
 
     expect(cachesMock.delete).not.toHaveBeenCalled()
+    expect(deletedMetadataCaches).toEqual([])
   })
 
   it("handles an empty cache list gracefully", async () => {
@@ -576,10 +599,12 @@ describe("initApiCaching — route matching", () => {
 
       await plugin.cacheDidUpdate()
       expect(deletedCaches).toEqual([])
+      expect(deletedMetadataCaches).toEqual([])
 
       mod.setSessionHash(null)
       await plugin.cacheDidUpdate()
       expect(deletedCaches).toEqual([cacheName])
+      expect(deletedMetadataCaches).toEqual([cacheName])
     })
 
     it("rejects a response that arrives after its session ended", async () => {
