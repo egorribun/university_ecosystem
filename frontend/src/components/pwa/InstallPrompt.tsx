@@ -367,7 +367,7 @@ export default function InstallPrompt() {
             animate="animate"
             exit="exit"
             transition={reducedMotionTransition(prefersReducedMotion, undefined)}
-            className="fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)] right-4 left-4 sm:bottom-6 sm:left-auto sm:right-6 z-toast w-auto max-w-[24rem] pointer-events-none"
+            className="fixed bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)] right-4 left-4 md:bottom-6 sm:left-auto sm:right-6 z-toast w-auto max-w-[24rem] pointer-events-none"
             style={
               visualViewportPanel
                 ? {

@@ -141,6 +141,20 @@ describe("InstallPrompt", () => {
     expect(screen.getByText("system:installPrompt.install")).toBeInTheDocument()
   })
 
+  it("clears the mobile bottom navigation for the install prompt panel", async () => {
+    render(<InstallPrompt />)
+    await fireBeforeInstallPrompt()
+
+    const outer = screen.getByText("system:installPrompt.installTitle").closest(".fixed")
+    expect(outer).not.toBeNull()
+    expect(outer).toHaveClass(
+      "bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)]",
+      "md:bottom-6"
+    )
+    expect(outer).not.toHaveClass("sm:bottom-6")
+    expect(outer).not.toHaveClass("bottom-[calc(env(safe-area-inset-bottom)+5rem)]")
+  })
+
   it("calls prompt() and hides the panel when the user accepts the install", async () => {
     const user = userEvent.setup()
     render(<InstallPrompt />)
