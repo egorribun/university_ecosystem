@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import DateTime, bindparam, column, delete, text
+from sqlalchemy import bindparam, column, delete, text
 from sqlalchemy import table as sql_table
 from sqlalchemy.exc import OperationalError as SAOperationalError
 from sqlalchemy.exc import ProgrammingError as SAProgrammingError
@@ -422,22 +422,18 @@ async def _prune_expired_partition(
                             quoted_name("notification_deliveries", True),
                             schema=quoted_name(candidate.parent_schema, True),
                         )
-                        notification_created_at: Any = column(
-                            "notification_created_at", DateTime(timezone=True)
-                        )
+                        notification_created_at: Any = column("notification_created_at")
                         await conn.execute(
                             delete(deliveries_table).where(
                                 notification_created_at
                                 >= bindparam(
                                     "start_bound",
                                     _normalise_partition_timestamp(start_bound),
-                                    type_=DateTime(timezone=True),
                                 ),
                                 notification_created_at
                                 < bindparam(
                                     "end_bound",
                                     _normalise_partition_timestamp(end_bound),
-                                    type_=DateTime(timezone=True),
                                 ),
                             )
                         )
@@ -450,7 +446,7 @@ async def _prune_expired_partition(
         if any(
             getattr(err, "sqlstate", None) == "55P03"
             or getattr(err, "pgcode", None) == "55P03"
-            for err in (exc, orig, getattr(orig, "__cause__", None))
+            for err in (exc, orig)
         ):
             logger.warning(
                 "Deferring prune of busy partition %s (%s)",

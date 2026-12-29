@@ -360,6 +360,17 @@ async def test_pruner_respects_native_expiry_and_rejects_unsafe_identifiers():
     assert not await manager._prune_expired_partition(
         connection, long_table, "created_at", 30, rust, oversized
     )
+    mismatched = manager._PartitionCandidate(
+        11,
+        "public",
+        12,
+        "public",
+        "notifications_y1999m01",
+        "FOR VALUES FROM ('1999-02-01') TO ('1999-03-01')",
+    )
+    assert not await manager._prune_expired_partition(
+        connection, "notifications", "created_at", 30, rust, mismatched
+    )
     assert not any(sql.startswith("DROP TABLE") for sql in connection.sql)
 
 

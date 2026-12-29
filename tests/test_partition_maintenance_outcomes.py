@@ -395,6 +395,10 @@ def _freeze(monkeypatch, now: datetime) -> None:
         def now(cls, tz=None):
             return now.astimezone(tz)
 
+        @classmethod
+        def fromisoformat(cls, date_string: str) -> datetime:
+            return datetime.fromisoformat(date_string)
+
     monkeypatch.setattr(manager, "datetime", _Clock)
 
 
@@ -766,18 +770,20 @@ async def test_a_table_that_cannot_be_inspected_does_not_stop_the_others(
 ) -> None:
     for table in ("notifications", "notification_deliveries"):
         server.add(table, f"{table}_y2020m01", _bound(2020, 1))
-    server.failures["list:notifications"] = OperationalError("q", None, Exception())
+    server.failures["list:notification_deliveries"] = OperationalError(
+        "q", None, Exception()
+    )
     _configure(monkeypatch, retention=30)
 
     with captured_log_events(manager) as events:
         assert await manager.ensure_partitions_exist(strict=True) is True
 
-    assert "notifications_y2020m01" in server.leaves
-    assert "notification_deliveries_y2020m01" not in server.leaves
+    assert "notification_deliveries_y2020m01" in server.leaves
+    assert "notifications_y2020m01" not in server.leaves
     assert _events(events, "warning") == [
         {
             "event": "Could not inspect partitions for %s (%s)",
-            "positional_args": ("notifications", "OperationalError"),
+            "positional_args": ("notification_deliveries", "OperationalError"),
             "log_level": "warning",
         }
     ]
@@ -1160,11 +1166,21 @@ async def test_strict_mode_reports_both_creation_and_prune_failures(
     assert "prune" in message
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ConnectionError("lost"),
+        OperationalError(
+            "DROP", None, _PgError("lock not available", sqlstate="55P03")
+        ),
+    ],
+    ids=["connection_error", "lock_not_available"],
+)
 async def test_prune_expired_partition_returns_false_without_failure_collector(
-    server, rust
+    server, rust, failure: Exception
 ) -> None:
     server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
-    server.failures["drop:notifications_y2020m01"] = ConnectionError("lost")
+    server.failures["drop:notifications_y2020m01"] = failure
     (candidate,) = await manager._list_prunable_partitions(
         server, "notifications", "created_at"
     )
