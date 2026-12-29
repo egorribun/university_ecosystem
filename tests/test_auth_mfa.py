@@ -283,7 +283,7 @@ async def test_totp_start_rejects_when_active_factor_exists(
         json={
             "method": mfa.MFA_METHOD_TOTP,
             "challenge_token": mfa_challenge["challenge_token"],
-            "code": totp.now(),
+            "code": _next_code(totp),
         },
     )
     assert fresh_verify.status_code == status.HTTP_200_OK
@@ -394,7 +394,7 @@ async def test_totp_enrollment_and_verification_flow(
         json={
             "method": mfa.MFA_METHOD_TOTP,
             "challenge_token": totp_method["challenge_token"],
-            "code": totp.now(),
+            "code": _next_code(totp),
         },
     )
     assert success.status_code == status.HTTP_200_OK
@@ -672,7 +672,7 @@ async def test_disabling_last_factor_clears_mfa_requirement(
         json={
             "method": mfa.MFA_METHOD_TOTP,
             "challenge_token": challenge["challenge_token"],
-            "code": totp.now(),
+            "code": _next_code(totp),
         },
     )
     assert verify.status_code == status.HTTP_200_OK
@@ -1093,6 +1093,7 @@ async def test_retried_totp_confirmation_keeps_sessions_and_epoch(
         expires_at=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
     )
     db_session.add(later)
+    verified_at = user.mfa_last_verified_at
     await db_session.commit()
 
     again = await async_client.post(
@@ -1103,4 +1104,10 @@ async def test_retried_totp_confirmation_keeps_sessions_and_epoch(
     await db_session.refresh(user)
     await db_session.refresh(later)
     assert user.mfa_epoch == epoch
+    assert user.mfa_last_verified_at == verified_at
     assert later.revoked_at is None
+
+
+def _next_code(totp: pyotp.TOTP) -> str:
+    """The code after the present one: the confirmation used up the present one."""
+    return totp.at(dt.datetime.now(dt.UTC), counter_offset=1)

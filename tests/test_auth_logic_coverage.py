@@ -253,7 +253,7 @@ async def test_consume_challenge_totp(db_session, user_factory):
         db_session,
         challenge_token=challenge.challenge_token,
         challenge_type=CHALLENGE_TYPE_TOTP_VERIFY,
-        provided_code=totp.now(),
+        provided_code=totp.at(datetime.now(UTC), counter_offset=1),
         provided_method=MFA_METHOD_TOTP,
     )
     assert consumed.consumed_at is not None
@@ -547,7 +547,7 @@ async def test_verify_totp_for_user_edge_cases(db_session, user_factory):
     res_enr, res_chal = await mfa.verify_totp_for_user(
         db_session,
         user=user,
-        code=totp.now(),
+        code=totp.at(datetime.now(UTC), counter_offset=1),
         challenge_token=challenge_for_success.challenge_token,
     )
     assert res_enr.id == enrollment.id
@@ -922,9 +922,9 @@ async def test_verify_totp_replay_prevention(db_session, user_factory):
         db_session, user=user, locale="en"
     )
     totp = pyotp.TOTP(secret)
-    code = totp.now()
+    code = totp.at(datetime.now(UTC), counter_offset=1)
     await mfa.complete_totp_enrollment(
-        db_session, enrollment=enrollment, code=code, locale="en"
+        db_session, enrollment=enrollment, code=totp.now(), locale="en"
     )
 
     challenge = await mfa.issue_challenge(
@@ -1017,3 +1017,29 @@ async def test_record_mfa_success_dto(db_session):
         db_session, user=dto, session=None, method="totp"
     )
     assert res_dto.mfa_last_verified_at is not None
+
+
+async def test_confirming_code_cannot_sign_in_afterwards(db_session, user_factory):
+    user = await user_factory()
+    enrollment, secret, _ = await mfa.start_totp_enrollment(
+        db_session, user=user, locale="en"
+    )
+    code = pyotp.TOTP(secret).now()
+    await mfa.complete_totp_enrollment(
+        db_session, enrollment=enrollment, code=code, locale="en"
+    )
+    challenge = await mfa.issue_challenge(
+        db_session, user_id=user.id, challenge_type=CHALLENGE_TYPE_TOTP_VERIFY
+    )
+    await db_session.commit()
+
+    with pytest.raises(HTTPException) as refused:
+        await mfa.verify_totp_for_user(
+            db_session,
+            user=user,
+            code=code,
+            challenge_token=challenge.challenge_token,
+            challenge=challenge.challenge,
+        )
+
+    assert refused.value.status_code == 400

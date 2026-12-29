@@ -95,7 +95,7 @@ async def test_confirm_totp_rollback_retains_redis_revocations():
         spec=TotpEnrollmentConfirmIn, enrollment_id="123", code="123456"
     )
     db = AsyncMock()
-    db.get.return_value = MagicMock(user_id="user_123")
+    db.get.return_value = MagicMock(user_id="user_123", confirmed_at=None)
     db.commit.side_effect = RuntimeError("commit failed")
     audit = MagicMock()
     user = MagicMock(id="user_123")

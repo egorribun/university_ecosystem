@@ -269,6 +269,8 @@ async def complete_totp_enrollment(
         now = _utcnow()
         locked_enrollment.confirmed_at = now
         locked_enrollment.is_active = True
+        # The code that confirmed the app is used up (RFC 6238, section 5.2).
+        locked_enrollment.last_used_timecode = matched_timecode
         locked_user.mfa_epoch = int(locked_user.mfa_epoch or 0) + 1
         await db.execute(
             delete(TrustedDevice).where(TrustedDevice.user_id == locked_user.id)
