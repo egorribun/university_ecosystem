@@ -289,6 +289,23 @@ func TestLoad_ReturnsErrorWhenJWTSecretMissing(t *testing.T) {
 	assert.Contains(t, err.Error(), "JWT_SECRET")
 }
 
+func TestLoad_TrimsWhitespaceRedisURLAndDefaultsBlank(t *testing.T) {
+	t.Setenv("JWT_SECRET", "required-secret")
+	t.Setenv("REDIS_URL", "   ")
+
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
+	assert.Equal(t, "redis://redis:6379/3", cfg.RedisURL)
+
+	t.Setenv("REDIS_URL", "  redis://custom-redis:6379/3  ")
+
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
+	assert.Equal(t, "redis://custom-redis:6379/3", cfg.RedisURL)
+}
+
 func TestLoad_ReturnsErrorWhenRevocationRedisURLIsWhitespace(t *testing.T) {
 	t.Setenv("JWT_SECRET", "required-secret")
 	t.Setenv("REVOCATION_REDIS_URL", "   ")

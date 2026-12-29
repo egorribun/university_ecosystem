@@ -138,6 +138,7 @@ func loadFromEnvironmentChecked() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	redisURL = strings.TrimSpace(redisURL)
 	if !redisURLSet || redisURL == "" {
 		redisURL = "redis://redis:6379/3"
 	}
