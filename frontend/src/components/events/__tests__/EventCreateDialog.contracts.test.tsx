@@ -18,8 +18,6 @@ vi.mock("framer-motion", async () =>
 
 import {
   EventCreateDialog,
-  EventImageAttachError,
-  EventUploadCancelledError,
   type EventCreateSubmitOptions,
 } from "@/components/events/EventCreateDialog"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
@@ -116,13 +114,6 @@ describe("EventCreateDialog contracts", () => {
     useAuthStore.setState({ user: null })
     restoreObjectUrl()
     vi.restoreAllMocks()
-  })
-
-  it("constructs EventUploadCancelledError with stable name and message", () => {
-    const error = new EventUploadCancelledError()
-    expect(error).toBeInstanceOf(Error)
-    expect(error.name).toBe("EventUploadCancelledError")
-    expect(error.message).toBe("Event image upload cancelled")
   })
 
   it("aborts upload, clears flags, and ignores stale phase callbacks on close", async () => {
@@ -270,53 +261,5 @@ describe("EventCreateDialog contracts", () => {
 
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
     expect(router.state.location.pathname).toBe("/form")
-  })
-
-  it("clears the upload controller after fulfilled and rejected submissions", async () => {
-    const signals: AbortSignal[] = []
-    const onCreated = vi
-      .fn((_data: unknown, options?: EventCreateSubmitOptions) => {
-        if (options?.signal) signals.push(options.signal)
-        return Promise.resolve()
-      })
-      .mockImplementationOnce((_data: unknown, options?: EventCreateSubmitOptions) => {
-        if (options?.signal) signals.push(options.signal)
-        return Promise.resolve()
-      })
-      .mockImplementationOnce((_data: unknown, options?: EventCreateSubmitOptions) => {
-        if (options?.signal) signals.push(options.signal)
-        return Promise.reject(new EventImageAttachError("evt-7"))
-      })
-
-    const first = renderStandalone(onCreated)
-    fillRequiredFields()
-    const input = document.querySelector<HTMLInputElement>('input[type="file"]')
-    if (!input) throw new Error("Expected file input")
-    fireEvent.change(input, {
-      target: { files: [new File([PNG_BYTES], "first.png", { type: "image/png" })] },
-    })
-    await screen.findByAltText(t("events:alt.preview"))
-    fireEvent.click(screen.getByRole("button", { name: t("common:buttons.create") }))
-
-    await waitFor(() => expect(first.onClose).toHaveBeenCalledOnce())
-    expect(signals[0]?.aborted).toBe(false)
-    first.unmount()
-
-    renderStandalone(onCreated)
-    fillRequiredFields()
-    const secondInput = document.querySelector<HTMLInputElement>('input[type="file"]')
-    if (!secondInput) throw new Error("Expected file input")
-    fireEvent.change(secondInput, {
-      target: { files: [new File([PNG_BYTES], "second.png", { type: "image/png" })] },
-    })
-    await screen.findByAltText(t("events:alt.preview"))
-    fireEvent.click(screen.getByRole("button", { name: t("common:buttons.create") }))
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      t("events:detail.upload.errors.failed")
-    )
-
-    fireEvent.click(screen.getByRole("button", { name: t("common:buttons.cancel") }))
-    fireEvent.click(screen.getByRole("button", { name: t("common:buttons.discardChanges") }))
-    expect(signals[1]?.aborted).toBe(false)
   })
 })

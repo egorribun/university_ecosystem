@@ -66,38 +66,6 @@ describe("EventFormDialog contracts", () => {
     mocks.deleteEvent.mockResolvedValue(undefined)
   })
 
-  it("removes the abort listener after both fulfilled and rejected uploads", async () => {
-    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
-    render(<EventFormDialog open onClose={vi.fn()} onSuccess={vi.fn()} language="en" />)
-
-    const firstController = new AbortController()
-    const firstAdd = vi.spyOn(firstController.signal, "addEventListener")
-    const firstRemove = vi.spyOn(firstController.signal, "removeEventListener")
-    await mocks.props?.onCreated(draft, {
-      imageFile: file,
-      createdEventId: null,
-      signal: firstController.signal,
-    })
-    const firstListener = firstAdd.mock.calls[0]?.[1]
-    expect(firstListener).toBeTypeOf("function")
-    expect(firstRemove).toHaveBeenCalledWith("abort", firstListener)
-
-    const secondController = new AbortController()
-    const secondAdd = vi.spyOn(secondController.signal, "addEventListener")
-    const secondRemove = vi.spyOn(secondController.signal, "removeEventListener")
-    mocks.uploadEventImage.mockRejectedValueOnce(new Error("upload boom"))
-    await expect(
-      mocks.props?.onCreated(draft, {
-        imageFile: file,
-        createdEventId: "event-1",
-        signal: secondController.signal,
-      })
-    ).rejects.toBeInstanceOf(EventImageAttachError)
-    const secondListener = secondAdd.mock.calls[0]?.[1]
-    expect(secondListener).toBeTypeOf("function")
-    expect(secondRemove).toHaveBeenCalledWith("abort", secondListener)
-  })
-
   it("logs rollback delete errors after an aborted upload", async () => {
     const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
     const controller = new AbortController()

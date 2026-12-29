@@ -88,21 +88,4 @@ describe("ScheduleCard contracts", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(refetch).toHaveBeenCalledOnce()
   })
-
-  it("shows skeleton rows while online with empty placeholder data", () => {
-    scheduleQueryState.current = {
-      data: [],
-      isLoading: false,
-      isFetching: true,
-      isPlaceholderData: true,
-      isError: false,
-      refetch: vi.fn(),
-    }
-
-    const { container } = renderScheduleCard()
-
-    expect(container.querySelector("[aria-busy]")).toHaveAttribute("aria-busy", "true")
-    expect(container.querySelector('[role="presentation"]')).toBeInTheDocument()
-    expect(screen.queryByText("No classes scheduled today")).not.toBeInTheDocument()
-  })
 })

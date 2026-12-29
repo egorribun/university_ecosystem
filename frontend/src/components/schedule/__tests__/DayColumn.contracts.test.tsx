@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { render, within } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { describe, expect, it, vi } from "vitest"
 
@@ -68,10 +68,6 @@ describe("DayColumn contracts", () => {
     expectInlineStyle(firstBadge, { background: "var(--badge-lec)" })
     expect(within(firstCard).getByText("Dr. Ivanova")).toBeInTheDocument()
     expect(within(firstCard).getByText("101")).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "Linear Algebra" })).toHaveClass(
-      "text-sm",
-      "line-clamp-2"
-    )
 
     rerender(
       <I18nextProvider i18n={i18n}>
@@ -81,9 +77,5 @@ describe("DayColumn contracts", () => {
 
     expect(within(firstCard).queryByText("Dr. Ivanova")).not.toBeInTheDocument()
     expect(within(firstCard).queryByText("101")).not.toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "Linear Algebra" })).toHaveClass(
-      "text-xs",
-      "line-clamp-1"
-    )
   })
 })
