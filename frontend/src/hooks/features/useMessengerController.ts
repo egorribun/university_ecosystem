@@ -7,9 +7,17 @@ import {
   useMemo,
   useOptimistic,
   useRef,
+  useSyncExternalStore,
 } from "react"
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  hashKey,
+  subscribeToSnapshot,
+  type QueryClient,
+} from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import type { TFunction } from "i18next"
 import { CSRF_REJECTED_HEADER } from "@/constants/serviceWorkerMessages"
@@ -329,6 +337,29 @@ const mergeReadReceipts = (
   return [...latest].map(([user_id, last_read_at]) => ({ user_id, last_read_at }))
 }
 
+const CHATS_QUERY_HASH = hashKey(chatsQueryKey)
+
+function useChatsSettlementCount(queryClient: QueryClient): number {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      subscribeToSnapshot(
+        (listener) =>
+          queryClient.getQueryCache().subscribe((event) => {
+            if (event.type === "updated" && event.query.queryHash === CHATS_QUERY_HASH) {
+              listener()
+            }
+          }),
+        onStoreChange
+      ),
+    [queryClient]
+  )
+  const getSnapshot = useCallback(() => {
+    const state = queryClient.getQueryState(chatsQueryKey)
+    return state ? state.dataUpdateCount + state.errorUpdateCount : 0
+  }, [queryClient])
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
 export const useMessengerController = () => {
   const { t, i18n } = useTranslation(["messenger", "common"])
   const { user } = useAuth()
@@ -508,11 +539,11 @@ export const useMessengerController = () => {
   // yet" branch flashing wrongly — the user had no way to distinguish
   // "no chats" from "network error".
   const messageQueryOptions = messagesQueryOptions(selectedChatId)
+  const chatsSettlementCount = useChatsSettlementCount(queryClient)
   const {
     data: canonicalChats,
     isLoading: chatsLoading,
     isFetching: chatsFetching,
-    isFetchedAfterMount: chatsFetchedAfterMount,
     isError: chatsError,
     refetch: refetchChats,
   } = useQuery({
@@ -919,10 +950,36 @@ export const useMessengerController = () => {
   // later page) takes its count from its own fresh detail response. Until
   // that source has settled the chat is not marked read (see markAsRead
   // below), or the server could zero the count before it was captured.
-  const unreadSourceSettled =
-    (chatsFetchedAfterMount || !chatsFetching) && (selectedChatListed || !singleChatFetching)
+  const chatsSettlementCountRef = useRef(chatsSettlementCount)
+  useIsomorphicLayoutEffect(() => {
+    chatsSettlementCountRef.current = chatsSettlementCount
+  }, [chatsSettlementCount])
+
+  const chatVisitKey =
+    accountId && selectedChatId ? JSON.stringify([accountId, selectedChatId]) : null
+  const [visitRefresh, setVisitRefresh] = useState<{
+    visitKey: string | null
+    settlementCount: number
+  }>(() => ({ visitKey: chatVisitKey, settlementCount: chatsSettlementCount }))
+
+  useEffect(() => {
+    if (visitRefresh.visitKey === chatVisitKey) return
+    setVisitRefresh({
+      visitKey: chatVisitKey,
+      settlementCount: chatsSettlementCountRef.current,
+    })
+    if (chatVisitKey) void refetchChats()
+  }, [chatVisitKey, visitRefresh.visitKey, refetchChats])
+
+  const listSettledForVisit =
+    chatVisitKey === null
+      ? !chatsFetching
+      : visitRefresh.visitKey === chatVisitKey &&
+        chatsSettlementCount > visitRefresh.settlementCount &&
+        !chatsFetching
+  const unreadSourceSettled = listSettledForVisit && (selectedChatListed || !singleChatFetching)
   const unreadDivider = useUnreadDivider({
-    scope: accountId && selectedChatId ? JSON.stringify([accountId, selectedChatId]) : null,
+    scope: chatVisitKey,
     unreadCount: activeChat && unreadSourceSettled ? activeChat.unread_count : null,
     messages,
     historySettled: !messagesLoading && !messagesFetching,
