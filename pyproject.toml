@@ -211,7 +211,6 @@ module = [
   "starlette.*",
   "anyio",
   "nh3",
-  "defusedxml.*",
   "dishka.*",
   "opentelemetry.*",
   "uvicorn",
