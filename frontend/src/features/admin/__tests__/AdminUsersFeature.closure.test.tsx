@@ -950,7 +950,7 @@ describe("AdminUsersFeature MFA step-up", () => {
     const askToDeleteStudent = () =>
       fireEvent.click(
         within(screen.getByTestId("admin-users-row-u-student")).getByRole("button", {
-          name: "users.table.deleteUser",
+          name: "users.table.deleteUserFor",
         })
       )
 
