@@ -1530,7 +1530,7 @@ export const useMessengerController = () => {
     let current = true
     const unsubscribe = onRoomRevocation((revokedChatId) => {
       if (revokedChatId !== selectedChatId) return
-      chatApi.getChat(revokedChatId).then(undefined, (error: unknown) => {
+      chatApi.getCurrentChat(revokedChatId).then(undefined, (error: unknown) => {
         if (!current || !isAxiosError(error) || error.response?.status !== 404) return
         // Leave first: queries removed under an open view would be fetched again.
         void Promise.resolve(navigate({ to: "/messenger", ignoreBlocker: true })).then(() => {

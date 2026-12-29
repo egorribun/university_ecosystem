@@ -1,15 +1,17 @@
-import { renderHook, waitFor } from "@testing-library/react"
+import { act, renderHook, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { AxiosError, type AxiosResponse } from "axios"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Chat, Message, MessagesListResponse } from "@/api/chat"
 import { useMessengerController } from "../useMessengerController"
+import { announceRoomRevocation } from "@/hooks/roomRevocation"
 
 const mocks = vi.hoisted(() => ({
   chatApi: {
     getChats: vi.fn(),
     getChat: vi.fn(),
+    getCurrentChat: vi.fn(),
     getMessages: vi.fn(),
     markRead: vi.fn(),
   },
@@ -88,6 +90,7 @@ function renderRestored(status: number, ageMs = 60 * 60_000) {
 beforeEach(() => {
   vi.resetAllMocks()
   mocks.chatApi.getChats.mockResolvedValue({ items: [], has_more: false, next_cursor: null })
+  mocks.chatApi.getCurrentChat.mockResolvedValue(cachedChat)
   mocks.chatApi.markRead.mockResolvedValue({ success: true })
 })
 
@@ -132,6 +135,37 @@ describe("a chat the server no longer shows to this user", () => {
     expect(result.current.activeChat?.id).toBe("chat-1")
     expect(result.current.messages.map(({ id }) => id)).toEqual(["secret-1"])
     expect(queryClient.getQueryData(["messages", "chat-1"])).toEqual(cachedPage)
+    unmount()
+  })
+
+  it("verifies a room revocation without cached reads and closes the chat on 404", async () => {
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    const restoredAt = Date.now() - 60 * 60_000
+    queryClient.setQueryData(["chats", "chat-1"], cachedChat, { updatedAt: restoredAt })
+    queryClient.setQueryData(["messages", "chat-1"], cachedPage, { updatedAt: restoredAt })
+    mocks.chatApi.getChat.mockResolvedValue(cachedChat)
+    mocks.chatApi.getMessages.mockResolvedValue(cachedPage)
+    mocks.chatApi.getCurrentChat.mockRejectedValue(httpError(404))
+    const Wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+    const { result, unmount } = renderHook(() => useMessengerController(), { wrapper: Wrapper })
+
+    await waitFor(() => expect(mocks.chatApi.getChat).toHaveBeenCalled())
+    await waitFor(() => expect(mocks.chatApi.getMessages).toHaveBeenCalled())
+    await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
+    act(() => {
+      announceRoomRevocation("chat-1")
+    })
+
+    await waitFor(() => {
+      expect(mocks.chatApi.getCurrentChat).toHaveBeenCalledWith("chat-1")
+      expect(mocks.navigate).toHaveBeenCalledWith({ to: "/messenger", ignoreBlocker: true })
+      expect(queryClient.getQueryData(["messages", "chat-1"])).toBeUndefined()
+      expect(queryClient.getQueryData(["chats", "chat-1"])).toBeUndefined()
+    })
     unmount()
   })
 })
