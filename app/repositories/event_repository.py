@@ -19,13 +19,12 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.orm import aliased, selectinload
-from sqlalchemy.orm.attributes import flag_dirty
+from sqlalchemy.orm.attributes import flag_dirty, set_committed_value
 
 import app.models as models
 from app.core.events import EventCreated, EventUpdated
 from app.core.protocols import AsyncDatabaseSession
 from app.models import Event
-from app.models.domain_events import StoredEvent
 from app.repositories.base import BaseRepository
 from app.repositories.text_search import (
     SearchHit,
@@ -64,7 +63,8 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         self, obj_in: dict[str, Any], *, locale: str | None = None
     ) -> EventDTO:
         data = dict(obj_in)
-        data["is_published"] = bool(data.get("is_active", True))
+        is_active = data.get("is_active")
+        data["is_published"] = True if is_active is None else bool(is_active)
         result = await super().create(data)
         record = await self._get_orm(result.id)
         if record is not None and record.is_active:
@@ -81,24 +81,6 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
             await self.db.flush()
         return result
 
-    async def _has_prior_creation_notice(self, event_id: uuid.UUID) -> bool:
-        stored = await self.db.scalar(
-            select(StoredEvent.id)
-            .where(
-                StoredEvent.event_type == EventCreated.EVENT_TYPE,
-                StoredEvent.aggregate_id == str(event_id),
-            )
-            .limit(1)
-        )
-        if stored is not None:
-            return True
-        notified = await self.db.scalar(
-            select(models.Notification.id)
-            .where(models.Notification.dedupe_key == f"events.created:{event_id}")
-            .limit(1)
-        )
-        return notified is not None
-
     async def update(
         self, id: Any, obj_in: dict[str, Any], *, locale: str | None = None
     ) -> EventDTO | None:
@@ -108,32 +90,44 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         was_active = bool(existing.is_active)
         was_unpublished = existing.is_published is False
         data = {k: v for k, v in obj_in.items() if k != "is_published"}
+        claimed_first_publish = False
         if data.get("is_active") is True and was_unpublished:
-            data["is_published"] = True
+            claimed = await self.db.execute(
+                update(Event)
+                .where(Event.id == existing.id, Event.is_published.is_(False))
+                .values(is_published=True)
+                .execution_options(synchronize_session=False)
+            )
+            claimed_first_publish = (getattr(claimed, "rowcount", 0) or 0) == 1
+            if claimed_first_publish:
+                set_committed_value(existing, "is_published", True)
+            else:
+                current_row = await self.db.execute(
+                    select(Event.is_published).where(Event.id == existing.id)
+                )
+                current_is_published = current_row.first()
+                if current_is_published is not None:
+                    set_committed_value(
+                        existing, "is_published", current_is_published[0]
+                    )
         result = await super().update(id, data)
         if result is not None:
-            record = await self._get_orm(result.id)
-            if record is not None:
+            record = existing
+            record.record_event(
+                EventUpdated(event_id_entity=record.id, title=record.title)
+            )
+            if not was_active and claimed_first_publish and record.is_active:
                 record.record_event(
-                    EventUpdated(event_id_entity=record.id, title=record.title)
-                )
-                if (
-                    not was_active
-                    and was_unpublished
-                    and record.is_active
-                    and not await self._has_prior_creation_notice(record.id)
-                ):
-                    record.record_event(
-                        EventCreated(
-                            event_id_entity=record.id,
-                            title=record.title,
-                            organizer_id=record.created_by,
-                            locale=locale,
-                        )
+                    EventCreated(
+                        event_id_entity=record.id,
+                        title=record.title,
+                        organizer_id=record.created_by,
+                        locale=locale,
                     )
-                # Capture in this transaction so rollback cannot retain an emitter.
-                flag_dirty(record)
-                await self.db.flush()
+                )
+            # Capture in this transaction so rollback cannot retain an emitter.
+            flag_dirty(record)
+            await self.db.flush()
         return result
 
     @property

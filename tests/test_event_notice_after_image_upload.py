@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi import status
 from pydantic import ValidationError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, event, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import models
@@ -487,3 +487,119 @@ async def test_reactivating_preexisting_or_previously_published_event_after_rete
     assert reloaded.is_published is True
     assert await _created_outbox_rows(db_session, published.id) == []
     assert await _event_notifications(db_session, published.id) == []
+
+
+@pytest.mark.asyncio
+async def test_repo_create_with_none_is_active_marks_event_published(
+    db_session: AsyncSession,
+    user_factory,
+) -> None:
+    creator = await user_factory(is_active=True)
+    repo = EventRepository(db_session)
+    starts_at = datetime(2035, 6, 9, 10, 0, tzinfo=UTC)
+    ends_at = starts_at + timedelta(hours=1)
+
+    created = await repo.create(
+        {
+            "title": "Implicitly Active Event",
+            "starts_at": starts_at,
+            "ends_at": ends_at,
+            "created_by": creator.id,
+            "is_active": None,
+        },
+        locale="en",
+    )
+    await db_session.commit()
+
+    reloaded = await db_session.get(models.Event, created.id, populate_existing=True)
+    assert reloaded is not None
+    assert reloaded.is_active is True
+    assert reloaded.is_published is True
+
+
+@pytest.mark.asyncio
+async def test_publishing_draft_does_not_scan_notifications_and_claims_publish_atomically(
+    db_session: AsyncSession,
+    user_factory,
+    delivery: None,
+) -> None:
+    await register_event_listeners()
+    creator = await user_factory(is_active=True)
+    await user_factory(is_active=True)
+    repo = EventRepository(db_session)
+    starts_at = datetime(2035, 6, 10, 10, 0, tzinfo=UTC)
+    ends_at = starts_at + timedelta(hours=1)
+
+    draft = await repo.create(
+        {
+            "title": "Draft Published Once",
+            "starts_at": starts_at,
+            "ends_at": ends_at,
+            "created_by": creator.id,
+            "is_active": False,
+        },
+        locale="en",
+    )
+    await db_session.commit()
+
+    bind = db_session.bind
+    assert bind is not None
+    sync_engine = bind.sync_engine
+    statements: list[str] = []
+
+    def _capture(
+        _conn: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: object,
+    ) -> None:
+        statements.append(statement)
+
+    event.listen(sync_engine, "before_cursor_execute", _capture)
+    try:
+        await repo.update(draft.id, {"is_active": True}, locale="en")
+        await db_session.commit()
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", _capture)
+
+    assert not any("notifications" in stmt.lower() for stmt in statements)
+    assert len(await _created_outbox_rows(db_session, draft.id)) == 1
+
+    draft2 = await repo.create(
+        {
+            "title": "Concurrently Published Draft",
+            "starts_at": starts_at + timedelta(hours=2),
+            "ends_at": ends_at + timedelta(hours=2),
+            "created_by": creator.id,
+            "is_active": False,
+        },
+        locale="en",
+    )
+    await db_session.commit()
+
+    # Keep the identity-map entry stale (is_published=False) while simulating
+    # another transaction marking the database row as already published.
+    cached = await db_session.get(models.Event, draft2.id)
+    assert cached is not None
+    assert cached.is_active is False
+    assert cached.is_published is False
+
+    await db_session.execute(
+        update(models.Event)
+        .where(models.Event.id == draft2.id)
+        .values(is_published=True)
+        .execution_options(synchronize_session=False)
+    )
+    await db_session.commit()
+
+    await repo.update(draft2.id, {"is_active": True}, locale="en")
+    await db_session.commit()
+
+    assert await _created_outbox_rows(db_session, draft2.id) == []
+    assert await _event_notifications(db_session, draft2.id) == []
+    reloaded2 = await db_session.get(models.Event, draft2.id, populate_existing=True)
+    assert reloaded2 is not None
+    assert reloaded2.is_active is True
+    assert reloaded2.is_published is True
