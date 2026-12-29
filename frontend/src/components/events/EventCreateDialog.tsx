@@ -102,7 +102,6 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   const [isUploadingImage, setIsUploadingImage] = useState(false)
   const [creationFailed, setCreationFailed] = useState(false)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
-  const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
   const submitGenerationRef = useRef(0)
   const pendingImageCheckRef = useRef<Promise<File | null> | null>(null)
   const submittingRef = useRef(false)
@@ -198,12 +197,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   }
 
   const requestClose = () => {
-    if (isCreating) {
-      // Escape deactivates the focus trap. Remounting the visible dialog restores
-      // keyboard containment without changing the draft or pending request.
-      setDialogTrapVersion((current) => current + 1)
-      return
-    }
+    if (isCreating) return
     if (hasUnsavedChanges) {
       setDiscardConfirmationOpen(true)
       return
@@ -311,9 +305,9 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
 
   return (
     <Dialog
-      key={`${discardConfirmationOpen ? "discard-confirmation" : "event-create"}-${dialogTrapVersion}`}
       open={open}
       onClose={discardConfirmationOpen ? keepEditing : requestClose}
+      keepTrapOnEscape
       maxWidth="lg"
       ariaLabelledBy="event-create-dialog-title"
       ariaDescribedBy={
@@ -339,87 +333,90 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
             </Button>
           </DialogActions>
         </>
-      ) : (
-        <form noValidate onSubmit={(event) => void handleSubmit(event)}>
-          <DialogTitle id="event-create-dialog-title">
-            {t("events:dialogs.create.title")}
-          </DialogTitle>
-          <DialogContent className="pt-4">
-            <EventFormFields
-              language={language}
-              values={{
-                title: draft[draftKey("title")],
-                event_type: draft[draftKey("event_type")],
-                description: draft[draftKey("description")],
-                starts_at: draft.starts_at,
-                ends_at: draft.ends_at,
-                location: draft[draftKey("location")],
-                speaker: draft.speaker,
-              }}
-              onFieldChange={updateField}
-              errors={validation.errors}
-              disabled={fieldsDisabled}
-              descriptionId="event-create-dialog-description"
-              description={t("events:dialogs.create.description")}
-              image={{
-                previewUrl: preview,
-                uploading: isUploadingImage,
-                failed: imageUploadFailed,
-                disabled: isCreating,
-                onSelect: handleImageSelect,
-                onPendingCheck: handlePendingImageCheck,
-                onClear: selectedImage ? handleClearImage : undefined,
-              }}
-              notice={
-                <>
-                  {creationFailed && (
-                    <p role="alert" className="text-sm text-error-text">
-                      {t("common:errors.generic")}
-                    </p>
-                  )}
-                </>
-              }
-            />
-          </DialogContent>
-          <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
-            {isCreating && (
-              <p role="status" className="text-sm text-text-secondary sm:mr-auto">
-                {t("common:statuses.saving")}
-              </p>
-            )}
+      ) : null}
+      <form
+        hidden={discardConfirmationOpen}
+        noValidate
+        onSubmit={(event) => void handleSubmit(event)}
+      >
+        <DialogTitle id={discardConfirmationOpen ? undefined : "event-create-dialog-title"}>
+          {t("events:dialogs.create.title")}
+        </DialogTitle>
+        <DialogContent className="pt-4">
+          <EventFormFields
+            language={language}
+            values={{
+              title: draft[draftKey("title")],
+              event_type: draft[draftKey("event_type")],
+              description: draft[draftKey("description")],
+              starts_at: draft.starts_at,
+              ends_at: draft.ends_at,
+              location: draft[draftKey("location")],
+              speaker: draft.speaker,
+            }}
+            onFieldChange={updateField}
+            errors={validation.errors}
+            disabled={fieldsDisabled}
+            descriptionId="event-create-dialog-description"
+            description={t("events:dialogs.create.description")}
+            image={{
+              previewUrl: preview,
+              uploading: isUploadingImage,
+              failed: imageUploadFailed,
+              disabled: isCreating,
+              onSelect: handleImageSelect,
+              onPendingCheck: handlePendingImageCheck,
+              onClear: selectedImage ? handleClearImage : undefined,
+            }}
+            notice={
+              <>
+                {creationFailed && (
+                  <p role="alert" className="text-sm text-error-text">
+                    {t("common:errors.generic")}
+                  </p>
+                )}
+              </>
+            }
+          />
+        </DialogContent>
+        <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
+          {isCreating && (
+            <p role="status" className="text-sm text-text-secondary sm:mr-auto">
+              {t("common:statuses.saving")}
+            </p>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={requestClose}
+            disabled={isCreating}
+            className="w-full sm:w-auto"
+          >
+            {t("common:buttons.cancel")}
+          </Button>
+          {isUploadingImage && (
             <Button
               type="button"
-              variant="ghost"
-              onClick={requestClose}
-              disabled={isCreating}
+              variant="outline"
+              onClick={cancelUpload}
               className="w-full sm:w-auto"
             >
-              {t("common:buttons.cancel")}
+              {t("common:buttons.cancelUpload")}
             </Button>
-            {isUploadingImage && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={cancelUpload}
-                className="w-full sm:w-auto"
-              >
-                {t("common:buttons.cancelUpload")}
-              </Button>
-            )}
-            {/* A busy submit stays focusable (aria-disabled), so focus is not lost mid-save. */}
-            <Button
-              ref={createButtonRef}
-              type="submit"
-              variant="solid"
-              disabled={!validation.valid}
-              loading={isCreating}
-              className="w-full sm:w-auto min-w-(--min-w-btn)"
-            >
-              {t("common:buttons.create")}
-            </Button>
-          </DialogActions>
-        </form>
-      )}
+          )}
+          {/* A busy submit stays focusable (aria-disabled), so focus is not lost mid-save. */}
+          <Button
+            ref={createButtonRef}
+            type="submit"
+            variant="solid"
+            disabled={!validation.valid}
+            loading={isCreating}
+            className="w-full sm:w-auto min-w-(--min-w-btn)"
+          >
+            {t("common:buttons.create")}
+          </Button>
+        </DialogActions>
+      </form>
     </Dialog>
   )
 }

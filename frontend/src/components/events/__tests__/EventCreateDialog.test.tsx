@@ -1228,4 +1228,118 @@ describe("EventCreateDialog", () => {
       urlCtor.revokeObjectURL = prevRevoke
     }
   })
+
+  it("keeps a pending header check alive when Escape is pressed during submit", async () => {
+    const urlCtor = URL as unknown as {
+      createObjectURL?: (obj: unknown) => string
+      revokeObjectURL?: (url: string) => void
+    }
+    const prevCreate = urlCtor.createObjectURL
+    const prevRevoke = urlCtor.revokeObjectURL
+    urlCtor.createObjectURL = vi.fn(() => "blob:deferred-escape")
+    urlCtor.revokeObjectURL = vi.fn()
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pending = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const valid = {
+      file: new File([PNG_BYTES], "escape-submit.png", { type: "image/png" }),
+      resolveBuffer,
+    }
+    vi.spyOn(valid.file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+
+    try {
+      const user = userEvent.setup()
+      const onCreated = vi.fn().mockResolvedValue(undefined)
+      const onClose = vi.fn()
+      render(<EventCreateDialog {...baseProps} onCreated={onCreated} onClose={onClose} />)
+
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      fireEvent.change(input, { target: { files: [valid.file] } })
+      fireEvent.change(fieldByLabel("events:form.title"), { target: { value: "Deferred escape" } })
+      fireEvent.change(fieldByLabel("events:form.location"), { target: { value: "Hall E" } })
+      fireEvent.change(fieldByLabel("events:form.start"), { target: { value: "2030-01-15T10:00" } })
+      fireEvent.change(fieldByLabel("events:form.end"), { target: { value: "2030-01-15T11:00" } })
+
+      const createButton = screen.getByRole("button", { name: "common:buttons.create" })
+      await user.click(createButton)
+      await waitFor(() => expect(createButton).toHaveAttribute("aria-busy", "true"))
+
+      await user.keyboard("{Escape}")
+      expect(onCreated).not.toHaveBeenCalled()
+
+      await act(async () => {
+        valid.resolveBuffer(PNG_BYTES.buffer.slice(0))
+        await Promise.resolve()
+      })
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+      expect(onCreated).toHaveBeenCalledTimes(1)
+      expect(onCreated).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Deferred escape" }),
+        expect.objectContaining({ imageFile: valid.file })
+      )
+    } finally {
+      urlCtor.createObjectURL = prevCreate
+      urlCtor.revokeObjectURL = prevRevoke
+    }
+  })
+
+  it("keeps a pending header check when returning from discard confirmation", async () => {
+    const urlCtor = URL as unknown as {
+      createObjectURL?: (obj: unknown) => string
+      revokeObjectURL?: (url: string) => void
+    }
+    const prevCreate = urlCtor.createObjectURL
+    const prevRevoke = urlCtor.revokeObjectURL
+    urlCtor.createObjectURL = vi.fn(() => "blob:deferred-keep-editing")
+    urlCtor.revokeObjectURL = vi.fn()
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pending = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const valid = {
+      file: new File([PNG_BYTES], "keep-editing.png", { type: "image/png" }),
+      resolveBuffer,
+    }
+    vi.spyOn(valid.file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+
+    try {
+      const user = userEvent.setup()
+      const onCreated = vi.fn().mockResolvedValue(undefined)
+      const onClose = vi.fn()
+      render(<EventCreateDialog {...baseProps} onCreated={onCreated} onClose={onClose} />)
+
+      await user.type(fieldByLabel("events:form.title"), "Keep editing")
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      fireEvent.change(input, { target: { files: [valid.file] } })
+
+      await user.keyboard("{Escape}")
+      expect(
+        screen.getByRole("dialog", { name: "common:dialogs.unsavedChanges.title" })
+      ).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "common:buttons.keepEditing" }))
+
+      await act(async () => {
+        valid.resolveBuffer(PNG_BYTES.buffer.slice(0))
+        await Promise.resolve()
+      })
+
+      expect(await screen.findByAltText("events:alt.preview")).toBeInTheDocument()
+
+      fireEvent.change(fieldByLabel("events:form.location"), { target: { value: "Hall K" } })
+      fireEvent.change(fieldByLabel("events:form.start"), { target: { value: "2030-01-15T10:00" } })
+      fireEvent.change(fieldByLabel("events:form.end"), { target: { value: "2030-01-15T11:00" } })
+      await user.click(screen.getByRole("button", { name: "common:buttons.create" }))
+
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+      expect(onCreated).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Keep editing" }),
+        expect.objectContaining({ imageFile: valid.file })
+      )
+    } finally {
+      urlCtor.createObjectURL = prevCreate
+      urlCtor.revokeObjectURL = prevRevoke
+    }
+  })
 })
