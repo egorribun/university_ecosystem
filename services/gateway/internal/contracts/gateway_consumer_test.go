@@ -109,6 +109,7 @@ func TestGatewayContract_HealthEndpoint(t *testing.T) {
 	require.NoError(t, err)
 	resp, err := server.Client().Do(req)
 	require.NoError(t, err)
+	require.NotNil(t, resp)
 	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
