@@ -81,6 +81,7 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default="true", index=True
     )
+    is_published: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     speaker: Mapped[str | None] = mapped_column(String())
     image_url: Mapped[str | None] = mapped_column(String())
     about: Mapped[str | None] = mapped_column(Text)

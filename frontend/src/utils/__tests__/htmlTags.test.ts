@@ -322,13 +322,227 @@ describe("lexArticle on a long body", () => {
 describe("createTextAngleJudge", () => {
   const whole = 'a <b y <x<div x> <b x=1>w</b> <y onclick=1> <i\n\nz <q "<b> List<a<a> </b <'
   const angles = [...whole.matchAll(/</g)].map((match) => whole.slice(match.index))
+  const wordPreceded = "<a> </b <"
 
   it.each([
     ["first to last", angles],
     ["last to first", [...angles].reverse()],
-  ])("answers for each suffix as for the suffix alone, asked %s", (_order, suffixes) => {
+  ])("answers consistently regardless of query order, asked %s", (_order, suffixes) => {
+    const judge = createTextAngleJudge(whole)
+    const singleShot = suffixes.map((suffix) => createTextAngleJudge(whole)(suffix))
+
+    expect(suffixes.map(judge)).toEqual(singleShot)
+  })
+
+  it("matches startsTextAngle when a suffix is not preceded by a word character", () => {
+    const judge = createTextAngleJudge(whole)
+    const nonWordSuffixes = angles.filter((suffix) => {
+      const before = whole[whole.length - suffix.length - 1] ?? ""
+      return !/[\p{L}\p{N}_]/u.test(before)
+    })
+
+    expect(nonWordSuffixes.length).toBeGreaterThan(0)
+    expect(nonWordSuffixes.map(judge)).toEqual(nonWordSuffixes.map(startsTextAngle))
+  })
+
+  it("marks an unclosed word-preceded angle in context while standalone input keeps it", () => {
     const judge = createTextAngleJudge(whole)
 
-    expect(suffixes.map(judge)).toEqual(suffixes.map(startsTextAngle))
+    expect(judge(wordPreceded)).toBe(true)
+    expect(startsTextAngle(wordPreceded)).toBe(false)
+  })
+})
+
+describe("word-adjacent bare tag-like text", () => {
+  it.each([
+    ["List<A>", "List&lt;A>"],
+    ["List<B>", "List&lt;B>"],
+    ["List<I>", "List&lt;I>"],
+    ["List<S>", "List&lt;S>"],
+    ["List<U>", "List&lt;U>"],
+    ["List<P>", "List&lt;P>"],
+    ["List<Q>", "List&lt;Q>"],
+    ["List<a>", "List&lt;a>"],
+    ["List<b>", "List&lt;b>"],
+    ["Type<Em>", "Type&lt;Em>"],
+    ["Box<StRoNg>", "Box&lt;StRoNg>"],
+    ["Список<A>", "Список&lt;A>"],
+    ["Vec2<B>", "Vec2&lt;B>"],
+    ["my_list<I>", "my_list&lt;I>"],
+  ])("escapes unclosed bare tag-like text %j", (source, expected) => {
+    expect(escapeTextAngles(source)).toBe(expected)
+    const judge = createTextAngleJudge(source)
+    expect(judge(source.slice(source.indexOf("<")))).toBe(true)
+  })
+
+  it("escapes nested and repeated bare tag-like generic names", () => {
+    const nested = "Pair<List<A>, Map<P, Q>>"
+    expect(escapeTextAngles(nested)).toBe("Pair&lt;List&lt;A>, Map&lt;P, Q>>")
+    const nestedJudge = createTextAngleJudge(nested)
+    for (const match of nested.matchAll(/</g)) {
+      expect(nestedJudge(nested.slice(match.index))).toBe(true)
+    }
+
+    const repeated = "List<B> and List<B>"
+    expect(escapeTextAngles(repeated)).toBe("List&lt;B> and List&lt;B>")
+    const repeatedJudge = createTextAngleJudge(repeated)
+    for (const match of repeated.matchAll(/</g)) {
+      expect(repeatedJudge(repeated.slice(match.index))).toBe(true)
+    }
+  })
+
+  it.each([
+    "<b>bold</b>",
+    "<i>italic</i>",
+    "<B>Bold</B>",
+    "foo<b>bar</b>",
+    "Hello<br>World",
+    "<b>unclosed bold",
+  ])("keeps ordinary or paired tag %j unescaped", (source) => {
+    expect(escapeTextAngles(source)).toBe(source)
+  })
+
+  it("escapes unclosed word-adjacent names while keeping real paired tags", () => {
+    expect(escapeTextAngles("List<B> and <b>bold</b>")).toBe("List&lt;B> and <b>bold</b>")
+    expect(escapeTextAngles("<b>Use List<B> and <i>List<I></i></b>")).toBe(
+      "<b>Use List&lt;B> and <i>List&lt;I></i></b>"
+    )
+  })
+
+  it.each([
+    'List<A href="javascript:alert(1)">',
+    "List<B onclick=1>",
+    'List<A ONMOUSEOVER="1">',
+    'List<B style="color:red">',
+    'List<A title="x">',
+  ])("keeps word-adjacent tag with attribute %j unescaped", (source) => {
+    expect(escapeTextAngles(source)).toBe(source)
+  })
+
+  it("handles nested and broken word-adjacent tags safely", () => {
+    expect(escapeTextAngles("List<A<script>alert(1)</script>>")).toContain(
+      "<script>alert(1)</script>"
+    )
+    expect(escapeTextAngles("List<B><script>alert(1)</script>")).toBe(
+      "List&lt;B><script>alert(1)</script>"
+    )
+    expect(escapeTextAngles("List<B></b")).toBe("List&lt;B></b")
+    expect(escapeTextAngles("List<A></a &lt;x>")).toBe("List&lt;A>&lt;/a &lt;x>")
+    for (const raw of ["foo<script>", "foo<svg onload=1>", "foo<iframe src=x>"]) {
+      expect(escapeTextAngles(raw)).toBe(raw)
+    }
+  })
+
+  it.each(["List<A> ", "List<B> "])(
+    "scans word-adjacent bare tags in linear work for %j",
+    (sample) => {
+      expect(tokenWork(sample.repeat(400), escapeTextAngles)).toBeLessThanOrEqual(
+        2.5 * tokenWork(sample.repeat(200), escapeTextAngles)
+      )
+      expect(tokenWork(sample.repeat(400), lexArticle)).toBeLessThanOrEqual(
+        2.5 * tokenWork(sample.repeat(200), lexArticle)
+      )
+    }
+  )
+
+  it.each([
+    ['List<B> <i title="</b>">ok</i>', 'List&lt;B> <i title="</b>">ok</i>'],
+    ['List<B> <div title="</b>">ok</div>', 'List&lt;B> <div title="</b>">ok</div>'],
+    [
+      'List<A> <a title="</b>" href="https://example.com">link</a>',
+      'List&lt;A> <a title="</b>" href="https://example.com">link</a>',
+    ],
+    [
+      'List<B> <a title="List<A>" href="https://example.com">link</a>',
+      'List&lt;B> <a title="List<A>" href="https://example.com">link</a>',
+    ],
+  ])("ignores tag-like text inside quoted attributes for %j", (source, expected) => {
+    expect(escapeTextAngles(source)).toBe(expected)
+  })
+
+  it.each([
+    [
+      'List<B> <div\n  hidden title="</b>">ok</div>',
+      'List&lt;B> <div\n  hidden title="</b>">ok</div>',
+    ],
+    [
+      'List<B> <div\n  data-x=1 title="</b>">ok</div>',
+      'List&lt;B> <div\n  data-x=1 title="</b>">ok</div>',
+    ],
+    [
+      'List<B> <custom-tag title="</b>">ok</custom-tag>',
+      'List&lt;B> &lt;custom-tag title="</b>">ok&lt;/custom-tag>',
+    ],
+    ["List<B> <!-- </b> -->ok", "List&lt;B> <!-- </b> -->ok"],
+    ['List<B> <script>var s="</b>"</script>ok', 'List&lt;B> <script>var s="</b>"</script>ok'],
+    ["List<B> <style>/* </b> */</style>", "List&lt;B> <style>/* </b> */</style>"],
+    ["List<B> <textarea></b></textarea>", "List&lt;B> <textarea></b></textarea>"],
+    ["List<B> <!-- </b>", "List&lt;B> <!-- </b>"],
+    ["List<B> <script></b>", "List&lt;B> <script></b>"],
+    ["List<B> <script></b></script >ok", "List&lt;B> <script></b></script >ok"],
+    ["List<B> <script></b></script ", "List&lt;B> <script></b></script "],
+    ["List<B> <plaintext></b>", "List&lt;B> <plaintext></b>"],
+    [
+      'List<B> <custom-tag hidden title="</b>">ok</custom-tag>',
+      'List&lt;B> &lt;custom-tag hidden title="</b>">ok&lt;/custom-tag>',
+    ],
+    [
+      'List<B> <custom-tag data-x=1 title="</b>">ok</custom-tag>',
+      'List&lt;B> &lt;custom-tag data-x=1 title="</b>">ok&lt;/custom-tag>',
+    ],
+    [
+      "List<B> <custom-tag data-x=1 title='</b>'>ok</custom-tag>",
+      "List&lt;B> &lt;custom-tag data-x=1 title='</b>'>ok&lt;/custom-tag>",
+    ],
+    [
+      "List<B> <custom-tag data-x=1>ok</custom-tag>",
+      "List&lt;B> &lt;custom-tag data-x=1>ok&lt;/custom-tag>",
+    ],
+  ])(
+    "ignores closing tags in multiline attributes, unknown tags, comments, and raw text for %j",
+    (source, expected) => {
+      expect(escapeTextAngles(source)).toBe(expected)
+      expect(createTextAngleJudge(source)(source.slice(source.indexOf("<")))).toBe(true)
+    }
+  )
+
+  it.each([
+    ['List<B> <div title="x', 'List&lt;B> <div title="x'],
+    ["List<B> </br>", "List&lt;B> </br>"],
+    ["List<B> </a>", "List&lt;B> </a>"],
+    ["List<B> </b> List<B>", "List<B> </b> List&lt;B>"],
+    ["List<B> </b></b>", "List<B> </b></b>"],
+    ['List<B> <b id="x"></b>', 'List&lt;B> <b id="x"></b>'],
+    ['List<B> <b title="x', 'List&lt;B> &lt;b title="x'],
+    ["List<B> <b\ndata-x=1>ok", "List&lt;B> &lt;b\ndata-x=1>ok"],
+    ["List<B> <b\nid=1>ok", "List&lt;B> <b\nid=1>ok"],
+    ["List<B> <br>", "List&lt;B> <br>"],
+  ])("tracks open and closing tag balance for %j", (source, expected) => {
+    expect(escapeTextAngles(source)).toBe(expected)
+  })
+})
+
+describe("angles inside one long name", () => {
+  it("search its attributes for a quote only once", () => {
+    // The bare word tag makes the whole text be read; no quote ends the attributes.
+    const source = `a<b> ${"<x".repeat(2000)}${" a=1".repeat(2000)}>`
+    const includes = String.prototype.includes
+    let searched = 0
+    const spy = vi.spyOn(String.prototype, "includes").mockImplementation(function (
+      this: string,
+      part: string,
+      from?: number
+    ) {
+      if (part === '"' || part === "'") searched += this.length
+      return includes.call(this, part, from)
+    })
+    try {
+      escapeTextAngles(source)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(searched).toBeGreaterThan(0)
+    expect(searched).toBeLessThanOrEqual(2 * source.length)
   })
 })

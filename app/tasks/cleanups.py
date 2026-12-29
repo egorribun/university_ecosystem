@@ -1,14 +1,20 @@
 from app.core.config import settings
+from app.core.logging import get_logger
 from app.core.nats_broker import broker
 from app.services.chat.group_deletion import delete_abandoned_group_chats
 from app.services.email_change_cleanup import cleanup_stale_email_change_tokens
-from app.services.event_image_cleanup import cleanup_orphan_event_images
+from app.services.event_image_cleanup import (
+    cleanup_abandoned_event_drafts,
+    cleanup_orphan_event_images,
+)
 from app.services.mfa_challenge_cleanup import cleanup_stale_mfa_challenges
 from app.services.notifications import cleanup_stale_notifications
 from app.services.password_reset_cleanup import cleanup_stale_password_reset_tokens
 from app.services.privacy_cleanup import PrivacyCleanupConfig, cleanup_privacy_artifacts
 from app.services.session_cleanup import cleanup_expired_sessions
 from app.services.story_cleanup import cleanup_expired_stories
+
+logger = get_logger(__name__)
 
 
 @broker.task()
@@ -37,6 +43,10 @@ async def cleanup_stories_task() -> None:
 async def cleanup_event_images_task() -> None:
     """Task for reaping abandoned event image uploads."""
     if settings.event_image_cleanup_enabled:
+        try:
+            await cleanup_abandoned_event_drafts()
+        except Exception:  # RZ-22-01-JUSTIFIED: isolate draft cleanup failure
+            logger.exception("abandoned_event_draft_cleanup_failed")
         await cleanup_orphan_event_images()
 
 

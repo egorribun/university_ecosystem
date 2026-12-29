@@ -24,12 +24,14 @@ The application does not acquire a privileged role, disable RLS, or change
 policies. A normal role subject to FORCE RLS therefore retains **all** replaced
 or deleted event images, including genuine orphans. The database event update
 or deletion still completes. Canonical ownership and reference checks remain
-mandatory when the current session already has complete visibility.
+mandatory when the current session already has complete visibility. The one
+deletion that does not wait for complete visibility is that of a draft which was
+never published (below).
 
 ## Daily cleanup of abandoned uploads
 
-The daily task over `tmp/event_images/` follows the same boundary. Before it
-deletes anything it requires `row_security_active` to be false for every table it
+The daily search for unused uploads under `tmp/event_images/` follows the same
+boundary. Before it deletes anything it requires `row_security_active` to be false for every table it
 searches and at least one visible event. Otherwise it keeps every object. While
 some old upload is mentioned in no row that it can see, it also logs
 `event_image_cleanup_refused` with the reason and the number of such uploads and
@@ -42,15 +44,40 @@ deletes them. The task is cancelled after 30 seconds, so a run starts no new
 batch once 15 seconds have passed: it logs `event_image_cleanup_out_of_time`
 with the number left, and a later run takes them.
 
+## Abandoned event drafts
+
+The editor saves a new event as a hidden draft while its picture uploads and
+publishes it afterwards. The same daily task first deletes a draft that was
+never published, 24 hours after it was made, with its attachments and with the
+pictures whose name carries the draft's own id (`event_<draft id>_*`). The owner
+decided on 2026-12-29 that this also happens while row-level security filters
+the session, as it does for every runtime login:
+
+- Drafts are found and deleted within the tenant of the job (`MVP_TENANT_ID`).
+  Drafts of another tenant stay.
+- A picture or attachment stays when a row that the job can see names it.
+- An event that was published once is never taken for a draft, also not after it
+  is switched off, and neither are events from before this rule. A draft that
+  has a registration stays. During an upgrade or a rollback an instance of the
+  earlier release records no publication: a draft that it alone switches on and
+  off again still counts as a draft.
+- A run takes at most 500 drafts and starts no new one after 5 seconds
+  (`abandoned_event_draft_cleanup_out_of_time`); a later run takes the rest.
+- A file whose deletion fails is logged
+  (`abandoned_event_draft_image_delete_failed`,
+  `abandoned_event_draft_file_delete_failed`) and stays in storage. A picture
+  left this way can be removed with the reclaim command.
+
 ## Operational consequence
 
 The daily job runs at 02:00 UTC while `EVENT_IMAGE_CLEANUP_ENABLED` is on. It
 considers only canonical upload names
 (`event_<uuid>_<32 hex>.jpg|png|webp`) older than
 `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` (24) and leaves other objects under the
-prefix alone. Under the normal runtime roles it deletes nothing, so storage use
-grows after image replacements and event deletion until an operator runs the
-command below. The signal is the log line, which names the command:
+prefix alone. Under the normal runtime roles this search deletes nothing (only
+abandoned drafts go, with their files), so storage use grows after image
+replacements and event deletion until an operator runs the command below. The
+signal is the log line, which names the command:
 
 ```bash
 docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml \

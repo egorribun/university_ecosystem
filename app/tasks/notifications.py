@@ -94,7 +94,7 @@ async def enqueue_event_notification_task(
     with _notification_task_tenant_scope(tenant_id):
         async with async_session() as db:
             event = await db.get(Event, event_id)
-            if event:
+            if event and getattr(event, "is_active", True):
                 await _notify_about_event(db, event, locale=locale)
                 await db.commit()
 

@@ -774,7 +774,9 @@ async def update_event(
         )
     old_image_url = q.image_url
     try:
-        event_dto = await events.update_event(ev_id, data, if_match=if_match)
+        event_dto = await events.update_event(
+            ev_id, data, if_match=if_match, locale=locale
+        )
     except ValueError as exc:
         logger.debug("Event update validation failed: %s", exc)
         raise_http_error(

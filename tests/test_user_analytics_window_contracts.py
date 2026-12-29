@@ -47,10 +47,10 @@ async def add_event(
         starts_at=starts_at,
         ends_at=starts_at + duration,
         event_type=event_type,
+        is_active=active,
     )
     event = models.Event(
         **request.model_dump(),
-        is_active=active,
         created_by=creator_id,
         created_at=NOW - timedelta(days=90),
     )
