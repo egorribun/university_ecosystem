@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Any, cast
 
-from fastapi import UploadFile, status
+from fastapi import status
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.api.validation import raise_http_error, raise_validation_error
@@ -160,7 +160,7 @@ def _scanner_duration_limit_seconds() -> float:
 
 
 async def scan_for_malware(
-    payload: bytes | UploadFile | StarletteUploadFile,
+    payload: bytes | StarletteUploadFile,
     *,
     locale: str | None = None,
     size_bytes: int | None = None,
@@ -173,9 +173,9 @@ async def scan_for_malware(
         data = bytes(payload)
         if not data:
             return
-        stream_upload: UploadFile | StarletteUploadFile | None = None
+        stream_upload: StarletteUploadFile | None = None
         quarantine_payload = quarantine_payload or data
-    elif isinstance(payload, (UploadFile, StarletteUploadFile)):
+    elif isinstance(payload, StarletteUploadFile):
         stream_upload = payload
         data = b""
         if size_bytes == 0:
@@ -327,7 +327,7 @@ async def _read_clamd_response(reader: asyncio.StreamReader) -> bytes:
 
 
 async def _scan_upload_with_clamd(
-    upload: UploadFile | StarletteUploadFile, *, size_limit: int
+    upload: StarletteUploadFile, *, size_limit: int
 ) -> _ScanResult:
     """Scan an uploaded file for malware via streaming (async) ClamAV chunking.
 
