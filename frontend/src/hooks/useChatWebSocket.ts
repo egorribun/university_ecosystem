@@ -575,9 +575,6 @@ export function useChatWebSocket({
 
   // Invalidate old-account callbacks during commit, before passive reconnect effects.
   useIsomorphicLayoutEffect(() => {
-    if (!enabled && admissionAttemptRef.current !== null) {
-      admissionAttemptRef.current = null
-    }
     if (seenMessageSessionRef.current !== currentUserId) {
       accountEpochRef.current += 1
       clearReplayCheckpoints(seenMessageSessionRef.current)
