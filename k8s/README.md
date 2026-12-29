@@ -199,6 +199,6 @@ must use the Helm chart.
 
 ## Environment Requirements
 
-- Kubernetes 1.25+
+- Kubernetes 1.33–1.36 (SPIRE workload attestation requires KubeletFineGrainedAuthz on every kubelet, default-on in v1.36; see [spire/README.md](spire/README.md))
 - PostgreSQL database (external or as StatefulSet)
 - Redis instance (external or as Deployment)

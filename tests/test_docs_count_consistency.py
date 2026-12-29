@@ -120,3 +120,23 @@ def test_count_census_detects_a_stale_claim() -> None:
 
     assert f"baseline contains {_baseline_identities()} identities" not in stale
     assert f"baseline contains {_baseline_identities()} identities" in current
+
+
+def test_ws_hub_readme_matches_capped_reconnect_behavior() -> None:
+    readme = _text("services/ws-hub/README.md")
+    hook = (ROOT / "frontend/src/hooks/useChatWebSocket.ts").read_text(encoding="utf-8")
+
+    assert "stops after 10 retries" not in readme
+    assert "11 attempts" not in readme
+    assert "MAX_RECONNECT_ATTEMPTS" not in hook
+    assert "30 s cap" in readme
+    assert "keeps retrying at that capped delay" in readme
+
+
+def test_docs_index_links_every_runbook() -> None:
+    index = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+    runbooks = sorted((ROOT / "docs/runbooks").glob("*.md"))
+
+    assert runbooks
+    for path in runbooks:
+        assert f"(runbooks/{path.name})" in index, path.name
