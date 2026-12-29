@@ -109,6 +109,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
   useEffect(() => {
     openingRef.current += 1
     submittingRef.current = false
+    setImageLoading(false)
     if (open) {
       reset()
       setSubmitError(null)
@@ -192,7 +193,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
           )
         } finally {
           if (uploadAbortRef.current === controller) uploadAbortRef.current = null
-          setImageLoading(false)
+          if (openingRef.current === opening) setImageLoading(false)
         }
         if (controller.signal.aborted || openingRef.current !== opening) return
       }

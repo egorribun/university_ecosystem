@@ -601,4 +601,58 @@ describe("NewsFormDialog edge behaviors", () => {
     expect(second.props.onClose).not.toHaveBeenCalled()
     expect(consoleError).not.toHaveBeenCalled()
   })
+
+  it("keeps Cancel upload visible when an earlier upload settles after closing and reopening", async () => {
+    const user = userEvent.setup()
+    const firstUpload = deferred<string>()
+    const secondUpload = deferred<string>()
+    apiMocks.uploadNewsImage
+      .mockImplementationOnce(() => firstUpload.promise)
+      .mockImplementationOnce(() => secondUpload.promise)
+    apiMocks.createNews.mockResolvedValue(makeCreatedNewsResponse())
+
+    const { rerenderWithProps } = renderDialog()
+    const firstFile = new File([PNG_BYTES], "first.png", { type: "image/png" })
+    const fileInput = () =>
+      document.querySelector('input[type="file"][name="image"]') as HTMLInputElement
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "First article")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "First body")
+    await user.upload(fileInput(), firstFile)
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+    await waitFor(() => expect(apiMocks.uploadNewsImage).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole("button", { name: enCommon.buttons.cancelUpload })).toBeInTheDocument()
+
+    rerenderWithProps({ open: false })
+    rerenderWithProps({ open: true })
+
+    const secondFile = new File([PNG_BYTES], "second.png", { type: "image/png" })
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Second article")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Second body")
+    await user.upload(fileInput(), secondFile)
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+    await waitFor(() => expect(apiMocks.uploadNewsImage).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole("button", { name: enCommon.buttons.cancelUpload })).toBeInTheDocument()
+
+    const firstSettled = firstUpload.promise.catch(() => undefined)
+    await act(async () => {
+      firstUpload.reject(new DOMException("Upload aborted", "AbortError"))
+      await firstSettled
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(screen.getByRole("button", { name: enCommon.buttons.cancelUpload })).toBeInTheDocument()
+
+    await act(async () => {
+      secondUpload.resolve("https://cdn.example.com/second.png")
+      await secondUpload.promise
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+  })
 })
