@@ -958,4 +958,22 @@ describe("Schedule page orchestration and filtering", () => {
     fireEvent.keyDown(document.body, { key: "Delete" })
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
   })
+
+  it("hides the empty-day summary while identity is unconfirmed", async () => {
+    updateFixture({
+      isIdentityUnconfirmed: true,
+      isLoading: false,
+      online: true,
+      error: null,
+      schedule: [],
+      rawSchedule: [],
+      todayLessons: [],
+      currentLesson: null,
+      nextLesson: null,
+    })
+
+    await renderSchedule()
+
+    expect(screen.queryByText(enSchedule.summary.noMoreToday)).not.toBeInTheDocument()
+  })
 })
