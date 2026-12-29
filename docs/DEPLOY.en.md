@@ -702,8 +702,10 @@ reconciliation proof, and an explicit rollout applies the new values.
 - Revision `202612290003` narrows `ck_schedule_weekday_valid` on `schedule` to
   Monday through Saturday. A preflight stops the migration without deleting rows
   if any Sunday lessons exist; remove or update them first. The check is added
-  `NOT VALID` and validated separately, with a 10-second lock timeout. Downgrade
-  restores the seven-day check.
+  `NOT VALID` and validated separately, with a 10-second lock timeout. The role
+  must see every lesson: one that row-level security filters and that is not a
+  member of `ue_rls_bypass` stops before any change. Downgrade restores the
+  seven-day check.
 - Update the backend before ws-hub. The new ws-hub reports presence to the
   backend ([ADR-067](adr/ADR-067-presence-under-ws-hub.md)); the previous backend
   refuses those reports and still counts them against ws-hub's chat rate limit,

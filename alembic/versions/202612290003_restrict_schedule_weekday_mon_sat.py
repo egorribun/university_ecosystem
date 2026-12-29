@@ -6,6 +6,10 @@ Revises: 202612290002
 Timetable lessons are scheduled only from Monday through Saturday. This
 revision replaces ``ck_schedule_weekday_valid`` with the six-day check.
 
+Role guard: the upgrade stops before the lock if row-level security filters
+``public.schedule`` for the current role and the role is not a member of
+``ue_rls_bypass``; such a role would count no rows at all.
+
 Preflight: the table is locked ``ACCESS EXCLUSIVE`` while a ``DO $$`` block
 counts any row whose weekday falls outside Monday through Saturday. If any
 exist, the upgrade aborts with an exception before changing the constraint and
@@ -33,6 +37,13 @@ _SIX_DAY_CHECK = (
     "weekday IN ('monday','tuesday','wednesday','thursday','friday','saturday')"
 )
 _SEVEN_DAY_CHECK = "weekday IN ('monday','tuesday','wednesday','thursday','friday','saturday','sunday')"
+_REQUIRE_UNFILTERED_ROLE = """DO $$
+BEGIN
+  IF pg_catalog.row_security_active('public.schedule')
+     AND NOT pg_catalog.pg_has_role(current_user, 'ue_rls_bypass', 'MEMBER') THEN
+    RAISE EXCEPTION 'schedule weekday preflight needs a role that row-level security does not filter';
+  END IF;
+END $$"""
 _PREFLIGHT_SQL = """DO $$
 DECLARE
   offending_rows bigint;
@@ -71,6 +82,7 @@ def _validate_weekday_check() -> None:
 
 def upgrade() -> None:
     _set_timeouts()
+    op.execute(_REQUIRE_UNFILTERED_ROLE)
     op.execute("LOCK TABLE public.schedule IN ACCESS EXCLUSIVE MODE")
     op.execute(_PREFLIGHT_SQL)
     op.execute(

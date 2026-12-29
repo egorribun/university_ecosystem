@@ -45,20 +45,25 @@ def test_upgrade_preflights_adds_not_valid_and_validates_after_commit() -> None:
     migration = _migration()
     statements = _statements(migration.upgrade)
 
-    assert len(statements) == 13
-    assert statements[:3] == [
+    assert len(statements) == 14
+    assert statements[:2] == [
         "SET LOCAL lock_timeout = '10s'",
         "SET LOCAL statement_timeout = '60s'",
-        "LOCK TABLE public.schedule IN ACCESS EXCLUSIVE MODE",
     ]
-    preflight = statements[3]
+    # A role that row-level security filters would count no rows: it stops first.
+    guard = statements[2]
+    assert "row_security_active('public.schedule')" in guard
+    assert "pg_has_role(current_user, 'ue_rls_bypass', 'MEMBER')" in guard
+    assert "RAISE EXCEPTION" in guard
+    assert statements[3] == "LOCK TABLE public.schedule IN ACCESS EXCLUSIVE MODE"
+    preflight = statements[4]
     assert preflight.startswith("DO $$")
     assert (
         "weekday NOT IN ('monday','tuesday','wednesday','thursday','friday','saturday')"
     ) in preflight
     assert "RAISE EXCEPTION" in preflight
     assert not any("DELETE" in statement.upper() for statement in statements)
-    assert statements[4:] == [
+    assert statements[5:] == [
         "ALTER TABLE public.schedule DROP CONSTRAINT IF EXISTS ck_schedule_weekday_valid",
         "ALTER TABLE public.schedule ADD CONSTRAINT ck_schedule_weekday_valid "
         f"CHECK ({SIX_DAY_CHECK}) NOT VALID",
