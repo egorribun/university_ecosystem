@@ -244,7 +244,7 @@ describe("BuildingMarker", () => {
 
     render(<BuildingMarker {...baseProps} building={building} index={3} eventCount={2} />)
 
-    const pin = screen.getByRole("button", { name: "a11y.building" })
+    const pin = screen.getByRole("button", { name: "a11y.building events.badgeLabel" })
     expect(pin).toHaveClass("map-building-pin--entering")
     expect(pin).toHaveStyle({
       minWidth: "44px",
@@ -267,10 +267,34 @@ describe("BuildingMarker", () => {
 
     const badge = screen.getByText("2")
     expect(badge).toHaveClass("map-event-badge")
-    expect(badge).toHaveAttribute("aria-label", "events.badgeLabel")
+    expect(badge).toHaveAttribute("aria-hidden", "true")
+    expect(badge).not.toHaveAttribute("aria-label")
     expect(
       markerMocks.translationCalls.find(({ key }) => key === "events.badgeLabel")?.options
     ).toEqual({ count: 2 })
+  })
+
+  it("includes the event count in the pin name and marks the badge aria-hidden", () => {
+    const { rerender } = render(<BuildingMarker {...baseProps} eventCount={2} />)
+    expect(
+      screen.getByRole("button", { name: "a11y.building events.badgeLabel" })
+    ).toBeInTheDocument()
+    const unselectedBadge = screen.getByText("2")
+    expect(unselectedBadge).toHaveAttribute("aria-hidden", "true")
+    expect(unselectedBadge).not.toHaveAttribute("aria-label")
+
+    rerender(<BuildingMarker {...baseProps} isSelected eventCount={2} />)
+    expect(
+      screen.getByRole("button", { name: "a11y.buildingSelected events.badgeLabel" })
+    ).toBeInTheDocument()
+    const selectedBadge = screen.getByText("2")
+    expect(selectedBadge).toHaveAttribute("aria-hidden", "true")
+    expect(selectedBadge).not.toHaveAttribute("aria-label")
+
+    markerMocks.translationCalls.length = 0
+    rerender(<BuildingMarker {...baseProps} eventCount={0} />)
+    expect(screen.getByRole("button", { name: "a11y.building" })).toBeInTheDocument()
+    expect(markerMocks.translationCalls.some(({ key }) => key === "events.badgeLabel")).toBe(false)
   })
 
   it("moves the icon and translates popup floor and room counts for an active marker", () => {

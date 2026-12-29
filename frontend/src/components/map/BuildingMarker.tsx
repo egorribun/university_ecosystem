@@ -86,6 +86,13 @@ export function BuildingMarker({
     floors: t("tooltip.floors", { count: building.floorCount }),
     rooms: t("sidebar.roomCount", { count: roomCount }),
   }
+  const baseAriaLabel = isActive
+    ? t("a11y.buildingSelected", pinLabelValues)
+    : t("a11y.building", pinLabelValues)
+  const pinAriaLabel =
+    eventCount > 0
+      ? `${baseAriaLabel} ${t("events.badgeLabel", { count: eventCount })}`
+      : baseAriaLabel
 
   return (
     <>
@@ -101,11 +108,7 @@ export function BuildingMarker({
         <div
           role="button"
           tabIndex={0}
-          aria-label={
-            isActive
-              ? t("a11y.buildingSelected", pinLabelValues)
-              : t("a11y.building", pinLabelValues)
-          }
+          aria-label={pinAriaLabel}
           className={`map-building-pin map-building-pin--entering${isActive ? " map-building-pin--active" : ""}${isHighlighted && !isActive ? " map-building-pin--pulse" : ""}`}
           style={
             {
@@ -156,10 +159,7 @@ export function BuildingMarker({
 
           {/* Event indicator badge — amber dot with count */}
           {eventCount > 0 && (
-            <div
-              className="map-event-badge"
-              aria-label={t("events.badgeLabel", { count: eventCount })}
-            >
+            <div className="map-event-badge" aria-hidden="true">
               {eventCount}
             </div>
           )}
