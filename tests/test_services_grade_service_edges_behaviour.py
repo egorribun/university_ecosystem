@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Generator
 from typing import Protocol
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import async_session
 from app.core.events import NotificationsRequested
 from app.models.domain_events import StoredEvent
@@ -31,7 +33,21 @@ class _UserFactory(Protocol):
     ) -> User: ...
 
 
+@pytest.fixture
+def push_configured(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+    """A push request is queued only while the Web Push keys are set."""
+    cached = ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY")
+    for name in cached:
+        settings.__dict__.pop(name, None)
+    monkeypatch.setattr(settings, "vapid_public_key", "test-public-key")
+    monkeypatch.setattr(settings, "vapid_private_key", "test-private-key")
+    yield
+    for name in cached:
+        settings.__dict__.pop(name, None)
+
+
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("push_configured")
 async def test_assign_grade_sends_localized_notification_contract_and_keeps_tx_open(
     db_session: AsyncSession,
     user_factory: _UserFactory,
