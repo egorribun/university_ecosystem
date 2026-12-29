@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi } from "vitest"
 
@@ -20,6 +20,7 @@ vi.mock("@/hooks/useFocusTrap", () => ({
 }))
 
 import { NewsDetailHero } from "@/components/news/NewsDetailHero"
+import { IMAGE_PLACEHOLDER_URL } from "@/constants/placeholders"
 import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 const baseProps = {
@@ -104,5 +105,23 @@ describe("NewsDetailHero", () => {
     expect(backdrop).not.toBeNull()
     fireEvent.click(backdrop!)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("renders the lightbox image through the media proxy with fallback on error", async () => {
+    const user = userEvent.setup()
+    render(<NewsDetailHero imageUrl="/media/news_images/a.png" displayTitle="Campus update" />)
+    await user.click(screen.getByRole("button", { name: "news:actions.zoomImage" }))
+
+    const dialog = screen.getByRole("dialog")
+    const img = within(dialog).getByRole("img")
+    if (!(img instanceof HTMLImageElement)) throw new Error("Expected lightbox image")
+    expect(img.getAttribute("src")).toBeTruthy()
+    expect(new URL(img.src).pathname).toBe("/api/v1/img/media/news_images/a.png")
+    expect(img.style.objectFit).toBe("contain")
+    expect(img).toHaveAttribute("loading", "eager")
+    expect(img).toHaveAttribute("draggable", "false")
+
+    fireEvent.error(img)
+    expect(new URL(img.src).pathname).toBe(IMAGE_PLACEHOLDER_URL)
   })
 })

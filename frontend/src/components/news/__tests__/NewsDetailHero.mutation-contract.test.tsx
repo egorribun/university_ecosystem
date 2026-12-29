@@ -12,6 +12,7 @@ type SmartImageProps = {
   style?: CSSProperties
   loading?: "eager" | "lazy"
   fetchPriority?: "high" | "low" | "auto"
+  draggable?: boolean
 }
 
 const translationMocks = vi.hoisted(() => ({
@@ -53,6 +54,7 @@ vi.mock("@/components/media/SmartImage", () => ({
         style={props.style}
         loading={props.loading}
         fetchPriority={props.fetchPriority}
+        draggable={props.draggable}
         onLoad={props.onLoad}
       />
     )
