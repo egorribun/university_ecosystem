@@ -435,7 +435,7 @@ describe("Select", () => {
     fireEvent.click(trigger)
     expect(trigger).toHaveAttribute("aria-expanded", "true")
 
-    fireEvent.mouseDown(screen.getByRole("option", { name: "Banana" }))
+    fireEvent.click(screen.getByRole("option", { name: "Banana" }))
     expect(onValueChange).toHaveBeenCalledWith("b")
     expect(trigger).toHaveAttribute("aria-expanded", "false") // closed after select
   })

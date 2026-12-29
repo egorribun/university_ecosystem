@@ -275,7 +275,7 @@ describe("Schedule cache handling", () => {
       const nextGroup = await screen.findByRole("option", { name: "Second group" })
       tab.focus()
       expect(tab).toHaveFocus()
-      fireEvent.mouseDown(nextGroup, { button: 0 })
+      fireEvent.click(nextGroup)
       await waitFor(() =>
         expect(apiGetMock).toHaveBeenCalledWith("/schedule/group-2", expect.anything())
       )

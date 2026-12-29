@@ -498,7 +498,7 @@ describe("DataTablePagination survivor contract", () => {
       "40",
       "50",
     ])
-    fireEvent.mouseDown(screen.getByRole("option", { name: "30" }))
+    fireEvent.click(screen.getByRole("option", { name: "30" }))
     expect(table.setPageSize).toHaveBeenCalledWith(30)
   })
 
