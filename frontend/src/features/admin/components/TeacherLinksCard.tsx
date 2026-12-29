@@ -32,7 +32,12 @@ export function TeacherLinksCard() {
     () => new Set((accounts.data ?? []).map((account) => account.id)),
     [accounts.data]
   )
+  const [chosenOwner, setChosenOwner] = useState(userId)
   const [chosen, setChosen] = useState<Record<string, string>>({})
+  if (chosenOwner !== userId) {
+    setChosenOwner(userId)
+    setChosen({})
+  }
   useEffect(() => {
     if (accounts.data === undefined) return
     setChosen((current) => {
