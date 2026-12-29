@@ -632,7 +632,9 @@ name.
        -c "COMMENT ON DATABASE ${1}_restored IS $2" < /dev/null
    }
    restore() {  # database, its owner, owner of the restored objects, dump file
-     mark "$1" NULL 2> /dev/null || :  # a leftover of an earlier try is not complete
+     # Clear any previous restore status before a fresh try so a failed retry
+     # never looks green.
+     mark "$1" NULL 2> /dev/null || :
      compose exec -T postgres createdb -U university -O "$2" "${1}_restored" < /dev/null &&
      compose exec -T postgres pg_restore -U university --no-owner --no-privileges \
        --exit-on-error --role="$3" --dbname "${1}_restored" < "$4" &&
@@ -644,6 +646,13 @@ name.
    restore temporal ue_temporal ue_temporal $D/temporal-<stamp>.dump
    restore temporal_visibility ue_temporal ue_temporal $D/temporal_visibility-<stamp>.dump
    ```
+
+   If a previous run failed after `createdb` created `${1}_restored`, retrying
+   step 4 fails with `ERROR: database "${1}_restored" already exists` because
+   this procedure drops nothing automatically. Inspect the incomplete scratch
+   database first, then manually drop it (`DROP DATABASE "${1}_restored";`) or
+   rename it (`ALTER DATABASE "${1}_restored" RENAME TO ...;`) before running
+   `restore` again.
 
    On the same server compare `SELECT count(*)` of a few large tables and
    `alembic_version` before swapping.

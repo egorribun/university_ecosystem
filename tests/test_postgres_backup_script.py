@@ -1366,3 +1366,20 @@ def test_production_stack_quiesce_stop_lists_only_default_prod_services() -> Non
 
     assert "--profile temporal" in prose
     assert "file-processor" in prose
+
+
+def test_the_runbook_step_four_documents_leftover_restored_db_recovery() -> None:
+    runbook = (ROOT / "docs" / "runbooks" / "database-backup-restore.md").read_text(
+        encoding="utf-8"
+    )
+    section = runbook.split("### Restore into the production stack", 1)[1]
+    preamble = " ".join(section.split("\n1. **", 1)[0].split())
+    step_four = section.split("\n4. **", 1)[1].split("\n5. **", 1)[0]
+    after_block = step_four.split("```", 2)[2]
+
+    assert "drops nothing" in preamble
+    assert 'mark "$1" NULL' in _restore_step(4)
+    assert "${1}_restored" in after_block
+    assert "already exists" in after_block
+    assert "DROP DATABASE" in after_block
+    assert "ALTER DATABASE" in after_block
