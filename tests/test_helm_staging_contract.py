@@ -3634,8 +3634,12 @@ def test_backend_and_outbox_wire_clamav_scanner_host_port_and_network_policy() -
             for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]
         }
         assert env["EVENT_FILE_SCANNER_ENABLED"] == "true"
-        assert env["EVENT_FILE_SCANNER_HOST"] == "clamav.security.svc.cluster.local"
-        assert env["EVENT_FILE_SCANNER_PORT"] == "3311"
+        if component == "backend":
+            assert env["EVENT_FILE_SCANNER_HOST"] == "clamav.security.svc.cluster.local"
+            assert env["EVENT_FILE_SCANNER_PORT"] == "3311"
+        else:
+            assert "EVENT_FILE_SCANNER_HOST" not in env
+            assert "EVENT_FILE_SCANNER_PORT" not in env
 
     backend_policy = next(
         resource
