@@ -3782,6 +3782,41 @@ describe("subscribe", () => {
         expect(storedOwner()).toBeNull()
       })
 
+      it("keeps the owner marker and warns when browser revoke returns false after the server unbind fails", async () => {
+        const subscription = { ...makeSub(), unsubscribe: vi.fn().mockResolvedValue(false) }
+        mockSWContainer.getRegistration.mockResolvedValue(makeReg(subscription))
+        storageMod.pushOwnerStorage.set("owner-a")
+        vi.mocked(deleteSubscription).mockRejectedValue(new Error("unbind failed"))
+
+        await withExpectedConsole("warn", "Failed to release push subscription binding", () =>
+          withExpectedConsole("warn", /revoke|unsubscribe|release push subscription/i, () =>
+            expect(mod.releasePushServerBinding()).resolves.toBeUndefined()
+          )
+        )
+
+        expect(subscription.unsubscribe).toHaveBeenCalledOnce()
+        expect(storageMod.pushOwnerStorage.get()).toBe("owner-a")
+      })
+
+      it("keeps the owner marker when browser revoke rejects after the server unbind fails", async () => {
+        const subscription = {
+          ...makeSub(),
+          unsubscribe: vi.fn().mockRejectedValue(new Error("revoke refused")),
+        }
+        mockSWContainer.getRegistration.mockResolvedValue(makeReg(subscription))
+        storageMod.pushOwnerStorage.set("owner-a")
+        vi.mocked(deleteSubscription).mockRejectedValue(new Error("unbind failed"))
+
+        await withExpectedConsole("warn", "Failed to release push subscription binding", () =>
+          withExpectedConsole("warn", /revoke|unsubscribe|release push subscription/i, () =>
+            expect(mod.releasePushServerBinding()).resolves.toBeUndefined()
+          )
+        )
+
+        expect(subscription.unsubscribe).toHaveBeenCalledOnce()
+        expect(storageMod.pushOwnerStorage.get()).toBe("owner-a")
+      })
+
       it("logs a failure to read browser push state without blocking logout", async () => {
         mockSWContainer.getRegistration.mockRejectedValue(new Error("registration unavailable"))
         localStorage.setItem("push:last_owner", JSON.stringify("owner-a"))

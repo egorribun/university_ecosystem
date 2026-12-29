@@ -53,8 +53,11 @@ async function releaseWithoutPushCode(): Promise<void> {
     await api.post("/push/unsubscribe", { endpoint: subscription.endpoint })
   } catch {
     logWarning("Failed to release push subscription binding")
-    pushOwnerStorage.remove()
-    await subscription.unsubscribe()
+    if (await subscription.unsubscribe()) {
+      pushOwnerStorage.remove()
+    } else {
+      logWarning("Failed to revoke push subscription in browser")
+    }
   }
 }
 

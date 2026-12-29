@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { pushOwnerStorage } from "@/utils/storage"
 
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),
@@ -125,6 +126,37 @@ describe("sign-out", () => {
     const { releasePushOnSignOut } = await load(unavailable)
 
     await expect(releasePushOnSignOut()).rejects.toThrow("revoke refused")
+  })
+
+  it("keeps the owner marker and warns when browser revoke returns false", async () => {
+    remember("owner-a")
+    mocks.post.mockRejectedValue(new Error("offline"))
+    const { subscription } = installBrowser()
+    subscription.unsubscribe.mockResolvedValue(false)
+    const { releasePushOnSignOut } = await load(unavailable)
+
+    await releasePushOnSignOut()
+
+    expect(mocks.post.mock.calls).toEqual([UNBIND])
+    expect(subscription.unsubscribe).toHaveBeenCalledOnce()
+    expect(pushOwnerStorage.get()).toBe("owner-a")
+    expect(stored()).toEqual(['"owner-a"', null, null])
+    expect(mocks.logWarning).toHaveBeenCalledTimes(3)
+    expect(mocks.logWarning).toHaveBeenLastCalledWith(
+      expect.stringMatching(/revoke|unsubscribe|release push subscription/i)
+    )
+  })
+
+  it("keeps the owner marker when the browser rejects revoke after the server cannot be told", async () => {
+    remember("owner-a")
+    mocks.post.mockRejectedValue(new Error("offline"))
+    const { subscription } = installBrowser()
+    subscription.unsubscribe.mockRejectedValue(new Error("revoke refused"))
+    const { releasePushOnSignOut } = await load(unavailable)
+
+    await expect(releasePushOnSignOut()).rejects.toThrow("revoke refused")
+    expect(pushOwnerStorage.get()).toBe("owner-a")
+    expect(stored()).toEqual(['"owner-a"', null, null])
   })
 
   it("stops waiting for a code that does not arrive, and does the same without it", async () => {
