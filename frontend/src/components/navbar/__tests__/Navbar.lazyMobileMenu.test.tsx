@@ -22,7 +22,7 @@ vi.mock("../MobileMenu", async (importOriginal) => {
     import("react"),
     importOriginal<typeof import("../MobileMenu")>(),
   ])
-  const RealMobileMenu = actual.MobileMenu
+  const RealMobileMenu = actual.default
 
   function TrackedMobileMenu(props: ComponentProps<typeof RealMobileMenu>) {
     useEffect(() => {
@@ -38,7 +38,6 @@ vi.mock("../MobileMenu", async (importOriginal) => {
   return {
     ...actual,
     default: TrackedMobileMenu,
-    MobileMenu: TrackedMobileMenu,
   }
 })
 

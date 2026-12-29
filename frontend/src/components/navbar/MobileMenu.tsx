@@ -31,7 +31,6 @@ interface MobileMenuProps {
   user: User | null
   isAuth: boolean
   prefersReducedMotion: boolean
-  drawerTrapRef?: React.RefObject<HTMLDivElement | null>
 }
 
 const drawerSpring = {
@@ -51,7 +50,7 @@ export const clickGlobalNotifications = (): void => {
   trigger?.click()
 }
 
-export function MobileMenu({
+function MobileMenu({
   isOpen,
   onClose,
   menuLinks,
@@ -64,12 +63,13 @@ export function MobileMenu({
   const { t } = useTranslation(["navigation"])
   const { setOverlayState } = useAppShell()
   const isClient = useIsClient()
+  const handleClose = useCallback(() => onClose(), [onClose])
+
   const drawerTrapRef = useFocusTrap<HTMLDivElement>({
     active: isOpen && isClient,
+    onDeactivate: handleClose,
     escapeDeactivates: false,
   })
-
-  const handleClose = useCallback(() => onClose(), [onClose])
 
   const { dragOffset, handlers } = useSwipeGesture({
     direction: "right",
