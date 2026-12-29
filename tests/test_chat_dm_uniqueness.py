@@ -12,7 +12,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from sqlalchemy import delete, event, func, select
+from sqlalchemy import delete, event, func, select, update
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 
 from app.core.constants import ANONYMIZED_USER_CREDENTIAL
@@ -690,3 +691,131 @@ async def test_account_erasure_clears_dm_key_for_erased_user_only(
         and erased_row.is_active is False
         and erased_row.hashed_password == ANONYMIZED_USER_CREDENTIAL
     )
+
+
+@pytest.mark.asyncio
+async def test_create_chat_with_erased_account_leaves_dm_key_null_and_reuses_chat(
+    db_session, user_factory
+) -> None:
+    from app.models.chat import dm_key_for
+
+    admin = await user_factory(role=UserRole.ADMIN)
+    alice = await user_factory(email=f"dm-alice-{uuid.uuid4().hex}@example.com")
+    erased = await user_factory(email=f"dm-erased-{uuid.uuid4().hex}@example.com")
+    inactive = await user_factory(
+        email=f"dm-inactive-{uuid.uuid4().hex}@example.com",
+        is_active=False,
+    )
+    assert inactive.hashed_password != ANONYMIZED_USER_CREDENTIAL
+    alice_id, erased_id, inactive_id = alice.id, erased.id, inactive.id
+
+    compliance = UserComplianceService(uow_from_session(db_session), AuditService())
+    with patch.object(
+        compliance, "_revoke_user_sessions", new=AsyncMock(return_value=0)
+    ):
+        await compliance.admin_delete_user(erased_id, _request(), admin)
+
+    db_session.expunge_all()
+    alice_reloaded = await db_session.get(User, alice_id)
+    assert alice_reloaded is not None
+
+    cache, _client, _lock = _fake_cache()
+    service = ChatCreationService(uow_from_session(db_session), db_session, cache)
+    with (
+        patch(
+            "app.services.chat.creation_service.invalidate_chat_participants_cache",
+            new=AsyncMock(),
+        ),
+        patch(
+            "app.services.chat.creation_service.invalidate_presence_audience_cache",
+            new=AsyncMock(),
+        ),
+        patch(
+            "app.services.chat.creation_service.build_presence_map",
+            new=AsyncMock(return_value={}),
+        ),
+    ):
+        first = await service.create_chat(alice_reloaded, erased_id, "en")
+        second = await service.create_chat(alice_reloaded, erased_id, "en")
+
+    assert second.id == first.id
+    db_session.expire_all()
+    created_row = await db_session.get(Chat, first.id)
+    assert created_row is not None and created_row.dm_key is None
+
+    inactive_reloaded = await db_session.get(User, inactive_id)
+    alice_again = await db_session.get(User, alice_id)
+    assert inactive_reloaded is not None and alice_again is not None
+    inactive_dm = await ChatRepository(db_session).create_chat(
+        [alice_again, inactive_reloaded]
+    )
+    await db_session.flush()
+    inactive_row = await db_session.get(Chat, inactive_dm.id)
+    assert inactive_row is not None and inactive_row.dm_key == dm_key_for(
+        alice_id, inactive_id
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_chat_locks_users_and_checks_live_erasure(
+    db_session, user_factory
+) -> None:
+    stale_actor = await user_factory(
+        email=f"dm-stale-actor-{uuid.uuid4().hex}@example.com"
+    )
+    stale_target = await user_factory(
+        email=f"dm-stale-target-{uuid.uuid4().hex}@example.com"
+    )
+    stale_target_id = stale_target.id
+    await db_session.flush()
+    assert stale_target.is_active is True
+
+    await db_session.execute(
+        update(User)
+        .where(User.id == stale_target_id)
+        .values(is_active=False, hashed_password=ANONYMIZED_USER_CREDENTIAL)
+        .execution_options(synchronize_session=False)
+    )
+    assert stale_target.is_active is True
+    stale_dm = await ChatRepository(db_session).create_chat([stale_actor, stale_target])
+    await db_session.flush()
+    stale_row = await db_session.get(Chat, stale_dm.id)
+    assert stale_row is not None and stale_row.dm_key is None
+
+    db_session.expire_all()
+    erased_actor = await db_session.get(User, stale_target_id)
+    assert (
+        erased_actor is not None
+        and erased_actor.is_active is False
+        and erased_actor.hashed_password == ANONYMIZED_USER_CREDENTIAL
+    )
+    fresh_peer = await user_factory(
+        email=f"dm-fresh-peer-{uuid.uuid4().hex}@example.com"
+    )
+    actor_erased_dm = await ChatRepository(db_session).create_chat(
+        [erased_actor, fresh_peer]
+    )
+    await db_session.flush()
+    actor_erased_row = await db_session.get(Chat, actor_erased_dm.id)
+    assert actor_erased_row is not None and actor_erased_row.dm_key is None
+
+    low_id = uuid.UUID("019c0000-0000-7000-8000-000000000001")
+    high_id = uuid.UUID("019c0000-0000-7000-8000-000000000002")
+    high_user = User(id=high_id, email="high@example.com")
+    low_user = User(id=low_id, email="low@example.com")
+    mock_result = MagicMock()
+    mock_result.all.return_value = [(low_id, False), (high_id, False)]
+    mock_db = MagicMock()
+    mock_db.execute = AsyncMock(return_value=mock_result)
+    mock_db.flush = AsyncMock()
+    repo = ChatRepository(mock_db)
+    with patch.object(repo, "_to_dto", return_value="dto"):
+        await repo.create_chat([high_user, low_user])
+
+    assert mock_db.execute.await_count == 1
+    stmt = mock_db.execute.await_args.args[0]
+    compiled = stmt.compile(dialect=postgresql.dialect())
+    compiled_sql = str(compiled)
+    assert "ORDER BY users.id" in compiled_sql
+    assert "FOR SHARE" in compiled_sql
+    assert any(val == [low_id, high_id] for val in compiled.params.values())
