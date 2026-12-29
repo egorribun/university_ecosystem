@@ -22,7 +22,12 @@ vi.mock("workbox-routing", () => ({
     handle: (typeof routes)[number]["handle"]
   ) => routes.push({ match, handle }),
 }))
-vi.mock("workbox-expiration", () => ({ ExpirationPlugin: class {} }))
+vi.mock("workbox-expiration", () => ({
+  ExpirationPlugin: class {},
+  CacheExpiration: class {
+    delete = async () => undefined
+  },
+}))
 
 function deferred<T>() {
   let resolve!: (value: T) => void
