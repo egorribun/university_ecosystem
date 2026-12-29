@@ -39,7 +39,7 @@ function assertAdminStoryListWait(spec) {
 function assertAdminStoryFetch(page) {
   assert.match(
     page,
-    /apiClient\.get<StoryItem\[\]>\("\/stories",\s*\{\s*headers:\s*\{\s*"Cache-Control":\s*"no-cache, no-store"\s*\},?\s*\}\)/u
+    /apiClient\.get<StoryItem\[\]>\("\/stories\/all",\s*\{\s*headers:\s*\{\s*"Cache-Control":\s*"no-cache, no-store"\s*\},?\s*\}\)/u
   )
 }
 
@@ -56,11 +56,11 @@ test("admin story smoke exercises the real read-only story list and seeded conte
 
   assert.match(spec, /await loginAs\(page, "admin"\)/u)
   assert.match(spec, /page\.goto\("\/admin\/stories", \{ waitUntil: "commit" \}\)/u)
-  assert.match(spec, /const STORY_LIST_PATH = ["']\/api\/v1\/stories["']/u)
+  assert.match(spec, /const STORY_LIST_PATH = ["']\/api\/v1\/stories\/all["']/u)
   assertAdminStoryListWait(spec)
   assert.equal(spec.match(/page\.goto\(/gu)?.length, 1, "the smoke navigates exactly once")
   assert.match(spec, /response\.status\(\)[\s\S]*?\.toBe\(200\)/u)
-  assert.match(spec, /Текущие сторис/u)
+  assert.match(spec, /Все сторис/u)
   assert.match(spec, /🎓 Сессия: советы по подготовке/u)
   assert.match(spec, /stories\.some\(\(story\) => story\.title === SEEDED_STORY_TITLE\)/u)
   assert.match(
@@ -146,7 +146,7 @@ for (const [name, mutate] of [
 }
 
 for (const [name, mutate] of [
-  ["wrong path", (source) => source.replace('"/stories", {', '"/other", {')],
+  ["wrong path", (source) => source.replace('"/stories/all", {', '"/other", {')],
   ["wrong response type", (source) => source.replace("get<StoryItem[]>", "get<unknown>")],
   ["missing no-cache", (source) => source.replace('"no-cache, no-store"', '"no-store"')],
   ["missing no-store", (source) => source.replace('"no-cache, no-store"', '"no-cache"')],

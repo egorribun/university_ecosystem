@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
     register: vi.fn(),
     unregister: vi.fn(),
   },
+  onRegistrationNotify: null as ((message: string) => void) | null,
   swipeOptions: null as { onSwipeLeft: () => void; onSwipeRight: () => void } | null,
   navigate: vi.fn(),
   historyCanGoBack: vi.fn(() => false),
@@ -92,7 +93,10 @@ vi.mock("@/hooks/useSwipe", () => ({
 }))
 vi.mock("@/hooks/useRelatedEvents", () => ({ useRelatedEvents: () => mocks.relatedEvents }))
 vi.mock("@/hooks/useEventRegistration", () => ({
-  useEventRegistration: () => mocks.registration,
+  useEventRegistration: (options: { onNotify?: (message: string) => void }) => {
+    mocks.onRegistrationNotify = options.onNotify ?? null
+    return mocks.registration
+  },
 }))
 vi.mock("@/features/events/categories", () => ({ inferEventCategory: () => "lecture" }))
 vi.mock("@/utils/eventsTransition", () => ({ setEventsHeroId: mocks.setEventsHeroId }))
@@ -254,6 +258,7 @@ vi.mock("@/components/events/EventDetailHeader", () => ({
   EventDetailHeader: ({
     title,
     isEnded,
+    registrationClosed,
     canManage,
     onShare,
     onRegister,
@@ -264,6 +269,7 @@ vi.mock("@/components/events/EventDetailHeader", () => ({
   }: {
     title: string
     isEnded: boolean
+    registrationClosed?: boolean
     canManage: boolean
     onShare: () => void
     onRegister: () => void
@@ -272,7 +278,11 @@ vi.mock("@/components/events/EventDetailHeader", () => ({
     onEditOpen: () => void
     onDeleteOpen: () => void
   }) => (
-    <header data-ended={String(isEnded)} data-can-manage={String(canManage)}>
+    <header
+      data-ended={String(isEnded)}
+      data-registration-closed={String(Boolean(registrationClosed))}
+      data-can-manage={String(canManage)}
+    >
       <h1>{title}</h1>
       <button type="button" onClick={onShare}>
         share
@@ -308,6 +318,7 @@ describe("EventDetail", () => {
     mocks.registration.isLoading = false
     mocks.registration.register.mockReset()
     mocks.registration.unregister.mockReset()
+    mocks.onRegistrationNotify = null
     mocks.swipeOptions = null
     mocks.navigate.mockReset()
     mocks.historyCanGoBack.mockReset().mockReturnValue(false)
@@ -335,24 +346,45 @@ describe("EventDetail", () => {
   })
 
   it.each([
-    ["an active event that has not ended", { is_active: true, ends_at: 60 * 60_000 }, "false"],
-    ["an active event whose end has passed", { is_active: true, ends_at: -60_000 }, "true"],
-    ["an inactive event", { is_active: false, ends_at: 60 * 60_000 }, "true"],
-    ["an active event without an end", { is_active: true, ends_at: null }, "false"],
-  ] as const)("closes registration like the backend for %s", (_case, state, expected) => {
-    mocks.detail = {
-      data: {
-        ...event,
-        is_active: state.is_active,
-        ends_at: state.ends_at === null ? null : new Date(Date.now() + state.ends_at).toISOString(),
-      },
-      isLoading: false,
-      error: null,
+    [
+      "an active event that has not ended",
+      { is_active: true, ends_at: 60 * 60_000 },
+      "false",
+      "false",
+    ],
+    ["an active event whose end has passed", { is_active: true, ends_at: -60_000 }, "true", "true"],
+    ["an inactive event", { is_active: false, ends_at: 60 * 60_000 }, "false", "true"],
+    ["an active event without an end", { is_active: true, ends_at: null }, "false", "false"],
+  ] as const)(
+    "closes registration like the backend for %s",
+    (_case, state, expectedEnded, expectedClosed) => {
+      mocks.detail = {
+        data: {
+          ...event,
+          is_active: state.is_active,
+          ends_at:
+            state.ends_at === null ? null : new Date(Date.now() + state.ends_at).toISOString(),
+        },
+        isLoading: false,
+        error: null,
+      }
+
+      const { container } = render(<EventDetail />)
+
+      const header = container.querySelector("header")
+      expect(header).toHaveAttribute("data-ended", expectedEnded)
+      expect(header).toHaveAttribute("data-registration-closed", expectedClosed)
     }
+  )
 
-    const { container } = render(<EventDetail />)
+  it("shows registration notifications in the snackbar", () => {
+    render(<EventDetail />)
 
-    expect(container.querySelector("header")).toHaveAttribute("data-ended", expected)
+    act(() => {
+      mocks.onRegistrationNotify?.("refusal text")
+    })
+
+    expect(screen.getByRole("status")).toHaveTextContent("refusal text")
   })
 
   it("renders the skeleton while the event query is loading", () => {

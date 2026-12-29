@@ -347,10 +347,15 @@ async def attend(
 @inject
 async def unregister_event(
     data: schemas.EventAttendanceCreate,
+    request: Request,
     events: FromDishka[EventService],
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> dict[str, bool]:
-    return await events.unregister_attendance(data, user_id=user.id)
+    locale = resolve_locale(request=request, user=user)
+    try:
+        return await events.unregister_attendance(data, user_id=user.id)
+    except ValueError:
+        raise_conflict("errors.events.unregister_closed", locale)
 
 
 @router.get(

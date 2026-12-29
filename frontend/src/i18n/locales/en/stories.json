@@ -18,8 +18,14 @@
     "resetCover": "Remove cover"
   },
   "list": {
-    "title": "Active stories",
-    "empty": "No active stories at the moment.",
+    "title": "All stories",
+    "empty": "No stories yet.",
+    "status": {
+      "scheduled": "scheduled",
+      "active": "active",
+      "ended": "ended",
+      "unpublished": "unpublished"
+    },
     "noCover": "No cover",
     "coverAlt": "Story cover for \"{{title}}\"",
     "confirmDelete": "Delete this story? This action cannot be undone.",

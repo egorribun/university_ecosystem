@@ -113,7 +113,7 @@ function Providers({
 
 function getStoryCard(title: string): HTMLElement {
   const heading = screen.getByRole("heading", { level: 3, name: title })
-  const card = heading.parentElement?.parentElement
+  const card = heading.parentElement?.parentElement?.parentElement
   if (!card) throw new Error(`Missing card wrapper for story "${title}"`)
   return card
 }
@@ -228,7 +228,7 @@ describe("StoriesAdmin edge cases", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Stories management" })
     ).toBeInTheDocument()
-    expect(screen.getByText("No active stories at the moment.")).toBeInTheDocument()
+    expect(screen.getByText("No stories yet.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Reset" })).toBeInTheDocument()
     expect(failedNamespaces).toEqual([])
   })
@@ -246,7 +246,7 @@ describe("StoriesAdmin edge cases", () => {
           <StoriesAdmin />
         </Providers>
       )
-      await screen.findByText("No active stories at the moment.")
+      await screen.findByText("No stories yet.")
 
       fireEvent.change(screen.getByLabelText("Upload photo"), {
         target: {
@@ -328,7 +328,7 @@ describe("StoriesAdmin edge cases", () => {
         <StoriesAdmin />
       </Providers>
     )
-    await screen.findByText("No active stories at the moment.")
+    await screen.findByText("No stories yet.")
 
     expect(screen.queryByRole("button", { name: "Remove cover" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Upload photo" })).toBeInTheDocument()
@@ -397,7 +397,7 @@ describe("StoriesAdmin edge cases", () => {
         <StoriesAdmin />
       </Providers>
     )
-    await screen.findByText("No active stories at the moment.")
+    await screen.findByText("No stories yet.")
 
     fireEvent.change(screen.getByLabelText("Upload photo"), {
       target: { files: [new File([COVER_BYTES["image/png"]], "cover.png", { type: "image/png" })] },
@@ -423,7 +423,7 @@ describe("StoriesAdmin edge cases", () => {
         <StoriesAdmin />
       </Providers>
     )
-    await screen.findByText("No active stories at the moment.")
+    await screen.findByText("No stories yet.")
 
     fireEvent.change(screen.getByLabelText("Title (RU)"), { target: { value: titleRu } })
     fireEvent.change(screen.getByLabelText("Short text (RU)"), { target: { value: shortTextRu } })
@@ -445,7 +445,7 @@ describe("StoriesAdmin edge cases", () => {
         <StoriesAdmin />
       </Providers>
     )
-    await screen.findByText("No active stories at the moment.")
+    await screen.findByText("No stories yet.")
 
     const submitButton = screen.getByRole("button", { name: "Submit" })
     fireEvent.click(submitButton)
@@ -697,7 +697,7 @@ describe("StoriesAdmin edge cases", () => {
     expect(
       screen.queryByRole("heading", { level: 3, name: baseStory.title })
     ).not.toBeInTheDocument()
-    expect(screen.getByText("No active stories at the moment.")).toBeInTheDocument()
+    expect(screen.getByText("No stories yet.")).toBeInTheDocument()
   })
 
   it("clears a prior list error immediately when starting a refresh", async () => {
@@ -778,7 +778,7 @@ describe("StoriesAdmin edge cases", () => {
         </Providers>
       )
 
-      expect(within(container).getByText("No active stories at the moment.")).toBeInTheDocument()
+      expect(within(container).getByText("No stories yet.")).toBeInTheDocument()
       expect(within(container).queryByRole("progressbar")).not.toBeInTheDocument()
     } finally {
       container.remove()

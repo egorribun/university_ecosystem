@@ -192,6 +192,18 @@ function useStoryCoverUpload(onPick: (refusal: ImageUploadRefusal) => void) {
   }
 }
 
+type StoryStatus = "scheduled" | "active" | "ended" | "unpublished"
+
+function getStoryStatus(story: StoryItem, now: Date): StoryStatus {
+  if (!story.is_active) return "unpublished"
+  const nowMs = now.getTime()
+  const publishedMs = Date.parse(story.published_at)
+  const expiresMs = Date.parse(story.expires_at)
+  if (!Number.isNaN(publishedMs) && publishedMs > nowMs) return "scheduled"
+  if (!Number.isNaN(expiresMs) && expiresMs <= nowMs) return "ended"
+  return "active"
+}
+
 type StoryAdminItemProps = {
   story: StoryItem
   nowTick: Date
@@ -229,6 +241,18 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
     () => formatTimeLeft(story.expires_at, nowTick, localeCode),
     [story.expires_at, nowTick, localeCode]
   )
+  const storyStatus = useMemo(() => getStoryStatus(story, nowTick), [story, nowTick])
+  const statusLabel =
+    storyStatus === "scheduled"
+      ? t("stories:list.status.scheduled")
+      : storyStatus === "ended"
+        ? t("stories:list.status.ended")
+        : storyStatus === "unpublished"
+          ? t("stories:list.status.unpublished")
+          : t("stories:list.status.active")
+  const statusTone =
+    storyStatus === "scheduled" ? "info" : storyStatus === "active" ? "success" : "default"
+  const statusVariant = storyStatus === "unpublished" ? "outline" : "solid"
 
   const handleTimeSave = async () => {
     setActionError(null)
@@ -318,7 +342,14 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
   return (
     <Card padding="none" className="overflow-hidden">
       <div className="border-b border-border-subtle px-5 py-4 sm:px-6">
-        <h3 className="text-base font-semibold text-text-primary">{story.title}</h3>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <h3 className="min-w-0 break-words text-base font-semibold text-text-primary">
+            {story.title}
+          </h3>
+          <Badge tone={statusTone} variant={statusVariant} size="sm" className="shrink-0">
+            {statusLabel}
+          </Badge>
+        </div>
         <p className="mt-0.5 text-sm text-text-secondary">{story.short_text}</p>
       </div>
       <div className="p-5 sm:p-6">
@@ -472,7 +503,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                 variant="outline"
                 className="text-warning-text hover:bg-warning-bg"
                 onClick={handleUnpublish}
-                disabled={unpublishing}
+                disabled={unpublishing || !story.is_active}
                 loading={unpublishing}
               >
                 {t("stories:list.actions.unpublish")}
@@ -575,7 +606,7 @@ function StoriesAdminSession({
     try {
       // Mutations target individual story URLs, so a cached collection can
       // otherwise hide their changes. Bypass both HTTP and service-worker caches.
-      const response = await apiClient.get<StoryItem[]>("/stories", {
+      const response = await apiClient.get<StoryItem[]>("/stories/all", {
         headers: { "Cache-Control": "no-cache, no-store" },
       })
       if (!isCurrent()) return

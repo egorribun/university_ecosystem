@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { http, HttpResponse } from "msw"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -11,6 +12,7 @@ import { SSR_STUB_USER_ID } from "@/stores/authIdentity"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { forgetFirstLoad, holdFirstProfile } from "@/tests/firstLoad"
 import { testUser } from "@/tests/mocks/handlers"
+import { server } from "@/tests/mocks/server"
 
 vi.mock("@/components/Layout", () => ({
   default: ({ children }: { children?: ReactNode }) => <main>{children}</main>,
@@ -23,6 +25,7 @@ describe("StoriesAdmin while the signed-in user is being confirmed", () => {
     localStorage.clear()
     sessionStorage.clear()
     setQueryCacheIdentity(null)
+    server.use(http.get("*/stories/all", () => HttpResponse.json([])))
   })
 
   afterEach(() => {

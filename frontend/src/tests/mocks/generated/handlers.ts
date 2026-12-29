@@ -1103,6 +1103,32 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
+  http.get(`${baseURL}/api/v1/stories/all`, async ({ request }) => {
+    const shouldEchoRequestBody = false;
+    let requestJson = null;
+    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
+      try {
+        requestJson = await request.clone().json();
+      } catch (e) {
+        requestJson = null;
+      }
+    }
+
+    const resultArray = [
+      [await getListAllStoriesApiV1StoriesAllGet200Response(), { status: 200 }],
+      [undefined, { status: 401 }],
+      [undefined, { status: 403 }],
+      [await getListAllStoriesApiV1StoriesAllGet422Response(), { status: 422 }],
+    ] as [any, { status: number }][];
+
+    const [body, init] =
+      resultArray[next(`get /api/v1/stories/all`) % resultArray.length];
+    const responseJson =
+      requestJson && body && typeof body === "object" && !Array.isArray(body)
+        ? { ...body, ...requestJson }
+        : body;
+    return respondWithGeneratedStatus(responseJson, init);
+  }),
   http.get(`${baseURL}/api/v1/users/me`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -9688,6 +9714,67 @@ export function getCreateStoryApiV1StoriesPost200Response() {
 }
 
 export function getCreateStoryApiV1StoriesPost422Response() {
+  return {
+    detail: (() => {
+      const arrayMin = 1;
+      const arrayMax = MAX_ARRAY_LENGTH;
+      const safeMin = Math.min(arrayMin, arrayMax);
+      return [
+        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
+      ].map((_) => ({
+        ctx: {},
+        input: null,
+        loc: (() => {
+          const arrayMin = 1;
+          const arrayMax = MAX_ARRAY_LENGTH;
+          const safeMin = Math.min(arrayMin, arrayMax);
+          return [
+            ...new Array(
+              faker.number.int({ min: safeMin, max: arrayMax }),
+            ).keys(),
+          ].map((_) =>
+            faker.helpers.arrayElement([
+              faker.lorem.words(),
+              faker.number.int(),
+            ]),
+          );
+        })(),
+        msg: faker.lorem.words(),
+        type: faker.lorem.words(),
+      }));
+    })(),
+  };
+}
+
+export function getListAllStoriesApiV1StoriesAllGet200Response() {
+  return (() => {
+    const arrayMin = 1;
+    const arrayMax = MAX_ARRAY_LENGTH;
+    const safeMin = Math.min(arrayMin, arrayMax);
+    return [
+      ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
+    ].map((_) => ({
+      cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      cover_url_optimized: faker.helpers.arrayElement([
+        faker.lorem.words(),
+        null,
+      ]),
+      created_at: faker.date.anytime().toISOString(),
+      created_by: faker.helpers.arrayElement([faker.lorem.words(), null, null]),
+      cta_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      expires_at: faker.date.anytime().toISOString(),
+      id: faker.string.uuid(),
+      is_active: faker.datatype.boolean(),
+      published_at: faker.date.anytime().toISOString(),
+      short_text: faker.lorem.words(),
+      short_text_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      title: faker.lorem.words(),
+      title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    }));
+  })();
+}
+
+export function getListAllStoriesApiV1StoriesAllGet422Response() {
   return {
     detail: (() => {
       const arrayMin = 1;

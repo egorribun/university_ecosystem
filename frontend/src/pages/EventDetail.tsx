@@ -78,30 +78,57 @@ function EventDetailContent({ id }: { id: string }) {
   const category = inferEventCategory(event?.event_type ?? event?.event_type_en)
   const relatedEvents = useRelatedEvents(id, category)
 
+  /* ── Local state ── */
+  const [snackbar, setSnackbar] = useState("")
+  const [nowFloor, setNowFloor] = useState(0)
+
   /* ── Registration ── */
+  const handleRegistrationNotify = useCallback((message: string) => {
+    setSnackbar(message)
+    setNowFloor((prev) => Math.max(prev, Date.now()))
+  }, [])
+
   const registration = useEventRegistration({
     eventId: id,
     user: user ?? null,
     initialRegistered: event?.is_registered ?? undefined,
     initialParticipantCount: event?.participant_count ?? 0,
+    onNotify: handleRegistrationNotify,
   })
 
   /* ── Registration window ──
      The backend closes registration once the event is inactive or its end has
-     passed (`registration_closed`), and the event card already shows such an
-     event as ended. Match both rules here instead of offering a Register
-     button that can only fail; the minute clock moves the page past the end. */
+     passed (`registration_closed`), while an attendee may still cancel until
+     `ends_at` arrives. The minute clock advances the page past the end, and a
+     bounded timer fires at the exact boundary when the end is within an hour. */
   const clock = useMinuteClock()
   const endsAtMs = event?.ends_at ? new Date(event.ends_at).getTime() : Number.NaN
-  const registrationClosed = !event?.is_active || (!Number.isNaN(endsAtMs) && endsAtMs <= clock)
+  const nowMs = Math.max(clock, nowFloor)
+  const eventEnded = !Number.isNaN(endsAtMs) && endsAtMs <= nowMs
+  const registrationClosed = !event?.is_active || eventEnded
+
+  useEffect(() => {
+    if (Number.isNaN(endsAtMs)) return
+    const now = Date.now()
+    if (now >= endsAtMs) {
+      setNowFloor((prev) => Math.max(prev, now))
+      return
+    }
+    const remaining = endsAtMs - now
+    if (remaining > 60 * 60_000) return
+    const timer = window.setTimeout(() => {
+      const reached = Date.now()
+      setNowFloor((prev) => Math.max(prev, reached))
+    }, remaining)
+    return () => window.clearTimeout(timer)
+  }, [endsAtMs, clock])
 
   /* ── View transition: set hero ID for back-nav morph ── */
   useEffect(() => {
     if (id) setEventsHeroId(id)
   }, [id])
 
-  /* ── Local state ── */
-  const [snackbar, setSnackbar] = useState("")
+  /* ── Dialog state ── */
   const [editOpen, setEditOpen] = useState(false)
   const [ticketOpen, setTicketOpen] = useState(false)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
@@ -241,7 +268,8 @@ function EventDetailContent({ id }: { id: string }) {
               location={event.location ?? undefined}
               speaker={event.speaker ?? undefined}
               isRegistered={registration.isRegistered}
-              isEnded={registrationClosed}
+              isEnded={eventEnded}
+              registrationClosed={registrationClosed}
               isAdmin={isAdmin}
               canManage={canManage}
               registering={registration.isLoading}
@@ -292,7 +320,7 @@ function EventDetailContent({ id }: { id: string }) {
       )}
 
       {/* Attendee check-in ticket (QR + manual code), loaded on demand */}
-      {ticketOpen && registration.isRegistered && !isAdmin && (
+      {ticketOpen && registration.isRegistered && !isAdmin && !registrationClosed && (
         <Suspense fallback={null}>
           <EventTicketDialog
             open

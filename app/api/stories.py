@@ -9,6 +9,7 @@ from fastapi import (
     Depends,
     File,
     Header,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -20,6 +21,7 @@ from app.api.deps import (
     get_current_admin_user_from_dishka,
 )
 from app.api.deps.etag import cached_endpoint
+from app.api.openapi_responses import ADMIN_FORBIDDEN, UNAUTHENTICATED, combine
 from app.api.utils import save_upload
 from app.api.validation import raise_http_error, raise_not_found
 from app.core.cache_versioning import (
@@ -44,6 +46,7 @@ from app.services.story_service import (
 router = APIRouter(prefix="/stories", tags=["stories"])
 
 _STORIES_LIST_CACHE_KEY = "stories:list"
+_ADMIN_LIST_RESPONSES = combine(UNAUTHENTICATED, ADMIN_FORBIDDEN)
 
 
 stories_version_resolver = StoriesVersionResolver()
@@ -70,6 +73,25 @@ async def list_stories(
     # Service returns list[StoryOut] directly
     serialized = await service.list_active_stories(locale)
     return serialized
+
+
+@router.get(
+    "/all",
+    response_model=list[schemas.StoryOut],
+    responses=_ADMIN_LIST_RESPONSES,
+)
+@inject
+async def list_all_stories(
+    request: Request,
+    response: Response,
+    service: FromDishka[StoryService],
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=100_000),
+    user: models.User = Depends(get_current_admin_user_from_dishka),
+) -> list[schemas.StoryOut]:
+    locale = resolve_locale(request=request, user=user)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await service.list_all_stories(locale, offset=offset, limit=limit)
 
 
 @router.post(

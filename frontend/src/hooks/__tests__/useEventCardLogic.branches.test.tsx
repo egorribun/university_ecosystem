@@ -783,6 +783,17 @@ describe("useEventCardLogic (branches)", () => {
       expect(atStart.result.current.eventEnded).toBe(false)
       atStart.unmount()
 
+      vi.setSystemTime(new Date("2026-12-01T11:59:59.999Z"))
+      const beforeEnd = renderHook(() =>
+        useEventCardLogic({
+          ...eventProps,
+          starts_at: "2026-12-01T10:00:00Z",
+          ends_at: "2026-12-01T12:00:00Z",
+        })
+      )
+      expect(beforeEnd.result.current.eventEnded).toBe(false)
+      beforeEnd.unmount()
+
       vi.setSystemTime(new Date("2026-12-01T12:00:00Z"))
       const atEnd = renderHook(() =>
         useEventCardLogic({
@@ -792,7 +803,7 @@ describe("useEventCardLogic (branches)", () => {
         })
       )
       expect(atEnd.result.current.timeStatus.status).toBe("none")
-      expect(atEnd.result.current.eventEnded).toBe(false)
+      expect(atEnd.result.current.eventEnded).toBe(true)
       atEnd.unmount()
 
       vi.setSystemTime(new Date("2026-12-01T09:00:00Z"))
