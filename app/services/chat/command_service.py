@@ -1428,9 +1428,9 @@ class ChatMaintenanceService:
         """Add a member to a group (any participant may add).
 
         After commit, delete the former chat-participant and presence-audience
-        cache keys of the new and existing members. Membership itself needs no
-        cache: broadcast_to_chat and the ws-hub join gate read the roster from
-        the database. No live roster frame is pushed (FE refetches ["chats"] after the 200 — G3 adds
+        cache keys of the new and existing members. broadcast_to_chat reads the
+        roster from the database; ws-hub caches the join answer per user and
+        chat, so that entry is invalidated too. No live roster frame is pushed (FE refetches ["chats"] after the 200 — G3 adds
         member-change frames). add_participant is idempotent (added == False ⇒ no
         membership change ⇒ skip the invalidation).
         """
@@ -1468,6 +1468,33 @@ class ChatMaintenanceService:
         if added:
             await invalidate_chat_participants_cache(chat_id)
             await invalidate_presence_audience_cache(new_user_id, *participant_ids)
+
+            from app.services.ws_hub_client import invalidate_ws_hub_cache
+
+            try:
+                async with asyncio.timeout(_MEMBERSHIP_FAST_PATH_SECONDS):
+                    await invalidate_ws_hub_cache(
+                        str(new_user_id),
+                        str(chat_id),
+                        evict_room=False,
+                    )
+            except (
+                ConnectionError,
+                TimeoutError,
+                OSError,
+                ConnectionClosedError,
+                ConnectionDrainingError,
+                ConnectionReconnectingError,
+                NoRespondersError,
+                NoServersError,
+                StaleConnectionError,
+            ):
+                logger.warning("chat_add_participant_hub_invalidation_deferred")
+            except RuntimeError as error:
+                # The broker uses this exact error when JetStream is unavailable.
+                if str(error) != "NATS JetStream not available":
+                    raise
+                logger.warning("chat_add_participant_hub_invalidation_deferred")
 
     async def remove_participant(
         self,

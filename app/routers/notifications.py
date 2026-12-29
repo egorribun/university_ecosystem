@@ -8,7 +8,7 @@ import uuid
 from collections import defaultdict
 from datetime import UTC, datetime
 from hashlib import sha256
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -139,6 +139,21 @@ def _mark_announcement(message: dict[str, Any]) -> None:
         **(message.get("data") or {}),
         ANNOUNCEMENT_KEY: sha256(content.encode()).hexdigest()[:32],
     }
+
+
+_RESERVED_TEST_PUSH_DATA_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "notificationId",
+        "recipientUserId",
+        "type",
+        "topic",
+        "url",
+        "actionUrls",
+        "reportUrl",
+        "reportPayload",
+        ANNOUNCEMENT_KEY,
+    }
+)
 
 
 async def _lock_subscription_owners(db: AsyncSession, user_ids: set[uuid.UUID]) -> None:
@@ -894,6 +909,12 @@ async def send_test(
                     message[field] = [
                         action.model_dump(exclude_none=True) for action in value
                     ]
+                elif field == "data":
+                    message[field] = {
+                        key: val
+                        for key, val in value.items()
+                        if key not in _RESERVED_TEST_PUSH_DATA_KEYS
+                    }
                 else:
                     message[field] = value
 

@@ -26,12 +26,15 @@ from app.models.chat import ChatReadReceipt, Message, utc_now
 from app.repositories.chat_repository import ChatRepository
 
 
-async def _make_msg(db_session, chat_id, sender_id, *, created_at=None) -> Message:
+async def _make_msg(
+    db_session, chat_id, sender_id, *, created_at=None, deleted_at=None
+) -> Message:
     msg = Message(
         chat_id=chat_id,
         sender_id=sender_id,
-        content="m",
+        content="" if deleted_at is not None else "m",
         **({"created_at": created_at} if created_at is not None else {}),
+        **({"deleted_at": deleted_at} if deleted_at is not None else {}),
     )
     db_session.add(msg)
     await db_session.flush()
@@ -274,3 +277,64 @@ async def test_mark_read_group_preserves_newer_existing_receipt(
     )
     assert read_at.tzinfo is not None
     assert read_at == expected
+
+
+@pytest.mark.asyncio
+async def test_mark_read_group_ignores_soft_deleted_messages(db_session, user_factory):
+    creator = await user_factory()
+    member = await user_factory()
+    repo = ChatRepository(db_session)
+    group = await repo.create_group(creator, "Team", [member])
+
+    await _make_msg(
+        db_session,
+        group.id,
+        creator.id,
+        created_at=_past(0),
+        deleted_at=_past(1),
+    )
+    await _make_msg(
+        db_session,
+        group.id,
+        creator.id,
+        created_at=_past(2),
+        deleted_at=_past(3),
+    )
+
+    _read_at, affected = await repo.mark_messages_read(group.id, member.id, "group")
+    assert affected == 0
+
+
+@pytest.mark.asyncio
+async def test_mark_read_dm_ignores_soft_deleted_messages(db_session, user_factory):
+    reader = await user_factory()
+    sender = await user_factory()
+    repo = ChatRepository(db_session)
+    dm = await repo.create_chat([reader, sender])
+
+    await _make_msg(
+        db_session,
+        dm.id,
+        sender.id,
+        created_at=_past(0),
+        deleted_at=_past(1),
+    )
+    await _make_msg(
+        db_session,
+        dm.id,
+        sender.id,
+        created_at=_past(2),
+        deleted_at=_past(3),
+    )
+
+    _read_at, affected = await repo.mark_messages_read(dm.id, reader.id, "dm")
+    assert affected == 0
+
+    read_rows = (
+        await db_session.execute(
+            select(func.count())
+            .select_from(Message)
+            .where(Message.chat_id == dm.id, Message.read_status.is_(True))
+        )
+    ).scalar_one()
+    assert read_rows == 0

@@ -20,6 +20,7 @@ from app.core.config import settings
 from app.models import PushSubscription, UserPushTopic
 from app.models.users import UserPreferences
 from app.routers import notifications as notifications_router
+from app.services import webpush as webpush_module
 from app.services.push_topics import get_allowed_topics
 from app.services.webpush import ANNOUNCEMENT_KEY, WebPushResult
 
@@ -601,6 +602,196 @@ class TestSendTest:
         ]
 
     @pytest.mark.asyncio
+    async def test_send_test_strips_reserved_keys_and_binds_recipient_id(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        alice = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=alice)
+        target_uuid = alice.id
+        target_id = str(target_uuid)
+        other_id = str(uuid.uuid4())
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_delivery(_subscription, payload):
+            captured_payloads.append(dict(payload))
+            return WebPushResult(
+                subscription_id=uuid.uuid4(),
+                endpoint="https://push.example.com/synthetic-reserved",
+                user_id=target_uuid,
+                status="sent",
+            )
+
+        async def ignore_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            "app.services.push_service._deliver_to_subscription", capture_delivery
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", ignore_result_processing
+        )
+
+        headers = await _login(async_client, admin.email)
+        response = await async_client.post(
+            "/push/test",
+            json={
+                "title": "Reserved keys",
+                "topic": "system",
+                "user_id": target_id,
+                "data": {
+                    "notificationId": "fake-id",
+                    "recipientUserId": other_id,
+                    "type": "chat.message",
+                    "topic": "spoofed",
+                    "url": "https://evil.example",
+                    ANNOUNCEMENT_KEY: "fake-key",
+                    "custom": "kept",
+                },
+            },
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert len(captured_payloads) == 1
+        delivered_payload = captured_payloads[0]
+        data = delivered_payload["data"]
+        assert isinstance(data, dict)
+        assert data["recipientUserId"] == target_id
+        assert data["custom"] == "kept"
+        assert isinstance(data[ANNOUNCEMENT_KEY], str)
+        assert data[ANNOUNCEMENT_KEY]
+        assert data[ANNOUNCEMENT_KEY] != "fake-key"
+        for reserved_key in ("notificationId", "type", "topic", "url"):
+            assert reserved_key not in data
+
+    @pytest.mark.asyncio
+    async def test_send_test_strips_caller_action_urls_and_uses_action_definitions(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        alice = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=alice)
+        target_uuid = alice.id
+        target_id = str(target_uuid)
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_delivery(_subscription, payload):
+            captured_payloads.append(dict(payload))
+            return WebPushResult(
+                subscription_id=uuid.uuid4(),
+                endpoint="https://push.example.com/synthetic-action-urls",
+                user_id=target_uuid,
+                status="sent",
+            )
+
+        async def ignore_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            "app.services.push_service._deliver_to_subscription", capture_delivery
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", ignore_result_processing
+        )
+
+        headers = await _login(async_client, admin.email)
+        response = await async_client.post(
+            "/push/test",
+            json={
+                "title": "Action URL guard",
+                "topic": "system",
+                "user_id": target_id,
+                "actions": [{"action": "open", "title": "Open", "url": "/schedule"}],
+                "data": {
+                    "actionUrls": {"open": "/spoofed"},
+                    "custom": "kept",
+                },
+            },
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert len(captured_payloads) == 1
+        delivered_payload = captured_payloads[0]
+        data = delivered_payload["data"]
+        assert isinstance(data, dict)
+        assert "actionUrls" not in data
+        assert data["custom"] == "kept"
+        wire, _meta = webpush_module._normalize_payload(delivered_payload)
+        assert wire["data"]["actionUrls"] == {"open": "/schedule"}
+
+    @pytest.mark.asyncio
+    async def test_send_test_strips_caller_report_keys(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        alice = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=alice)
+        target_uuid = alice.id
+        target_id = str(target_uuid)
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_delivery(_subscription, payload):
+            captured_payloads.append(dict(payload))
+            return WebPushResult(
+                subscription_id=uuid.uuid4(),
+                endpoint="https://push.example.com/synthetic-report-keys",
+                user_id=target_uuid,
+                status="sent",
+            )
+
+        async def ignore_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            "app.services.push_service._deliver_to_subscription", capture_delivery
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", ignore_result_processing
+        )
+
+        headers = await _login(async_client, admin.email)
+        response = await async_client.post(
+            "/push/test",
+            json={
+                "title": "Report key guard",
+                "topic": "system",
+                "user_id": target_id,
+                "data": {
+                    "reportUrl": "/api/v1/admin/users",
+                    "reportPayload": {"role": "admin"},
+                    "custom": "kept",
+                },
+            },
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert len(captured_payloads) == 1
+        delivered_payload = captured_payloads[0]
+        data = delivered_payload["data"]
+        assert isinstance(data, dict)
+        assert "reportUrl" not in data
+        assert "reportPayload" not in data
+        assert data["custom"] == "kept"
+
+    @pytest.mark.asyncio
     async def test_target_user_not_found(
         self, async_client: AsyncClient, user_factory, db_session, mock_deliver_push
     ):
@@ -696,58 +887,6 @@ class TestSendTest:
         data = delivered_payload["data"]
         assert isinstance(data, dict)
         assert data["recipientUserId"] == target_id
-        assert isinstance(data[ANNOUNCEMENT_KEY], str)
-        assert data[ANNOUNCEMENT_KEY]
-
-    @pytest.mark.asyncio
-    async def test_overwrites_spoofed_recipient_user_id_and_preserves_custom_data(
-        self,
-        async_client: AsyncClient,
-        user_factory,
-        push_subscription_factory,
-        mock_deliver_push,
-    ) -> None:
-        hashed = await get_password_hash(_TEST_PASSWORD)
-        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
-        target = await user_factory(hashed_password=hashed, is_active=True)
-        other_user = await user_factory(hashed_password=hashed, is_active=True)
-        target_id = str(target.id)
-        other_user_id = str(other_user.id)
-        await push_subscription_factory(user=target)
-
-        mock_deliver_push.return_value = [
-            WebPushResult(
-                subscription_id=uuid.uuid4(),
-                endpoint="https://push.example.com/test-spoofed",
-                user_id=target.id,
-                status="sent",
-            )
-        ]
-
-        headers = await _login(async_client, admin.email)
-        resp = await async_client.post(
-            "/push/test",
-            json={
-                "user_id": target_id,
-                "title": "Custom title",
-                "body": "Custom body",
-                "url": "/schedule",
-                "data": {
-                    "recipientUserId": other_user_id,
-                    "custom": "value",
-                },
-            },
-            headers=headers,
-        )
-
-        assert resp.status_code == 200
-        assert resp.json()["sent"] == 1
-        mock_deliver_push.assert_called_once()
-        delivered_payload = mock_deliver_push.call_args.args[1]
-        data = delivered_payload["data"]
-        assert isinstance(data, dict)
-        assert data["recipientUserId"] == target_id
-        assert data["custom"] == "value"
         assert isinstance(data[ANNOUNCEMENT_KEY], str)
         assert data[ANNOUNCEMENT_KEY]
 

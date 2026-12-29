@@ -1133,8 +1133,8 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         ``(read_at, affected_count)`` so the caller broadcasts a chat-level read
         receipt only when ``affected_count > 0`` (no re-SELECT, no churn).
 
-        The DM path is BYTE-IDENTICAL to (bulk update of
-        Message.read_status/read_at). The GROUP path uses the per-recipient
+        The DM path bulk-updates Message.read_status/read_at of messages that
+        are not deleted. The GROUP path uses the per-recipient
         ChatReadReceipt high-water-mark: (a) count messages from OTHER senders not
         yet covered by the mark BEFORE upserting, so the broadcast gate keeps DM
         semantics (only broadcast when something new became read); (b) upsert the
@@ -1164,6 +1164,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 .where(
                     Message.chat_id == chat_id,
                     Message.sender_id != user_id,
+                    Message.deleted_at.is_(None),
                 )
             )
             if old_last_read_at is not None:
@@ -1189,7 +1190,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             persisted_read_at = (await self.db.execute(receipt_stmt)).scalar_one()
             return self._ensure_utc(persisted_read_at), int(affected)
 
-        # DM path: unchanged.
+        # DM path: the read mark lives on the message rows.
         stmt = (
             update(Message)
             .where(
@@ -1197,6 +1198,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                     Message.chat_id == chat_id,
                     Message.sender_id != user_id,
                     Message.read_status.is_(False),
+                    Message.deleted_at.is_(None),
                 )
             )
             .values(read_status=True, read_at=read_at)

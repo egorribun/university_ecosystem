@@ -166,20 +166,35 @@ class UserMediaService:
         self, user: UserLike, file: UploadFile, *, locale: str | None = None
     ) -> UserDTO:
         user_identity = extract_user_id(user)
+        file_url = await save_upload(
+            file, "avatars", f"user_{user_identity}_avatar", locale=locale
+        )
         # Fetch the row-locked ORM user WITH profile/preferences/education_path
         # eager-loaded. Required because update_user_attributes() below mutates
         # the profile, and `db_user.profile` is lazy="noload" — a bare _get_orm()
         # reads it as None, so the old-avatar cleanup is skipped AND a duplicate
         # UserProfile is INSERTed -> UNIQUE violation (the noload twin-bug).
         # _to_dto() remains the one private call pending a public to_dto().
-        db_user = await self.repo.get_orm_for_update_with_relations(user_identity)
-        if not db_user:
-            raise EntityNotFound("User", user_identity)
+        try:
+            db_user = await self.repo.get_orm_for_update_with_relations(user_identity)
+            if not db_user or getattr(db_user, "is_active", True) is False:
+                raise EntityNotFound("User", user_identity)
+        except (
+            Exception
+        ):  # RZ-22-01-JUSTIFIED: clean uncommitted upload before re-raise
+            try:
+                await self.uow.rollback()
+            except Exception:  # RZ-22-01-JUSTIFIED: preserve original if rollback fails
+                logger.warning("profile_media_rollback_failed")
+            try:
+                await delete_static_file(
+                    file_url, owner_id=user_identity, media_kind="avatar"
+                )
+            except Exception:  # RZ-22-01-JUSTIFIED: preserve original if cleanup fails
+                logger.warning("profile_media_failure_cleanup_failed")
+            raise
 
         old_url = db_user.profile.avatar_url if db_user.profile else None
-        file_url = await save_upload(
-            file, "avatars", f"user_{user_identity}_avatar", locale=locale
-        )
         await self._commit_avatar_change(
             db_user,
             user_identity,

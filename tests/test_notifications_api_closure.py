@@ -1219,3 +1219,142 @@ def test_a_row_that_does_not_validate_is_reported_by_class_only() -> None:
             "log_level": "warning",
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_check_schedule_localizes_push_action_and_uses_canonical_topic(
+    async_client,
+    user_factory,
+    db_session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from typing import Any
+
+    from sqlalchemy import select
+
+    from app.auth.security import get_password_hash
+    from app.core.config import settings
+    from app.core.events import NotificationsRequested
+    from app.models import Group, PushSubscription, Schedule
+    from app.models.domain_events import StoredEvent
+    from app.services import webpush as webpush_module
+    from app.services.notifications import delivery as notifications_delivery
+    from app.services.webpush import WebPushResult
+    from tests.helpers.schedule_lessons import reference_week_fields
+
+    for cached in ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "WEBPUSH_SUBJECT"):
+        settings.__dict__.pop(cached, None)
+    monkeypatch.setattr(settings, "vapid_public_key", "test-public-key")
+    monkeypatch.setattr(settings, "vapid_private_key", "test-private-key")
+    monkeypatch.setattr(settings, "vapid_subject", "mailto:test@example.com")
+
+    password = f"Schedule-{uuid.uuid4().hex[:12]}!A1"
+    hashed = await get_password_hash(password)
+    group_id = uuid.uuid4()
+    db_session.add(Group(id=group_id, name="Locale Group", course=1, faculty="CS"))
+    await db_session.commit()
+
+    user = await user_factory(
+        hashed_password=hashed,
+        is_active=True,
+        group_id=group_id,
+        notification_language="ru",
+    )
+    sub_endpoint = "https://push.example.test/check-schedule-ru"
+    db_session.add(
+        PushSubscription(
+            user_id=user.id,
+            endpoint=sub_endpoint,
+            p256dh="key-ru",
+            auth="auth-ru",
+            topics=["schedule.changed"],
+        )
+    )
+    await db_session.commit()
+
+    login_response = await async_client.post(
+        "/auth/login",
+        data={"username": user.email, "password": password},
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert login_response.status_code == 200
+    token = login_response.cookies.get("access_token_v2")
+    async_client.cookies.delete("access_token_v2")
+    csrf_refresh = await async_client.get("/auth/csrf-cookie")
+    assert csrf_refresh.status_code == 200
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "X-Query-Budget": "15",
+        "Accept-Language": "en",
+    }
+
+    recorded_topics: list[Any] = []
+    real_create = api.create_notifications_for_users
+
+    async def _spy_create(*args: Any, **kwargs: Any) -> int:
+        recorded_topics.append(kwargs.get("topic"))
+        return await real_create(*args, **kwargs)
+
+    sent_by_endpoint: dict[str, dict[str, Any]] = {}
+
+    async def _send(sub, payload):
+        sent_by_endpoint[sub.endpoint] = payload
+        return WebPushResult(
+            subscription_id=sub.id,
+            endpoint=sub.endpoint,
+            user_id=sub.user_id,
+            status="sent",
+            status_code=201,
+        )
+
+    monkeypatch.setattr(api, "create_notifications_for_users", _spy_create)
+    monkeypatch.setattr(webpush_module, "_send_push_async", _send)
+
+    try:
+        with patch.object(settings, "campus_timezone", "Europe/Moscow"):
+            fields = reference_week_fields(datetime.now(UTC) + timedelta(minutes=10))
+            db_session.add(
+                Schedule(
+                    group_id=group_id,
+                    subject="Physics",
+                    teacher="Dr. Brown",
+                    room="202",
+                    **fields,
+                )
+            )
+            await db_session.commit()
+
+            response = await async_client.post(
+                "/notifications/check-schedule?lookahead_minutes=30&lang=en",
+                headers=headers,
+            )
+
+        assert response.status_code == 200
+        assert response.headers.get("Content-Language") == "en"
+
+        stored = (
+            await db_session.execute(
+                select(StoredEvent).where(
+                    StoredEvent.event_type == NotificationsRequested.EVENT_TYPE
+                )
+            )
+        ).scalar_one()
+        outcome = await notifications_delivery.redeliver_notifications(
+            db_session,
+            notification_ids=stored.payload["notification_ids"],
+            payload_data=stored.payload.get("payload_data"),
+            actions=stored.payload.get("actions"),
+        )
+        assert outcome.sent == 1
+        sent_payload = sent_by_endpoint[sub_endpoint]
+        assert sent_payload["actions"][0]["title"] == "Открыть расписание"
+        assert "title_en" not in sent_payload["actions"][0]
+        wire, _meta = webpush_module._normalize_payload(sent_payload)
+        assert wire["options"]["actions"] == [
+            {"action": "open-schedule", "title": "Открыть расписание"}
+        ]
+        assert wire["data"]["actionUrls"] == {"open-schedule": "/schedule"}
+        assert recorded_topics == ["schedule.changed"]
+    finally:
+        for cached in ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "WEBPUSH_SUBJECT"):
+            settings.__dict__.pop(cached, None)
