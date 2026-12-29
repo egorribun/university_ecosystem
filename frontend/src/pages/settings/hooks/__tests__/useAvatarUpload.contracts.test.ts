@@ -34,6 +34,15 @@ import { useAvatarUpload } from "../useAvatarUpload"
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
+const PROFILE_DEPENDENT_QUERY_KEYS = [
+  ["chats"],
+  ["messages"],
+  ["admin", "users"],
+  ["users", "search"],
+  ["schedule", "teacher-accounts"],
+  ["news"],
+] as const
+
 const makeUser = (id: string): User => ({
   id,
   email: `${id}@example.test`,
@@ -113,5 +122,87 @@ describe("useAvatarUpload contracts", () => {
 
     expect(mocks.post).toHaveBeenCalledTimes(1)
     expect((mocks.post.mock.calls[0]?.[1] as FormData).get("file")).toBe(firstNext.file)
+  })
+
+  it("invalidates profile-dependent queries after a successful avatar upload", async () => {
+    const syncI18n = await createSyncI18n(
+      { en: { settings: enSettings, common: enCommon } },
+      { ns: ["settings", "common"], defaultNS: "settings" }
+    )
+    const { queryClient, wrapper } = createHookWrapper(syncI18n)
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const setSnackbar = vi.fn()
+    const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+    const file = new File([PNG_BYTES], "avatar.png", { type: "image/png" })
+    await act(async () => {
+      await result.current.upload(file)
+    })
+
+    expect(mocks.post).toHaveBeenCalledOnce()
+    expect(setSnackbar).toHaveBeenCalledWith(expect.objectContaining({ severity: "success" }))
+    for (const queryKey of PROFILE_DEPENDENT_QUERY_KEYS) {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey })
+    }
+  })
+
+  it("invalidates profile-dependent queries after a successful avatar delete", async () => {
+    const syncI18n = await createSyncI18n(
+      { en: { settings: enSettings, common: enCommon } },
+      { ns: ["settings", "common"], defaultNS: "settings" }
+    )
+    const { queryClient, wrapper } = createHookWrapper(syncI18n)
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const setSnackbar = vi.fn()
+    const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+    await act(async () => {
+      await result.current.remove()
+    })
+
+    expect(mocks.delete).toHaveBeenCalledOnce()
+    expect(setSnackbar).toHaveBeenCalledWith(expect.objectContaining({ severity: "success" }))
+    for (const queryKey of PROFILE_DEPENDENT_QUERY_KEYS) {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey })
+    }
+  })
+
+  it("does not invalidate profile-dependent queries when avatar upload fails", async () => {
+    mocks.post.mockRejectedValueOnce(new Error("upload failed"))
+    const syncI18n = await createSyncI18n(
+      { en: { settings: enSettings, common: enCommon } },
+      { ns: ["settings", "common"], defaultNS: "settings" }
+    )
+    const { queryClient, wrapper } = createHookWrapper(syncI18n)
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const setSnackbar = vi.fn()
+    const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+    const file = new File([PNG_BYTES], "avatar.png", { type: "image/png" })
+    await act(async () => {
+      await result.current.upload(file)
+    })
+
+    expect(setSnackbar).toHaveBeenCalledWith(expect.objectContaining({ severity: "error" }))
+    expect(invalidateSpy).not.toHaveBeenCalled()
+  })
+
+  it("does not invalidate profile-dependent queries when avatar delete fails", async () => {
+    mocks.delete.mockRejectedValueOnce(new Error("delete failed"))
+    const syncI18n = await createSyncI18n(
+      { en: { settings: enSettings, common: enCommon } },
+      { ns: ["settings", "common"], defaultNS: "settings" }
+    )
+    const { queryClient, wrapper } = createHookWrapper(syncI18n)
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const setSnackbar = vi.fn()
+    const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+    await act(async () => {
+      await result.current.remove()
+    })
+
+    expect(setSnackbar).toHaveBeenCalledWith(expect.objectContaining({ severity: "error" }))
+    expect(invalidateSpy).not.toHaveBeenCalled()
   })
 })
