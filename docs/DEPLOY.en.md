@@ -1430,7 +1430,7 @@ The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_lo
 
 | Cadence            | Jobs                                                                                                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| every hour         | expired stories, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges                                              |
+| every hour         | stories expired for at least 90 days, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges                         |
 | every 6 hours      | expired and revoked sessions                                                                                                                |
 | daily at 02:00 UTC | stale notifications, privacy artifacts, unreferenced event image uploads                                                                    |
 

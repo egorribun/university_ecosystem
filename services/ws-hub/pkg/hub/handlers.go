@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -77,12 +76,6 @@ func isUpgradeOriginAllowed(r *http.Request) bool {
 	defer originsMu.RUnlock()
 	for _, allowed := range allowedOrigins {
 		if allowed == origin {
-			return true
-		}
-	}
-
-	for _, allowed := range strings.Split(os.Getenv("WS_ALLOWED_ORIGINS"), ",") {
-		if strings.TrimSpace(allowed) == origin {
 			return true
 		}
 	}
