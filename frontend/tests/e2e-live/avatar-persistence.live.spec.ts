@@ -32,6 +32,7 @@ const TINY_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   "base64"
 )
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 const readOwnerProfile = async (page: Page): Promise<OwnerAvatarProfile> => {
   const response = await page.request.get("/api/v1/users/me")
@@ -281,9 +282,9 @@ test("avatar upload persists across reload and rolls back server-rejected conten
     )
     const persistedAvatarSrc = await reloadedAvatar.getAttribute("src")
 
-    // The browser accepts this declared PNG MIME, but the server rejects the
-    // synthetic non-image bytes. The optimistic preview must roll back to the
-    // previously persisted, test-owned avatar.
+    // The file carries the PNG header so it passes client magic-byte
+    // validation and reaches server image decoding (415). The optimistic
+    // preview must roll back to the previously persisted, test-owned avatar.
     const postsBeforeServerRejectedImage = avatarPostCount
     const rejectedImageUpload = page.waitForResponse(
       (response) =>
@@ -293,7 +294,7 @@ test("avatar upload persists across reload and rolls back server-rejected conten
     await chooseAvatarFile(page, {
       name: "invalid-content-avatar.png",
       mimeType: "image/png",
-      buffer: Buffer.from("not a valid PNG image"),
+      buffer: Buffer.concat([PNG_SIGNATURE, Buffer.from("not a valid PNG image")]),
     })
     const rejectedImageResponse = await rejectedImageUpload
     expect(rejectedImageResponse.status(), "server rejects invalid image bytes").toBe(415)
@@ -347,10 +348,14 @@ test("avatar upload persists across reload and rolls back server-rejected conten
     expect((await readOwnerProfile(page)).avatar_url).toBe(savedProfile.avatar_url)
     expect(await reloadedAvatar.getAttribute("src")).toBe(rejectedReloadedAvatarSrc)
 
+    // Include the PNG header so client magic-byte validation passes and the
+    // 5 MiB size limit fires instead of the format check.
+    const oversizedPng = Buffer.alloc(5 * 1024 * 1024 + 1)
+    PNG_SIGNATURE.copy(oversizedPng)
     await chooseAvatarFile(page, {
       name: "oversized-avatar.png",
       mimeType: "image/png",
-      buffer: Buffer.alloc(5 * 1024 * 1024 + 1),
+      buffer: oversizedPng,
     })
     await expect(page.getByText(/Файл больше 5 МБ|File is larger than 5 MB/u)).toBeVisible()
     expect(avatarPostCount, "oversized files are rejected before upload").toBe(
