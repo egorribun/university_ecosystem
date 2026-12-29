@@ -379,3 +379,70 @@ async def test_erasing_owner_hands_group_to_earliest_living_member(
         select(Chat.created_by).where(Chat.id == chat.id)
     )
     assert created_by_after_member_erasure == heir.id
+
+
+@pytest.mark.asyncio
+async def test_erasing_owner_breaks_equal_joined_at_tie_by_lowest_living_id(
+    db_session: Any, user_factory: Any
+) -> None:
+    owner = await _erased(user_factory)
+    old_erased = await _erased(user_factory)
+    first_living = await user_factory()
+    second_living = await user_factory()
+    joined_at = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
+    chat = Chat(chat_type="group", name="study group", created_by=owner.id)
+    db_session.add(chat)
+    await db_session.flush()
+    await db_session.execute(
+        chat_participants.insert(),
+        [
+            {"chat_id": chat.id, "user_id": member.id, "joined_at": joined_at}
+            for member in (owner, old_erased, first_living, second_living)
+        ],
+    )
+    await db_session.commit()
+
+    await delete_groups_left_by_erased_account(db_session, owner.id)
+    await db_session.commit()
+
+    created_by = await db_session.scalar(
+        select(Chat.created_by).where(Chat.id == chat.id)
+    )
+    assert created_by == min(first_living.id, second_living.id)
+
+
+@pytest.mark.asyncio
+async def test_erasing_member_with_null_created_by_leaves_owner_unset(
+    db_session: Any, user_factory: Any
+) -> None:
+    erased = await _erased(user_factory)
+    living = await user_factory()
+    chat = Chat(chat_type="group", name="study group", created_by=None)
+    db_session.add(chat)
+    await db_session.flush()
+    await db_session.execute(
+        chat_participants.insert(),
+        [
+            {"chat_id": chat.id, "user_id": erased.id},
+            {"chat_id": chat.id, "user_id": living.id},
+        ],
+    )
+    await db_session.commit()
+
+    await delete_groups_left_by_erased_account(db_session, erased.id)
+    await db_session.commit()
+
+    created_by = await db_session.scalar(
+        select(Chat.created_by).where(Chat.id == chat.id)
+    )
+    assert created_by is None
+    roster = set(
+        (
+            await db_session.scalars(
+                select(chat_participants.c.user_id).where(
+                    chat_participants.c.chat_id == chat.id
+                )
+            )
+        ).all()
+    )
+    assert roster == {erased.id, living.id}
