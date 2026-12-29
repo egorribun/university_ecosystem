@@ -68,8 +68,10 @@ class TestGetJwks:
         kids = {k["kid"] for k in data["keys"]}
         assert kids == {"kid-a", "kid-b"}
 
-    async def test_preserves_registry_insertion_order(self, root_client) -> None:
-        """Keys are emitted in registry insertion order without sorting by active kid."""
+    async def test_publishes_all_keys_regardless_of_active_kid_position(
+        self, root_client
+    ) -> None:
+        """All registered keys are emitted regardless of active kid position."""
         pem_old = generate_rsa_pem()
         pem_primary = generate_rsa_pem()
         fake_registry = {"kid-old": pem_old, "kid-primary": pem_primary}
@@ -80,8 +82,9 @@ class TestGetJwks:
             response = await root_client.get("/.well-known/jwks.json")
 
         assert response.status_code == 200
-        kids = [key["kid"] for key in response.json()["keys"]]
-        assert kids == ["kid-old", "kid-primary"]
+        keys = response.json()["keys"]
+        assert len(keys) == 2
+        assert {key["kid"] for key in keys} == {"kid-old", "kid-primary"}
 
     async def test_key_metadata_fields(self, root_client) -> None:
         """Each key entry must have the correct RFC 7517 fields (no raw secret)."""

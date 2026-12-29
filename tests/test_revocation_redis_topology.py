@@ -382,4 +382,5 @@ def test_bootstrap_script_uses_a_separate_atomic_release_before_the_app_hook() -
     assert helm_tokens[history_idx + 1] == "10"
     assert "--atomic" not in common_tokens
     assert "--atomic" not in helm_tokens
+    assert "--atomic" not in script
     assert "CACHE_REDIS_URL" not in script
