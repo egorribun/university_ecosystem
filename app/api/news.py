@@ -52,6 +52,7 @@ from app.core.ratelimit import sensitive_route_limit
 from app.schemas import schemas
 from app.services.file_scanner import scan_for_malware
 from app.services.news_service import NewsImageOwnershipError, NewsService
+from app.utils.files import make_quarantine_handler, validate_image_upload
 from app.utils.pagination import (
     InvalidCursorError,
     decode_datetime_cursor,
@@ -506,7 +507,17 @@ async def upload_news_image(
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> dict[str, str]:
     locale = resolve_locale(request=request, user=user)
-    await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    data = await validate_image_upload(file, locale=locale)
+    await scan_for_malware(
+        data,
+        locale=locale,
+        size_bytes=len(data),
+        quarantine_payload=data,
+        quarantine_handler=make_quarantine_handler(
+            subdir="news_images",
+            prefix="news",
+        ),
+    )
     if await request.is_disconnected():
         raise HTTPException(
             status_code=499,

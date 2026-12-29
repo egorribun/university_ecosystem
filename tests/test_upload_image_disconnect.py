@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import struct
 import uuid
@@ -13,10 +14,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile
+from starlette.datastructures import Headers
 
 import app.api.events as events_api
 import app.api.news as news_api
+import app.services.file_scanner as file_scanner
+import app.utils.files as file_utils
 from app.api.deps import (
     get_current_admin_user_from_dishka,
     get_current_user_from_dishka,
@@ -46,6 +50,15 @@ def _valid_png_bytes() -> bytes:
         + chunk(b"IHDR", ihdr)
         + chunk(b"IDAT", idat)
         + chunk(b"IEND", b"")
+    )
+
+
+def _png_upload(data: bytes, filename: str = "news.png") -> UploadFile:
+    return UploadFile(
+        filename=filename,
+        file=io.BytesIO(data),
+        size=len(data),
+        headers=Headers({"content-type": "image/png"}),
     )
 
 
@@ -312,13 +325,19 @@ async def test_upload_news_image_returns_499_when_client_disconnects_after_scan(
     None
 ):
     user = _user(UserRole.ADMIN)
-    upload = SimpleNamespace(size=12)
+    png_bytes = _valid_png_bytes()
+    upload = _png_upload(png_bytes)
     service = AsyncMock()
     scan_finished = False
     disconnect_checks: list[bool] = []
 
     async def _scan(
-        _file: object, *, locale: str | None = None, size_bytes: int | None = None
+        _payload: object,
+        *,
+        locale: str | None = None,
+        size_bytes: int | None = None,
+        quarantine_payload: bytes | None = None,
+        quarantine_handler: object = None,
     ) -> None:
         nonlocal scan_finished
         scan_finished = True
@@ -348,7 +367,13 @@ async def test_upload_news_image_returns_499_when_client_disconnects_after_scan(
             )
 
     assert exc_info.value.status_code == 499
-    scan.assert_awaited_once_with(upload, locale="en", size_bytes=12)
+    scan.assert_awaited_once()
+    assert scan.await_args is not None
+    assert scan.await_args.args == (png_bytes,)
+    assert scan.await_args.kwargs["locale"] == "en"
+    assert scan.await_args.kwargs["size_bytes"] == len(png_bytes)
+    assert scan.await_args.kwargs["quarantine_payload"] == png_bytes
+    assert callable(scan.await_args.kwargs["quarantine_handler"])
     assert disconnect_checks
     assert disconnect_checks[-1] is True
     save.assert_not_awaited()
@@ -360,12 +385,18 @@ async def test_upload_news_image_saves_and_registers_when_client_stays_connected
     None
 ):
     user = _user(UserRole.ADMIN)
-    upload = SimpleNamespace(size=12)
+    png_bytes = _valid_png_bytes()
+    upload = _png_upload(png_bytes)
     service = AsyncMock()
     calls: list[str] = []
 
     async def _scan(
-        _file: object, *, locale: str | None = None, size_bytes: int | None = None
+        _payload: object,
+        *,
+        locale: str | None = None,
+        size_bytes: int | None = None,
+        quarantine_payload: bytes | None = None,
+        quarantine_handler: object = None,
     ) -> None:
         calls.append("scan")
 
@@ -405,7 +436,13 @@ async def test_upload_news_image_saves_and_registers_when_client_stays_connected
         )
 
     assert result == {"url": NEWS_IMAGE_URL}
-    scan.assert_awaited_once_with(upload, locale="en", size_bytes=12)
+    scan.assert_awaited_once()
+    assert scan.await_args is not None
+    assert scan.await_args.args == (png_bytes,)
+    assert scan.await_args.kwargs["locale"] == "en"
+    assert scan.await_args.kwargs["size_bytes"] == len(png_bytes)
+    assert scan.await_args.kwargs["quarantine_payload"] == png_bytes
+    assert callable(scan.await_args.kwargs["quarantine_handler"])
     request.is_disconnected.assert_awaited()
     save.assert_awaited_once_with(upload, "news_images", "news", locale="en")
     service.register_uploaded_image.assert_awaited_once_with(
@@ -563,7 +600,12 @@ async def test_news_upload_image_asgi_returns_499_on_disconnect_after_scan(
     messages: list[dict[str, object]] = []
 
     async def _scan_and_disconnect(
-        _file: object, *, locale: str | None = None, size_bytes: int | None = None
+        _payload: object,
+        *,
+        locale: str | None = None,
+        size_bytes: int | None = None,
+        quarantine_payload: bytes | None = None,
+        quarantine_handler: object = None,
     ) -> None:
         disconnected.set()
 
@@ -597,8 +639,11 @@ async def test_news_upload_image_asgi_returns_499_on_disconnect_after_scan(
     assert status_code == 499
     scan.assert_awaited_once()
     assert scan.await_args is not None
+    assert scan.await_args.args == (png_bytes,)
     assert scan.await_args.kwargs["locale"] == "en"
     assert scan.await_args.kwargs["size_bytes"] == len(png_bytes)
+    assert scan.await_args.kwargs["quarantine_payload"] == png_bytes
+    assert callable(scan.await_args.kwargs["quarantine_handler"])
     save.assert_not_awaited()
     service.register_uploaded_image.assert_not_awaited()
 
@@ -658,3 +703,138 @@ async def test_news_upload_image_asgi_saves_and_registers_when_connected(
     service.register_uploaded_image.assert_awaited_once_with(
         NEWS_IMAGE_URL, owner_user_id=admin.id
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("filename", "content_type", "payload", "expected_status"),
+    [
+        (
+            "oversized.png",
+            "image/png",
+            b"\x89PNG\r\n\x1a\n" + b"\x00" * file_utils.MAX_IMAGE_SIZE,
+            413,
+        ),
+        ("notes.txt", "text/plain", b"not an image", 415),
+        ("fake.png", "image/png", b"not really a png", 415),
+    ],
+    ids=["oversized", "wrong_mime", "bad_magic"],
+)
+async def test_news_upload_image_rejects_oversized_or_invalid_image_before_scan(
+    app: FastAPI,
+    filename: str,
+    content_type: str,
+    payload: bytes,
+    expected_status: int,
+) -> None:
+    admin = _user(UserRole.ADMIN)
+    service = AsyncMock()
+    body = _build_multipart_body(
+        boundary=MULTIPART_BOUNDARY,
+        fields={},
+        filename=filename,
+        content_type=content_type,
+        content=payload,
+    )
+    disconnected = asyncio.Event()
+    messages: list[dict[str, object]] = []
+    scan = AsyncMock()
+
+    async def send(message: dict[str, object]) -> None:
+        messages.append(message)
+
+    scope = _build_asgi_scope(
+        path="/api/v1/news/upload_image",
+        boundary=MULTIPART_BOUNDARY,
+        content_length=len(body),
+        host=_allowed_host(),
+    )
+    receive = _make_receive(body, disconnected)
+
+    with (
+        _temporary_dependency_overrides(
+            app,
+            {get_current_admin_user_from_dishka: lambda: admin},
+        ),
+        dishka_overrides(app, NewsService=service),
+        patch.object(news_api, "scan_for_malware", scan),
+        patch.object(file_utils, "scan_for_malware", scan),
+    ):
+        await app(scope, receive, send)
+
+    status_code, _payload = _extract_response(messages)
+    assert status_code == expected_status
+    scan.assert_not_awaited()
+    service.register_uploaded_image.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_news_upload_image_quarantines_infected_valid_image(
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admin = _user(UserRole.ADMIN)
+    service = AsyncMock()
+    png_bytes = _valid_png_bytes()
+    body = _build_multipart_body(
+        boundary=MULTIPART_BOUNDARY,
+        fields={},
+        filename="news.png",
+        content_type="image/png",
+        content=png_bytes,
+    )
+    disconnected = asyncio.Event()
+    messages: list[dict[str, object]] = []
+    infected = file_scanner._ScanResult(
+        signature="Eicar-Test-Signature",
+        duration=0.01,
+        bytes_scanned=len(png_bytes),
+    )
+
+    monkeypatch.setattr(settings, "event_file_scanner_enabled", True)
+    monkeypatch.setattr(settings, "event_file_scanner_backend", "clamd")
+
+    async def send(message: dict[str, object]) -> None:
+        messages.append(message)
+
+    scope = _build_asgi_scope(
+        path="/api/v1/news/upload_image",
+        boundary=MULTIPART_BOUNDARY,
+        content_length=len(body),
+        host=_allowed_host(),
+    )
+    receive = _make_receive(body, disconnected)
+
+    with (
+        _temporary_dependency_overrides(
+            app,
+            {get_current_admin_user_from_dishka: lambda: admin},
+        ),
+        dishka_overrides(app, NewsService=service),
+        patch.object(
+            file_scanner,
+            "_scan_bytes_with_clamd",
+            AsyncMock(return_value=infected),
+        ),
+        patch.object(
+            file_scanner,
+            "_scan_upload_with_clamd",
+            AsyncMock(return_value=infected),
+        ),
+        patch.object(file_utils, "_quarantine_payload", AsyncMock()) as quarantine,
+        patch.object(
+            news_api, "save_upload", AsyncMock(return_value=NEWS_IMAGE_URL)
+        ) as save,
+    ):
+        await app(scope, receive, send)
+
+    status_code, _payload = _extract_response(messages)
+    assert status_code == 400
+    quarantine.assert_awaited_once()
+    assert quarantine.await_args is not None
+    assert quarantine.await_args.args == (png_bytes,)
+    assert quarantine.await_args.kwargs["subdir"] == "news_images"
+    assert quarantine.await_args.kwargs["prefix"] == "news"
+    assert quarantine.await_args.kwargs["reason"] == "signature-Eicar-Test-Signature"
+    save.assert_not_awaited()
+    service.register_uploaded_image.assert_not_awaited()

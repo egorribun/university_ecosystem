@@ -2,6 +2,7 @@ import asyncio
 import mimetypes
 import re
 import secrets
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Final
 
@@ -326,9 +327,9 @@ def _cache_control_for_subdir(subdir: str) -> str:
     return "public, max-age=31536000, immutable"
 
 
-async def save_image(
-    upload: UploadFile, subdir: str, prefix: str, *, locale: str | None = None
-) -> str:
+async def _read_validated_image(
+    upload: UploadFile, *, locale: str | None = None
+) -> tuple[bytes, str]:
     declared_type = (upload.content_type or "").lower()
     if declared_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(
@@ -352,6 +353,42 @@ async def save_image(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail=translate("errors.files.unsupported_type", locale=locale),
         )
+    return data, detected_type
+
+
+def make_quarantine_handler(
+    *,
+    subdir: str,
+    prefix: str,
+) -> Callable[[bytes, str | None], Awaitable[None]]:
+    """Build a malware quarantine callback backed by ``_quarantine_payload``."""
+
+    async def _handle(payload: bytes, signature: str | None) -> None:
+        await _quarantine_payload(
+            payload,
+            subdir=subdir,
+            prefix=prefix,
+            reason=f"signature-{signature or 'unknown'}",
+            metadata={"signature": signature},
+        )
+
+    return _handle
+
+
+async def validate_image_upload(
+    upload: UploadFile, *, locale: str | None = None
+) -> bytes:
+    """Validate image MIME, size, magic bytes, and polyglot rules before scanning."""
+
+    data, _detected_type = await _read_validated_image(upload, locale=locale)
+    await upload.seek(0)
+    return data
+
+
+async def save_image(
+    upload: UploadFile, subdir: str, prefix: str, *, locale: str | None = None
+) -> str:
+    data, detected_type = await _read_validated_image(upload, locale=locale)
     try:
         optimized_data, optimized_type = await asyncio.to_thread(
             optimize_image,
