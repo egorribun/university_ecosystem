@@ -39,6 +39,30 @@ const isWordCharBefore = (source: string, offset: number): boolean =>
 const OTHER_ELEMENTS: ReadonlySet<string> = new Set(
   [...HTML_ELEMENTS].filter((name) => !COMPARABLE_ELEMENTS.has(name))
 )
+// HTML elements whose content is raw text or RCDATA until their matching end tag.
+const RAW_TEXT_ELEMENTS: ReadonlySet<string> = new Set([
+  "script",
+  "style",
+  "textarea",
+  "title",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+  "plaintext",
+])
+const RAW_TEXT_END_PATTERNS: ReadonlyMap<string, RegExp> = new Map([
+  ["script", /<\/script[\t\n\f\r />]/gi],
+  ["style", /<\/style[\t\n\f\r />]/gi],
+  ["textarea", /<\/textarea[\t\n\f\r />]/gi],
+  ["title", /<\/title[\t\n\f\r />]/gi],
+  ["xmp", /<\/xmp[\t\n\f\r />]/gi],
+  ["iframe", /<\/iframe[\t\n\f\r />]/gi],
+  ["noembed", /<\/noembed[\t\n\f\r />]/gi],
+  ["noframes", /<\/noframes[\t\n\f\r />]/gi],
+  ["noscript", /<\/noscript[\t\n\f\r />]/gi],
+])
 
 const LETTER_ANGLE_START = /^<(\/?)[a-z]/i
 const LETTER_ANGLE = /<(?=\/?[a-z])/gi
@@ -84,12 +108,15 @@ type PendingAttribute = {
   valueStart: number | undefined
 }
 
-type ScanState = {
-  seen: Map<number, Attributes>
+type TagNameScan = {
   // The stretch of the last element name read: it holds every "<" inside it.
   nameFrom: number
   nameEnd: number
   otherInName: number
+}
+
+type ScanState = TagNameScan & {
+  seen: Map<number, Attributes>
   // Both are computed only when needed: the Markdown lexer asks about many "<".
   visibleEnd: number | undefined
   valueEnds: number[] | undefined
@@ -224,59 +251,109 @@ const readAttributes = (source: string, startPosition: number, state: ScanState)
   return found
 }
 
+const scanTagName = (source: string, start: number, cursor: TagNameScan): string => {
+  if (start > cursor.nameEnd || start < cursor.nameFrom) {
+    cursor.nameFrom = start
+    NAME_END.lastIndex = start
+    const match = NAME_END.exec(source)
+    cursor.nameEnd = match ? match.index : source.length
+    cursor.otherInName = -1
+    let scan = source.indexOf("<", start)
+    while (scan !== -1 && scan < cursor.nameEnd) {
+      const next = source.indexOf("<", scan + 1)
+      const segEnd = next !== -1 && next < cursor.nameEnd ? next : cursor.nameEnd
+      if (OTHER_ELEMENTS.has(source.slice(scan + 1, segEnd).toLowerCase())) {
+        cursor.otherInName = scan
+      }
+      scan = next
+    }
+  }
+  // No element name is nearly this long.
+  return source.slice(start, Math.min(cursor.nameEnd, start + 32)).toLowerCase()
+}
+
+const advancePastComments = (
+  source: string,
+  offset: number,
+  pastTagEnd: number,
+  commentSearch: number
+): [number, number] => {
+  let cursor = commentSearch < pastTagEnd ? pastTagEnd : commentSearch
+  while (cursor < offset) {
+    const commentStart = source.indexOf("<!--", cursor)
+    if (commentStart === -1) {
+      cursor = source.length
+      break
+    }
+    if (commentStart >= offset) {
+      cursor = commentStart
+      break
+    }
+    const closeIdx = source.indexOf("-->", commentStart + 4)
+    if (closeIdx === -1) {
+      return [source.length, source.length]
+    }
+    pastTagEnd = closeIdx + 3
+    cursor = pastTagEnd
+  }
+  return [pastTagEnd, cursor]
+}
+
+const rawTextEnd = (source: string, name: string, start: number): number => {
+  if (name === "plaintext") return source.length
+  const pattern = RAW_TEXT_END_PATTERNS.get(name)!
+  pattern.lastIndex = start
+  const match = pattern.exec(source)
+  if (!match) return source.length
+  const after = pattern.lastIndex
+  if (source[after - 1] === ">") return after
+  const close = source.indexOf(">", after)
+  return close === -1 ? source.length : close + 1
+}
+
 const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<number> => {
   const angleRegex = /<(?=\/?[a-z])/gi
-  const nameEndRegex = /[\t\n\f\r />]/g
   const realOpen = new Map<string, number>()
   const wordOpen = new Map<string, number[]>()
   const unclosed = new Set<number>()
-  let localNameFrom = 0
-  let localNameEnd = -1
-  let localOtherInName = -1
+  const cursor: TagNameScan = { nameFrom: 0, nameEnd: -1, otherInName: -1 }
   let pastTagEnd = 0
+  let commentSearch = 0
 
   for (let match = angleRegex.exec(source); match !== null; match = angleRegex.exec(source)) {
     const offset = match.index
     if (offset < pastTagEnd) continue
+    const advanced = advancePastComments(source, offset, pastTagEnd, commentSearch)
+    pastTagEnd = advanced[0]
+    commentSearch = advanced[1]
+    if (offset < pastTagEnd) continue
     const closing = source[offset + 1] === "/"
     const start = offset + (closing ? 2 : 1)
-    if (start > localNameEnd || start < localNameFrom) {
-      localNameFrom = start
-      nameEndRegex.lastIndex = start
-      const nameEndMatch = nameEndRegex.exec(source)
-      localNameEnd = nameEndMatch ? nameEndMatch.index : source.length
-      localOtherInName = -1
-      let scan = source.indexOf("<", start)
-      while (scan !== -1 && scan < localNameEnd) {
-        const next = source.indexOf("<", scan + 1)
-        const segEnd = next !== -1 && next < localNameEnd ? next : localNameEnd
-        if (OTHER_ELEMENTS.has(source.slice(scan + 1, segEnd).toLowerCase())) {
-          localOtherInName = scan
-        }
-        scan = next
-      }
+    const name = scanTagName(source, start, cursor)
+    if (start <= cursor.otherInName || DANGEROUS_SCHEME.test(name)) {
+      continue
     }
-    const name = source.slice(start, Math.min(localNameEnd, start + 32)).toLowerCase()
-    if (start <= localOtherInName || DANGEROUS_SCHEME.test(name)) {
+    if (OTHER_ELEMENTS.has(name)) {
+      if (!closing) {
+        const read = readAttributes(source, cursor.nameEnd, state)
+        if (read.ended && !read.angled) {
+          pastTagEnd = RAW_TEXT_ELEMENTS.has(name) ? rawTextEnd(source, name, read.end) : read.end
+        }
+      }
+      continue
+    }
+    if (!COMPARABLE_ELEMENTS.has(name)) {
+      if (!closing) {
+        const read = readAttributes(source, cursor.nameEnd, state)
+        if (read.ended && !read.angled && read.valued && read.quoted) {
+          pastTagEnd = read.end
+        }
+      }
       continue
     }
     const isWordText = WORD_TEXT_ELEMENTS.has(name)
-    const tracksTagEnd = !closing && (OTHER_ELEMENTS.has(name) || COMPARABLE_ELEMENTS.has(name))
-    if (!tracksTagEnd && !isWordText) {
-      continue
-    }
-    const read = readAttributes(source, localNameEnd, state)
-    if (
-      tracksTagEnd &&
-      read.ended &&
-      !read.angled &&
-      (!read.multiline || read.active || read.quoted)
-    ) {
-      pastTagEnd = Math.max(pastTagEnd, read.end)
-    }
-    if (!isWordText) {
-      continue
-    }
+    if (closing && !isWordText) continue
+    const read = readAttributes(source, cursor.nameEnd, state)
     if (closing) {
       if (read.ended && !read.angled) {
         const openCount = realOpen.get(name) ?? 0
@@ -289,20 +366,23 @@ const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<n
         }
       }
     } else if (read.ended && !read.angled && (!read.multiline || read.active || read.quoted)) {
-      if (
-        localNameEnd < source.length &&
-        source[localNameEnd] === ">" &&
-        isWordCharBefore(source, offset)
-      ) {
-        let stack = wordOpen.get(name)
-        if (!stack) {
-          stack = []
-          wordOpen.set(name, stack)
+      pastTagEnd = read.end
+      if (isWordText) {
+        if (
+          cursor.nameEnd < source.length &&
+          source[cursor.nameEnd] === ">" &&
+          isWordCharBefore(source, offset)
+        ) {
+          let stack = wordOpen.get(name)
+          if (!stack) {
+            stack = []
+            wordOpen.set(name, stack)
+          }
+          stack.push(offset)
+          unclosed.add(offset)
+        } else {
+          realOpen.set(name, (realOpen.get(name) ?? 0) + 1)
         }
-        stack.push(offset)
-        unclosed.add(offset)
-      } else {
-        realOpen.set(name, (realOpen.get(name) ?? 0) + 1)
       }
     }
   }
@@ -312,24 +392,7 @@ const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<n
 const isTextAngleAt = (source: string, offset: number, state: ScanState): boolean => {
   const closing = source[offset + 1] === "/"
   const start = offset + (closing ? 2 : 1)
-  if (start > state.nameEnd || start < state.nameFrom) {
-    state.nameFrom = start
-    NAME_END.lastIndex = start
-    const match = NAME_END.exec(source)
-    state.nameEnd = match ? match.index : source.length
-    state.otherInName = -1
-    let scan = source.indexOf("<", start)
-    while (scan !== -1 && scan < state.nameEnd) {
-      const next = source.indexOf("<", scan + 1)
-      const segEnd = next !== -1 && next < state.nameEnd ? next : state.nameEnd
-      if (OTHER_ELEMENTS.has(source.slice(scan + 1, segEnd).toLowerCase())) {
-        state.otherInName = scan
-      }
-      scan = next
-    }
-  }
-  // No element name is nearly this long.
-  const name = source.slice(start, Math.min(state.nameEnd, start + 32)).toLowerCase()
+  const name = scanTagName(source, start, state)
   if (OTHER_ELEMENTS.has(name) || start <= state.otherInName || DANGEROUS_SCHEME.test(name)) {
     return false
   }

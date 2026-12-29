@@ -426,8 +426,8 @@ describe("word-adjacent bare tag-like text", () => {
     expect(escapeTextAngles("List<B><script>alert(1)</script>")).toBe(
       "List&lt;B><script>alert(1)</script>"
     )
-    expect(escapeTextAngles("List<B></b").startsWith("List&lt;B>")).toBe(true)
-    expect(escapeTextAngles("List<A></a &lt;x>").startsWith("List&lt;A>")).toBe(true)
+    expect(escapeTextAngles("List<B></b")).toBe("List&lt;B></b")
+    expect(escapeTextAngles("List<A></a &lt;x>")).toBe("List&lt;A>&lt;/a &lt;x>")
     for (const raw of ["foo<script>", "foo<svg onload=1>", "foo<iframe src=x>"]) {
       expect(escapeTextAngles(raw)).toBe(raw)
     }
@@ -457,6 +457,47 @@ describe("word-adjacent bare tag-like text", () => {
       'List&lt;B> <a title="List<A>" href="https://example.com">link</a>',
     ],
   ])("ignores tag-like text inside quoted attributes for %j", (source, expected) => {
+    expect(escapeTextAngles(source)).toBe(expected)
+  })
+
+  it.each([
+    [
+      'List<B> <div\n  hidden title="</b>">ok</div>',
+      'List&lt;B> <div\n  hidden title="</b>">ok</div>',
+    ],
+    [
+      'List<B> <div\n  data-x=1 title="</b>">ok</div>',
+      'List&lt;B> <div\n  data-x=1 title="</b>">ok</div>',
+    ],
+    [
+      'List<B> <custom-tag title="</b>">ok</custom-tag>',
+      'List&lt;B> &lt;custom-tag title="</b>">ok&lt;/custom-tag>',
+    ],
+    ["List<B> <!-- </b> -->ok", "List&lt;B> <!-- </b> -->ok"],
+    ['List<B> <script>var s="</b>"</script>ok', 'List&lt;B> <script>var s="</b>"</script>ok'],
+    ["List<B> <style>/* </b> */</style>", "List&lt;B> <style>/* </b> */</style>"],
+    ["List<B> <textarea></b></textarea>", "List&lt;B> <textarea></b></textarea>"],
+    ["List<B> <!-- </b>", "List&lt;B> <!-- </b>"],
+    ["List<B> <script></b>", "List&lt;B> <script></b>"],
+    ["List<B> <script></b></script >ok", "List&lt;B> <script></b></script >ok"],
+    ["List<B> <script></b></script ", "List&lt;B> <script></b></script "],
+    ["List<B> <plaintext></b>", "List&lt;B> <plaintext></b>"],
+  ])(
+    "ignores closing tags in multiline attributes, unknown tags, comments, and raw text for %j",
+    (source, expected) => {
+      expect(escapeTextAngles(source)).toBe(expected)
+      expect(createTextAngleJudge(source)(source.slice(source.indexOf("<")))).toBe(true)
+    }
+  )
+
+  it.each([
+    ['List<B> <div title="x', 'List&lt;B> <div title="x'],
+    ["List<B> </br>", "List&lt;B> </br>"],
+    ["List<B> </a>", "List&lt;B> </a>"],
+    ["List<B> </b> List<B>", "List<B> </b> List&lt;B>"],
+    ["List<B> </b></b>", "List<B> </b></b>"],
+    ['List<B> <b id="x"></b>', 'List&lt;B> <b id="x"></b>'],
+  ])("tracks open and closing tag balance for %j", (source, expected) => {
     expect(escapeTextAngles(source)).toBe(expected)
   })
 })

@@ -415,22 +415,24 @@ describe("stored news bodies", () => {
   })
 
   it.each([
-    'List<A href="javascript:alert(1)">x</a>',
-    'List<B onclick="alert(1)">x',
-    "List<A<script>alert(1)</script>>",
-    "List<B><script>alert(1)</script>",
-    "List<B></b",
-  ])("keeps dangerous or broken word-adjacent tag %j inert", async (body) => {
+    ['List<A href="javascript:alert(1)">x</a>', null],
+    ['List<B onclick="alert(1)">x', null],
+    ["List<A<script>alert(1)</script>>", null],
+    ["List<B><script>alert(1)</script>", "List<B>"],
+    ["List<B></b", "List<B>"],
+  ] as const)("keeps dangerous or broken word-adjacent tag %j inert", async (body, visible) => {
     for (const content of [body, `## Title\n\n${body}`]) {
       const { container, unmount } = render(<NewsDetailBody content={content} />)
       await act(async () => {
         await Promise.resolve()
       })
+      if (visible !== null) expect(container.textContent).toContain(visible)
       expectInert(container)
       unmount()
 
       const server = document.createElement("template")
       server.innerHTML = renderToString(<NewsDetailBody content={content} />)
+      if (visible !== null) expect(server.content.textContent).toContain(visible)
       expectInert(server.content)
     }
   })

@@ -762,6 +762,87 @@ def test_closing_tag_inside_quoted_attribute_does_not_drop_word_tag_text(
     assert sanitize_rich_text(typed) == expected_cleaned
 
 
+@pytest.mark.parametrize(
+    ("typed", "escaped", "expected_cleaned"),
+    [
+        (
+            'List<B> <div\n  hidden title="</b>">ok</div>',
+            'List&lt;B> <div\n  hidden title="</b>">ok</div>',
+            "List<B> ok",
+        ),
+        (
+            'List<B> <div\n  data-x=1 title="</b>">ok</div>',
+            'List&lt;B> <div\n  data-x=1 title="</b>">ok</div>',
+            "List<B> ok",
+        ),
+        (
+            'List<B> <custom-tag title="</b>">ok</custom-tag>',
+            'List&lt;B> &lt;custom-tag title="</b>">ok&lt;/custom-tag>',
+            None,
+        ),
+        (
+            "List<B> <!-- </b> -->ok",
+            "List&lt;B> <!-- </b> -->ok",
+            "List<B> ok",
+        ),
+        (
+            'List<B> <script>var s="</b>"</script>ok',
+            'List&lt;B> <script>var s="</b>"</script>ok',
+            "List<B> ok",
+        ),
+        (
+            "List<B> <style>/* </b> */</style>",
+            "List&lt;B> <style>/* </b> */</style>",
+            None,
+        ),
+        (
+            "List<B> <textarea></b></textarea>",
+            "List&lt;B> <textarea></b></textarea>",
+            None,
+        ),
+        (
+            "List<B> <!-- </b>",
+            "List&lt;B> <!-- </b>",
+            None,
+        ),
+        (
+            "List<B> <script></b>",
+            "List&lt;B> <script></b>",
+            None,
+        ),
+        (
+            "List<B> <script></b></script >ok",
+            "List&lt;B> <script></b></script >ok",
+            "List<B> ok",
+        ),
+        (
+            "List<B> <script></b></script ",
+            "List&lt;B> <script></b></script ",
+            None,
+        ),
+        (
+            "List<B> <plaintext></b>",
+            "List&lt;B> <plaintext></b>",
+            None,
+        ),
+    ],
+)
+def test_closing_tag_in_attributes_comments_and_raw_text_preserves_word_tag(
+    typed: str, escaped: str, expected_cleaned: str | None
+) -> None:
+    assert sanitization.escape_text_angles(typed) == escaped
+    cleaned = sanitize_rich_text(typed)
+    assert "List<B>" in cleaned
+    assert "<b>" not in cleaned.replace("List<B>", "", 1).lower()
+    assert "</b>" not in cleaned.lower()
+    assert "<script" not in cleaned.lower()
+    assert "<style" not in cleaned.lower()
+    assert "<textarea" not in cleaned.lower()
+    if expected_cleaned is not None:
+        assert cleaned == expected_cleaned
+    assert sanitize_rich_text(cleaned) == cleaned
+
+
 @pytest.mark.parametrize("sample", ["List<A> ", "List<B> "])
 def test_generic_type_angles_take_work_in_proportion_to_the_length(
     monkeypatch: pytest.MonkeyPatch, sample: str
