@@ -332,6 +332,23 @@ describe("ConfirmDialog focus lifecycle", () => {
     expect(dialog).toBeInTheDocument()
     expect(dialog).toHaveFocus()
   })
+
+  it("keeps focus on the dialog without refocusing when loading starts while it is focused", async () => {
+    const user = userEvent.setup()
+    const view = render(<LoadingOutcomeHarness loading={false} />)
+    await user.click(screen.getByRole("button", { name: "Open confirmation" }))
+    const dialog = screen.getByRole("alertdialog")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus())
+
+    act(() => dialog.focus())
+    expect(dialog).toHaveFocus()
+    const focusSpy = vi.spyOn(dialog, "focus")
+
+    view.rerender(<LoadingOutcomeHarness loading />)
+    expect(dialog).toHaveFocus()
+    expect(focusSpy).not.toHaveBeenCalled()
+    focusSpy.mockRestore()
+  })
 })
 
 it("keeps the Escape it handles away from the page behind the dialog", () => {
