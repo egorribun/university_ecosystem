@@ -10,8 +10,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
@@ -331,4 +334,56 @@ func TestSetupRouter_TrimsFileProcessingCapabilitySecretForSyncRoute(t *testing.
 			assert.JSONEq(t, tc.wantBody, rec.Body.String())
 		})
 	}
+}
+
+func TestRunServer_ReturnsMetricsListenerError(t *testing.T) {
+	bindErr := errors.New("metrics port in use")
+
+	hooksMu.Lock()
+	oldListenMetrics := listenAndServeMetricsFunc
+	t.Cleanup(func() {
+		hooksMu.Lock()
+		listenAndServeMetricsFunc = oldListenMetrics
+		hooksMu.Unlock()
+	})
+	listenAndServeMetricsFunc = func(*http.Server) error {
+		return bindErr
+	}
+	hooksMu.Unlock()
+
+	cfg := &config.Config{
+		Port:       "0",
+		BackendURL: "http://127.0.0.1:1",
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	quit := make(chan os.Signal, 1)
+	done := make(chan error, 1)
+
+	go func() {
+		done <- runServer(cfg, gin.New(), logger, quit)
+	}()
+
+	var gotResult bool
+	defer func() {
+		if !gotResult {
+			select {
+			case quit <- syscall.SIGTERM:
+			default:
+			}
+			<-done
+		}
+	}()
+
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+
+	var err error
+	select {
+	case err = <-done:
+		gotResult = true
+	case <-timer.C:
+		t.Fatal("runServer did not return metrics listener error within 2s")
+	}
+
+	assert.ErrorIs(t, err, bindErr)
 }

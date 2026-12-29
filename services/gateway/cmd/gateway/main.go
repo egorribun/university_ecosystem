@@ -1169,13 +1169,14 @@ func isBlockedNoRoutePath(rawPath string) bool {
 		strings.HasPrefix(cleaned, "/metrics/")
 }
 
-func startMetricsServer(wg *sync.WaitGroup, logger *slog.Logger) *http.Server {
+func startMetricsServer(wg *sync.WaitGroup, logger *slog.Logger, serverErr chan<- error) *http.Server {
 	metricsSrv := newMetricsServer(callMetricsListenAddr())
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		if err := callListenAndServeMetricsServer(metricsSrv); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.ErrorContext(context.Background(), "Metrics server error", "err", err)
+			serverErr <- err
 		}
 	}()
 	return metricsSrv
@@ -1218,12 +1219,12 @@ func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, sign
 	srv := newAPIServer(addr, router)
 
 	var serverWG sync.WaitGroup
-	metricsSrv := startMetricsServer(&serverWG, logger)
-
 	// Replace os.Exit(1) with channel-based error propagation so that
 	// all defers in main() execute (OTEL flush, gRPC close, Sentry drain).
 	// os.Exit bypasses defers in ALL goroutines — traces and error reports are lost.
-	serverErr := make(chan error, 1)
+	serverErr := make(chan error, 2)
+	metricsSrv := startMetricsServer(&serverWG, logger, serverErr)
+
 	serverWG.Add(1)
 	go func() {
 		defer serverWG.Done()
