@@ -298,7 +298,16 @@ export function NewsDetailEditDialog({
           values.version
         )
       )
-      queryClient.setQueryData(["news", newsId, language], data)
+      queryClient.setQueryData<NewsItem>(["news", newsId, language], (prev) =>
+        prev
+          ? {
+              ...data,
+              likes_count: prev.likes_count,
+              comments_count: prev.comments_count,
+              is_liked: prev.is_liked,
+            }
+          : data
+      )
       // Not awaited: saved is saved, and a refetch may wait for the connection.
       void telemetryContext.run(() =>
         Promise.all([

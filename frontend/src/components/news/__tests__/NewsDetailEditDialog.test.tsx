@@ -374,3 +374,69 @@ describe("NewsDetailEditDialog - optional English fields", () => {
     )
   })
 })
+
+describe("NewsDetailEditDialog - cache preservation after save", () => {
+  const updatedResponse = {
+    data: {
+      id: "news-1",
+      title: "Updated title",
+      content: initialData.content,
+      likes_count: 0,
+      comments_count: 0,
+      is_liked: false,
+    },
+  }
+
+  it("keeps cached counters and like state when updating the cached news item", async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue(updatedResponse)
+    const view = renderDialog({ onSuccess })
+    view.client.setQueryData(["news", "news-1", "ru"], {
+      id: "news-1",
+      title: initialData.title,
+      content: initialData.content,
+      likes_count: 12,
+      comments_count: 5,
+      is_liked: true,
+    })
+
+    const title = screen.getByDisplayValue(initialData.title)
+    await user.clear(title)
+    await user.type(title, "Updated title")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(view.client.getQueryData(["news", "news-1", "ru"])).toEqual(
+      expect.objectContaining({
+        title: "Updated title",
+        likes_count: 12,
+        comments_count: 5,
+        is_liked: true,
+      })
+    )
+  })
+
+  it("stores the server response when the news item is not yet cached", async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue(updatedResponse)
+    const view = renderDialog({ onSuccess })
+    expect(view.client.getQueryData(["news", "news-1", "ru"])).toBeUndefined()
+
+    const title = screen.getByDisplayValue(initialData.title)
+    await user.clear(title)
+    await user.type(title, "Updated title")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(view.client.getQueryData(["news", "news-1", "ru"])).toEqual(
+      expect.objectContaining({
+        title: "Updated title",
+        likes_count: 0,
+        comments_count: 0,
+        is_liked: false,
+      })
+    )
+  })
+})

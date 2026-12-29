@@ -349,7 +349,11 @@ describe("NewsDetailEditDialog branches", () => {
     const user = userEvent.setup()
     const onSuccess = vi.fn()
     const onClose = vi.fn()
-    const { setDataSpy, invalidateSpy } = renderDialog({ ...baseProps, onSuccess, onClose })
+    const { client, setDataSpy, invalidateSpy } = renderDialog({
+      ...baseProps,
+      onSuccess,
+      onClose,
+    })
 
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
@@ -366,7 +370,8 @@ describe("NewsDetailEditDialog branches", () => {
       },
       undefined
     )
-    expect(setDataSpy).toHaveBeenCalledWith(["news", "news-1", "ru"], { id: "news-1" })
+    expect(setDataSpy).toHaveBeenCalledWith(["news", "news-1", "ru"], expect.any(Function))
+    expect(client.getQueryData(["news", "news-1", "ru"])).toEqual({ id: "news-1" })
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["news", "list"] })
     // handleSave → handleClose → onClose (line 119)
     expect(onClose).toHaveBeenCalled()
