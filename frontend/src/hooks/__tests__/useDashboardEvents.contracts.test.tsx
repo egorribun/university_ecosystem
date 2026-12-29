@@ -134,28 +134,35 @@ describe("useDashboardEvents contracts", () => {
     )
   })
 
-  it("prefetches events using the explicit language when storage and SSR language are unset", async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const event = makeEvent("en-prefetch")
-    mockGet.mockResolvedValueOnce({ status: 200, data: { items: [event] } })
-
-    await prefetchDashboardEvents(client, "en")
-
-    expect(mockGet).toHaveBeenCalledWith(
-      "/events",
-      expect.objectContaining({
-        params: expect.objectContaining({ lang: "en" }),
-      })
-    )
-    expect(client.getQueryData(["dashboard", "events", "en"])).toEqual({
-      items: [
-        {
-          id: event.id,
-          title: event.title,
-          starts_at: event.starts_at,
-          ends_at: event.ends_at,
-        },
-      ],
+  it("prefetches events using the explicit language when storage is blocked and SSR language is unset", async () => {
+    const getItemSpy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked")
     })
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const event = makeEvent("en-prefetch")
+      mockGet.mockResolvedValueOnce({ status: 200, data: { items: [event] } })
+
+      await prefetchDashboardEvents(client, "en")
+
+      expect(mockGet).toHaveBeenCalledWith(
+        "/events",
+        expect.objectContaining({
+          params: expect.objectContaining({ lang: "en" }),
+        })
+      )
+      expect(client.getQueryData(["dashboard", "events", "en"])).toEqual({
+        items: [
+          {
+            id: event.id,
+            title: event.title,
+            starts_at: event.starts_at,
+            ends_at: event.ends_at,
+          },
+        ],
+      })
+    } finally {
+      getItemSpy.mockRestore()
+    }
   })
 })

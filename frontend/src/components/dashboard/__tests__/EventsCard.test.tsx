@@ -482,20 +482,13 @@ describe("EventsCard", () => {
     expect(mockPrefetchDashboardEvents).toHaveBeenCalledTimes(3)
   })
 
-  it("passes the active language when prefetching dashboard events with blocked storage", () => {
-    const getItemSpy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("blocked")
-    })
-    try {
-      renderCard()
-      const viewAll = screen.getByRole("link", { name: "dashboard:aria.viewAllEvents" })
+  it("passes the active language when prefetching dashboard events", () => {
+    renderCard()
+    const viewAll = screen.getByRole("link", { name: "dashboard:aria.viewAllEvents" })
 
-      fireEvent.pointerDown(viewAll)
+    fireEvent.pointerDown(viewAll)
 
-      expect(mockPrefetchDashboardEvents).toHaveBeenCalledWith(expect.anything(), "en")
-    } finally {
-      getItemSpy.mockRestore()
-    }
+    expect(mockPrefetchDashboardEvents).toHaveBeenCalledWith(expect.anything(), "en")
   })
 
   it("preserves the shell, event identity, and reduced-motion animation contracts", () => {
