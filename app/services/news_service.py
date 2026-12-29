@@ -1,6 +1,9 @@
 import uuid
 from datetime import datetime
 
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import StaleDataError
+
 from app.core.logging import get_logger
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas import schemas
@@ -124,8 +127,14 @@ class NewsService:
 
     async def toggle_like(self, news_id: uuid.UUID, user_id: uuid.UUID) -> bool:
         async with self.uow:
-            liked = await self.repo.toggle_like(news_id, user_id)
-            await self.uow.commit()
+            try:
+                liked = await self.repo.toggle_like(news_id, user_id)
+                await self.uow.commit()
+            except IntegrityError as exc:
+                await self.uow.rollback()
+                if await self.repo.get(news_id) is None:
+                    raise LookupError("news_not_found") from exc
+                raise
         return bool(liked)
 
     async def get_news_item(self, news_id: uuid.UUID) -> NewsDTO | None:
@@ -202,12 +211,18 @@ class NewsService:
         *,
         locale: str | None = None,
     ) -> NewsCommentDTO:
-        comment = await self.repo.create_comment(
-            news_id, user_id, content, locale=locale
-        )
-        result = NewsCommentDTO.model_validate(comment)
-        async with self.uow:
-            await self.uow.commit()
+        try:
+            comment = await self.repo.create_comment(
+                news_id, user_id, content, locale=locale
+            )
+            result = NewsCommentDTO.model_validate(comment)
+            async with self.uow:
+                await self.uow.commit()
+        except IntegrityError as exc:
+            await self.uow.rollback()
+            if await self.repo.get(news_id) is None:
+                raise LookupError("news_not_found") from exc
+            raise
         return result
 
     async def update_comment(
@@ -218,10 +233,16 @@ class NewsService:
             raise LookupError("comment_not_found")
         if comment_obj.user_id != user_id:
             raise PermissionError("forbidden")
-        updated = await self.repo.update_comment(comment_obj, content)
-        result = NewsCommentDTO.model_validate(updated)
-        async with self.uow:
-            await self.uow.commit()
+        try:
+            updated = await self.repo.update_comment(comment_obj, content)
+            result = NewsCommentDTO.model_validate(updated)
+            async with self.uow:
+                await self.uow.commit()
+        except (IntegrityError, StaleDataError) as exc:
+            await self.uow.rollback()
+            if await self.repo.get_comment(comment_id) is None:
+                raise LookupError("comment_not_found") from exc
+            raise
         return result
 
     async def delete_comment(
@@ -232,9 +253,15 @@ class NewsService:
             raise LookupError("comment_not_found")
         if comment.user_id != user_id and not is_admin:
             raise PermissionError("forbidden")
-        await self.repo.delete_comment(comment)
-        async with self.uow:
-            await self.uow.commit()
+        try:
+            await self.repo.delete_comment(comment)
+            async with self.uow:
+                await self.uow.commit()
+        except (IntegrityError, StaleDataError) as exc:
+            await self.uow.rollback()
+            if await self.repo.get_comment(comment_id) is None:
+                raise LookupError("comment_not_found") from exc
+            raise
 
     async def get_interactions(
         self,

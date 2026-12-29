@@ -318,7 +318,10 @@ async def like_news(
     news = await service.get_news_item(id)
     if not news:
         raise_not_found("news", locale)
-    is_liked = await service.toggle_like(id, user.id)
+    try:
+        is_liked = await service.toggle_like(id, user.id)
+    except LookupError:
+        raise_not_found("news", locale)
     await _increment_news_list_version()
     return {"is_liked": is_liked}
 
@@ -361,7 +364,10 @@ async def comment_on_news(
     if not content.strip():
         raise_validation_error("errors.validation.required", locale)
 
-    comment = await service.create_comment(id, user.id, content, locale=locale)
+    try:
+        comment = await service.create_comment(id, user.id, content, locale=locale)
+    except LookupError:
+        raise_not_found("news", locale)
     await _increment_news_list_version()
 
     return {
