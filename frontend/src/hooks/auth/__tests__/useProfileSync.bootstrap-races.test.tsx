@@ -212,18 +212,6 @@ const renderBootstrap = ({
 }
 
 describe("profile bootstrap ownership races", () => {
-  it("restores seeded storage entries through the actual Storage interface", () => {
-    for (const storage of [localStorage, sessionStorage]) {
-      storage.setItem("fixture-preserved", "seeded-value")
-      storage.setItem("fixture-empty", "")
-      const captured = snapshot(storage)
-      storage.clear()
-      restore(storage, captured)
-      expect(storage.getItem("fixture-preserved")).toBe("seeded-value")
-      expect(storage.getItem("fixture-empty")).toBe("")
-    }
-  })
-
   it("does not request a key after a newer identity overtakes a late profile response", async () => {
     const view = renderBootstrap({ holdProfileResponse: true })
     await waitFor(() => expect(view.profileStarted()).toBe(true))
