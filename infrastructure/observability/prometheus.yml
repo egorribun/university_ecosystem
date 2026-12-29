@@ -48,8 +48,10 @@ scrape_configs:
 
   # OpenFeature flag evaluation service
   - job_name: 'flagd'
-    static_configs:
-      - targets: ['flagd:8014']
+    dns_sd_configs:
+      - names: ['flagd']
+        type: A
+        port: 8014
     metrics_path: /metrics
 
   # Object storage runs on SeaweedFS (ADR-042), which does not serve MinIO's

@@ -210,7 +210,10 @@ def test_full_compose_runs_flagd_and_waits_for_real_readiness() -> None:
     flagd_scrape = next(
         job for job in prometheus["scrape_configs"] if job["job_name"] == "flagd"
     )
-    assert flagd_scrape["static_configs"] == [{"targets": ["flagd:8014"]}]
+    assert "static_configs" not in flagd_scrape
+    assert flagd_scrape["dns_sd_configs"] == [
+        {"names": ["flagd"], "type": "A", "port": 8014}
+    ]
     assert flagd_scrape["metrics_path"] == "/metrics"
 
 

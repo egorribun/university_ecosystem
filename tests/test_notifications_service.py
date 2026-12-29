@@ -228,7 +228,7 @@ async def test_create_notifications_records_webpush_deliveries(
             status_code=201,
         )
 
-    monkeypatch.setattr(notifications_delivery, "send_web_push", _fake_send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _fake_send)
 
     async def _fake_process_results(_results):
         pass
@@ -286,7 +286,7 @@ async def test_outbox_only_creation_persists_push_metadata_without_sending(
     )
     await db_session.commit()
     send = unittest.mock.Mock(side_effect=AssertionError("push before commit"))
-    monkeypatch.setattr(notifications_delivery, "send_web_push", send)
+    monkeypatch.setattr(webpush_module, "send_web_push", send)
 
     created = await create_notifications_for_users(
         db_session,

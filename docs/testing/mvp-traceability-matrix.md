@@ -61,11 +61,11 @@ The matrix has 98 rows. Counts below are over the Matrix section.
 
 | Grade | Rows |
 |---|---|
-| FULL | 65 |
+| FULL | 64 |
 | PARTIAL | 29 |
 | NONE | 1 |
 | n/a (process items) | 2 |
-| n/a (removed features) | 1 |
+| n/a (removed features) | 2 |
 | **Total rows** | 98 |
 
 The owner decided that every group E row gets an automated check. The group

@@ -70,6 +70,14 @@ def test_observability_backend_matches_loki_compose_service() -> None:
     )
 
 
+def test_prod_backend_sets_otel_service_name() -> None:
+    env = _compose("docker-compose.prod.yml")["services"]["backend"].get(
+        "environment", {}
+    )
+
+    assert env.get("OTEL_SERVICE_NAME") == "backend"
+
+
 def test_full_notifications_worker_sets_otel_exporters_and_service_name() -> None:
     env = _compose("docker-compose.full.yml")["services"]["notifications-worker"].get(
         "environment", {}

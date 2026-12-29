@@ -265,6 +265,7 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
+      OTEL_SERVICE_NAME: backend
       # Tempo's OTLP receiver takes traces only; logs and metrics sent to it fail
       # with "unknown service ...collector.logs" and fill the log. Traces stay on.
       ENABLE_OTEL_LOGS: "false"

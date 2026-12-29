@@ -36,7 +36,7 @@ func TestAuthorizeRoomJoinRejectsCanceledCallerBeforeBackend(t *testing.T) {
 	cancel()
 	var commitCalled atomic.Bool
 
-	allowed := client.authorizeRoomJoin(ctx, roomID, func() bool {
+	allowed, _ := client.authorizeRoomJoinWithStatus(ctx, roomID, func() bool {
 		commitCalled.Store(true)
 		return true
 	})
@@ -368,10 +368,11 @@ func TestAuthorizeRoomJoinRetriesAfterMembershipBarrierChanges(t *testing.T) {
 	caller := &observedDoneContext{Context: context.Background(), observed: make(chan struct{})}
 	go func() {
 		defer close(joinExited)
-		joinDone <- client.authorizeRoomJoin(caller, roomID, func() bool {
+		allowed, _ := client.authorizeRoomJoinWithStatus(caller, roomID, func() bool {
 			commitCalls.Add(1)
 			return true
 		})
+		joinDone <- allowed
 	}()
 	joinStarted = true
 	waitRoomMembershipSignal(t, caller.observed, "join did not wait at the active revocation barrier")
@@ -441,10 +442,11 @@ func TestAuthorizeRoomJoinStopsWhenCallerContextCancelsBehindRevocation(t *testi
 	caller := &observedDoneContext{Context: callerCtx, observed: make(chan struct{})}
 	go func() {
 		defer close(joinExited)
-		joinDone <- client.authorizeRoomJoin(caller, roomID, func() bool {
+		allowed, _ := client.authorizeRoomJoinWithStatus(caller, roomID, func() bool {
 			commitCalls.Add(1)
 			return true
 		})
+		joinDone <- allowed
 	}()
 	joinStarted = true
 	waitRoomMembershipSignal(t, caller.observed, "join did not wait on the active barrier")

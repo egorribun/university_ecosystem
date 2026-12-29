@@ -6,11 +6,13 @@ import (
 	"crypto/tls"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/stretchr/testify/assert"
@@ -20,6 +22,7 @@ import (
 	"github.com/university-ecosystem/services/pkg/spiffe"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc"
+	grpc_health_v1 "google.golang.org/grpc/health/grpc_health_v1"
 )
 
 // TestMain_InvalidPortExitsCleanly tests that running main() with an invalid port
@@ -180,6 +183,74 @@ func TestInitGRPC_Insecure(t *testing.T) {
 	if conn != nil {
 		assert.NoError(t, conn.Close())
 	}
+}
+
+type deadlineResult struct {
+	ok        bool
+	remaining time.Duration
+}
+
+type deadlineHealthServer struct {
+	grpc_health_v1.UnimplementedHealthServer
+	results chan deadlineResult
+}
+
+func (s *deadlineHealthServer) Check(
+	ctx context.Context,
+	_ *grpc_health_v1.HealthCheckRequest,
+) (*grpc_health_v1.HealthCheckResponse, error) {
+	deadline, ok := ctx.Deadline()
+	result := deadlineResult{ok: ok}
+	if ok {
+		result.remaining = time.Until(deadline)
+	}
+	s.results <- result
+	return &grpc_health_v1.HealthCheckResponse{
+		Status: grpc_health_v1.HealthCheckResponse_SERVING,
+	}, nil
+}
+
+func TestInitGRPC_SetsDefault30sTimeout(t *testing.T) {
+	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if closeErr := lis.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+			t.Errorf("close listener: %v", closeErr)
+		}
+	})
+
+	server := grpc.NewServer()
+	healthServer := &deadlineHealthServer{results: make(chan deadlineResult, 1)}
+	grpc_health_v1.RegisterHealthServer(server, healthServer)
+	serveDone := make(chan struct{})
+	go func() {
+		defer close(serveDone)
+		_ = server.Serve(lis)
+	}()
+	t.Cleanup(func() {
+		server.Stop()
+		<-serveDone
+	})
+
+	conn, fileClient, err := initGRPC(&config.Config{
+		FileProcessorAddr: "passthrough:///" + lis.Addr().String(),
+		GrpcUseTLS:        false,
+	}, initLogger())
+	require.NoError(t, err)
+	require.NotNil(t, conn)
+	require.NotNil(t, fileClient)
+	t.Cleanup(func() { assert.NoError(t, conn.Close()) })
+
+	_, err = grpc_health_v1.NewHealthClient(conn).Check(
+		t.Context(),
+		&grpc_health_v1.HealthCheckRequest{},
+	)
+	require.NoError(t, err)
+
+	got := <-healthServer.results
+	require.True(t, got.ok, "expected default RPC timeout deadline")
+	assert.Greater(t, got.remaining, 25*time.Second)
+	assert.LessOrEqual(t, got.remaining, 30*time.Second)
 }
 
 // SPIFFE_ENABLED concerns the backend hops: the file processor is dialled with

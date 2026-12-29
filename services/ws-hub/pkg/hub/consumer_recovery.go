@@ -352,20 +352,43 @@ func (h *Hub) applyChatRecoveryState(
 	lastChatSeq uint64,
 	state nats.StreamState,
 ) {
+	h.applyChatRecoveryStateFor(
+		ctx,
+		nil,
+		newIncarnation,
+		incarnationChanged,
+		mustReconnect,
+		lastChatSeq,
+		state,
+	)
+}
+
+func (h *Hub) applyChatRecoveryStateFor(
+	ctx context.Context,
+	tracker *chatSeqTracker,
+	newIncarnation string,
+	incarnationChanged bool,
+	mustReconnect bool,
+	lastChatSeq uint64,
+	state nats.StreamState,
+) {
 	if incarnationChanged {
 		h.chatReplayPermanentlyDisabled.Store(true)
 		h.chatReplayAvailable.Store(false)
 		h.setChatStreamIncarnation(newIncarnation)
-		h.resetChatStreamSeq(state.LastSeq)
+		h.finishChatRecovery(tracker, state.LastSeq, true)
 		h.Logger.WarnContext(ctx, "Chat stream was recreated; resume replay is disabled until the hub restarts")
 	} else if mustReconnect {
-		h.advanceChatStreamSeqPastGap(state.LastSeq)
+		h.finishChatRecovery(tracker, state.LastSeq, false)
 		h.Logger.WarnContext(ctx, "Chat stream purged messages before consumer recovery; disconnecting clients to resynchronize",
 			"last_delivered_seq", lastChatSeq,
 			"stream_first_seq", state.FirstSeq,
 			"stream_last_seq", state.LastSeq)
+	} else {
+		h.activateChatSeqTracker(tracker)
 	}
 	if mustReconnect {
+		h.pendingChatReconnect.Store(false)
 		h.scheduleRecoveryDisconnects(ctx)
 	}
 }
@@ -391,9 +414,18 @@ func (h *Hub) resubscribeChatAndNotifications(ctx context.Context) error {
 	newIncarnation := streamInfo.Created.UTC().Format(time.RFC3339Nano)
 	incarnationChanged := newIncarnation != h.currentChatStreamIncarnation()
 	chatStartOpt, mustReconnect := chatRecoveryStartOpt(lastChatSeq, incarnationChanged, streamInfo.State)
+	if h.pendingChatReconnect.Load() {
+		chatStartOpt = nats.DeliverNew()
+		mustReconnect = true
+	}
 
-	freshChat, freshNotif, err := h.subscribeJetStreamChatConsumers(ctx, chatStartOpt)
+	tracker := h.newChatSeqTracker(incarnationChanged || mustReconnect)
+	defer h.abortChatSeqTracker(tracker)
+	freshChat, freshNotif, err := h.subscribeJetStreamChatConsumers(ctx, chatStartOpt, tracker)
 	if err != nil {
+		if mustReconnect {
+			h.pendingChatReconnect.Store(true)
+		}
 		return fmt.Errorf("resubscribe chat and notifications: %w", err)
 	}
 	h.subsMu.Lock()
@@ -413,7 +445,7 @@ func (h *Hub) resubscribeChatAndNotifications(ctx context.Context) error {
 	h.subs = append(h.subs, freshChat, freshNotif)
 	h.subsMu.Unlock()
 
-	h.applyChatRecoveryState(ctx, newIncarnation, incarnationChanged, mustReconnect, lastChatSeq, streamInfo.State)
+	h.applyChatRecoveryStateFor(ctx, tracker, newIncarnation, incarnationChanged, mustReconnect, lastChatSeq, streamInfo.State)
 	h.unsubscribeReplaced(ctx, previousChat, "chat")
 	h.unsubscribeReplaced(ctx, previousNotif, "notification")
 	return nil
