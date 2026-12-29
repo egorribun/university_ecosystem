@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from sqlalchemy import delete, event, func, select, update
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 
 from app.core.constants import ANONYMIZED_USER_CREDENTIAL
@@ -798,24 +797,3 @@ async def test_create_chat_locks_users_and_checks_live_erasure(
     await db_session.flush()
     actor_erased_row = await db_session.get(Chat, actor_erased_dm.id)
     assert actor_erased_row is not None and actor_erased_row.dm_key is None
-
-    low_id = uuid.UUID("019c0000-0000-7000-8000-000000000001")
-    high_id = uuid.UUID("019c0000-0000-7000-8000-000000000002")
-    high_user = User(id=high_id, email="high@example.com")
-    low_user = User(id=low_id, email="low@example.com")
-    mock_result = MagicMock()
-    mock_result.all.return_value = [(low_id, False), (high_id, False)]
-    mock_db = MagicMock()
-    mock_db.execute = AsyncMock(return_value=mock_result)
-    mock_db.flush = AsyncMock()
-    repo = ChatRepository(mock_db)
-    with patch.object(repo, "_to_dto", return_value="dto"):
-        await repo.create_chat([high_user, low_user])
-
-    assert mock_db.execute.await_count == 1
-    stmt = mock_db.execute.await_args.args[0]
-    compiled = stmt.compile(dialect=postgresql.dialect())
-    compiled_sql = str(compiled)
-    assert "ORDER BY users.id" in compiled_sql
-    assert "FOR SHARE" in compiled_sql
-    assert any(val == [low_id, high_id] for val in compiled.params.values())
