@@ -1653,7 +1653,8 @@ func TestHandleWebSocket_StoppedHubPreservesTicket(t *testing.T) {
 	redisClient := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
 
-	const ticketKey = "ott:ws:shutdown-ticket"
+	ticket := strings.Repeat("a", 64)
+	ticketKey := wsTicketKeyPrefix + ticket
 	expiresAt := strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10)
 	require.NoError(t, mr.Set(ticketKey, "user-1:550e8400-e29b-41d4-a716-446655440000:"+expiresAt))
 
@@ -1662,9 +1663,36 @@ func TestHandleWebSocket_StoppedHubPreservesTicket(t *testing.T) {
 	h.Stop()
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/ws?ticket=shutdown-ticket", nil)
+	req := httptest.NewRequest(http.MethodGet, "/ws?ticket="+ticket, nil)
 	h.HandleWebSocket(rec, req, cfg)
 
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.True(t, mr.Exists(ticketKey), "stopped hub must refuse before consuming the upgrade ticket")
+}
+
+func TestAuthorizePostOriginUpgrade_StoppedHubPreservesTicket(t *testing.T) {
+	mr := miniredis.RunT(t)
+	redisClient := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
+
+	validTicket := strings.Repeat("b", 64)
+	ticketKey := wsTicketKeyPrefix + validTicket
+	expiresAt := strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10)
+	require.NoError(t, mr.Set(ticketKey, "user-1:550e8400-e29b-41d4-a716-446655440000:"+expiresAt))
+
+	cfg := &config.Config{SendBufferSize: 1}
+	h := mustNewTestHub(t, nil, newTestLogger(), nil, cfg, nil, redisClient)
+	t.Cleanup(func() {
+		if h.UpgradeLimiter != nil {
+			h.UpgradeLimiter.Stop()
+		}
+	})
+	h.stopped.Store(true)
+
+	rec := httptest.NewRecorder()
+	_, ok := h.authorizePostOriginUpgrade(context.Background(), rec, validTicket)
+
+	assert.False(t, ok)
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	assert.True(t, mr.Exists(ticketKey), "stopped hub must refuse before consuming the upgrade ticket")
 }

@@ -3400,6 +3400,12 @@ func (h *Hub) StartLimiterCleanup(ctx context.Context) {
 	})
 }
 
+// MarkStopping marks the hub as shutting down synchronously so readiness and
+// WebSocket admission fail closed before asynchronous Stop work begins.
+func (h *Hub) MarkStopping() {
+	h.stopped.Store(true)
+}
+
 // Stop drains all NATS subscriptions (flushing in-flight messages).
 func (h *Hub) Stop() {
 	//nolint:contextcheck // Stop is a context-free lifecycle API; its shutdown cannot be canceled by callers.

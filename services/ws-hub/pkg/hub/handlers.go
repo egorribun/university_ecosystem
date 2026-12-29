@@ -182,6 +182,11 @@ func (h *Hub) authorizePostOriginUpgrade(setupCtx context.Context, w http.Respon
 		return upgradeTicketIdentity{}, false
 	}
 
+	if h.stopped.Load() {
+		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+		return upgradeTicketIdentity{}, false
+	}
+
 	identity, err := validateUpgradeTicketIdentityFunc(h, setupCtx, ticket)
 	if err != nil {
 		AuthFailuresTotal.WithLabelValues("invalid_token").Inc()
