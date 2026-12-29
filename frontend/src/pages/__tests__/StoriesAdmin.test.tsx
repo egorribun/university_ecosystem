@@ -1080,6 +1080,73 @@ describe("StoriesAdmin", () => {
     }
   })
 
+  it("ignores synchronous reset cover click fired right after submitting a story", async () => {
+    const pendingUpload = deferred<{ url: string }>()
+    const pendingCreate = deferred<{ id: string }>()
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sync-reset")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.uploadStoryCover.mockReturnValueOnce(pendingUpload.promise)
+    mocks.createStory.mockReturnValueOnce(pendingCreate.promise)
+    const { unmount } = renderStoriesAdmin()
+
+    try {
+      await screen.findByText("stories:list.empty")
+      fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+        target: { value: "Sync reset story" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+        target: { value: "Sync reset text" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.publishedAt"), {
+        target: { value: "2026-08-01T10:00" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.expiresAt"), {
+        target: { value: "2026-08-02T10:00" },
+      })
+      fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
+        target: { files: [pngFile("sync-reset.png")] },
+      })
+
+      const resetCoverButton = await screen.findByRole("button", {
+        name: "stories:form.resetCover",
+      })
+      fireEvent.click(resetCoverButton)
+      expect(screen.queryByAltText("stories:form.previewAlt")).not.toBeInTheDocument()
+
+      fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
+        target: { files: [pngFile("sync-reset.png")] },
+      })
+      const activeResetCoverButton = await screen.findByRole("button", {
+        name: "stories:form.resetCover",
+      })
+      const submitButton = screen.getByRole("button", { name: "common:buttons.submit" })
+
+      act(() => {
+        submitButton.click()
+        activeResetCoverButton.click()
+      })
+
+      expect(mocks.uploadStoryCover).toHaveBeenCalledOnce()
+      expect(screen.getByAltText("stories:form.previewAlt")).toBeInTheDocument()
+      expect(activeResetCoverButton).toBeDisabled()
+
+      await act(async () => {
+        pendingUpload.resolve({ url: "https://cdn.example/sync-reset.png" })
+        await pendingUpload.promise
+      })
+      await waitFor(() => expect(mocks.createStory).toHaveBeenCalledOnce())
+      await act(async () => {
+        pendingCreate.resolve({ id: "created-story" })
+        await pendingCreate.promise
+      })
+      expect(await screen.findByRole("status")).toHaveTextContent("stories:form.success")
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
   it.each(["upload", "save"])(
     "keeps the selected cover available to retry after a failed %s",
     async (failedStage) => {
@@ -2417,6 +2484,53 @@ describe("dashboard stories cache invalidation", () => {
       unmount()
       localStorage.removeItem(generationKey)
       acceptBrowserSessionGeneration()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("does not create a story or invalidate dashboard stories when unmounted during cover upload", async () => {
+    const pendingUpload = deferred<{ url: string }>()
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unmount-upload")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.uploadStoryCover.mockReturnValueOnce(pendingUpload.promise)
+    const { client, invalidateSpy, unmount } = renderWithQueryClient()
+    let unmounted = false
+    try {
+      await screen.findByText("stories:list.empty")
+
+      fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+        target: { value: "Unmount upload story" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+        target: { value: "Unmount upload text" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.publishedAt"), {
+        target: { value: "2026-08-01T10:00" },
+      })
+      fireEvent.change(screen.getByLabelText("stories:form.expiresAt"), {
+        target: { value: "2026-08-02T10:00" },
+      })
+      fireEvent.change(screen.getByLabelText("common:buttons.uploadPhoto"), {
+        target: { files: [pngFile("unmount-upload.png")] },
+      })
+      await screen.findByAltText("stories:form.previewAlt")
+      fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
+
+      await waitFor(() => expect(mocks.uploadStoryCover).toHaveBeenCalledOnce())
+      unmount()
+      unmounted = true
+      await act(async () => {
+        pendingUpload.resolve({ url: "https://cdn.example/unmount-upload.png" })
+        await pendingUpload.promise
+        await Promise.resolve()
+      })
+
+      expect(mocks.createStory).not.toHaveBeenCalled()
+      expect(invalidateSpy).not.toHaveBeenCalled()
+      expect(client.getQueryState(["dashboard", "stories"])?.isInvalidated).toBe(false)
+    } finally {
+      if (!unmounted) unmount()
       createObjectUrl.mockRestore()
       revokeObjectUrl.mockRestore()
     }

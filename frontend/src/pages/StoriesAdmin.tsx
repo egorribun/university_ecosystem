@@ -804,6 +804,11 @@ function StoriesAdminSession({
     clearForm()
   }
 
+  const handleResetCover = () => {
+    if (submittingRef.current) return
+    resetCoverOnly()
+  }
+
   const handleSubmit = async () => {
     if (submittingRef.current) return
     setFormError(null)
@@ -839,7 +844,7 @@ function StoriesAdminSession({
       let coverUrl: string | null = null
       if (selectedCover) {
         const uploaded = await telemetryContext.run(() => uploadStoryCover(selectedCover))
-        if (!isCurrentSession()) return
+        if (!mounted.current || !isCurrentSession()) return
         coverUrl = ((uploaded as Record<string, unknown>).url as string | undefined) ?? null
       }
       await telemetryContext.run(() =>
@@ -988,7 +993,7 @@ function StoriesAdminSession({
                       <Button
                         variant="ghost"
                         disabled={submitting}
-                        onClick={resetCoverOnly}
+                        onClick={handleResetCover}
                         startIcon={<RestartAltIcon className="h-4 w-4" />}
                         className="text-text-secondary"
                       >
