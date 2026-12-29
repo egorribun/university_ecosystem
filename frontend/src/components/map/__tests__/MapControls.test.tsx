@@ -173,4 +173,12 @@ describe("MapControls", () => {
     await user.click(pitchButton)
     expect(map.easeTo).toHaveBeenCalledWith({ pitch: 45, duration: 400 })
   })
+
+  it("keeps the initial 3D state when no live map is mounted", () => {
+    render(<MapControls mapRef={nullMapRef} initialPitch={45} />)
+    expect(screen.getByRole("button", { name: "controls.pitchToggle" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
 })

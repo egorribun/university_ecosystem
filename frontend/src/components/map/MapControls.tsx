@@ -55,8 +55,6 @@ const NOOP_MAP = {
   easeTo: NOOP,
   flyTo: NOOP,
   getPitch: () => 0,
-  on: NOOP,
-  off: NOOP,
   getContainer: () => NOOP_MAP_CONTAINER,
 } as unknown as MapInstance
 
@@ -120,7 +118,8 @@ export function MapControls({ mapRef, initialPitch = 45, mapReady }: MapControls
 
   /* Sync 3D/2D affordance when pitch changes outside button clicks */
   useEffect(() => {
-    const map = resolveMap(mapRef)
+    const map = mapRef.current?.getMap()
+    if (!map) return
     const syncPitch = () => setIs3D(map.getPitch() > 0)
     syncPitch()
     map.on("pitch", syncPitch)
