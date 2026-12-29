@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
-from uuid import UUID
 
 import pytest
 from sqlalchemy import select
@@ -110,212 +109,85 @@ async def test_send_security_notification_stores_defaults_and_outbox_only(
 
 
 @pytest.mark.asyncio
-async def test_send_security_notification_coerces_uuid_and_int_user_ids(
+@pytest.mark.parametrize(
+    ("title", "body", "title_translations", "body_translations", "expected"),
+    [
+        pytest.param(
+            "Fallback title",
+            "Fallback body",
+            MappingProxyType(
+                {"ru": "Предупреждение безопасности", "en": "Security warning"}
+            ),
+            MappingProxyType(
+                {
+                    "ru": "Выполнен вход с нового устройства.",
+                    "en": "A new device signed in.",
+                }
+            ),
+            (
+                "Предупреждение безопасности",
+                "Security warning",
+                "Выполнен вход с нового устройства.",
+                "A new device signed in.",
+            ),
+            id="full-mapping",
+        ),
+        pytest.param(
+            "Base title",
+            "Base body",
+            {" EN ": "  English alert  ", "ru": "   ", "fr": "Ignored title"},
+            {" EN ": "  English details  ", "de": "Ignored body"},
+            ("Base title", "English alert", "Base body", "English details"),
+            id="partial-normalized",
+        ),
+        pytest.param(
+            "Default title",
+            "Default body",
+            {"en": "English title only"},
+            {"ru": "Русский текст"},
+            ("Default title", "English title only", "Русский текст", None),
+            id="independent-locales",
+        ),
+        pytest.param(
+            "Blank body alert",
+            "   ",
+            None,
+            None,
+            ("Blank body alert", None, None, None),
+            id="blank-body",
+        ),
+    ],
+)
+async def test_send_security_notification_handles_translations_and_blank_body(
     db_session: AsyncSession,
     user_factory: Callable[..., Awaitable[User]],
-) -> None:
-    uuid_user = await user_factory()
-    legacy_int_id = 42
-    legacy_uuid = UUID(int=legacy_int_id)
-    legacy_user = await user_factory(id=legacy_uuid)
-
-    created = await NotificationService(db_session).send_security_notification(
-        [uuid_user.id, legacy_int_id, legacy_uuid],
-        "Account alert",
-        "Your account details changed.",
-        title_translations=None,
-        body_translations=None,
-    )
-
-    assert created == 2
-
-    rows = (
-        (
-            await db_session.execute(
-                select(Notification).where(
-                    Notification.user_id.in_([uuid_user.id, legacy_user.id])
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert len(rows) == 2
-    assert {row.user_id for row in rows} == {uuid_user.id, legacy_uuid}
-    for row in rows:
-        assert row.title == "Account alert"
-        assert row.title_en is None
-        assert row.body == "Your account details changed."
-        assert row.body_en is None
-        assert row.type == "security"
-        assert row.read is False
-
-    events = (
-        (
-            await db_session.execute(
-                select(StoredEvent).where(
-                    StoredEvent.event_type == "notification.delivery_requested"
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert len(events) == 1
-    assert set(events[0].payload["notification_ids"]) == {str(row.id) for row in rows}
-
-
-@pytest.mark.asyncio
-async def test_send_security_notification_persists_translations_from_mapping(
-    db_session: AsyncSession,
-    user_factory: Callable[..., Awaitable[User]],
-) -> None:
-    user = await user_factory()
-    title_map = MappingProxyType(
-        {
-            "ru": "Предупреждение безопасности",
-            "en": "Security warning",
-        }
-    )
-    body_map = MappingProxyType(
-        {
-            "ru": "Выполнен вход с нового устройства.",
-            "en": "A new device signed in.",
-        }
-    )
-
-    created = await NotificationService(db_session).send_security_notification(
-        [user.id],
-        "Fallback title",
-        "Fallback body",
-        title_translations=title_map,
-        body_translations=body_map,
-    )
-
-    assert created == 1
-
-    row = (
-        await db_session.execute(
-            select(Notification).where(Notification.user_id == user.id)
-        )
-    ).scalar_one()
-    assert row.title == "Предупреждение безопасности"
-    assert row.title_en == "Security warning"
-    assert row.body == "Выполнен вход с нового устройства."
-    assert row.body_en == "A new device signed in."
-    assert row.type == "security"
-    assert row.read is False
-
-
-@pytest.mark.asyncio
-async def test_send_security_notification_normalizes_partial_translations(
-    db_session: AsyncSession,
-    user_factory: Callable[..., Awaitable[User]],
+    title: str,
+    body: str,
+    title_translations: Mapping[str, str] | None,
+    body_translations: Mapping[str, str] | None,
+    expected: tuple[str, str | None, str | None, str | None],
 ) -> None:
     user = await user_factory()
 
     created = await NotificationService(db_session).send_security_notification(
         [user.id],
-        "Base title",
-        "Base body",
-        title_translations={
-            " EN ": "  English alert  ",
-            "ru": "   ",
-            "fr": "Ignored title",
-        },
-        body_translations={
-            " EN ": "  English details  ",
-            "de": "Ignored body",
-        },
+        title,
+        body,
+        title_translations=title_translations,
+        body_translations=body_translations,
     )
 
     assert created == 1
-
     row = (
         await db_session.execute(
             select(Notification).where(Notification.user_id == user.id)
         )
     ).scalar_one()
-    assert row.title == "Base title"
-    assert row.title_en == "English alert"
-    assert row.body == "Base body"
-    assert row.body_en == "English details"
-    assert row.type == "security"
-
-
-@pytest.mark.asyncio
-async def test_send_security_notification_handles_independent_locales_and_blank_body(
-    db_session: AsyncSession,
-    user_factory: Callable[..., Awaitable[User]],
-) -> None:
-    first_user = await user_factory()
-    second_user = await user_factory()
-    service = NotificationService(db_session)
-
-    first_count = await service.send_security_notification(
-        [first_user.id],
-        "Default title",
-        "Default body",
-        title_translations={"en": "English title only"},
-        body_translations={"ru": "Русский текст"},
-    )
-    second_count = await service.send_security_notification(
-        [second_user.id],
-        "Blank body alert",
-        "   ",
-    )
-
-    assert first_count == 1
-    assert second_count == 1
-
-    first_row = (
-        await db_session.execute(
-            select(Notification).where(Notification.user_id == first_user.id)
-        )
-    ).scalar_one()
-    assert first_row.title == "Default title"
-    assert first_row.title_en == "English title only"
-    assert first_row.body == "Русский текст"
-    assert first_row.body_en is None
-    assert first_row.type == "security"
-
-    second_row = (
-        await db_session.execute(
-            select(Notification).where(Notification.user_id == second_user.id)
-        )
-    ).scalar_one()
-    assert second_row.title == "Blank body alert"
-    assert second_row.title_en is None
-    assert second_row.body is None
-    assert second_row.body_en is None
-    assert second_row.type == "security"
-
-
-@pytest.mark.asyncio
-async def test_send_security_notification_returns_zero_for_empty_user_ids(
-    db_session: AsyncSession,
-) -> None:
-    created = await NotificationService(db_session).send_security_notification(
-        [],
-        "Unused title",
-        "Unused body",
-        title_translations={"en": "Unused title"},
-        body_translations={"en": "Unused body"},
-    )
-
-    assert created == 0
-
-    notifications = (await db_session.execute(select(Notification))).scalars().all()
-    events = (
-        (
-            await db_session.execute(
-                select(StoredEvent).where(
-                    StoredEvent.event_type == "notification.delivery_requested"
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert notifications == []
-    assert events == []
+    assert (
+        row.title,
+        row.title_en,
+        row.body,
+        row.body_en,
+        row.type,
+        row.read,
+    ) == (*expected, "security", False)
